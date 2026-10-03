@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster309';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-309-313', fixtures: ['edhrec-chosen-mana-309', 'edhrec-energy-310'] });
+const t = await openTable({ scenario: 'keywords-309-313', fixtures: ['edhrec-chosen-mana-309', 'edhrec-energy-310', 'edhrec-counterspells-311'] });
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
@@ -67,4 +67,34 @@ try {
   assert.ok(!s.playerBattlefield.find(c => c.name === 'Lightning Runner').tapped, 'the Runner untapped');
   console.log('PASS 310b: Lightning Runner — the human pays eight {E}; their creatures untap and another combat follows.');
   await t.act('holdAi(true)');
+
+  // 311a — Memory Lapse: the AI's Divination is countered and put on top of
+  // the AI's library.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Memory Lapse'], battlefield: [], mana: { U: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', activePlayer: 'ai', priority: 'ai', ai: { ...t.base.ai, hand: ['Divination'], mana: { U: 1, C: 2 }, battlefield: [] } });
+  s = await t.raw();
+  await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:${JSON.stringify(s.aiHand[0].instanceId)}}])`);
+  await t.cdp.until(`const s=window.__chuckle.state;return s.stack.some(i=>i.card.name==='Divination')&&s.priorityPlayer==='player';`, 15000, 'Divination on the stack');
+  await t.act("cast('Memory Lapse')");
+  await t.progress(`!s.stack.length&&!p&&s.aiLibrary[0]?.name==='Divination'`, 'the Divination on top');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.aiGraveyard.some(c => c.name === 'Divination'), 'not into the graveyard');
+  console.log("PASS 311a: Memory Lapse — the AI's Divination is countered onto the top of its library.");
+
+  // 311b — Dazzling Denial: with Birds of Paradise out, the AI must pay {4};
+  // it has three mana left, so its Divination is countered.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Dazzling Denial'], battlefield: ['Birds of Paradise'], mana: { U: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', activePlayer: 'ai', priority: 'ai', ai: { ...t.base.ai, hand: ['Divination'], mana: { U: 1, C: 5 }, battlefield: [] } });
+  s = await t.raw();
+  await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:${JSON.stringify(s.aiHand[0].instanceId)}}])`);
+  await t.cdp.until(`const s=window.__chuckle.state;return s.stack.some(i=>i.card.name==='Divination')&&s.priorityPlayer==='player';`, 15000, 'Divination on the stack');
+  await t.act("cast('Dazzling Denial')");
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Divination')`, 'the Divination countered');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiHand.length, 0, 'it drew nothing');
+  assert.ok(s.logHistory.some(l => /pay \{4\}/.test(l)), 'the Bird made it {4}');
+  await shot('311-dazzling-denial');
+  console.log('PASS 311b: Dazzling Denial — with a Bird the AI must pay {4}; it cannot, and its Divination is countered.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

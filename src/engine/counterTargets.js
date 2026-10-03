@@ -44,7 +44,20 @@ export const matchesCounterFilter = (item, filter = { any:true }, state = null, 
       return hit && hit.seat === counterController && /\bcreature\b/i.test(String(hit.card.typeLine || ''));
     })) return false;
   }
-  if (ability) return !!filter.allowAbilities;
+  // EDHREC cluster 311 — Spider-Sense counters triggered abilities only.
+  if (ability) return !!filter.allowAbilities || (!!filter.allowTriggered && !!(item?.isTrigger || card.isTrigger || /^Triggered Ability$/i.test(card.typeLine || '')));
+  // EDHREC cluster 311 — Tale's End's legendary spell, Frontline Medic's {X}.
+  if (filter.legendary && !/\blegendary\b/i.test(card.typeLine || '')) return false;
+  if (filter.hasX && !/\{X\}/i.test(card.manaCost || '')) return false;
+  // EDHREC cluster 311 — Spellstutter Sprite: mana value no more than the
+  // creatures of a type its controller controls (a changeling is every type).
+  if (filter.mvMaxSubtype) {
+    if (!state || !counterController) return false;
+    const typed = new RegExp(`\\b${filter.mvMaxSubtype}\\b`, 'i');
+    const count = (state[zoneKey(counterController, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(c.typeLine || '') &&
+      (typed.test(c.typeLine || '') || /(?:^|\n)changeling\b/i.test(c.rulesText || '') || (c.keywords || []).some(k => /^changeling$/i.test(k)))).length;
+    if (spellManaValue(card) > count) return false;
+  }
   if (filter.color && !cardColors(card).has(filter.color)) return false;
   // EDHREC cluster 130 — "multicolored spell" (Null Elemental Blast),
   // "monocolored", "colorless".

@@ -4597,6 +4597,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC — the change-the-target SPELL (Bolt Bend, Redirect Lightning,
   // Imp's Mischief, Deflecting Swat): its own rung, before the generic spell
   // path, which would emit nothing for a rung-only atom.
+  // EDHREC cluster 311 — an activated counter-unless-pay (Malevolent Hermit,
+  // Vodalian Hexcatcher, Frontline Medic): the same rung as the spells'.
+  if (card.isAbility && card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'counterUnlessPay')
+    return resolveCounterUnlessPay({ state, item, card, controller, ctx, popStack, tax: card.ability.effects[0] });
   if (!card.isAbility && !card.isTrigger) {
     const shape = changeTargetForItem(item);
     if (shape) return resolveChangeTarget({ state, item, card, controller, ctx, popStack, shape });

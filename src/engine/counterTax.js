@@ -10,7 +10,7 @@ import { matchesCounterFilter } from './counterTargets';
 import { spellCantBeCountered } from './uncounterable';
 import { applyMutations } from './mutations';
 import { zoneKey, seatIsHuman, labelFor } from './seats';
-import { parseManaCost, solveManaPayment } from '../services/rules';
+import { parseManaCost, solveManaPayment, formatManaCost, addCosts } from '../services/rules';
 import { payManaPool, applyManaTapPlan } from './manaPool';
 import { applyTapPlanSacrifices } from './mutations';
 import { computeStatics } from './statics';
@@ -45,6 +45,14 @@ export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, po
   // EDHREC cluster 181 — Stubborn Denial's Ferocious: no tax is asked.
   if (tax.insteadIf && evaluateCondition(state, tax.insteadIf, controller, card))
     return finish({ state, card, controller, ctx, popStack, line: `"${card.name}": ${conditionDescription(tax.insteadIf)} — "${target.card?.name}" is countered outright.`, mutations: counter });
+  // EDHREC cluster 311 — Dazzling Denial's Bird ("… pays {4} instead") and
+  // Spell Stutter's "{2} plus an additional {1} for each Faerie you control".
+  const typed = subtype => (state[zoneKey(controller, 'Battlefield')] || []).filter(c => !c.phasedOut &&
+    (new RegExp(`\\b${subtype}\\b`, 'i').test(c.typeLine || '') || /(?:^|\n)changeling\b/i.test(c.rulesText || ''))).length;
+  const base = tax.altTax && typed(tax.altTax.subtype) > 0 ? tax.altTax.manaCost : tax.manaCost;
+  const extra = tax.perSubtype ? typed(tax.perSubtype) : 0;
+  const manaCost = extra ? formatManaCost(addCosts(parseManaCost(base), parseManaCost(`{${extra}}`))) : base;
+  tax = { ...tax, manaCost };
   const costLabel = `pay ${tax.manaCost}`;
   if (seatIsHuman(state, payer)) {
     // The table's pay-gate asks the human payer: pay from their own pool and

@@ -4841,6 +4841,22 @@ const EFFECT_TEMPLATES = [
     re: /^if that spell is countered this way, exile it instead of putting it into its owner'?s graveyard\.?$/i,
     build: () => ({ kind: 'counterExileRider' })
   },
+  // EDHREC cluster 311 — Spell Stutter: "unless its controller pays {2} plus
+  // an additional {1} for each Faerie you control".
+  {
+    re: /^counter target (.+?) unless its controller pays ((?:\{[^}]+\})+) plus an additional \{1\} for each ([a-z]+) you control\.?$/i,
+    build: (m) => {
+      const what = m[1].trim().toLowerCase(), filter = parseCounterFilter(what);
+      return filter ? { kind: 'counterUnlessPay', filter, filterText: what, manaCost: m[2], perSubtype: m[3][0].toUpperCase() + m[3].slice(1).toLowerCase() } : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 311 — Spellstutter Sprite: "counter target spell with mana
+  // value X or less, where X is the number of Faeries you control".
+  {
+    re: /^counter target spell with mana value x or less, where x is the number of ([a-z]+?)s you control\.?$/i,
+    build: (m) => { const subtype = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+      return { kind: 'counterSpell', filter: { any: true, mvMaxSubtype: subtype }, filterText: `spell with mana value no more than the number of ${subtype}s you control` }; }
+  },
   {
     re: /^counter target spell if (?:it is|it's) (white|blue|black|red|green)\.?$/i,
     build: m => ({kind:'counterSpell',filter:{any:true},filterText:'spell',ifTargetColor:m[1].toLowerCase()})
@@ -7916,7 +7932,28 @@ const parseVillainousOption = (text) => {
  * list starts with a determiner or a noun. The verb list is closed, like every
  * other vocabulary in this file, and grows by measurement.
  */
+// EDHREC cluster 311 — the riders a counterspell prints after its counter:
+// the countered spell's other destinations (Memory Lapse's library top,
+// Remand's hand), its controller's lock (Render Silent), Reject
+// Imperfection's proliferate and Dazzling Denial's Bird tax. Folded onto the
+// counter before them at the end of parseEffectAtoms; read ahead of the
+// conditional and subject branches, which would claim their wording.
+const counterRiderOf = (sentence) => {
+  const s = String(sentence || '').trim();
+  if (/^if that spell is countered this way, put it on top of its owner'?s library instead of into that player'?s graveyard\.?$/i.test(s))
+    return { kind: 'counterRider', fields: { libraryTopInstead: true }, raw: s };
+  if (/^if that spell is countered this way, put it into its owner'?s hand instead of into that player'?s graveyard\.?$/i.test(s))
+    return { kind: 'counterRider', fields: { handInstead: true }, raw: s };
+  if (/^its controller can'?t cast spells this turn\.?$/i.test(s)) return { kind: 'counterRider', fields: { castLockThisTurn: true }, raw: s };
+  const proliferate = s.match(/^if that spell'?s mana value was (\d+) or less, proliferate\.?$/i);
+  if (proliferate) return { kind: 'counterRider', fields: { proliferateIfMvAtMost: Number(proliferate[1]) }, raw: s };
+  const tax = s.match(/^if you control an? ([a-z]+), counter that spell unless its controller pays ((?:\{[^}]+\})+) instead\.?$/i);
+  if (tax) return { kind: 'counterRider', fields: { altTax: { subtype: tax[1][0].toUpperCase() + tax[1].slice(1).toLowerCase(), manaCost: tax[2] } }, raw: s };
+  return null;
+};
+
 const parseSentence = (sentence, depth = 0) => {
+  { const rider = counterRiderOf(sentence); if (rider) return [rider]; }
   // EDHREC cluster 255 — "<instruction with X>, where X is the number of
   // colors of mana spent to cast this spell" (converge): the instruction read
   // with that count bound to every X it sizes. Closed to this count, so no
@@ -10545,15 +10582,20 @@ export const parseEffectAtoms = (right) => {
     folded[countedIdx] = { ...folded[countedIdx], counterType: atoms[drawIdx].xFrom.counterType };
     return folded;
   }
-  const riderIdx = atoms.findIndex(a => a.kind === 'counterExileRider');
-  if (riderIdx !== -1) {
-    const counterIdx = atoms.findIndex((a, i) => i < riderIdx && (a.kind === 'counterSpell' || a.kind === 'counterUnlessPay'));
-    if (counterIdx === -1) return atoms.map(a => a.kind === 'counterExileRider' ? { kind: 'unparsed', raw: a.raw } : a);
-    const folded = atoms.slice();
-    folded[counterIdx] = { ...folded[counterIdx], exileInstead: true };
+  // EDHREC cluster 311 — every rider, each onto the counter before it.
+  let folded = atoms;
+  for (let riderIdx = folded.findIndex(a => a.kind === 'counterExileRider' || a.kind === 'counterRider'); riderIdx !== -1;
+    riderIdx = folded.findIndex(a => a.kind === 'counterExileRider' || a.kind === 'counterRider')) {
+    const counterIdx = folded.findIndex((a, i) => i < riderIdx && (a.kind === 'counterSpell' || a.kind === 'counterUnlessPay'));
+    if (counterIdx === -1) return folded.map(a => a.kind === 'counterExileRider' || a.kind === 'counterRider' ? { kind: 'unparsed', raw: a.raw } : a);
+    const rider = folded[riderIdx], fields = rider.kind === 'counterExileRider' ? { exileInstead: true } : rider.fields;
+    // A Bird's tax replaces the printed one, so it rides only a tax.
+    if (fields.altTax && folded[counterIdx].kind !== 'counterUnlessPay') return folded.map((a, i) => i === riderIdx ? { kind: 'unparsed', raw: a.raw } : a);
+    folded = folded.slice();
+    folded[counterIdx] = { ...folded[counterIdx], ...fields };
     folded.splice(riderIdx, 1);
-    return folded;
   }
+  if (folded !== atoms) return folded;
   const kickIdx = atoms.findIndex(a => a.kind === 'kickedInstead');
   if (kickIdx !== -1 && atoms[kickIdx].target) {
     // EDHREC cluster 105 — the target form (Tear Asunder) folds onto the
@@ -10832,7 +10874,11 @@ const COUNTER_FILTERS = {
   'spell that targets a permanent you control': { any: true, targetsControllerPermanent: true },
   // EDHREC cluster 182 — Siren Stormtamer, and a spell's or an ability's aim.
   'spell or ability that targets you or a creature you control': { any: true, allowAbilities: true, targetsYouOrCreature: true },
-  'spell or ability that targets a permanent you control': { any: true, allowAbilities: true, targetsControllerPermanent: true }
+  'spell or ability that targets a permanent you control': { any: true, allowAbilities: true, targetsControllerPermanent: true },
+  // EDHREC cluster 311 — Spider-Sense, Tale's End, Frontline Medic.
+  'instant spell, sorcery spell, or triggered ability': { include: ['instant', 'sorcery'], allowTriggered: true },
+  'activated ability, triggered ability, or legendary spell': { any: true, allowAbilities: true, legendary: true },
+  'spell with {x} in its mana cost': { any: true, hasX: true }
 };
 
 const COUNTERABLE_TYPES = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'battle'];
@@ -11524,6 +11570,15 @@ const classifyClause = (clause, card, index) => {
     return { ...base, kind: 'property', property: 'cascadeGrant', effects: [], confidence: 'exact' };
   }
 
+  // EDHREC cluster 311 — Mana Sculpt: Mana Drain's delayed mana, only while
+  // its caster controls a Wizard ("the amount of mana spent", read as the
+  // countered spell's mana value, as Mana Drain's is).
+  if (/instant|sorcery/i.test(card?.typeLine || '') &&
+      /^counter target spell\.\s+if you control an? ([a-z]+), add an amount of \{C\} equal to the amount of mana spent to cast that spell at the beginning of your next main phase\.?$/i.test(clause)) {
+    const subtype = clause.match(/if you control an? ([a-z]+),/i)[1];
+    return { ...base, kind: 'spell', costs: [], timing: null, targetSpec: null, confidence: 'parsed',
+      effects: [{ kind: 'counterSpell', filter: { any: true }, filterText: 'spell', manaAtNextMain: true, manaIfSubtype: subtype[0].toUpperCase() + subtype.slice(1).toLowerCase() }] };
+  }
   // Mana Drain's two sentences form ONE spell effect. Capture the target's
   // value while countering it; the main-phase transition owns the delayed
   // trigger. Exact text shape, so an unreadable rider still refuses the spell.
@@ -15878,6 +15933,8 @@ export const decisionServedActivated = (ability) => {
   if (['activated', 'loyalty'].includes(ability?.kind) && reflexiveSacrificeGate(ability)) return reflexivePayoffServed(reflexiveSacrificeGate(ability).then);
   // EDHREC cluster 268 — Liliana of the Dark Realms' −3: the sign is the rung's question.
   if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'pumpOrShrinkX') return true;
+  // EDHREC cluster 311 — an activated counter-unless-pay (engine/counterTax.js).
+  if (ability?.kind === 'activated' && ability.effects?.length === 1 && ability.effects[0].kind === 'counterUnlessPay') return true;
   // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (engine/resolutionCast.js).
   if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'lookCastFree') return true;
   // EDHREC cluster 266 — Mishra's Bauble's look and delayed draw (engine/peekTop.js).
@@ -19079,14 +19136,25 @@ export const toMutations = (ability, ctx = {}) => {
           filter: e.filter || { any: true },
           filterText: e.filterText || 'spell',
           ...(e.ifTargetColor ? {ifTargetColor:e.ifTargetColor} : {}),
-          ...(e.manaAtNextMain ? { manaAtNextMain: true, sourceName: sourceCard?.name || 'Counterspell' } : {}),
+          ...(e.manaAtNextMain ? { manaAtNextMain: true, sourceName: sourceCard?.name || 'Counterspell', ...(e.manaIfSubtype ? { manaIfSubtype: e.manaIfSubtype } : {}) } : {}),
           ...(e.drawAtNextUpkeep ? { drawAtNextUpkeep: e.drawAtNextUpkeep, sourceName: sourceCard?.name || 'Counterspell' } : {}),
           ...(e.lifeLossCreatures ? { lifeLossCreatures: true } : {}),
           // EDHREC — Force of Negation: exile the countered spell instead.
           ...(e.exileInstead ? { exileInstead: true } : {}),
           // EDHREC cluster 270 — Delay: exiled with time counters, suspended.
-          ...(e.suspendInstead ? { suspendInstead: e.suspendInstead } : {})
+          ...(e.suspendInstead ? { suspendInstead: e.suspendInstead } : {}),
+          // EDHREC cluster 311 — Memory Lapse, Remand, Render Silent.
+          ...(e.libraryTopInstead ? { libraryTopInstead: true } : {}),
+          ...(e.handInstead ? { handInstead: true } : {}),
+          ...(e.castLockThisTurn ? { castLockThisTurn: true, sourceName: sourceCard?.name || 'Counterspell' } : {})
         });
+        // EDHREC cluster 311 — Reject Imperfection: "If that spell's mana value
+        // was 3 or less, proliferate." Read off the target as it resolves.
+        if (e.proliferateIfMvAtMost !== undefined) {
+          const aimed = (state?.stack || []).find(s => s.instanceId === targetId || s.card?.instanceId === targetId) || (!targetId ? (state?.stack || []).at(-1) : null);
+          if (aimed && !aimed.isAbility && !aimed.isTrigger && spellManaValue(aimed.card || {}) <= e.proliferateIfMvAtMost)
+            out.push({ type: 'PROLIFERATE', controller, sourceName: sourceCard?.name || 'Proliferate' });
+        }
         break;
       case 'delayedUpkeepDraw':
         out.push({ type: 'SCHEDULE_UPKEEP_DRAW', controller, who: controller, amount: e.amount, sourceName: sourceCard?.name });

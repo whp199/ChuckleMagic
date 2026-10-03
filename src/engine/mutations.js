@@ -6100,7 +6100,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           }
           // An uncounterable spell is still a legal target. Mana Drain's
           // delayed effect happens even when the counter cannot (CR 609.3).
-          if (mut.manaAtNextMain && !target.countered) {
+          // EDHREC cluster 311 — Mana Sculpt's mana only with a Wizard.
+          const manaGate = !mut.manaIfSubtype || (updated[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut &&
+            new RegExp(`\\b${mut.manaIfSubtype}\\b`, 'i').test(c.typeLine || ''));
+          if (mut.manaAtNextMain && manaGate && !target.countered) {
             const amount = spellManaValue(target.card);
             updated.delayedMana = [...(updated.delayedMana || []), {
               controller, sourceName: mut.sourceName, amount
@@ -6147,17 +6150,26 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (!isEliminated(updated, owner)) {
               // EDHREC — Force of Negation's rider exiles the countered spell.
               const toExile = target.exileOnResolve || castExileFor(target.card) || mut.exileInstead === true || Number(mut.suspendInstead) > 0;
-              const destination = zoneKey(owner, toExile ? 'Exile' : 'Graveyard');
+              // EDHREC cluster 311 — Remand's hand and Memory Lapse's library
+              // top (an exile the spell's own cast imposes still wins).
+              const elsewhere = !toExile && (mut.handInstead ? 'Hand' : mut.libraryTopInstead ? 'Library' : null);
+              const destination = zoneKey(owner, toExile ? 'Exile' : elsewhere || 'Graveyard');
               const filed = restoreCastFace(endBestow(card));
               // EDHREC cluster 270 — Delay: exiled with time counters, and it
               // gains suspend if it has none (engine/suspend.js takes it on).
               const suspendedCard = Number(mut.suspendInstead) > 0 ? { ...filed, counters: { ...normalizeCounters(filed), time: Number(mut.suspendInstead) },
                 ...(hasSuspend(filed) ? {} : { keywords: [...(filed.keywords || []), 'Suspend'] }) } : filed;
-              updated[destination] = [...(updated[destination] || []), suspendedCard];
+              updated[destination] = elsewhere === 'Library' ? [suspendedCard, ...(updated[destination] || [])] : [...(updated[destination] || []), suspendedCard];
             }
           }
-          logs.push(`"${card?.name}" is countered and leaves the stack${isCard ?
-            (Number(mut.suspendInstead) > 0 ? ` for exile with ${mut.suspendInstead} time counters on it` : (target.exileOnResolve || mut.exileInstead === true) ? ' for exile' : ' for its owner’s graveyard') : ''}.`);
+          const counteredTo = Number(mut.suspendInstead) > 0 ? ` for exile with ${mut.suspendInstead} time counters on it` : (target.exileOnResolve || mut.exileInstead === true || castExileFor(target.card)) ? ' for exile'
+            : mut.handInstead ? ' for its owner’s hand' : mut.libraryTopInstead ? ' for the top of its owner’s library' : ' for its owner’s graveyard';
+          logs.push(`"${card?.name}" is countered and leaves the stack${isCard ? counteredTo : ''}.`);
+          // EDHREC cluster 311 — Render Silent: its controller can't cast spells this turn.
+          if (mut.castLockThisTurn && !isEliminated(updated, target.controller)) {
+            updated.castLockThisTurn = [...(updated.castLockThisTurn || []), { seat: target.controller, self: true, scope: 'spells', source: mut.sourceName || null }];
+            logs.push(`${labelFor(target.controller)} can't cast spells this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          }
           applyLifeRider();
           // EDHREC cluster 178 — "Whenever a spell or ability you control
           // counters a spell" (Baral): a spell, not an ability, was countered.

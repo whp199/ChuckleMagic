@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.65.0: cluster 311 — counterspells
+(2026-10-03).** [The milestone](milestones/edhrec-counterspells-311.md):
+counterspells: the countered card's other destinations (Memory Lapse, Remand),
+Render Silent's lock, Reject Imperfection's proliferate, Dazzling Denial's
+Bird tax and Spell Stutter's Faerie tax, Spellstutter Sprite's Faerie-sized
+counter, the activated taxes (Malevolent Hermit, Vodalian Hexcatcher,
+Frontline Medic), Tale's End's and Spider-Sense's targets, and Mana Sculpt's
+Wizard-gated mana. Top 3,000 5,421 → 5,422 served rows (2,749 executable,
+unchanged); top 5,000 4,153 → 4,164 and 8,404 → 8,417. 15,046 passing tests
+plus one expected failure across 868 files; the browser drive and a four-seat
+Practice game (118 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 312.
+
 **Development checkpoint after 0.65.0: cluster 310 — energy (2026-10-03).**
 [The milestone](milestones/edhrec-energy-310.md): energy: "Pay {E}" by symbol
 (Aether Hub, Solar Transformer, whose colour the engine seats buy only when
