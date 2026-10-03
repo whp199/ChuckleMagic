@@ -6326,6 +6326,9 @@ export const soleRevealPiles = abilities => abilities?.length===1 && abilities[0
 // EDHREC cluster 112 — the tempting offer as a spell's ONLY effect (Tempt with Discovery).
 export const soleTemptingOffer = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='temptingOfferSearch'
   ? abilities[0].effects[0] : null;
+// EDHREC cluster 275 — the tempting offer of plain effects (Tempt with Bunnies).
+export const soleTemptingOfferEffects = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='temptingOffer'
+  ? abilities[0].effects[0] : null;
 export const soleMillReanimate = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='millThenReanimate'
   ? abilities[0].effects[0] : null;
 
@@ -8968,6 +8971,31 @@ export const parseEffectAtoms = (right) => {
   const breach=wholeText.match(/^each player mills (one|two|three|four|five|six|seven|eight|nine|ten|\d+) cards?\. For each player, choose a (creature|creature or planeswalker) card in that player['’]s graveyard\. Put those cards onto the battlefield under your control\.(?: Then each creature you control becomes an? ([A-Z][\w-]*) in addition to its other types\.)?$/i);
   if(breach&&toCount(breach[1])!==null)return [{kind:'millThenReanimate',amount:toCount(breach[1]),perPlayer:true,
     types:/planeswalker/i.test(breach[2])?['creature','planeswalker']:['creature'],...(breach[3]?{addTypes:[breach[3]]}:{}),raw:wholeText}];
+  // EDHREC cluster 275 — a tempting offer of plain effects (Tempt with
+  // Bunnies, Vengeance, Glory; engine/temptingOffers.js): the caster's
+  // effect, the opponents' (read as their own: "they control" is "you
+  // control"), and the caster's again per acceptor. Every part must emit
+  // inline and aim at nothing.
+  // EDHREC cluster 275 — and Tempt with Reflections' leading "Choose target
+  // creature you control.": every "copy of that creature" is of that target.
+  { const offer = wholeText.match(/^tempting offer [—–-] (?:choose target ([a-z ]+?)\.\s+)?(.+?)\.\s+(?:then )?each opponent may (.+?)\.\s+for each opponent who does, (.+?)\.?$/i);
+    if (offer) {
+      const aimed = offer[1] ? offer[1].toLowerCase() : null;
+      const plain = atoms => atoms.length > 0 && atoms.every(a => a.kind !== 'unparsed' && !RUNG_ONLY_EFFECT_KINDS.includes(a.kind) &&
+        !(TARGETING_KINDS[a.kind] && /\btarget\b/i.test(String(a.target || ''))));
+      // "Create X …" (Tempt with Vengeance) is the spell's own X: a tempting
+      // offer is always an instant or sorcery.
+      const read = text => parseEffectAtoms(text).map(a => {
+        const bare = a.kind === 'unparsed' ? bareXTokenSpec(a.raw) : null;
+        if (bare) return { ...bare, xFrom: { kind: 'spellX' }, raw: a.raw };
+        return aimed && a.kind === 'tokenCopyOfSubject' ? { kind: 'tokenCopyOfTarget', target: aimed, amount: 1, raw: a.raw } : a;
+      });
+      const you = read(offer[2]);
+      const them = read(offer[3].replace(/\bthey control\b/gi, 'you control').replace(/\btheir\b/gi, 'your'));
+      const bonus = read(offer[4].replace(/^you /i, '').replace(/ and you /gi, ' and '));
+      if (plain(you) && plain(them) && plain(bonus))
+        return [{ kind: 'temptingOffer', you, them, bonus, offerText: offer[3].trim(), ...(aimed ? { target: aimed } : {}), raw: wholeText }];
+    } }
   // EDHREC cluster 112 — Tempt with Discovery: the tempting offer. Read whole
   // and served by engine/temptingOffer.js: the caster's land, each opponent's
   // may, one more land for the caster per opponent who accepted.
@@ -13004,7 +13032,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // EDHREC cluster 110 — the counter division on the trigger (Forgotten Ancient).
   'dividedCounters',
   // EDHREC cluster 112 — the tempting offer (Tempt with Discovery), engine/temptingOffer.js.
-  'temptingOfferSearch',
+  'temptingOfferSearch', 'temptingOffer',
   'returnControlledLand',
   'returnDepartedSelf',
   'returnDepartedBattlefield',
@@ -13253,6 +13281,8 @@ export const compiledSpellEffects = (card) => {
   // EDHREC cluster 112 — the tempting offer (Tempt with Discovery) escapes for
   // its rung, engine/temptingOffer.js, which asks each opponent and searches.
   if (soleTemptingOffer(abilities)) return abilities;
+  // EDHREC cluster 275 — a tempting offer of plain effects (engine/temptingOffers.js).
+  if (soleTemptingOfferEffects(abilities)) return abilities;
   if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
   // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
   // stamp a window whose expiry only the live turn ordinal knows.
@@ -15586,6 +15616,10 @@ const spellTargetSpecOf = (card) => {
     // EDHREC cluster 272 — and a spell that copies a target ability (Vantress
     // Visions): the copy rung's own stack spec.
     const copy = targetedCopySpec(ability); if (copy) return copy;
+    // EDHREC cluster 275 — Tempt with Reflections aims at the creature every copy is of.
+    { const offer = ability.effects?.length === 1 && ability.effects[0].kind === 'temptingOffer' && ability.effects[0].target ? ability.effects[0] : null;
+      const spec = offer && TARGETING_KINDS.tokenCopyOfTarget?.({ kind: 'tokenCopyOfTarget', target: offer.target });
+      if (spec) return spec; }
     const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
     const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
     const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;

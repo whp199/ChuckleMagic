@@ -755,7 +755,7 @@ const classify = (card, engine) => {
     // Multiverse's per-player form; engine/millReanimate.js) and the tempting
     // offer (Tempt with Discovery; engine/temptingOffer.js): decision rungs,
     // asked of the shape answers the rungs read.
-    if (engine.abilities.soleMillReanimate?.(compiled) || engine.abilities.soleTemptingOffer?.(compiled)) return { bucket: 'spellExecutes', executable: true };
+    if (engine.abilities.soleMillReanimate?.(compiled) || engine.abilities.soleTemptingOffer?.(compiled) || engine.abilities.soleTemptingOfferEffects?.(compiled)) return { bucket: 'spellExecutes', executable: true };
     // Fixed target sessions also emit in the resolution rung, after the
     // announced targets have been rechecked (Return to Dust, Hex).
     if (engine.abilities.fixedSpellTargetSpec?.(card, PROBE_STATE, 'player')) return { bucket: 'spellExecutes', executable: true };
@@ -1378,6 +1378,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && A.chainCopySpellShape?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 112 — the tempting offer's row: each opponent's answer and the caster's searches are the rung's (engine/temptingOffer.js).
     if (a.kind === 'spell' && A.soleTemptingOffer?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
+    // EDHREC cluster 275 — a tempting offer of plain effects (engine/temptingOffers.js).
+    if (a.kind === 'spell' && A.soleTemptingOfferEffects?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 106 — Last March of the Ents' draw-then-put: the put rung
     // asks the human or puts for the engine seat (taught at the card level in
     // that cluster; this row was scored dead while the rung served it).

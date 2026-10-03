@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.58.0: cluster 275 — tempting offers
+(2026-10-03).** [The milestone](milestones/edhrec-tempting-offers-275.md):
+a tempting offer of plain effects (Tempt with Bunnies, Vengeance, Glory and
+Reflections) is read as the caster's effect, the opponents' (in their own
+words) and the caster's again (`engine/temptingOffers.js`); each opponent
+answers in turn order — a human by a yes/no question that survives save and
+resume, an engine seat accepting when not ahead of the caster — and the
+caster repeats the effect per acceptor. Top 3,000 2,704 → 2,706 executable,
+5,328 → 5,330 served rows. 14,463 passing tests plus one expected failure
+across 832 files; the browser drive and a four-seat Practice game (141
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 276.
+
 **Development checkpoint after 0.58.0: cluster 274 — mana that remembers
 how it was spent (2026-10-03).** [The milestone](milestones/edhrec-spent-mana-274.md):
 a mana ability's rider ("When that mana is spent to cast …, copy that

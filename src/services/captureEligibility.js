@@ -55,7 +55,7 @@ import {blockChooserFor} from '../engine/blockingControl';
 import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
 import {madnessCard} from '../engine/madness';
-import {compiledSpellEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast,isTransformRider,LIVE_COUNT_KINDS} from '../engine/abilities';
+import {compiledSpellEffects,soleTemptingOfferEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast,isTransformRider,LIVE_COUNT_KINDS} from '../engine/abilities';
 import {imprintCandidates} from '../engine/imprintHand';
 import {matchTriggeredAbilities} from '../engine/abilityTriggers';
 import {tapAttackCandidates} from '../engine/tapAttackResolution';
@@ -1053,6 +1053,16 @@ const knownRequest = (state, key, request) => {
         request.cards.length===ids.length&&request.cards.every((c,i)=>c.instanceId===ids[i]&&c.name===library.find(l=>l.instanceId===c.instanceId)?.name)&&
         (data.stage!=='choose'||!data.bottomIds.length&&!data.topOrder.length&&!data.bottomOrder.length)&&
         (data.stage!=='bottom'||data.topOrder.length+data.bottomIds.length===data.lookedIds.length);
+    }
+    // EDHREC cluster 275 — a tempting offer's yes/no to a human opponent (engine/temptingOffers.js).
+    if (request.resumeKey === 'temptingOfferEffects') {
+      const item = stackItem(data?.item?.instanceId), shape = data?.shape;
+      return request.type === 'resolutionChoice' && request.kind === 'options' && human(request.who) && request.who === request.audience &&
+        request.who !== request.controller && request.min === 1 && request.max === 1 && strings(request.labels) && request.labels.length === 2 &&
+        record(item) && card(item.card) && item.controller === request.controller && data.item.controller === request.controller &&
+        record(shape) && shape.kind === 'temptingOffer' && JSON.stringify(shape) === JSON.stringify(soleTemptingOfferEffects(compiledSpellEffects(item.card))) &&
+        Array.isArray(data.previousStack) && Array.isArray(request.remainingSeats) && request.remainingSeats.every(atTable) &&
+        Array.isArray(request.answers) && request.answers.every(answer => record(answer) && atTable(answer.seat) && Number.isInteger(answer.answer));
     }
     if (request.type !== 'resolutionChoice' || request.kind !== 'cards' || !choiceCards(request) ||
         !human(request.who) || !atTable(request.controller) || !record(data) ||

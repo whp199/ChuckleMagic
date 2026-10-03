@@ -101,6 +101,7 @@ import {loyaltyChoiceShape,resolveLoyaltyChoice} from './loyaltyChoices';
 import {addArtifactReturnEmblem} from './artifactEmblem';
 import {resolveCopyInstruction,resolveTargetedStackCopy} from './copyTriggerResolution';
 import {copyTargetSlots} from './copyTargets';
+import {resolveTemptingOfferEffects} from './temptingOffers';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget,sameNameTargetSpec,triggeredFlatDamageTargetSpec} from './zoneTargets';
@@ -222,7 +223,7 @@ import {
   soleInlineDiceShape, soleRollTwoChoose, soleBecomeCopyFromGraveyard,
   // 0.8.4 S16 — the copy-a-spell shapes and the spell spec the retarget ask
   // is validated against.
-  soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec,
+  soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec, soleTemptingOfferEffects,
   // EDHREC cluster 66 — Gitaxian Probe's look (engine/cardSelectionShape.js).
   lookHandSpellShape,
   // 0.8.5 S19 — an ability naming two targets with different specs (Oko's −5).
@@ -2269,6 +2270,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   const opponentSequence=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='opponentSequence')?.effects[0];
   if(opponentSequence)return resolveOpponentSequence(state,item,opponentSequence,ctx);
   if (consultationForItem(item)) return resolveConsultation(state,item,ctx);
+  // EDHREC cluster 275 — a tempting offer of plain effects (engine/temptingOffers.js).
+  if (!card.isAbility && !card.isTrigger) { const offer = soleTemptingOfferEffects(compiledSpellEffects(card)); if (offer) return resolveTemptingOfferEffects(state, item, offer, ctx); }
   if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
   if (targetedCopyShape(card.ability)) return resolveTargetedStackCopy(state,item,ctx);
   // EDHREC cluster 272 — a SPELL whose one effect copies a target activated or
