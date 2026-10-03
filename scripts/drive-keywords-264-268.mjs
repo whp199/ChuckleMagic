@@ -1,0 +1,101 @@
+// The top-1,000 holdouts through the table (EDHREC cluster 264), and the
+// later clusters' flows (265–268).
+import assert from 'node:assert/strict';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { openTable } from './lib/table-drive.mjs';
+const OUT = process.env.DRIVE_OUT || 'output/cluster264';
+await mkdir(OUT, { recursive: true });
+const t = await openTable({ scenario: 'keywords-264-268', fixtures: ['edhrec-top-thousand-264'] });
+const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
+const SPECIMEN = 'Hydroelectric Specimen // Hydroelectric Laboratory';
+// Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
+const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+try {
+  await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  let s;
+
+  // 264a — Buster Sword: the equipped Grizzly Bears (5/4) connects; the
+  // player draws, and of the hand only Serra Angel (mana value 5) is offered
+  // to cast for free — Shivan Dragon costs 6.
+  await t.load({ hand: ['Serra Angel', 'Shivan Dragon'], battlefield: ['Grizzly Bears', { name: 'Buster Sword', attachedToName: 'Grizzly Bears' }], library: Array(8).fill('Island') }, { phase: 'declareAttackers' });
+  await t.act("attack('Grizzly Bears','ai')");
+  await t.act('holdAi(false)');
+  await walk(`p?.kind==='resolutionCast'`, 'the free cast window');
+  assert.deepEqual((await t.prompt()).cards, ['Serra Angel'], 'only Serra Angel fits the 5 damage');
+  await shot('264-buster-window');
+  await t.act('chooseModes(0)');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Serra Angel')`, 'Serra Angel resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, 35, 'five combat damage');
+  assert.deepEqual(s.playerHand.map(c => c.name).sort(), ['Island', 'Shivan Dragon'], 'drew a card; the Dragon stays');
+  console.log('PASS 264a: Buster Sword — the Bears connect for 5, the player draws, and casts Serra Angel free; Shivan Dragon is not offered.');
+
+  // 264b — Saw in Half on the player's own Mulldrifter: two 1/1 token copies,
+  // and each one's entry draws two cards.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Saw in Half'], battlefield: ['Swamp', 'Swamp', 'Swamp', 'Mulldrifter'], library: Array(8).fill('Island') }, { phase: 'main1' });
+  await t.act("cast('Saw in Half')");
+  await t.aimAt('Mulldrifter', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&c.name==='Mulldrifter').length===2`, 'the two copies');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Mulldrifter'), 'the Mulldrifter died');
+  assert.equal(s.playerHand.length, 4, 'each copy drew two');
+  for (const c of s.playerBattlefield.filter(c => c.isToken)) assert.equal(`${c.power}/${c.toughness}`, '1/1', 'half of 2/2');
+  await shot('264-saw-in-half');
+  console.log('PASS 264b: Saw in Half destroys the Mulldrifter; two 1/1 token copies enter and draw two cards each.');
+
+  // 264c — Sword of Hearth and Home: the equipped Bears connect; the player
+  // blinks Mulldrifter (draws two) and puts a basic land onto the battlefield.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Grizzly Bears', { name: 'Sword of Hearth and Home', attachedToName: 'Grizzly Bears' }, 'Mulldrifter'], library: [...Array(8).fill('Island'), 'Plains'] }, { phase: 'declareAttackers' });
+  s = await t.raw();
+  const drifterBefore = s.playerBattlefield.find(c => c.name === 'Mulldrifter');
+  await t.act("attack('Grizzly Bears','ai')");
+  await t.act('holdAi(false)');
+  await walk(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the blink target');
+  await t.act("target('Mulldrifter','player')");
+  await t.progress(`!!document.querySelector('[data-search-card="Plains"]')||s.isSearchingLibrary`, 'the land search');
+  await t.cdp.until(`return !!document.querySelector('[data-search-card="Plains"]');`, 10000, 'the library open');
+  await t.cdp.evaluate(`document.querySelector('[data-search-card="Plains"]').click();`);
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/Confirm/i.test(b.textContent)&&!b.disabled);`, 5000, 'confirmable');
+  await button('/Confirm/i');
+  await t.progress(`!s.stack.length&&!p&&!s.isSearchingLibrary&&s.playerBattlefield.some(c=>c.name==='Plains')`, 'the land enters');
+  s = await t.raw(); t.noFallback(s);
+  const drifterAfter = s.playerBattlefield.find(c => c.name === 'Mulldrifter');
+  assert.ok(drifterAfter && drifterAfter.enteredAt !== drifterBefore.enteredAt, 'the Mulldrifter returned as a new object');
+  assert.equal(s.playerHand.length, 2, 'its entry drew two');
+  assert.ok(!s.playerBattlefield.find(c => c.name === 'Plains').tapped, 'the Plains enters untapped');
+  assert.equal(s.aiLife, 36, 'four combat damage');
+  await shot('264-hearth-and-home');
+  console.log('PASS 264c: Sword of Hearth and Home — the player blinks Mulldrifter (draws two) and puts a Plains onto the battlefield untapped.');
+
+  // 264d — Hydroelectric Specimen: the opponent's Lightning Bolt aims at the
+  // player's Grizzly Bears; the player flashes in the Specimen, aims its
+  // entry at the Bolt and moves the Bolt onto the Specimen (1/4).
+  await t.act('holdAi(true)');
+  await t.load({ hand: [SPECIMEN], battlefield: ['Grizzly Bears', 'Island', 'Island', 'Island'], library: Array(8).fill('Island') },
+    { phase: 'main1', activePlayer: 'ai', priority: 'ai', ai: { ...t.base.ai, hand: ['Lightning Bolt'], mana: { R: 1 }, battlefield: [], library: Array(8).fill('Mountain') } });
+  s = await t.raw();
+  const bears = s.playerBattlefield.find(c => c.name === 'Grizzly Bears');
+  await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:${JSON.stringify(s.aiHand[0].instanceId)},targetCardId:${JSON.stringify(bears.instanceId)}}])`);
+  await t.cdp.until(`const s=window.__chuckle.state;return s.stack.some(i=>i.card.name==='Lightning Bolt')&&s.priorityPlayer==='player';`, 15000, 'the Bolt on the stack');
+  await t.act(`cast(${JSON.stringify(SPECIMEN)})`);
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(p?.kind==='faceChoice'){window.__chuckle.do.chooseFace(0);return false;}return s.stack.some(i=>i.card.name==='Hydroelectric Specimen'||i.card.name===${JSON.stringify(SPECIMEN)});`, 10000, 'the Specimen cast');
+  await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the entry target');
+  s = await t.raw();
+  const boltItem = s.stack.find(i => i.card.name === 'Lightning Bolt');
+  await t.cdp.evaluate(`document.querySelector('[data-cm-stack-item="${boltItem.instanceId}"]').click();`);
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='changeTarget'`, 'the change-target choice');
+  await shot('264-specimen-choice');
+  await button('/^Target 1: Grizzly Bears/');
+  await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]/.test(b.textContent.trim()));`, 5000, 'Resolve');
+  await button('/^Resolve [(]/');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.length+s.aiGraveyard.length>0&&s.aiGraveyard.some(c=>c.name==='Lightning Bolt')`, 'the Bolt resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => c.instanceId === bears.instanceId), 'the Bears live');
+  const specimen = s.playerBattlefield.find(c => /^Hydroelectric Specimen/.test(c.name));
+  assert.equal(specimen?.damageMarked, 3, 'the Specimen took the Bolt');
+  assert.ok(s.logHistory.some(l => /\[Redirect\].*"Grizzly Bears" to "Hydroelectric Specimen/.test(l)), 'the redirect is logged');
+  console.log("PASS 264d: Hydroelectric Specimen's entry moves the opponent's Lightning Bolt from the Grizzly Bears onto the Specimen.");
+} catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

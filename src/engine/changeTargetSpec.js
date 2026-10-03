@@ -40,7 +40,8 @@ export const stackTargetCount = (item) => {
 export const changeTargetSpec = (ability, excludeStackId = null) => {
   const atom = changeTargetShape(ability);
   if (!atom) return null;
-  const filter = { any: true, allowAbilities: !!atom.allowAbilities };
+  // EDHREC cluster 264 — "target instant or sorcery spell" (Hydroelectric Specimen).
+  const filter = atom.include ? { include: atom.include } : { any: true, allowAbilities: !!atom.allowAbilities };
   return {
     zone: 'stack', hint: atom.filterText, excludeStackId, counterFilter: filter,
     legal: (item, _statics, state) => !!item && !item.countered && item.instanceId !== excludeStackId &&

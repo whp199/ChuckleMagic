@@ -3660,8 +3660,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // what may be copied; a trigger or ability item is never a spell.
       if (targeting.zone === 'stack') {
         const stackSpec = wrapperCard?.ability ? triggerTargetSpec(wrapperCard.ability) : null;
-        if (targetCard.isTrigger || targetCard.isAbility || (stackSpec && !stackSpec.legal(targetCard))) {
+        // EDHREC cluster 264 — a counter-filter spec (Hydroelectric
+        // Specimen's change of target) reads the stack ITEM, not its card.
+        const stackNow = gameStateRef.current || gameState;
+        const stackEntry = stackSpec?.counterFilter ? (stackNow.stack || []).find(i => i.instanceId === targetCard.instanceId || i.card?.instanceId === targetCard.instanceId) : null;
+        const stackLegal = !stackSpec || (stackSpec.counterFilter ? !!stackEntry && stackSpec.legal(stackEntry, null, stackNow, 'player') : stackSpec.legal(targetCard));
+        if (targetCard.isTrigger || targetCard.isAbility || !stackLegal) {
           notifyRule(`"${targetCard.name}" isn't a legal target — that ability targets ${stackSpec?.hint || 'a spell'}.`);
+          return;
+        }
+        // …and that is the whole question: the card-level check below would ask it of the card.
+        if (stackSpec?.counterFilter) {
+          setTargeting(null);
+          completeTargeting(targeting, targetCard);
           return;
         }
       }

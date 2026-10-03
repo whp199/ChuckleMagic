@@ -5,6 +5,23 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.56.0: cluster 264 — four top-1,000
+holdouts (2026-10-02).** [The
+milestone](milestones/edhrec-top-thousand-264.md): Buster Sword draws and
+opens the hand's free-cast window capped by the combat damage (the
+event's amount); Saw in Half reads its own destroy's casualty ledger, so
+only a creature that died gives its controller two token copies at half its
+last-known power and toughness, rounded up (HALF_COPIES_IF_DIED); Sword of
+Hearth and Home's blink of a creature its controller owns is a search rider
+(the human clicks it or none, an engine seat blinks its best entry
+creature); Hydroelectric Specimen's entry takes the change-the-target rung
+with the source as the one new target, and a stack click is checked against
+the stack item. Top 1,000 989 → 991 executable buckets, 1,811 → 1,815
+served rows. 14,300 passing tests plus one expected failure across 821
+files; the browser drive (`drive-keywords-264-268.mjs`) and a four-seat
+Practice game (102 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 265.
+
 **Release 0.56.0 — Robots and Recursion (2026-10-02).** [The release
 notes](milestones/robots-and-recursion-0560.md): clusters 259 (assist and
 cipher), 260 (More Than Meets the Eye, living metal and convert), 261

@@ -47,7 +47,8 @@ import {borrowedArtifactSpec} from './borrowedAbilities';
 import {resolveBorrowedAbilities} from './borrowedAbilityResolution';
 import {targetRedirectionShape} from './targetRedirectionSpec';
 import {resolveTargetRedirection} from './targetRedirection';
-import { resolveChangeTarget,changeTargetForItem } from './changeTarget';
+import { resolveChangeTarget,changeTargetForItem,resolveTriggerChangeTarget } from './changeTarget';
+import { soleChangeTarget } from './changeTargetSpec';
 import {cycleCounterShape} from './cycleCounterShape';
 import {resolveCycleCounters} from './cycleCounterResolution';
 import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
@@ -3255,9 +3256,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (handCast) {
     const pre = toMutations({ effects: handCast.pre }, { state, controller, sourceCard: card.originalCard || card });
     const drawn = pre.length ? applyMutations(state, pre, controller, ctx) : state;
+    // EDHREC cluster 264 — Buster Sword's "less than or equal to that
+    // damage": the firing event's amount.
     const limit = handCast.maxManaValue === 'attackers'
       ? allOf(drawn, 'Battlefield').filter(c => c.attacking && !c.phasedOut).length
-      : handCast.maxManaValue;
+      : handCast.maxManaValue === 'eventAmount'
+        ? Math.max(0, eventAmountOf(item.triggerContext?.eventType, item.triggerContext?.payload, card.ability) || 0)
+        : handCast.maxManaValue;
     const next = beginHandResolutionCast(drawn, item, limit, handCast.types);
     return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
   }
@@ -3462,11 +3467,27 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       subject: item.triggerContext.subject?.instanceId ? item.triggerContext.subject : original,
       ...item.triggerContext.payload, state
     });
+    // EDHREC cluster 264 — a search whose rider is the target (Sword of
+    // Hearth and Home's blink) is the search rung's, below.
     const targetedAbility = abilities.find(a => triggerTargetSpec(a) &&
-      !(a.effects || []).some(e => e.kind === 'unparsed' || e.kind === 'chooseOne'));
+      !(a.effects || []).some(e => e.kind === 'unparsed' || e.kind === 'chooseOne') &&
+      !(soleSearchSpec([a])?.riderEffects || []).some(e => e.kind === 'blinkOwned'));
     if (targetedAbility) {
       const spec = triggerTargetSpec(targetedAbility, original);
       let targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+      // EDHREC cluster 264 — Hydroelectric Specimen: "you may change the
+      // target of target instant or sorcery spell with a single target to
+      // this creature" — the change-the-target rung (engine/changeTarget.js).
+      if (spec.zone === 'stack' && spec.counterFilter && targetedAbility.effects?.length === 1 && targetedAbility.effects[0].toSelf) {
+        const candidates = zoneTargetCandidates(state, { ...spec, excludeStackId: item.instanceId }, controller)
+          .map(c => (state.stack || []).find(i => i.instanceId === c.instanceId)).filter(Boolean);
+        const resolved = resolveTriggerChangeTarget({ state, item, card, controller, ctx, popStack,
+          shape: soleChangeTarget([targetedAbility]), candidates, chosenId: targetId });
+        if (resolved) return resolved;
+        if (!targetId && seatIsHuman(state, controller) && !ctx.skipTargeting && candidates.length > 0) return { handled: false };
+        return declineWith(targetId ? `[Fizzle] "${original.name}": its target is no longer on the stack.`
+          : `[Trigger] "${original.name}": no ${spec.hint} ${candidates.length > 0 ? 'chosen' : 'on the stack'} — it does nothing.`);
+      }
       // 0.8.4 S16 — a target on the STACK ("copy target instant or sorcery
       // spell", Dualcaster Mage). The click flow stamps the clicked spell's
       // CARD id; the AI takes the topmost legal spell, the one it is most
@@ -6881,7 +6902,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (guarded.length && toMutations({effects:guarded},{sourceCard:card,controller,state}).length === 0) return {handled:false};
     }
     if (spec) {
-      const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+      let targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+      // EDHREC cluster 264 — Sword of Hearth and Home's "up to one target
+      // creature you own": a human is asked through the table's click flow
+      // (Esc chooses none); an engine seat blinks its most valuable creature
+      // with an entry ability, never the one carrying the Sword, or none.
+      if (card.isTrigger && !targetId && (spec.riderEffects || []).some(e => e.kind === 'blinkOwned')) {
+        const original = card.originalCard || card, statics = computeStatics(state);
+        const own = (state[zoneKey(controller, 'Battlefield')] || []).filter(c => !c.phasedOut && !c.isToken &&
+          /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && (c.owner || controller) === controller &&
+          canTarget(original, controller, c, controller, statics));
+        if (seatIsHuman(state, controller)) { if (own.length && !ctx.skipTargeting) return { handled: false }; }
+        else targetId = own.filter(c => c.instanceId !== original.attachedTo && compileAbilities(c).some(a => a.kind === 'triggered' && /\benters\b/i.test(a.trigger || '') && !/\banother\b|\bland\b/i.test(a.trigger || '')))
+          .sort((a, b) => spellManaValue({ ...b, xValue: 0 }) - spellManaValue({ ...a, xValue: 0 }))[0]?.instanceId || null;
+      }
 
       // EDHREC cluster 139 — "For each creature exiled this way, its
       // controller searches …" (Winds of Abandon overloaded) and "That player
@@ -6930,7 +6964,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // this card — decline it whole rather than exile a creature for free.
       // EDHREC cluster 105 — a mass grant that found nothing to mark is not a
       // rider that failed; the removal riders still must have emitted.
-      if (riderEffects.some(e => e.kind !== 'massGrant') && riderMutations.length === 0) return { handled: false };
+      // EDHREC cluster 264 — nor is an "up to one" rider left without a target.
+      if (riderEffects.some(e => e.kind !== 'massGrant' && !(e.targetMin === 0 && !targetId)) && riderMutations.length === 0) return { handled: false };
 
       const sourceName = card.originalCard?.name || card.name;
       // EDHREC cluster 107 — Wishclaw Talisman's hand-over: the opponent who

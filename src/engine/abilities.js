@@ -5521,6 +5521,12 @@ const EFFECT_TEMPLATES = [
     re: /^change the target of target (spell or ability|spell) with a single target\.?$/i,
     build: (m) => ({ kind: 'changeTarget', mode: 'single', allowAbilities: /ability/i.test(m[1]), filterText: `${m[1]} with a single target` })
   },
+  // EDHREC cluster 264 — Hydroelectric Specimen's entry: "… to this
+  // creature". The one new target is the source; the rung offers nothing else.
+  {
+    re: /^change the target of target instant or sorcery spell with a single target to (?:this creature|~)\.?$/i,
+    build: () => ({ kind: 'changeTarget', mode: 'single', toSelf: true, include: ['instant', 'sorcery'], allowAbilities: false, filterText: 'instant or sorcery spell with a single target' })
+  },
   // "You may choose new targets …" reaches here WITHOUT its "you may" (the
   // may arm strips it and marks the atoms optional), so the inner form is
   // the one that matches; the outer form is kept for a direct parse.
@@ -6397,7 +6403,9 @@ export const matchesSearchFilter = (card, filter, statics=null) => {
 // "Creatures without flying can't block this turn"), which the caller emits
 // with the removal; one that finds no creature to mark emits nothing and is
 // not a refusal (resolution.js).
-const SERVICEABLE_SEARCH_RIDERS = new Set(['life', 'exileTarget', 'destroy', 'massGrant']);
+// EDHREC cluster 264 — and Sword of Hearth and Home's blink of a creature
+// its controller owns, which may have no target ("up to one").
+const SERVICEABLE_SEARCH_RIDERS = new Set(['life', 'exileTarget', 'destroy', 'massGrant', 'blinkOwned']);
 
 export const soleSearchSpec = (abilities) => {
   const all = (abilities || []).flatMap(a => a.effects || []);
@@ -7689,6 +7697,10 @@ const parseSentence = (sentence, depth = 0) => {
   // it.": one atom, the untap bound to the same object.
   const transformUntap = sentence.match(/^transform (this (?:land|creature|artifact|permanent|enchantment)|~), then untap it\.?$/i);
   if (transformUntap) return [{ kind: 'transformSelf', subjectName: transformUntap[1], untap: true, raw: sentence }];
+  // EDHREC cluster 264 — Buster Sword: draw, then a free spell from the hand
+  // whose mana value is at most the combat damage (the event's amount).
+  if (/^draw a card, then you may cast a spell from your hand with mana value less than or equal to that damage without paying its mana cost\.?$/i.test(sentence))
+    return [{ kind: 'draw', who: 'you', amount: 1, raw: sentence }, { kind: 'castFromHandFree', maxManaValue: 'eventAmount', raw: sentence }];
   // EDHREC cluster 260 — the Transformers' "… and convert it" (Flamewar's
   // counter) and "Convert Jetfire, then adapt 3": the instruction, then the
   // convert, or the convert, then the instruction.
@@ -8653,6 +8665,16 @@ export const parseEffectAtoms = (right) => {
       ...(grant[5] ? { counters: { '+1/+1': 1 } } : {}), ...(grant[6] ? { treasure: true } : {}), raw: wholeText }];
   }
   if(/^prevent all combat damage that would be dealt this turn\.?$/i.test(wholeText))return [{kind:'combatShield',raw:wholeText}];
+  // EDHREC cluster 264 — Sword of Hearth and Home: the blink of a creature
+  // its controller owns (up to one), then the basic land; both enter under
+  // its control. The search rung serves it, the blink as its rider.
+  if(/^exile up to one target creature you own, then search your library for a basic land card\. put both cards onto the battlefield under your control, then shuffle\.?$/i.test(wholeText))
+    return [{kind:'blinkOwned',target:'creature you own',targetMin:0,raw:wholeText},
+      {kind:'search',filter:{types:['land'],basicOnly:true},destination:'battlefield',tapped:false,amount:1,optional:false,raw:wholeText}];
+  // EDHREC cluster 264 — Saw in Half: the destroy, then two half-size token
+  // copies for the creature's controller if it died this way.
+  if(/^destroy target creature\. if that creature dies this way, its controller creates two tokens that are copies of that creature, except their power is half that creature['’]s power and their toughness is half that creature['’]s toughness\. round up each time\.?$/i.test(wholeText))
+    return [{kind:'destroy',target:'creature',raw:wholeText},{kind:'halfCopiesIfDied',amount:2,raw:wholeText}];
   const preventionReward=/^prevent all combat damage that would be dealt to you this turn\. For each 1 damage prevented this way, (create .+?)\.?$/i.exec(wholeText);
   if(preventionReward){const token=parseTokenSpec(preventionReward[1]);if(token)return [{kind:'combatShield',audience:'you',rewardToken:token,raw:wholeText}];}
   if(/^untap target attacking creature\. Prevent all combat damage that would be dealt to and dealt by that creature this turn\.?$/i.test(wholeText))
@@ -13198,6 +13220,9 @@ const TARGETING_KINDS = {
   suspectOrExile: specFor,
   // EDHREC cluster 216 — earthbend's "target land you control".
   earthbend: specFor,
+  // EDHREC cluster 264 — "up to one target creature you own": its
+  // controller's own side; the emitter checks the owner.
+  blinkOwned: e => ({ ...specFor({ ...e, target: 'creature you control' }), hint: 'creature you own', label: 'creature you own', prefersOwn: true }),
   // EDHREC cluster 219 — reconfigure's "another target creature you control".
   reconfigure: specFor,
   // EDHREC cluster 220 — modular's counters go on an artifact creature; an
@@ -15076,6 +15101,8 @@ export const decisionServedTrigger = (ability) => {
   if (/^whenever a player mills one or more creature cards$/i.test(ability.trigger || '') &&
       ability.effects?.length === 1 && ability.effects[0].kind === 'token') return true;
   if (counterTargetSpec(ability)) return true;
+  // EDHREC cluster 264 — Hydroelectric Specimen: the change-the-target rung.
+  if (ability.effects?.length === 1 && ability.effects[0].kind === 'changeTarget' && ability.effects[0].toSelf) return true;
   if (stackedEffectRequired(ability)) return true;
   if (ability.effects?.length === 1 && ability.effects[0].kind === 'combatRollRestrictions') return true;
   // 0.8.4 S16 — Reflections of Littjara: the copy rung reads the spell off
@@ -15241,6 +15268,8 @@ export const triggerTargetSpec = (ability, source = null) => {
   const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
   const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
   const redirect=targetRedirectionSpec(ability);if(redirect)return redirect;
+  // EDHREC cluster 264 — Hydroelectric Specimen's entry aims at a spell.
+  if((ability?.effects||[]).length===1&&ability.effects[0].kind==='changeTarget'&&ability.effects[0].toSelf)return changeTargetSpec(ability);
   const activatedDamage=activatedDamageTargetSpec(ability,source);if(activatedDamage)return activatedDamage;
   const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
   const entryDamage=entryDamageTargetSpec(ability,source);if(entryDamage)return entryDamage;
@@ -18727,6 +18756,27 @@ export const toMutations = (ability, ctx = {}) => {
       case 'turnGraveyardExile':
         out.push({ type: 'TURN_GRAVEYARD_EXILE', seat: controller, sourceName: sourceCard?.name || 'An effect' });
         break;
+      // EDHREC cluster 264 — Sword of Hearth and Home's blink: a creature the
+      // controller owns leaves and returns under the controller's control.
+      case 'blinkOwned': {
+        const hit = state && targetId ? findPermanent(state, targetId) : null;
+        if (!hit || asSeat(hit.card.owner || hit.seat, hit.seat) !== controller) break;
+        out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'exile' },
+          { type: 'MOVE_CARD', cardId: targetId, to: 'battlefield', controller, summoningSickness: true });
+        break;
+      }
+      // EDHREC cluster 264 — Saw in Half's copies, sized as the creature
+      // last existed and minted for its controller only if it died.
+      // The ledger its own destroy wrote says whether it died (an
+      // indestructible, regenerated or exiled-instead creature did not); the
+      // copiable values are read here, while it is still on the battlefield.
+      case 'halfCopiesIfDied': {
+        const key = casualtyKeyFor(idx);
+        const hit = key && state && targetId ? findPermanent(state, targetId) : null;
+        const spec = hit ? tokenCopySpec(hit.card, { controller: hit.seat, amount: e.amount || 2 }) : null;
+        if (spec) out.push({ type: 'HALF_COPIES_IF_DIED', casualtyKeyRead: key, token: spec, sourceName: sourceCard?.name || null });
+        break;
+      }
       // EDHREC cluster 263 — the attachment and its new host, as announced.
       case 'attachToTarget':
         if (targetIds.length === 2 && targetIds[0] !== targetIds[1])
@@ -19470,7 +19520,7 @@ export const toMutations = (ability, ctx = {}) => {
   // atom emitted. A writer that emitted nothing (a declined target) leaves no
   // key, and so its reader emits nothing.
   const hasCasualtyReader = (ability?.effects || []).some(e => CASUALTY_X_KINDS.has(e.xFrom?.kind) ||
-    e.kind === 'returnCasualty' || e.kind === 'lifeTargetToughness');
+    e.kind === 'returnCasualty' || e.kind === 'lifeTargetToughness' || e.kind === 'halfCopiesIfDied');
   let lastWriterKey = null;
   const tagCasualtyWriter = (e, before) => {
     if (!hasCasualtyReader || !CASUALTY_WRITER_KINDS.includes(e.kind)) return;

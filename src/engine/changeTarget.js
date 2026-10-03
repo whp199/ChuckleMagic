@@ -18,6 +18,8 @@ import { registerResumer } from './resumers';
 import { threatScores } from './threat';
 
 export const changeTargetForItem = item => {
+  // EDHREC cluster 264 — the trigger form (Hydroelectric Specimen's entry).
+  if(item?.card?.isTrigger)return item.card.ability?soleChangeTarget([item.card.ability]):null;
   const ordinary=soleChangeTarget(compiledSpellEffects(item?.card));if(ordinary)return ordinary;
   const modal=soleModalClause(item?.card);
   const mode=modal&&item.chosenModes?.length===1&&modal.modes[item.chosenModes[0]];
@@ -86,6 +88,22 @@ export const aiChangeTarget = (state, original, controller, options) => {
   return null;
 };
 
+/**
+ * EDHREC cluster 264 — Hydroelectric Specimen's "to this creature": an engine
+ * seat takes the one change when it pulls harm off its own permanent or face,
+ * or a gift off another seat's; anything else stays where it is.
+ */
+export const aiChangeTargetToSelf = (state, original, controller, options) => {
+  const option = options?.[0];
+  if (!option) return null;
+  const polarity = polarityOf(original);
+  if (polarity === POLARITY.HARM) return seatOfTarget(state, option.currentId) === controller ? option : null;
+  if (polarity === POLARITY.GIFT) return seatOfTarget(state, option.currentId) !== controller ? option : null;
+  return null;
+};
+
+const selfOptions = (state, original, selfId) => (changeTargetOptions(state, original) || []).filter(o => o.targetId === selfId);
+
 /** Does `original` aim harm at `controller`'s permanent (or face) with somewhere else to send it? */
 export const protectiveChangeTarget = (state, original, controller) => {
   if (!original || original.countered || original.controller === controller) return false;
@@ -144,18 +162,40 @@ export const resolveChangeTarget = ({ state, item, card, controller, ctx, popSta
   if (!original || original.countered) {
     return finish({ state, item, card, controller, ctx, shape, popStack, line: `[Fizzle] "${card.name}" — its target is no longer on the stack.` });
   }
-  const options = changeTargetOptions(state, original);
+  const every = changeTargetOptions(state, original);
   // An unreadable target structure belongs to manual resolution, not to a
   // successful no-op.
-  if (options === null) return { handled: false };
+  if (every === null) return { handled: false };
+  // EDHREC cluster 264 — "to this creature": the source is the one new target.
+  const selfId = shape.atom.toSelf ? (card.originalCard || card).instanceId : null;
+  const options = selfId ? every.filter(o => o.targetId === selfId) : every;
   if (options.length === 0) {
     return finish({ state, item, card, controller, ctx, shape, popStack, line: `[Redirect] "${card.name}" cannot change a target of "${original.card.name}" — nothing else is a legal target.` });
   }
   if (!seatIsHuman(state, controller)) {
-    const pick = aiChangeTarget(state, original, controller, options) || (shape.atom.optional ? null : options[0]);
+    const pick = selfId ? aiChangeTargetToSelf(state, original, controller, options)
+      : aiChangeTarget(state, original, controller, options) || (shape.atom.optional ? null : options[0]);
     return settle({ state, item, card, controller, ctx, shape, popStack, option: pick });
   }
   return {handled:true,state:{...state,pendingResolutionChoice:makeChangeTargetRequest(state,item,shape,options)}};
+};
+
+/**
+ * EDHREC cluster 264 — the trigger rung (Hydroelectric Specimen): the spell
+ * the trigger targets is stamped on the item as its stack id, then the same
+ * rung runs. An engine seat that chose nothing yet takes the spell whose
+ * change it wants, else the topmost (and keeps its targets). Null when no
+ * spell is targeted.
+ */
+export const resolveTriggerChangeTarget = ({ state, item, card, controller, ctx, popStack, shape, candidates, chosenId }) => {
+  const selfId = (card.originalCard || card).instanceId;
+  let target = chosenId ? candidates.find(i => i.instanceId === chosenId || i.card?.instanceId === chosenId) || null : null;
+  if (!target && !chosenId && !seatIsHuman(state, controller))
+    target = [...candidates].reverse().find(c => aiChangeTargetToSelf(state, c, controller, selfOptions(state, c, selfId))) || candidates.at(-1) || null;
+  if (!target) return null;
+  const patched = { ...item, targetCardId: target.instanceId };
+  const next = { ...state, stack: (state.stack || []).map(i => i.instanceId === item.instanceId ? patched : i) };
+  return resolveChangeTarget({ state: next, item: patched, card, controller, ctx, popStack, shape });
 };
 
 const makeChangeTargetRequest=(state,item,shape,options)=>{

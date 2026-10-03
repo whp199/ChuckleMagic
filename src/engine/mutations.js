@@ -5448,6 +5448,22 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // graveyard (a token is no card; a card exiled instead by Rest in
         // Peace was never put there), still there. An engine seat takes the
         // biggest; a human with a choice is asked, and the batch waits.
+        // EDHREC cluster 264 — Saw in Half: if its destroy put the creature
+        // into a graveyard, the controller it had then creates the copies,
+        // each with half its last-known power and toughness, rounded up.
+        case 'HALF_COPIES_IF_DIED': {
+          const name = mut.sourceName || resolvingCard?.name || 'Effect';
+          const [record] = casualtiesFor([...(mut.priorCasualties || []), ...batchCasualties], { key: mut.casualtyKeyRead, zone: 'graveyard' });
+          if (!record || !mut.token) { logs.push(`"${name}": the creature did not die — no copies.`); break; }
+          const seat = asSeat(record.controller, 'player');
+          if (!seatsOf(updated).includes(seat) || isEliminated(updated, seat)) break;
+          const half = n => Math.ceil((Number(n) || 0) / 2) + 0;
+          const token = { ...mut.token, controller: seat, power: half(record.power), toughness: half(record.toughness) };
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, [token], seat, { ...ctx, resolvingCard: null });
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
         case 'RETURN_CASUALTY': {
           const seat = asSeat(mut.controller || controller, 'player');
           if (!seatsOf(updated).includes(seat) || isEliminated(updated, seat)) break;
