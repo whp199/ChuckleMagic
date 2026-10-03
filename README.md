@@ -10,7 +10,16 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.61.0 — Coins and Charges** brings coin flips (Krark, the
+Version **0.62.0 — Modes and Misdeeds** brings crimes (Magda, the Hoardmaster,
+Gisa, the Hellraiser, Vadmir, New Blood, Forsaken Miner); populate (Trostani,
+Selesnya's Voice, Rootborn Defenses, Determined Iteration) and incubate
+(Chrome Host Seedshark, Sunfall, Converter Beast); the modes that were missing
+from Umezawa's Jitte, Heartless Act, Glissa Sunslayer, Tifa's Limit Break and
+The Spear of Leonidas; and the Sieges' modes, from Frostcliff Siege's Temur to
+Frontier Siege's mana in both main phases
+([release notes](docs/milestones/modes-and-misdeeds-0620.md)).
+
+Version 0.61.0 — Coins and Charges brought coin flips (Krark, the
 Thumbless and Krark's Thumb, Okaun and Zndrsplt, Tavern Scoundrel, Mirror
 March, Mana Crypt); attack triggers that make attacking tokens (Brimaz,
 Parhelion II, Soaring Lightbringer) or pump and burn by a count (Rampaging
@@ -110,9 +119,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.61.0 includes Commander rules clusters 109–288, the card menu, the
+Version 0.62.0 includes Commander rules clusters 109–293, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/coins-and-charges-0610.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/modes-and-misdeeds-0620.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

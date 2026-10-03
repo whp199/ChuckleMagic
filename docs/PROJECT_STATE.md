@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Release 0.62.0 — Modes and Misdeeds (2026-10-03).** [The release
+notes](milestones/modes-and-misdeeds-0620.md): clusters 289 (modal modes), 290
+(Siege modes), 291 (populate), 292 (incubate) and 293 (crimes). Validation:
+14,732 passing tests plus one expected failure across 850 files. All six
+browser flows pass; every cluster's four-seat Practice game passed with zero
+stalls or validator refusals. Lint has no errors and one existing hook
+warning; build and included-precon checks pass. The coverage comparisons have
+no card or ability regressions. The top 5,000 goes from 4,072 to 4,088
+executable buckets and from 8,232 to 8,261 served rows. The fixed top 1,000
+has 993/1,000 executable buckets and 1,819/1,822 served rows; the top 3,000
+has 2,735/3,000 and 5,389/5,907; the presets 546/553 and 987/993; the supplied
+corpus 299/310 and 551/584. Publication status is in release/STATUS-0.62.0.md.
+Next: clusters 294–298 toward 0.63.0.
+
 **Development checkpoint after 0.61.0: cluster 293 — crimes (2026-10-03).**
 [The milestone](milestones/edhrec-crimes-293.md): a crime (CR 700.13) is seen
 as a stack object's targets are announced — a spell, an activated ability or a
