@@ -5424,7 +5424,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`[Rad] ${labelFor(seat)} mills ${milled.length} for ${rad} rad counter(s): ${nonland} nonland — ${nonland} life and ${nonland} rad counter(s) lost.`);
           if(nonland>0){
             const counters=playerCountersOf(updated,seat),left=Math.max(0,(counters.rad||0)-nonland);
-            const {rad:_spent,...rest}=counters;
+            const rest={...counters};delete rest.rad;
             updated.playerCounters={...(updated.playerCounters||{}),[seat]:left>0?{...rest,rad:left}:rest};
             updated=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'CHANGE_LIFE',target:seat,amount:-nonland}],seat,{...ctx,resolvingCard:null});
             logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
