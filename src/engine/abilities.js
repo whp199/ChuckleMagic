@@ -4182,7 +4182,7 @@ const EFFECT_TEMPLATES = [
     // Balloon Man). A rider outside that vocabulary refuses the sentence.
     // EDHREC cluster 161 — and "token" (Caretaker's Talent) and "noncreature
     // permanent" (Astral Dragon).
-    re: /^create (a token that's a copy|(?:two|three|four|five|six|seven|\d+) tokens that are copies) of (another )?target (nonlegendary )?(creature|artifact or creature|artifact or enchantment|nonland permanent|noncreature permanent|artifact|permanent|token)( you control)?(?:, except (.+?))?\.?$/i,
+    re: /^create (a token that's a copy|(?:two|three|four|five|six|seven|\d+) tokens that are copies) of (another )?target (nonlegendary )?(creature|artifact or creature|artifact or enchantment|nonland permanent|noncreature permanent|artifact token|artifact|permanent|token)( you control)?(?:, except (.+?))?\.?$/i,
     build: (m) => {
       const amount = /^a token/i.test(m[1]) ? 1 : toCount(m[1].split(' ')[0]);
       if (!amount) return { kind: 'unparsed' };
@@ -7768,6 +7768,30 @@ const parseSentence = (sentence, depth = 0) => {
       if (made.length === 1 && made[0].kind === 'token') return [{ ...made[0], raw: sentence }, { kind: 'millDamagedPlayer', amount: n, raw: sentence }];
     } }
   if (/^goad each creature that player controls\.?$/i.test(sentence)) return [{ kind: 'goad', damagedPlayer: true, raw: sentence }];
+  // EDHREC cluster 289 — modes a modal spell or ability could not read:
+  //   "Equipped creature gets +2/+2 until end of turn" (Umezawa's Jitte);
+  //   "Untap that land" (Tiller Engine: the land that entered tapped);
+  //   "Remove up to three counters from target creature/permanent"
+  //   (Heartless Act, Glissa Sunslayer);
+  //   "Double/Triple target creature's power and toughness until end of
+  //   turn" (Tifa's Limit Break);
+  //   "Each opponent sacrifices a creature with flying of their choice"
+  //   (Pick Your Poison);
+  //   "Create Phobos, a legendary 3/2 red Horse creature token" (The Spear
+  //   of Leonidas).
+  { const hostPump = sentence.match(/^equipped creature gets \+(\d+)\/\+(\d+) until end of turn\.?$/i);
+    if (hostPump) return [{ kind: 'pumpHost', power: Number(hostPump[1]), toughness: Number(hostPump[2]), raw: sentence }]; }
+  if (/^untap that land\.?$/i.test(sentence)) return [{ kind: 'untapSubject', raw: sentence }];
+  { const strip = sentence.match(/^remove up to (one|two|three|four|five|\d+) counters from target (creature|permanent)\.?$/i), n = strip && toCount(strip[1]);
+    if (Number.isInteger(n) && n > 0) return [{ kind: 'removeCountersTarget', max: n, target: strip[2].toLowerCase(), raw: sentence }]; }
+  { const multiply = sentence.match(/^(double|triple) target creature['’]s power and toughness until end of turn\.?$/i);
+    if (multiply) return [{ kind: 'doublePower', who: 'target', target: 'target creature', toughness: true, ...(/^triple$/i.test(multiply[1]) ? { factor: 3 } : {}), raw: sentence }]; }
+  { const flyer = sentence.match(/^each opponent sacrifices a creature with (flying|reach|trample|deathtouch|first strike|lifelink|vigilance|haste|menace) of their choice\.?$/i);
+    if (flyer) return [{ kind: 'keepSacrifice', sacrifice: 1, filter: `creature with ${flyer[1].toLowerCase()}`, raw: sentence }]; }
+  { const named = sentence.match(/^[Cc]reate ([A-Z][\w'’ -]*?), a (legendary )?(\d+\/\d+ [^.]+? creature token(?: with [^.]+)?)\.?$/);
+    if (named && depth < 6) { const made = parseSentence(`create a ${named[3]}`, depth + 1);
+      if (made.length === 1 && made[0].kind === 'token' && made[0].subtype)
+        return [{ ...made[0], name: named[1].trim(), ...(named[2] ? { typeLine: `Token Legendary Creature — ${made[0].subtype}` } : {}), raw: sentence }]; } }
   if (/^untap each attacking creature\.?$/i.test(sentence)) return [{ kind: 'untapAll', filter: 'attacking', raw: sentence }];
   if (/^return that card to the battlefield under its owner['’]s control at the beginning of the next end step\.?$/i.test(sentence))
     return [{ kind: 'returnSubjectNextEndStep', raw: sentence }];
@@ -14072,6 +14096,8 @@ const TARGETING_KINDS = {
   targetPumpGrant: specFor,
   // EDHREC cluster 137 — only the target form of a doubling is aimed.
   doublePower: e => e.who === 'target' ? specFor({ ...e, target: 'creature' }) : null,
+  // EDHREC cluster 289 — Heartless Act's and Glissa's counters.
+  removeCountersTarget: specFor,
   // 0.7.19 — Underdark Rift's tuck. Rung-only for the EFFECT (the depth is a
   // die result that does not exist at compile time) and aimable for the TARGET:
   // the two are separate questions, and the activation ask-flow must gather the
@@ -14519,13 +14545,17 @@ export const survivorWipeShape = (ability) => {
 
 export const sacrificePool = (cards, filter = 'creature', { nontoken = false, staticsMap = null, greatest = null, state = null, exceptId = null } = {}) => {
   // EDHREC cluster 130 — "a creature token of their choice" (Sheoldred's Edict).
-  const tokenOnly = / token$/.test(String(filter)), types = String(filter).replace(/ token$/, '');
+  // EDHREC cluster 289 — "a creature with flying of their choice" (Pick Your Poison).
+  const keyword = String(filter).match(/ with ([a-z ]+)$/)?.[1] || null;
+  const base = keyword ? String(filter).replace(/ with [a-z ]+$/, '') : String(filter);
+  const tokenOnly = / token$/.test(base), types = base.replace(/ token$/, '');
   // EDHREC cluster 179 — "sacrifice ANOTHER permanent" (Korvold): never the source.
   const pool = (cards || []).filter(c => !c.phasedOut && !cantBeSacrificed(c) && (!exceptId || c.instanceId !== exceptId) &&
     // EDHREC — "a nontoken creature of their choice" (Accursed Marauder).
     !(nontoken && c.isToken) && !(tokenOnly && !c.isToken) &&
     // EDHREC cluster 123 — "a creature or planeswalker" (Vraska's Fall).
-    (types === 'permanent' || types.split(' or ').some(f => effectiveTypeLine(c,staticsMap).toLowerCase().includes(f))));
+    (types === 'permanent' || types.split(' or ').some(f => effectiveTypeLine(c,staticsMap).toLowerCase().includes(f))) &&
+    (!keyword || hasKeywordWithStatics(c, keyword, staticsMap)));
   // EDHREC cluster 155 — "… with the greatest power / mana value among …"
   // (Crackling Doom, Soul Shatter): only the ones tied for greatest, the
   // power live (it needs the board), the mana value printed.
@@ -18155,7 +18185,9 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 287 — "double Okaun's power and toughness": both.
           const tough = e.toughness && Number.isFinite(toughness) ? toughness : 0;
           if ((!Number.isFinite(power) || power === 0) && !tough) { out.push({ type: 'LOG_MESSAGE', message: `"${c.name}" has no power to double.` }); continue; }
-          out.push({ type: 'GRANT_TEMP', cardIds: [c.instanceId], tempPower: Number.isFinite(power) ? power : 0, tempToughness: tough });
+          // EDHREC cluster 289 — "triple" (Tifa's Limit Break) adds twice the value.
+          const k = (e.factor || 2) - 1;
+          out.push({ type: 'GRANT_TEMP', cardIds: [c.instanceId], tempPower: (Number.isFinite(power) ? power : 0) * k, tempToughness: tough * k });
         }
         break;
       }
@@ -19739,6 +19771,41 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       // EDHREC cluster 256 — clash: one CLASH (its opponent the defending
       // player when the text names it), and a named self-return.
+      // EDHREC cluster 289 — Umezawa's Jitte: the Equipment's creature.
+      case 'pumpHost': {
+        const home = sourceCard?.originalCard || sourceCard;
+        const live = state && home?.instanceId ? findPermanent(state, home.instanceId) : null;
+        if (live?.card.attachedTo && findPermanent(state, live.card.attachedTo)) out.push({ type: 'GRANT_TEMP', cardIds: [live.card.attachedTo], tempPower: e.power, tempToughness: e.toughness });
+        else out.push({ type: 'LOG_MESSAGE', message: `"${home?.name || 'The Equipment'}" is not attached to a creature — no effect.` });
+        break;
+      }
+      // Tiller Engine: the land that entered tapped.
+      case 'untapSubject':
+        if (state && ctx.subject?.instanceId && findPermanent(state, ctx.subject.instanceId)) out.push({ type: 'TAP_UNTAP_CARD', cardId: ctx.subject.instanceId, tapped: false });
+        break;
+      // Heartless Act, Glissa Sunslayer: up to N counters off the target. The
+      // controller's choice, made by policy: from its own permanent only the
+      // counters that hurt it, from anyone else's the ones that help them
+      // (shields and loyalty first), never more than N.
+      case 'removeCountersTarget': {
+        const hit = state && targetId ? findPermanent(state, targetId) : null;
+        if (!hit) break;
+        const own = hit.seat === asSeat(controller, 'ai'), counters = normalizeCounters(hit.card);
+        const HARMFUL = ['-1/-1', 'stun', 'bounty', 'hit', 'infection', 'rot', 'blight'];
+        const FIRST = ['shield', 'loyalty', 'indestructible', '+1/+1', 'double strike', 'first strike', 'deathtouch', 'hexproof', 'lifelink', 'flying', 'trample'];
+        const kinds = Object.keys(counters).filter(k => (counters[k] || 0) > 0);
+        const order = own ? HARMFUL.filter(k => kinds.includes(k))
+          : [...FIRST.filter(k => kinds.includes(k)), ...kinds.filter(k => !FIRST.includes(k) && !HARMFUL.includes(k))];
+        let left = e.max;
+        for (const kind of order) {
+          if (left <= 0) break;
+          const n = Math.min(left, counters[kind]);
+          out.push({ type: 'REMOVE_COUNTER', cardId: hit.card.instanceId, counterType: kind, amount: n });
+          left -= n;
+        }
+        if (left === e.max) out.push({ type: 'LOG_MESSAGE', message: `"${hit.card.name}": no counters worth removing.` });
+        break;
+      }
       // EDHREC cluster 288 — Mage Slayer: the equipped creature deals damage
       // equal to its power to what it is attacking (a player, or the
       // planeswalker it attacks), as the source of that damage.

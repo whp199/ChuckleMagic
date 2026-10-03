@@ -44,7 +44,10 @@ describe('135 step 1: which modal triggers collapse', () => {
     expect(modalAbilityClause(hull)).not.toBeNull();
     expect(modal('Monument to Endurance').collapseModes).toBeUndefined();
     expect(modal('Charming Prince').confidence).toBe('unparsed');
-    expect(modal('Glissa Sunslayer').confidence).toBe('unparsed');
+    // EDHREC cluster 289 — Glissa's third mode ("Remove up to three counters
+    // from target permanent") is read now: the whole modal is, uncollapsed.
+    expect(modal('Glissa Sunslayer')).toMatchObject({ confidence: 'parsed' });
+    expect(modal('Glissa Sunslayer').collapseModes).toBeUndefined();
   });
   it('a collapsed mode is the whole ability, trigger and id kept', () => {
     const kogla = modal('Kogla and Yidaro'), fight = collapsedModeAbility(kogla, 1);

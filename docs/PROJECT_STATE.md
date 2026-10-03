@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.61.0: cluster 289 — modal modes
+(2026-10-03).** [The milestone](milestones/edhrec-modes-289.md): single unread
+modes that kept modal cards dead are read — Umezawa's Jitte's
+equipped-creature pump, Tiller Engine's "Untap that land", Pick Your Poison's
+flyer edict, Heartless Act's and Glissa's counter removal (by policy), Tifa's
+Limit Break's double and triple, The Spear of Leonidas's Phobos and Oltec
+Matterweaver's artifact-token copy; a modal trigger's modes now see their
+event (the land, the attacker, the player hit). Top 3,000 2,730 → 2,731
+executable, 5,381 → 5,383 served rows; top 5,000 4,072 → 4,079 and 8,232 →
+8,242. 14,688 passing tests plus one expected failure across 846 files; the
+browser drive and a four-seat Practice game (119 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 290.
+
 **Release 0.61.0 — Coins and Charges (2026-10-03).** [The release
 notes](milestones/coins-and-charges-0610.md): clusters 284 (conditions on the
 turn's events, and decayed), 285 (cast triggers sized by the spell, and

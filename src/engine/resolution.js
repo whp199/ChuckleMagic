@@ -517,9 +517,19 @@ export const legalTargetsForSpec = (state, spec, source, controller) => {
 };
 
 /** Applies a modal ability's chosen modes; one place, both sides. */
-const applyModalAbility = (state, modal, chosen, targetsByMode, original, controller, ctx, card, popStack) => {
+// EDHREC cluster 289 — a modal trigger's modes see their event: "Untap that
+// land" (Tiller Engine), "It gains double strike" (The Spear of Leonidas),
+// "that player" of a combat-damage trigger.
+const modalEventCtx = item => {
+  const trigger = item?.triggerContext;
+  if (!trigger) return {};
+  const payload = trigger.payload || {};
+  return { ...payload, subject: trigger.subject || null, subjectController: trigger.subjectController || null,
+    damaged: payload.affectedPlayer ?? payload.defender ?? null };
+};
+const applyModalAbility = (state, modal, chosen, targetsByMode, original, controller, ctx, card, popStack, eventCtx = {}) => {
   const mutations = modalMutations(modal, chosen,
-    { controller, sourceCard: original, state }, targetsByMode);
+    { ...eventCtx, controller, sourceCard: original, state }, targetsByMode);
   const popped = popStack(state);
   const chosenText = chosen.map(i => modal.modes[i]?.text).filter(Boolean);
   return applyMutations(
@@ -5854,10 +5864,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if ((card.isTrigger && card.originalCard && item.triggerContext?.eventType) ||
       (card.isAbility && card.originalCard && card.ability)) {
     const original = card.originalCard;
+    // EDHREC cluster 289 — the stacked trigger's own ability first: an
+    // Equipment's "Whenever equipped creature attacks, choose one —" (The
+    // Spear of Leonidas) matches only with its creature as the subject.
     const abilities = card.isTrigger
-      ? matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      ? [...(card.ability ? [card.ability] : []), ...matchTriggeredAbilities(original, item.triggerContext.eventType, {
         controller, subjectController: controller, subject: original, state
-      })
+      })]
       : [card.ability];
     const modal = abilities.map(modalAbilityClause).find(Boolean);
     if (modal) {
@@ -5886,13 +5899,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           if (seatIsAi(state, controller)) {
             const pick = candidates[0];
             return { handled: true, state: applyModalAbility(state, modal, item.chosenModes,
-              { [needsTarget]: pick.instanceId }, original, controller, ctx, card, popStack) };
+              { [needsTarget]: pick.instanceId }, original, controller, ctx, card, popStack, modalEventCtx(item)) };
           }
         }
         const byMode = {};
         if (needsTarget !== undefined && targetId) byMode[needsTarget] = targetId;
         return { handled: true, state: applyModalAbility(state, modal, item.chosenModes,
-          byMode, original, controller, ctx, card, popStack) };
+          byMode, original, controller, ctx, card, popStack, modalEventCtx(item)) };
       }
 
       // Step 1: choose the modes.
@@ -5923,7 +5936,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             chosen.push(i);
           } else {
             const muts = toMutations({ effects: modal.modes[i].effects },
-              { controller, sourceCard: original, targetId: null, state });
+              { ...modalEventCtx(item), controller, sourceCard: original, targetId: null, state });
             if (muts.length > 0) chosen.push(i);
           }
         }
@@ -5939,7 +5952,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           };
         }
         return { handled: true, state: applyModalAbility(state, modal, chosen, byMode,
-          original, controller, ctx, card, popStack) };
+          original, controller, ctx, card, popStack, modalEventCtx(item)) };
       }
     }
   }
