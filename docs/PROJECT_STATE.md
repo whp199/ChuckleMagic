@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.61.0: cluster 292 — incubate (2026-10-03).**
+[The milestone](milestones/edhrec-incubate-292.md): incubate makes an
+Incubator token with its +1/+1 counters and "{2}: Transform this token.",
+transforming into a Phyrexian artifact creature as big as the number
+incubated; counts read late size it (Chrome Host Seedshark, Sunfall, Brimaz,
+Blight of Oreskos, Converter Beast, Norn's Inquisitor, Injector Crocodile,
+Bloated Processor, Merciless Repurposing and more). Top 5,000 4,084 → 4,086
+executable, 8,255 → 8,257 served rows (the other reports are unchanged).
+14,719 passing tests plus one expected failure across 849 files; the browser
+drive and a four-seat Practice game (83 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 293.
+
 **Development checkpoint after 0.61.0: cluster 291 — populate (2026-10-03).**
 [The milestone](milestones/edhrec-populate-291.md): populate copies a creature
 token its controller controls — a human with several is asked which, an engine

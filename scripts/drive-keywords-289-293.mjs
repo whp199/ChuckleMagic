@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster289';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-289-293', fixtures: ['edhrec-modes-289', 'edhrec-sieges-290', 'edhrec-populate-291'] });
+const t = await openTable({ scenario: 'keywords-289-293', fixtures: ['edhrec-modes-289', 'edhrec-sieges-290', 'edhrec-populate-291', 'edhrec-incubate-292'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
@@ -85,4 +85,21 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerBattlefield.filter(c => c.isToken && c.name === 'Hill Giant').length, 1, 'the Giant token not copied');
   console.log("PASS 291a: Trostani — the human populates and chooses the Grizzly Bears token; a second Bears token enters.");
+
+  // 292a — Converter Beast: the human's cast makes an Incubator with five
+  // +1/+1 counters; the human pays {2} to transform it into a 5/5 Phyrexian.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Converter Beast'], battlefield: Array(6).fill('Forest'), library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Converter Beast')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&c.name==='Incubator Token')`, 'the Incubator');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Incubator Token').counters['+1/+1'], 5, 'five counters');
+  await t.act(`activate(${JSON.stringify('Incubator Token')})`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Phyrexian/.test(c.name))`, 'the Phyrexian');
+  s = await t.raw(); t.noFallback(s);
+  const phyrexian = s.playerBattlefield.find(c => c.isToken && /Phyrexian/.test(c.name));
+  assert.match(phyrexian.typeLine, /Artifact Creature/, 'an artifact creature');
+  assert.equal(phyrexian.counters['+1/+1'], 5, 'its counters kept');
+  await shot('292-incubator');
+  console.log("PASS 292a: Converter Beast — the human's Incubator enters with five +1/+1 counters and transforms into a 5/5 Phyrexian.");
 } finally { await t.close(); }

@@ -2922,7 +2922,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
 
         case 'CREATE_TOKEN':
         case 'CREATE_TOKEN_BATCH': {
-          const recipes=mut.type==='CREATE_TOKEN_BATCH'?mut.tokens:[mut];
+          // EDHREC cluster 292 — an Incubator's counters (`incubate`) are entry counters.
+          const recipes=(mut.type==='CREATE_TOKEN_BATCH'?mut.tokens:[mut]).map(r=>Number.isFinite(r.incubate)&&r.incubate>0
+            ?{...r,entryCounters:{...(r.entryCounters||{}),'+1/+1':r.incubate}}:r);
           updated=beginTokenCreation({...updated,logHistory:logs.splice(0,logs.length)},recipes,controller,ctx);
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;

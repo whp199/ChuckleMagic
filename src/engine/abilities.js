@@ -7408,11 +7408,22 @@ const CASUALTY_WRITER_KINDS = ['wipe', 'destroy', 'exileTarget', 'destroyOrExile
 const CASUALTY_WRITER_TYPES = ['DESTROY_ALL', 'SACRIFICE_ALL', 'MOVE_CARD'];
 let casualtyKeySeq = 0;
 const COUNT_CHANGER_KINDS = ['wipe', 'counter', 'draw', 'token', 'destroyAll'];
-const COUNT_SIZED_KINDS = new Set(['token', 'counter', 'damage', 'draw', 'life', 'millPlayers', 'massPump', 'pumpX', 'targetPumpGrant']);
+// EDHREC cluster 292 — and incubate (Sunfall's "the number of creatures exiled this way").
+const COUNT_SIZED_KINDS = new Set(['token', 'counter', 'damage', 'draw', 'life', 'millPlayers', 'massPump', 'pumpX', 'targetPumpGrant', 'incubate']);
+// EDHREC cluster 292 — the Incubator token (CR 111.10j): a transforming token
+// whose back face is a 0/0 Phyrexian artifact creature.
+const INCUBATOR_TOKEN = {
+  name: 'Incubator Token', typeLine: 'Token Artifact — Incubator', power: null, toughness: null, color: '', colors: [],
+  rulesText: '{2}: Transform this token.', layout: 'transform', transformingToken: true,
+  cardFaces: [
+    { name: 'Incubator Token', typeLine: 'Token Artifact — Incubator', rulesText: '{2}: Transform this token.', colors: [] },
+    { name: 'Phyrexian Token', typeLine: 'Token Artifact Creature — Phyrexian', rulesText: '', power: '0', toughness: '0', colors: [] }
+  ]
+};
 const countScaleOf = (atom, m) => {
   const pick = fields => Object.fromEntries(fields.filter(f => Number.isFinite(m[f])).map(f => [f, m[f]]));
   switch (m.type) {
-    case 'CREATE_TOKEN': return pick(['amount', 'power', 'toughness'].filter(f => atom[f] === 'X'));
+    case 'CREATE_TOKEN': return pick(atom.kind === 'incubate' ? ['incubate'] : ['amount', 'power', 'toughness'].filter(f => atom[f] === 'X'));
     case 'DRAW_CARDS': case 'MILL': case 'ADD_COUNTER': case 'CHANGE_LIFE': case 'DAMAGE_CREATURE':
       return pick(['amount']);
     case 'GRANT_TEMP': return pick([
@@ -7790,6 +7801,18 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 291 — populate (CR 701.30): a copy of a creature token
   // its controller controls, chosen as it resolves (mutations.js POPULATE).
   if (/^populate\.?$/i.test(sentence)) return [{ kind: 'populate', raw: sentence }];
+  // EDHREC cluster 292 — incubate N (CR 701.53): an Incubator token with N
+  // +1/+1 counters and "{2}: Transform this token.", whose back face is a 0/0
+  // Phyrexian artifact creature (mutations.js CREATE_TOKEN mints it).
+  { const inc = sentence.match(/^(?:you )?incubate (x|\d+|one|two|three|four|five|six|seven|eight|nine|ten)(?:, where x is (.+?))?\.?$/i);
+    if (inc) {
+      if (/^x$/i.test(inc[1])) {
+        const xFrom = inc[2] ? (parseXDescriptor(inc[2].trim()) || casualtyCountOf(inc[2].trim().replace(/^the number of /i, ''))) : null;
+        return xFrom ? [{ kind: 'incubate', amount: 'X', xFrom, raw: sentence }] : [{ kind: 'unparsed', raw: sentence }];
+      }
+      const n = toCount(inc[1]);
+      if (Number.isInteger(n) && !inc[2]) return [{ kind: 'incubate', amount: n, raw: sentence }];
+    } }
   // …and Druid's Deliverance's fog before it: combat damage to its controller only.
   if (/^prevent all combat damage that would be dealt to you this turn\.?$/i.test(sentence)) return [{ kind: 'combatShield', audience: 'you', raw: sentence }];
   // …and Monastery Siege's Khans: "draw an additional card, then discard a card".
@@ -12758,7 +12781,9 @@ const compilePrintedAbilities = (card) => {
       // EDHREC cluster 136 — "you may transform this Equipment" (Dowsing
       // Dagger): the Equipment names itself, for a transform only.
       const selfNamed=(phrase,kind)=>namesCard(phrase,card)||(kind==='transformSelf'&&/^this equipment$/i.test(String(phrase||'').trim())&&
-        /\bequipment\b/i.test(card?.typeLine||''));
+        /\bequipment\b/i.test(card?.typeLine||''))||
+        // EDHREC cluster 292 — the Incubator's "Transform this token".
+        (kind==='transformSelf'&&/^this token$/i.test(String(phrase||'').trim())&&(!!card?.isToken||/\btoken\b/i.test(card?.typeLine||'')));
       const invalidSelf=['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
         // EDHREC cluster 182 — "Exile Nezahal": only the card's own name.
         e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
@@ -19790,6 +19815,15 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       // EDHREC cluster 256 — clash: one CLASH (its opponent the defending
       // player when the text names it), and a named self-return.
+      // EDHREC cluster 292 — incubate: the Incubator, its counters as a
+      // number (`incubate`) the applier writes as entry counters, so a count
+      // read late ("the number of creatures exiled this way", Sunfall) scales it.
+      case 'incubate': {
+        const n = e.amount === 'X' ? (e.xUnit ? 1 : resolveXAmount(e.xFrom, xctx)) : e.amount;
+        if (!Number.isFinite(n)) break;
+        out.push({ type: 'CREATE_TOKEN', controller: asSeat(controller, 'ai'), amount: 1, incubate: Math.max(0, n), ...INCUBATOR_TOKEN });
+        break;
+      }
       // EDHREC cluster 291 — populate: the token is chosen as it resolves.
       case 'populate':
         out.push({ type: 'POPULATE', controller: asSeat(controller, 'ai'), sourceName: sourceCard?.name || null });
