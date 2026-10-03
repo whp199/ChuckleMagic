@@ -10,7 +10,16 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.59.0 — Temptations and Targets** brings mana that remembers how
+Version **0.60.0 — Rooms and Rewards** brings Duskmourn's Rooms, whose
+doors unlock from the card menu (Unholy Annex // Ritual Chamber, Mirror Room
+// Fractured Realm); damage prevention with a payoff (Vigor, Comeuppance,
+Deflecting Palm); abilities granted until end of turn (Herd Heirloom, Vorpal
+Sword, Hunter's Insight); abilities that name their own permanent, from
+Skithiryx's regeneration to Questing Beast; and a free spell once each turn
+with As Foretold, Darksteel Monolith and One with the Multiverse
+([release notes](docs/milestones/rooms-and-rewards-0600.md)).
+
+Version 0.59.0 — Temptations and Targets brought mana that remembers how
 it was spent (Pyromancer's Goggles, Path of Ancestry, Cavern of Souls);
 Tempt with Bunnies, Vengeance, Glory and Reflections; "for each opponent"
 targets, from Grasp of Fate to Sheoldred's True Scriptures and Sepulchral
@@ -91,9 +100,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.59.0 includes Commander rules clusters 109–278, the card menu, the
+Version 0.60.0 includes Commander rules clusters 109–283, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/temptations-and-targets-0590.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/rooms-and-rewards-0600.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

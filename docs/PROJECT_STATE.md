@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Release 0.60.0 — Rooms and Rewards (2026-10-03).** [The release
+notes](milestones/rooms-and-rewards-0600.md): clusters 279 (prevention with a
+payoff), 280 (abilities granted until end of turn), 281 (Rooms), 282
+(abilities that name their own permanent) and 283 (a free cast once each turn,
+and convoke from exile). Validation: 14,593 passing tests plus one expected
+failure across 840 files. All six browser flows pass; every cluster's
+four-seat Practice game passed with zero stalls or validator refusals. Lint
+has no errors and one existing hook warning; build and included-precon checks
+pass. The coverage comparisons have no card or ability regressions. The fixed
+top 1,000 has 993/1,000 executable buckets and 1,819/1,822 served rows; the
+top 3,000 has 2,727/3,000 and 5,375/5,907; the presets 546/553 and 987/993;
+the supplied corpus 299/310 and 550/584. Publication status is in
+release/STATUS-0.60.0.md. Next: clusters 284–288 toward 0.61.0.
+
 **Development checkpoint after 0.59.0: cluster 283 — a free cast once each
 turn, and convoke from exile (2026-10-03).** [The milestone](milestones/edhrec-free-casts-283.md):
 As Foretold, Darksteel Monolith, Warped Space and One with the Multiverse
