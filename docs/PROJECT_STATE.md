@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Release 0.58.0 — Summons and Shields (2026-10-03).** [The release
+notes](milestones/summons-and-shields-0580.md): clusters 269 (harness and ∞,
+and Springheart Nantuko), 270 ("when you next cast", named saga chapters and
+Delay), 271 (protection from card types, and the next-cast instants), 272
+(copies: Rings of Brighthearth, Wandering Archaic, Vantress Visions and
+Nalfeshnee) and 273 (the summon sagas). Validation: 14,437 passing tests plus
+one expected failure across 830 files. All fifteen browser flows pass; every
+cluster's four-seat Practice game passed with zero stalls or validator
+refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. All four coverage comparisons have no card or
+ability regressions. The fixed top 1,000 has 993/1,000 executable buckets and
+1,819/1,822 served rows; the top 3,000 has 2,704/3,000 and 5,326/5,907; the
+presets 546/553 and 986/993; the supplied corpus 299/310 and 550/584.
+Publication status is in release/STATUS-0.58.0.md. Next: clusters 274–278
+toward 0.59.0.
+
 **Development checkpoint after 0.57.0: cluster 273 — the summon sagas
 (2026-10-03).** [The milestone](milestones/edhrec-summons-273.md): Summon:
 Bahamut's damage reads "the total mana value of other permanents you

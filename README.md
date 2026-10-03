@@ -10,7 +10,16 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.57.0 — Hostages and Holdouts** brings Buster Sword, Saw in
+Version **0.58.0 — Summons and Shields** brings The Soul Stone's harness
+and ∞ and Springheart Nantuko; Sword of Wealth and Power's and Thunderclap
+Drake's "when you next cast" copies and Delay; protection from creatures,
+instants and other card types, with Serra's Emissary's chosen type; Rings of
+Brighthearth, Wandering Archaic, Vantress Visions and Nalfeshnee's copies;
+and the Final Fantasy summon sagas, from Bahamut's Mega Flare to Primal
+Odin's Zantetsuken
+([release notes](docs/milestones/summons-and-shields-0580.md)).
+
+Version 0.57.0 — Hostages and Holdouts brought Buster Sword, Saw in
 Half, Sword of Hearth and Home and Hydroelectric Specimen; Tibalt's Trickery
 and Beseech the Mirror; X damage to any target and Electrodominance;
 Banishing Light, Hostage Taker and Skyclave Apparition's exiles, now held
@@ -73,9 +82,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.57.0 includes Commander rules clusters 109–268, the card menu, the
+Version 0.58.0 includes Commander rules clusters 109–273, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/hostages-and-holdouts-0570.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/summons-and-shields-0580.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

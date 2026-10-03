@@ -1,16 +1,16 @@
 # EDHREC gap audit
 
-The latest [0.57.0 audit](milestones/hostages-and-holdouts-0570.md)
-covers clusters 264–268: four top-1,000 holdouts, Tibalt's Trickery and
-Beseech the Mirror, X burn and four top-3,000 rows, exile until it leaves
-and linked exiles, and Time Wipe, Traverse the Outlands, Grapple with the
-Past and Liliana's −3. The fixed top 1,000 has 1,817/1,822 served rows and
-993/1,000 executable buckets; four cards still have unserved rows
-(Opposition Agent, Archdruid's Charm, Springheart Nantuko and The Soul
-Stone). The historical inventory below is the cluster 148 checkpoint; use a
-fresh coverage report to select the next batch, 269–273. Of the whole-pool
-keyword survey, mutate, craft and splice remain; the other batches come from
-the top-3,000 and top-5,000 dead rows grouped by mechanism.
+The latest [0.58.0 audit](milestones/summons-and-shields-0580.md)
+covers clusters 269–273: harness and ∞ with Springheart Nantuko, "when you
+next cast" records and Delay, protection from card types, Rings of
+Brighthearth, Wandering Archaic, Vantress Visions and Nalfeshnee's copies,
+and the summon sagas. The fixed top 1,000 has 1,819/1,822 served rows and
+993/1,000 executable buckets; two cards still have unserved rows
+(Opposition Agent and Archdruid's Charm). The historical inventory below is
+the cluster 148 checkpoint; use a fresh coverage report to select the next
+batch, 274–278. Of the whole-pool keyword survey, mutate, craft and splice
+remain; the other batches come from the top-3,000 and top-5,000 dead rows
+grouped by mechanism.
 
 ## Historical inventory after cluster 148
 
