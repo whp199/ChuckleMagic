@@ -119,6 +119,9 @@ const EVENT_PATTERNS = [
   [/^whenever (?:you win|a player wins) a coin flip$/i,'coinFlipWon'],
   // EDHREC cluster 293 — a crime, yours or an opponent's.
   [/^whenever (?:you commit|an opponent commits) a crime$/i,'crimeCommitted'],
+  // EDHREC cluster 295 — a discard of one or more cards, once for the whole
+  // discard (Inti, Magmakin Artillerist, Cryptcaller Chariot).
+  [/^whenever (?:you discard|an opponent discards) one or more cards$/i,'cardsDiscarded'],
   // EDHREC cluster 253 — "Whenever you exert a creature".
   [/^whenever you exert a creature$/i,'exerted'],
   // EDHREC cluster 250 — Generous Patron: any kind, on a creature you don't control.
@@ -657,6 +660,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (eventType === 'coinFlipWon') return /^whenever a player wins\b/i.test(ability.trigger || '') || subjectController === controller;
   // EDHREC cluster 293 — "you commit a crime" is its controller's; "an opponent commits" anyone else's.
   if (eventType === 'crimeCommitted') return /^whenever an opponent commits\b/i.test(ability.trigger || '') ? !!subjectController && subjectController !== controller : subjectController === controller;
+  // EDHREC cluster 295 — "you discard one or more cards" is its controller's.
+  if (eventType === 'cardsDiscarded') return /^whenever an opponent discards\b/i.test(ability.trigger || '') ? !!subjectController && subjectController !== controller : subjectController === controller;
   // EDHREC cluster 253 — "Whenever you exert a creature": its controller's.
   if (eventType === 'exerted') return !!subject && subjectController === controller;
   // EDHREC cluster 252 — "When this creature becomes renowned" / "a creature you control".

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster294';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-294-298', fixtures: ['edhrec-reflexive-294'] });
+const t = await openTable({ scenario: 'keywords-294-298', fixtures: ['edhrec-reflexive-294', 'edhrec-discard-batches-295'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
@@ -57,4 +57,41 @@ try {
   assert.ok(s.playerGraveyard.some(c => c.name === 'Eden, Seat of the Sanctum'), 'Eden sacrificed');
   assert.ok(!s.playerHand.some(c => c.name === 'Eden, Seat of the Sanctum'), 'another card, not Eden');
   console.log("PASS 294b: Eden — two cards milled, the human sacrifices Eden, and the reflexive ability returns the Hill Giant card to hand.");
+
+  // 295a — Magmakin Artillerist: the human's Faithless Looting discards two
+  // cards in one choice; the Artillerist triggers once, for 2 to each opponent.
+  await t.act('holdAi(true)');
+  await t.load({ battlefield: ['Magmakin Artillerist', 'Mountain'], hand: ['Faithless Looting', 'Forest', 'Lightning Bolt'], library: Array(8).fill('Island') }, { phase: 'main1' });
+  s = await t.raw();
+  const lives = ['ai', 'ai2', 'ai3'].map(seat => s[seat + 'Life']);
+  await t.act("cast('Faithless Looting')");
+  await t.progress('!!s.pendingDiscardRequest', 'the discard choice');
+  await t.act("discard('Forest','Lightning Bolt')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Lightning Bolt')&&s.aiLife<${lives[0]}`, 'the Artillerist');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(['ai', 'ai2', 'ai3'].map(seat => s[seat + 'Life']), lives.map(n => n - 2), 'two to each opponent, once');
+  assert.equal(s.logHistory.filter(l => /Magmakin Artillerist/.test(l) && /trigger\(s\) go on the Stack/.test(l)).length, 1, 'one trigger for the two cards');
+  console.log('PASS 295a: Magmakin Artillerist — the human discards two cards to Faithless Looting; one trigger deals 2 to each opponent.');
+
+  // 295b — Inti, Seneschal of the Sun, both abilities: the human attacks with
+  // the Grizzly Bears and pays the discard; the reflexive counter goes on the
+  // Bears (trample), and the discard exiles the top card, playable until the
+  // human's next end step.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Plains'], battlefield: ['Inti, Seneschal of the Sun', 'Grizzly Bears'], library: Array(8).fill('Island') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const intiBears = idOf(s, 'playerBattlefield', 'Grizzly Bears');
+  await t.act("attack('Grizzly Bears','ai')");
+  await t.progress(`p?.kind==='payGate'||!!document.querySelector('[role="dialog"]')`, 'the discard');
+  await shot('295-inti-discard');
+  await button('/^Discard 1 card/');
+  await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve');
+  await button('/^Resolve [(]1/');
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.instanceId===${JSON.stringify(intiBears)})?.counters?.['+1/+1']||0)===1&&s.playerExile.some(c=>c.castPermission)`, 'the counter and the exile');
+  s = await t.raw(); t.noFallback(s);
+  assert.match(JSON.stringify(s.playerBattlefield.find(c => c.instanceId === intiBears)), /trample/, 'the Bears gain trample');
+  assert.ok(s.playerExile.find(c => c.castPermission).castPermission.closesAtEndStep, 'playable until the next end step');
+  console.log("PASS 295b: Inti — the human discards as they attack: the reflexive counter and trample on the Grizzly Bears, and the discard exiles a card playable until their next end step.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

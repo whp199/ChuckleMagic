@@ -1469,7 +1469,7 @@ registerResumer(VILLAINOUS_KEY, (request, ctx) => villainousWalk({
 
 /** The player-facing half of the same thing: what the window actually is. */
 const selfImpulseLog = (shape, amount) => {
-  const until = shape.duration === 'endOfNextTurn' ? 'the end of their next turn' : 'the end of this turn';
+  const until = shape.duration === 'endOfNextTurn' ? 'the end of their next turn' : shape.duration === 'untilNextEndStep' ? 'their next end step' : 'the end of this turn';
   const verb = shape.verb === 'play' ? 'played' : 'cast';
   return `exiles the top ${amount} of their library; those cards may be ${verb} until ${until}.`;
 };
@@ -6880,6 +6880,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // than being applied here, so the stamp keeps having a single author.
       const free = shape.free || (shape.freeIfGraveyard === true && !!item.exileOnResolve);
       const live = free === shape.free ? shape : { ...shape, free };
+      // EDHREC cluster 295 — Haste Magic's pump, at the spell's target first;
+      // a target gone, the spell does not resolve (CR 608.2b).
+      const leadTarget = shape.lead ? findPermanent(state, item.targetCardId) : null;
+      if (shape.lead && (!leadTarget || (Object.hasOwn(item, 'targetEnteredAt') && (leadTarget.card.enteredAt ?? null) !== item.targetEnteredAt)))
+        return declineWith(`[Fizzle] "${card.name}" has no legal target and does not resolve.`);
+      const leadMuts = shape.lead ? toMutations({ effects: shape.lead }, { controller, sourceCard: card, targetId: item.targetCardId, state }) : [];
       const popped = popStack(state);
       const next = applyMutations(
         {
@@ -6890,7 +6896,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
               ? [`[Flashback] "${card.name}" was cast from a graveyard — those cards may be played without paying their mana costs.`]
               : [])]
         },
-        [selfImpulseMutation(live, state, controller, card.name, amount),
+        [...leadMuts, selfImpulseMutation(live, state, controller, card.name, amount),
           // EDHREC cluster 187 — the spell's own riders (Escape to the Wilds, Inspired Tinkering).
           ...(shape.extraLand ? [{ type: 'EXTRA_LAND_DROP', controller, amount: shape.extraLand }] : []),
           ...(shape.tail ? toMutations({ effects: shape.tail }, { state, controller, sourceCard: card }) : [])],

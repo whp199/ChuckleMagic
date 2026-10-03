@@ -494,7 +494,11 @@ export const endStepKeyOf = (state, owner) => {
  */
 export const windowExpiry = (state, controller, duration) => {
   const now = turnOrdinal(state);
-  if (duration !== 'endOfNextTurn') return now;
+  // EDHREC cluster 295 — "until your next end step": this turn's, when it is
+  // the controller's and its end step has not begun; else their next turn's
+  // (the permission also carries `closesAtEndStep`).
+  if (duration === 'untilNextEndStep' && state?.activePlayer === controller && !['end', 'cleanup'].includes(String(state?.currentPhase || ''))) return now;
+  if (duration !== 'endOfNextTurn' && duration !== 'untilNextEndStep') return now;
   const seats = seatsOf(state);
   const n = seats.length;
   // EDHREC cluster 122 — inside an extra turn, "your next turn" is counted
@@ -520,5 +524,8 @@ export const windowExpiry = (state, controller, duration) => {
 export const permissionLapsed = (permission, state) => {
   const until = permission?.expiresAfterTurn;
   if (!Number.isFinite(until)) return false;
-  return turnOrdinal(state) > until;
+  const now = turnOrdinal(state);
+  // EDHREC cluster 295 — "until your next end step" closes as it begins.
+  if (permission.closesAtEndStep && now === until && ['end', 'cleanup'].includes(String(state?.currentPhase || ''))) return true;
+  return now > until;
 };

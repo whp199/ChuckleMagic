@@ -87,7 +87,7 @@ import { finishBlockDeclarations } from '../engine/combatDeclarations';
 import { finishResolutionCast } from '../engine/resolutionCast';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, compileIntervention, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield,completeAsEntersChoice} from '../engine/mutations';
-import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from '../engine/events';
+import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers,emitDiscardBatch } from '../engine/events';
 import {orderNewControllerTriggers} from '../engine/triggerOrder';
 import {enterPlayedLand} from '../engine/landPlay';
 import {blockChooserFor} from '../engine/blockingControl';
@@ -5767,6 +5767,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!toExilePile) discarded.forEach(c => {
         updated = emitEvent(updated, { type: 'discard', controller: 'player', subject: c }, { tokensData }).state;
       });
+      // EDHREC cluster 295 — and the discard as a whole ("one or more cards").
+      if (!toExilePile) updated = emitDiscardBatch(updated, 'player', discarded, { tokensData });
       // 0.6.0 E8 — a pay-gate's payoff, waiting on this discard (Thrilling
       // Discovery's draw three). Applied only now, after the cost is real.
       if (req?.thenEffects) {

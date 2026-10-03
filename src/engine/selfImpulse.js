@@ -21,7 +21,9 @@ export const selfImpulseMutation = (shape, state, controller, sourceName, amount
       free: shape.free,
       includeLands: shape.verb === 'play',
       sourceName,
-      expiresAfterTurn: windowExpiry(state, controller, shape.duration)
+      expiresAfterTurn: windowExpiry(state, controller, shape.duration),
+      // EDHREC cluster 295 — "until your next end step" closes as it begins.
+      ...(shape.duration === 'untilNextEndStep' ? { closesAtEndStep: true } : {})
     }
   };
 };

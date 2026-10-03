@@ -70,7 +70,7 @@ import {enteringCreatureTypeLine} from './continuousTypes';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
-import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem } from './events';
+import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch } from './events';
 import { cantBeSacrificed } from './selfRestrictions';
 import { spellCantBeCountered } from './uncounterable';
 import {orderNewControllerTriggers} from './triggerOrder';
@@ -2913,6 +2913,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (mut.discarded && fromZone?.zone === 'Hand' && to === 'graveyard') {
               const currentLogs = logs.splice(0, logs.length);
               updated = emitEvent({ ...updated, logHistory: currentLogs }, { type: 'discard', controller: fromZone.seat, subject: foundCard }, ctx).state;
+              // EDHREC cluster 295 — and the discard as a whole.
+              updated = emitDiscardBatch(updated, fromZone.seat, [foundCard], ctx);
               logs.push(...updated.logHistory);
               updated = { ...updated, logHistory: [] };
             }
@@ -3841,6 +3843,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           let announced = { ...updated, logHistory:logs.splice(0, logs.length) };
           const previousStack = announced.stack || [];
           for (const { card, side } of discarded) announced = emitEvent(announced, { type:'discard', controller:side, subject:card }, ctx).state;
+          // EDHREC cluster 295 — each player's discard as a whole.
+          for (const side of sides) announced = emitDiscardBatch(announced, side, discarded.filter(r=>r.side===side).map(r=>r.card), ctx);
           updated = orderSimultaneousTriggers(announced, previousStack);
           logs.push(...updated.logHistory); updated = { ...updated, logHistory:[] };
           break;
@@ -3962,6 +3966,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
                 discardState = emitEvent(discardState,
                   { type: 'discard', controller: side, subject: c }, ctx).state;
               });
+              // EDHREC cluster 295 — and the discard as a whole.
+              discardState = emitDiscardBatch(discardState, side, chosen, ctx);
               updated = discardState;
               logs.push(...updated.logHistory);
               updated = { ...updated, logHistory: [] };
@@ -3980,6 +3986,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (!toExilePile) {
               let announced = { ...updated, logHistory:logs.splice(0, logs.length) };
               for (const card of hand) announced = emitEvent(announced, { type:'discard', controller:side, subject:card }, ctx).state;
+              announced = emitDiscardBatch(announced, side, hand, ctx);
               updated = announced; logs.push(...updated.logHistory); updated = { ...updated, logHistory:[] };
             }
           } else {
@@ -4210,6 +4217,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const permission = { by: side, free: !!mut.free, includeLands: !!mut.includeLands,
             anyColor: !!mut.anyColor, anyType: !!mut.anyType, sourceName: mut.sourceName,
             ...(whileExiled ? {} : { expiresAfterTurn: windowExpiry(updated, side, mut.duration || 'endOfTurn') }),
+            ...(mut.duration === 'untilNextEndStep' ? { closesAtEndStep: true } : {}),
             ...(mut.laterTurn ? { notBeforeTurn: turnOrdinal(updated) + 1 } : {}) };
           updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, castPermission: permission } : c);
           logs.push(whileExiled ? `${labelFor(side)} may cast the exiled card${mut.laterTurn ? ' on a later turn' : ''} for as long as it remains exiled.`

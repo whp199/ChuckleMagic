@@ -277,6 +277,8 @@ const PROBE_EVENT_PAYLOADS = {
   playerAttack: { attackerCount: 3, defender: 'ai' },
   // EDHREC cluster 288 — an attack carries the player it is aimed at (Mage Slayer).
   attack: { defender: 'ai' },
+  // EDHREC cluster 295 — a discard carries how many cards it discarded (Magmakin Artillerist).
+  cardsDiscarded: { count: 2, nonland: 2 },
   // EDHREC cluster 239 — an attack declaration's attackers ("create that many", Rabble Rousing).
   attackDeclared: { attackerCount: 3, defender: 'ai', attacks: [1, 2, 3].map(i => ({ cardId: `probe_attacker_${i}`, defender: 'ai', subtypes: [], power: 2 })) },
   // EDHREC cluster 163 — a cast event always carries its spell's stack id

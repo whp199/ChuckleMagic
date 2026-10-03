@@ -68,6 +68,8 @@ export const eventAmountOf = (eventType, payload = {}, ability = null) => {
     // EDHREC cluster 279 — the damage a prevention stopped (Selfless Squire).
     case 'damagePrevented': return finite(p.amount);
     case 'playerAttack': return finite(p.attackerCount);
+    // EDHREC cluster 295 — the cards one discard discarded (Magmakin Artillerist).
+    case 'cardsDiscarded': return finite(p.count);
     default: return null;
   }
 };
@@ -92,7 +94,8 @@ export const eventFactsOf = (triggerContext, ability = null) => {
 // The trigger wordings whose event carries a number: life lost or gained,
 // damage dealt or received, counters put. Read off the text so the parser's
 // leaf answers stay free of the trigger bus.
-const AMOUNT_TRIGGER = /\bis prevented\b|\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more [\w+/-]+ counters? on\b|^whenever one or more [^,]+ you control(?: with power \d+ or greater)? attack$/i;
+// EDHREC cluster 295 — and a discard of one or more cards (how many it discarded).
+const AMOUNT_TRIGGER = /\bis prevented\b|\bdiscards? one or more cards\b|\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more [\w+/-]+ counters? on\b|^whenever one or more [^,]+ you control(?: with power \d+ or greater)? attack$/i;
 const flat = effects => (effects || []).flatMap(e => [e, ...(Array.isArray(e?.then) ? flat(e.then) : [])]);
 
 /** Does the ability read its event's number ("that much", "that many")? */

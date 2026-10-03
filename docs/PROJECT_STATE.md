@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.62.0: cluster 295 — discard batches
+(2026-10-03).** [The milestone](milestones/edhrec-discard-batches-295.md):
+"Whenever you discard one or more cards" triggers once per discard, however
+many cards (cardsDiscarded, from every discard path), sized by how many (Inti,
+Magmakin Artillerist, Cryptcaller Chariot); "until your next end step" closes
+as its player's next end step begins (Inti, Haste Magic). Top 3,000 5,391 →
+5,392 served rows (2,736 executable, unchanged); top 5,000 4,092 → 4,093 and
+8,269 → 8,273. 14,773 passing tests plus one expected failure across 852
+files; the browser drive and a four-seat Practice game (154 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: 296
+(reflexive triggers after a payment or an instruction).
+
 **Development checkpoint after 0.62.0: cluster 294 — reflexive triggers
 (2026-10-03).** [The milestone](milestones/edhrec-reflexive-294.md): a
 reflexive ability ("When you do, …", CR 603.12) triggers once the sacrifice or

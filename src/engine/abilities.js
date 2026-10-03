@@ -2973,6 +2973,13 @@ const EFFECT_TEMPLATES = [
       free: false
     })
   },
+  // EDHREC cluster 295 — "You may play that card until your next end step"
+  // (Inti, Haste Magic) and "Until your next end step, you may play that card"
+  // (Ob Nixilis, Captive Kingpin): open until its player's next end step begins.
+  { re: /^(?:you may )?(play|cast) (?:it|them|that card|those cards) until your next end step\.?$/i,
+    build: m => ({ kind: 'playExiledWindow', duration: 'untilNextEndStep', verb: m[1].toLowerCase() === 'play' ? 'play' : 'cast', free: false }) },
+  { re: /^until your next end step, you may (play|cast) (?:it|them|that card|those cards)\.?$/i,
+    build: m => ({ kind: 'playExiledWindow', duration: 'untilNextEndStep', verb: m[1].toLowerCase() === 'play' ? 'play' : 'cast', free: false }) },
   // EDHREC cluster 187 — "You may play cards exiled this way until the end of
   // your next turn" (Escape to the Wilds).
   { re: /^(?:you may )?(play|cast) (?:cards|the cards|spells) exiled this way until (?:the )?end of (your next )?turn\.?$/i,
@@ -15055,6 +15062,11 @@ export const soleSelfImpulse = (ability) => {
   const shuffleFirst=effects[0]?.kind==='shuffle';
   // Only the activated resolver owns this sequence today.
   if(shuffleFirst){if(ability.kind!=='activated')return null;effects=effects.slice(1);}
+  // EDHREC cluster 295 — a SPELL's targeted pump first (Haste Magic: "Target
+  // creature gets +3/+1 and gains haste until end of turn."), aimed at the
+  // spell's own target, then the impulse.
+  const lead = ability?.kind === 'spell' && effects.length === 3 && effects[0].kind === 'targetPumpGrant' && effects[1].kind === 'exileTopSelf' ? [effects[0]] : null;
+  if (lead) effects = effects.slice(1);
   // 0.7.19 — an optional THIRD atom, and exactly one kind of it: Ignite the
   // Future's "if this spell was cast from a graveyard, you may play cards this
   // way without paying their mana costs". Anything else in the third slot is a
@@ -15085,7 +15097,8 @@ export const soleSelfImpulse = (ability) => {
   return {
     amount,
     fromX,
-    duration: effects[1].duration === 'endOfNextTurn' ? 'endOfNextTurn' : 'endOfTurn',
+    // EDHREC cluster 295 — and "until your next end step".
+    duration: ['endOfNextTurn', 'untilNextEndStep'].includes(effects[1].duration) ? effects[1].duration : 'endOfTurn',
     verb: effects[1].verb === 'play' ? 'play' : 'cast',
     free: Boolean(effects[1].free),
     // 0.7.19 — both new members are present ONLY when true, the `hideaway`
@@ -15096,7 +15109,8 @@ export const soleSelfImpulse = (ability) => {
     ...(shuffleFirst ? { shuffleFirst: true } : {}),
     ...(effects.length === 3 && effects[2].kind === 'windowFreeIfGraveyard' ? { freeIfGraveyard: true } : {}),
     ...(effects.length === 3 && effects[2].kind === 'extraLandDrop' ? { extraLand: effects[2].amount || 1 } : {}),
-    ...(effects.length === 3 && effects[2].kind === 'token' ? { tail: [effects[2]] } : {})
+    ...(effects.length === 3 && effects[2].kind === 'token' ? { tail: [effects[2]] } : {}),
+    ...(lead ? { lead } : {})
   };
 };
 

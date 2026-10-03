@@ -666,6 +666,9 @@ const observesDiscard = (listener, listenerController, event) => {
   const text = withoutEmblemQuotes(listener.rulesText);
   const discarderIsListener = event.controller === listenerController;
   for (const m of text.matchAll(DISCARD_CLAUSE_RE)) {
+    // EDHREC cluster 295 — "one or more cards" is the whole discard's
+    // (cardsDiscarded), not each card's.
+    if (/\bone or more\b/i.test(m[0])) continue;
     const who = m[1].toLowerCase();
     if (who === 'you' && !discarderIsListener) continue;
     if ((who === 'an opponent' || who === 'each opponent') && discarderIsListener) continue;
@@ -1724,6 +1727,18 @@ export const EVENT_CATALOG = {
     fallbackRules: card => card.rulesText,
     stackLog: (names) => `[Trigger] A clash is won — ${names.join(', ')} trigger(s) go on the Stack.`
   },
+  // EDHREC cluster 295 — "Whenever you discard one or more cards" (Inti,
+  // Magmakin Artillerist, Cryptcaller Chariot): once per discard, with how
+  // many cards it discarded (emitDiscardBatch).
+  cardsDiscarded: {
+    mode: 'observed', forceStack: true, checkSubject: false,
+    selfMatches: () => false,
+    observes: (card, side, event, state) => !!event && matchTriggeredAbilities(card, 'cardsDiscarded', { controller: side, subjectController: event.controller, subject: null, state, ...event.payload }).length > 0,
+    patterns: [/\bwhenever (?:you discard|an opponent discards) one or more cards\b/i],
+    idSuffix: '_discards_trigger', stackName: card => `${card.name} Discard Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} discards — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   // EDHREC cluster 293 — "Whenever you commit a crime" (Magda, Gisa) and
   // "Whenever an opponent commits a crime" (Patrolling Peacemaker), raised
   // by targetEvents.js as a stack object's targets are announced.
@@ -2377,6 +2392,14 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
   const stamped = stampOncePerTurn(state, listener, side, matchTriggeredAbilities(listener, event.type, matchCtx));
   return applyTriggerTimes(stamped, listener, side, mutations, ctx, event);
 };
+
+// EDHREC cluster 295 — one discard instruction, seen whole: after its cards'
+// own events, one cardsDiscarded event for the player with how many cards
+// they discarded ("that much", "that many"). Called by every discard path.
+export const emitDiscardBatch = (state, seat, cards, ctx = {}) => cards?.length
+  ? emitEvent(state, { type: 'cardsDiscarded', controller: seat, subject: null,
+    payload: { count: cards.length, nonland: cards.filter(c => !/\bland\b/i.test(c?.typeLine || '')).length } }, ctx).state
+  : state;
 
 export const emitEvent = (state, event, ctx = {}) => {
   // EDHREC cluster 242 — mayhem's "if you discarded it this turn": the card,
