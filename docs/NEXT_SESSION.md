@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.59.0: cluster 282 — abilities that name
+their own permanent (2026-10-03).** [The milestone](milestones/edhrec-self-refs-282.md):
+"Regenerate <name>", "Return <name> to its owner's hand" and "<name> can't be
+blocked by creatures with power 2 or less" read the permanent by any name its
+text calls it; "Tap it" or "Tap him" after its own grant taps it; "Tap
+another untapped creature you control" is a cost; an ability word may begin
+with a number; "During your turn, …" is a static condition; a Seedborn-style
+untap may be limited to colors. Top 3,000 2,723 → 2,726 executable, 5,359 →
+5,369 served rows; presets 986 → 987 served rows. 14,582 passing tests plus
+one expected failure across 839 files; the browser drive and a four-seat
+Practice game (116 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 283.
+
 **Development checkpoint after 0.59.0: cluster 281 — Rooms (2026-10-03).**
 [The milestone](milestones/edhrec-rooms-281.md): a Room permanent has the
 characteristics of its unlocked doors (`engine/rooms.js`). Casting a door

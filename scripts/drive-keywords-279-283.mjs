@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster279';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-279-283', fixtures: ['edhrec-prevention-279', 'edhrec-granted-280', 'edhrec-rooms-281'] });
+const t = await openTable({ scenario: 'keywords-279-283', fixtures: ['edhrec-prevention-279', 'edhrec-granted-280', 'edhrec-rooms-281', 'edhrec-self-refs-282'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const tiles = async ids => { for (const id of ids) await t.cdp.evaluate(`document.getElementById(${JSON.stringify('cost-pick-' + id)}).click();`); };
 const confirm = async () => { await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the confirm'); await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();"); };
@@ -85,4 +85,26 @@ try {
   assert.equal(s.playerBattlefield.filter(c => /Swamp/.test(c.name) && c.tapped).length, 8, 'eight mana paid');
   assert.ok(s.logHistory.some(l => /\[Unlock\] .* pays \{3\}\{B\}\{B\} to unlock "Ritual Chamber"/.test(l)), 'the unlock is logged');
   console.log('PASS 281a: Rooms — the human casts Unholy Annex, unlocks Ritual Chamber from the card menu for {3}{B}{B}, and its unlock trigger makes a 6/6 Demon.');
+
+  // 282a — Tyvar, the Pummeler: the human taps another creature (the Grizzly
+  // Bears, picked in the cost modal) for "Tyvar gains indestructible until
+  // end of turn. Tap it."
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Tyvar, the Pummeler', 'Grizzly Bears', 'Llanowar Elves'], library: Array(8).fill('Island') }, { phase: 'main1' });
+  s = await t.raw();
+  const tyvarId = idOf(s, 'playerBattlefield', 'Tyvar, the Pummeler'), bearsId = idOf(s, 'playerBattlefield', 'Grizzly Bears');
+  await t.cdp.evaluate(`document.querySelector('[data-cm-card=${JSON.stringify(tyvarId)}] .mtg-card-container').click();`);
+  await t.cdp.until(`const b=document.getElementById(${JSON.stringify(`btn-activate-${tyvarId}`)});return !!b&&!b.disabled;`, 5000, "Tyvar's ability");
+  await t.sleep(400); // the menu swallows a click inside 250 ms of opening
+  await t.cdp.evaluate(`document.getElementById(${JSON.stringify(`btn-activate-${tyvarId}`)}).click();`);
+  await t.cdp.until(`return !!document.getElementById(${JSON.stringify('cost-pick-' + bearsId)});`, 5000, 'the creature to tap');
+  await tiles([bearsId]);
+  await shot('282-tyvar-cost');
+  await confirm();
+  await walk(`!s.stack.length&&!p&&!!s.playerBattlefield.find(c=>c.name==='Tyvar, the Pummeler')?.tapped`, 'Tyvar tapped');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok((s.playerBattlefield.find(c => c.instanceId === tyvarId).tempGrants || []).includes('indestructible'), 'indestructible until end of turn');
+  assert.equal(s.playerBattlefield.find(c => c.instanceId === bearsId).tapped, true, 'the Bears paid');
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Llanowar Elves').tapped, false, 'the Elves did not');
+  console.log('PASS 282a: Tyvar, the Pummeler — the human taps the Grizzly Bears for its cost; Tyvar gains indestructible and taps itself.');
 } finally { await t.close(); }

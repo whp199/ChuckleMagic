@@ -384,15 +384,25 @@ const UNTAPS_ON_OTHERS_RE = /\buntap this (?:artifact|creature|permanent|land) d
 // class forms, Unwinding Clock's "Untap all artifacts you control during each
 // other player's untap step" (the untap step reads the class word).
 // EDHREC cluster 170 — and "Untap each creature you control …" (Dazzling Theater).
-const UNTAPS_ALL_ON_OTHERS_RE = /^untap (?:all|each) (permanents?|artifacts?|creatures?|lands?) you control during each other player['’]s untap step\.?$/i;
+// EDHREC cluster 282 — and a colour-qualified class: Murkfiend Liege's "all
+// green and/or blue creatures you control" (`untapsAllColorsOf`).
+const UNTAPS_ALL_ON_OTHERS_RE = /^untap (?:all|each) (?:((?:white|blue|black|red|green)(?:(?:,| and\/or| or| and) (?:white|blue|black|red|green))*) )?(permanents?|artifacts?|creatures?|lands?) you control during each other player['’]s untap step\.?$/i;
 export const untapsAllOnOthersServed = (sentence) => UNTAPS_ALL_ON_OTHERS_RE.test(String(sentence || '').trim());
 /** The class word ('permanents' | 'artifacts' | 'creatures' | 'lands') the card untaps at each other player's untap step, or null. */
 export const untapsAllDuringOthersUntap = (card) => {
   for (const line of String(card?.rulesText || '').split('\n')) {
     const m = line.trim().match(UNTAPS_ALL_ON_OTHERS_RE);
-    if (m) return m[1].toLowerCase().replace(/s?$/, 's');
+    if (m) return m[2].toLowerCase().replace(/s?$/, 's');
   }
   return null;
+};
+/** The colours that class is limited to ([] when none): Murkfiend Liege's green and/or blue. */
+export const untapsAllColorsOf = (card) => {
+  for (const line of String(card?.rulesText || '').split('\n')) {
+    const m = line.trim().match(UNTAPS_ALL_ON_OTHERS_RE);
+    if (m) return m[1] ? m[1].toLowerCase().match(/white|blue|black|red|green/g) : [];
+  }
+  return [];
 };
 export const staysTappedServed = (sentence) => STAYS_TAPPED_RE.test(String(sentence || ''));
 // EDHREC cluster 167 — Intruder Alarm's "Creatures don't untap during their

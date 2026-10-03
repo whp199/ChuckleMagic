@@ -27,7 +27,8 @@ import { clearPlayerProtection, clearPlayerHexproof } from '../engine/playerProt
 import { phaseInFor } from '../engine/phasing';
 import { computeStatics, hasLostAllAbilities, skipsDrawStep, expireCastLocks, effectiveStats } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
-import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapLockClassOf } from './triggers';
+import { cardColors } from '../engine/colors';
+import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapsAllColorsOf, untapLockClassOf } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
 // seat vocabulary (engine/seats.js, a leaf), the turn wraps to the next LIVE
 // seat, and priority opens for `activeForPriority` (engine/priorityCore.js).
@@ -1099,8 +1100,11 @@ export const progressPhase = (state) => {
       // it (by its effective type line).
       const untapAllSources = (updatedState[otherKey] || []).filter(card => untapsAllDuringOthersUntap(card) && !card.phasedOut && !hasLostAllAbilities(untapStatics, card));
       const classes = untapAllSources.map(untapsAllDuringOthersUntap);
-      const admits = (card) => classes.some(cls => cls === 'permanents' ||
-        new RegExp(`\\b${cls.slice(0, -1)}\\b`, 'i').test(effectiveTypeLine(card, untapStatics)));
+      // EDHREC cluster 282 — a colour-limited class (Murkfiend Liege).
+      const colorsOf = untapAllSources.map(untapsAllColorsOf);
+      const admits = (card) => classes.some((cls, i) => (cls === 'permanents' ||
+        new RegExp(`\\b${cls.slice(0, -1)}\\b`, 'i').test(effectiveTypeLine(card, untapStatics))) &&
+        (!colorsOf[i].length || colorsOf[i].some(color => cardColors(card, untapStatics).has(color))));
       updatedState[otherKey] = mapKeepingIdentity(updatedState[otherKey], card =>
         card.tapped && ((classes.length > 0 && admits(card)) || (untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)))
           ? attemptUntap(card, newLogs) : card);

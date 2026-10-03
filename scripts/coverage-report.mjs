@@ -91,7 +91,8 @@ const probeStateFor = (ability, baseState, source = null) => {
   // Drake's exchange, Humble Defector's donation, Alexios' and Coveted
   // Jewel's pass, Bronze Bombshell's sacrifice) resolve with it on the
   // battlefield, where the game has it.
-  if (source && (ability?.effects || []).some(e => ['exchangeSelfWithTarget', 'donateSelf', 'passSelf', 'sacrificeSelfThenDamage', 'returnSelfToHand'].includes(e.kind))) baseState = {
+  // EDHREC cluster 282 — and a permanent returning itself by name (Arcanis).
+  if (source && (ability?.effects || []).some(e => ['exchangeSelfWithTarget', 'donateSelf', 'passSelf', 'sacrificeSelfThenDamage', 'returnSelfToHand', 'returnNamedSelf'].includes(e.kind))) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield, source]
   };
   // EDHREC cluster 153 — Worldgorger Dragon's return reads what it exiled,

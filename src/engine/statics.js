@@ -2916,7 +2916,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     const field=state?.[zoneKey(side,'Battlefield')]||[];
     for(const source of field){
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
-      for(const shape of printedLines(source).map(powerBlockRestrictionOf).filter(Boolean)){
+      for(const shape of printedLines(source).map(line=>powerBlockRestrictionOf(line,source)).filter(Boolean)){
         const sourcePower=getStats(source,staticsFor(out,source)).power;
         for(const target of field){
           if(target.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(target,out)))continue;
@@ -2924,6 +2924,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           const rec=ensure(target.instanceId);
           if(shape.kind==='sourcePower'&&Number.isFinite(sourcePower))rec.minBlockerPower=Math.max(rec.minBlockerPower??-Infinity,sourcePower);
           if(shape.kind==='powerPair')rec.powerBlockRestrictions=[...(rec.powerBlockRestrictions||[]),shape];
+          if(shape.kind==='floor')rec.minBlockerPower=Math.max(rec.minBlockerPower??-Infinity,shape.min);
         }
       }
     }
@@ -4421,7 +4422,7 @@ export const ownsStaticGrant = (card) => {
   if(printedLines(card).some(line=>ALL_COLORS_STATIC_RE.test(line.trim())))return true;
   // EDHREC cluster 184 — Glacial Chasm, Grafdigger's Cage.
   if(printedLines(card).some(line=>OWN_CANT_ATTACK_RE.test(line.trim())||CAGE_ENTRY_RE.test(line.trim())||cantCastFromZonesOf(line)||freeCastStaticOf(line)||freeFirstEquipOf(line)))return true;
-  if(printedLines(card).some(line=>powerBlockRestrictionOf(line)||sharedCreatureTypeAnthemOf(line)))return true;
+  if(printedLines(card).some(line=>powerBlockRestrictionOf(line,card)||sharedCreatureTypeAnthemOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
   // EDHREC cluster 241 — a control Aura's "You control enchanted …" (the SBA sweep, engine/controlAuras.js).
   if(printedLines(card).some(isControlAuraLine))return true;

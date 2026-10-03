@@ -1,10 +1,16 @@
+import { selfNamesOf } from './cardNames';
 const number = text => ({one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10})[text.toLowerCase()] ?? Number(text);
 export const counterAnthemOf = text => {
  const m = /^as long as this (?:permanent|creature|artifact|enchantment) has (one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more ([\w+/-]+) counters on it, (creatures you control get [+-]\d+\/[+-]\d+)\.?$/i.exec(text);
  return m ? {count:number(m[1]),counterType:m[2].toLowerCase(),text:m[3]} : null;
 };
-export const powerBlockRestrictionOf = text => {
+export const powerBlockRestrictionOf = (text, card = null) => {
  if(/^creatures with power less than this creature['’]s power can't block creatures you control\.?$/i.test(text))return {kind:'sourcePower'};
+ // EDHREC cluster 282 — the creature's own floor, by its name or "this
+ // creature" (Questing Beast): blockers need power N+1 or more.
+ const floor=/^(.+?) can['’]t be blocked by creatures with power (\d+) or less\.?$/i.exec(String(text||'').trim());
+ if(floor&&(/^this creature$/i.test(floor[1])||selfNamesOf(card).some(n=>n.toLowerCase()===floor[1].trim().toLowerCase().replace(/[‘’]/g,"'"))))
+  return {kind:'floor',min:Number(floor[2])+1,selfOnly:true};
  // EDHREC cluster 250 — the creature's own form (Battering Wurm, Skarrgan Pit-Skulk).
  if(/^creatures with power less than this creature['’]s power can't block it\.?$/i.test(text))return {kind:'sourcePower',selfOnly:true};
  const m=/^creatures you control with power (\d+) or less can't be blocked by creatures with power (\d+) or greater\.?$/i.exec(text);

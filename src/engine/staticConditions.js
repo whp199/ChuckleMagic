@@ -43,7 +43,9 @@ const CONDITIONS = [
   [/^it has an? \+1\/\+1 counter on it$/i, () => ({ kind: 'selfCounters', counterType: '+1/+1', min: 1 })],
   [new RegExp(`^you control ${N} or more (artifacts|creatures|enchantments|lands)$`, 'i'), m => ({ kind: 'controlCount', min: num(m[1]), type: m[2].toLowerCase().slice(0, -1) })],
   [/^you control your commander$/i, () => ({ kind: 'controlsCommander' })],
-  [/^an opponent controls an? (planeswalker|creature|artifact|enchantment)$/i, m => ({ kind: 'opponentControls', type: m[1].toLowerCase() })]
+  [/^an opponent controls an? (planeswalker|creature|artifact|enchantment)$/i, m => ({ kind: 'opponentControls', type: m[1].toLowerCase() })],
+  // EDHREC cluster 282 — "As long as it's your turn, …" (and "During your turn, …", staticConditionOf).
+  [/^it['’]s your turn$/i, () => ({ kind: 'yourTurn' })]
 ];
 
 /** A condition clause read, or null. */
@@ -62,6 +64,10 @@ export const readStaticCondition = (text) => {
  * sentence ("also" only says it adds to the line above it).
  */
 export const staticConditionOf = (text) => {
+  // EDHREC cluster 282 — "During your turn, Cid has flying." is the same
+  // condition as "As long as it's your turn".
+  const during = String(text || '').replace(/\s*\([^)]*\)/g, '').trim().replace(/\.$/, '').match(/^during your turn, (.+)$/i);
+  if (during && !/^(?:you|your opponents|each opponent|players)\b/i.test(during[1])) return { sentence: during[1], condition: { kind: 'yourTurn' } };
   if (!/\bas long as\b/i.test(text || '')) return null;
   const t = String(text || '').replace(/\s*\([^)]*\)/g, '').trim().replace(/\.$/, '');
   const leading = t.match(/^as long as (.+?), (.+)$/i);
@@ -98,6 +104,7 @@ export const staticConditionHolds = (condition, state, side, source) => {
       const start = state.startingLife?.[side];
       return lifeOf(state, side) >= (Number.isFinite(start) ? start : 40) + condition.n;
     }
+    case 'yourTurn': return state.activePlayer === side;
     case 'selfUntapped': return !!source && !source.tapped;
     case 'selfMonstrous': return !!source?.monstrous;
     case 'selfEnteredThisTurn': return !!source && source.enteredTurn === turnOrdinal(state);

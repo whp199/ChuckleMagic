@@ -1084,6 +1084,11 @@ const parseCostSegment = (segment, card) => {
     return n === null ? null : [{ kind: 'tapOther', amount: n, filter: m[2].trim() }];
   }
 
+  // EDHREC cluster 282 — "Tap another untapped creature you control" (Tyvar,
+  // the Pummeler): one other permanent, never the source (candidatesFor).
+  m = seg.match(/^tap another untapped (.+?) you control$/i);
+  if (m) return [{ kind: 'tapOther', amount: 1, filter: m[1].trim() }];
+
   // Return <filter> you control to its owner's hand
   m = seg.match(/^return (.+?) you control to (?:its|their) owner'?s? hand$/i);
   if (m) return [{ kind: 'returnToHand', filter: m[1].trim() }];
@@ -1873,6 +1878,8 @@ const EFFECT_TEMPLATES = [
   { re: /^target player discards all the cards in their hand, then draws that many cards\.?$/i,
     build: () => ({ kind: 'targetPlayerWheel' }) },
   {re:/^regenerate this (?:creature|permanent)\.?$/i,build:()=>({kind:'regenerateSelf'})},
+  // EDHREC cluster 282 — by its own name ("Regenerate Skithiryx"); the emitter checks the name.
+  {re:/^[Rr]egenerate ([A-Z][\w' ,-]*?)\.?$/,build:m=>({kind:'regenerateSelf',on:m[1].trim()})},
   // EDHREC cluster 130 — Golgari Charm, Wrap in Vigor; Dawn Charm, Asceticism.
   {re:/^regenerate each creature you control\.?$/i,build:()=>({kind:'regenerateAll'})},
   {re:/^regenerate target creature\.?$/i,build:()=>({kind:'regenerateTarget',target:'creature'})},
@@ -4553,7 +4560,8 @@ const EFFECT_TEMPLATES = [
   // "return <its own name> to its owner's hand" — a clash spell's win (Research
   // the Deep), or the permanent's own (abilities.js returnSelfToHand's shape).
   {
-    re: /^return ([A-Z][\w' ,-]*?) to its owner'?s hand\.?$/,
+    // EDHREC cluster 282 — and at the head of a sentence (Arcanis the Omnipotent).
+    re: /^[Rr]eturn ([A-Z][\w' ,-]*?) to its owner'?s hand\.?$/,
     build: (m) => ({ kind: 'returnNamedSelf', on: m[1].trim() })
   },
   // EDHREC cluster 245 — "put target nonland permanent on top of its owner's
@@ -9517,6 +9525,18 @@ export const parseEffectAtoms = (right) => {
   let atoms = foldLibraryDigs(sentences, { parseFilter: parseSearchFilter, parseX: parseXDescriptor })
     .flatMap(sentence => typeof sentence === 'string' ? parseSentence(sentence) : [sentence]);
 
+  // EDHREC cluster 282 — "… gains indestructible until end of turn. Tap it."
+  // (Underrealm Lich; "Tap him", Witch-king of Angmar): the permanent the
+  // sentence before it granted to taps itself.
+  if (atoms.some(a => a.kind === 'unparsed' && /^tap (?:it|him|her)$/i.test(a.raw || ''))) {
+    const folded = [];
+    atoms.forEach(a => {
+      const prev = folded[folded.length - 1];
+      if (a.kind === 'unparsed' && /^tap (?:it|him|her)$/i.test(a.raw || '') && prev?.kind === 'grantKeywordsSelf') folded.push({ kind: 'tapSelf', ...(prev.on ? { on: prev.on } : {}), raw: a.raw });
+      else folded.push(a);
+    });
+    atoms = folded;
+  }
   // EDHREC cluster 281 — "Otherwise, …" after a conditional sentence is its
   // other branch (Unholy Annex: "If you control a Demon, each opponent loses
   // 2 life and you gain 2 life. Otherwise, you lose 2 life."), read whole or
@@ -10240,7 +10260,8 @@ const LOYALTY_RE = /^([+−-]?(?:\d+|X)):\s*(.+)$/s;
 // reason. The trailing lookahead is the load-bearing guard and is untouched:
 // it is what keeps "Choose one —" mode lists and bullet chapters from being
 // eaten, because neither is followed by a trigger word.
-const ABILITY_WORD_RE = /^(?:•\s*)?[A-Z][A-Za-z'’-]*(?: [A-Z]?[a-z'’-]+){0,4}!?\s+—\s+(?=(?:when|whenever|at the beginning)\b)/i;
+// EDHREC cluster 282 — and a number may lead it ("10,000 Needles —", Jumbo Cactuar).
+const ABILITY_WORD_RE = /^(?:•\s*)?(?:[A-Z][A-Za-z'’-]*|\d[\d,]*)(?: [A-Z]?[a-z'’-]+){0,4}!?\s+—\s+(?=(?:when|whenever|at the beginning)\b)/i;
 
 const stripAbilityWord = (clause) => clause.replace(ABILITY_WORD_RE, '');
 
@@ -11921,7 +11942,7 @@ const classifyClause = (clause, card, index) => {
   // the compiler may only file a clause as `static` when the statics scan can
   // actually read it, and Nighthowler's "+X/+X, where X is …" is a shape
   // STATIC_RE's printed [+-]\d+ cannot see.
-  if ((powerBlockRestrictionOf(clause) || powerTriggerDoublerOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause, card) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause) || combatLimitClause(clause, card)) &&
+  if ((powerBlockRestrictionOf(clause, card) || powerTriggerDoublerOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause, card) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause) || combatLimitClause(clause, card)) &&
       !/until end of turn/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
@@ -18688,7 +18709,7 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'SHUFFLE_ZONES_INTO_LIBRARY', controller, zones: e.zones, sourceName: sourceCard?.name || null });
         break;
       case 'regenerateSelf':
-        if (sourceCard?.instanceId) out.push({type:'ADD_REGENERATION_SHIELD',cardId:sourceCard.instanceId});
+        if (sourceCard?.instanceId && (!e.on || namesCard(e.on, sourceCard))) out.push({type:'ADD_REGENERATION_SHIELD',cardId:sourceCard.instanceId});
         break;
       // EDHREC cluster 130 — a shield on each creature its controller controls,
       // or on the target.
@@ -19489,6 +19510,10 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'untapSelf':
         if (sourceCard?.instanceId) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });
+        break;
+      // EDHREC cluster 282 — "Tap it" after its own grant (Underrealm Lich).
+      case 'tapSelf':
+        if (sourceCard?.instanceId && (!e.on || namesCard(e.on, sourceCard))) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: true });
         break;
       case 'lockActivations':
         if (targetId) out.push({ type: 'LOCK_ACTIVATIONS', cardId: targetId });
