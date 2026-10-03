@@ -1301,8 +1301,12 @@ const classifyFaceAbilities = (card, engine) => {
     // does not take (Spire of Industry's "Pay 1 life") is activated by hand,
     // and validateCosts asks its restriction: served when the activation gate
     // reads that restriction as holding on the restriction board.
+    // EDHREC cluster 308 — and a restriction that reads the game: the probe
+    // entered this turn (Mirrex), and the opponent has the poison (Glistening
+    // Sphere). The table's turn ordinal is 2 (round one, the first seat).
     if (a.kind === 'mana' && a.activationCondition && engine.abilityCosts?.activationConditionHolds?.(a.activationCondition,
-      { turnOrder: ['player', 'ai'], playerBattlefield: [card, ...RESTRICTION_BOARD], aiBattlefield: [] }, 'player', card)?.ok) {
+      { turnOrder: ['player', 'ai'], playerBattlefield: [{ ...card, enteredTurn: 2 }, ...RESTRICTION_BOARD], aiBattlefield: [],
+        playerCounters: { ai: { poison: 10 } } }, 'player', { ...card, enteredTurn: 2 })?.ok) {
       return { text, served: true, by: 'mana' };
     }
     // 0.7.0 P1 — an as-enters choice (CR 614.12) is run by asEnters.js, and a

@@ -378,12 +378,14 @@ export const parseManaRestriction = (text) => {
   // source at payment time like the chosen type above.
   if (/^monocolou?red spells? of that colou?r$/.test(phrase)) restriction.monocoloredOfChosenColor = true;
   if (/\blegendary\b/.test(phrase)) restriction.legendary = true;
+  // EDHREC cluster 308 — "colorless spells" (Shrine of the Forsaken Gods).
+  if (/^colou?rless spells?$/.test(phrase)) restriction.colorless = true;
   const TYPES = ['creature', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land', 'battle'];
   const types = TYPES.filter(t => new RegExp(`\\b${t}\\b`).test(phrase));
   if (types.length > 0) restriction.types = types;
   // A restriction we cannot express must NOT become "no restriction" — that is
   // exactly the bug being fixed. Mark it so the solver refuses the mana.
-  if (!restriction.chosenType && !restriction.legendary && !restriction.types && !restriction.monocoloredOfChosenColor) {
+  if (!restriction.chosenType && !restriction.legendary && !restriction.types && !restriction.monocoloredOfChosenColor && !restriction.colorless) {
     restriction.unreadable = true;
   }
   return restriction;
@@ -410,9 +412,12 @@ export const manaRestrictionAllows = (restriction, spell, source, ctx={}) => {
     const candidate=spell||(ctx.abilitySource&&(ctx.battlefield||[]).find(c=>!c.phasedOut&&c.instanceId===ctx.abilitySource.instanceId));
     return !!candidate && /\bcreature\b/i.test(spell?spell.typeLine:effectiveTypeLine(candidate,ctx.staticsMap));
   }
-  if (!spell) return false;
+  // EDHREC cluster 308 — "This mana can't be spent to cast nonartifact
+  // spells" (Karn, Legacy Reforged) bars only spells: an activation may spend it.
+  if (!spell) return !!restriction.abilitiesAllowed;
 
   const typeLine = creatureSpellTypeLine(spell,ctx).toLowerCase();
+  if (restriction.colorless && cardColors(spell).size > 0) return false;
   if (restriction.types && !restriction.types.some(t => typeLine.includes(t))) return false;
   if (restriction.legendary && !/\blegendary\b/.test(typeLine)) return false;
   if (restriction.chosenType) {
@@ -461,6 +466,23 @@ const variableManaCount = (card, definition, ctx) => {
   return countMatching((ctx.battlefield || []).filter(c => !count.excludeSelf || c.instanceId !== card.instanceId), count, ctx.staticsMap);
 };
 
+// EDHREC cluster 308 — every way to make `n` mana from `palette`, as
+// bundles: all of them for two colours or for n up to four, and past that
+// the splits of at most two colours (a solver option list stays small).
+export const manaSplits = (palette, n) => {
+  const out = [];
+  const walk = (i, left, bundle) => {
+    if (i === palette.length - 1) { out.push({ ...bundle, [palette[i]]: (bundle[palette[i]] || 0) + left }); return; }
+    for (let k = 0; k <= left; k++) walk(i + 1, left - k, { ...bundle, [palette[i]]: k });
+  };
+  if (palette.length <= 2 || n <= 4) walk(0, n, emptyBundle());
+  else palette.forEach((a, i) => palette.slice(i).forEach(b => {
+    if (a === b) out.push({ ...emptyBundle(), [a]: n });
+    else for (let k = 1; k < n; k++) out.push({ ...emptyBundle(), [a]: k, [b]: n - k });
+  }));
+  return out;
+};
+
 const countedManaType = (card,word,statics) => {
   if(card.phasedOut)return false;
   const creatureType=CREATURE_TYPES.find(t=>t.toLowerCase()===word.toLowerCase());
@@ -493,6 +515,7 @@ const REFLECTS_LANDS_ANYWHERE = /add one mana of any type that a land you contro
 // The board-only activation restrictions a mana ability may carry, read with
 // the compiler's own vocabulary and checked by the activation gate's own
 // predicate over a table built from the battlefields the caller passed.
+const STATE_GATES = ['sourceEnteredThisTurn', 'opponentPoisonAtLeast'];
 const BOARD_RESTRICTIONS = ['controlsType', 'controlsAnyType', 'controlsCount', 'creaturePowerAtLeast', 'controlsLegendaryCreature',
   'controlsColorCount', 'landsSameNameAtLeast', 'opponentMoreLands'];
 // The compiler and the activation gate are handed in by abilities.js through
@@ -503,6 +526,10 @@ const manaRestrictionHolds = (tail, card, ctx) => {
   const { parseEffectAtoms, activationConditionHolds } = readers;
   const atoms = parseEffectAtoms(`Activate only${tail}`);
   const condition = atoms.length === 1 && atoms[0].kind === 'activationCondition' && !atoms[0].sorcery ? atoms[0].condition : null;
+  // EDHREC cluster 308 — a restriction that reads the game (Mirrex's entry
+  // this turn, Glistening Sphere's poison) is open when the statics scan
+  // stamped it so; a reader handed no statics refuses it.
+  if (condition && STATE_GATES.includes(condition.kind)) return !!ctx.staticsMap?.get?.(card.instanceId)?.manaGates?.includes(condition.kind);
   if (!condition || !BOARD_RESTRICTIONS.includes(condition.kind)) return false;
   const others = (ctx.opponentBattlefields || []).slice(0, 3);
   const seats = ['player', 'ai', 'ai2', 'ai3'].slice(0, Math.max(2, 1 + others.length));
@@ -732,6 +759,14 @@ export const getManaProduction = (card, ctx = {}) => {
         if (n > 0 || ctx.includeZeroMana) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, genericCost));
         continue;
       }
+      // EDHREC cluster 308 — "Choose a color. Add one mana of that color for
+      // each charge counter on this artifact." (Astral Cornucopia).
+      const chosenPerCounter = !wordedCost && effect.match(/^choose a colou?r\. add one mana of that colou?r for each ([\w+/-]+) counter on this (?:artifact|permanent|land|creature)\b/i);
+      if (chosenPerCounter) {
+        const n = normalizeCounters(card)[chosenPerCounter[1].toLowerCase()] || 0;
+        if (n > 0 || ctx.includeZeroMana) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, genericCost));
+        continue;
+      }
       if (!wordedCost && /^for each colou?r among permanents you control, add one mana of that colou?r/i.test(effect)) {
         const seen = colorsAmongPermanents(field,ctx.staticsMap);
         if (seen.size > 0) pushOption(ALL_FIVE.reduce((b, c) => ({ ...b, [c]: seen.has(c) ? 1 : 0 }), emptyBundle()), genericCost);
@@ -841,6 +876,18 @@ export const getManaProduction = (card, ctx = {}) => {
     // Baldur's Gate's other Gates, Arbor Adherent's greatest toughness). An X
     // this cannot read (The Core's graveyard) adds NOTHING — never the one
     // mana the any-colour arm below would make of it.
+    // EDHREC cluster 308 — "Add X mana in any combination of {U} and/or {R},
+    // where X is Vivi Ornitier's power" and "… of colors, where X is the
+    // number of creatures you control with defender" (Axebane Guardian): one
+    // option per split (manaSplits keeps a five-colour X past four to splits
+    // of at most two colours).
+    const xCombination = clauseLower.match(/^x mana in any combination of (colou?rs|\{[wubrg]\} and\/or \{[wubrg]\}), where x is (.+)$/);
+    if (xCombination) {
+      const n = variableManaCount(card, xCombination[2], ctx);
+      const palette = /^colou?rs$/.test(xCombination[1]) ? [...ALL_FIVE] : xCombination[1].match(/[wubrg]/g).map(c => c.toUpperCase());
+      if (n !== null && (n > 0 || ctx.includeZeroMana)) manaSplits(palette, n).forEach(bundle => pushOption(bundle, cost, restriction));
+      continue;
+    }
     const xWhere = clauseLower.match(/^x mana of any one colou?r, where x is (.+)$/);
     if (xWhere) {
       const n = variableManaCount(card, xWhere[1], ctx);

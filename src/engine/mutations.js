@@ -2279,7 +2279,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   const movedCardIds = new Set();
   // 0.8.4 S18 — "Exile Teferi's Protection": the resolving spell asked to be
   // exiled instead of binned; read by the disposal fallback below.
-  let exileResolvingSpell = false;
+  let exileResolvingSpell = false, exileResolvingTime = 0;
   // 0.7.20 ZB — the cards actually discarded by THIS batch (the AI's
   // heuristic picks and the player's whole-hand fast path). A later
   // DRAW_PER_DISCARDED_TYPES in the same list counts types among them; the
@@ -3618,6 +3618,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // to exile rather than the graveyard when the fallback disposes of it.
         case 'EXILE_RESOLVING_SPELL':
           exileResolvingSpell = true;
+          // EDHREC cluster 308 — "Exile Rousing Refrain with three time counters on it."
+          if (Number(mut.timeCounters) > 0) exileResolvingTime = Number(mut.timeCounters);
           break;
 
         case 'ADD_COUNTER_TO_PLAYER_CREATURES': {
@@ -7310,8 +7312,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       // Exile is owner-keyed (CR 400.3), so it goes to the OWNER's pile.
       const owner = ownerOf(resolvingCard, controller);
       const exKey = zoneKey(owner, 'Exile');
-      updated[exKey] = [...(updated[exKey] || []), restoreCastFace(resolvingCard)];
-      logs.push(`"${resolvingCard.name}" resolves and is exiled${ctx.exileOnResolve ? ' by its casting permission' : ' — its own text says so'}.`);
+      // EDHREC cluster 308 — with time counters, suspended (engine/suspend.js
+      // takes it on; a card without suspend gains it, as Delay's does).
+      const filed = restoreCastFace(resolvingCard), timed = exileResolvingTime > 0 && !ctx.exileOnResolve;
+      updated[exKey] = [...(updated[exKey] || []), timed ? { ...filed, counters: { ...normalizeCounters(filed), time: exileResolvingTime },
+        ...(hasSuspend(filed) ? {} : { keywords: [...(filed.keywords || []), 'Suspend'] }) } : filed];
+      logs.push(`"${resolvingCard.name}" resolves and is exiled${ctx.exileOnResolve ? ' by its casting permission' : timed ? ` with ${exileResolvingTime} time counters on it` : ' — its own text says so'}.`);
       // 0.7.6 V1 — something did just leave for exile, and the listeners for
       // that are on the bus, not in this branch.
       updated = fireCardsExiled({ ...updated, logHistory: [] }, owner, ctx);

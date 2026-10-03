@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster304';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-304-308', fixtures: ['edhrec-top-casting-304', 'edhrec-equipment-305', 'edhrec-upkeep-306', 'edhrec-divided-307'] });
+const t = await openTable({ scenario: 'keywords-304-308', fixtures: ['edhrec-top-casting-304', 'edhrec-equipment-305', 'edhrec-upkeep-306', 'edhrec-divided-307', 'edhrec-counted-mana-308'] });
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
@@ -132,4 +132,29 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(!(s.playerBattlefield.find(c => c.name === 'Hill Giant').damageMarked > 0), 'the Giant untouched');
   console.log("PASS 307b: Dragonlord Atarka — only the opponents' creatures are offered; all 5 kill the AI's Serra Angel.");
+
+  // 308a — Vivi Ornitier: at power 3 the human activates its {0} ability for
+  // {U}{U}{R}.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Vivi Ornitier', counters: { '+1/+1': 3 } }], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("activate('Vivi Ornitier')");
+  await t.cdp.until(`return window.__chuckle.do.prompt()?.kind==='manaColor';`, 5000, 'the mana choice');
+  await shot('308-vivi');
+  await t.act("chooseColor('UUR')");
+  await t.cdp.until(`const m=window.__chuckle.state.playerManaPool;return m.U===2&&m.R===1;`, 5000, 'the mana');
+  s = await t.raw(); t.noFallback(s);
+  console.log('PASS 308a: Vivi Ornitier — at power 3 the human adds {U}{U}{R} with its {0} ability.');
+
+  // 308b — Karn, Legacy Reforged: at the human's upkeep Karn adds {C} for
+  // each artifact; the mana lasts into the main phase and casts Mind Stone.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Mind Stone'], battlefield: ['Karn, Legacy Reforged', 'Ornithopter', 'Ornithopter'], library: Array(8).fill('Plains') }, { phase: 'untap' });
+  await walk(`s.currentPhase==='main1'&&s.activePlayer==='player'&&!s.stack.length`, 'the main phase', 30000);
+  s = await t.raw();
+  assert.equal(s.playerManaPool.C, 3, 'three artifacts, three {C}, kept into the main phase');
+  await t.act("cast('Mind Stone')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Mind Stone')`, 'the Mind Stone');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerManaPool.C, 1, 'the Stone paid from the kept mana');
+  console.log("PASS 308b: Karn, Legacy Reforged — its upkeep mana lasts into the main phase and casts Mind Stone.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

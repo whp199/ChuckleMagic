@@ -1005,12 +1005,16 @@ const paidManaPreparation = (state,candidates) => {
   const battlefield=state.aiBattlefield||[],staticsMap=computeStatics(state);
   for(const source of battlefield)for(const ability of manuallyActivatedAbilities(source,'battlefield',staticsMap)){
     const cost=manaCostOf(ability,state,'ai'),allocation=allocatedManaShape(ability);
-    if(ability.kind!=='mana'||!ability.costs.some(c=>c.kind==='tap')||ability.costs.some(c=>!['tap','mana'].includes(c.kind))||
-      !Object.values(cost?.pips||{}).some(n=>n>0)||!validateCosts(ability,source,state,'ai').ok)continue;
-    const payment=solveManaPayment(cost,state.aiManaPool,manaSourcesFor(battlefield,ability,source),0,
+    // EDHREC cluster 308 — a free mana ability with no {T} (Vivi Ornitier's
+    // "{0}:"): nothing to pay, nothing tapped; validateCosts keeps its turn
+    // and once-a-turn limits.
+    const free=ability.costs.length>0&&!ability.costs.some(c=>c.kind==='tap')&&ability.costs.every(c=>c.kind==='mana')&&!!cost&&totalManaCost(cost)===0;
+    if(ability.kind!=='mana'||(!free&&(!ability.costs.some(c=>c.kind==='tap')||ability.costs.some(c=>!['tap','mana'].includes(c.kind))||
+      !Object.values(cost?.pips||{}).some(n=>n>0)))||!validateCosts(ability,source,state,'ai').ok)continue;
+    const payment=free?{ok:true,tapPlan:[]}:solveManaPayment(cost,state.aiManaPool,manaSourcesFor(battlefield,ability,source),0,
       {battlefield,staticsMap,abilitySource:source,commanderIdentity:commanderIdentity(state.aiCommandZone)});
     if(!payment.ok)continue;
-    const paid={...state,aiManaPool:payManaPool(state.aiManaPool,payment),aiBattlefield:applyManaTapPlan(battlefield,payment.tapPlan)
+    const paid=free?state:{...state,aiManaPool:payManaPool(state.aiManaPool,payment),aiBattlefield:applyManaTapPlan(battlefield,payment.tapPlan)
       .map(c=>c.instanceId===source.instanceId?{...c,tapped:true}:c)};
     for(const intent of candidates){
       if(!intent.cost||intent.cost.x)continue;

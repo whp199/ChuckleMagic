@@ -2381,6 +2381,21 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       if (!c.phasedOut && /max speed/i.test(c.rulesText || '') && String(c.rulesText).split('\n').some(isMaxSpeedLine)) ensure(c.instanceId).maxSpeed = true;
     });
 
+    // EDHREC cluster 308 — a mana line's restriction that reads the game, not
+    // the board: Mirrex's "Activate only if this land entered this turn" and
+    // Glistening Sphere's "… if an opponent has three or more poison
+    // counters". Stamped open here for getManaProduction, as max speed is.
+    field.forEach(c => {
+      if (c.phasedOut || !/\bactivate only if\b/i.test(c.rulesText || '')) return;
+      const text = String(c.rulesText || '');
+      if (/activate only if this (?:land|artifact|creature|permanent) entered this turn/i.test(text) && c.enteredTurn === turnOrdinal(state))
+        (ensure(c.instanceId).manaGates ||= []).push('sourceEnteredThisTurn');
+      const poison = text.match(/activate only if an opponent has (\w+) or more poison counters/i);
+      const need = poison ? ({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 })[poison[1].toLowerCase()] ?? Number(poison[1]) : null;
+      if (Number.isFinite(need) && opponentsOf(state, side).some(seat => (playerCountersOf(state, seat).poison || 0) >= need))
+        (ensure(c.instanceId).manaGates ||= []).push('opponentPoisonAtLeast');
+    });
+
     // ---- 0.8.5 S19 — mana multipliers and land echoes on this side ----
     // The factor is the PRODUCT over every multiplier this seat controls
     // (CR 616.1) and lands on every permanent of the seat — "you tap a

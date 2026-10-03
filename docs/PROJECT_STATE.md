@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.64.0: cluster 308 — counted mana
+(2026-10-03).** [The milestone](milestones/edhrec-counted-mana-308.md):
+counted mana: the life the opponents lost (Neheb, the Eternal), artifact-only
+mana kept through the turn (Karn, Legacy Reforged), a ritual that suspends
+itself (Rousing Refrain), colorless spells at seven lands (Shrine of the
+Forsaken Gods), a chosen colour per charge counter (Astral Cornucopia), X in
+any combination (Vivi Ornitier, whose {0} ability the engine seats now use;
+Axebane Guardian), and gates read off the game (Mirrex, Glistening Sphere).
+Top 3,000 2,745 → 2,747 executable, 5,410 → 5,418 served rows; top 5,000 4,141
+→ 4,146 and 8,377 → 8,388. 14,983 passing tests plus one expected failure
+across 865 files; the browser drive and a four-seat Practice game (104
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: release 0.65.0.
+
 **Development checkpoint after 0.64.0: cluster 307 — divided damage and
 phasing (2026-10-03).** [The milestone](milestones/edhrec-divided-307.md):
 divided damage and phasing: one to three targets (Inferno Titan), only the

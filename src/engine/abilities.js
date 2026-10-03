@@ -641,6 +641,9 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state ? (playerCountersOf(state, asSeat(controller, 'ai'))[xFrom.counterType] || 0) : null;
     case 'opponentsPlayerCounter':
       return state ? opponentsOf(state, asSeat(controller, 'ai')).reduce((n, seat) => n + (Number(playerCountersOf(state, seat)[xFrom.counterType]) || 0), 0) : null;
+    // EDHREC cluster 308 — the life the controller's opponents lost this turn, summed.
+    case 'opponentsLifeLostThisTurn':
+      return state ? opponentsOf(state, asSeat(controller, 'ai')).reduce((n, seat) => n + Math.max(0, Number(state.lifeLostThisTurn?.[seat]) || 0), 0) : null;
     case 'opponentsMoreCards': {
       if (!state) return null;
       const mine = (state[zoneKey(asSeat(controller, 'ai'), 'Hand')] || []).length;
@@ -1917,6 +1920,10 @@ const EFFECT_TEMPLATES = [
   // (Culling Ritual), AFTER Steel Hellkite's own sentence above.
   { re: /^destroy each (.+?)\.?$/i, build: (m, sentence) => parseWipeFilter(m[1].trim()) || { kind: 'unparsed', raw: sentence } },
   {re:/^activate only once each turn\.?$/i,build:()=>({kind:'activationLimit',limit:1})},
+  // EDHREC cluster 308 — "Activate only during your turn and only once each
+  // turn." (Vivi Ornitier): the once is this atom; the ability's
+  // `activationTurn` reads "only during your turn" off the clause.
+  {re:/^activate only during your turn and only once each turn\.?$/i,build:()=>({kind:'activationLimit',limit:1})},
   // EDHREC cluster 62 — the multi-target blink and the mass phase-out on the
   // fixed-target session: "Exile two target artifacts, creatures, and/or
   // lands you control, then return those cards to the battlefield under your
@@ -2159,6 +2166,14 @@ const EFFECT_TEMPLATES = [
     re: new RegExp(`^add ${COUNT_RE} mana of any (?:one )?color.*$`, 'i'),
     build: (m) => ({ kind: 'mana', anyColor: toCount(m[1]) ?? 1 })
   },
+  // EDHREC cluster 308 — "Add X mana in any combination of {U} and/or {R},
+  // where X is Vivi Ornitier's power", "… of colors, where X is the number of
+  // creatures you control with defender" (Axebane Guardian): sized by the
+  // board, read by the production reader (services/rules.js) as it taps.
+  {
+    re: /^add x mana in any combination of (?:colou?rs|\{[WUBRG]\} and\/or \{[WUBRG]\}), where x is (.+)$/i,
+    build: (m) => ({ kind: 'mana', anyCombination: 'X', variable: m[1].trim() })
+  },
   {
     re: /^add (?:an amount of )?(\{[^}]+\}) (?:for each|equal to) (.+)$/i,
     build: (m) => {
@@ -2170,7 +2185,9 @@ const EFFECT_TEMPLATES = [
         targetPlayer: targetHand[1].toLowerCase() };
       // EDHREC cluster 140 — "equal to the sacrificed creature's mana value"
       // (Sacrifice), read off the additional cost's record.
-      const paid = /^the sacrificed /i.test(m[2].trim()) ? parseXDescriptor(m[2].trim()) : null;
+      const paid = /^the sacrificed /i.test(m[2].trim()) ? parseXDescriptor(m[2].trim())
+        // EDHREC cluster 308 — "for each 1 life your opponents have lost this turn" (Neheb, the Eternal).
+        : /^1 life your opponents have lost this turn$/i.test(m[2].trim()) ? { kind: 'opponentsLifeLostThisTurn' } : null;
       return { kind: 'mana', produces: m[1], variable: m[2].trim(),
         ...(parseCountPhrase(m[2]) ? {xFrom:parseCountPhrase(m[2])} : paid ? { xFrom: paid } : {}) };
     }
@@ -9189,14 +9206,29 @@ export const parseEffectAtoms = (right) => {
     const effects = parseEffectAtoms(hasteMana[1]);
     if (effects.length === 1 && effects[0].kind === 'mana') return [{ ...effects[0], spellHaste: true }];
   }
-  const restrictedMana = String(right || '').match(/^(.+?\.)\s+(Spend this mana only[^.]+\.?)$/i);
+  // EDHREC cluster 308 — and an activation condition after the restriction
+  // (Shrine of the Forsaken Gods' "Activate only if you control seven or more lands").
+  const restrictedMana = String(right || '').match(/^(.+?\.)\s+(Spend this mana only[^.]+\.?)(?:\s+(Activate only[^.]+\.?))?$/i);
   if (restrictedMana) {
     const production = parseEffectAtoms(restrictedMana[1]);
-    if (production.length && production.every(atom => atom.kind === 'mana'))
-      return production.map(atom => ({...atom,restriction:parseManaRestriction(restrictedMana[2]),
+    const gate = restrictedMana[3] ? parseEffectAtoms(restrictedMana[3]) : [];
+    if (production.length && production.every(atom => atom.kind === 'mana') && gate.every(atom => atom.kind !== 'unparsed'))
+      return [...production.map(atom => ({...atom,restriction:parseManaRestriction(restrictedMana[2]),
         // EDHREC cluster 274 — "…, and that spell can't be countered" (Cavern of Souls).
-        ...(restrictedUncounterableRider(restrictedMana[2]) ? { spentRider: restrictedUncounterableRider(restrictedMana[2]) } : {})}));
+        ...(restrictedUncounterableRider(restrictedMana[2]) ? { spentRider: restrictedUncounterableRider(restrictedMana[2]) } : {})})), ...gate];
   }
+  // EDHREC cluster 308 — riders on the mana a trigger or spell adds: "This
+  // mana can't be spent to cast nonartifact spells." (Karn, Legacy Reforged)
+  // and "Until end of turn, you don't lose this mana as steps and phases
+  // end." (Karn; Rousing Refrain, whose own exile follows).
+  { const ridden = String(right || '').trim().match(/^(.+?\.)((?:\s+(?:this mana can['’]t be spent to cast non[a-z]+ spells|until end of turn, you don['’]t lose this mana as steps and phases end)\.?)+)(?:\s+(.+))?$/i);
+    if (ridden) {
+      const production = parseEffectAtoms(ridden[1]), tail = ridden[3] ? parseEffectAtoms(ridden[3]) : [];
+      const barred = ridden[2].match(/can['’]t be spent to cast non([a-z]+) spells/i);
+      if (production.length === 1 && production[0].kind === 'mana' && !production[0].restriction)
+        return [{ ...production[0], ...(barred ? { restriction: { raw: `anything but non${barred[1].toLowerCase()} spells`, types: [barred[1].toLowerCase()], abilitiesAllowed: true } } : {}),
+          ...(/don['’]t lose this mana/i.test(ridden[2]) ? { retainThroughTurn: true } : {}) }, ...tail];
+    } }
   if (borrowedArtifactShape(right)) return [{kind:"borrowArtifactAbilities",raw:right}];
   // EDHREC cluster 298 — Forth Eorlingas!: "Whenever one or more creatures you
   // control deal combat damage to one or more players this turn, you become the
@@ -10080,6 +10112,10 @@ export const parseEffectAtoms = (right) => {
   if (/^each player rolls a d20\. if one or more opponents had the highest result, (?:this creature|chaos dragon) can't attack those players or planeswalkers they control this combat\.?$/i.test(wholeText)) {
     return [{ kind: 'combatRollRestrictions', sides: 20, raw: wholeText }];
   }
+  // EDHREC cluster 308 — "Choose a color. Add one mana of that color for each
+  // charge counter on this artifact." (Astral Cornucopia), read as it taps.
+  { const perCounter = wholeText.match(/^choose a colou?r\. add one mana of that colou?r for each ([\w+/-]+) counter on this (?:artifact|permanent|land|creature)\.?$/i);
+    if (perCounter) return [{ kind: 'mana', anyColor: 1, variable: 'chosenColorCounters', perCounter: perCounter[1].toLowerCase(), raw: wholeText }]; }
   if (/^choose a colou?r\. add an amount of mana of that colou?r equal to your devotion to that colou?r\.?$/i.test(wholeText)) {
     return [{ kind: 'mana', anyColor: 1, variable: 'devotion', raw: wholeText }];
   }
@@ -12709,8 +12745,12 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 182 — "Exile <name>" now parses as the PERMANENT's
     // self-exile (Nezahal); on an instant or sorcery it is the spell's own.
     const self = (atom.kind === 'unparsed' || (atom.kind === 'exileSelfPermanent' && atom.subjectName)) && String(atom.raw || '').match(/^exile (.+?)\.?$/i);
-    return /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && self &&
-      (self[1].toLowerCase() === String(name(card)).toLowerCase() || /^this spell$/i.test(self[1]))
+    // EDHREC cluster 308 — "Exile Rousing Refrain with three time counters on it": suspended again.
+    const timed = self && self[1].match(/^(.+?) with (\w+) time counters on it$/i);
+    const named = said => said.toLowerCase() === String(name(card)).toLowerCase() || /^this spell$/i.test(said);
+    if (/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && timed && named(timed[1]) && toCount(timed[2]) > 0)
+      return {kind:'exileSelfSpell',timeCounters:toCount(timed[2]),raw:atom.raw};
+    return /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && self && named(self[1])
       ? {kind:'exileSelfSpell',raw:atom.raw} : atom;
   });
   {
@@ -16650,6 +16690,9 @@ const spellTargetSpecOf = (card) => {
     if ((ability.effects || []).some(e => e.kind === 'wipe' && e.targetPlayer)) return { zone: 'players', hint: 'player', legal: () => false, targetPlayerWipe: true };
     // EDHREC cluster 258 — Encircling Fissure aims at the OPPONENT whose creatures it silences.
     if ((ability.effects || []).some(e => e.kind === 'combatShield' && e.targetPlayer)) return { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false };
+    // EDHREC cluster 308 — Rousing Refrain counts the hand of the OPPONENT it targets.
+    { const counted = (ability.effects || []).find(e => e.kind === 'mana' && e.targetPlayer);
+      if (counted) return { zone: 'players', hint: counted.targetPlayer, ...(counted.targetPlayer === 'opponent' ? { opponentOnly: true } : {}), preferHandSize: true, legal: () => false }; }
     // EDHREC cluster 299 — Clone Legion copies the creatures of the PLAYER it targets.
     if ((ability.effects || []).some(e => e.kind === 'tokenCopyEachOfPlayer' && e.who === 'target')) return { zone: 'players', hint: 'player whose creatures are copied', legal: () => false };
     // Round-3 game (2026-09-18) — "Target player draws two cards and loses 2
@@ -16782,7 +16825,9 @@ const TAP_FLOW_COSTS = new Set(['tap', 'mana']);
 export const orphanedManaAbilities = (card, statics) =>
   (card?.activationLocked ? [] : compileAbilities(card, statics)).filter(a =>
     abilityIsLive(card, a) &&
-    a.kind === 'mana' && (a.borrowedGrant || a.activationCondition || (a.costs || []).some(c =>
+    a.kind === 'mana' && (a.borrowedGrant || a.activationCondition ||
+      // EDHREC cluster 308 — no {T} at all (Vivi Ornitier's "{0}:"): the tap flow never reads it.
+      ((a.costs || []).length > 0 && !(a.costs || []).some(c => c.kind === 'tap')) || (a.costs || []).some(c =>
       !TAP_FLOW_COSTS.has(c.kind) || (c.kind==='mana' && (c.cost?.generic>0 || c.cost?.x>0 ||
         Object.values(c.cost?.pips||{}).some(n=>n>0) || c.cost?.hybrid?.length || c.cost?.phyrexian?.length)))));
 
@@ -16958,16 +17003,25 @@ const computeManaAbilityProduction = (ability, context = {}) => {
       ...(!taps ? {manaMultiplier:1,manaBonus:null,manaEcho:0,manaEchoColors:null} : {})});
     // Costs are charged by the ordinary activation path. Ask the common
     // production reader only what this selected ability actually produces.
+    // EDHREC cluster 308 — "Activate only during your turn and only once each
+    // turn" (Vivi Ornitier) is the activation's to check (validateCosts);
+    // the production reader is asked only what the text adds.
+    const produced = String(ability.effectText || ability.raw.split(':').slice(1).join(':'))
+      .replace(/\s*Activate only (?:during your turn(?: and only once each turn)?|once each turn)\.?/gi, '').trim();
     const virtual = {...source,tempActivatedAbilities:undefined,permanentActivatedAbilities:undefined,
       typeLine:/\bcreature\b/i.test(source.typeLine) ? 'Creature' : 'Artifact',
-      rulesText:`{T}: ${ability.effectText || ability.raw.split(':').slice(1).join(':')}`};
+      rulesText:`{T}: ${produced}`};
     const identity=commanderIdentity(state[zoneKey(side,'CommandZone')]);
     if (Array.isArray(identity) && identity.length===0 && /commander's color identity/i.test(virtual.rulesText)) return {mana:{}};
     const production = getManaProduction(virtual,{staticsMap,battlefield:state[zoneKey(side,'Battlefield')] || [],
       opponentBattlefields:opponentsOf(state,side).map(s=>state[zoneKey(s,'Battlefield')] || []),
       commanderIdentity:identity,includeZeroMana:true});
     if (production?.options.length) {
-      const options = production.options.map(option => ({key:MANA_COLORS.filter(c=>option.bundle[c]>0).join(''),
+      // EDHREC cluster 308 — splits of one amount (Vivi Ornitier's {U}{U}{R}
+      // and {U}{R}{R}) share their colours: such a list is keyed by every symbol.
+      const plain = production.options.map(option => MANA_COLORS.filter(c=>option.bundle[c]>0).join(''));
+      const spelled = new Set(plain).size < plain.length;
+      const options = production.options.map((option, i) => ({key:spelled ? MANA_COLORS.map(c=>c.repeat(Math.max(0, option.bundle[c]||0))).join('') : plain[i],
         mana:option.bundle,...(option.restriction ? {restriction:option.restriction} : {})}));
       return options.length === 1 ? {...options[0]} : {anyColor:true,options};
     }
@@ -18897,6 +18951,8 @@ export const toMutations = (ability, ctx = {}) => {
           mana[inner] = (mana[inner] || 0) + count;
         });
         if (readable) out.push({ type: 'ADD_MANA', controller, mana,
+          // EDHREC cluster 308 — Karn, Legacy Reforged's "can't be spent to cast nonartifact spells".
+          ...(e.restriction?{restriction:e.restriction}:{}),
           ...(e.retainThroughTurn?{retainThroughTurn:windowExpiry(state,controller,'endOfTurn')}:{}),
           // EDHREC cluster 217 — firebending's mana lasts until end of combat.
           ...(e.untilEndOfCombat?{untilEndOfCombat:true}:{}) });
@@ -21167,7 +21223,7 @@ export const toMutations = (ability, ctx = {}) => {
       // 0.8.4 S18 — "Exile Teferi's Protection": the spell exiles itself as
       // it finishes resolving; the applier's disposal fallback reads it.
       case 'exileSelfSpell':
-        out.push({ type: 'EXILE_RESOLVING_SPELL' });
+        out.push({ type: 'EXILE_RESOLVING_SPELL', ...(e.timeCounters ? { timeCounters: e.timeCounters } : {}) });
         break;
 
       // 0.6.7 M3 — the amount comes from the turn tracker, not from the card.
