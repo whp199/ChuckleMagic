@@ -382,6 +382,12 @@ export const parseXDescriptor = (definition) => {
     const of = parseXDescriptor(minus[1]);
     return of && Number.isFinite(toCount(minus[2])) ? { kind: 'minus', of, n: toCount(minus[2]) } : null;
   }
+  // EDHREC cluster 300 — "one plus …" (Rionya, Fire Dancer).
+  const plus = t.match(/^(one|two|three|\d+) plus (.+)$/i);
+  if (plus) {
+    const of = parseXDescriptor(plus[2]);
+    return of && Number.isFinite(toCount(plus[1])) ? { kind: 'plus', of, n: toCount(plus[1]) } : null;
+  }
   const halved = t.match(/^half (.+?), rounded (up|down)$/i);
   if (halved) {
     const of = parseXDescriptor(halved[1]);
@@ -838,6 +844,10 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     case 'minus': {
       const n = resolveXAmount(xFrom.of, { state, controller, sourceCard, targetId, subject, costPaid, subjectSide, xValue, casualties, eventAmount });
       return Number.isFinite(n) ? Math.max(0, n - xFrom.n) : null;
+    }
+    case 'plus': {
+      const n = resolveXAmount(xFrom.of, { state, controller, sourceCard, targetId, subject, costPaid, subjectSide, xValue, casualties, eventAmount });
+      return Number.isFinite(n) ? n + xFrom.n : null;
     }
     case 'half': {
       const n = resolveXAmount(xFrom.of, { state, controller, sourceCard, targetId, subject, costPaid, subjectSide, xValue, casualties, eventAmount });
@@ -1345,6 +1355,11 @@ export const copyExceptionsOf = (text) => {
   // in addition to its other types".
   if ((m = /^it's a (\d+)\/(\d+) ([A-Z][a-z]+) creature in addition to its other types$/.exec(t)) && isCreatureTypeWord(m[3]))
     return { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) }, addTypes: ['Creature'], addSubtypes: [m[3]] };
+  // EDHREC cluster 300 — "it's 1/1" (Echoing Assault) and "it's 1/1 and it's
+  // a Nightmare in addition to its other types" (Nightmare Shepherd).
+  if ((m = /^it's (\d+)\/(\d+)$/.exec(t))) return { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) } };
+  if ((m = /^it's (\d+)\/(\d+) and it's an? ([A-Z][a-z]+) in addition to its other types$/.exec(t)) && isCreatureTypeWord(m[3]))
+    return { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) }, addSubtypes: [m[3]] };
   if ((m = /^it's an? (artifact|creature|enchantment|land) in addition to its other types$/i.exec(t))) {
     return { addTypes: [m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase()] };
   }
@@ -4224,6 +4239,16 @@ const EFFECT_TEMPLATES = [
   // target player controls, create a token that's a copy of that creature"
   // (Clone Legion).
   { re: /^for each creature token you control, create a token that's a copy of that creature\.?$/i, build: () => ({ kind: 'tokenCopyEachToken', creatureOnly: true }) },
+  // EDHREC cluster 300 — Mimic Vat's activation: "Create a token that's a copy of a card exiled with this artifact."
+  { re: /^create a token that's a copy of a card exiled with this (?:artifact|creature|enchantment|permanent)\.?$/i, build: () => ({ kind: 'tokenCopyOfLinkedExile' }) },
+  // EDHREC cluster 300 — Redoubled Stormsinger: "for each creature token you
+  // control that entered this turn, create a tapped and attacking token
+  // that's a copy of that token"; and its "At the beginning of the next end
+  // step, sacrifice those tokens." (the end-step rider, in the other order).
+  { re: /^for each creature token you control that entered this turn, create a tapped and attacking token that's a copy of that token\.?$/i,
+    build: () => ({ kind: 'tokenCopyEachToken', creatureOnly: true, enteredThisTurn: true, tappedAttacking: true }) },
+  { re: /^at the beginning of the next end step, (sacrifice|exile) (those tokens|them|it|that token)\.?$/i,
+    build: (m) => ({ kind: 'lastTokenAtNextEndStep', action: m[1].toLowerCase(), plural: /^(those tokens|them)$/i.test(m[2]) }) },
   { re: /^for each creature target player controls, create a token that's a copy of that creature\.?$/i, build: () => ({ kind: 'tokenCopyEachOfPlayer', who: 'target', scope: 'player' }) },
   {
     // 0.8.4 S16 — "Create a token that's a copy of target creature YOU
@@ -4242,14 +4267,19 @@ const EFFECT_TEMPLATES = [
     // Balloon Man). A rider outside that vocabulary refuses the sentence.
     // EDHREC cluster 161 — and "token" (Caretaker's Talent) and "noncreature
     // permanent" (Astral Dragon).
-    re: /^create (a token that's a copy|(?:two|three|four|five|six|seven|\d+) tokens that are copies) of (another )?target (nonlegendary )?(creature|artifact or creature|artifact or enchantment|nonland permanent|noncreature permanent|artifact token|artifact|permanent|token)( you control)?(?:, except (.+?))?\.?$/i,
+    // EDHREC cluster 300 — and X copies: the spell's X (Devastating
+    // Onslaught) or a "where X is" count (Rionya, Fire Dancer).
+    re: /^create (a token that's a copy|(?:two|three|four|five|six|seven|\d+|X) tokens that are copies) of (another )?target (nonlegendary )?(creature|artifact or creature|artifact or enchantment|nonland permanent|noncreature permanent|artifact token|artifact|permanent|token)( you control)?(?:, except (.+?))?(?:, where X is (.+?))?\.?$/i,
     build: (m) => {
-      const amount = /^a token/i.test(m[1]) ? 1 : toCount(m[1].split(' ')[0]);
+      const x = /^X /.test(m[1]);
+      const amount = /^a token/i.test(m[1]) ? 1 : x ? 'X' : toCount(m[1].split(' ')[0]);
       if (!amount) return { kind: 'unparsed' };
+      const xFrom = !x ? null : m[7] ? parseXDescriptor(m[7]) : { kind: 'spellX' };
+      if (x ? !xFrom : m[7]) return { kind: 'unparsed' };
       const except = m[6] ? copyExceptionsOf(m[6]) : {};
       if (!except) return { kind: 'unparsed' };
       const target = `${m[2] ? 'another ' : ''}${m[3] ? 'nonlegendary ' : ''}${m[4].toLowerCase()}${m[5] ? ' you control' : ''}`;
-      return { kind: 'tokenCopyOfTarget', target, amount, ...except };
+      return { kind: 'tokenCopyOfTarget', target, amount, ...(xFrom ? { xFrom } : {}), ...except };
     }
   },
   {
@@ -7485,7 +7515,7 @@ export const conditionDescription = (condition) => {
 
 // The atoms that put a token on the battlefield — the one thing a
 // same-ability conditional printed after them counts (Mechanized Production).
-const MINT_ATOM_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken'];
+const MINT_ATOM_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken', 'tokenCopyOfLinkedExile'];
 
 // EDHREC cluster 137 — the late-bound count (COUNT_SIZED): the counts a
 // sibling can change, the siblings that change them, the atoms whose emitters
@@ -9262,6 +9292,19 @@ export const parseEffectAtoms = (right) => {
   if (survivorsGlobal)
     return [{ kind: 'survivorWipe', global: true, chooser: 'controller', upTo: toCount(survivorsGlobal[1]), slots: null, scope: 'creature', action: 'destroy', raw: wholeText }];
 
+  // EDHREC cluster 300 — Mimic Vat's imprint, read whole.
+  if (/^you may exile that card\. if you do, return each other card exiled with this (?:artifact|creature|enchantment|permanent) to its owner['’]s graveyard\.?$/i.test(wholeText))
+    return [{ kind: 'imprintDyingCard', optional: true, raw: wholeText }];
+  // EDHREC cluster 300 — Twinflame: "Choose any number of target creatures
+  // you control. For each of them, create a token that's a copy of that
+  // creature, except it has haste. Exile those tokens at the beginning of the
+  // next end step." The fixed-target session's copies (Doppelgang's action),
+  // one each, with the exceptions and the departure on every token.
+  const copyEach = wholeText.match(/^choose (any number of|up to (?:one|two|three|four)) target ([a-z/ ,]+?) you control\. for each of them, create a token that's a copy of that (?:creature|permanent)(?:, except (.+?))?\. (exile|sacrifice) those tokens at the beginning of the next end step\.?$/i);
+  if (copyEach) {
+    const types = multiTargetTypes(copyEach[2]), except = copyEach[3] ? copyExceptionsOf(copyEach[3]) : {};
+    if (types && except) return [{ kind: 'fixedTargets', action: 'copyTokens', ...multiTargetRange(copyEach[1]), types, ownSideOnly: true, copies: 1, ...except, atNextEndStep: copyEach[4].toLowerCase(), raw: wholeText }];
+  }
   // EDHREC cluster 62 — "Exile any number of target creatures you control.
   // Return those cards to the battlefield under their owner's control at the
   // beginning of the next end step." (Eerie Interlude): two sentences, one
@@ -9503,6 +9546,13 @@ export const parseEffectAtoms = (right) => {
   // from its owner's graveyard, then playable this turn.
   if (/^you may exile that card from your graveyard\. if you do, you may play that card this turn\.?$/i.test(wholeText))
     return [{ kind: 'exileSubjectFromGraveyard', optional: true, playThisTurn: true, raw: wholeText }];
+  // EDHREC cluster 300 — Nightmare Shepherd: "you may exile it. If you do,
+  // create a token that's a copy of that creature, except it's 1/1 and it's a
+  // Nightmare in addition to its other types." The card that died, from its
+  // graveyard; the copy is of the creature as it last existed.
+  { const exileCopy = wholeText.match(/^you may exile it\. if you do, create a token that's a copy of that creature(?:, except (.+?))?\.?$/i);
+    const except = exileCopy && (exileCopy[1] ? copyExceptionsOf(exileCopy[1]) : {});
+    if (except) return [{ kind: 'exileSubjectFromGraveyard', optional: true, copyAfter: except, raw: wholeText }]; }
   if(/^exile up to one target creature card from an opponent's graveyard\. If you do, create a token that's a copy of this creature\.?$/i.test(wholeText))
     return [{kind:'exileGraveyardCopySelf',raw:wholeText}];
   if(/^destroy up to one other target creature with the same name as this creature\.?$/i.test(wholeText))
@@ -10057,6 +10107,25 @@ export const parseEffectAtoms = (right) => {
         ? a : { kind: 'unparsed', raw: a.raw });
   }
 
+  // EDHREC cluster 300 — the token riders after a gate's payoff ride inside
+  // it ("If you do, create a token that's a copy of that creature. That
+  // token gains haste. Exile it at the beginning of the next end step.",
+  // Flameshadow Conjuring): the token is the payoff's, and the rider happens
+  // only if the payoff does.
+  if (atoms.some(a => a.kind === 'ifYouDo')) {
+    const MINTS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken', 'tokenCopyOfLinkedExile', 'populate'];
+    const RIDERS = ['lastTokenKeywords', 'lastTokenAtNextEndStep'];
+    const rider = a => RIDERS.includes(a.kind) ? a : a.kind === 'grantHasteIt' ? { kind: 'lastTokenKeywords', keywords: ['haste'], untilEndOfTurn: true, raw: a.raw } : null;
+    const folded = [];
+    for (const a of atoms) {
+      const gate = folded.at(-1), inner = gate?.kind === 'ifYouDo' ? gate.then || [] : null;
+      const last = inner && [...inner].reverse().find(x => !RIDERS.includes(x.kind));
+      if (rider(a) && last && MINTS.includes(last.kind)) { folded[folded.length - 1] = { ...gate, then: [...inner, rider(a)] }; continue; }
+      folded.push(a);
+    }
+    atoms = folded;
+  }
+
   // EDHREC cluster 117 — the token riders with a bare pronoun. "It gains
   // haste." after a token copy is about the TOKEN (Orthion); so is "It gains
   // haste until end of turn." (Molten Duplication), which after any other
@@ -10064,7 +10133,7 @@ export const parseEffectAtoms = (right) => {
   // with no minting sentence before it (past other token riders) re-reads as
   // unparsed, for the reason the end-step rider below gives.
   if (atoms.some(a => (a.kind === 'lastTokenKeywords' && a.bare) || a.kind === 'grantHasteIt' || a.kind === 'grantKeywordsIt')) {
-    const MINTS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken', 'populate'];
+    const MINTS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken', 'tokenCopyOfLinkedExile', 'populate'];
     const RIDERS = ['lastTokenKeywords', 'lastTokenAtNextEndStep'];
     const afterMint = (i) => { let j = i - 1; while (j >= 0 && RIDERS.includes(atoms[j].kind)) j -= 1; return j >= 0 && MINTS.includes(atoms[j].kind); };
     atoms = atoms.map((a, i) => {
@@ -10082,7 +10151,7 @@ export const parseEffectAtoms = (right) => {
   // acceptor keyed on 'unparsed' and half-serves the card. The partner may
   // sit behind another token rider ("That token gains haste").
   if (atoms.some(a => a.kind === 'lastTokenAtNextEndStep')) {
-    const MINT_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken', 'populate'];
+    const MINT_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken', 'tokenCopyOfLinkedExile', 'populate'];
     const RIDER_KINDS = ['lastTokenKeywords', 'lastTokenAtNextEndStep'];
     atoms = atoms.map((a, i) => {
       if (a.kind !== 'lastTokenAtNextEndStep') return a;
@@ -11691,8 +11760,10 @@ const classifyClause = (clause, card, index) => {
     // that spell is greater than Liberator's power" (the cast's own record).
     const manaAbovePower = effectText.match(/^if the amount of mana spent to cast (?:that spell|it) is greater than (.+?)['’]s power,\s*(.+)$/i);
     const manaAbove = manaAbovePower && namesCard(manaAbovePower[1], card) ? manaAbovePower : null;
-    const subjectCondition = effectText.match(/^if (it had no counters on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand|it has (madness)),\s*(.+)$/i);
+    const subjectCondition = effectText.match(/^if (it had no counters on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand|it has (madness)|it wasn['’]t cast),\s*(.+)$/i);
     const subjectIf = subjectCondition ? (/^it had no/i.test(subjectCondition[1]) ? { kind: 'departedNoCounters' }
+      // EDHREC cluster 300 — Preston, the Vanisher: "if it wasn't cast" (the entering creature).
+      : /^it wasn/i.test(subjectCondition[1]) ? { kind: 'subjectNotCast' }
       // EDHREC cluster 211 — Anje Falkenrath: "if it has madness" (the discarded card).
       : subjectCondition[4] ? { kind: 'subjectHasKeyword', keyword: subjectCondition[4].toLowerCase() }
       : subjectCondition[2] ? { kind: 'subjectLacksKeyword', keyword: subjectCondition[2].toLowerCase() }
@@ -19655,6 +19726,31 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
+      // EDHREC cluster 300 — Mimic Vat: "you may exile that card. If you do,
+      // return each other card exiled with this artifact to its owner's
+      // graveyard." The card that died, still in a graveyard as the same
+      // object, is exiled linked to the source (CR 607.2a); the cards linked
+      // before it go to their owners' graveyards.
+      case 'imprintDyingCard': {
+        const subj = ctx.subject;
+        if (!state || !subj?.instanceId || !sourceCard?.instanceId) break;
+        const inGraveyard = seatsOf(state).some(s => (state[zoneKey(s, 'Graveyard')] || []).some(c => c.instanceId === subj.instanceId));
+        if (!inGraveyard) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard.name}": "${subj.name}" already left the graveyard — nothing is exiled.` }); break; }
+        const others = cardsExiledBy(state, sourceCard).map(x => x.card).filter(c => c.instanceId !== subj.instanceId);
+        out.push({ type: 'MOVE_CARD', cardId: subj.instanceId, to: 'exile', exiledBy: exiledByStamp(sourceCard) });
+        others.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' }));
+        break;
+      }
+      // EDHREC cluster 300 — Mimic Vat: "Create a token that's a copy of a card
+      // exiled with this artifact." The latest one, when several are.
+      case 'tokenCopyOfLinkedExile': {
+        const card = state && sourceCard ? cardsExiledBy(state, sourceCard).map(x => x.card).at(-1) : null;
+        if (!card) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'This artifact'}" has no card exiled with it — no token is created.` }); break; }
+        const spec = tokenCopySpec(card, { controller, amount: 1 });
+        if (spec) out.push(spec);
+        break;
+      }
+
       // 0.7.1 Q4 — a copy of a CHOSEN creature, on either battlefield. The
       // kicked count rides on the same atom and is read off the stack item,
       // which is what `sourceCard` is at the spell rung.
@@ -19667,7 +19763,10 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.enteredThisTurn && target.enteredTurn !== turnOrdinal(state)) break;
         // EDHREC cluster 299 — "If that token is a Squirrel, instead create two" (Hazel).
         const twice = e.ifSubtype && new RegExp(`\\b${e.ifSubtype.subtype}\\b`, 'i').test(String(effectiveTypeLine(target, computeStatics(state)).split('—')[1] || ''));
-        const amount = (ctx.sourceCard?.isKicked && e.kickedAmount) ? e.kickedAmount : twice ? e.ifSubtype.amount : (e.amount || 1);
+        // EDHREC cluster 300 — X copies (Devastating Onslaught, Rionya).
+        const copiesX = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : null;
+        if (e.amount === 'X' && !(copiesX > 0)) { if (copiesX === 0) logX0(); break; }
+        const amount = (ctx.sourceCard?.isKicked && e.kickedAmount) ? e.kickedAmount : twice ? e.ifSubtype.amount : copiesX ?? (e.amount || 1);
         const spec = tokenCopySpec(target, { controller, amount });
         if (!spec) break;
         // EDHREC cluster 299 — Flamerush Rider's copy "that's tapped and attacking".
@@ -19757,6 +19856,8 @@ export const toMutations = (ability, ctx = {}) => {
           else m.atNextEndStep = e.action; };
         const stamp = m => {
           if (m?.type === 'CREATE_TOKEN' || m?.type === 'POPULATE') { mark(m); return true; }
+          // EDHREC cluster 300 — every token of a batch (Redoubled Stormsinger's copies).
+          if (m?.type === 'CREATE_TOKEN_BATCH') { (m.tokens || []).forEach(mark); return true; }
           const minted = m?.type === 'COUNT_SIZED' ? (m.parts || []).filter(p => p.mutation?.type === 'CREATE_TOKEN') : [];
           minted.forEach(p => mark(p.mutation));
           return minted.length > 0;
@@ -19838,6 +19939,8 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.kind === 'putSubjectFromGraveyard') { out.push({ type: 'MOVE_CARD', cardId: id, to: 'battlefield', controller }); break; }
         out.push({ type: 'MOVE_CARD', cardId: id, to: 'exile' });
         if (e.playThisTurn) out.push({ type: 'GRANT_EXILED_CAST', cardId: id, controller, duration: 'endOfTurn', includeLands: true, sourceName: sourceCard?.name || null });
+        // EDHREC cluster 300 — Nightmare Shepherd's copy, once the card is exiled.
+        if (e.copyAfter) { const spec = tokenCopySpec(ctx.subject, { controller, amount: 1 }); if (spec) out.push(applyCopyExceptions(spec, e.copyAfter, ctx.subject)); }
         break;
       }
       // EDHREC cluster 161 — the card as it lies in a graveyard now; one that
@@ -19902,7 +20005,9 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 299 — "for each creature token you control" (Rhys).
           (!e.creatureOnly||/\bcreature\b/i.test(effectiveTypeLine(c,ctx.state?computeStatics(ctx.state):null)))&&
           (!chosen||creatureTypeNames(c).map(t=>String(t).toLowerCase()).includes(chosen)))
-          .map(token=>tokenCopySpec(token,{controller,amount:1})).filter(Boolean);
+          .map(token=>tokenCopySpec(token,{controller,amount:1})).filter(Boolean)
+          // EDHREC cluster 300 — "a tapped and attacking token" (Redoubled Stormsinger).
+          .map(spec=>e.tappedAttacking?{...spec,tapped:true,attacking:true}:spec);
         if(tokens.length)out.push({type:'CREATE_TOKEN_BATCH',tokens});
         break;
       }

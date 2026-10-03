@@ -560,6 +560,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   // EDHREC cluster 227 — "if it was bargained": the entering object's cast stamp.
   if(ability.interveningIf.kind==='subjectBargained')return !!(ctx.subject||ctx.sourceCard)?.bargained;
   if(ability.interveningIf.kind==='subjectNotCastFromHand'){const s=ctx.subject;return !!s&&!(s.wasCast&&(s.castFromZone??'hand')==='hand');}
+  // EDHREC cluster 300 — Preston, the Vanisher: the entering creature wasn't cast.
+  if(ability.interveningIf.kind==='subjectNotCast'){const s=ctx.subject;return !!s&&!s.wasCast;}
   if(ability.interveningIf.kind==='sourceHasCounters')return Object.keys(normalizeCounters(sourceForCondition(ctx))).length>0;
   if(ability.interveningIf.kind==='sourceCounters')return (normalizeCounters(sourceForCondition(ctx))[ability.interveningIf.counterType]||0)>=ability.interveningIf.min;
   if(ability.interveningIf.kind==='boardTrigger')return boardTriggerConditionHolds(ability.interveningIf.condition,ctx,ability.interveningIf.params);

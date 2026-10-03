@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster299';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-299-303', fixtures: ['edhrec-token-copies-299'] });
+const t = await openTable({ scenario: 'keywords-299-303', fixtures: ['edhrec-token-copies-299', 'edhrec-token-copies-300'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
@@ -65,4 +65,60 @@ try {
   assert.equal(s.aiLife, 31, 'nine to the AI: the Rider, the Giant and its copy');
   assert.ok(s.logHistory.some(l => /exiles 1 token\(s\) created by "Flamerush Rider"/.test(l)), 'exiled at end of combat');
   console.log("PASS 299c: Flamerush Rider — the human's attack copies the Hill Giant tapped and attacking, and the copy is exiled at end of combat.");
+
+  // 300a — Twinflame: the human targets the Hill Giant and the Grizzly Bears,
+  // pays strive's {2}{R} for the second, and the hasty copies are exiled as
+  // the end step begins.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Twinflame'], battlefield: ['Hill Giant', 'Grizzly Bears'], mana: { R: 2, C: 3 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Twinflame')");
+  await t.cdp.until(`return window.__chuckle.do.prompt()?.kind==='targeting';`, 5000, 'the Twinflame targets');
+  await t.act("target('Hill Giant','player')");
+  await t.act("target('Grizzly Bears','player')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&c.name==='Grizzly Bears')`, 'the copies');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(copiesOf(s, 'player', 'Hill Giant').length, 1, 'a Hill Giant copy');
+  assert.match(JSON.stringify(copiesOf(s, 'player', 'Grizzly Bears')[0]), /haste/i, 'with haste');
+  assert.deepEqual([s.playerManaPool.R, s.playerManaPool.C], [0, 0], "strive's {2}{R} paid");
+  await shot('300-twinflame');
+  await walk(`s.currentPhase==='end'&&!s.stack.length&&!s.playerBattlefield.some(c=>c.isToken)`, 'the end-step exile', 40000);
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Hill Giant' && !c.isToken), 'the Giant itself stays');
+  console.log("PASS 300a: Twinflame — the human copies the Hill Giant and the Grizzly Bears for strive's {2}{R} more; the hasty copies are exiled at the end step.");
+
+  // 300b — Mimic Vat: the human's Lightning Bolt kills the AI's Hill Giant;
+  // the human takes the Vat's imprint, then pays {3} and taps it for a hasty
+  // copy of the Giant.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Mimic Vat'], mana: { R: 1, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`p?.kind==='mayGate'`, 'the imprint');
+  await shot('300-mimic-vat-imprint');
+  await t.act('chooseModes(0)');
+  await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Hill Giant')`, 'the imprint resolves');
+  await t.act("activate('Mimic Vat')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&c.name==='Hill Giant')`, 'the copy');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiExile.find(c => c.name === 'Hill Giant').exiledBy?.name, 'Mimic Vat', 'exiled with the Vat');
+  assert.match(JSON.stringify(copiesOf(s, 'player', 'Hill Giant')[0]), /haste/i, 'with haste');
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Mimic Vat').tapped, 'the Vat tapped');
+  console.log("PASS 300b: Mimic Vat — the human imprints the AI's dead Hill Giant and makes a hasty copy of it.");
+
+  // 300c — Flameshadow Conjuring: the human casts the Grizzly Bears and pays
+  // {R} for a hasty copy.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Grizzly Bears'], battlefield: ['Flameshadow Conjuring', 'Mountain'], mana: { G: 2 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Grizzly Bears')");
+  await t.progress(`p?.kind==='payGate'||!!document.querySelector('[role="dialog"]')`, 'the {R}');
+  await shot('300-flameshadow-pay');
+  await button('/^Pay/');
+  await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()))||!document.querySelector('[role="dialog"]');`, 5000, 'pay chosen');
+  await t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>/^Resolve [(]1/.test(b.textContent.trim()));if(b)b.click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&c.name==='Grizzly Bears')`, 'the copy');
+  s = await t.raw(); t.noFallback(s);
+  assert.match(JSON.stringify(copiesOf(s, 'player', 'Grizzly Bears')[0]), /haste/i, 'with haste');
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Mountain').tapped, '{R} paid');
+  console.log("PASS 300c: Flameshadow Conjuring — the human pays {R} as the Grizzly Bears enter, for a hasty copy.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

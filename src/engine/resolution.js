@@ -184,7 +184,7 @@ import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
 import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
-import { exiledByStamp, exilingObjectPresent } from './linkedExile';
+import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
 import { resolvePerOpponentGraveyard } from './perOpponentGraveyard';
 import { resolveChosenSourceShield } from './chosenSourceShield';
 import { soleChosenSourceShield } from './abilities';
@@ -3063,8 +3063,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const source = card.originalCard || card, x = Math.max(0, Number(card.xValue) || 0);
       const done = mutations => ({ handled: true, state: applyMutations(popStack(state), [...mutations, ...rest], controller, { ...ctx, resolvingCard: card }) });
       if (!ids.length) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets.` }]);
-      if (fixedTargets.action === 'copyTokens') return done(x > 0
-        ? ids.flatMap(targetId => toMutations({ effects: [{ kind: 'tokenCopyOfTarget', amount: x }] }, { controller, sourceCard: source, state, targetId }))
+      // EDHREC cluster 300 — a fixed count with the copy's exceptions and departure (Twinflame).
+      const copies = Number.isSafeInteger(fixedTargets.copies) ? fixedTargets.copies : x;
+      const { exceptKeywords, atNextEndStep } = fixedTargets;
+      if (fixedTargets.action === 'copyTokens') return done(copies > 0
+        ? ids.flatMap(targetId => toMutations({ effects: [{ kind: 'tokenCopyOfTarget', amount: copies, ...(exceptKeywords ? { exceptKeywords } : {}), ...(atNextEndStep ? { atNextEndStep } : {}) }] }, { controller, sourceCard: source, state, targetId }))
         : [{ type: 'LOG_MESSAGE', message: `"${source.name}": X is 0 — no tokens are created.` }]);
       const amount = (fixedTargets.per || 1) * x;
       if (amount <= 0) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" deals no damage — X is 0.` }]);
@@ -4384,15 +4387,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // an untargeted counter counters the item below this trigger; with
         // nothing below, or the AI's own spell below, taking it is a blunder
         (m.type === 'COUNTER_STACK_ITEM' && !m.stackItemId && (!itemBelow || itemBelow.controller === controller)));
+      // EDHREC cluster 300 — Mimic Vat: an imprint that trades the card held
+      // for a cheaper one is declined.
+      const dying = item.triggerContext?.subject;
+      const swapsDown = mayHead.some(e => e.kind === 'imprintDyingCard') && !!dying &&
+        cardsExiledBy(state, original).some(({ card: held }) => spellManaValue({ ...held, xValue: 0 }) > spellManaValue({ ...dying, xValue: 0 }));
+      const declined = harmsSelf || swapsDown;
       const popped = popStack(state);
-      const line = harmsSelf
+      const line = declined
         ? `[May] "${original.name}": ${labelFor(controller)} declines — ${effectText}`
         : `[May] "${original.name}": ${labelFor(controller)} takes it — ${effectText}`;
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, line] },
-        harmsSelf ? preMutations : [...preMutations, ...muts],
+        declined ? preMutations : [...preMutations, ...muts],
         controller, { ...ctx, resolvingCard: card });
-      if (harmsSelf || mayTail.length === 0) return { handled: true, state: next };
+      if (declined || mayTail.length === 0) return { handled: true, state: next };
       return {
         handled: true,
         state: applyMutations(next,

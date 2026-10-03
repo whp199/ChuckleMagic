@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.63.0: cluster 300 — token copies for the turn
+(2026-10-03).** [The milestone](milestones/edhrec-token-copies-300.md): token
+copies for the turn: Twinflame, Mimic Vat, Rionya, Fire Dancer, Flameshadow
+Conjuring, Redoubled Stormsinger, Devastating Onslaught, Nightmare Shepherd
+and Preston, the Vanisher; X copies, riders inside a payment's "If you do", a
+fixed-target copy session with strive, and a card exiled with Mimic Vat linked
+to it. Top 3,000 2,739 → 2,742 executable, 5,400 → 5,404 served rows; top
+5,000 4,109 → 4,116 and 8,309 → 8,318. 14,873 passing tests plus one expected
+failure across 857 files; the browser drive and a four-seat Practice game (73
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: 301 (untaps and additional combats).
+
 **Development checkpoint after 0.63.0: cluster 299 — token copies of targets
 (2026-10-03).** [The milestone](milestones/edhrec-token-copies-299.md): nine
 token copies of targets: Heat Shimmer, Relm's Sketching, City of Death,
