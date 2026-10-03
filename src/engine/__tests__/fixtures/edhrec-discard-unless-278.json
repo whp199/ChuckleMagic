@@ -1,0 +1,486 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Thirst for Knowledge",
+      "typeLine": "Instant",
+      "rulesText": "Draw three cards. Then discard two cards unless you discard an artifact card.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Thirst for Discovery",
+      "typeLine": "Instant",
+      "rulesText": "Draw three cards. Then discard two cards unless you discard a basic land card.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Compulsive Research",
+      "typeLine": "Sorcery",
+      "rulesText": "Target player draws three cards. Then that player discards two cards unless they discard a land card.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Bandit's Talent",
+      "typeLine": "Enchantment — Class",
+      "rulesText": "(Gain the next level as a sorcery to add its ability.)\nWhen this Class enters, each opponent discards two cards unless they discard a nonland card.\n{B}: Level 2\nAt the beginning of each opponent's upkeep, if that player has one or fewer cards in hand, they lose 2 life.\n{3}{B}: Level 3\nAt the beginning of your draw step, draw an additional card for each opponent who has one or fewer cards in hand.",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "class"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Tezzeret, Betrayer of Flesh",
+      "typeLine": "Legendary Planeswalker — Tezzeret",
+      "rulesText": "The first activated ability of an artifact you activate each turn costs {2} less to activate.\n+1: Draw two cards. Then discard two cards unless you discard an artifact card.\n−2: Target artifact becomes an artifact creature. If it isn't a Vehicle, it has base power and toughness 4/4.\n−6: You get an emblem with \"Whenever an artifact you control becomes tapped, draw a card.\"",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": "4",
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Shoreline Looter",
+      "typeLine": "Creature — Rat Rogue",
+      "rulesText": "This creature can't be blocked.\nThreshold — Whenever this creature deals combat damage to a player, draw a card. Then discard a card unless there are seven or more cards in your graveyard.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Threshold"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Moon-Circuit Hacker",
+      "typeLine": "Enchantment Creature — Human Ninja",
+      "rulesText": "Ninjutsu {U} ({U}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)\nWhenever this creature deals combat damage to a player, you may draw a card. If you do, discard a card unless this creature entered this turn.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Ninjutsu"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Chart a Course",
+      "typeLine": "Sorcery",
+      "rulesText": "Draw two cards. Then discard a card unless you attacked this turn.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Mind Stone",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Hill Giant",
+      "typeLine": "Creature — Giant",
+      "rulesText": "",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Serra Angel",
+      "typeLine": "Creature — Angel",
+      "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Divination",
+      "typeLine": "Sorcery",
+      "rulesText": "Draw two cards.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_20",
+      "owner": "player",
+      "name": "Fighter Class",
+      "typeLine": "Enchantment — Class",
+      "rulesText": "(Gain the next level as a sorcery to add its ability.)\nWhen this Class enters, search your library for an Equipment card, reveal it, put it into your hand, then shuffle.\n{1}{R}{W}: Level 2\nEquip abilities you activate cost {2} less to activate.\n{3}{R}{W}: Level 3\nWhenever a creature you control attacks, up to one target creature blocks it this combat if able.",
+      "manaCost": "{R}{W}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R",
+        "W"
+      ],
+      "colorIdentity": [
+        "R",
+        "W"
+      ],
+      "layout": "class"
+    },
+    {
+      "instanceId": "probe_21",
+      "owner": "player",
+      "name": "Bonesplitter",
+      "typeLine": "Artifact — Equipment",
+      "rulesText": "Equipped creature gets +2/+0.\nEquip {1}",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Equip"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_22",
+      "owner": "player",
+      "name": "Invasion of Zendikar // Awakened Skyclave",
+      "typeLine": "Battle — Siege",
+      "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.",
+      "manaCost": "{3}{G}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Transform"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "transform",
+      "backRulesText": "Vigilance, haste\nAs long as this creature is on the battlefield, it's a land in addition to its other types.\n{T}: Add one mana of any color.",
+      "cardFaces": [
+        {
+          "name": "Invasion of Zendikar",
+          "keywords": [
+            "Transform"
+          ],
+          "typeLine": "Battle — Siege",
+          "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.",
+          "manaCost": "{3}{G}",
+          "colors": [
+            "G"
+          ]
+        },
+        {
+          "name": "Awakened Skyclave",
+          "keywords": [
+            "Vigilance",
+            "Transform",
+            "Haste"
+          ],
+          "typeLine": "Creature — Elemental",
+          "rulesText": "Vigilance, haste\nAs long as this creature is on the battlefield, it's a land in addition to its other types.\n{T}: Add one mana of any color.",
+          "manaCost": "",
+          "colors": [
+            "G"
+          ],
+          "power": "4",
+          "toughness": "4"
+        }
+      ]
+    }
+  ]
+}

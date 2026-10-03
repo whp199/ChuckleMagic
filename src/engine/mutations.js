@@ -83,6 +83,7 @@ import { emitDamageEvents } from './damageEvents';
 import {activeDamageGrants} from './grantedTriggers';
 import { ownerOf } from './ownership';
 import { untilLeavesDue } from './linkedExile';
+import { meetsDiscardUnless, discardUnlessLabel } from './discardUnless';
 import { printedExileSelfCast } from './graveyardCasting';
 // Four-seat series, step 1A — every zone is reached through the seat
 // vocabulary: `zoneKey(seat, Suffix)` for a key, `allOf` for "every
@@ -3845,9 +3846,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               ...[...spells].sort((a, b) => (b.cmc || 0) - (a.cmc || 0)),
               ...keptLands                                           // last resort
             ];
+            // EDHREC cluster 278 — "… unless you discard a <type> card": an
+            // engine seat holding one discards that one card instead.
+            const instead = !Array.isArray(mut.cardIds) && mut.unless && n > 1 ? ranked.find(c => meetsDiscardUnless(mut.unless, c)) : null;
             const chosen = Array.isArray(mut.cardIds)
               ? hand.filter(c => mut.cardIds.includes(c.instanceId)).slice(0, n)
-              : ranked.slice(0, n);
+              : instead ? [instead] : ranked.slice(0, n);
+            if (instead) logs.push(`${labelFor(side)} discards ${discardUnlessLabel(mut.unless)} instead of ${n} cards.`);
             const chosenIds = new Set(chosen.map(c => c.instanceId));
             updated[handKey] = hand.filter(c => !chosenIds.has(c.instanceId));
             if (!toExilePile) batchDiscards.push(...chosen);
@@ -3875,7 +3880,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               logs.push(...updated.logHistory);
               updated = { ...updated, logHistory: [] };
             }
-          } else if (n >= hand.length) {
+          } else if (n >= hand.length && !(mut.unless && n > 1 && hand.some(c => meetsDiscardUnless(mut.unless, c)))) {
             // 0.4.2 Y6 — no choice to make, so don't ask. Windfall discards
             // the WHOLE hand; prompting the player to "choose" every card
             // they hold is a click for nothing, and worse, it leaves a
@@ -3894,6 +3899,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           } else {
             updated.pendingDiscardRequest = {
               side, count: n,
+              // EDHREC cluster 278 — or one card of this type instead.
+              ...(mut.unless && n > 1 ? { unless: mut.unless } : {}),
               sourceName: resolvingCard?.name || ctx.resolvingCard?.name || null,
               // 0.7.19 — Fiend of the Shadows. Both fields absent on every
               // request written before this release; the completion handler
@@ -3907,7 +3914,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             };
             logs.push(toExilePile
               ? `PLAYER must exile ${n} card(s) from their hand.`
-              : `PLAYER must discard ${n} card(s).`);
+              : `PLAYER must discard ${n} card(s)${mut.unless && n > 1 ? ` unless they discard ${discardUnlessLabel(mut.unless)}` : ''}.`);
           }
           break;
         }

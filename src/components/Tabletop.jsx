@@ -133,6 +133,7 @@ import { namedActivationLockError, withoutActivationLocks } from '../engine/name
 import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
 import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCostSpellTargetSpec, castTapSelection, escalateTapCost } from '../engine/abilities';
 import { pushPaidSpellToStack } from '../engine/castPayment';
+import { meetsDiscardUnless, discardUnlessLabel, discardUnlessAnswerOk } from '../engine/discardUnless';
 import { tokenCopySpec } from '../engine/tokens';
 import { nextAsEntersChoice } from '../engine/asEnters';
 import { giftOf, giftRecipients, giftDescription, isPermanentGiftCard } from '../engine/gift';
@@ -5715,6 +5716,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (req?.resumeKey) return resumeAiQueueIfIdle(resumeRequest(prev, req, [...chosen], { tokensData }).state);
       const hand = prev.playerHand || [];
       const discarded = hand.filter(c => chosen.has(c.instanceId));
+      // EDHREC cluster 278 — N cards, or one card of the type instead.
+      if (req?.unless && !discardUnlessAnswerOk(req.unless, hand, discarded, req.count)) return prev;
       let updated = {
         ...prev,
         playerHand: hand.filter(c => !chosen.has(c.instanceId)),
@@ -13905,6 +13908,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           count={pendingDiscard.count}
           title={pendingDiscard.sourceName ? `${pendingDiscard.sourceName} — Discard` : 'Discard'}
           instruction="from hand to discard"
+          altSingle={pendingDiscard.unless ? { label: discardUnlessLabel(pendingDiscard.unless), test: c => meetsDiscardUnless(pendingDiscard.unless, c) } : null}
           confirmLabel="Discard"
           onComplete={handleCompleteDiscard}
         />

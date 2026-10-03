@@ -3,8 +3,13 @@ import { registerResumer } from './resumers';
 import { liveSeats, seatIsHuman, zoneKey, labelFor, isEliminated } from './seats';
 import { applyMutations } from './mutations';
 import { runStateBasedActions } from './sba';
+import { evaluateCondition } from './abilities';
 
 const KEY = 'handRenewal';
+// EDHREC cluster 278 — Moon-Circuit Hacker's discard happens "unless this
+// creature entered this turn" (the shape's `discardIf`, read as it resolves).
+const lootDiscards = (state, item, shape) => !shape.discardIf ||
+  evaluateCondition(state, shape.discardIf, item.controller, item.card.originalCard || item.card);
 const callbacks = (item, shape, ctx) => ({
   decide: (state, seat) => {
     const size = (state[zoneKey(seat, 'Hand')] || []).length;
@@ -17,7 +22,7 @@ const callbacks = (item, shape, ctx) => ({
     }
     return ask({ type:'chooseOne', who:seat, audience:seat, controller:item.controller,
       sourceCardName:item.card.originalCard?.name || item.card.name, min:1, max:1,
-      labels:shape.loot ? [`Draw ${count === 1 ? 'a card' : `${count} cards`}, then discard a card`, 'Do not draw'] :
+      labels:shape.loot ? [`Draw ${count === 1 ? 'a card' : `${count} cards`}${lootDiscards(state, item, shape) ? ', then discard a card' : ''}`, 'Do not draw'] :
         [`Discard your hand (${size}) and draw ${count} card${count === 1 ? '' : 's'}`, 'Keep your hand'],
       resumeKey:KEY, remainingSeats:[], answers:[], payload:{ item, shape } });
   },
@@ -37,7 +42,7 @@ const callbacks = (item, shape, ctx) => ({
       // discard is always one card.
       const next = applyMutations(popped, selected.length ? [
         { type:'DRAW_CARDS', controller:item.controller, amount:shape.draw },
-        { type:'DISCARD', controller:item.controller, amount:1 }
+        ...(lootDiscards(state, item, shape) ? [{ type:'DISCARD', controller:item.controller, amount:1 }] : [])
       ] : [], item.controller, { ...ctx, resolvingCard:null, deferStateBasedActions:true });
       if (next.pendingDiscardRequest) return { ...next, pendingDiscardRequest:{ ...next.pendingDiscardRequest,
         sourceName:item.card.originalCard?.name || item.card.name, audience:item.controller,

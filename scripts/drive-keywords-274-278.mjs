@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster274';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-274-278', fixtures: ['edhrec-spent-mana-274', 'edhrec-tempting-offers-275', 'edhrec-per-opponent-276', 'edhrec-x-targets-277'] });
+const t = await openTable({ scenario: 'keywords-274-278', fixtures: ['edhrec-spent-mana-274', 'edhrec-tempting-offers-275', 'edhrec-per-opponent-276', 'edhrec-x-targets-277', 'edhrec-discard-unless-278'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 try {
@@ -196,4 +196,39 @@ try {
   await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Mind Stone')&&!s.ai2Battlefield.some(c=>c.name==='Arcane Signet')`, 'both destroyed');
   s = await t.raw(); t.noFallback(s);
   console.log("PASS 277c: Heliod's Intervention for X=2 — exactly two targets, the Mind Stone and the Arcane Signet.");
+
+  // 278a — the human's Thirst for Knowledge: the picker asks for two cards
+  // or an artifact card; one Grizzly Bears alone is not an answer, the Sol
+  // Ring alone is.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Thirst for Knowledge', 'Sol Ring', 'Grizzly Bears'], battlefield: Array(3).fill('Island'), library: Array(8).fill('Island') }, { phase: 'main1' });
+  await t.act("cast('Thirst for Knowledge')");
+  await t.progress(`!!s.pendingDiscardRequest`, 'the discard choice');
+  assert.ok(await t.cdp.evaluate(`return /or an artifact card instead/i.test(document.body.innerText);`), 'the alternative is offered');
+  s = await t.raw();
+  const pick = async id => t.cdp.evaluate(`document.querySelector('[data-choice-card-id=${JSON.stringify(id)}]').click();`);
+  const confirmReady = () => t.cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>/^Discard \\(/.test(b.textContent.trim()));return !!b&&!b.disabled;`);
+  await pick(idOf(s, 'playerHand', 'Grizzly Bears'));
+  assert.equal(await confirmReady(), false, 'one non-artifact card is not an answer');
+  await pick(idOf(s, 'playerHand', 'Grizzly Bears'));
+  await pick(idOf(s, 'playerHand', 'Sol Ring'));
+  assert.equal(await confirmReady(), true, 'the artifact alone is');
+  await shot('278-thirst');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>/^Discard \\(/.test(b.textContent.trim())).click();`);
+  await t.progress(`!s.stack.length&&!p&&!s.pendingDiscardRequest&&s.playerGraveyard.some(c=>c.name==='Sol Ring')`, 'the discard');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerGraveyard.map(c => c.name).sort(), ['Sol Ring', 'Thirst for Knowledge'], 'only the Sol Ring');
+  assert.equal(s.playerHand.length, 4, 'three drawn, one kept');
+  console.log('PASS 278a: Thirst for Knowledge — the human discards the Sol Ring instead of two cards.');
+
+  // 278b — the human's Bandit's Talent: each engine opponent discards one
+  // nonland card instead of two (its entry trigger fires: "this Class").
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Bandit's Talent"], battlefield: ['Swamp', 'Swamp'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, hand: ['Hill Giant', 'Island', 'Island'] }, ai2: { ...t.base.ai2, hand: ['Lightning Bolt', 'Island'] }, ai3: { ...t.base.ai3, hand: ['Island', 'Island'] } });
+  await t.act("cast(\"Bandit's Talent\")");
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.length>0`, 'the discards');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiGraveyard.map(c => c.name), s.ai2Graveyard.map(c => c.name), s.ai3Graveyard.length], [['Hill Giant'], ['Lightning Bolt'], 2], 'a nonland card each, and two lands from AI3');
+  console.log("PASS 278b: Bandit's Talent — each opponent discards a nonland card instead of two; AI3, holding none, discards two.");
 } finally { await t.close(); }

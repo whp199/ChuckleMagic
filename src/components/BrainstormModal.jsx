@@ -29,7 +29,10 @@ export default function BrainstormModal({
   secondaryLabel = null,
   onSecondary = null,
   skipLabel = null,
-  onSkip = null
+  onSkip = null,
+  // EDHREC cluster 278 — "discard two cards unless you discard an artifact
+  // card": one card that `altSingle.test` accepts is an answer too.
+  altSingle = null
 }) {
   // Tracks selected card instanceIds in order of selection
   const [selectedIds, setSelectedIds] = useState([]);
@@ -37,6 +40,8 @@ export default function BrainstormModal({
   if (!isOpen) return null;
 
   const targetCount = Math.min(count, hand.length);
+  const ready = selectedIds.length === targetCount ||
+    (!!altSingle && selectedIds.length === 1 && altSingle.test(hand.find(c => c.instanceId === selectedIds[0])));
 
   const handleSelectCard = (card) => {
     const { instanceId } = card;
@@ -55,7 +60,7 @@ export default function BrainstormModal({
   };
 
   const handleConfirm = () => {
-    if (selectedIds.length !== targetCount) return;
+    if (!ready) return;
     onComplete({ selectedInstanceIds: selectedIds });
   };
 
@@ -99,6 +104,7 @@ export default function BrainstormModal({
             </h2>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
               Select <strong style={{ color: '#c084fc' }}>{targetCount}</strong> card{targetCount !== 1 && 's'} {instruction}
+              {altSingle && <>, or <strong style={{ color: '#c084fc' }}>{altSingle.label}</strong> instead</>}
             </p>
           </div>
         </div>
@@ -125,32 +131,32 @@ export default function BrainstormModal({
           )}
           <button
             onClick={handleConfirm}
-            disabled={selectedIds.length !== targetCount}
+            disabled={!ready}
             style={{
               padding: '10px 24px',
               borderRadius: '8px',
-              background: selectedIds.length === targetCount 
+              background: ready
                 ? 'linear-gradient(135deg, #8b5cf6, #6366f1)' 
                 : 'rgba(255,255,255,0.05)',
-              border: selectedIds.length === targetCount ? 'none' : '1px solid rgba(255,255,255,0.1)',
-              color: selectedIds.length === targetCount ? '#ffffff' : 'var(--text-muted)',
+              border: ready ? 'none' : '1px solid rgba(255,255,255,0.1)',
+              color: ready ? '#ffffff' : 'var(--text-muted)',
               fontSize: '0.85rem',
               fontWeight: 700,
-              cursor: selectedIds.length === targetCount ? 'pointer' : 'not-allowed',
+              cursor: ready ? 'pointer' : 'not-allowed',
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              boxShadow: selectedIds.length === targetCount ? '0 0 15px rgba(139, 92, 246, 0.35)' : 'none',
+              boxShadow: ready ? '0 0 15px rgba(139, 92, 246, 0.35)' : 'none',
               transition: 'all 0.2s ease'
             }}
             onMouseEnter={(e) => {
-              if (selectedIds.length === targetCount) {
+              if (ready) {
                 e.currentTarget.style.transform = 'translateY(-1px)';
                 e.currentTarget.style.boxShadow = '0 0 20px rgba(139, 92, 246, 0.5)';
               }
             }}
             onMouseLeave={(e) => {
-              if (selectedIds.length === targetCount) {
+              if (ready) {
                 e.currentTarget.style.transform = 'none';
                 e.currentTarget.style.boxShadow = '0 0 15px rgba(139, 92, 246, 0.35)';
               }

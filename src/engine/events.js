@@ -146,7 +146,10 @@ const hasSelfTrigger = (card, verb) => {
   const shortName = escapeRe((card.name || '').split(' // ')[0].split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
   const self = new RegExp(
     // EDHREC cluster 240 — and "this Equipment" (Starforged Sword).
-    `\\bwhen(?:ever)?\\s+(?:${fullName}|${shortName}|this\\s+(?:creature|card|artifact|enchantment|aura|equipment|permanent|land|spell|vehicle|token))\\s+${verb}\\b`, 'i');
+    // EDHREC cluster 278 — and "this Class" (Fighter Class, Bandit's Talent),
+    // "this Siege" (Invasion of Ikoria) and "this Spacecraft": their entry
+    // triggers never fired.
+    `\\bwhen(?:ever)?\\s+(?:${fullName}|${shortName}|this\\s+(?:creature|card|artifact|enchantment|aura|equipment|permanent|land|spell|vehicle|token|class|siege|spacecraft))\\s+${verb}\\b`, 'i');
   return self.test(text);
 };
 const hasSelfEtbTrigger = (card) => hasSelfTrigger(card, 'enters');

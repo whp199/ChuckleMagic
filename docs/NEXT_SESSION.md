@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.58.0: cluster 278 — discard unless
+(2026-10-03).** [The milestone](milestones/edhrec-discard-unless-278.md):
+"discard N cards unless you discard a [type] card" carries its alternative
+on the discard (`engine/discardUnless.js`): an engine seat holding a card of
+the type discards that one card, and the human's discard picker takes one
+card of the type as an answer too (Thirst for Knowledge and Discovery,
+Compulsive Research, Tezzeret's +1, Bandit's Talent). Shoreline Looter and
+Moon-Circuit Hacker discard on their conditions, the Hacker's through the
+optional loot's rung. "When this Class / Siege / Spacecraft enters" triggers
+now fire (the entry check's self nouns lacked them). Top 3,000 2,712 →
+2,714 executable, 5,339 → 5,341 served rows. 14,526 passing tests plus one
+expected failure across 835 files; the browser drive (thirteen flows) and a
+four-seat Practice game (161 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.59.0.
+
 **Development checkpoint after 0.58.0: cluster 277 — X-count targets
 (2026-10-03).** [The milestone](milestones/edhrec-x-targets-277.md): a
 target count of X is the fixed-target session with the spell's X for its

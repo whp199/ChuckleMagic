@@ -7240,6 +7240,8 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'castSelf') return 'it was not cast';
   if (condition.kind === 'libraryEmpty') return 'your library has no cards in it';
   if (condition.kind === 'notAttackedThisTurn') return 'you did not attack this turn';
+  if (condition.kind === 'graveyardBelow') return `fewer than ${condition.below} cards in your graveyard`;
+  if (condition.kind === 'notEnteredThisTurn') return 'it did not enter this turn';
   if (condition.kind === 'kicked') return 'this spell was kicked';
   if (condition.kind === 'castFromExile') return 'this spell was cast from exile';
   if (condition.kind === 'foretold') return 'this spell was foretold';
@@ -7343,6 +7345,12 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'handAtLeast') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Hand')] || []).length >= condition.min;
   // EDHREC cluster 177 — "unless you attacked this turn" (Chart a Course).
   if (condition.kind === 'notAttackedThisTurn') return !!state && !(Number(state.attackedWithThisTurn?.[asSeat(controller, 'ai')]) > 0);
+  // EDHREC cluster 278 — Shoreline Looter's threshold, Moon-Circuit Hacker's entry (as it last existed, once gone).
+  if (condition.kind === 'graveyardBelow') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Graveyard')] || []).length < condition.below;
+  if (condition.kind === 'notEnteredThisTurn') {
+    const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
+    return !!state && (live || sourceCard)?.enteredTurn !== turnOrdinal(state);
+  }
   // EDHREC cluster 239 — the hideaway payoffs: Windbrisk Heights' attackers
   // this turn, Shelldock Isle's thin library (any live seat's), Howltooth
   // Hollow's empty hands (every live seat's), Clive's Hideaway's legends and
@@ -7594,6 +7602,28 @@ const parseSentence = (sentence, depth = 0) => {
   if (jewel && Number.isSafeInteger(toCount(jewel[1])) && toCount(jewel[1]) > 0)
     return [{ kind: 'draw', amount: toCount(jewel[1]), who: 'subjectController', raw: sentence }, { kind: 'passSelf', raw: sentence }];
   if(/^put your commander into your hand from the command zone\.?$/i.test(sentence))return [{kind:'commanderToHand',raw:sentence}];
+  // EDHREC cluster 278 — "Then discard two cards unless you discard an
+  // artifact card" (Thirst for Knowledge, Tezzeret's +1; "a basic land card",
+  // Thirst for Discovery), "Then that player discards two cards unless they
+  // discard a land card" (Compulsive Research, whose target player is the
+  // caster as its draw's is), "each opponent discards two cards unless they
+  // discard a nonland card" (Bandit's Talent): the discarder's choice of N
+  // cards or one card of the type (mutations.js DISCARD `unless`).
+  { const unless = sentence.match(/^(?:then )?(you |that player |each opponent )?discards? (a|one|two|three) cards? unless (?:you|they) discard an? (basic land|nonland|artifact|land|creature) card\.?$/i);
+    if (unless) {
+      const subject = String(unless[1] || '').trim().toLowerCase(), amount = toCount(unless[2]);
+      return [{ kind: 'discard', amount, ...(subject === 'each opponent' ? { who: 'opponent', scope: 'each' } : subject === 'that player' ? { who: 'target', scope: 'player' } : { who: 'you' }),
+        unless: { type: unless[3].toLowerCase() }, raw: sentence }];
+    } }
+  // EDHREC cluster 278 — "Then discard a card unless there are seven or more
+  // cards in your graveyard" (Shoreline Looter's threshold), and "discard a
+  // card unless this creature entered this turn" (Moon-Circuit Hacker, after
+  // its "If you do,").
+  { const unlessGrave = sentence.match(/^(?:then )?discard a card unless there are (\w+) or more cards in your graveyard\.?$/i);
+    if (unlessGrave && Number.isSafeInteger(toCount(unlessGrave[1])))
+      return [{ kind: 'conditional', condition: { kind: 'graveyardBelow', below: toCount(unlessGrave[1]) }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }]; }
+  if (/^(?:then )?discard a card unless (?:this creature|~) entered this turn\.?$/i.test(sentence))
+    return [{ kind: 'conditional', condition: { kind: 'notEnteredThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
   // EDHREC cluster 177 — "Then discard a card unless you attacked this turn" (Chart a Course).
   if (/^then discard a card unless you attacked this turn\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'notAttackedThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
@@ -15327,9 +15357,13 @@ export const optionalLootShape = ability => {
   const [draw, gate] = effects;
   // EDHREC — "you may draw two cards. If you do, discard a card." (Mask of
   // Memory) is the same shape with a larger draw; the rung reads `draw`.
+  // EDHREC cluster 278 — "If you do, discard a card unless this creature
+  // entered this turn" (Moon-Circuit Hacker): the discard waits on its condition.
+  const conditional = gate?.then?.length === 1 && gate.then[0].kind === 'conditional' && gate.then[0].then?.length === 1 && !gate.then[0].otherwise ? gate.then[0] : null;
+  const discard = conditional ? conditional.then[0] : gate?.then?.[0];
   if (effects.length !== 2 || draw.kind !== 'draw' || !draw.optional || !(Number.isInteger(draw.amount) && draw.amount >= 1) ||
-      gate.kind !== 'ifYouDo' || gate.then?.length !== 1 || gate.then[0].kind !== 'discard' || gate.then[0].amount !== 1) return null;
-  return { audience:'own', draw:draw.amount, loot:true };
+      gate.kind !== 'ifYouDo' || gate.then?.length !== 1 || discard?.kind !== 'discard' || discard.amount !== 1 || discard.unless) return null;
+  return { audience:'own', draw:draw.amount, loot:true, ...(conditional ? { discardIf: conditional.condition } : {}) };
 };
 
 /** EDHREC — the connive trigger (Ledger Shredder), served by engine/connive.js. */
@@ -17326,7 +17360,8 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 255 — an X sized by the spell (converge's colors spent).
         const discardN = e.amount === 'X' && e.xFrom ? Math.max(0, Number(resolveXAmount(e.xFrom, xctx)) || 0) : e.amount;
         if (e.amount === 'X' && e.xFrom && !discardN) break;
-        seats.forEach(s => out.push({ type: 'DISCARD', controller: s, amount: discardN }));
+        // EDHREC cluster 278 — "… unless you discard a <type> card": the discarder's choice.
+        seats.forEach(s => out.push({ type: 'DISCARD', controller: s, amount: discardN, ...(e.unless ? { unless: e.unless } : {}) }));
         // EDHREC cluster 146 — the rest of a rummage's ability follows the discard.
         if (e.rummage && seats.length === 1 && rummageMark === null) rummageMark = { from: out.length, side: seats[0] };
         break;
