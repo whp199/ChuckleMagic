@@ -1800,7 +1800,10 @@ export const EVENT_CATALOG = {
       subjectController: event?.controller, subject: card, ...(event?.payload || {}) }).some(a => !!soleSacrificeAttachedCreature(a) ||
         (!!drawThenPutOneShape(a) && /^when this creature leaves the battlefield$/i.test(String(a.trigger || ''))) ||
         // EDHREC cluster 239 — Watcher for Tomorrow's "put the exiled card into its owner's hand".
-        ((a.effects || []).length === 1 && a.effects[0].kind === 'hideawayToHand' && /^when this (?:creature|permanent) leaves the battlefield$/i.test(String(a.trigger || '')))),
+        ((a.effects || []).length === 1 && a.effects[0].kind === 'hideawayToHand' && /^when this (?:creature|permanent) leaves the battlefield$/i.test(String(a.trigger || ''))) ||
+        // EDHREC cluster 267 — "the exiled card": Skyclave Apparition's Illusion, Oblivion Ring's return.
+        ((a.effects || []).length === 1 && ['linkedExileIllusions', 'returnLinkedExiles'].includes(a.effects[0].kind) &&
+          /^when (?:this (?:creature|permanent|enchantment|artifact)|~) leaves the battlefield$/i.test(String(a.trigger || '')))),
     observes: observesLeavesBattlefield,
     patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i],
     idSuffix: '_leaves_trigger',

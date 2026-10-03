@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster264';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-264-268', fixtures: ['edhrec-top-thousand-264', 'edhrec-trickery-and-mirror-265', 'edhrec-top-dead-rows-266'] });
+const t = await openTable({ scenario: 'keywords-264-268', fixtures: ['edhrec-top-thousand-264', 'edhrec-trickery-and-mirror-265', 'edhrec-top-dead-rows-266', 'edhrec-top-dead-rows-267'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 const SPECIMEN = 'Hydroelectric Specimen // Hydroelectric Laboratory';
@@ -224,4 +224,62 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.notEqual(s.playerBattlefield.find(c => c.name === 'Mulldrifter').enteredAt, drifterAt, 'a new object');
   console.log('PASS 266d: Thassa, Deep-Dwelling blinks the Mulldrifter at the end step; it draws two again.');
+
+  // 267a — Hostage Taker exiles the opponent's Grizzly Bears until it leaves;
+  // the player's own Murder kills the Taker and the Bears go home.
+  const castAndAim = async (name, targetName, side) => {
+    await t.act(`cast(${JSON.stringify(name)})`);
+    await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||p?.kind==='zoneTarget'`, `${name}'s target`);
+    if ((await kindNow()) === 'zoneTarget') await t.act(`zoneTarget(${JSON.stringify(targetName)})`);
+    else await t.act(`target(${JSON.stringify(targetName)},${JSON.stringify(side)})`);
+  };
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Hostage Taker', 'Murder'], battlefield: ['Swamp', 'Swamp', 'Swamp'], mana: { U: 1, B: 1, C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.act("cast('Hostage Taker')");
+  await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the hostage');
+  await t.act("target('Grizzly Bears','ai')");
+  await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Grizzly Bears')`, 'the Bears exiled');
+  s = await t.raw();
+  assert.ok(s.aiExile.find(c => c.name === 'Grizzly Bears').exiledBy?.untilLeaves, 'exiled until the Taker leaves');
+  await castAndAim('Murder', 'Hostage Taker', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears return');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Hostage Taker'), 'the Taker died');
+  assert.equal(s.aiExile.length, 0, 'nothing left in exile');
+  console.log("PASS 267a: Hostage Taker exiles the opponent's Grizzly Bears; when the Taker dies, the Bears return to their owner.");
+
+  // 267b — the hostage cast: the player casts the exiled Bears with black mana.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Hostage Taker'], battlefield: ['Swamp', 'Swamp'], mana: { U: 1, B: 1, C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.act("cast('Hostage Taker')");
+  await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the hostage');
+  await t.act("target('Grizzly Bears','ai')");
+  await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Grizzly Bears')`, 'the Bears exiled');
+  // The trigger's last pass can carry the table on to combat: a creature waits for a main phase.
+  await walk(`(s.currentPhase==='main1'||s.currentPhase==='main2')&&!s.stack.length`, 'a main phase');
+  await t.act("cast('Grizzly Bears')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears cast');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.name === 'Swamp' && c.tapped).length, 2, 'paid {1}{G} with two Swamps');
+  console.log('PASS 267b: the player casts the hostage Grizzly Bears from exile with black mana.');
+
+  // 267c — Skyclave Apparition exiles the Hill Giant for good; when the
+  // Apparition dies, the Giant's owner gets a 4/4 blue Illusion.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Skyclave Apparition', 'Murder'], battlefield: ['Swamp', 'Swamp', 'Swamp'], mana: { W: 2, C: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("cast('Skyclave Apparition')");
+  await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the Apparition target');
+  await t.act("target('Hill Giant','ai')");
+  await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Hill Giant')`, 'the Giant exiled');
+  await castAndAim('Murder', 'Skyclave Apparition', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.name==='Illusion')`, 'the Illusion');
+  s = await t.raw(); t.noFallback(s);
+  const illusion = s.aiBattlefield.find(c => c.name === 'Illusion');
+  assert.equal(`${illusion.power}/${illusion.toughness}`, '4/4', 'an X/X with X = 4');
+  assert.ok(s.aiExile.some(c => c.name === 'Hill Giant'), 'the Giant stays exiled');
+  await shot('267-skyclave');
+  console.log("PASS 267c: Skyclave Apparition exiles the Hill Giant; when it dies, the Giant's owner gets a 4/4 Illusion.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

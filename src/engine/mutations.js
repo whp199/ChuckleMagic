@@ -82,6 +82,7 @@ import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } fr
 import { emitDamageEvents } from './damageEvents';
 import {activeDamageGrants} from './grantedTriggers';
 import { ownerOf } from './ownership';
+import { untilLeavesDue } from './linkedExile';
 import { printedExileSelfCast } from './graveyardCasting';
 // Four-seat series, step 1A — every zone is reached through the seat
 // vocabulary: `zoneKey(seat, Suffix)` for a key, `allOf` for "every
@@ -2621,7 +2622,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (imprintHandKey(c) !== departingImprint) return c;
             const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; return stripped;
           });
-          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};if(!foundCard.faceDownFront)delete foundCard.faceDown;delete foundCard.hideawayOf;delete foundCard.hiddenBy;delete foundCard.exileReturnId;delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
+          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};if(!foundCard.faceDownFront)delete foundCard.faceDown;delete foundCard.hideawayOf;delete foundCard.hiddenBy;delete foundCard.exileReturnId;delete foundCard.exiledBy;delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
           if (foundZone?.endsWith('Graveyard')) foundCard=leaveGraveyard(foundCard);
           // EDHREC cluster 133 — read the stack card's exile mark before the filing strips it.
           const stackCastExile = (foundZone === 'stack' || foundZone === 'resolving') && !foundCard.isCopy ? foundCard.castExile : undefined;
@@ -2770,9 +2771,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
                 : unattached;
               // EDHREC cluster 188 — Squee, the Immortal: "You may cast this card
               // … from exile" — its owner's standing permission, stamped as it lands.
-              const placedCard = to === 'exile' && !markedCard.castPermission && printedExileSelfCast(markedCard)
+              const printedPlaced = to === 'exile' && !markedCard.castPermission && printedExileSelfCast(markedCard)
                 ? { ...markedCard, castPermission: { by: ownerOf(markedCard, destController), printed: true } }
                 : markedCard;
+              // EDHREC cluster 267 — the exiling object, for "until ~ leaves
+              // the battlefield" and "the exiled card" (engine/linkedExile.js).
+              const placedCard = to === 'exile' && mut.exiledBy ? { ...printedPlaced, exiledBy: mut.exiledBy } : printedPlaced;
               // 0.7.19 — a NUMERIC position is a depth: "just beneath the top N
               // cards of that library" (Underdark Rift). Read here rather than
               // in a second mover so the tuck inherits everything this case
@@ -7018,7 +7022,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   const completed = emitDamageEvents({
     ...arrivals
   }, damageHits, ctx);
-  const ordered = damageHits.length || mutations.some(m => m.type === 'MILL') ? orderSimultaneousTriggers(completed, state.stack) : completed;
+  const orderedDamage = damageHits.length || mutations.some(m => m.type === 'MILL') ? orderSimultaneousTriggers(completed, state.stack) : completed;
+  // EDHREC cluster 267 — "exile … until this leaves the battlefield": a card
+  // whose exiling object has left returns under its owner's control as the
+  // batch closes (CR 610.3a; no trigger, no stack).
+  const ordered = untilLeavesDue(orderedDamage).length ? returnUntilLeaves(orderedDamage, controller, ctx) : orderedDamage;
   const settled=ctx.deferStateBasedActions?ordered:runStateBasedActions(ordered,{...ctx,deferTappedTriggers:true});
   const tapped=stackPendingTappedTriggers(settled,ctx,state.stack);
   const sacrificed=mutations.some(m=>m.sacrifice===true||m.type==='SACRIFICE_ALL');
@@ -7031,6 +7039,15 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   const copied=mutations.some(m=>m.type==='COPY_SPELL');
   const final=ctx.simultaneousDamage||sacrificed||copied?orderSimultaneousTriggers(tapped,state.stack):tapped;
   return (copied||sacrificed||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
+};
+
+// EDHREC cluster 267 — the returns of "until ~ leaves the battlefield".
+const returnUntilLeaves = (state, controller, ctx) => {
+  const due = untilLeavesDue(state);
+  const lines = due.map(({ card }) => `"${card.name}" returns to the battlefield — "${card.exiledBy.name}" left the battlefield.`);
+  return applyMutations({ ...state, logHistory: [...(state.logHistory || []), ...lines] },
+    due.map(({ card, owner }) => ({ type: 'MOVE_CARD', cardId: card.instanceId, to: 'battlefield', controller: owner, summoningSickness: true })),
+    controller, { ...ctx, resolvingCard: null });
 };
 
 /**

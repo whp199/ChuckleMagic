@@ -1,5 +1,23 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.56.0: cluster 267 — exile until it
+leaves, and linked exiles (2026-10-02).** [The
+milestone](milestones/edhrec-linked-exile-267.md): "exile … until this
+enchantment leaves the battlefield" is a duration (CR 610.3a) instead of
+part of the target's filter, which had made Banishing Light and Sheltered
+by Ghosts exile for good. An exile by a permanent stamps the card with its
+exiling object (`engine/linkedExile.js`); the card returns under its
+owner's control as that object leaves, and nothing is exiled if it left
+first. Skyclave Apparition's Illusion and Oblivion Ring's and Journey to
+Nowhere's returns read "the exiled card" off the stamp; Hostage Taker's
+controller may cast the hostage with any mana. "With mana value N or less"
+is target vocabulary now (binding Abrupt Decay too), and the practice
+seat's instant removal aims only where its spell's filter allows. Top
+3,000 2,691 → 2,693 executable buckets, 5,292 → 5,296 served rows. 14,351
+passing tests plus one expected failure across 824 files; the browser drive
+and a four-seat Practice game (139 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 268.
+
 **Development checkpoint after 0.56.0: cluster 266 — X burn,
 Electrodominance and four top-3,000 rows (2026-10-02).** [The
 milestone](milestones/edhrec-top-dead-rows-266.md): a spell's own X dealt

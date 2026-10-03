@@ -2239,7 +2239,12 @@ export const generateDummyResponse = (gameState) => {
       // aimed at this seat and the spell was chosen for saying "destroy
       // target"/"exile target".
       const respStatics = computeStatics(gameState);
-      const aimable = attackers.find(a => canTarget(removal.card, 'ai', a.card, a.seat, respStatics))?.card;
+      // EDHREC cluster 267 — and the spell's own filter: Abrupt Decay's
+      // "with mana value 3 or less" is enforced now, so an attacker it may not
+      // take is no target (the validator refused that cast on every pass).
+      const filterSpec = soleModalClause(removal.card) ? null : compiledSpellTargetSpec(removal.card);
+      const fits = c => !filterSpec?.legal || (filterSpec.zone && filterSpec.zone !== 'battlefield') || filterSpec.legal(c, respStatics, gameState);
+      const aimable = attackers.find(a => canTarget(removal.card, 'ai', a.card, a.seat, respStatics) && fits(a.card))?.card;
       const modal = soleModalClause(removal.card);
       if (!aimable) return pass('Holding my instants for a better moment.');
       if (modal) {

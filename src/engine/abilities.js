@@ -102,6 +102,7 @@ import {upkeepPaymentCost,echoCost,cumulativeUpkeepCost} from './upkeepPaymentSh
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
 import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 import { BESEECH_RE, soleBeseech } from './beseechShape';
+import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
 // the abilities module it already loads.
 export { changeTargetSpec, soleChangeTarget, soleBeseech };
@@ -4285,6 +4286,35 @@ const EFFECT_TEMPLATES = [
   {
     re: /^up to one target player puts all the cards from their graveyard on the bottom of their library in a random order\.?$/i,
     build: () => ({ kind: 'graveyardToBottom', targetMin: 0 })
+  },
+  // EDHREC cluster 267 — "until this enchantment leaves the battlefield"
+  // (Banishing Light, Touch the Spirit Realm, Hostage Taker, Sheltered by
+  // Ghosts): a duration on the exile (engine/linkedExile.js), never part of
+  // the target's filter — read as one, Banishing Light exiled for good.
+  {
+    re: /^exile (up to one )?(another )?target (.+?) until (?:this (?:enchantment|creature|artifact|aura|permanent)|~) leaves the battlefield\.?$/i,
+    build: (m) => /\b(graveyard|hand|library|exile|spell)\b/i.test(m[3]) ? { kind: 'unparsed' }
+      : { kind: 'exileTarget', target: `${m[2] ? 'another ' : ''}${m[3].trim()}`, untilLeaves: true, ...(m[1] ? { targetMin: 0 } : {}) }
+  },
+  // EDHREC cluster 267 — Skyclave Apparition's entry: a permanent exile whose
+  // card its leave trigger reads back ("the exiled card").
+  {
+    re: /^exile up to one target (nonland, nontoken permanent you don['’]t control with mana value \d+ or less)\.?$/i,
+    build: (m) => ({ kind: 'exileTarget', target: m[1], targetMin: 0 })
+  },
+  // EDHREC cluster 267 — Oblivion Ring's older wording: "exile another target
+  // nonland permanent" (its leave trigger returns "the exiled card").
+  {
+    re: /^exile another target (creature|artifact|enchantment|planeswalker|nonland permanent|permanent)\.?$/i,
+    build: (m) => ({ kind: 'exileTarget', target: `another ${m[1].toLowerCase()}` })
+  },
+  {
+    re: /^the exiled card['’]s owner creates an X\/X blue Illusion creature token, where X is the mana value of the exiled card\.?$/i,
+    build: () => ({ kind: 'linkedExileIllusions' })
+  },
+  {
+    re: /^return the exiled card to the battlefield under its owner['’]s control\.?$/i,
+    build: () => ({ kind: 'returnLinkedExiles' })
   },
   // EDHREC cluster 120 — Solitude's entry: "exile up to one other target
   // creature" — the same exile, choosing none legal, never the source.
@@ -13430,8 +13460,11 @@ const legalForFilter = (filter) => {
   const powerCap = want.match(/\bwith power (\d+) or (less|greater)\b/);
   // EDHREC cluster 130 — "with power or toughness N or less" (Warping Wail).
   const eitherCap = want.match(/\bwith power or toughness (\d+) or less\b/);
+  // EDHREC cluster 267 — "with mana value N or less" (Skyclave Apparition).
+  const mvCap = want.match(/\bwith mana value (\d+) or (less|greater)\b/);
   const scan = want.replace(/\bnon-?(artifact|creature|enchantment|planeswalker|land|battle)\b/g, ' ')
-    .replace(/\bwith power or toughness \d+ or less\b/g, ' ').replace(/\bwith power \d+ or (?:less|greater)\b/g, ' ');
+    .replace(/\bwith power or toughness \d+ or less\b/g, ' ').replace(/\bwith power \d+ or (?:less|greater)\b/g, ' ')
+    .replace(/\bwith mana value \d+ or (?:less|greater)\b/g, ' ');
   // 0.8.4 S16 — a filter that names a SPELL ("target instant or sorcery
   // spell", Dualcaster Mage) is asked of the stack, where the types that
   // matter are the two the battlefield never carries. Added only for spell
@@ -13482,6 +13515,10 @@ const legalForFilter = (filter) => {
       const power = getStats(c, withMap ? staticsFor(staticsMap, c) : undefined).power;
       const n = parseInt(powerCap[1], 10);
       if (powerCap[2] === 'less' ? power > n : power < n) return false;
+    }
+    if (mvCap) {
+      const value = spellManaValue({ ...c, xValue: 0 }), n = parseInt(mvCap[1], 10);
+      if (mvCap[2] === 'less' ? value > n : value < n) return false;
     }
     if (eitherCap) {
       const withMap = !!staticsMap && typeof staticsMap.get === 'function';
@@ -15144,6 +15181,8 @@ export const decisionServedTrigger = (ability) => {
   if (/^whenever a player mills one or more creature cards$/i.test(ability.trigger || '') &&
       ability.effects?.length === 1 && ability.effects[0].kind === 'token') return true;
   if (counterTargetSpec(ability)) return true;
+  // EDHREC cluster 267 — the leave triggers that read "the exiled card".
+  if (ability.effects?.length === 1 && ['linkedExileIllusions', 'returnLinkedExiles'].includes(ability.effects[0].kind)) return true;
   // EDHREC cluster 264 — Hydroelectric Specimen: the change-the-target rung.
   if (ability.effects?.length === 1 && ability.effects[0].kind === 'changeTarget' && ability.effects[0].toSelf) return true;
   if (stackedEffectRequired(ability)) return true;
@@ -16108,7 +16147,10 @@ export const toMutations = (ability, ctx = {}) => {
   // cannot drift. The full-trio route atoms never reach here partial
   // (parse-time normalization); the sole-shape rungs never call
   // toMutations with these kinds (their pre-lists filter them).
-  if ((ability?.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind))) {
+  // EDHREC cluster 267 — except Hostage Taker's permission riding its own
+  // "until ~ leaves" exile: both halves emit here, aimed at the same card.
+  const hostagePermission = e => e.kind === 'grantExiledCast' && (ability?.effects || []).some(x => x.kind === 'exileTarget' && x.untilLeaves);
+  if ((ability?.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind) && !hostagePermission(e))) {
     return [];
   }
 
@@ -18233,7 +18275,18 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         if(e.ifTargetColor && !cardColors(state && allOf(state,'Battlefield').find(c=>c.instanceId===targetId),state && computeStatics(state)).has(e.ifTargetColor))break;
-        if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: e.kind === 'destroy' ? 'graveyard' : 'exile', ...(e.kind==='destroy'?{destroy:true}:{}) });
+        // EDHREC cluster 267 — an exile by a permanent is linked to it; "until
+        // ~ leaves the battlefield" exiles nothing once the source has left
+        // (CR 610.3c), and returns the card when it leaves (engine/linkedExile.js).
+        if (e.kind === 'exileTarget' && e.untilLeaves && state && sourceCard?.instanceId && !exilingObjectPresent(state, exiledByStamp(sourceCard))) {
+          out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard.name}" has already left the battlefield — nothing is exiled.` });
+          break;
+        }
+        if (targetId) {
+          const linkStamp = e.kind === 'exileTarget' && state && sourceCard?.instanceId && findPermanent(state, sourceCard.instanceId)
+            ? exiledByStamp(sourceCard, { untilLeaves: !!e.untilLeaves }) : null;
+          out.push({ type: 'MOVE_CARD', cardId: targetId, to: e.kind === 'destroy' ? 'graveyard' : 'exile', ...(e.kind==='destroy'?{destroy:true}:{}), ...(linkStamp ? { exiledBy: linkStamp } : {}) });
+        }
         if (targetId && e.castWindow) out.push({ type: 'GRANT_EXILED_CAST', cardId: targetId, controller,
           sourceName: sourceCard?.name, ...e.castWindow });
         // EDHREC cluster 213 — Aven Interrupter: the exiled spell becomes plotted.
@@ -18803,6 +18856,32 @@ export const toMutations = (ability, ctx = {}) => {
       case 'turnGraveyardExile':
         out.push({ type: 'TURN_GRAVEYARD_EXILE', seat: controller, sourceName: sourceCard?.name || 'An effect' });
         break;
+      // EDHREC cluster 267 — Skyclave Apparition's leave trigger: each card it
+      // exiled gives its owner an X/X blue Illusion, X its mana value.
+      case 'linkedExileIllusions': {
+        if (!state || !sourceCard?.instanceId) break;
+        for (const { card, owner } of cardsExiledBy(state, sourceCard)) {
+          const x = spellManaValue({ ...card, xValue: 0 });
+          out.push({ type: 'CREATE_TOKEN', controller: owner, name: 'Illusion', typeLine: 'Token Creature — Illusion', power: x, toughness: x,
+            color: 'blue', colors: ['U'], rulesText: '', amount: 1 });
+        }
+        break;
+      }
+      // EDHREC cluster 267 — Hostage Taker: the card its exile just took may be
+      // cast by this ability's controller for as long as it remains exiled,
+      // with mana of any type.
+      case 'grantExiledCast':
+        if (targetId && ability.effects?.some(x => x.kind === 'exileTarget' && x.untilLeaves))
+          out.push({ type: 'GRANT_EXILED_CAST', cardId: targetId, controller, duration: 'whileExiled', free: !!e.free,
+            anyColor: !!e.anyColor, anyType: !!e.anyType, sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 267 — Oblivion Ring's leave trigger: what it exiled returns.
+      case 'returnLinkedExiles': {
+        if (!state || !sourceCard?.instanceId) break;
+        for (const { card, owner } of cardsExiledBy(state, sourceCard))
+          out.push({ type: 'MOVE_CARD', cardId: card.instanceId, to: 'battlefield', controller: owner, summoningSickness: true });
+        break;
+      }
       // EDHREC cluster 266 — Thassa's blink: the creature leaves and returns
       // under the controller's control, a new object.
       case 'blinkTarget': {
