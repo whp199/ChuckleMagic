@@ -10,7 +10,18 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.64.0 — Copies and Combats** brings token copies of targets and for
+Version **0.65.0 — Tops and Tallies** brings casting from the top of the
+library by type, power and mana value (Conspicuous Snoop, Sigarda, Font of
+Blessings, Thundermane Dragon, Glarb, Calamity's Augur, Fortune Teller's
+Talent); Equipment bonuses counted by their own counters and the board
+(Excalibur II, Chainsaw, Luxior, Giada's Gift, Staff of Titania, Bilbo's
+Ring); upkeep payoffs (Akroan Horse, Phyrexian Swarmlord, Wojek Investigator,
+Chitterspitter); divided damage and phasing (Inferno Titan, Dragonlord Atarka,
+Fireball, Robe of Stars); and counted mana (Vivi Ornitier, Neheb, the Eternal,
+Karn, Legacy Reforged, Shrine of the Forsaken Gods, Astral Cornucopia)
+([release notes](docs/milestones/tops-and-tallies-0650.md)).
+
+Version 0.64.0 — Copies and Combats brought token copies of targets and for
 the turn (Clone Legion, Octomancer, Flamerush Rider, Hazel of the Rootbloom,
 Twinflame, Mimic Vat, Rionya, Fire Dancer, Nightmare Shepherd); untaps and
 additional combats (Full Throttle, All-Out Assault, Fear of Missing Out, Tifa,
@@ -138,9 +149,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.64.0 includes Commander rules clusters 109–303, the card menu, the
+Version 0.65.0 includes Commander rules clusters 109–308, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/copies-and-combats-0640.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/tops-and-tallies-0650.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
