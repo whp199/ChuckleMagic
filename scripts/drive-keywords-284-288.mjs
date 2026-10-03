@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster284';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-284-288', fixtures: ['edhrec-turn-conditions-284', 'edhrec-cast-sized-285'] });
+const t = await openTable({ scenario: 'keywords-284-288', fixtures: ['edhrec-turn-conditions-284', 'edhrec-cast-sized-285', 'edhrec-attack-triggers-286'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
@@ -71,4 +71,44 @@ try {
   assert.equal(s.aiBattlefield.find(c => c.instanceId === ovikaId).damageMarked || 0, 0, 'Ovika undamaged');
   assert.ok(s.logHistory.some(l => /does not pay \{3\} and 3 life/.test(l)), 'the ward named both costs');
   console.log("PASS 285a: Ovika — the human's Divination makes three hasty Goblins; the human's Bolt at the AI's Ovika is countered by its {3}-and-3-life ward.");
+
+  // 286a — Brimaz, King of Oreskos and Rampaging Brontodon attack AI2: Soaring
+  // Lightbringer's Glimmer joins the attack on AI2 tapped, with no question
+  // ("attacking that player"); the human chooses whom Brimaz's Cat Soldier
+  // attacks (CR 508.4) and picks AI2; the Brontodon gets +1/+1 for each of
+  // the two lands. AI2 takes 3 + 1 + 1 + 9 = 14.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Brimaz, King of Oreskos', 'Rampaging Brontodon', 'Soaring Lightbringer', 'Plains', 'Forest'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("attack('Brimaz, King of Oreskos','Rampaging Brontodon','ai2')");
+  await t.progress(`s.pendingAsEntersChoice?.kind==='attackingDefender'`, 'whom the Cat Soldier attacks');
+  s = await t.raw();
+  assert.ok(s.playerBattlefield.some(c => c.isToken && /Glimmer/.test(c.name) && c.attackingPlayer === 'ai2'), 'the Glimmer attacks AI2 unasked');
+  await shot('286-cat-defender');
+  await option('/^Jace$/');
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&!s.pendingAsEntersChoice&&s.playerBattlefield.some(c=>c.isToken&&/Cat Soldier/.test(c.name))`, 'the Cat Soldier');
+  s = await t.raw(); t.noFallback(s);
+  const cat = s.playerBattlefield.find(c => c.isToken && /Cat Soldier/.test(c.name)), glimmer = s.playerBattlefield.find(c => c.isToken && /Glimmer/.test(c.name));
+  assert.ok(cat?.attacking && !cat.tapped && cat.attackingPlayer === 'ai2', 'the Cat Soldier is attacking AI2, untapped');
+  assert.ok(glimmer?.attacking && glimmer.tapped, 'the Glimmer is tapped and attacking');
+  await shot('286-attacking-tokens');
+  await t.act('holdAi(false)');
+  await walk(`s.currentPhase==='main2'&&!s.stack.length`, 'combat over', 45000);
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai2Life, 26, 'fourteen to AI2');
+  console.log("PASS 286a: Brimaz and Rampaging Brontodon attack AI2 — Soaring Lightbringer's tapped Glimmer joins unasked, the human sends the Cat Soldier at AI2 too, the Brontodon is 9/9, and AI2 takes 14.");
+
+  // 286b — Muxus, Goblin Grandee: the human casts it; the two Raging Goblins
+  // among the top six enter, the second Muxus (mana value 6) and the rest go
+  // to the bottom.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Muxus, Goblin Grandee'], battlefield: Array(6).fill('Mountain'),
+    library: ['Raging Goblin', 'Island', 'Muxus, Goblin Grandee', 'Raging Goblin', 'Hill Giant', 'Island', ...Array(4).fill('Plains')] }, { phase: 'main1' });
+  await t.act(`cast(${JSON.stringify('Muxus, Goblin Grandee')})`);
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&s.playerBattlefield.filter(c=>c.name==='Raging Goblin').length===2`, 'the Goblins');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.name === 'Muxus, Goblin Grandee').length, 1, 'one Muxus');
+  assert.deepEqual(s.playerLibrary.slice(0, 4).map(c => c.name), Array(4).fill('Plains'), 'the rest on the bottom');
+  await shot('286-muxus');
+  console.log('PASS 286b: Muxus — the two Raging Goblins among the top six enter; the second Muxus and the rest go to the bottom.');
 } finally { await t.close(); }

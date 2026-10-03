@@ -94,10 +94,14 @@ const readPick = (sentence, { parseFilter, single, until }) => {
     const n = countOf(m[1]);
     return Number.isInteger(n) && n > 0 ? { slot: { filter: { any: true }, min: n, max: n, to: 'hand' } } : null;
   }
-  m = sentence.match(new RegExp(`^put all ${FILTER} cards (?:revealed this way|from among them) (into your hand|onto the battlefield( tapped)?)$`, 'i'));
+  // EDHREC cluster 286 — and capped by mana value ("Put all Goblin creature
+  // cards with mana value 5 or less from among them onto the battlefield",
+  // Muxus, Goblin Grandee).
+  m = sentence.match(new RegExp(`^put all ${FILTER} cards( with mana value (\\d+) or less)? (?:revealed this way|from among them) (into your hand|onto the battlefield( tapped)?)$`, 'i'));
   if (m) {
     const f = filter(m[1]);
-    return f ? { slot: { filter: f, min: 0, max: 'all', to: /hand/i.test(m[2]) ? 'hand' : 'battlefield', tapped: Boolean(m[3]) }, revealsPick: true } : { fail: true };
+    const cap = m[3] === undefined ? {} : { mvMax: Number(m[3]) };
+    return f ? { slot: { filter: f, ...cap, min: 0, max: 'all', to: /hand/i.test(m[4]) ? 'hand' : 'battlefield', tapped: Boolean(m[5]) }, revealsPick: true } : { fail: true };
   }
   m = sentence.match(new RegExp(`^(you may )?put any number of ${FILTER} cards( with mana value (X|\\d+) or less)? from among them onto the battlefield( tapped)?$`, 'i'));
   if (m) {

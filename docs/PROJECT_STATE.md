@@ -1,5 +1,20 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.60.0: cluster 286 — attack triggers:
+attacking tokens, pumps and damage (2026-10-03).**
+[The milestone](milestones/edhrec-attack-triggers-286.md): attack triggers
+make tokens that enter attacking (Brimaz, Parhelion II, Soaring Lightbringer —
+"attacking that player" names the defender; otherwise a human chooses), pump
+the attacker by a count (Rampaging Brontodon, Muxus, Orcish Siegemaster), deal
+a count to any target (Smaug, whose first name now reads as the card itself),
+grant double strike to creatures with counters (Chocobo Knights) and pump
+another creature (Oliphaunt, Restless Ridgeline); Muxus's entry digs every
+Goblin of mana value 5 or less. Top 5,000 4,064 → 4,068 executable, 8,203 →
+8,214 served rows (the cards rank past 3,000; the other reports are
+unchanged). 14,630 passing tests plus one expected failure across 843 files;
+the browser drive and a four-seat Practice game (119 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 287.
+
 **Development checkpoint after 0.60.0: cluster 285 — cast triggers sized by
 the spell, and composite wards (2026-10-03).** [The milestone](milestones/edhrec-cast-sized-285.md):
 "the mana value of that spell" and the spell's colors size tokens, amass,

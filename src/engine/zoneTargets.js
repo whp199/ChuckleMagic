@@ -121,7 +121,8 @@ export const triggeredFlatDamageTargetSpec = (ability,sourceCard=null) => {
   const atom=ability?.kind==='triggered'&&!ability.entrySelfOrType&&soleAnyTargetDamage(ability);
   // EDHREC cluster 158 — or sized by the cast spell's mana value (Kaervek).
   // EDHREC cluster 285 — "any target that isn't a commander" (Lozhan).
-  return atom&&!ability.effects[0].optional&&(Number.isFinite(atom.amount)||atom.subjectMv)
+  // EDHREC cluster 286 — or by a count of the board (Smaug's Treasures).
+  return atom&&!ability.effects[0].optional&&(Number.isFinite(atom.amount)||atom.subjectMv||atom.xCount)
     ? {zone:'damageTargets',hint:ability.effects[0].nonCommander?'any target that isn\'t a commander':'any target',sourceCard,entryIdentity:true,legal:()=>false,
       ...(ability.effects[0].nonCommander?{excludeCommanders:true}:{})}:null;
 };

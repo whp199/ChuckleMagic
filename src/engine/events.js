@@ -87,6 +87,7 @@ import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardRe
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler,triggerIsSuppressed } from './replacements';
 import {hasScopedTriggerDoubler} from './triggerDoublerShape';
 import {spendOnceFreeCast} from './onceFreeCast';
+import {selfNamesOf} from './cardNames';
 import {grantedAnnihilatorTriggersFor} from './annihilatorGrants';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
@@ -145,12 +146,15 @@ const hasSelfTrigger = (card, verb) => {
     .replace(/"[^"]*"|“[^”]*”/g,'');
   const fullName = escapeRe(String(card.name||'').split(' // ')[0]);
   const shortName = escapeRe((card.name || '').split(' // ')[0].split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
+  // EDHREC cluster 286 — and a legendary's first name ("Smaug" of "Smaug the
+  // Magnificent", "Kaalia" of "Kaalia of the Vast"): cardNames.js's rule.
+  const names = [...new Set([fullName, shortName, ...selfNamesOf(card).map(escapeRe)])].filter(Boolean).join('|');
   const self = new RegExp(
     // EDHREC cluster 240 — and "this Equipment" (Starforged Sword).
     // EDHREC cluster 278 — and "this Class" (Fighter Class, Bandit's Talent),
     // "this Siege" (Invasion of Ikoria) and "this Spacecraft": their entry
     // triggers never fired.
-    `\\bwhen(?:ever)?\\s+(?:${fullName}|${shortName}|this\\s+(?:creature|card|artifact|enchantment|aura|equipment|permanent|land|spell|vehicle|token|class|siege|spacecraft))\\s+${verb}\\b`, 'i');
+    `\\bwhen(?:ever)?\\s+(?:${names}|this\\s+(?:creature|card|artifact|enchantment|aura|equipment|permanent|land|spell|vehicle|token|class|siege|spacecraft))\\s+${verb}\\b`, 'i');
   return self.test(text);
 };
 const hasSelfEtbTrigger = (card) => hasSelfTrigger(card, 'enters');

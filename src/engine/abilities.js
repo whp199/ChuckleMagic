@@ -5016,6 +5016,17 @@ const EFFECT_TEMPLATES = [
     re: /^(?:it|this (?:artifact|creature)) deals damage equal to the number of ([\w+/-]+) counters on (?:it|this (?:artifact|creature)) to any target\.?$/i,
     build: (m) => ({ kind: 'damage', amount: 'X', target: 'any target', xFrom: { kind: 'selfCounters', counterType: m[1].toLowerCase() } })
   },
+  // EDHREC cluster 286 — a board count "to any target" (Smaug: "he deals
+  // damage equal to the number of Treasures you control to any target"),
+  // through the any-target rung's count (`xCount`). After the spell's mana
+  // value (Kaervek) and the counters on it (Heliophial), which read theirs.
+  {
+    re: /^(?!(?:if|when|whenever|unless|as long as)\b)(?:[\w'-]+(?: [\w'-]+)* )?deals? damage equal to (the number of .+? you control) to any target\.?$/i,
+    build: (m) => {
+      const xCount = parseXCount(m[1].trim());
+      return xCount ? { kind: 'damage', amount: 'X', target: 'any target', xCount } : { kind: 'unparsed' };
+    }
+  },
   {
     re: /^you gain life equal to (the sacrificed (?:creature|artifact)['’]s (?:power|toughness|mana value))\.?$/i,
     build: (m) => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: parseXDescriptor(m[1]) })
@@ -5368,6 +5379,22 @@ const EFFECT_TEMPLATES = [
   // +2/+0 and gains haste until end of turn" — the creature that entered),
   // Chainer's "it gains haste until your next turn" sits above the
   // pronoun grant that would claim it.
+  // EDHREC cluster 286 — the attack payoffs on the same "it": "it gets +1/+1
+  // until end of turn for each land you control" (Rampaging Brontodon), "…
+  // for each other Goblin you control" (Muxus), and "it gets +X/+0 until end
+  // of turn, where X is the greatest power among creatures you control"
+  // (Orcish Siegemaster).
+  {
+    re: /^(?:it|that creature) gets \+(\d+|x)\/\+(\d+|x) until end of turn(?:, where x is (.+?)| for each (?!other attacking\b)(.+?))\.?$/i,
+    build: (m) => {
+      const isX = s => /^x$/i.test(s);
+      if (m[3] ? !(isX(m[1]) || isX(m[2])) : (isX(m[1]) || isX(m[2]))) return { kind: 'unparsed' };
+      const xFrom = parseXDescriptor((m[3] || m[4]).trim());
+      if (!xFrom) return { kind: 'unparsed' };
+      return { kind: 'pumpIt', power: isX(m[1]) ? 'X' : Number(m[1]), toughness: isX(m[2]) ? 'X' : Number(m[2]), keywords: [], protection: [], xFrom,
+        ...(m[4] ? { perCount: true } : {}) };
+    }
+  },
   {
     re: /^(?:it|that creature) gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))? until end of turn\.?$/i,
     build: (m) => {
@@ -5498,6 +5525,17 @@ const EFFECT_TEMPLATES = [
   // it" (Tezzeret, Cruel Captain's 0): the same target, when it has every type.
   { re: /^if it'?s an? (artifact creature|artifact|creature|land creature|enchantment creature), put (a|an|one|two) ([\w+/-]+) counters? on it\.?$/i,
     build: (m) => ({ kind: 'counterIfTargetTypes', types: m[1].toLowerCase().split(/\s+/), counterType: m[3].toLowerCase(), amount: toCount(m[2]) ?? 1 }) },
+  // EDHREC cluster 286 — "creatures you control with counters on them gain
+  // double strike until end of turn" (Chocobo Knights).
+  { re: /^creatures you control with counters on them gain (.+?) until end of turn\.?$/i,
+    build: (m) => { const parsed = parseKeywordList(m[1]); return parsed && !parsed.protection.length
+      ? { kind: 'massGrant', keywords: parsed.keywords, protection: [], filter: null, scope: 'creature', withAnyCounter: true } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 286 — "another target creature you control gets +2/+0 and
+  // gains trample until end of turn" (Oliphaunt), "another target attacking
+  // creature gets +2/+0 until end of turn" (Restless Ridgeline).
+  { re: /^another target (creature you control|attacking creature|creature) gets \+(\d+)\/\+(\d+)(?: and gains (.+?))? until end of turn\.?$/i,
+    build: (m) => { const parsed = m[4] ? parseKeywordList(m[4]) : { keywords: [], protection: [] };
+      return parsed ? { kind: 'pump', target: `another ${m[1].toLowerCase()}`, power: Number(m[2]), toughness: Number(m[3]), keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' }; } },
   // EDHREC cluster 285 — Sorcerer Class: "that spell deals damage to each
   // opponent equal to the number of instant and sorcery spells you've cast
   // this turn" — the cast spell is the source.
@@ -9097,8 +9135,12 @@ export const parseEffectAtoms = (right) => {
       const first = parseEffectAtoms(createThenPut[1]), second = parseEffectAtoms(createThenPut[2]);
       if (first.length === 1 && first[0].kind === 'token' && second.length === 1 && second[0].kind !== 'unparsed') return [{ ...first[0], raw: wholeText }, { ...second[0], raw: wholeText }];
     } }
-  const plainAttacking=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) tapped and attacking\.?$/i);
-  if(plainAttacking){const token=parseTokenSpec(plainAttacking[1]);if(token)return [{...token,attacking:true,tapped:true,raw:wholeText}];}
+  // EDHREC cluster 286 — and untapped ("with vigilance that's attacking",
+  // Brimaz, Parhelion II: the trigger's defender is only the default, so a
+  // human controller chooses, CR 508.4), and "attacking that player" (Soaring
+  // Lightbringer): the trigger's defender outright, no choice.
+  const plainAttacking=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:['’]s| are) (tapped and )?attacking( that player)?\.?$/i);
+  if(plainAttacking){const token=parseTokenSpec(plainAttacking[1]);if(token)return [{...token,attacking:true,tapped:!!plainAttacking[2],...(plainAttacking[3]?{thatPlayer:true}:{}),raw:wholeText}];}
   const attackingGrant=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) (tapped and )?attacking\. Then attacking creatures gain menace until end of turn\.?$/i);
   if(attackingGrant){
     const token=parseTokenSpec(attackingGrant[1]);
@@ -18001,7 +18043,9 @@ export const toMutations = (ability, ctx = {}) => {
         // INSTEAD when a creature died this turn.
         const morbid = e.morbid && !!state?.creatureDiedThisTurn;
         if (morbid) out.push({ type: 'LOG_MESSAGE', message: `[Morbid] "${sourceCard?.name || 'The spell'}": a creature died this turn.` });
-        out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: morbid ? e.morbid.power : e.power, tempToughness: morbid ? e.morbid.toughness : e.toughness });
+        out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: morbid ? e.morbid.power : e.power, tempToughness: morbid ? e.morbid.toughness : e.toughness,
+          // EDHREC cluster 286 — and the keywords beside it ("… and gains trample", Oliphaunt).
+          ...(e.keywords?.length ? { flags: e.keywords } : {}), ...(e.protection?.length ? { protection: e.protection } : {}) });
         break;
       }
 
@@ -18721,7 +18765,8 @@ export const toMutations = (ability, ctx = {}) => {
           // own is only the DEFAULT (Hero of Bladehold's Soldiers may attack
           // anyone; a human controller is still asked); a per-opponent recipe
           // names each token's defender outright (Adeline).
-          ...(e.attacking ? { attacking: true, ...(typeof ctx.defender === 'string' && liveSeats(state || {}).includes(ctx.defender) ? { defaultDefender: ctx.defender } : {}) } : {}),
+          // EDHREC cluster 286 — "attacking that player" names it outright.
+          ...(e.attacking ? { attacking: true, ...(typeof ctx.defender === 'string' && liveSeats(state || {}).includes(ctx.defender) ? { [e.thatPlayer ? 'defender' : 'defaultDefender']: ctx.defender } : {}) } : {}),
           ...(e.mustAttackThisCombat ? { mustAttackThisCombat: true } : {}),
           ...(e.tapped ? { tapped: true } : {}),
           ...(e.delayedDeparture ? {delayedDeparture:{...e.delayedDeparture,sourceName:sourceCard?.name||'Mobilize'}} : {}),
@@ -19380,7 +19425,19 @@ export const toMutations = (ability, ctx = {}) => {
       // (Enduring Courage): the spell's target, else the trigger's subject.
       case 'pumpIt': {
         const id = targetId || ctx.subject?.instanceId;
-        if (id) out.push({ type: 'GRANT_TEMP', cardIds: [id], tempPower: e.power, tempToughness: e.toughness, flags: e.keywords, protection: e.protection });
+        if (!id) break;
+        // EDHREC cluster 286 — sized by a count: "+1/+1 for each …" scales
+        // both halves by it; "+X/+0, where X is …" fills the X.
+        if (e.xFrom) {
+          const x = resolveXAmount(e.xFrom, xctx);
+          if (!Number.isFinite(x)) break;
+          const size = v => e.perCount ? v * x : v === 'X' ? x : v;
+          const p = size(e.power), q = size(e.toughness);
+          if (p === 0 && q === 0) { logX0(); break; }
+          out.push({ type: 'GRANT_TEMP', cardIds: [id], tempPower: p, tempToughness: q, flags: e.keywords, protection: e.protection });
+          break;
+        }
+        out.push({ type: 'GRANT_TEMP', cardIds: [id], tempPower: e.power, tempToughness: e.toughness, flags: e.keywords, protection: e.protection });
         break;
       }
       // EDHREC cluster 167 — Chainer: "it gains haste until your next turn".
