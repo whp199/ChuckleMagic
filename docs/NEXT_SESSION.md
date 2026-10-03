@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.59.0: cluster 280 — abilities granted until
+end of turn (2026-10-03).** [The milestone](milestones/edhrec-granted-280.md):
+a quoted ability granted for the turn is appended to the permanent's text
+under the stamp the cleanup step restores, as backup's are
+(`GRANT_TEXT_UNTIL_EOT`), when the quote reads whole: Herd Heirloom, Vorpal
+Sword and Hunter's Insight; Not Dead After All's death return creates its
+Wicked Role on the returned creature. Top 3,000 2,718 → 2,720 executable,
+5,347 → 5,351 served rows. 14,551 passing tests plus one expected failure
+across 837 files; the browser drive and a four-seat Practice game (123
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 281.
+
 **Development checkpoint after 0.59.0: cluster 279 — prevention with a payoff
 (2026-10-03).** [The milestone](milestones/edhrec-prevention-279.md): a
 prevention in the replacement layer may carry a payoff, applied after the

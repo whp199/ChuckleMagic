@@ -22,7 +22,9 @@ export const departureReturnShape=ability=>{
  if(effect.kind==='returnDepartedSelf'&&/^when .+? dies$/i.test(trigger))
   return {destination:'battlefield',control:'owner',tapped:effect.tapped===true,...(effect.transformed?{transformed:true}:{}),
    // EDHREC cluster 142 — a granted return's counter and Treasure.
-   ...(effect.entryCounters?{entryCounters:effect.entryCounters}:{}),...(effect.treasure?{treasure:true}:{})};
+   ...(effect.entryCounters?{entryCounters:effect.entryCounters}:{}),...(effect.treasure?{treasure:true}:{}),
+   // EDHREC cluster 280 — Not Dead After All's Role on the creature returned.
+   ...(effect.role?{role:effect.role}:{})};
  return null;
 };
 

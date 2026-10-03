@@ -23,11 +23,13 @@ export const damageGrantAbility = (grant, index) => ({
 export const activeDamageGrants = (card, statics) => activeGrants(card, statics, 'damageSacrifice');
 export const activeAttackGrants = (card, statics) => activeGrants(card, statics, 'attackToken');
 export const activeDeathReturnGrants = (card, statics) => activeGrants(card, statics, 'deathReturn');
+const titled = role => String(role || '').replace(/\b[a-z]/g, ch => ch.toUpperCase());
 export const deathReturnGrantAbility = (grant,index) => ({
  id:`grantedDeathReturn:${index}`,kind:'triggered',confidence:'exact',costs:[],trigger:'When this creature dies',
- raw:`When this creature dies, return it to the battlefield tapped under its owner's control${grant.counters?' with a +1/+1 counter on it':''}${grant.treasure?' and you create a Treasure token':''}. (${grant.sourceName})`,
+ raw:`When this creature dies, return it to the battlefield tapped under its owner's control${grant.counters?' with a +1/+1 counter on it':''}${grant.treasure?' and you create a Treasure token':''}${grant.role?`, then create a ${titled(grant.role)} Role token attached to it`:''}. (${grant.sourceName})`,
  // EDHREC cluster 142 — Undying Malice's counter, Fake Your Own Death's Treasure.
- effects:[{kind:'returnDepartedSelf',tapped:true,...(grant.counters?{entryCounters:grant.counters}:{}),...(grant.treasure?{treasure:true}:{})}]
+ // EDHREC cluster 280 — Not Dead After All's Role, on the creature returned.
+ effects:[{kind:'returnDepartedSelf',tapped:true,...(grant.counters?{entryCounters:grant.counters}:{}),...(grant.treasure?{treasure:true}:{}),...(grant.role?{role:grant.role}:{})}]
 });
 export const attackGrantAbility = (grant, index) => ({
   id:`grantedAttack:${index}`, kind:'triggered', confidence:'exact', costs:[], trigger:'Whenever this creature attacks',

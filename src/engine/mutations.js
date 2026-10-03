@@ -2442,6 +2442,34 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`[Backup] "${hit.card.name}" gains ${mut.sourceName ? `"${mut.sourceName}"'s` : 'the'} other abilities until end of turn.`);
           break;
         }
+        // EDHREC cluster 280 — a quoted ability (and keywords) until end of
+        // turn: the text appended under the `originalRulesText` stamp the
+        // cleanup step restores, as backup's is (Herd Heirloom, Vorpal Sword,
+        // Hunter's Insight).
+        case 'GRANT_TEXT_UNTIL_EOT': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || hit.card.phasedOut) break;
+          const flags = (mut.flags || []).filter(f => GRANTABLE_KEYWORDS.has(f)), texts = mut.lines || [];
+          const timestamp = flags.length ? nextEffectTimestamp(updated) : null;
+          if (timestamp !== null) updated.entryOrdinal = timestamp;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated[key] = (updated[key] || []).map(c => {
+            if (c.instanceId !== mut.cardId) return c;
+            const next = { ...c };
+            if (flags.length) {
+              next.tempGrants = [...new Set([...(c.tempGrants || []), ...flags])];
+              next.tempKeywordGrants = [...(c.tempKeywordGrants || []), ...flags.map(keyword => ({ keyword, timestamp }))];
+              flags.forEach(flag => { next[flag] = true; });
+            }
+            if (texts.length) {
+              if (c.originalRulesText === undefined) next.originalRulesText = c.rulesText ?? null;
+              next.rulesText = [c.rulesText, ...texts].filter(Boolean).join('\n');
+            }
+            return next;
+          });
+          logs.push(`"${hit.card.name}" gains ${[...flags, ...texts.map(t => `"${t}"`)].join(' and ')} until end of turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         // EDHREC cluster 219 — reconfigure's "Unattach this permanent": the
         // same object only, and only while it is attached.
         case 'UNATTACH_EQUIPMENT': {

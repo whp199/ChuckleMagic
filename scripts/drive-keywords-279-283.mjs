@@ -4,11 +4,13 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster279';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-279-283', fixtures: ['edhrec-prevention-279'] });
+const t = await openTable({ scenario: 'keywords-279-283', fixtures: ['edhrec-prevention-279', 'edhrec-granted-280'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const tiles = async ids => { for (const id of ids) await t.cdp.evaluate(`document.getElementById(${JSON.stringify('cost-pick-' + id)}).click();`); };
 const confirm = async () => { await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the confirm'); await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();"); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
+// Passes priority (and steps on) for the human until `condition` holds.
+const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   let s;
@@ -44,4 +46,21 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').damageMarked || 0, 0, 'no damage marked');
   console.log('PASS 279b: Vigor — the AI\'s Lightning Bolt at the Grizzly Bears becomes three +1/+1 counters.');
+
+  // 280a — Hunter's Insight on the human's Craw Wurm: its unblocked attack on
+  // AI2 deals 6, and the human draws six.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Hunter's Insight"], battlefield: ['Craw Wurm', 'Forest', 'Forest', 'Forest'], library: Array(12).fill('Island') }, { phase: 'main1' });
+  await t.act(`cast(${JSON.stringify("Hunter's Insight")})`);
+  await t.aimAt('Craw Wurm', 'player');
+  await walk(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Craw Wurm')?.rulesText||'').includes('draw that many cards')`, 'the granted trigger');
+  const handBefore = (await t.raw()).playerHand.length;
+  await walk(`s.currentPhase==='declareAttackers'`, 'declare attackers');
+  await t.act("attack('Craw Wurm','ai2')");
+  await t.act('holdAi(false)');
+  await walk(`s.currentPhase==='main2'&&!s.stack.length`, 'combat over', 45000);
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai2Life, 34, 'six to AI2');
+  assert.equal(s.playerHand.length, handBefore + 6, 'six drawn');
+  console.log("PASS 280a: Hunter's Insight — the Craw Wurm's 6 combat damage to AI2 draws the human six cards.");
 } finally { await t.close(); }

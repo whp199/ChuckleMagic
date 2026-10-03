@@ -1444,6 +1444,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      entry choices, before the next priority window.
       //   PREVENT_COMBAT_DAMAGE stores the compiled spell or ability's
       //                      durational prevention, never an enactor-selected shield.
+      //   GRANT_TEXT_UNTIL_EOT EDHREC cluster 280: a compiled quoted grant's
+      //                      text until end of turn; a model naming it would
+      //                      be writing abilities onto permanents.
       //   PREVENTION_REWARDS EDHREC cluster 279: the replacement layer's own
       //                      wrapper for a prevention with a payoff; a model
       //                      naming it would be inventing counters and mills.

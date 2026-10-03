@@ -8902,6 +8902,29 @@ export const parseEffectAtoms = (right) => {
   }
   if(/^its controller may draw a card if its power is greater than each other creature's power\.?$/i.test(wholeText))
     return [{kind:'entryGreatestPowerDraw',raw:wholeText}];
+  // EDHREC cluster 280 — a quoted ability granted until end of turn, appended
+  // to the permanent's text (as backup's are) and restored at cleanup:
+  // Herd Heirloom's "target creature you control with power 4 or greater gains
+  // trample and "Whenever this creature deals combat damage to a player, draw
+  // a card."", Vorpal Sword's "this Equipment gains "Whenever equipped
+  // creature deals combat damage to a player, that player loses the game."",
+  // and Hunter's Insight's "Choose target creature you control. Whenever that
+  // creature deals combat damage to a player or planeswalker this turn, draw
+  // that many cards." (the trigger the target holds for the turn). The quote
+  // must read whole, or the grant is not served.
+  { const quoted = wholeText.replace(/[“”]/g, '"').match(/^until end of turn, (target creature you control(?: with power (\d+) or greater)?|this equipment|this artifact|this creature) gains (?:([a-z ,]+?) and )?"([^"]+)"\.?$/i);
+    const insight = wholeText.match(/^choose target creature you control\. whenever that creature (deals combat damage to a player(?: or planeswalker)?) this turn, (draw that many cards|draw a card)\.?$/i);
+    // The death-return quote is the cluster 142 family's, just below.
+    const shape = quoted && !/^when this creature dies, return it to the battlefield/i.test(quoted[4]) ? { subject: /^target/i.test(quoted[1]) ? 'target' : 'self', minPower: quoted[2] ? Number(quoted[2]) : null,
+        keywords: quoted[3] ? parseKeywordList(quoted[3]) : { keywords: [], protection: [] }, text: quoted[4].trim().replace(/([^.])$/, '$1.'),
+        host: /equipment/i.test(quoted[1]) ? 'Artifact — Equipment' : /artifact/i.test(quoted[1]) ? 'Artifact' : 'Creature' }
+      : insight ? { subject: 'target', minPower: null, keywords: { keywords: [], protection: [] }, text: `Whenever this creature ${insight[1]}, ${insight[2]}.`, host: 'Creature' } : null;
+    if (shape && shape.keywords && !shape.keywords.protection.length) {
+      const granted = compileAbilities({ name: 'Granted', typeLine: shape.host, rulesText: shape.text });
+      const whole = granted.length > 0 && granted.every(a => a.kind === 'triggered' && (a.effects || []).length && !(a.effects || []).some(e => e.kind === 'unparsed'));
+      return [whole ? { kind: 'grantTextUntilEOT', subject: shape.subject, ...(shape.subject === 'target' ? { target: shape.minPower ? `creature you control with power ${shape.minPower} or greater` : 'creature you control' } : {}),
+        keywords: shape.keywords.keywords, text: shape.text, raw: wholeText } : { kind: 'unparsed', raw: wholeText }];
+    } }
   // EDHREC cluster 142 — the death-return grant, one template for the family:
   // "Until end of turn, target creature [you control] [gets +N/+M and] gains
   // "When this creature dies, return it to the battlefield tapped under its
@@ -8910,10 +8933,12 @@ export const parseEffectAtoms = (right) => {
   // Own Death), and Malakir Rebirth's "Choose target creature. You lose 2
   // life." before it.
   {
-    const grant = wholeText.replace(/[“”]/g, '"').match(/^(?:choose target creature\. you lose (\d+) life\. until end of turn, that creature|until end of turn, target (creature(?: you control)?)) (?:gets \+(\d+)\/\+(\d+) and )?gains "when this creature dies, return it to the battlefield tapped under its owner['’]s control( with a \+1\/\+1 counter on it)?( and you create a treasure token)?\."\.?$/i);
+    const grant = wholeText.replace(/[“”]/g, '"').match(/^(?:choose target creature\. you lose (\d+) life\. until end of turn, that creature|until end of turn, target (creature(?: you control)?)) (?:gets \+(\d+)\/\+(\d+) and )?gains "when this creature dies, return it to the battlefield tapped under its owner['’]s control( with a \+1\/\+1 counter on it)?( and you create a treasure token)?(, then create an? (cursed|monster|royal|sorcerer|virtuous|wicked|young hero) role token attached to it)?\."\.?$/i);
     if (grant) return [{ kind: 'targetDeathReturn', target: grant[2] ? grant[2].toLowerCase() : 'creature',
       ...(grant[1] ? { lifeLoss: Number(grant[1]) } : {}), ...(grant[3] ? { pump: { power: Number(grant[3]), toughness: Number(grant[4]) } } : {}),
-      ...(grant[5] ? { counters: { '+1/+1': 1 } } : {}), ...(grant[6] ? { treasure: true } : {}), raw: wholeText }];
+      ...(grant[5] ? { counters: { '+1/+1': 1 } } : {}), ...(grant[6] ? { treasure: true } : {}),
+      // EDHREC cluster 280 — Not Dead After All's Wicked Role on the returned creature.
+      ...(grant[8] ? { role: grant[8].toLowerCase() } : {}), raw: wholeText }];
   }
   if(/^prevent all combat damage that would be dealt this turn\.?$/i.test(wholeText))return [{kind:'combatShield',raw:wholeText}];
   // EDHREC cluster 269 — Springheart Nantuko's landfall: a pay only while it
@@ -13746,6 +13771,8 @@ const TARGETING_KINDS = {
   targetTypeGrant: specFor,
   targetGrant: specFor,
   targetDeathReturn:e=>({...specFor(e),battlefieldIdentity:true}),
+  // EDHREC cluster 280 — a quoted grant's target (Herd Heirloom, Hunter's Insight).
+  grantTextUntilEOT:e=>e.subject==='target'?{...specFor(e),battlefieldIdentity:true}:null,
   // EDHREC — aimed like targetGrant; the colour is chosen at resolution.
   chosenColorProtection: specFor,
   // 0.7.19 — `targetGrant`'s pump-and-grant sibling, added the day its template
@@ -17755,6 +17782,12 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
+      // EDHREC cluster 280 — the quoted grant until end of turn (mutations.js GRANT_TEXT_UNTIL_EOT).
+      case 'grantTextUntilEOT': {
+        const cardId = e.subject === 'self' ? sourceCard?.instanceId : targetId;
+        if (cardId) out.push({ type: 'GRANT_TEXT_UNTIL_EOT', cardId, flags: e.keywords || [], lines: [e.text], sourceName: sourceCard?.name || null });
+        break;
+      }
       case 'targetDeathReturn':
         if(targetId){
           if(e.lifeLoss)out.push({type:'CHANGE_LIFE',target:controller,amount:-e.lifeLoss});
@@ -17763,7 +17796,7 @@ export const toMutations = (ability, ctx = {}) => {
           // Treasure) riding the grant itself.
           if(e.pump)out.push({type:'GRANT_TEMP',cardIds:[targetId],tempPower:e.pump.power,tempToughness:e.pump.toughness});
           out.push({type:'GRANT_TEMP',cardIds:[targetId],triggeredAbilities:[{kind:'deathReturn',sourceName:sourceCard?.name||'this spell',
-            ...(e.counters?{counters:e.counters}:{}),...(e.treasure?{treasure:true}:{})}]});
+            ...(e.counters?{counters:e.counters}:{}),...(e.treasure?{treasure:true}:{}),...(e.role?{role:e.role}:{})}]});
         }
         break;
       case 'fixedTargets':
