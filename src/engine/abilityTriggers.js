@@ -616,6 +616,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (ability.keyword === 'training' && eventType === 'attack' && !trainingPartnerAttacks(card, ctx)) return false;
   // EDHREC cluster 232 — "Max speed — Whenever …" triggers only at max speed.
   if (ability.maxSpeed && !(ctx.state && hasMaxSpeed(ctx.state, ctx.controller))) return false;
+  // EDHREC cluster 269 — "∞ — …" triggers only while its permanent is harnessed.
+  if (ability.infinity && !((ctx.state && findPermanent(ctx.state, card?.instanceId)?.card?.harnessed) || card?.harnessed)) return false;
   // EDHREC cluster 236 — "attacks while saddled": the Mount as it attacks. A
   // trigger condition, not an intervening if, so resolution does not ask again.
   if (ability.whileSaddled && !(ctx.state && isSaddled(ctx.state, findPermanent(ctx.state, card?.instanceId)?.card))) return false;

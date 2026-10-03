@@ -3895,6 +3895,37 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return { handled: true, state: next };
   }
 
+  // EDHREC cluster 269 — Springheart Nantuko's landfall: "you may pay {1}{G}
+  // if this permanent is attached to a creature you control. If you do,
+  // create a token that's a copy of that creature. If you didn't create a
+  // token this way, create a 1/1 green Insect creature token." The pay is
+  // offered only while it is attached to its controller's creature; a human
+  // answers the pay-gate (its decline arm is the Insect), an engine seat pays
+  // whenever it can.
+  if (card.isTrigger && card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'attachedPayCopyElseToken') {
+    const atom = card.ability.effects[0], original = card.originalCard || card;
+    const live = findPermanent(state, original.instanceId);
+    const self = live && (live.card.enteredAt ?? null) === (original.enteredAt ?? null) ? live.card : null;
+    const host = self?.attachedTo ? findPermanent(state, self.attachedTo) : null;
+    const attached = !!host && host.seat === controller && /\bcreature\b/i.test(effectiveTypeLine(host.card, computeStatics(state)));
+    const insect = toMutations({ effects: [atom.fallback] }, { controller, sourceCard: self || original, state });
+    if (!attached) return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+      `"${original.name}" is not attached to a creature its controller controls — ${labelFor(controller)} creates the Insect.`] }, insect, controller, { ...ctx, resolvingCard: card }) };
+    if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'payGate', sourceCardName: original.name, sourceCard: self,
+      manaCost: atom.manaCost, discard: null, costLabel: `pay ${atom.manaCost}`, preMutations: [], thenEffects: [{ kind: 'tokenCopyOfHost' }],
+      subject: null, declineMutations: insect, declineLabel: 'Create the 1/1 Insect' }] };
+    const poolKey = zoneKey(controller, 'ManaPool'), fieldKey = zoneKey(controller, 'Battlefield');
+    const payment = solveManaPayment(parseManaCost(atom.manaCost), state[poolKey], state[fieldKey] || [], 0,
+      { battlefield: state[fieldKey] || [], staticsMap: computeStatics(state), allowTokenSelfSac: true });
+    const popped = popStack(state);
+    if (!payment.ok) return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+      `[Pay-gate] "${original.name}": ${labelFor(controller)} cannot pay ${atom.manaCost} — the Insect instead.`] }, insect, controller, { ...ctx, resolvingCard: card }) };
+    const paid = applyTapPlanSacrifices({ ...popped, [fieldKey]: applyManaTapPlan(popped[fieldKey], payment.tapPlan),
+      [poolKey]: payManaPool(popped[poolKey], payment),
+      logHistory: [...popped.logHistory, `[Pay-gate] "${original.name}": ${labelFor(controller)} pays ${atom.manaCost} for a copy of "${host.card.name}".`] },
+      payment.tapPlan, controller, ctx);
+    return { handled: true, state: applyMutations(paid, toMutations({ effects: [{ kind: 'tokenCopyOfHost' }] }, { controller, sourceCard: self, state: paid }), controller, { ...ctx, resolvingCard: card }) };
+  }
   // 0.6.0 E8 — the controller pay-gate ("you may pay {2} / discard two.
   // If you do, <effect>"), for SPELLS (Thrilling Discovery) and stacked
   // TRIGGERS (Mirrorworks) alike. The player gets a request; the AI pays

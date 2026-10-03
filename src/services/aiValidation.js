@@ -1498,6 +1498,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   DIE_EXILE_DAMAGED  EDHREC cluster 228: a spell's own "dealt damage by ~" paragraph, read by the spell rung; it does nothing on its own.
       //   UNATTACH_EQUIPMENT EDHREC cluster 219: reconfigure's unattach, emitted by the compiled ability for its own source; a model minting it would unequip any creature's Equipment.
       //   EARTHBEND          EDHREC cluster 216: the earthbend keyword action's stamp, emitted by the compiled ability with its counters; a model minting it would animate lands with a free return.
+      //   HARNESS            EDHREC cluster 269: an Infinity Stone's harness, emitted by its compiled ability; a model minting it would wake any ∞ ability for free.
       //   HALF_COPIES_IF_DIED EDHREC cluster 264: Saw in Half's copies, read off its own destroy's ledger; a model minting it would copy any creature.
       //   TURN_GRAVEYARD_EXILE EDHREC cluster 263: Yawgmoth's Will's exile for the turn, emitted by its compiled spell.
       //   ATTACH_TO_TARGET   EDHREC cluster 263: Codsworth's and Brass Squire's attachment, emitted by the compiled ability with its two targets.

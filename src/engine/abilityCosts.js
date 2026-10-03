@@ -215,7 +215,10 @@ export const candidatesFor = (state, side, atom, source) => {
       // EDHREC cluster 151 — a TYPED discard ("Discard a creature card",
       // Fauna Shaman) offers only the cards of that type.
       return (state[handKey(side)] || []).filter(c => !atom.filter || matchesFilter(c, atom.filter, source, statics));
+    // EDHREC cluster 269 — and from the battlefield ("Exile a creature you
+    // control", The Soul Stone's harness), never the source itself.
     case 'exile':
+      if (atom.zone === 'battlefield') return field.filter(c => c.instanceId !== source?.instanceId && matchesFilter(c, atom.filter, source, statics));
       return (state[zoneKey(side, 'Graveyard')] || []).filter(c => matchesFilter(c, atom.filter, source, statics));
     // 0.7.0 P7 — crew taps UNTAPPED CREATURES you control, and the Vehicle
     // itself is a legal crewer once it is one (it never is here — a Vehicle is
@@ -372,14 +375,16 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
     // EDHREC cluster 140 — a sacrifice whose record the effect reads gives up
     // what the effect wants (engine/sacrificePreference.js), and no sacrifice
     // gives up the commander while another permanent will do.
-    const prefer = need.atom.kind === 'sacrifice' ? sacrificePreference(ability?.effects, state, side, { activated: true }) : null;
+    // EDHREC cluster 269 — a permanent exiled from the battlefield is given up as a sacrifice is.
+    const givesUpPermanent = need.atom.kind === 'sacrifice' || (need.atom.kind === 'exile' && need.atom.zone === 'battlefield');
+    const prefer = givesUpPermanent ? sacrificePreference(ability?.effects, state, side, { activated: true }) : null;
     const rest = candidates
       .filter(c => !legal.includes(c.instanceId))
       .sort((a, b) => need.atom.kind === 'discard'
         ? (b.cmc || 0) - (a.cmc || 0)
         : ability?.keyword === 'station' ? statPower(b, state) - statPower(a, state)
         : prefer ? prefer(a, b)
-        : (need.atom.kind === 'sacrifice' ? Number(!!a.isCommander) - Number(!!b.isCommander) : 0) ||
+        : (givesUpPermanent ? Number(!!a.isCommander) - Number(!!b.isCommander) : 0) ||
           (Number(a.power) || 0) - (Number(b.power) || 0));
 
     chosen[index] = [...legal, ...rest.map(c => c.instanceId)].slice(0, want);
@@ -565,6 +570,9 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
     const used = source.boastUses?.[ability.id.split('#').at(-1)];
     if (used?.turn === turnOrdinal(state) && used.count >= boastLimitFor(state, side)) return { ok: false, reason: 'This boast ability has reached its limit for this turn.' };
   }
+  // EDHREC cluster 269 — an ∞ ability exists only while its permanent is harnessed.
+  if (ability.infinity && !source?.harnessed)
+    return { ok: false, reason: `"${source?.name}": that ability is active only once it is harnessed.` };
   // EDHREC cluster 232 — "Max speed — …": only while the activator's speed is 4.
   if (ability.maxSpeed && !hasMaxSpeed(state, side))
     return { ok: false, reason: `"${source.name}": that ability works only at max speed (your speed is ${speedOf(state, side)} of 4).` };
@@ -716,7 +724,8 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
       case 'exile': {
         const need = atom.count ?? 1;
         if (candidatesFor(state, side, atom, source).length < need) {
-          return { ok: false, reason: `You need ${need} ${atom.filter} card(s) in your graveyard to exile.` };
+          return { ok: false, reason: atom.zone === 'battlefield' ? `You control no ${atom.filter} to exile.`
+            : `You need ${need} ${atom.filter} card(s) in your graveyard to exile.` };
         }
         break;
       }
@@ -909,7 +918,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         const cards = candidatesFor(next, side, atom, source).filter(c => ids.has(c.instanceId));
         paid.exiled = [...(paid.exiled || []), ...cards.map(c => ({ ...c }))];
         cards.forEach(c => mutations.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' }));
-        logs.push(`[Cost] ${who} exiles ${cards.map(c => `"${c.name}"`).join(', ')} from their graveyard.`);
+        logs.push(`[Cost] ${who} exiles ${cards.map(c => `"${c.name}"`).join(', ')}${atom.zone === 'battlefield' ? '' : ' from their graveyard'}.`);
         break;
       }
 

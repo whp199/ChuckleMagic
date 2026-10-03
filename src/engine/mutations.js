@@ -670,6 +670,8 @@ const freshOnEntry = (card) => {
     'emerged', 'emergeSacrificed',
     // EDHREC cluster 246 — and so are prowl and freerunning.
     'prowled', 'freerun',
+    // EDHREC cluster 269 — harnessed is a designation of this object.
+    'harnessed',
     // EDHREC cluster 254 — and surge and spectacle.
     'surged', 'spectacled',
     // EDHREC cluster 255 — and converge's colors.
@@ -5452,6 +5454,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // graveyard (a token is no card; a card exiled instead by Rest in
         // Peace was never put there), still there. An engine seat takes the
         // biggest; a human with a choice is asked, and the batch waits.
+        // EDHREC cluster 269 — harness: the permanent's ∞ abilities are active
+        // from now on (engine/harness.js); a new object starts unharnessed.
+        case 'HARNESS': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || hit.card.harnessed) break;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, harnessed: true } : c);
+          logs.push(`[Harness] "${hit.card.name}" is harnessed — its ∞ ability is active.`);
+          break;
+        }
         // EDHREC cluster 264 — Saw in Half: if its destroy put the creature
         // into a graveyard, the controller it had then creates the copies,
         // each with half its last-known power and toughness, rounded up.

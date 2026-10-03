@@ -197,6 +197,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.flashbackGrant && isSeatId(mods.flashbackGrant.by)) card.flashbackGrant={...mods.flashbackGrant};
   if (Number.isSafeInteger(mods.graveyardFromBattlefieldTurn)) card.graveyardFromBattlefieldTurn=mods.graveyardFromBattlefieldTurn;
   if (isSeatId(mods.suspendHaste?.controller)) card.suspendHaste={controller:mods.suspendHaste.controller};
+  // EDHREC cluster 269 — a harnessed Infinity Stone keeps its ∞ abilities.
+  if (mods.harnessed === true) card.harnessed = true;
   // EDHREC cluster 131 — the Ring-bearer stamp.
   if (isSeatId(mods.ringBearer?.controller)) card.ringBearer={controller:mods.ringBearer.controller};
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
@@ -898,6 +900,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.flashbackGrant) mods.flashbackGrant={...card.flashbackGrant};
     if (Number.isSafeInteger(card.graveyardFromBattlefieldTurn)) mods.graveyardFromBattlefieldTurn=card.graveyardFromBattlefieldTurn;
     if (card.suspendHaste) mods.suspendHaste={...card.suspendHaste};
+    if (card.harnessed) mods.harnessed = true;
     if (card.ringBearer) mods.ringBearer={...card.ringBearer};
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
     if (card.modalFaceIndex!==undefined)mods.modalFaceIndex=card.modalFaceIndex;

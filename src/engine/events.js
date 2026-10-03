@@ -69,6 +69,7 @@ import { extraTurnLossTriggersFor } from './extraTurns';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
 import {ringTriggersFor} from './theRing';
 import { quotedEmblemTriggersFor, emblemStormCount, withoutEmblemQuotes } from './quotedEmblem';
+import { infinityGatedText } from './harness';
 import {equippedAbilityCopyOf,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
@@ -1969,8 +1970,9 @@ export const EVENT_CATALOG = {
 // by the registry's preScan and once more by a stacked trigger the enactor
 // resolved: "1 remaining" after one upkeep. The dies observer has stripped
 // reminders since 0.7.6; this is the same rule at the catalog's front door.
+// EDHREC cluster 269 — and an ∞ line is read only while the card is harnessed.
 const withoutReminder = (card) =>
-  withoutEmblemQuotes(card?.rulesText).split('\n').map(stripReminder).join('\n');
+  infinityGatedText(withoutEmblemQuotes(card?.rulesText), card).split('\n').map(stripReminder).join('\n');
 const matchesPatterns = (entry, card) =>
   entry.matches ? entry.matches(card) : (entry.patterns || []).some(re => re.test(withoutReminder(card)));
 

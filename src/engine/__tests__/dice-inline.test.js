@@ -371,8 +371,10 @@ describe('0.7.19 dice — the exile-self cost', () => {
       rulesText: '{2}, Exile a creature you control: Draw a card.'
     });
     const ability = compileAbilities(probe)[0];
-    expect(ability.kind).not.toBe('activated');
+    // EDHREC cluster 269 — it is now a cost of its own: a PICKED creature
+    // (The Soul Stone's harness), still never the source's self-exile.
     expect((ability.costs || []).some(c => c.kind === 'exileSelf')).toBe(false);
+    expect(ability.costs).toContainEqual({ kind: 'exile', zone: 'battlefield', filter: 'creature', count: 1 });
   });
 });
 

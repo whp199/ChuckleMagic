@@ -47,6 +47,7 @@ import { dieExileScopeOf, applyDieExile } from './dieExile';
 import { bindLoyaltyX } from './loyaltyX';
 import { ROLE_TOKENS, roleTokenAtom } from './roleShape';
 import { isMaxSpeedLine } from './speed';
+import { isInfinityLine, INFINITY_PREFIX } from './harness';
 import { SADDLE_RE, saddledAttackOf } from './saddle';
 import { suspectAtom, suspectBranchOf } from './suspect';
 import { EVIDENCE_COST_RE, EVIDENCE_REDUCTION_RE, soleEvidenceGate, evidenceCandidates, autoEvidence, evidencePays } from './evidence';
@@ -1055,6 +1056,10 @@ const parseCostSegment = (segment, card) => {
   // recognized exile cost alone does not establish support for the effect.
   m = seg.match(/^exile (this (?:land|artifact|creature|permanent|enchantment)|~)$/i);
   if (m) return [{ kind: 'exileSelf' }];
+  // EDHREC cluster 269 — "Exile a creature you control" (The Soul Stone's
+  // harness): a picked permanent, paid as a sacrifice is (abilityCosts.js).
+  m = seg.match(/^exile an? (creature|artifact|enchantment|land|nonland permanent|permanent) you control$/i);
+  if (m) return [{ kind: 'exile', zone: 'battlefield', filter: m[1].toLowerCase(), count: 1 }];
   // EDHREC cluster 64 — a legendary permanent's short name ("Exile Balthor"
   // on Balthor the Defiled): the part before the comma or the "the".
   const short = /\blegendary\b/i.test(card?.typeLine || '') ? name(card).split(',')[0].split(/\s+the\s+/i)[0].trim() : '';
@@ -2615,6 +2620,8 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'blinkTarget', target: 'another creature you control', targetMin: 0 }) },
   // EDHREC cluster 266 — Mishra's Bauble's look (engine/peekTop.js): rung-only.
   { re: /^look at the top card of target player['’]s library\.?$/i, build: () => ({ kind: 'peekTopTargetPlayer' }) },
+  // EDHREC cluster 269 — "Harness The Soul Stone": the designation (engine/harness.js).
+  { re: /^harness (?:~|this (?:artifact|permanent)|[A-Z][^.]*)\.?$/i, build: () => ({ kind: 'harnessSelf' }) },
   // EDHREC cluster 268 — Liliana of the Dark Realms' −3: "+X/+X or -X/-X",
   // the controller's choice as it resolves (resolution.js).
   { re: /^target creature gets \+X\/\+X or -X\/-X until end of turn, where X is (.+?)\.?$/i,
@@ -8715,6 +8722,11 @@ export const parseEffectAtoms = (right) => {
       ...(grant[5] ? { counters: { '+1/+1': 1 } } : {}), ...(grant[6] ? { treasure: true } : {}), raw: wholeText }];
   }
   if(/^prevent all combat damage that would be dealt this turn\.?$/i.test(wholeText))return [{kind:'combatShield',raw:wholeText}];
+  // EDHREC cluster 269 — Springheart Nantuko's landfall: a pay only while it
+  // is attached to its controller's creature, for a copy of that creature;
+  // otherwise (declined, unaffordable, unattached) the Insect.
+  {const nantuko=/^you may pay (\{[^.]+?\}) if this permanent is attached to a creature you control\. if you do, create a token that['’]s a copy of that creature\. if you didn['’]t create a token this way, (create .+? token)\.?$/i.exec(wholeText);
+   if(nantuko){const fallback=parseEffectAtoms(nantuko[2]);if(fallback.length===1&&fallback[0].kind==='token')return [{kind:'attachedPayCopyElseToken',manaCost:nantuko[1],fallback:fallback[0],raw:wholeText}];}}
   // EDHREC cluster 268 — Time Wipe (engine/timeWipe.js), and Traverse the
   // Outlands' search sized by the greatest power among its caster's creatures.
   if (TIME_WIPE_RE.test(wholeText)) return [{ kind: 'timeWipe', raw: wholeText }];
@@ -12070,10 +12082,15 @@ const compilePrintedAbilities = (card) => {
   const abilities = clauses.map((clause, i) => {
     // EDHREC cluster 119 — a band's "N+ | " is layout, not text: the ability
     // is classified without it and carries the band as its stage.
-    const printed = stages[i]?.kind === 'station' && typeof clause === 'string' ? clause.replace(STATION_BAND_RE, '') : clause;
-    const classified = (printed && printed.__modal)
+    const banded = stages[i]?.kind === 'station' && typeof clause === 'string' ? clause.replace(STATION_BAND_RE, '') : clause;
+    // EDHREC cluster 269 — "∞ — …" (the Infinity Stones): the ability without
+    // its prefix, flagged so it exists only while harnessed (engine/harness.js).
+    const infinity = typeof banded === 'string' && isInfinityLine(banded);
+    const printed = infinity ? banded.trim().replace(INFINITY_PREFIX, '') : banded;
+    const classifiedRaw = (printed && printed.__modal)
       ? classifyModal(printed, card, i)
       : classifyClause(printed, card, i);
+    const classified = infinity && ['activated', 'mana', 'triggered', 'static'].includes(classifiedRaw?.kind) ? { ...classifiedRaw, infinity: true } : classifiedRaw;
     // EDHREC cluster 232 — "Max speed — …": an activated, mana or triggered
     // ability that exists only at max speed (validateCosts and the trigger
     // matcher check the flag; engine/speed.js).
@@ -12906,7 +12923,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   // EDHREC cluster 257 — the targeted wheel: a spell mode's adapter serves it.
   'targetPlayerWheel',
-  'changeTarget', 'counterUnlessPay', 'beseech', 'peekTopTargetPlayer', 'timeWipe', 'pumpOrShrinkX',
+  'changeTarget', 'counterUnlessPay', 'beseech', 'peekTopTargetPlayer', 'timeWipe', 'pumpOrShrinkX', 'attachedPayCopyElseToken',
   // EDHREC — the fight family and the target-power sweep (engine/fight.js).
   'fight', 'fightPump', 'targetPowerSweep', 'tokensFightOpponents',
   // EDHREC — imprint from hand and the imprinted copy (engine/imprintHand.js).
@@ -15199,6 +15216,8 @@ export const decisionServedTrigger = (ability) => {
   if (/^whenever a player mills one or more creature cards$/i.test(ability.trigger || '') &&
       ability.effects?.length === 1 && ability.effects[0].kind === 'token') return true;
   if (counterTargetSpec(ability)) return true;
+  // EDHREC cluster 269 — Springheart Nantuko's landfall: the pay rung's.
+  if (ability.effects?.length === 1 && ability.effects[0].kind === 'attachedPayCopyElseToken') return true;
   // EDHREC cluster 267 — the leave triggers that read "the exiled card".
   if (ability.effects?.length === 1 && ['linkedExileIllusions', 'returnLinkedExiles'].includes(ability.effects[0].kind)) return true;
   // EDHREC cluster 264 — Hydroelectric Specimen: the change-the-target rung.
@@ -18885,6 +18904,11 @@ export const toMutations = (ability, ctx = {}) => {
         }
         break;
       }
+      // EDHREC cluster 269 — harness: the source, while it is on the battlefield.
+      // (The applier finds it on the battlefield, or harnesses nothing.)
+      case 'harnessSelf':
+        if (sourceCard?.instanceId) out.push({ type: 'HARNESS', cardId: sourceCard.instanceId, sourceName: sourceCard.name });
+        break;
       // EDHREC cluster 267 — Hostage Taker: the card its exile just took may be
       // cast by this ability's controller for as long as it remains exiled,
       // with mana of any type.

@@ -1,5 +1,22 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.57.0: cluster 269 — harness and ∞, and
+Springheart Nantuko (2026-10-03).** [The
+milestone](milestones/edhrec-stones-and-bestow-269.md): The Soul Stone's
+harness parses and sets a designation of the permanent (shed by a new
+object, kept by save and resume); an "∞ —" ability exists only while
+harnessed — the compiler flags it, the trigger matcher and activation check
+read the flag, and the event catalog's text scans skip an unharnessed ∞
+line, which had fired every upkeep (`engine/harness.js`). "Exile a creature
+you control" is a picked cost now, paid like a sacrifice (Food Chain too).
+Springheart Nantuko's landfall offers its {1}{G} only while bestowed on its
+controller's creature, for a token copy of it; otherwise the Insect.
+Top 1,000 1,817 → 1,819 served rows, top 3,000 5,300 → 5,303. 14,377
+passing tests plus one expected failure across 826 files; the browser drive
+(`drive-keywords-269-273.mjs`) and a four-seat Practice game (171 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 270.
+
 **Release 0.57.0 — Hostages and Holdouts (2026-10-02).** [The release
 notes](milestones/hostages-and-holdouts-0570.md): clusters 264 (four top-1,000
 holdouts), 265 (Tibalt's Trickery and Beseech the Mirror), 266 (X burn,
