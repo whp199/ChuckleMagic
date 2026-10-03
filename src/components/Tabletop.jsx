@@ -32,6 +32,8 @@ import {observeGraveyardArrivals} from '../engine/graveyardArrivals';
 import {suspendFromHand,suspendActionError,suspendPayment,suspendPaymentContext} from '../engine/suspendAction';
 import {faceDownCastOf,faceDownObject,faceUpOptions,FACE_DOWN_CAST_COST} from '../engine/faceDown';
 import {turnFaceUp,turnFaceUpError,payableFaceUpOptions,turnFaceUpPayment} from '../engine/faceDownAction';
+import {unlockDoor,unlockDoorError,unlockDoorPayment,unlockCost} from '../engine/roomAction';
+import {doorFace,isRoom} from '../engine/rooms';
 import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COST} from '../engine/foretell';
 import {permissionCastCost} from '../engine/castPermissionCost';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
@@ -404,7 +406,7 @@ const LANE_HANDLER_NAMES = [
   // in this list, so the bag and the ref never disagree).
   'focusSeat', 'pinSeat', 'hoverSeat', 'choosePlayer',
   'hover', 'targetSelected', 'blockTargetSelected', 'battlefieldCardAction',
-  'tapToggle', 'addCounter', 'removeCounter', 'moveToZone', 'activateAbility', 'turnFaceUp',
+  'tapToggle', 'addCounter', 'removeCounter', 'moveToZone', 'activateAbility', 'turnFaceUp', 'unlockDoor',
   'beginCardDrag', 'setFannedHost', 'setFannedStack', 'openZoneBrowser',
   'lifeChange', 'manualDraw', 'manualShuffle', 'toggleLibraryTools',
   'libraryTool', 'castCommander', 'recoverCommander', 'untapAll', 'exitGame', 'openPreferences',
@@ -6604,6 +6606,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     });
   };
 
+  // EDHREC cluster 281 — unlock a Room's locked door: a special action (no
+  // stack) as a sorcery, paid as turning face up is; the manual payment modal
+  // resumes here with the chosen sources.
+  const handlePlayerUnlockDoor = (card, door, manualPayment = null) => {
+    const live = gameStateRef.current || gameState;
+    const reason = unlockDoorError(live, card, 'player', door);
+    if (reason) { notifyRule(reason); return; }
+    const payment = manualPayment || unlockDoorPayment(live, card, 'player', door);
+    if (!payment?.ok) { setManaPayment({ card, cost: unlockCost(live, card, 'player', door), unlockDoor: door, reasonHint: payment?.reason }); return; }
+    recordHistory();
+    setGameState(prev => {
+      const result = unlockDoor(prev, card.instanceId, 'player', { door, payment, tokensData });
+      return result.ok ? result.state : { ...prev, logHistory: [...prev.logHistory, `[Rules] ${result.reason}`] };
+    });
+  };
+
   const handleResolutionCastChoice = ({ selectedIndices }) => {
     const live = gameStateRef.current;
     const request = live?.pendingResolutionCast;
@@ -7710,7 +7728,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     cost = castCostUnderPermission(card, state, 'player', cost);
 
     // X and Phyrexian symbols require the player's payment choice.
-    if (cost.x > 0 || cost.phyrexian?.length || hasConvoke(card) || hasDelve(card) || hasImprovise(card,{...playerSolveCtx(state,card,null,addlChoice),improviseGranted:cost.improvise})) {
+    if (cost.x > 0 || cost.phyrexian?.length || hasConvoke(card,playerSolveCtx(state,card,null,addlChoice)) || hasDelve(card) || hasImprovise(card,{...playerSolveCtx(state,card,null,addlChoice),improviseGranted:cost.improvise})) {
       setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: null, explicitTargetId,
         addlCosts, addlChoice, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
       return;
@@ -7813,7 +7831,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const cost = effectiveCost(cmd, getCommanderCost(cmd, entry.taxCount), state, 'player');
     const untapped = state.playerBattlefield || [];
     const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, cmd));
-    if (!payment.ok || cost.phyrexian?.length || hasConvoke(cmd) || hasDelve(cmd) || hasImprovise(cmd,{...playerSolveCtx(state,cmd),improviseGranted:cost.improvise})) {
+    if (!payment.ok || cost.phyrexian?.length || hasConvoke(cmd,playerSolveCtx(state,cmd)) || hasDelve(cmd) || hasImprovise(cmd,{...playerSolveCtx(state,cmd),improviseGranted:cost.improvise})) {
       setManaPayment({ card: cmd, cost, isKicked: false, isCommander: true, reasonHint: payment.reason });
       return;
     }
@@ -7825,6 +7843,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setManaPayment(null);
     if(manaPayment.suspend){handlePlayerSuspend(card,paymentSolution);return;}
     if(manaPayment.faceUp){handlePlayerTurnFaceUp(card,paymentSolution,manaPayment.faceUp);return;}
+    if(manaPayment.unlockDoor!=null){handlePlayerUnlockDoor(card,manaPayment.unlockDoor,paymentSolution);return;}
     if(manaPayment.foretell){handlePlayerForetell(card,paymentSolution);return;}
     if(manaPayment.plot){handlePlayerPlot(card,paymentSolution);return;}
     // The modal serves both casting and ability activation (0.3.0 R2); an
@@ -11597,6 +11616,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (!hit) throw new Error(`No face-down "${name}" on your battlefield.`);
         handlePlayerTurnFaceUp(hit, null, kind);
       },
+      // EDHREC cluster 281 — unlock a Room's door by the Room's name (any of
+      // its door names) or id, and the door's index or name.
+      unlockDoor: (name, door) => {
+        const field = gameStateRef.current?.playerBattlefield || [];
+        const named = n => String(n || '').toLowerCase() === String(name).toLowerCase();
+        const hit = field.find(c => isRoom(c) && (c.instanceId === name || named(c.name) || [0, 1].some(i => named(doorFace(c, i)?.name))));
+        if (!hit) throw new Error(`No Room "${name}" on your battlefield.`);
+        const index = typeof door === 'number' ? door : [0, 1].find(i => doorFace(hit, i)?.name?.toLowerCase() === String(door).toLowerCase());
+        handlePlayerUnlockDoor(hit, index);
+      },
       // — the board —
       activate: (name, zone = 'battlefield') => handlePlayerActivateAbility(find(name, zone === 'graveyard' ? 'playerGraveyard' : 'playerBattlefield')),
       // Faceoff 2026-09-16 — run an AI seat's action list as if a model had
@@ -12180,6 +12209,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     moveToZone: handleMoveToZone,
     activateAbility: handlePlayerActivateAbility,
     turnFaceUp: (card, kind) => handlePlayerTurnFaceUp(card, null, kind),
+    unlockDoor: (card, door) => handlePlayerUnlockDoor(card, door),
     beginCardDrag,
     setFannedHost: setFannedHostId,
     setFannedStack: setFannedStackId,
@@ -14249,11 +14279,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {manaPayment && (
         <ManaPaymentModal
           card={manaPayment.card}
-          actionLabel={manaPayment.suspend?'Suspend':manaPayment.foretell?'Foretell':manaPayment.plot?'Plot':manaPayment.faceUp?'Turn face up':manaPayment.ability ? 'Activate' : 'Cast'}
+          actionLabel={manaPayment.suspend?'Suspend':manaPayment.foretell?'Foretell':manaPayment.plot?'Plot':manaPayment.faceUp?'Turn face up':manaPayment.unlockDoor!=null?'Unlock':manaPayment.ability ? 'Activate' : 'Cast'}
           baseCost={manaPayment.cost}
           pool={playerManaPool}
           sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}
-          solveCtx={manaPayment.suspend||manaPayment.faceUp||manaPayment.foretell||manaPayment.plot?suspendPaymentContext(gameState,'player'):playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
+          solveCtx={manaPayment.suspend||manaPayment.faceUp||manaPayment.unlockDoor!=null||manaPayment.foretell||manaPayment.plot?suspendPaymentContext(gameState,'player'):playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
           reasonHint={manaPayment.reasonHint}
           onConfirm={handleManaPaymentConfirm}
           onCancel={() => setManaPayment(null)}

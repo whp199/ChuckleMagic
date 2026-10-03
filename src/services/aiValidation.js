@@ -26,6 +26,7 @@ import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
 import { faceDownCastOf, faceDownObject, faceUpOptions } from '../engine/faceDown';
 import { turnFaceUpError } from '../engine/faceDownAction';
+import { unlockDoorError } from '../engine/roomAction';
 import { foretellActionError } from '../engine/foretell';
 import { plotActionError } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
@@ -979,6 +980,15 @@ export const validateAiAction = (state, action) => {
       const reason=foretellActionError(state,card,'ai');
       return reason?{ok:false,action,reason:`FORETELL_CARD: ${reason}`}:{ok:true,action:{type:'FORETELL_CARD',cardId:card.instanceId}};
     }
+    // EDHREC cluster 281 — unlock a locked door of a Room the AI controls, as
+    // a sorcery; mana is enforced by the applier, as for TURN_FACE_UP.
+    case 'UNLOCK_DOOR': {
+      const card=(state.aiBattlefield||[]).find(c=>c.instanceId===action.cardId);
+      const door=Number(action.door);
+      if(!Number.isInteger(door))return {ok:false,action,reason:'UNLOCK_DOOR: "door" must be 0 or 1.'};
+      const reason=unlockDoorError(state,card,'ai',door);
+      return reason?{ok:false,action,reason:`UNLOCK_DOOR: ${reason}`}:{ok:true,action:{type:'UNLOCK_DOOR',cardId:card.instanceId,door}};
+    }
     // EDHREC cluster 209 — turn a face-down permanent the AI controls face
     // up; `kind` names the way when it has two (a manifested morph creature).
     // Mana is enforced by the applier, as for SUSPEND_CARD.
@@ -1444,6 +1454,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      entry choices, before the next priority window.
       //   PREVENT_COMBAT_DAMAGE stores the compiled spell or ability's
       //                      durational prevention, never an enactor-selected shield.
+      //   UNLOCK_DOOR        EDHREC cluster 281: a Room's door, applied by the
+      //                      unlock special action after its payment; the
+      //                      action UNLOCK_DOOR is the model's way in.
       //   GRANT_TEXT_UNTIL_EOT EDHREC cluster 280: a compiled quoted grant's
       //                      text until end of turn; a model naming it would
       //                      be writing abilities onto permanents.

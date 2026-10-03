@@ -85,6 +85,7 @@ import { ownerOf } from './ownership';
 import { untilLeavesDue } from './linkedExile';
 import { meetsDiscardUnless, discardUnlessLabel } from './discardUnless';
 import { preventionRewardMutations, preventedEventsOf, consumedShieldsOf } from './preventionRewards';
+import { roomOnEntry, lockedDoors, unlockedDoors, doorFace, roomWithDoors } from './rooms';
 import { printedExileSelfCast } from './graveyardCasting';
 // Four-seat series, step 1A — every zone is reached through the seat
 // vocabulary: `zoneKey(seat, Suffix)` for a key, `allOf` for "every
@@ -1550,6 +1551,9 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
 
 export const enterBattlefield = (state, card, controller, ctx = {}, overrides = {}) => {
   if(card?.layout==='modal_dfc'&&!card.modalFront&&!isPermanentCard(card))return state;
+  // EDHREC cluster 281 — a Room enters with its cast door unlocked, or with
+  // both locked when it was not cast (engine/rooms.js).
+  card = roomOnEntry(card);
   // Round-3 game (2026-09-18) — a cast-time target the executor set aside for
   // the entry trigger rides the etb event's payload (read before the entry
   // scrub takes it off the object).
@@ -3427,12 +3431,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const who = mut.controller || controller;
           const live = allOf(updated, 'Battlefield').find(c => c.instanceId === mut.sourceCardId) ||
             { instanceId: mut.sourceCardId, name: mut.sourceName };
-          if (!evaluateCondition(updated, mut.condition, who, live)) {
+          const met = evaluateCondition(updated, mut.condition, who, live);
+          // EDHREC cluster 281 — an "Otherwise, …" branch applies when it fails.
+          if (!met && !mut.otherwise?.length) {
             logs.push(`${mut.sourceName || 'This ability'}: condition not met (${conditionDescription(mut.condition)}) — no effect.`);
             break;
           }
           const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
-          updated = applyMutations(withLogs, mut.then || [], who, { ...ctx, resolvingCard: null });
+          updated = applyMutations(withLogs, (met ? mut.then : mut.otherwise) || [], who, { ...ctx, resolvingCard: null });
           logs.push(...(updated.logHistory || []));
           updated = { ...updated, logHistory: [] };
           break;
@@ -3685,6 +3691,21 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 281 — a Room's locked door unlocked (roomAction.js
+        // pays for it): the Room takes that door's characteristics too, and
+        // "When you unlock this door" triggers for that door only.
+        case 'UNLOCK_DOOR': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || !lockedDoors(hit.card).includes(mut.door)) break;
+          const key = zoneKey(hit.seat, 'Battlefield'), door = doorFace(hit.card, mut.door);
+          const opened = roomWithDoors(hit.card, [...unlockedDoors(hit.card), mut.door]);
+          updated[key] = (updated[key] || []).map(c => c.instanceId === mut.cardId ? opened : c);
+          logs.push(`"${door.name}" is unlocked.`);
+          const announced = emitEvent({ ...updated, logHistory: logs.splice(0) }, { type: 'doorUnlocked', controller: hit.seat, subject: opened,
+            payload: { door: mut.door, doorText: door.rulesText || '' } }, ctx).state;
+          logs.push(...(announced.logHistory || [])); updated = { ...announced, logHistory: [] };
+          break;
+        }
         // EDHREC cluster 279 — a prevention's payoff (engine/preventionRewards.js):
         // what is left of the damage, the shield a one-shot payoff uses up,
         // the payoffs, and the prevented-damage events for the watchers.

@@ -6935,7 +6935,8 @@ export const castCostUnderPermission = (card, state, controller, cost) => {
   if (!cost) return cost;
   if (!card?.castPermission?.anyColor && !card?.castPermission?.anyType) return cost;
   if (!castableFromExile(card, state, controller)) return cost;
-  if(hasConvoke(card)||hasDelve(card)||hasImprovise(card,{improviseGranted:cost.improvise,battlefield:state[zoneKey(controller,'Battlefield')],staticsMap:computeStatics(state)}))return {...cost,manaSpendingPermission:{anyColor:!!card.castPermission.anyColor,anyType:!!card.castPermission.anyType}};
+  const grantCtx={battlefield:state[zoneKey(controller,'Battlefield')],staticsMap:computeStatics(state)};
+  if(hasConvoke(card,grantCtx)||hasDelve(card)||hasImprovise(card,{...grantCtx,improviseGranted:cost.improvise}))return {...cost,manaSpendingPermission:{anyColor:!!card.castPermission.anyColor,anyType:!!card.castPermission.anyType}};
   const pips = cost.pips || {};
   const payableColors = MANA_COLORS.filter(c => c !== 'C' || card.castPermission.anyType);
   const colored = payableColors.reduce((n, c) => n + (pips[c] || 0), 0);
@@ -7579,6 +7580,10 @@ const parseSentence = (sentence, depth = 0) => {
   // copySpell atom before it, and the copy's token takes haste and the
   // end-step sacrifice (mutations.js).
   if (/^if it['’]s a permanent spell, the copy gains haste and ["“]at the beginning of the end step, sacrifice this permanent\.?["”]\.?$/i.test(sentence)) return [{ kind: 'copyPermanentRider', raw: sentence }];
+  // EDHREC cluster 281 — Forgotten Cellar's unlock: Yawgmoth's Will's two
+  // turn effects in one sentence, spells only (no lands).
+  if (/^you may cast spells from your graveyard this turn, and if a card would be put into your graveyard from anywhere this turn, exile (?:it|that card) instead\.?$/i.test(sentence))
+    return [{ kind: 'graveyardTurnPermission', unlimited: true, raw: sentence }, { kind: 'turnGraveyardExile', raw: sentence }];
   // EDHREC cluster 230 — "Create a Monster Role token attached to …" (engine/roleShape.js).
   { const role = roleTokenAtom(sentence); if (role) return [role]; }
   // EDHREC cluster 237 — "Suspect it / target creature …" (engine/suspect.js).
@@ -9512,6 +9517,21 @@ export const parseEffectAtoms = (right) => {
   let atoms = foldLibraryDigs(sentences, { parseFilter: parseSearchFilter, parseX: parseXDescriptor })
     .flatMap(sentence => typeof sentence === 'string' ? parseSentence(sentence) : [sentence]);
 
+  // EDHREC cluster 281 — "Otherwise, …" after a conditional sentence is its
+  // other branch (Unholy Annex: "If you control a Demon, each opponent loses
+  // 2 life and you gain 2 life. Otherwise, you lose 2 life."), read whole or
+  // not at all.
+  if (atoms.some(a => a.kind === 'unparsed' && /^otherwise, /i.test(a.raw || ''))) {
+    const folded = [];
+    atoms.forEach(a => {
+      const prev = folded[folded.length - 1], m = a.kind === 'unparsed' && /^otherwise, (.+)$/i.exec(a.raw || '');
+      const branch = m && prev?.kind === 'conditional' && !prev.otherwise?.length && !(prev.then || []).some(t => t.kind === 'unparsed') ? parseSentence(m[1]) : null;
+      if (branch?.length && !branch.some(b => b.kind === 'unparsed')) folded[folded.length - 1] = { ...prev, otherwise: branch };
+      else folded.push(a);
+    });
+    atoms = folded;
+  }
+
   // EDHREC cluster 139 — a casualty count reads the ledger its own removal
   // wrote: it needs that removal EARLIER in this list, and a kind the late
   // emitter sizes. Anything else re-reads as unparsed here, so no acceptor
@@ -11097,7 +11117,9 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 245 — Adipose Offspring's emerge branch is read whole (its `otherwise`).
     if (hasReplacement && !graveyardSpellShape({effects:parseEffectAtoms(effectText)}) &&
         !(parseEffectAtoms(effectText).length===1 && ['destroyOrExileType','landThresholdTokenCopy'].includes(parseEffectAtoms(effectText)[0].kind)) &&
-        !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].condition?.kind==='emergePaid')) {
+        !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].condition?.kind==='emergePaid') &&
+        // EDHREC cluster 281 — Forgotten Cellar: its "instead" is the turn's graveyard exile itself.
+        parseEffectAtoms(effectText).map(a=>a.kind).join()!=='graveyardTurnPermission,turnGraveyardExile') {
       return {
         ...base, kind: 'triggered', costs: [], timing: 'triggered',
         trigger: split ? split.trigger : triggerText,
@@ -16708,11 +16730,13 @@ export const toMutations = (ability, ctx = {}) => {
         // live re-read would look for the spell after it has left the stack.
         if (idx > 0 && effects.slice(0, idx).some(a => MINT_ATOM_KINDS.includes(a.kind)) && !CAST_STAMP_READS.has(e.condition?.kind)) {
           const thenMuts = toMutations({ effects: e.then || [] }, ctx);
-          if (thenMuts.length > 0) {
+          // EDHREC cluster 281 — and its "Otherwise, …" branch.
+          const otherwiseMuts = e.otherwise?.length ? toMutations({ effects: e.otherwise }, ctx) : [];
+          if (thenMuts.length > 0 || otherwiseMuts.length > 0) {
             out.push({
               type: 'CONDITIONAL', condition: e.condition, controller,
               sourceCardId: sourceCard?.instanceId ?? null, sourceName: sourceCard?.name ?? null,
-              then: thenMuts
+              then: thenMuts, ...(otherwiseMuts.length ? { otherwise: otherwiseMuts } : {})
             });
           }
           break;

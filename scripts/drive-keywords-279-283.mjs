@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster279';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-279-283', fixtures: ['edhrec-prevention-279', 'edhrec-granted-280'] });
+const t = await openTable({ scenario: 'keywords-279-283', fixtures: ['edhrec-prevention-279', 'edhrec-granted-280', 'edhrec-rooms-281'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const tiles = async ids => { for (const id of ids) await t.cdp.evaluate(`document.getElementById(${JSON.stringify('cost-pick-' + id)}).click();`); };
 const confirm = async () => { await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the confirm'); await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();"); };
@@ -63,4 +63,26 @@ try {
   assert.equal(s.ai2Life, 34, 'six to AI2');
   assert.equal(s.playerHand.length, handBefore + 6, 'six drawn');
   console.log("PASS 280a: Hunter's Insight — the Craw Wurm's 6 combat damage to AI2 draws the human six cards.");
+
+  // 281a — a Room: the human casts Unholy Annex, then unlocks Ritual Chamber
+  // from the Room's card menu; its unlock trigger makes the 6/6 Demon.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Unholy Annex // Ritual Chamber'], battlefield: Array(8).fill('Swamp'), library: Array(8).fill('Island') }, { phase: 'main1' });
+  await t.act(`cast(${JSON.stringify('Unholy Annex // Ritual Chamber')}, 0)`);
+  await walk(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Unholy Annex')`, 'the Room on the battlefield');
+  s = await t.raw();
+  const roomId = idOf(s, 'playerBattlefield', 'Unholy Annex');
+  assert.deepEqual(s.playerBattlefield.find(c => c.instanceId === roomId).roomUnlocked, [0], 'only the cast door is unlocked');
+  assert.ok(await t.cdp.evaluate(`return !!document.querySelector('[data-cm-card=${JSON.stringify(roomId)}] [data-locked-doors="1"]');`), 'the locked-door badge');
+  await t.cdp.evaluate(`document.querySelector('[data-cm-card=${JSON.stringify(roomId)}] .mtg-card-container').click();`);
+  await t.cdp.until(`const b=document.getElementById(${JSON.stringify(`btn-unlock-${roomId}-1`)});return !!b&&!b.disabled;`, 5000, 'the Unlock Ritual Chamber item');
+  await shot('281-unlock-menu');
+  await t.sleep(400); // the menu swallows a click inside 250 ms of opening
+  await t.cdp.evaluate(`document.getElementById(${JSON.stringify(`btn-unlock-${roomId}-1`)}).click();`);
+  await walk(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Demon/.test(c.name))`, 'the Demon');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.find(c => c.instanceId === roomId).roomUnlocked, [0, 1], 'both doors unlocked');
+  assert.equal(s.playerBattlefield.filter(c => /Swamp/.test(c.name) && c.tapped).length, 8, 'eight mana paid');
+  assert.ok(s.logHistory.some(l => /\[Unlock\] .* pays \{3\}\{B\}\{B\} to unlock "Ritual Chamber"/.test(l)), 'the unlock is logged');
+  console.log('PASS 281a: Rooms — the human casts Unholy Annex, unlocks Ritual Chamber from the card menu for {3}{B}{B}, and its unlock trigger makes a 6/6 Demon.');
 } finally { await t.close(); }

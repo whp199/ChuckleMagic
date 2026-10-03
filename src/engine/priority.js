@@ -4,6 +4,7 @@ import {commanderIdentity,commandersInZone} from './commandZone';
 import {suspendActionError,suspendPayment} from './suspendAction';
 import {isFaceDownObject} from './faceDown';
 import {turnFaceUpError,payableFaceUpOptions} from './faceDownAction';
+import {unlockOptions} from './roomAction';
 import {foretellActionError,foretellPayment} from './foretell';
 import {plotActionError,plotPayment} from './plot';
 // Priority — who may act, and what happens when nobody wants to.
@@ -383,6 +384,12 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
       (found.specialActions||=[]).push({type:'TURN_FACE_UP',card});
       if(firstOnly)return found;
     }
+  }
+  // EDHREC cluster 281 — unlocking a Room's door, as a sorcery.
+  for(const option of unlockOptions(state,side)){
+    if(!option.payable)continue;
+    (found.specialActions||=[]).push({type:'UNLOCK_DOOR',card:battlefield.find(c=>c.instanceId===option.cardId),door:option.door});
+    if(firstOnly)return found;
   }
 
   // EDHREC cluster 129 — per castable FACE: an instant Adventure (Stomp,

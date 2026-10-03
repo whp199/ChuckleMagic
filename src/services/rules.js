@@ -1021,7 +1021,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
   cost = completeManaCost(cost);
   if(!ctx.skipImprovise&&hasImprovise(ctx.spell,{...ctx,improviseGranted:cost.improvise}))return solveImprovisePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   if(!ctx.skipDelve&&hasDelve(ctx.spell))return solveDelvePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
-  if(!ctx.skipConvoke&&hasConvoke(ctx.spell))return solveConvokePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
+  if(!ctx.skipConvoke&&hasConvoke(ctx.spell,ctx))return solveConvokePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   // EDHREC cluster 242 — a harmonize cost may tap one creature for its power (engine/harmonize.js).
   if(!ctx.skipHarmonize&&cost.harmonize)return solveHarmonizePayment(cost,floatingPool,untappedSources,xValue,ctx);
   // EDHREC cluster 262 — Chromatic Orrery's and Mycosynth Lattice's standing permission.

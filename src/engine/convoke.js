@@ -3,7 +3,11 @@ import {cardColors} from './targeting';
 
 const COLORS={W:'white',U:'blue',B:'black',R:'red',G:'green'};
 export const convokeColors=card=>Object.entries(COLORS).filter(([,word])=>cardColors(card).has(word)).map(([color])=>color);
-export const hasConvoke=card=>card?.keywords?.some(k=>String(k).toLowerCase()==='convoke')||/(?:^|\n)convoke(?:\s*\([^)]*\))?\.?\s*(?:$|\n)/i.test(card?.rulesText||'');
+// EDHREC cluster 281 — "Creature spells you cast have convoke." (Dazzling
+// Theater), from a permanent the caster controls (`ctx.battlefield`).
+export const grantsConvoke=text=>/^creature spells you cast have convoke\.(?:\s*\([^)]*\))?$/i.test(String(text||'').trim());
+export const hasConvoke=(card,ctx={})=>card?.keywords?.some(k=>String(k).toLowerCase()==='convoke')||/(?:^|\n)convoke(?:\s*\([^)]*\))?\.?\s*(?:$|\n)/i.test(card?.rulesText||'')||
+ !!card&&/\bcreature\b/i.test(card.typeLine||'')&&(ctx.battlefield||[]).some(c=>!c.phasedOut&&!ctx.staticsMap?.get(c.instanceId)?.losesAbilities&&String(c.rulesText||'').split('\n').some(grantsConvoke));
 export const convokeCandidates=(field,ctx={})=>(field||[]).filter(c=>!c.tapped&&!c.phasedOut&&
  /\bcreature\b/i.test(effectiveTypeLine(c,ctx.staticsMap))&&!(ctx.reservedTapIds||[]).includes(c.instanceId));
 const fail=reason=>({ok:false,reason,tapPlan:[],poolSpend:null,leftover:null});
@@ -77,7 +81,7 @@ export const solveConvokePayment=(cost,pool,sources,xValue,ctx,solve)=>{
 
 export const convokePaymentProblem=(card,field,payment,ctx={})=>{
  const plan=payment?.convoke||[];if(!plan.length)return null;
- if(!hasConvoke(card)||new Set(plan.map(p=>p.instanceId)).size!==plan.length)return 'This spell cannot use that convoke payment.';
+ if(!hasConvoke(card,{...ctx,battlefield:field})||new Set(plan.map(p=>p.instanceId)).size!==plan.length)return 'This spell cannot use that convoke payment.';
  const available=convokeCandidates(field,ctx);
  for(const p of plan){const c=available.find(c=>c.instanceId===p.instanceId);
   if(!c||(c.enteredAt??null)!==p.enteredAt||p.color!=='generic'&&!cardColors(c).has(COLORS[p.color]))

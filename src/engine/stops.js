@@ -747,6 +747,7 @@ export const turnActionAvailable = (state, side) => {
     }
     const { spells, abilities, specialActions } = respondableOptions(state, side, { firstOnly: true, anySpeed: true });
     if(specialActions?.length>0)return specialActions[0].type==='TURN_FACE_UP'?'a face-down permanent you can turn face up'
+      :specialActions[0].type==='UNLOCK_DOOR'?'a Room door you can unlock'
       :specialActions[0].type==='FORETELL_CARD'?'a card you can foretell'
       :specialActions[0].type==='PLOT_CARD'?'a card you can plot':'a card you can suspend';
     if (spells.length > 0) return 'a spell you can cast';

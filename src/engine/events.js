@@ -1765,6 +1765,15 @@ export const EVENT_CATALOG = {
     fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} became untapped.`
   },
+  // EDHREC cluster 281 — a Room's door unlocked (engine/roomAction.js): its
+  // "When you unlock this door", for that door only (abilityTriggers.js).
+  doorUnlocked: {
+    // Multiline: with both doors unlocked the trigger may be a later line.
+    mode:'subject',forceStack:true,patterns:[/^when you unlock this door/im],
+    idSuffix:'_unlock_trigger',stackName:card=>`${card.name} Unlock Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')}: a door is unlocked.`
+  },
   classLevel: {
     mode:'subject',forceStack:true,patterns:[/\bbecomes level \d+\b/i],
     idSuffix:'_level_trigger',stackName:card=>`${card.name} Level Trigger`,

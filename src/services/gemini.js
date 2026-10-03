@@ -88,6 +88,7 @@ import { countNoteFor } from '../engine/countNotes';
 import { eventAmountNote } from '../engine/eventAmount';
 import { seatOfPermanent } from '../engine/seats';
 import { faceDownCastOf, faceUpOptions } from '../engine/faceDown';
+import { isRoom, lockedDoors, doorFace } from '../engine/rooms';
 import { madnessCostOf } from '../engine/madness';
 import { foretellActionError, foretellCostOf } from '../engine/foretell';
 import { plotActionError, plotCostFor } from '../engine/plot';
@@ -280,6 +281,17 @@ const faceDownNote = (c, seat) => {
   return ` | FACE DOWN — only you know it is "${front.name}" (keep it secret in your dialogue) (${front.manaCost || 'no cost'}, ${front.typeLine}${front.power != null ? `, ${front.power}/${front.toughness}` : ''}): ${String(front.rulesText || '').replace(/\s*\([^)]*\)/g, '').replace(/\n/g, ' ')}. ${ways.length
     ? `Turn it face up any time you have priority with TURN_FACE_UP {"cardId": "${c.instanceId}"${ways.length > 1 ? ', "kind": one of ' + ways.map(w => `"${w.kind}"`).join(' or ') : ''}} — pay ${ways.map(w => `${w.cost} (${w.kind === 'manaCost' ? 'its mana cost' : w.kind}${w.kind === 'megamorph' ? ', +1/+1 counter' : ''})`).join(' or ')}; a special action: no stack, can't be responded to, and its "turned face up" abilities then trigger.`
     : 'It cannot be turned face up.'}`;
+};
+
+// EDHREC cluster 281 — a Room's locked doors (public: every seat sees which
+// doors are locked); its controller (the prompt's seat, "ai") is told how to
+// unlock one.
+const roomNote = (c, seat) => {
+  const locked = lockedDoors(c);
+  if (!locked.length) return '';
+  const doors = locked.map(i => `door ${i} "${doorFace(c, i).name}" (${doorFace(c, i).manaCost || 'no cost'}): ${String(doorFace(c, i).rulesText || '').replace(/\s*\([^)]*\)/g, '').replace(/\n/g, ' ')}`).join('; ');
+  return ` | ROOM — LOCKED (its abilities do not exist yet): ${doors}.${seat === 'ai'
+    ? ` Unlock a locked door in your main phase with the stack empty with UNLOCK_DOOR {"cardId": "${c.instanceId}", "door": ${locked.join(' or ')}} — pay that door's mana cost.` : ''}`;
 };
 
 const additionalCastPrompt = state => {
@@ -622,6 +634,7 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       // EDHREC cluster 209 — a face-down permanent: a 2/2 with no name or text
       // to every seat; only its controller knows what it is (CR 708.5).
       if (c.faceDown && c.faceDownFront) desc += faceDownNote(c, asSeat || seatOfPermanent(gameState, c.instanceId));
+      if (isRoom(c)) desc += roomNote(c, asSeat || seatOfPermanent(gameState, c.instanceId));
       // 0.7.3 S3 — a host-referencing clause ("enchanted/equipped creature")
       // resolves by guesswork when the LLM cannot see the attachment; that is
       // how Endless Evil minted a copy of the wrong creature.
@@ -1627,7 +1640,9 @@ export const KNOWN_ACTION_TYPES = new Set([
   // EDHREC cluster 212 — foretell (engine/foretell.js).
   'FORETELL_CARD',
   // EDHREC cluster 213 — plot (engine/plot.js).
-  'PLOT_CARD'
+  'PLOT_CARD',
+  // EDHREC cluster 281 — unlocking a Room's door (engine/roomAction.js).
+  'UNLOCK_DOOR'
 ]);
 
 /**

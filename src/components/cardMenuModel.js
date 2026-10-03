@@ -23,7 +23,7 @@ import { zoneKey, seatIsHuman, isEliminated, opponentsOf, labelFor } from '../en
 import { computeStatics } from '../engine/statics';
 import {
   canPlayLandNow, canCastNow, canActivateSorcerySpeed, canDeclareAttacker,
-  getManaProduction, formatBundle, hasKeywordWithStatics
+  getManaProduction, formatBundle, hasKeywordWithStatics, formatManaCost
 } from '../services/rules';
 import { getExtraLandAllowance } from '../services/triggers';
 import { handActivatableAbilities, manuallyActivatedAbilities, describeCost, compiledSpellEffects } from '../engine/abilities';
@@ -36,6 +36,8 @@ import { suspendCost } from '../engine/suspend';
 import { suspendActionError } from '../engine/suspendAction';
 import { faceDownCastOf, faceDownObject, faceUpOptions, FACE_DOWN_CAST_COST } from '../engine/faceDown';
 import { turnFaceUpError } from '../engine/faceDownAction';
+import { lockedDoors, doorFace } from '../engine/rooms';
+import { unlockDoorError, unlockCost } from '../engine/roomAction';
 import { foretellCostOf, foretellActionError, FORETELL_ACTION_COST } from '../engine/foretell';
 import { plotCostOf, plotActionError } from '../engine/plot';
 import { modalLandFaces } from '../engine/modalFaces';
@@ -333,6 +335,14 @@ const battlefieldSections = (state, card, ctx) => {
       icon: 'faceUp', label: 'Turn face up', detail: `${option.cost} — ${option.kind === 'manaCost' ? 'its mana cost' : option.kind}${option.kind === 'megamorph' ? ' (+1/+1 counter)' : ''}`,
       action: { type: 'turn_face_up', kind: option.kind },
       reason: sandbox ? null : turnFaceUpError(state, card, seat)
+    }));
+    // EDHREC cluster 281 — a Room's locked door is unlocked as a sorcery by
+    // paying its mana cost (a special action; engine/roomAction.js).
+    lockedDoors(card).forEach(door => abilities.push({
+      key: `unlock:${door}`, domId: `btn-unlock-${id}-${door}`, icon: 'unlock',
+      label: `Unlock ${doorFace(card, door).name}`, detail: [state ? formatManaCost(unlockCost(state, card, seat, door)) : doorFace(card, door).manaCost, doorFace(card, door).rulesText].filter(Boolean).join(' — '),
+      multiline: true, action: { type: 'unlock_door', door },
+      reason: sandbox ? null : unlockDoorError(state, card, seat, door)
     }));
     if (/\bcreature\b/i.test(effectiveTypeLine(card, statics))) {
       const attack = attackItem(state, card, seat, statics, sandbox);

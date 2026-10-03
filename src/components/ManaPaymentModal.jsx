@@ -47,7 +47,7 @@ export default function ManaPaymentModal({
   onConfirm,          // (paymentSolution, xValue) => void
   onCancel
 }) {
-  const convoking=actionLabel==='Cast'&&hasConvoke(card),delving=actionLabel==='Cast'&&hasDelve(card);
+  const convoking=actionLabel==='Cast'&&hasConvoke(card,{...solveCtx,battlefield:sources}),delving=actionLabel==='Cast'&&hasDelve(card);
   // EDHREC cluster 217 — a waterbend cost is improvise over artifacts and
   // creatures, on an activation too.
   const waterbending=!!baseCost.waterbend;

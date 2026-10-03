@@ -1225,6 +1225,7 @@ const scopedTriggerExtraTimes = (state, listener, side, event, statics) => {
         }
         if (sourceSide !== side) continue;
         if (scope === 'legendaryCreature' && permanent && /\blegendary\b/i.test(line) && /\bcreature\b/i.test(line)) extra++;
+        if (scope === 'anyPermanent' && permanent) extra++;
         if (scope === 'colorless' && cardColors(listener, statics).size === 0 &&
           (spell || permanent && !sameObject(listener, source))) extra++;
         if (scope === 'legendaryOrArtifactArrivalDeparture' && permanent && (event?.causes || [event]).some(cause => cause?.subject &&

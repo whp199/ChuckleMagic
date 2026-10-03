@@ -4,6 +4,9 @@ export const scopedTriggerDoublerOf = text => {
   const line = String(text || '').trim();
   if (/^if a triggered ability of a legendary creature you control triggers, that ability triggers an additional time\.?$/i.test(line))
     return 'legendaryCreature';
+  // EDHREC cluster 281 — Fractured Realm: every permanent you control.
+  if (/^if a triggered ability of a permanent you control triggers, that ability triggers an additional time\.?$/i.test(line))
+    return 'anyPermanent';
   if (/^if a triggered ability of a colorless spell you control or another colorless permanent you control triggers, that ability triggers an additional time\.?$/i.test(line))
     return 'colorless';
   if (/^as long as (.+?) is equipped, if a (?:triggered )?ability of \1 or an equipment attached to it triggers, that ability triggers an additional time\.?$/i.test(line))

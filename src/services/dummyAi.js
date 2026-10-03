@@ -48,6 +48,7 @@ import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { castableFromExile, castCostUnderPermission, dashCostOf, blitzCostOf, warpCostOf, pitchOf, pitchAvailable } from '../engine/abilities';
 import { faceDownCastOf, faceDownObject, isFaceDownObject, FACE_DOWN_CAST_COST } from '../engine/faceDown';
 import { turnFaceUpError, payableFaceUpOptions } from '../engine/faceDownAction';
+import { unlockOptions } from '../engine/roomAction';
 import { foretellActionError, foretellPayment } from '../engine/foretell';
 import { plotActionError, plotPayment } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
@@ -1799,6 +1800,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // seat has nothing to cast and can pay.
       const down=(gameState.aiBattlefield||[]).find(c=>isFaceDownObject(c)&&!turnFaceUpError(gameState,c,'ai')&&payableFaceUpOptions(gameState,c,'ai').length);
       if(down)return {thoughtProcess:`Turning ${down.faceDownFront.name} face up.`,dialogue:'',actions:[...actions,{type:'TURN_FACE_UP',cardId:down.instanceId}]};
+      // EDHREC cluster 281 — a Room's locked door unlocked when the seat has
+      // nothing to cast and can pay (the dearer door first: it does more).
+      const door=unlockOptions(gameState,'ai').filter(o=>o.payable).sort((a,b)=>spellManaValue({manaCost:b.cost,xValue:0})-spellManaValue({manaCost:a.cost,xValue:0}))[0];
+      if(door)return {thoughtProcess:`Unlocking ${door.name}.`,dialogue:'',actions:[...actions,{type:'UNLOCK_DOOR',cardId:door.cardId,door:door.door}]};
       // EDHREC cluster 212 — with nothing to cast, foretell a card for a later turn.
       const told=aiHand.find(c=>!foretellActionError(gameState,c,'ai')&&foretellPayment(gameState,c,'ai')?.ok);
       if(told)return {thoughtProcess:`Foretelling ${told.name}.`,dialogue:'',actions:[...actions,{type:'FORETELL_CARD',cardId:told.instanceId}]};

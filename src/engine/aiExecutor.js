@@ -10,6 +10,7 @@ import {replicateTapCost} from './replicate';
 import {suspendFromHand} from './suspendAction';
 import {faceDownCastOf,faceDownObject,FACE_DOWN_CAST_COST} from './faceDown';
 import {turnFaceUp} from './faceDownAction';
+import { unlockDoor } from './roomAction';
 import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
@@ -299,6 +300,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const result=foretellFromHand({...updated,logHistory:[]},action.cardId,'ai',{tokensData});
       if(result.ok){updated=result.state;logs.push(...updated.logHistory);}
       else logs.push(`[Validator] Blocked AI foretell: ${result.reason}`);
+      break;
+    }
+    // EDHREC cluster 281 — a Room's door unlocked as a sorcery (engine/roomAction.js).
+    case 'UNLOCK_DOOR': {
+      const result=unlockDoor({...updated,logHistory:[]},action.cardId,'ai',{door:action.door,tokensData});
+      if(result.ok){updated=result.state;logs.push(...updated.logHistory);}
+      else logs.push(`[Validator] Blocked AI unlocking a door: ${result.reason}`);
       break;
     }
     // EDHREC cluster 209 — the face-up special action (engine/faceDownAction.js).

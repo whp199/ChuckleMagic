@@ -90,6 +90,8 @@ const EVENT_PATTERNS = [
   [/\bbecomes monstrous\b/i,'becameMonstrous'],
   [/\bexploits a creature\b/i,'exploited'],
   [/\bbecomes level \d+\b/i,'classLevel'],
+  // EDHREC cluster 281 — a Room's door (engine/rooms.js).
+  [/^when you unlock this door$/i,'doorUnlocked'],
   [/\bbecomes untapped\b/i, 'untapped'],
   [/^whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)$/i,'sacrificed'],
   [/^whenever you create a token$/i,'tokenCreated'],
@@ -815,6 +817,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       !(ability.entersOrOpponentDraw.exceptFirstOfDrawStep && firstOfDrawStep === true);
     return false;
   }
+  // EDHREC cluster 281 — the door unlocked, not another one already open.
+  if(eventType==='doorUnlocked')return subject?.instanceId===card.instanceId&&
+    String(ctx.doorText||'').toLowerCase().includes(String(ability.raw||'').trim().replace(/\.$/,'').toLowerCase());
   if(eventType==='classLevel')return subject?.instanceId===card.instanceId&&
     Number(ability.trigger.match(/becomes level (\d+)/i)?.[1])===ctx.level;
   // EDHREC cluster 152 — Coveted Jewel: the attacking player (the event's)

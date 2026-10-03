@@ -20,7 +20,7 @@
 import { validateAiAction } from '../services/aiValidation';
 import { applyAiAction } from './aiExecutor';
 
-const SPENDERS = new Set(['CAST_SPELL', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD', 'TURN_FACE_UP', 'FORETELL_CARD', 'PLOT_CARD']);
+const SPENDERS = new Set(['CAST_SPELL', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD', 'TURN_FACE_UP', 'FORETELL_CARD', 'PLOT_CARD', 'UNLOCK_DOOR']);
 const isManaTap = (a) => a?.type === 'TAP_CARD' && !!a.addMana;
 
 /**

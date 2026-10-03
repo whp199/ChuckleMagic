@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.59.0: cluster 281 — Rooms (2026-10-03).**
+[The milestone](milestones/edhrec-rooms-281.md): a Room permanent has the
+characteristics of its unlocked doors (`engine/rooms.js`). Casting a door
+unlocks it as the Room enters; any other entry locks both. Its controller
+unlocks a locked door as a sorcery for that door's mana cost, a special
+action (`engine/roomAction.js`, `UNLOCK_DOOR`, the card menu for the human),
+and "When you unlock this door" triggers for that door only. Also:
+"Otherwise, …" after a conditional is its other branch, Fractured Realm's
+trigger doubling, Dazzling Theater's convoke grant, Forgotten Cellar's
+graveyard turn and Inquisitive Glimmer's unlock discount. Top 3,000 2,720 → 2,723
+executable, 5,351 → 5,359 served rows. 14,569 passing tests plus one expected
+failure across 838 files; the browser drive and a four-seat Practice game
+(141 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 282.
+
 **Development checkpoint after 0.59.0: cluster 280 — abilities granted until
 end of turn (2026-10-03).** [The milestone](milestones/edhrec-granted-280.md):
 a quoted ability granted for the turn is appended to the permanent's text

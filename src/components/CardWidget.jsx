@@ -7,6 +7,7 @@ import {modalLandFaces} from '../engine/modalFaces';
 import CardActionMenu from './CardActionMenu';
 import { cardMenuModel } from './cardMenuModel';
 import { isRingBearer } from '../engine/theRing';
+import { lockedDoors, doorFace } from '../engine/rooms';
 import KeywordBadges from './KeywordBadges';
 import { useHoverPreview } from './hoverPreview';
 import { hoverSourceProps } from './hoverGuard';
@@ -28,6 +29,7 @@ export default function CardWidget({
   onCycle, // callback: (card, pick) — hand-activated abilities (cycling, typecycling)
   onSuspend,
   onTurnFaceUp,
+  onUnlockDoor, // EDHREC cluster 281 — callback: (card, door) for a Room's locked door
   onForetell,
   onPlot,
   landPlayOnly = false,
@@ -96,7 +98,7 @@ export default function CardWidget({
   // given (a ghost card cannot be discarded, another seat's permanent has no
   // activation handler) is dropped rather than drawn dead.
   const handlerFor = {
-    cast: onClick, cast_face: onClick, cast_face_down: onClick, turn_face_up: onTurnFaceUp, play_land: onClick, play_land_back: onClick, attack: onClick, block: onClick,
+    cast: onClick, cast_face: onClick, cast_face_down: onClick, turn_face_up: onTurnFaceUp, unlock_door: onUnlockDoor, play_land: onClick, play_land_back: onClick, attack: onClick, block: onClick,
     hand_ability: onCycle, suspend: onSuspend, foretell: onForetell, plot: onPlot, flip: true, tap: onTapToggle,
     activate: onActivateAbility, counter_add: onAddCounter, counter_remove: onRemoveCounter,
     move: onMoveToZone, discard: onMoveToZone
@@ -141,6 +143,8 @@ export default function CardWidget({
       // EDHREC cluster 209 — morph, megamorph, disguise.
       case 'cast_face_down': onClick?.(card, a.type, a); break;
       case 'turn_face_up': onTurnFaceUp?.(card, a.kind); break;
+      // EDHREC cluster 281 — a Room's locked door.
+      case 'unlock_door': onUnlockDoor?.(card, a.door); break;
       case 'hand_ability': onCycle?.(card, { index: a.index, id: a.id }); break;
       case 'suspend': onSuspend?.(card); break;
       case 'foretell': onForetell?.(card); break;
@@ -351,6 +355,14 @@ export default function CardWidget({
             style={{position:'absolute',left:4,bottom:card.monstrous?40:24,padding:'1px 5px',borderRadius:6,background:'rgba(30,24,8,.95)',
               border:'1px solid #a3a34a',color:'#ecfccb',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
             {(card.earthbentOf.returns??1)>0?'EARTHBENT':'AWAKENED'}
+          </div>
+        )}
+        {/* EDHREC cluster 281 — a Room's locked doors (engine/rooms.js): their abilities do not exist until unlocked. */}
+        {zone==='battlefield'&&lockedDoors(card).length>0&&(
+          <div data-locked-doors={lockedDoors(card).length} title={`Locked: ${lockedDoors(card).map(d=>doorFace(card,d).name).join(' and ')}. Its controller may unlock a door as a sorcery by paying its mana cost.`}
+            style={{position:'absolute',left:4,bottom:24,padding:'1px 5px',borderRadius:6,background:'rgba(24,16,40,.95)',
+              border:'1px solid #a78bfa',color:'#ede9fe',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
+            {lockedDoors(card).length>1?'DOORS LOCKED':'DOOR LOCKED'}
           </div>
         )}
         {/* EDHREC cluster 236 — a saddled Mount (cleared at cleanup, engine/temporary.js). */}
