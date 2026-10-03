@@ -38,6 +38,8 @@ export const attackDeclarationOf = (trigger) => {
   if ((m = t.match(/^[Ww]henever you attack with one or more non-([A-Z][a-z]+) creatures$/))) return { who: 'you', min: 1, notSubtype: m[1].toLowerCase() };
   if ((m = t.match(/^[Ww]henever one or more ([A-Z][a-z]+) you control attack$/))) return { who: 'you', min: 1, subtype: singular(m[1]), counts: true };
   if ((m = t.match(/^whenever one or more creatures you control with power (\d+) or greater attack$/i))) return { who: 'you', min: 1, minPower: Number(m[1]), counts: true };
+  // EDHREC cluster 301 — Akki Battle Squad: "one or more modified creatures you control".
+  if (/^whenever one or more modified creatures you control attack$/i.test(t)) return { who: 'you', min: 1, modified: true, counts: true };
   if (/^whenever an opponent attacks with creatures$/i.test(t)) return { who: 'opponent', min: 1 };
   if (/^whenever you attack with this creature and\/or your commander$/i.test(t)) return { who: 'you', min: 1, selfOrCommander: true };
   return null;
@@ -47,6 +49,7 @@ export const qualifyingAttacks = (shape, payload, self = null) => (payload?.atta
   (!shape.notSubtype || !(a.subtypes || []).includes(shape.notSubtype)) &&
   (!shape.subtype || (a.subtypes || []).includes(shape.subtype)) &&
   (!shape.minPower || Number(a.power) >= shape.minPower) &&
+  (!shape.modified || !!a.modified) &&
   (!shape.selfOrCommander || a.cardId === self?.instanceId || a.isCommander));
 
 export const eventAmountOf = (eventType, payload = {}, ability = null) => {

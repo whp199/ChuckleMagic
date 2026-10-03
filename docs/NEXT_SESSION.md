@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.63.0: cluster 301 — untaps and additional
+combats (2026-10-03).**
+[The milestone](milestones/edhrec-extra-combats-301.md): untaps and additional
+combats: Full Throttle's two combats and its untap at each, All-Out Assault,
+Fear of Missing Out (delirium), Tifa, Martial Artist, Akki Battle Squad
+(modified creatures), Grim Reaper's Sprint, Vitalize and Village Bell-Ringer;
+an engine seat aims an untap at its own tapped creature. Top 3,000 2,742 →
+2,743 executable, 5,404 → 5,407 served rows; top 5,000 4,116 → 4,120 and 8,318
+→ 8,327. 14,892 passing tests plus one expected failure across 858 files; the
+browser drive and a four-seat Practice game (127 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: 302 (goad).
+
 **Development checkpoint after 0.63.0: cluster 300 — token copies for the turn
 (2026-10-03).** [The milestone](milestones/edhrec-token-copies-300.md): token
 copies for the turn: Twinflame, Mimic Vat, Rionya, Fire Dancer, Flameshadow

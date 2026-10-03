@@ -142,6 +142,14 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (source && /\benters tapped\b/i.test(ability?.trigger || '') && (ability?.effects || []).some(e => e.kind === 'untapIt')) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield, { ...source, tapped: true }]
   };
+  // EDHREC cluster 301 — an untap of the controller's creatures (Vitalize,
+  // Village Bell-Ringer, Tifa) resolves when they are tapped, and Full
+  // Throttle's "that attacked this turn" when one did: a board with a tapped
+  // creature that attacked.
+  if ((ability?.effects || []).some(e => e.kind === 'untapAll' && !e.everyone && ['creatures', 'attacked', 'modified'].includes(e.filter))) baseState = {
+    ...baseState, playerBattlefield: baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, tapped: true, counters: { '+1/+1': 1 } } : c),
+    attackedCreatureRefsThisTurn: [{ cardId: 'probe_c1', enteredAt: null }]
+  };
   // EDHREC cluster 167 — Intruder Alarm untaps every player's creatures: a
   // board that has a tapped one (the lands and the rock above are tapped
   // for the same reason).

@@ -3194,15 +3194,34 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               : group;
           const who = mut.sourceName ? `"${mut.sourceName}"` : 'An effect';
           if (!after) { logs.push(`[Turn] ${who}: no additional combat phase — this is not a main or combat phase.`); break; }
-          if ((updated.combatOrdinal || 0) + (updated.extraCombats || []).length >= 8) {
+          if ((updated.combatOrdinal || 0) + (updated.extraCombats || []).reduce((n, g) => n + (g.count || 1), 0) >= 8) {
             logs.push(`[Turn] ${who}: no further additional combat phase this turn (the table's limit).`);
             break;
           }
+          // EDHREC cluster 301 — Full Throttle's two, one after the other.
+          const count = Math.min(Number.isSafeInteger(mut.count) && mut.count > 1 ? mut.count : 1, 8 - (updated.combatOrdinal || 0) - (updated.extraCombats || []).reduce((n, g) => n + (g.count || 1), 0));
           updated.extraCombats = [...(updated.extraCombats || []), {
             after, main: !!mut.main, untapAtCombat: mut.untapAtCombat || null,
+            ...(count > 1 ? { count } : {}),
             source: mut.sourceName || null, controller: asSeat(mut.controller || controller, 'ai')
           }];
-          logs.push(`[Turn] An additional combat phase${mut.main ? ' followed by an additional main phase' : ''} is created after this ${after === 'combat' ? 'combat phase' : 'main phase'}${mut.sourceName ? ` (${who})` : ''}.`);
+          logs.push(`[Turn] ${count > 1 ? `${count === 2 ? 'Two' : count} additional combat phases are` : `An additional combat phase${mut.main ? ' followed by an additional main phase' : ''} is`} created after this ${after === 'combat' ? 'combat phase' : 'main phase'}${mut.sourceName ? ` (${who})` : ''}.`);
+          break;
+        }
+
+        // EDHREC cluster 301 — the turn's untap riders: "At the beginning of
+        // each combat this turn, untap all creatures that attacked this turn"
+        // (Full Throttle), read as each combat begins (gameEngine.js), and
+        // "When you next attack this turn, untap each creature you control"
+        // (All-Out Assault), read as that player's attackers are declared
+        // (attackers.js). Both end with the turn.
+        case 'TURN_UNTAP_RIDER': {
+          const seat = asSeat(mut.controller || controller, 'ai');
+          updated.turnUntapRiders = [...(updated.turnUntapRiders || []), { controller: seat, when: mut.when === 'nextAttack' ? 'nextAttack' : 'eachCombat',
+            filter: mut.filter === 'attacked' ? 'attacked' : 'creatures', source: mut.sourceName || null, turn: turnOrdinal(updated) }];
+          logs.push(mut.when === 'nextAttack'
+            ? `[Turn] ${labelFor(seat)} untaps each creature they control when they next attack this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`
+            : `[Turn] At the beginning of each combat this turn, ${labelFor(seat)} untaps the creatures that attacked this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
 

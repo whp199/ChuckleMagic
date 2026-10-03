@@ -6,6 +6,7 @@ import {spellManaValue} from './delayedMana';
 import {cardColors} from './colors';
 import {ownerOf} from './ownership';
 import {normalizeCounters,hasKeywordWithStatics} from '../services/rules';
+import {distinctCardTypes,cardTypeLinesOf} from './cardTypes';
 
 const conditions=[
  [/^if you control four or more creatures,\s*(.+)$/i,'fourCreatures'],
@@ -26,6 +27,8 @@ const conditions=[
  [/^if it['’]s not their turn,\s*(.+)$/i,'notSubjectTurn'],
  [/^if it isn['’]t that player['’]s turn,\s*(.+)$/i,'notSubjectTurn'],
  [/^if a player discarded a card this turn,\s*(.+)$/i,'anyDiscard'],
+ // EDHREC cluster 301 — delirium (Fear of Missing Out).
+ [/^if there are four or more card types among cards in your graveyard,\s*(.+)$/i,'delirium'],
  [/^(draw a card) if you control a creature with the greatest power among creatures on the battlefield\.?$/i,'greatestPower']
 ];
 // EDHREC cluster 144 — the intervening "if" of a trigger, read off the
@@ -110,6 +113,7 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='noLoyaltyActivated')return !(Number(state.loyaltyActivationsThisTurn?.[controller])>0);
  if(kind==='notSubjectTurn')return !!ctx.subjectController&&state.activePlayer!==ctx.subjectController;
  if(kind==='anyDiscard')return Object.values(state.discardsThisTurn||{}).some(n=>Number(n)>0);
+ if(kind==='delirium')return distinctCardTypes((state[zoneKey(controller,'Graveyard')]||[]).flatMap(cardTypeLinesOf)).length>=4;
  if(kind==='subjectHandAtMost')return !!ctx.subjectController&&liveSeats(state).includes(ctx.subjectController)&&
   (state[zoneKey(ctx.subjectController,'Hand')]||[]).length<=params.max;
  if(kind==='typeEnteredThisTurn'){

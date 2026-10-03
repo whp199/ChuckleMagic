@@ -726,10 +726,11 @@ export const progressPhase = (state) => {
     if (grantIndex >= 0) {
       const [grant] = extraCombats.splice(grantIndex, 1);
       const owed = phaseQueue.length ? phaseQueue : phaseOrder.slice(currentIndex + 1);
-      phaseQueue = [...COMBAT_STEPS, ...(grant.main ? ['main2'] : []), ...owed];
+      // EDHREC cluster 301 — Full Throttle's two combats, back to back.
+      phaseQueue = [...Array.from({ length: grant.count || 1 }, () => COMBAT_STEPS).flat(), ...(grant.main ? ['main2'] : []), ...owed];
       updatedState.pendingCombatUntap = grant.untapAtCombat
         ? { filter: grant.untapAtCombat, controller: grant.controller, source: grant.source } : null;
-      newLogs.push(`--- Additional combat phase${grant.main ? ' and main phase' : ''}${grant.source ? ` ("${grant.source}")` : ''} ---`);
+      newLogs.push(`--- Additional combat phase${(grant.count || 1) > 1 ? 's' : ''}${grant.main ? ' and main phase' : ''}${grant.source ? ` ("${grant.source}")` : ''} ---`);
     }
     if (phaseQueue.length) {
       nextIndex = phaseOrder.indexOf(phaseQueue[0]);
@@ -892,6 +893,8 @@ export const progressPhase = (state) => {
     updatedState.phaseQueue = [];
     updatedState.combatOrdinal = 0;
     updatedState.pendingCombatUntap = null;
+    // EDHREC cluster 301 — and the turn's untap riders (Full Throttle, All-Out Assault).
+    if (updatedState.turnUntapRiders?.length) updatedState.turnUntapRiders = [];
     if (updatedState.blockLimits?.length) updatedState.blockLimits = [];
     // 2A / §0.4 M11 — the human's opponent-spell stops are counted per turn
     // (the table increments `spellStopsThisTurn`, engine/stops.js reads it
@@ -974,7 +977,12 @@ export const progressPhase = (state) => {
     updatedState.combatOrdinal = (updatedState.combatOrdinal || 0) + 1;
     // EDHREC cluster 132 — Mirri's "this combat" block cap ends with it.
     if (updatedState.blockLimits?.length) updatedState.blockLimits = [];
-    const pendingUntap = updatedState.pendingCombatUntap;
+    // EDHREC cluster 301 — "At the beginning of each combat this turn, untap
+    // all creatures that attacked this turn" (Full Throttle): every combat of
+    // the turn the rider was made in, the same untap the grant's is.
+    const eachCombat = (updatedState.turnUntapRiders || []).filter(r => r.when === 'eachCombat' && r.turn === turnOrdinal(updatedState));
+    const pendingUntap = updatedState.pendingCombatUntap || (eachCombat.length
+      ? { filter: eachCombat[0].filter, controller: eachCombat[0].controller, source: eachCombat[0].source } : null);
     if (pendingUntap) {
       const beforeUntap = { ...updatedState };
       const seat = pendingUntap.controller;
@@ -988,7 +996,7 @@ export const progressPhase = (state) => {
         if (!next.tapped) untapped.push(c.name);
         return next;
       });
-      if (untapped.length) newLogs.push(`[Combat] ${labelFor(seat)} untaps ${untapped.map(n => `"${n}"`).join(', ')} at the beginning of the additional combat${pendingUntap.source ? ` ("${pendingUntap.source}")` : ''}.`);
+      if (untapped.length) newLogs.push(`[Combat] ${labelFor(seat)} untaps ${untapped.map(n => `"${n}"`).join(', ')} at the beginning of ${updatedState.pendingCombatUntap ? 'the additional combat' : 'combat'}${pendingUntap.source ? ` ("${pendingUntap.source}")` : ''}.`);
       updatedState.pendingCombatUntap = null;
       const triggers = collectUntapTriggers(beforeUntap, updatedState, c => !hasLostAllAbilities(computeStatics(updatedState), c));
       if (triggers.length) updatedState.pendingUntapTriggers = [...(updatedState.pendingUntapTriggers || []), ...triggers];

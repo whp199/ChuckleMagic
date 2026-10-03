@@ -251,7 +251,7 @@ const EVENT_PATTERNS = [
   // attackDeclarationOf): ahead of the plural attack row, which would claim
   // "one or more Dragons you control attack" for a per-creature event its
   // scan cannot qualify. "One or more creatures attack" stays on that row.
-  [/^[Ww]henever (?:you attack with (?:one|two|three|four|five|\d+) or more (?:non-[A-Z][a-z]+ )?creatures|another player attacks with (?:one|two|three|four|five|\d+) or more creatures|one or more [A-Z][a-z]+ you control attack|one or more creatures you control with power \d+ or greater attack|an opponent attacks with creatures|you attack with this creature and\/or your commander)$/, 'attackDeclared'],
+  [/^[Ww]henever (?:you attack with (?:one|two|three|four|five|\d+) or more (?:non-[A-Z][a-z]+ )?creatures|another player attacks with (?:one|two|three|four|five|\d+) or more creatures|one or more [A-Z][a-z]+ you control attack|one or more creatures you control with power \d+ or greater attack|one or more modified creatures you control attack|an opponent attacks with creatures|you attack with this creature and\/or your commander)$/, 'attackDeclared'],
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
   // EDHREC cluster 61 — "Whenever you attack" (Karlach): once per declaration.
   [/^whenever you attack$/i, 'attackDeclared'],
@@ -269,6 +269,10 @@ const EVENT_PATTERNS = [
 // that connected, carried by the batch event, must include a qualifying one.
 // No attacker list on the event is the old reading (any connection).
 export const combatBatchQualifierHolds = (trigger, attackers) => {
+  // EDHREC cluster 301 — "… you control with power 7 or greater deal combat
+  // damage to a player" (Tifa, Martial Artist): the power as the damage was dealt.
+  const powered = String(trigger || '').match(/^whenever one or more creatures you control with power (\d+) or greater deal combat damage to a player/i);
+  if (powered && Array.isArray(attackers)) return attackers.some(a => Number(a.combatPower ?? a.power) >= Number(powered[1]));
   const m = String(trigger || '').match(/^whenever one or more (.+?) you control deal combat damage to a player/i);
   if (!m || !Array.isArray(attackers)) return true;
   const words = m[1].toLowerCase().split(/\s+/).filter(w => !/^(?:creatures?|other)$/.test(w));

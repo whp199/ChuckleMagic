@@ -1290,6 +1290,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      trigger, sized by the counters as it resolves
       //   COMBAT_MONARCH_THIS_TURN Forth Eorlingas!'s delayed trigger (EDHREC
       //                      cluster 298): the engine's, for this turn
+      //   TURN_UNTAP_RIDER   Full Throttle's and All-Out Assault's untaps for
+      //                      the turn (EDHREC cluster 301): the engine's own
       //   RETURN_RESOLVING_SPELL_TO_HAND marks the engine's own resolving spell
       //   FINISH_DIG         applies an engine-owned private library choice
       //   GRANT_PERMANENT_ABILITIES carries parsed, timestamped abilities supplied by a resolving engine effect

@@ -45,7 +45,8 @@ import { mustAttackEachCombat, othersMustAttackTypeOf } from '../services/trigge
 import {
   canDeclareAttacker, hasKeywordWithStatics, parseManaCost, solveManaPayment, normalizeCounters
 } from '../services/rules';
-import { applyTapPlanSacrifices } from './mutations';
+import { applyTapPlanSacrifices, applyMutations } from './mutations';
+import { isModified } from './modified';
 import { ownerOf } from './ownership';
 import { effectiveTypeLine } from './replacements';
 import { cantAttackItsOwner } from './selfRestrictions';
@@ -756,13 +757,24 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     const live = (next[fieldKey] || []).find(c => c.instanceId === d.card.instanceId) || d.card;
     return { cardId: d.card.instanceId, defender: d.defender, walker: !!d.walker,
       subtypes: creatureTypeNames(live, declaredStatics).map(t => String(t).toLowerCase()),
-      power: effectiveStats(next, live).power, equipped: equippedIds.has(d.card.instanceId), isCommander: !!live.isCommander };
+      power: effectiveStats(next, live).power, equipped: equippedIds.has(d.card.instanceId), isCommander: !!live.isCommander,
+      // EDHREC cluster 301 — modified (CR 700.9), for Akki Battle Squad.
+      modified: isModified(next, live, side) };
   });
   // Grouped attack triggers still have creatures attacking as their cause.
   // Isshin/Wulfgar add one instance per trigger, not one per attacker.
   const attackCauses = declared.map(d => ({ type: 'attack', controller: side,
     subject: { ...d.card, typeLine: effectiveTypeLine(d.card, declaredStatics) },
     payload: { defender: d.defender, walker: !!d.walker } }));
+  // EDHREC cluster 301 — "When you next attack this turn, untap each creature
+  // you control" (All-Out Assault): this declaration is that attack.
+  const nextAttack = declared.length > 0 ? (next.turnUntapRiders || []).filter(r => r.when === 'nextAttack' && r.controller === side && r.turn === turnOrdinal(next)) : [];
+  if (nextAttack.length) {
+    const untapped = (next[fieldKey] || []).filter(c => c.tapped && !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, declaredStatics)));
+    next = applyMutations({ ...next, turnUntapRiders: next.turnUntapRiders.filter(r => !nextAttack.includes(r)),
+      logHistory: [...next.logHistory, `[Turn] ${labelFor(side)} attacks — each creature they control untaps ("${nextAttack[0].source || 'an effect'}").`] },
+    untapped.map(c => ({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false })), side, triggerCtx);
+  }
   if (declared.length > 0) {
     const res = emitEvent(next, { type: 'attackDeclared', controller: side, causes: attackCauses,
       payload: { attackers: declared.map(d => d.card.instanceId), defenders: [...new Set(declared.map(d => d.defender))], attacks: attackFacts } }, triggerCtx);

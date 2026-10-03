@@ -3736,6 +3736,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           // EDHREC cluster 266 — a blink (Thassa, Deep-Dwelling) takes the
           // creature whose entry fires again, or none.
           if ((targetedAbility.effects || []).some(e => e.kind === 'blinkTarget')) { targetId = bestBlinkTarget(legal)?.instanceId || null; break; }
+          // EDHREC cluster 301 — an untap takes a tapped creature (Fear of Missing Out).
+          if ((targetedAbility.effects || []).some(e => e.kind === 'tapTarget' && e.untap)) { targetId = (legal.find(c => c.tapped) || legal[0])?.instanceId || null; break; }
           const pick = Number.isFinite(dmgAmount) && legal.length > 1
             ? [...legal].sort((a, b) => Number(kills(b)) - Number(kills(a)) || spellManaValue({ ...b, xValue: 0 }) - spellManaValue({ ...a, xValue: 0 }))[0]
             : doubles && legal.length > 1 ? [...legal].sort((a, b) => plus(b) - plus(a))[0]

@@ -104,6 +104,7 @@ import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionS
 import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 import { BESEECH_RE, soleBeseech } from './beseechShape';
 import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
+import { isModified } from './modified';
 import { TIME_WIPE_RE, soleTimeWipe } from './timeWipeShape';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
 // the abilities module it already loads.
@@ -5008,6 +5009,21 @@ const EFFECT_TEMPLATES = [
   // progressPhase lays the rest of the turn out as a queue of steps.
   { re: /^after this main phase, there(?:'s|’s| is) an additional combat phase followed by an additional main phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'mainPhase', main: true }) },
   { re: /^after this phase, there(?:'s|’s| is) an additional combat phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'phase', main: false }) },
+  // EDHREC cluster 301 — Full Throttle: "After this main phase, there are two
+  // additional combat phases." Both follow the main phase, one after the other.
+  { re: /^after this main phase, there are two additional combat phases\.?$/i, build: () => ({ kind: 'extraCombat', after: 'mainPhase', main: false, count: 2 }) },
+  // EDHREC cluster 301 — Full Throttle's "At the beginning of each combat this
+  // turn, untap all creatures that attacked this turn." (the spell's delayed
+  // trigger for the turn) and All-Out Assault's "When you next attack this
+  // turn, untap each creature you control."
+  { re: /^at the beginning of each combat this turn, untap all creatures that attacked this turn\.?$/i, build: () => ({ kind: 'combatUntapThisTurn', filter: 'attacked' }) },
+  { re: /^when you next attack this turn, untap each creature you control\.?$/i, build: () => ({ kind: 'nextAttackUntapThisTurn' }) },
+  // EDHREC cluster 301 — All-Out Assault: "there is an additional combat phase
+  // after this phase followed by an additional main phase" (its intervening
+  // "if it's your main phase" is the trigger's).
+  { re: /^there(?:'s|’s| is) an additional combat phase after this phase,? followed by an additional main phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'phase', main: true }) },
+  // EDHREC cluster 301 — Akki Battle Squad: "untap all modified creatures you control".
+  { re: /^(?:you )?untap all modified creatures you control\.?$/i, build: () => ({ kind: 'untapAll', filter: 'modified' }) },
   { re: /^there(?:'s|’s| is) an additional combat phase after this phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'phase', main: false }) },
   { re: /^after the second main phase this turn, there(?:'s|’s| is) an additional combat phase followed by an additional main phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'secondMain', main: true }) },
   // EDHREC cluster 123 — poison counters given outright: "Each opponent gets
@@ -7502,6 +7518,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'sacrificedSubtype') return `the sacrificed creature was a ${condition.subtype}`;
   if (condition.kind === 'creatureDiedThisTurn') return 'another creature died this turn';
   if (condition.kind === 'yourMainPhase') return "it's your main phase";
+  if (condition.kind === 'firstCombatOfYourTurn') return "it's the first combat phase of your turn";
   if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
   if (condition.kind === 'totalPower') return `total power ${condition.min}+`;
   // EDHREC cluster 239 — the hideaway payoffs' conditions.
@@ -7696,6 +7713,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     : condition.keyword === 'surge' ? !!sourceCard?.surged : !!sourceCard?.spectacled;
   if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0;
   if (condition.kind === 'yourMainPhase') return !!state && state.activePlayer === asSeat(controller, 'ai') && ['main1', 'main2'].includes(String(state.currentPhase || '').toLowerCase());
+  // EDHREC cluster 301 — Tifa, Martial Artist: the turn's first combat, on its controller's turn.
+  if (condition.kind === 'firstCombatOfYourTurn') return !!state && state.activePlayer === asSeat(controller, 'ai') && (state.combatOrdinal || 1) === 1;
   if (condition.kind === 'lifeLost') {
     const lost = state?.lifeLostThisTurn;
     // No tracker in the state (a pure parse, the coverage probe) is unknowable,
@@ -8469,8 +8488,13 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 246 — Overpowering Attack: "If it's your main phase, there
   // is an additional combat phase after this phase, followed by an
   // additional main phase."
-  if (/^if it['’]s your main phase, there is an additional combat phase after this phase, followed by an additional main phase\.?$/i.test(sentence))
-    return [{ kind: 'conditional', condition: { kind: 'yourMainPhase' }, then: [{ kind: 'extraCombat', after: 'mainPhase', main: true }], raw: sentence }];
+  // EDHREC cluster 301 — and without the main phase (Grim Reaper's Sprint);
+  // Tifa, Martial Artist's "If it's the first combat phase of your turn, …".
+  const mainPhaseCombat = sentence.match(/^if it['’]s your main phase, there is an additional combat phase after this phase(,? followed by an additional main phase)?\.?$/i);
+  if (mainPhaseCombat)
+    return [{ kind: 'conditional', condition: { kind: 'yourMainPhase' }, then: [{ kind: 'extraCombat', after: 'mainPhase', main: !!mainPhaseCombat[1] }], raw: sentence }];
+  if (/^if it['’]s the first combat phase of your turn, there is an additional combat phase after this phase\.?$/i.test(sentence))
+    return [{ kind: 'conditional', condition: { kind: 'firstCombatOfYourTurn' }, then: [{ kind: 'extraCombat', after: 'phase', main: false }], raw: sentence }];
   const castSelf = sentence.match(/^if (?:you cast it|it was cast),\s*(.+)$/i);
   if (castSelf) {
     const then = parseSentence(deconjugate(castSelf[1].trim()), depth + 1);
@@ -11688,9 +11712,10 @@ const classifyClause = (clause, card, index) => {
   // the spell text it is rather than counted as a printed trigger.
   // EDHREC cluster 298 — except the turn's delayed triggers a rung creates
   // (Forth Eorlingas!'s crown: parseEffectAtoms reads it whole).
-  if (/^whenever\b[^,]*\bthis turn,/i.test(triggerText) && /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && !/\bcreature\b/i.test(card?.typeLine || '')) {
+  // EDHREC cluster 301 — and "At the beginning of each combat this turn, …" (Full Throttle).
+  if (/^(?:whenever\b[^,]*\bthis turn|at the beginning of each combat this turn),/i.test(triggerText) && /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && !/\bcreature\b/i.test(card?.typeLine || '')) {
     const delayed = parseEffectAtoms(triggerText);
-    if (delayed.length && delayed.every(e => e.kind === 'combatMonarchThisTurn'))
+    if (delayed.length && delayed.every(e => ['combatMonarchThisTurn', 'combatUntapThisTurn'].includes(e.kind)))
       return { ...base, kind: 'spell', costs: [], effects: delayed, timing: null, targetSpec: null, confidence: 'exact' };
     return { ...base, kind: 'spell', costs: [], effects: [{ kind: 'unparsed', raw: clause }], timing: null, targetSpec: null, confidence: 'unparsed' };
   }
@@ -14332,7 +14357,8 @@ const TARGETING_KINDS = {
   tuckTarget: specFor,
   // EDHREC cluster 249 — "target creature you control explores": the seat's own.
   explore: e => (e.target ? { ...specFor(e), prefersOwn: true } : null),
-  tapTarget: specFor,
+  // EDHREC cluster 301 — an untap is aimed at its controller's own (Fear of Missing Out).
+  tapTarget: e => ({ ...specFor(e), ...(e.untap ? { prefersOwn: true } : {}) }),
   combatShield:e=>e.target?specFor(e):null,
   // EDHREC cluster 63 — Reconnaissance's "target attacking creature you control".
   removeFromCombat: specFor,
@@ -18274,7 +18300,13 @@ export const toMutations = (ability, ctx = {}) => {
       // resolved (the applier reads the phase); and Combat Celebrant's exert.
       case 'extraCombat':
         out.push({ type: 'ADD_COMBAT_PHASE', after: e.after, main: !!e.main, untapAtCombat: e.untapAtCombat || null,
-          sourceName: sourceCard?.name || null, controller: asSeat(controller, 'ai') });
+          ...(e.count > 1 ? { count: e.count } : {}), sourceName: sourceCard?.name || null, controller: asSeat(controller, 'ai') });
+        break;
+      // EDHREC cluster 301 — the turn's untaps a spell or trigger creates (Full Throttle, All-Out Assault).
+      case 'combatUntapThisTurn':
+      case 'nextAttackUntapThisTurn':
+        out.push({ type: 'TURN_UNTAP_RIDER', controller: asSeat(controller, 'ai'), when: e.kind === 'combatUntapThisTurn' ? 'eachCombat' : 'nextAttack',
+          filter: e.filter || 'creatures', sourceName: sourceCard?.name || null });
         break;
       // EDHREC cluster 124 — ninjutsu's entry: the card, if it is still in
       // its owner's hand (or, for commander ninjutsu, the command zone),
@@ -20604,6 +20636,8 @@ export const toMutations = (ability, ctx = {}) => {
           if (e.filter === 'attacking') return !!c.attacking;
           if (e.filter === 'attacked') return attackedRefs.some(r => r.cardId === c.instanceId && r.enteredAt === (c.enteredAt ?? null));
           if (e.filter === 'subtype') return creatureTypeNames(c, staticsMap).includes(e.subtype);
+          // EDHREC cluster 301 — "modified" (CR 700.9): a creature with a counter on it, equipped, or enchanted by an Aura its controller controls.
+          if (e.filter === 'modified') return /\bcreature\b/i.test(tl) && isModified(state, c, asSeat(controller, 'ai'));
           return new RegExp(`\\b${e.filter.slice(0, -1)}\\b`, 'i').test(tl);
         };
         const chosen = field.filter(c => c.tapped && !c.phasedOut && admits(c));

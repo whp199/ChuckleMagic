@@ -12,7 +12,7 @@ import { allOf, seatsOf, zoneKey,liveSeats,seatIsHuman } from './seats';
 import { beginStepPriority } from './priority';
 import { hasOpenRequest } from './requests';
 import { finishBlockDeclarations } from './combatDeclarations';
-import {computeStatics} from './statics';
+import {computeStatics,effectiveStats} from './statics';
 import {isLifeLocked} from './playerProtection';
 import {getStats,hasKeywordWithStatics} from '../services/rules';
 import {validDamageAssignments,lethalAssignment} from './combatDistribution';
@@ -190,7 +190,10 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     // dying in this same damage step still sees its creatures connect.
     // EDHREC cluster 210 — the attackers that connected, for a qualified
     // batch trigger ("one or more face-down creatures you control", Yarus).
-    const attackers = batch.playerDamageByAttacker.filter(p => p.attackerSeat === attackerSeat && p.defenderSeat === defenderSeat).map(p => p.attacker);
+    // EDHREC cluster 301 — with each one's power as it dealt the damage (Tifa's "power 7 or greater").
+    const powerState = batch.beforeBattlefieldState || batch.state;
+    const attackers = batch.playerDamageByAttacker.filter(p => p.attackerSeat === attackerSeat && p.defenderSeat === defenderSeat)
+      .map(p => ({ ...p.attacker, combatPower: effectiveStats(powerState, p.attacker).power }));
     const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat, payload: { defender: defenderSeat, attackers } },
       { ...ctx,tokensData, eventBattlefieldState:batch.beforeBattlefieldState });
     next = res.state;

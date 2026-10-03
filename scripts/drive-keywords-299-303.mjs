@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster299';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-299-303', fixtures: ['edhrec-token-copies-299', 'edhrec-token-copies-300'] });
+const t = await openTable({ scenario: 'keywords-299-303', fixtures: ['edhrec-token-copies-299', 'edhrec-token-copies-300', 'edhrec-extra-combats-301'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
@@ -121,4 +121,50 @@ try {
   assert.match(JSON.stringify(copiesOf(s, 'player', 'Grizzly Bears')[0]), /haste/i, 'with haste');
   assert.ok(s.playerBattlefield.find(c => c.name === 'Mountain').tapped, '{R} paid');
   console.log("PASS 300c: Flameshadow Conjuring — the human pays {R} as the Grizzly Bears enter, for a hasty copy.");
+
+  // 301a — Full Throttle: the human casts it in the precombat main phase,
+  // then attacks the AI with the Grizzly Bears in each of the three combats
+  // that follow; the Bears untap as each combat begins.
+  await t.act('holdAi(false)');
+  await t.load({ hand: ['Full Throttle'], battlefield: ['Grizzly Bears'], mana: { R: 2, C: 4 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Full Throttle')");
+  await t.progress(`!s.stack.length&&!p&&(s.extraCombats||[]).length===1`, 'the combats');
+  s = await t.raw();
+  const aiLife = s.aiLife;
+  for (const n of [1, 2, 3]) {
+    await walk(`s.currentPhase==='declareAttackers'&&s.combatOrdinal===${n}&&!s.attackersDeclared`, `combat ${n}`, 40000);
+    s = await t.raw();
+    assert.ok(!s.playerBattlefield.find(c => c.name === 'Grizzly Bears').tapped, `the Bears untapped for combat ${n}`);
+    await t.act("attack('Grizzly Bears','ai')");
+    await walk(`s.currentPhase==='endCombat'||s.currentPhase==='main2'`, `combat ${n} damage`, 40000);
+  }
+  await walk(`s.currentPhase==='main2'&&!s.stack.length`, 'the postcombat main phase', 40000);
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, aiLife - 6, 'two damage in each of three combats');
+  await shot('301-full-throttle');
+  console.log('PASS 301a: Full Throttle — two additional combats after the main phase; the Grizzly Bears untap as each begins and deal 6 to the AI.');
+
+  // 301b — All-Out Assault: cast in the precombat main phase, it adds a
+  // combat and a main phase; the human's attackers untap as they attack, so
+  // they attack again in the regular combat.
+  await t.act('holdAi(false)');
+  await t.load({ hand: ['All-Out Assault'], battlefield: ['Grizzly Bears', 'Hill Giant'], mana: { R: 1, W: 1, B: 1, C: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('All-Out Assault')");
+  await t.progress(`!s.stack.length&&!p&&(s.extraCombats||[]).length===1`, 'the additional combat');
+  s = await t.raw();
+  const before = s.aiLife;
+  await walk(`s.currentPhase==='declareAttackers'&&s.combatOrdinal===1&&!s.attackersDeclared`, 'the first combat', 40000);
+  await t.act("attack('Grizzly Bears','Hill Giant','ai')");
+  await t.progress(`(s.turnUntapRiders||[]).length===0`, 'the untap');
+  s = await t.raw();
+  assert.ok(s.playerBattlefield.filter(c => ['Grizzly Bears', 'Hill Giant'].includes(c.name)).every(c => !c.tapped), 'untapped as they attack');
+  await walk(`s.currentPhase==='declareAttackers'&&s.combatOrdinal===2&&!s.attackersDeclared`, 'the second combat', 60000);
+  await t.act("attack('Grizzly Bears','Hill Giant','ai')");
+  await walk(`s.currentPhase==='main2'&&!s.stack.length&&s.combatOrdinal===2`, 'the second main phase', 40000);
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, before - 14, 'a 3/3 and a 4/4 twice');
+  console.log('PASS 301b: All-Out Assault — an additional combat and main phase; the attackers untap as they attack, and deal 14 to the AI over two combats.');
+  await t.act('holdAi(true)');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
