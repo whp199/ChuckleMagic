@@ -4975,7 +4975,9 @@ export const staticClauseServed = (card, sentence) => {
   // EDHREC cluster 262 — the standing any-color mana permission (the solver),
   // and Augur of Autumn's coven-gated library permission, whose condition
   // libraryCasting.js reads itself.
-  if(anyColorSpendingLine(s)||libraryCastingOf(s)?.coven)return true;
+  // EDHREC cluster 304 — every permission to cast from the top of the library
+  // (engine/libraryCasting.js), lands included where it names them (triggers.js).
+  if(anyColorSpendingLine(s)||libraryCastingOf(s))return true;
   if(equipGrantOf(s)||instantEquipOf(s)||riotGrantOf(s)||everyCreatureTypeGrantOf(s)||creatureLandGrantOf(s))return true;
   if(extraVillainousChoice(s))return true;
   // EDHREC cluster 231 — Elvish Refueler's exhaust permission (engine/exhaust.js, read by validateCosts).

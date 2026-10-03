@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.64.0: cluster 304 — casting from the top of
+the library (2026-10-03).** [The
+milestone](milestones/edhrec-top-casting-304.md): casting from the top of the
+library: the typed permissions (Conspicuous Snoop, Sigarda, Font of Blessings,
+Korlessa, Emperor Mihail II, Hakoda, Mm'menon), Thundermane Dragon's haste,
+Glarb's mana value, Assemble the Players' once each turn and Fortune Teller's
+Talent's level 2; The Reality Chip's permission is claimed. Top 3,000 5,409 →
+5,410 served rows (2,745 executable, unchanged); top 5,000 8,344 → 8,355
+served rows (4,134 executable, unchanged). 14,929 passing tests plus one
+expected failure across 861 files; the browser drive and a four-seat Practice
+game (162 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: 305 (Equipment bonuses).
+
 **Release 0.64.0 — Copies and Combats (2026-10-03).** [The release
 notes](milestones/copies-and-combats-0640.md): clusters 299 (token copies of
 targets), 300 (token copies for the turn), 301 (untaps and additional

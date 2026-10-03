@@ -26,6 +26,7 @@
 
 import { opponentsOf, labelFor, zoneKey } from '../engine/seats';
 import { liveStationText } from '../engine/station';
+import { classGatedLines } from '../engine/classLevels';
 
 /** The live opponent with the lowest life; ties to turn order after the controller. */
 const lowestLifeOpponent = (state, controller) => {
@@ -354,7 +355,9 @@ export const canPlayLandsFromGraveyard = (battlefield) =>
  * it) and claimed as statics on that basis.
  */
 // EDHREC cluster 176 — and "… and cast Bird spells …" (Traveling Chocobo).
-const LANDS_FROM_TOP_RE = /\byou may play lands(?: and cast (?:[A-Z][a-z]+ )?spells)? from the top of your library\b/i;
+// EDHREC cluster 304 — and Glarb's "spells with mana value 4 or greater", and
+// Fortune Teller's Talent's "play cards" (lands among them).
+const LANDS_FROM_TOP_RE = /\byou may play (?:lands(?: and cast (?:[A-Z][a-z]+ )?spells(?: with mana value \d+ or greater)?)?|cards) from the top of your library\b/i;
 const TOP_REVEALED_RE = /\b(?:play with the top card of your library revealed|you may look at the top card of your library any time)\b/i;
 export const topLandPlayServed = (sentence) => LANDS_FROM_TOP_RE.test(String(sentence || ''));
 export const topRevealedServed = (sentence) => TOP_REVEALED_RE.test(String(sentence || ''));
@@ -362,9 +365,12 @@ export const topRevealedServed = (sentence) => TOP_REVEALED_RE.test(String(sente
 // Reality Chip) grants it only while it is.
 // EDHREC cluster 262 — and Crystal Skull's historic lands, for a historic `card`.
 const HISTORIC_FROM_TOP_RE = /^you may play historic lands and cast historic spells from the top of your library\b/i;
-export const canPlayLandsFromTop = (battlefield, card = null) =>
-  (battlefield || []).some(c => String(c?.rulesText || '').split('\n').some(line => LANDS_FROM_TOP_RE.test(line) &&
-    (!/^as long as .+? is attached to a creature,/i.test(line.trim()) || !!c.attachedTo) ||
+// EDHREC cluster 304 — a Class's lines up to its level, and "As long as you've
+// cast a spell this turn" asked of the game when the caller hands it over.
+export const canPlayLandsFromTop = (battlefield, card = null, { state = null, controller = null } = {}) =>
+  (battlefield || []).some(c => classGatedLines(c).some(line => LANDS_FROM_TOP_RE.test(line) &&
+    (!/^as long as .+? is attached to a creature,/i.test(line.trim()) || !!c.attachedTo) &&
+    (!/^as long as you['’]ve cast a spell this turn,/i.test(line.trim()) || (Number(state?.spellsCastThisTurn?.[controller]?.all) || 0) > 0) ||
     !!card && HISTORIC_FROM_TOP_RE.test(line.trim()) && /\b(?:artifact|legendary|saga)\b/i.test(card.typeLine || '')));
 export const topCardRevealed = (battlefield) =>
   (battlefield || []).some(c => TOP_REVEALED_RE.test(String(c?.rulesText || '')) || LANDS_FROM_TOP_RE.test(String(c?.rulesText || '')));

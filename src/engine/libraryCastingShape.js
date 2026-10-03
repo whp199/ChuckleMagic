@@ -20,6 +20,23 @@ export const libraryCastingOf = line => {
  // or more creatures with different powers, you may cast creature spells …".
  const coven=text.match(/^coven\s*[—–-]\s*as long as you control three or more creatures with different powers, (you may .+)$/i);
  if(coven){const inner=libraryCastingOf(coven[1].replace(/^./,c=>c.toUpperCase()));return inner?{...inner,coven:true}:null;}
+ // EDHREC cluster 304 — the typed permissions without lands: "You may cast
+ // Goblin spells …" (Conspicuous Snoop), "… Angel spells and Human spells …"
+ // (Sigarda, Font of Blessings), "… artifact spells …" (Mm'menon); creature
+ // spells by power, with Thundermane Dragon's haste or Assemble the Players'
+ // once each turn; Glarb's mana value; Fortune Teller's Talent's cards once a
+ // spell was cast this turn.
+ const subtypes=text.match(/^[Yy]ou may cast ([A-Z][a-z]+) spells(?: and ([A-Z][a-z]+) spells)? from the top of your library\.?$/);
+ if(subtypes)return {subtypes:[subtypes[1],subtypes[2]].filter(Boolean).map(s=>s.toLowerCase())};
+ const cardType=text.match(/^you may cast (artifact|enchantment|instant|sorcery|planeswalker) spells from the top of your library\.?$/i);
+ if(cardType)return {cardType:cardType[1].toLowerCase()};
+ const power=text.match(/^you may cast creature spells with power (\d+) or greater from the top of your library\.(?: if you cast a creature spell this way, it gains haste until end of turn\.?)?$/i);
+ if(power)return {creature:true,minPower:Number(power[1]),...(/gains haste/i.test(text)?{haste:true}:{})};
+ const mv=text.match(/^you may play lands and cast spells with mana value (\d+) or greater from the top of your library\.?$/i);
+ if(mv)return {any:true,minMv:Number(mv[1])};
+ const once=text.match(/^once each turn, you may cast a creature spell with power (\d+) or less from the top of your library\.?$/i);
+ if(once)return {creature:true,maxPower:Number(once[1]),oncePerTurn:true};
+ if(/^as long as you['’]ve cast a spell this turn, you may play cards from the top of your library\.?$/i.test(text))return {any:true,ifCastThisTurn:true};
  const creature=text.match(/^you may cast creature spells( of the chosen type)? from the top of your library\.?$/i);
  return creature?{creature:true,chosenType:!!creature[1]}:null;
 };

@@ -72,6 +72,7 @@ import { quotedEmblemTriggersFor, emblemStormCount, withoutEmblemQuotes } from '
 import { infinityGatedText } from './harness';
 import { consumeNextCast } from './nextCast';
 import { applyCastRiders } from './castRiders';
+import { recordTopCast } from './libraryCasting';
 import { restoreGainedText } from './gainedText';
 import {equippedAbilityCopyOf,activationCopyOf,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
@@ -3108,6 +3109,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   if(isCast&&(withSpell.nextCastDelayed||[]).length)withSpell=consumeNextCast(withSpell,stackItem);
   // EDHREC cluster 274 — the spent-mana riders the cast picked up (engine/castRiders.js).
   if(isCast&&stackItem.card?.castManaRiders?.length)withSpell=applyCastRiders(withSpell,stackItem);
+  // EDHREC cluster 304 — the permission a cast from the top of the library used (engine/libraryCasting.js).
+  if(isCast&&stackItem.castFrom==='library')withSpell=recordTopCast(withSpell,stackItem);
   if (stackItem.isTrigger || stackItem.card?.isTrigger || stackItem.card?.isAbility || (stackItem.card?.isCopy && !stackItem.castFrom)) {
     // Triggers reach the stack DURING a resolution, and CR 117.3b already
     // hands priority to the active player once that resolution finishes.

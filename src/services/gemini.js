@@ -928,7 +928,7 @@ ${(() => {
   // drop it may be, under "you may play lands from the top of your library".
   const top = (gameState.aiLibrary || [])[0];
   if (!top || !topCardRevealed(gameState.aiBattlefield)) return '';
-  const playable = canPlayLandsFromTop(gameState.aiBattlefield, top) && hasLandFace(top);
+  const playable = canPlayLandsFromTop(gameState.aiBattlefield, top, { state: gameState, controller: 'ai' }) && hasLandFace(top);
   return `
 -- TOP CARD OF YOUR LIBRARY (AI, revealed by a permanent you control) --
 ${formatZone([top], false, 'ai')}${playable ? '\nIt is a land you may PLAY_LAND from the top of your library (counts as your land drop); use its id.' : ''}`;

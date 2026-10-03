@@ -7455,7 +7455,7 @@ export const ghostHandEntries = (state, controller) => {
   // next one by construction.
   const libraryKey = zoneKey(asSeat(controller, 'ai'), 'Library');
   const top = (state?.[libraryKey] || [])[0];
-  const landFromTop = top && canPlayLandsFromTop(state?.[fieldKey], top) && hasLandFace(top)
+  const landFromTop = top && canPlayLandsFromTop(state?.[fieldKey], top, { state, controller: asSeat(controller, 'ai') }) && hasLandFace(top)
     ? [{ card: top, zone: 'library', option: null, permission: false, landPlay: true }]
     : [];
   const spellFromTop = top && canCastFromTop(state,top,controller) ? [{card:top,zone:'library',option:null,permission:true}] : [];

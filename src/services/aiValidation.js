@@ -653,7 +653,7 @@ export const validateAiAction = (state, action) => {
         // EDHREC cluster 242 — a land discarded this turn, by its mayhem.
         (state.aiGraveyard || []).find(c => c.instanceId === action.cardId && mayhemLandPlayable(state, c, 'ai')) ||
         // 0.8.0 S6 — the top of the library under Oracle of Mul Daya's grant.
-        (canPlayLandsFromTop(state.aiBattlefield, libraryTop) && libraryTop?.instanceId === action.cardId &&
+        (canPlayLandsFromTop(state.aiBattlefield, libraryTop, { state, controller: 'ai' }) && libraryTop?.instanceId === action.cardId &&
           hasLandFace(libraryTop) ? libraryTop : null);
       if (!candidate) {
         return { ok: false, reason: `PLAY_LAND: card ${action.cardId} is not in the AI's hand (or playable from exile, its graveyard, or the top of its library).`, action };

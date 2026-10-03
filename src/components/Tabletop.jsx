@@ -6495,7 +6495,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.8.0 S6 — a land played from the TOP OF THE LIBRARY (Oracle of Mul
       // Daya, Courser of Kruphix): only the top card, only under the grant.
       const fromTop = (prev.playerLibrary || [])[0]?.instanceId === card.instanceId;
-      if (fromTop && !sandboxMode && !canPlayLandsFromTop(prev.playerBattlefield, card)) {
+      if (fromTop && !sandboxMode && !canPlayLandsFromTop(prev.playerBattlefield, card, { state: prev, controller: 'player' })) {
         return {
           ...prev,
           logHistory: [...prev.logHistory, `[Rules] "${card.name}" cannot be played from the top of your library — nothing you control allows it.`]
