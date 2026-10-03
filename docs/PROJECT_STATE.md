@@ -1,5 +1,20 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.60.0: cluster 287 — coin flips
+(2026-10-03).** [The milestone](milestones/edhrec-coin-flips-287.md): the
+engine flips coins (`engine/coins.js`): Krark's Thumb doubles the coins of a
+flip and keeps a won one, each result is logged first, "If you win/lose the
+flip", "for each flip you won" and coins that come up heads read it, and
+"Whenever you win a coin flip" / "Whenever a player wins a coin flip" trigger
+on each win (The Gold Saucer, Tavern Scoundrel, Krark, the Thumbless, Mirror
+March, Okaun, Zndrsplt, Chance Encounter, Sorcerer's Strongbox, Stitch in
+Time, Bottle of Suleiman, Crazed Firecat, Mana Crypt, Frenetic Efreet, Molten
+Birth, Mijae Djinn, Scoria Wurm, Planar Chaos, Ral Zarek). Top 3,000 5,378 →
+5,379 served rows; top 5,000 4,068 → 4,071 executable, 8,214 → 8,220 served
+rows. 14,661 passing tests plus one expected failure across 844 files; the
+browser drive and a four-seat Practice game (133 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 288.
+
 **Development checkpoint after 0.60.0: cluster 286 — attack triggers:
 attacking tokens, pumps and damage (2026-10-03).**
 [The milestone](milestones/edhrec-attack-triggers-286.md): attack triggers

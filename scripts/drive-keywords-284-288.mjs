@@ -4,12 +4,14 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster284';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-284-288', fixtures: ['edhrec-turn-conditions-284', 'edhrec-cast-sized-285', 'edhrec-attack-triggers-286'] });
+const t = await openTable({ scenario: 'keywords-284-288', fixtures: ['edhrec-turn-conditions-284', 'edhrec-cast-sized-285', 'edhrec-attack-triggers-286', 'edhrec-coin-flips-287'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 const option = async re => { await button(re); await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve'); await button('/^Resolve [(]1/'); };
 // Passes priority (and steps on) for the human until `condition` holds.
+// The page's coin: Math.random below one half wins a flip (services/gameEngine flipCoin).
+const coin = async value => t.cdp.evaluate(`window.__chuckleRandom=window.__chuckleRandom||Math.random;Math.random=${value === null ? 'window.__chuckleRandom' : `()=>${value}`};`);
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -111,4 +113,45 @@ try {
   assert.deepEqual(s.playerLibrary.slice(0, 4).map(c => c.name), Array(4).fill('Plains'), 'the rest on the bottom');
   await shot('286-muxus');
   console.log('PASS 286b: Muxus — the two Raging Goblins among the top six enter; the second Muxus and the rest go to the bottom.');
+
+  // 287a — The Gold Saucer with Tavern Scoundrel and Chance Encounter: the
+  // human's flip, won, makes a Treasure, Tavern Scoundrel's trigger two more,
+  // and Chance Encounter a luck counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['The Gold Saucer', 'Tavern Scoundrel', 'Chance Encounter', 'Mountain', 'Mountain'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  s = await t.raw();
+  const saucerId = idOf(s, 'playerBattlefield', 'The Gold Saucer');
+  await coin(0.1);
+  await t.cdp.evaluate(`document.querySelector('[data-cm-card=${JSON.stringify(saucerId)}] .mtg-card-container').click();`);
+  await t.cdp.until(`const b=document.getElementById(${JSON.stringify(`btn-activate-${saucerId}`)});return !!b&&!b.disabled;`, 5000, 'the flip ability');
+  await t.sleep(400); // the menu swallows a click inside 250 ms of opening
+  await t.cdp.evaluate(`document.getElementById(${JSON.stringify(`btn-activate-${saucerId}`)}).click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&/Treasure/.test(c.name)).length===3`, 'three Treasures');
+  await coin(null);
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.logHistory.some(l => /\[Coin\] PLAYER flips a coin for "The Gold Saucer": won\./.test(l)), 'the flip is logged');
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Chance Encounter').counters?.luck, 1, 'a luck counter');
+  await shot('287-gold-saucer');
+  console.log("PASS 287a: The Gold Saucer — the human's won flip makes a Treasure, Tavern Scoundrel two more, and Chance Encounter gets a luck counter.");
+
+  // 287b — Krark, the Thumbless: the human's Lightning Bolt at the AI's Craw
+  // Wurm; a lost flip returns the Bolt to the human's hand, a won flip copies
+  // it and the two Bolts kill the Wurm.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Krark, the Thumbless', 'Mountain', 'Mountain'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Craw Wurm'] } });
+  await coin(0.9);
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Craw Wurm', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Lightning Bolt')`, 'the Bolt back in hand');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiBattlefield.find(c => c.name === 'Craw Wurm').damageMarked || 0, 0, 'the Wurm untouched');
+  await coin(0.1);
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Craw Wurm', 'ai');
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Craw Wurm')`, 'two Bolts kill the Wurm');
+  await coin(null);
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.logHistory.some(l => /\[Copy\] PLAYER copies "Lightning Bolt" with "Krark, the Thumbless"/.test(l)), 'the copy');
+  console.log("PASS 287b: Krark — the human's lost flip returns the Bolt to hand; the won flip copies it and the two Bolts kill the Craw Wurm.");
 } finally { await t.close(); }

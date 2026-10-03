@@ -24,6 +24,7 @@ import {isDrawParkKey,isInstructionParkKey} from './resumers';
 import {lookData,lookChoice,aiLookOrder,commitLookOrder} from './lookTop';
 import {exploreAiOrder} from './explore';
 import {clashOpponentOf,clashValueOf,clashKeepsOnTop} from './clash';
+import { performFlips, flipLogLine } from './coins';
 import {bloodthirstCounters} from './bloodthirst';
 import {bolsterCandidates,bestBolsterTarget} from './bolster';
 import './lookResolution';
@@ -2389,6 +2390,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         const { afterDiscardOf, ...parked } = rawMut, req = updated.pendingDiscardRequest;
         if (!(req.thenMutations || []).length) logs.push(`${labelFor(afterDiscardOf)} will finish "${resolvingCard?.name || ctx.resolvingCard?.name || 'the ability'}" once the discard is chosen.`);
         updated.pendingDiscardRequest = { ...req, thenMutations: [...(req.thenMutations || []), parked] };
+        return;
+      }
+      // EDHREC cluster 287 — "for each flip you won": the flip this ability
+      // just made decides how many. A numbered mutation is scaled (one event:
+      // "put a +1/+1 counter … for each flip you won" is one counter event);
+      // any other is applied once per won flip (Mirror March's copies).
+      if (rawMut.perFlipWon) {
+        const plain = { ...rawMut }, wins = updated.lastCoinFlip?.wins || 0;
+        delete plain.perFlipWon;
+        if (!wins) { logs.push(`${resolvingCard?.name || ctx.resolvingCard?.name || 'This ability'}: no flip was won — no effect.`); return; }
+        const sized = Number.isFinite(plain.amount) ? [{ ...plain, amount: plain.amount * wins }] : Array.from({ length: wins }, () => plain);
+        updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, sized, controller, { ...ctx, resolvingCard: null });
+        logs.push(...(updated.logHistory || [])); updated = { ...updated, logHistory: [] };
         return;
       }
       const withSource = rawMut.type === 'DAMAGE_CREATURE' || (rawMut.type === 'CHANGE_LIFE' && rawMut.isDamage)
@@ -5315,6 +5329,41 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               labels:['Keep it on top','Put it on the bottom'],min:1,max:1,resumeKey:'clash',remainingSeats:[],answers:[],
               payload:{seat,cardId:c.instanceId,continuations:[],previousStack:state.stack||[],sourceName:name}};
           }
+          break;
+        }
+        // EDHREC cluster 287 — coin flips (engine/coins.js): flipped through
+        // every Krark's Thumb and logged first; `lastCoinFlip` is what "If you
+        // win the flip" and "for each flip you won" read, and each won flip is
+        // a `coinFlipWon` event. A coin that only comes up heads wins nothing.
+        case 'COIN_FLIP': {
+          const me=asSeat(mut.controller||controller,'ai'),name=mut.sourceName||resolvingCard?.name||'Coin flip';
+          // No flip, no result: neither branch reads an older one.
+          if(!liveSeats(updated).includes(me)){delete updated.lastCoinFlip;break;}
+          const result=performFlips(updated,me,{count:mut.count??1,untilLose:!!mut.untilLose});
+          logs.push(flipLogLine(result,{controller:me,label:name,untilLose:!!mut.untilLose,heads:!!mut.heads}));
+          updated.lastCoinFlip={controller:me,won:result.won,wins:result.wins,losses:result.losses,turn:turnOrdinal(updated)};
+          if(!mut.heads)for(let i=0;i<result.wins;i+=1){
+            const fired=emitEvent({...updated,logHistory:logs.splice(0)},{type:'coinFlipWon',controller:me,subject:null},{...ctx,deferTriggerAnnouncement:true});
+            logs.push(...fired.state.logHistory);updated={...fired.state,logHistory:[]};
+          }
+          break;
+        }
+        // EDHREC cluster 287 — "return that spell to its owner's hand" (Krark,
+        // the Thumbless's lost flip): the spell leaves the stack for its
+        // owner's hand, as a countered one leaves for the graveyard; a copy
+        // ceases to exist.
+        case 'RETURN_STACK_ITEM_TO_HAND': {
+          const target=(updated.stack||[]).find(s=>s.instanceId===mut.stackItemId||s.card?.instanceId===mut.stackItemId);
+          if(!target){logs.push('The spell was no longer on the stack.');break;}
+          updated=rememberCopiedStackItem(updated,target);
+          updated.stack=(updated.stack||[]).filter(item=>item.instanceId!==target.instanceId);
+          const card=target.card;
+          const isCard=card&&!target.isAbility&&!target.isTrigger&&!target.isCopy&&!card.isAbility&&!card.isTrigger&&!card.isCopy;
+          if(isCard){
+            const owner=ownerOf(card,target.controller);
+            if(!isEliminated(updated,owner)){const hand=zoneKey(owner,'Hand');updated[hand]=[...(updated[hand]||[]),restoreCastFace(endBestow(card))];}
+            logs.push(`"${card.name}" leaves the stack and returns to its owner's hand.`);
+          }else logs.push(`"${card?.name||'The copy'}" leaves the stack and ceases to exist.`);
           break;
         }
         // EDHREC cluster 256 — "return <this spell> to its owner's hand" (a

@@ -85,6 +85,13 @@ export const rollDice = (count = 1, sides = 20) =>
   Array.from({ length: Math.max(1, parseInt(count, 10) || 1) }, () => rollDie(sides));
 
 /**
+ * EDHREC cluster 287 — one coin: true when the flipper wins (or it comes up
+ * heads). The same single source of randomness as the dice, for the same
+ * reason; callers go through engine/coins.js, which logs the result first.
+ */
+export const flipCoin = () => Math.random() < 0.5;
+
+/**
  * Initial empty mana pool
  */
 export const createEmptyManaPool = () => ({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });

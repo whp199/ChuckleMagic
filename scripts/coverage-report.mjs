@@ -1446,6 +1446,8 @@ const classifyFaceAbilities = (card, engine) => {
     //     entry replacement enterBattlefield runs.
     if (engine.dice?.ownsDiceModifier?.(clauseCard(a))) return { text, served: true, by: 'dice' };
     if (engine.dice?.diceEntrySeed?.(clauseCard(a))) return { text, served: true, by: 'dice' };
+    // EDHREC cluster 287 — Krark's Thumb, which performFlips consults on every flip.
+    if (engine.coins?.ownsCoinModifier?.(clauseCard(a))) return { text, served: true, by: 'coins' };
     // 0.7.19 — the roll-two-choose SPELL is one ability wearing three
     // sentences, and it is served by the dice rung rather than by an emitter.
     if (A.soleRollTwoChoose?.(a)) return { text, served: true, by: 'dice' };

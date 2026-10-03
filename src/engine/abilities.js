@@ -4017,7 +4017,8 @@ const EFFECT_TEMPLATES = [
   {
     // "That token gains haste." — a rider on the token the sentence before
     // it created; the emitter writes the keyword into that token's text.
-    re: /^that token gains (.+?)( until end of turn)?\.?$/i,
+    // EDHREC cluster 287 — and "Those tokens gain haste." (Mirror March).
+    re: /^(?:that token gains|those tokens gain) (.+?)( until end of turn)?\.?$/i,
     build: (m) => {
       const parsed = parseKeywordList(m[1]);
       return parsed && parsed.keywords.length > 0 && !(parsed.protection && parsed.protection.length)
@@ -7374,6 +7375,8 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'emergePaid') return "this creature's emerge cost was paid";
   if (condition.kind === 'altKeywordPaid') return `its ${condition.keyword} cost was paid`;
   if (condition.kind === 'wonClash') return 'you won the clash';
+  if (condition.kind === 'wonFlip') return 'the flip was won';
+  if (condition.kind === 'lostFlip') return 'the flip was lost';
   if (condition.kind === 'creatureDiedThisTurn') return 'another creature died this turn';
   if (condition.kind === 'yourMainPhase') return "it's your main phase";
   if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
@@ -7538,6 +7541,10 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // EDHREC cluster 254 — and surge's and spectacle's.
   // EDHREC cluster 256 — "If you win" a clash: the clash this controller just made.
   if (condition.kind === 'wonClash') return state?.lastClash?.controller === asSeat(controller, 'ai') && !!state.lastClash.won;
+  // EDHREC cluster 287 — the flip this ability just made (engine/coins.js),
+  // whoever flipped it ("If they lose the flip", Planar Chaos).
+  if (condition.kind === 'wonFlip') return !!state?.lastCoinFlip && !!state.lastCoinFlip.won;
+  if (condition.kind === 'lostFlip') return !!state?.lastCoinFlip && !state.lastCoinFlip.won;
   if (condition.kind === 'altKeywordPaid') return condition.keyword === 'prowl' ? !!sourceCard?.prowled : condition.keyword === 'freerunning' ? !!sourceCard?.freerun
     : condition.keyword === 'surge' ? !!sourceCard?.surged : !!sourceCard?.spectacled;
   if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0;
@@ -7675,6 +7682,53 @@ const parseSentence = (sentence, depth = 0) => {
     const sized = head.map(a => (a.amount === 'X' && !a.xFrom ? { ...a, xFrom: { kind: 'colorsSpent' } } : a));
     if (sized.length && !sized.some(a => a.kind === 'unparsed') && sized.some(a => a.xFrom?.kind === 'colorsSpent')) return sized;
   }
+  // EDHREC cluster 287 — coin flips (engine/coins.js; mutations.js
+  // COIN_FLIP). Read before every other "If …" and "for each", which would
+  // claim the branch or read a count:
+  //   "Flip a coin", "flip a coin until you lose a flip", "Flip five coins",
+  //   "that player flips a coin" (Planar Chaos: the caster flips);
+  //   "If you win the flip, …" / "If you lose the flip, …" ("they" for the
+  //   caster) read the flip just made (`lastCoinFlip`);
+  //   "For each flip you won, …" / "… for each flip you won" / "… for each
+  //   coin that comes up heads" apply once per won flip (or heads).
+  if (/^flip a coin( until you lose a flip)?\.?$/i.test(sentence))
+    return [{ kind: 'coinFlip', ...(/until/i.test(sentence) ? { untilLose: true } : {}), raw: sentence }];
+  { const coins = sentence.match(new RegExp(`^flip ${COUNT_RE} coins\\.?$`, 'i')), n = coins && toCount(coins[1]);
+    if (Number.isInteger(n) && n > 1) return [{ kind: 'coinFlip', count: n, raw: sentence }]; }
+  if (/^that player flips a coin\.?$/i.test(sentence)) return [{ kind: 'coinFlip', flipper: 'subjectController', raw: sentence }];
+  { const branch = sentence.match(/^if (?:you|they) (win|lose) the flip, (.+?)\.?$/i);
+    if (branch && depth < 6) {
+      const then = parseSentence(branch[2].trim(), depth + 1);
+      return then.length && !then.some(a => a.kind === 'unparsed')
+        ? [{ kind: 'conditional', condition: { kind: /win/i.test(branch[1]) ? 'wonFlip' : 'lostFlip' }, then, live: true, raw: sentence }]
+        : [{ kind: 'unparsed', raw: sentence }];
+    } }
+  { const perFlip = sentence.match(/^(?:for each (flip you won|coin that comes up heads), (.+?)|(.+?) for each (flip you won|coin that comes up heads))\.?$/i);
+    if (perFlip && depth < 6) {
+      const inner = parseSentence((perFlip[2] || perFlip[3]).trim(), depth + 1), heads = /heads/i.test(perFlip[1] || perFlip[4]);
+      return inner.length && !inner.some(a => a.kind === 'unparsed' || a.perFlipWon)
+        ? inner.map(a => ({ ...a, perFlipWon: true, ...(heads ? { heads: true } : {}), raw: sentence }))
+        : [{ kind: 'unparsed', raw: sentence }];
+    } }
+  // Two instructions in one sentence: "Create two 1/1 red Elemental creature
+  // tokens, then flip a coin" (Molten Birth), "sacrifice this artifact and
+  // draw three cards" (Sorcerer's Strongbox's win), "remove this creature from
+  // combat and tap it" (Mijae Djinn's loss).
+  { const pair = sentence.match(/^(.+?), then (flip a coin(?: until you lose a flip)?)\.?$/i) ||
+      sentence.match(/^(sacrifice this (?:artifact|creature|enchantment|permanent)) and (draw (?:a|one|two|three|four|five|\d+) cards?)\.?$/i);
+    if (pair && depth < 6) {
+      const a = parseSentence(pair[1].trim(), depth + 1), b = parseSentence(pair[2].trim(), depth + 1);
+      if (a.length && b.length && ![...a, ...b].some(x => x.kind === 'unparsed')) return [...a, ...b];
+    } }
+  if (/^remove this creature from combat and tap it\.?$/i.test(sentence))
+    return [{ kind: 'removeSelfFromCombat', raw: sentence }, { kind: 'tapSelf', raw: sentence }];
+  // Okaun: "double Okaun's power and toughness until end of turn".
+  { const doubled = sentence.match(/^[Dd]ouble ([A-Z][\w'’ ,-]*?|this creature)['’]s power and toughness until end of turn\.?$/);
+    if (doubled) return [{ kind: 'doublePower', who: 'self', toughness: true, ...(/^this creature$/i.test(doubled[1]) ? {} : { on: doubled[1].trim() }), raw: sentence }]; }
+  // Frenetic Efreet: "this creature phases out" (its own).
+  if (/^this creature phases out\.?$/i.test(sentence)) return [{ kind: 'phaseOutSelf', raw: sentence }];
+  // Krark, the Thumbless: "return that spell to its owner's hand" — the cast spell.
+  if (/^return that spell to its owner['’]s hand\.?$/i.test(sentence)) return [{ kind: 'returnSubjectSpellToHand', raw: sentence }];
   // EDHREC cluster 273 — "This creature gains "<ability>"" with no duration
   // (Summon: Primal Odin's Zantetsuken): the permanent keeps the quoted
   // ability while it remains this object (engine/gainedText.js). Read before
@@ -8582,6 +8636,10 @@ const parseSentence = (sentence, depth = 0) => {
       const retried = parseSentence(`you ${may[1].trim()}`, depth + 1);
       if (!retried.some(a => a.kind === 'unparsed')) inner = retried;
     }
+    // EDHREC cluster 287 — "you may flip a coin" (Goblin Bomb): a choice
+    // ahead of the flip's branches that no rung asks yet, so it stays unread
+    // rather than flipping for everyone.
+    if (inner.some(a => a.kind === 'coinFlip')) return [{ kind: 'unparsed', raw: sentence }];
     if (inner.some(a => a.kind === 'unparsed' || isSelfCost(a))) {
       return [{ kind: 'unparsed', raw: sentence }];
     }
@@ -15583,7 +15641,9 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+// EDHREC cluster 287 — and a coin flip ('coinFlip'): made as the ability
+// resolves from the stack, the players able to respond before it.
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -18021,9 +18081,11 @@ export const toMutations = (ability, ctx = {}) => {
         found = found.filter(Boolean);
         if (!found.length) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The effect'}: no creature to double.` }); break; }
         for (const c of found) {
-          const power = effectiveStats(state, c).power;
-          if (!Number.isFinite(power) || power === 0) { out.push({ type: 'LOG_MESSAGE', message: `"${c.name}" has no power to double.` }); continue; }
-          out.push({ type: 'GRANT_TEMP', cardIds: [c.instanceId], tempPower: power, tempToughness: 0 });
+          const { power, toughness } = effectiveStats(state, c);
+          // EDHREC cluster 287 — "double Okaun's power and toughness": both.
+          const tough = e.toughness && Number.isFinite(toughness) ? toughness : 0;
+          if ((!Number.isFinite(power) || power === 0) && !tough) { out.push({ type: 'LOG_MESSAGE', message: `"${c.name}" has no power to double.` }); continue; }
+          out.push({ type: 'GRANT_TEMP', cardIds: [c.instanceId], tempPower: Number.isFinite(power) ? power : 0, tempToughness: tough });
         }
         break;
       }
@@ -19600,6 +19662,29 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       // EDHREC cluster 256 — clash: one CLASH (its opponent the defending
       // player when the text names it), and a named self-return.
+      // EDHREC cluster 287 — a coin flip (engine/coins.js, mutations.js
+      // COIN_FLIP): its controller's, or the caster's ("that player flips a
+      // coin", Planar Chaos). Coins read as heads when a later instruction
+      // counts heads (Ral Zarek): nobody wins those.
+      case 'coinFlip': {
+        if (!state) break;
+        const flipper = e.flipper === 'subjectController' ? ctx.subjectController : controller;
+        if (!flipper || isEliminated(state, flipper)) break;
+        const heads = (effects || []).slice(idx + 1).some(a => a.perFlipWon && a.heads);
+        out.push({ type: 'COIN_FLIP', controller: asSeat(flipper, 'ai'), ...(e.count > 1 ? { count: e.count } : {}),
+          ...(e.untilLose ? { untilLose: true } : {}), ...(heads ? { heads: true } : {}), sourceName: sourceCard?.name || null });
+        break;
+      }
+      case 'phaseOutSelf':
+        if (state && sourceCard?.instanceId && findPermanent(state, sourceCard.instanceId)) out.push({ type: 'PHASE_OUT', cardIds: [sourceCard.instanceId] });
+        break;
+      case 'removeSelfFromCombat':
+        if (sourceCard?.instanceId) out.push({ type: 'REMOVE_FROM_COMBAT', cardId: sourceCard.instanceId });
+        break;
+      case 'returnSubjectSpellToHand':
+        // The spell whose cast fired this trigger, by its stack id (as counterSubjectSpell).
+        if (ctx.stackInstanceId) out.push({ type: 'RETURN_STACK_ITEM_TO_HAND', stackItemId: ctx.stackInstanceId });
+        break;
       case 'clash':
         if (state) out.push({ type: 'CLASH', controller: asSeat(controller, 'ai'), ...(e.defending && (ctx.defender ?? ctx.payload?.defender) ? { opponent: ctx.defender ?? ctx.payload?.defender } : {}), sourceName: sourceCard?.name });
         break;
@@ -20348,6 +20433,9 @@ export const toMutations = (ability, ctx = {}) => {
       const before = out.length;
       emitOne(atoms[idx], idx, atoms);
       tagCasualtyWriter(atoms[idx], before);
+      // EDHREC cluster 287 — "for each flip you won": the applier repeats or
+      // scales these by the flip the ability just made.
+      if (atoms[idx].perFlipWon) for (let k = before; k < out.length; k += 1) out[k] = { ...out[k], perFlipWon: true };
       if (parked && !parked.claimed.has(atoms)) {
         parked.mutation.payload.atoms.push(...atoms.slice(idx + 1));
         parked.claimed.add(atoms);

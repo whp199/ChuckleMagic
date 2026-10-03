@@ -395,6 +395,9 @@ export const loadEngine = async () => {
     // engine/dice.js and by nothing the compiler can see, so the report has to
     // ask that module directly (the handSize/equipment precedent).
     dice: await server.ssrLoadModule('/src/engine/dice.js'),
+    // EDHREC cluster 287 — Krark's Thumb, the coin flip's replacement, is
+    // executed by engine/coins.js the same way.
+    coins: await server.ssrLoadModule('/src/engine/coins.js'),
     // EDHREC cluster 139 — a gift gate has no emitter of its own; the report
     // asks the promised form (Starfall Invocation's return) as well.
     gift: await server.ssrLoadModule('/src/engine/gift.js'),

@@ -3762,6 +3762,23 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
   }
 
+  // EDHREC cluster 287 — a cast trigger that flips a coin and acts on the
+  // cast spell in its branches: Krark, the Thumbless returns it to its
+  // owner's hand or copies it (the copy keeps its targets), Planar Chaos has
+  // its caster flip and counters it. The spell is the one whose cast fired
+  // the trigger, by the stack id its payload carries.
+  // An ability with a clause it cannot read is not this rung's (Ral, Monsoon
+  // Mage's return transformed): it falls through to be reported, not run in part.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType === 'cast' &&
+      (card.ability?.effects || []).some(e => e.kind === 'coinFlip') && !(card.ability.effects || []).some(e => e.kind === 'unparsed')) {
+    const spellItem = findStackSpell(state, item.triggerContext.payload?.stackInstanceId, item.instanceId);
+    const live = spellItem && isSpellEntry(spellItem) ? spellItem.instanceId : null;
+    const muts = toMutations(card.ability, { state, controller, sourceCard: card.originalCard,
+      subject: item.triggerContext.subject || null, subjectController: item.triggerContext.subjectController || null,
+      ...(live ? { stackInstanceId: live, copyStackItemId: live } : {}) });
+    if (muts.length) return { handled: true, state: applyMutations({ ...popStack(state) }, muts, controller, { ...ctx, resolvingCard: card }) };
+  }
+
   // 0.7.20 ZG — two SPELL shapes the decision channel already served for
   // triggers and activated abilities, and no spell could reach:
   //   · flat damage to "any target" (Lightning Bolt) — the activated block

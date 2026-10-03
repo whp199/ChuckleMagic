@@ -1277,6 +1277,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //   BOLSTER            may open a player REQUEST (a tie for the least toughness)
       //   BECOME_RENOWNED    renown's stamp, set by its own combat-damage trigger
       //   CLASH              reveals two libraries' top cards and may open a player REQUEST
+      //   COIN_FLIP          coin flips (EDHREC cluster 287): the randomness
+      //                      is the engine's, flipped and logged before use
+      //   RETURN_STACK_ITEM_TO_HAND the cast spell a trigger names (Krark):
+      //                      the stack id is the event's, not the model's
       //   RETURN_RESOLVING_SPELL_TO_HAND marks the engine's own resolving spell
       //   FINISH_DIG         applies an engine-owned private library choice
       //   GRANT_PERMANENT_ABILITIES carries parsed, timestamped abilities supplied by a resolving engine effect

@@ -1710,6 +1710,18 @@ export const EVENT_CATALOG = {
     fallbackRules: card => card.rulesText,
     stackLog: (names) => `[Trigger] A clash is won — ${names.join(', ')} trigger(s) go on the Stack.`
   },
+  // EDHREC cluster 287 — "Whenever you win a coin flip" (Tavern Scoundrel,
+  // Chance Encounter) and "Whenever a player wins a coin flip" (Okaun,
+  // Zndrsplt): one event per won flip (engine/coins.js).
+  coinFlipWon: {
+    mode: 'observed', forceStack: true, checkSubject: false,
+    selfMatches: () => false,
+    observes: (card, side, event, state) => !!event && matchTriggeredAbilities(card, 'coinFlipWon', { controller: side, subjectController: event.controller, subject: null, state, ...event.payload }).length > 0,
+    patterns: [/\bwhenever (?:you win|a player wins) a coin flip\b/i],
+    idSuffix: '_coin_trigger', stackName: card => `${card.name} Coin Flip Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} wins a coin flip — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   // EDHREC cluster 253 — "Whenever you exert a creature" (Trueheart Twins).
   exerted: {
     mode: 'observed', forceStack: true, checkSubject: true,
