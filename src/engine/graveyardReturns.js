@@ -26,8 +26,9 @@ export const graveyardReturnShape=ability=>{
  if(atom.kind==='gyToHandLesser')return {...atom,destination:'hand',lesser:true};
  // Preserve the distinction between a targeted return and choosing a card
  // during resolution (for example, "a creature card").
- if(atom.kind==='regrowth'&&/^return target (?:artifact|creature|enchantment|permanent) card from your graveyard to your hand\.?$/i.test(atom.raw||''))
-  return {...atom,destination:'hand'};
+ // EDHREC cluster 294 — and "another target …", never the source's own card.
+ if(atom.kind==='regrowth'&&/^return (?:another )?target (?:artifact|creature|enchantment|permanent) card from your graveyard to your hand\.?$/i.test(atom.raw||''))
+  return {...atom,destination:'hand',...(atom.another?{another:true,source:ability.source??null}:{})};
  return null;
 };
 // EDHREC cluster 183 — the source's live power (Alesha); gone, nothing qualifies.
@@ -50,6 +51,7 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
    const type=shape.filter==='permanent'?/\b(?:creature|land|artifact|enchantment|planeswalker|battle)\b/i:
     new RegExp(`\\b${shape.filter}\\b`,'i');
    const value=spellManaValue({...card,xValue:0});
+   if(shape.another&&card?.instanceId&&card.instanceId===shape.source)return false;
    return (shape.filter==='card'||type.test(card?.typeLine||''))&&(shape.lesser?value<cap:value<=cap);
   }};
 };
@@ -120,7 +122,7 @@ const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=
   !target?`[Fizzle] "${source}" no longer has its targeted card in the graveyard.`:
    accept?`[Resolve] "${source}" returns "${target.name}" to ${label} if possible.`:`[Trigger] "${source}": return declined.`]};
  const returned=applyMutations(next,accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination,controller:current.controller,
-  ...(destination==='library'?{position:'top'}:{})}]:[],
+  ...(destination==='library'?{position:'top'}:{}),...(destination==='battlefield'&&shape.tapped?{tapped:true}:{})}]:[],
   current.controller,{...ctx,resolvingCard:current.card,...(!target?{fizzled:true}:{})});
  if(!accept||!target||!shape.returnedPowerDrain||!evaluateCondition(returned,shape.returnedPowerDrain,current.controller,current.card.originalCard))return returned;
  // Characteristics in the new zone; graveyard/battlefield counters and pumps

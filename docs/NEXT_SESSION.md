@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.62.0: cluster 294 — reflexive triggers
+(2026-10-03).** [The milestone](milestones/edhrec-reflexive-294.md): a
+reflexive ability ("When you do, …", CR 603.12) triggers once the sacrifice or
+discard before it is done, with the same source and controller, and is aimed
+as it goes on the stack; "that creature" is the sacrificed one (Grist's −2,
+Sorin's +1, Ziatora, Minsc & Boo's −2, Eden's mill-then-sacrifice, Inti, The
+Restoration of Eiganjo). Top 3,000 2,735 → 2,736 executable, 5,389 → 5,391
+served rows; top 5,000 4,088 → 4,092 and 8,261 → 8,269. 14,757 passing tests
+plus one expected failure across 851 files; the browser drive and a four-seat
+Practice game (138 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: 295 (discard batches and the next-end-step
+window).
+
 **Release 0.62.0 — Modes and Misdeeds (2026-10-03).** [The release
 notes](milestones/modes-and-misdeeds-0620.md): clusters 289 (modal modes), 290
 (Siege modes), 291 (populate), 292 (incubate) and 293 (crimes). Validation:

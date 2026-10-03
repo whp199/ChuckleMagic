@@ -62,6 +62,7 @@ import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate,soleTemptingOffer,soleVoidPlay } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
 import {sacrificeGateOf,resolveSacrificeGate} from './sacrificeGate';
+import {reflexivePaysOff} from './reflexive';
 import {resolveTemptingOffer} from './temptingOffer';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
 import {resolveGraveyardExileGate} from './graveyardExileGate';
@@ -2334,7 +2335,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   const millReanimate=soleMillReanimate(card.ability?[card.ability]:compiledSpellEffects(card));
   if(millReanimate)return resolveMillReanimate(state,item,millReanimate,ctx);
   // EDHREC cluster 140 — the resolution-time sacrifice gate (the Disciples).
-  const sacrificeGate=card.isTrigger?sacrificeGateOf(card.ability):null;
+  // EDHREC cluster 294 — and the reflexive gate on an activation (Grist's −2).
+  const sacrificeGate=card.isTrigger||card.isAbility?sacrificeGateOf(card.ability):null;
   if(sacrificeGate)return resolveSacrificeGate(state,item,sacrificeGate,ctx);
   const sacrificeRoll=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='sacrificeRollReanimate')?.effects[0];
   if(sacrificeRoll)return resolveSacrificeRoll(state,item,sacrificeRoll,ctx);
@@ -2495,7 +2497,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const damage=hit?{type:'DAMAGE_CREATURE',cardId:item.targetCardId,amount,sourceCard:source,sourceSide,sourceName:source?.name}:
       {type:'CHANGE_LIFE',target:item.targetCardId,amount:-amount,isDamage:true,sourceCard:source,sourceSide};
     // EDHREC — the amass riders (Orcish Bowmasters) follow the announced damage.
-    const riders=shape?.riders?.length?toMutations({effects:shape.riders},{controller,sourceCard:source,state}):[];
+    // EDHREC cluster 294 — a reflexive payoff's riders read the sacrificed creature.
+    const riders=shape?.riders?.length?toMutations({effects:shape.riders},{controller,sourceCard:source,state,costPaid:item.costPaid||null}):[];
     return {handled:true,state:applyMutations(popStack(state),amount>0?[damage,...riders]:[],controller,{...ctx,resolvingCard:card})};
   }
   const entryDamage = entryDamageTargetSpec(zoneAbility,item.triggerContext?.sourceLastKnown||card.originalCard);
@@ -4141,7 +4144,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           }, payment.tapPlan, controller, ctx);
         }
       } else if (shape.gate.discard) {
-        paid = (state[zoneKey(controller, 'Hand')] || []).length >= shape.gate.discard;
+        // EDHREC cluster 294 — a reflexive payoff is paid for only when it
+        // would find something to aim at (Inti's attacker, Eiganjo's card).
+        paid = (state[zoneKey(controller, 'Hand')] || []).length >= shape.gate.discard &&
+          (!shape.reflexive || reflexivePaysOff(state, controller, shape.then[0].effects, sourceCard));
       } else if (shape.gate.life) {
         // EDHREC cluster 131 — a life payment: the seat pays while it keeps
         // a cushion of 10 life after paying.

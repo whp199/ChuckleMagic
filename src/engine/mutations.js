@@ -70,7 +70,7 @@ import {enteringCreatureTypeLine} from './continuousTypes';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
-import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy } from './events';
+import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem } from './events';
 import { cantBeSacrificed } from './selfRestrictions';
 import { spellCantBeCountered } from './uncounterable';
 import {orderNewControllerTriggers} from './triggerOrder';
@@ -5387,6 +5387,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           }
           break;
         }
+        // EDHREC cluster 294 — "When you do, …" (CR 603.12): the gate above was
+        // done, so its reflexive ability triggers, with the gate's source and
+        // controller; it goes on the stack with the triggers this resolution
+        // caused, and its targets are announced there. A sacrificed creature
+        // rides along for "that creature's power".
+        case 'STACK_REFLEXIVE': {
+          const seat=asSeat(mut.controller||controller,'ai'),source=mut.sourceCard||resolvingCard?.originalCard||resolvingCard;
+          if(!source||!mut.ability||!liveSeats(updated).includes(seat))break;
+          updated.stack=[...(updated.stack||[]),reflexiveStackItem(source,seat,mut.ability,mut.costPaid?{costPaid:mut.costPaid}:{})];
+          logs.push(`[Trigger] "${source.name}": its reflexive ability goes on the stack.`);
+          break;
+        }
         // EDHREC cluster 287 — "return that spell to its owner's hand" (Krark,
         // the Thumbless's lost flip): the spell leaves the stack for its
         // owner's hand, as a countered one leaves for the graveyard; a copy
@@ -7277,8 +7289,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
     return ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,previous);
   }
   const copied=mutations.some(m=>m.type==='COPY_SPELL');
-  const final=ctx.simultaneousDamage||sacrificed||copied?orderSimultaneousTriggers(tapped,state.stack):tapped;
-  return (copied||sacrificed||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
+  // EDHREC cluster 294 — a reflexive ability is ordered and aimed with the
+  // triggers its batch caused.
+  const reflexive=mutations.some(m=>m.type==='STACK_REFLEXIVE');
+  const final=ctx.simultaneousDamage||sacrificed||copied||reflexive?orderSimultaneousTriggers(tapped,state.stack):tapped;
+  return (copied||sacrificed||reflexive||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
 };
 
 // EDHREC cluster 267 — the returns of "until ~ leaves the battlefield".

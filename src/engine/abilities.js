@@ -3081,11 +3081,12 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'returnSelfFromGraveyard', destination: 'hand', tapped: false })
   },
   {
-    re: /^return target (creature|permanent|artifact) card with mana value (\d+|X) or less from your graveyard to the battlefield(?:, where X is the amount of life you gained this turn)?\.?$/i,
+    // EDHREC cluster 294 — "… to the battlefield tapped" (The Restoration of Eiganjo).
+    re: /^return target (creature|permanent|artifact) card with mana value (\d+|X) or less from your graveyard to the battlefield( tapped)?(?:, where X is the amount of life you gained this turn)?\.?$/i,
     build: (m, raw) => m[2].toUpperCase() === 'X' && !/where X is the amount of life you gained this turn/i.test(raw)
       ? { kind: 'unparsed' }
       : { kind: 'graveyardReturn', filter: m[1].toLowerCase(),
-        maxManaValue: m[2].toUpperCase() === 'X' ? 'lifeGainedThisTurn' : Number(m[2]) }
+        maxManaValue: m[2].toUpperCase() === 'X' ? 'lifeGainedThisTurn' : Number(m[2]), ...(m[3] ? { tapped: true } : {}) }
   },
   // EDHREC cluster 183 — Alesha, Who Laughs at Fate: "… with mana value less
   // than or equal to Alesha's power …" — the source's power as the target is
@@ -3129,7 +3130,10 @@ const EFFECT_TEMPLATES = [
       const filter = recursionFilterOf([m[0], m[2], m[3]]);
       // Declining the way every other template does — "not mine", so the
       // sentence stays unread rather than becoming a filter nothing matches.
-      return SELF_REF_FILTER.test(filter) ? { kind: 'unparsed' } : { kind: 'regrowth', filter, ...(m[1] ? { optional: true } : {}) };
+      // EDHREC cluster 294 — "another target …" (Eden, Seat of the Sanctum)
+      // is never the ability's own card.
+      return SELF_REF_FILTER.test(filter) ? { kind: 'unparsed' } : { kind: 'regrowth', filter, ...(m[1] ? { optional: true } : {}),
+        ...(/^(?:you may\s+)?returns?\s+another\b/i.test(m[0]) ? { another: true } : {}) };
     }
   },
 
@@ -7381,6 +7385,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'hostLegendary') return 'the equipped creature is legendary';
   if (condition.kind === 'hostSubtype') return `the equipped creature is a ${condition.subtype}`;
   if (condition.kind === 'lostFlip') return 'the flip was lost';
+  if (condition.kind === 'sacrificedSubtype') return `the sacrificed creature was a ${condition.subtype}`;
   if (condition.kind === 'creatureDiedThisTurn') return 'another creature died this turn';
   if (condition.kind === 'yourMainPhase') return "it's your main phase";
   if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
@@ -7570,6 +7575,9 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // whoever flipped it ("If they lose the flip", Planar Chaos).
   if (condition.kind === 'wonFlip') return !!state?.lastCoinFlip && !!state.lastCoinFlip.won;
   if (condition.kind === 'lostFlip') return !!state?.lastCoinFlip && !state.lastCoinFlip.won;
+  // EDHREC cluster 294 — the sacrificed creature is the payment's record, which
+  // only the emitter has (toMutations' costPaid): unknowable here.
+  if (condition.kind === 'sacrificedSubtype') return false;
   if (condition.kind === 'altKeywordPaid') return condition.keyword === 'prowl' ? !!sourceCard?.prowled : condition.keyword === 'freerunning' ? !!sourceCard?.freerun
     : condition.keyword === 'surge' ? !!sourceCard?.surged : !!sourceCard?.spectacled;
   if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0;
@@ -8704,6 +8712,15 @@ const parseSentence = (sentence, depth = 0) => {
     const both = [...parseSentence(untapThenCombat[1], depth + 1), ...parseSentence(untapThenCombat[2], depth + 1)];
     if (!both.some(a => a.kind === 'unparsed')) return both;
   }
+  // EDHREC cluster 294 — "If the sacrificed creature was a Hamster, draw X
+  // cards" (Minsc & Boo's −2): the creature as the gate sacrificed it.
+  const sacrificedWas = sentence.match(/^if the sacrificed creature was an? ([a-z]+),\s*(.+)$/i);
+  if (sacrificedWas) {
+    const then = parseSentence(sacrificedWas[2].trim(), depth + 1);
+    if (!then.length || then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    const subtype = sacrificedWas[1][0].toUpperCase() + sacrificedWas[1].slice(1).toLowerCase();
+    return [{ kind: 'conditional', condition: { kind: 'sacrificedSubtype', subtype }, then, raw: sentence }];
+  }
   const ifYouDo = sentence.match(/^if you do,\s*(.+)$/i);
   if (ifYouDo) {
     const then = parseSentence(deconjugate(ifYouDo[1].trim()), depth + 1);
@@ -8925,6 +8942,17 @@ const splitSearchAtomOf = (text) => {
 };
 export const soleSplitSearch = (ability) => (ability?.effects?.length === 1 && ability.effects[0].kind === 'splitSearch' ? ability.effects[0] : null);
 
+// EDHREC cluster 294 — a reflexive sacrifice gate's payoff names the creature
+// the gate sacrificed: "that creature's power" (Ziatora), and Minsc & Boo's
+// "X damage …, where X is that creature's power. If the sacrificed creature
+// was a Hamster, draw X cards." — the same X, read off the same record.
+const reflexiveSacrificePayoff = text => {
+  let out = String(text || '').replace(/\bthat creature['’]s (power|toughness|mana value)\b/gi, "the sacrificed creature's $1");
+  const sized = out.match(/deals X damage to any target, where X is the sacrificed creature['’]s (power|toughness)/i);
+  if (sized) out = out.replace(sized[0], `deals damage equal to the sacrificed creature's ${sized[1].toLowerCase()} to any target`)
+    .replace(/\bdraw X cards\b/gi, `draw cards equal to the sacrificed creature's ${sized[1].toLowerCase()}`);
+  return out;
+};
 export const parseEffectAtoms = (right) => {
   if (/^untap this creature\. put a \+1\/\+1 counter on it\.?$/i.test(String(right).trim()))
     return [{ kind: 'untapSelf' }, { kind: 'counter', amount: 1, counterType: '+1/+1', target: 'this creature' }];
@@ -9144,6 +9172,27 @@ export const parseEffectAtoms = (right) => {
   // an effect that does not read whole refuses the sentence.
   // EDHREC cluster 175 — and "a Food" / "an artifact" (The Goose Mother): the
   // gate's filter is the named type, no longer only another creature.
+  // EDHREC cluster 294 — the REFLEXIVE sacrifice gate (CR 603.12): "(You may)
+  // sacrifice a creature / another creature / a Vampire / this land. When you
+  // do, <payoff>" (Grist, the Hunger Tide's −2, Sorin, Imperious Bloodlord's
+  // +1, Ziatora, Minsc & Boo's −2), after an instruction when the text puts
+  // one first ("Mill two cards. Then you may sacrifice this land.", Eden, Seat
+  // of the Sanctum). The payoff is a reflexive ability: it triggers once the
+  // sacrifice is made, its targets are chosen as it goes on the stack, and
+  // "that creature" is the sacrificed one, read off the gate's record.
+  const reflexiveSacrifice = wholeText.match(/^(?:(.+?)\.\s+then\s+)?(you may )?sacrifice (another creature|this (?:land|creature|artifact|enchantment|permanent)|an? ([a-z]+))(?: you control)?\.\s+when you do,\s+(.+?)\.?$/i);
+  if (reflexiveSacrifice) {
+    const [, preText, may, noun, word, payoffText] = reflexiveSacrifice;
+    const gateFilter = /^another creature$/i.test(noun) ? { filter: 'creature', another: true }
+      : /^this /i.test(noun) ? { filter: noun.replace(/^this /i, '').toLowerCase(), another: false, self: true }
+        : { filter: word.toLowerCase(), another: false };
+    const pre = preText ? parseEffectAtoms(preText) : [];
+    const then = parseEffectAtoms(reflexiveSacrificePayoff(payoffText));
+    const plainPre = pre.every(a => a.kind !== 'unparsed' && !a.optional && !RUNG_ONLY_EFFECT_KINDS.includes(a.kind) && !/\btarget\b/i.test(String(a.raw || '')));
+    if (then.length && !then.some(a => a.kind === 'unparsed') && (!preText || (pre.length && plainPre)))
+      return [{ kind: 'sacrificeGate', optional: !!may, ...gateFilter, ...(pre.length ? { pre } : {}), reflexive: true, then, raw: wholeText }];
+    return [{ kind: 'unparsed', raw: wholeText }];
+  }
   const sacrificeGate = wholeText.match(/^(you may )?sacrifice (another creature|an? (?:Food|Treasure|Clue|artifact|creature|enchantment))(?: you control)?\. (if you do, )?(.+?)\.?$/i);
   if (sacrificeGate && !!sacrificeGate[1] === !!sacrificeGate[3]) {
     const gateFilter = /^another creature$/i.test(sacrificeGate[2]) ? { filter: 'creature', another: true } : { filter: sacrificeGate[2].replace(/^an? /i, '').toLowerCase(), another: false };
@@ -10166,6 +10215,15 @@ export const parseEffectAtoms = (right) => {
   // follows the sacrifice when it happened.
   const selfSac = atoms.findIndex((a, i) => a.kind === 'sacrificeSelf' && !a.optional && atoms[i + 1]?.kind === 'ifYouDo');
   if (selfSac !== -1) return atoms.map((a, i) => i === selfSac + 1 ? { kind: 'afterSelfSacrifice', then: a.then, raw: a.raw } : a);
+  // EDHREC cluster 294 — a reflexive ability (CR 603.12) is all the text after
+  // "When you do,": Inti's "It gains trample until end of turn" is its second
+  // sentence, not an instruction of the trigger that made it. An unread
+  // sentence stays where every acceptor sees it.
+  const reflexiveAt = atoms.findIndex(a => a.kind === 'whenYouDo');
+  if (reflexiveAt !== -1 && reflexiveAt < atoms.length - 1 && !atoms.slice(reflexiveAt + 1).some(a => a.kind === 'unparsed')) {
+    const tail = atoms.slice(reflexiveAt + 1), gate = atoms[reflexiveAt];
+    return [...atoms.slice(0, reflexiveAt), { ...gate, then: [...gate.then, ...tail], raw: [gate.raw, ...tail.map(a => a.raw)].join('. ') }];
+  }
   return atoms;
 };
 
@@ -14283,12 +14341,47 @@ const targetZoneFor = (filter) =>
  * other arrangement is a decision the rung cannot faithfully order — null,
  * and the whole card stays on the enactor.
  */
+// EDHREC cluster 294 — a reflexive ability (CR 603.12): what "When you do,"
+// creates once its gate is done. It has the gate's source and controller, and
+// its targets are chosen as it goes on the stack, as any trigger's are.
+export const reflexivePayoffAbility = (effects, raw = null) => ({ kind: 'triggered', timing: 'triggered', trigger: 'reflexive', reflexive: true,
+  raw: raw || `When you do, ${(effects || []).map(e => e.raw).filter(Boolean).join('. ')}.`,
+  effectText: (effects || []).map(e => e.raw).filter(Boolean).join('. '), effects: effects || [] });
+// Served when a rung serves that triggered ability: a decision rung, or the
+// mutations it emits once its targets are chosen (probed with one, and with a
+// sacrificed creature's record for "that creature's power").
+const REFLEXIVE_PROBE_PAID = { sacrificed: [{ name: 'Probe', power: 2, toughness: 2, manaValue: 2, cmc: 2, typeLine: 'Creature', legendary: false }] };
+export const reflexivePayoffServed = (effects) => {
+  if (!effects?.length || effects.some(e => e.kind === 'unparsed')) return false;
+  const ability = reflexivePayoffAbility(effects);
+  if (decisionServedTrigger(ability)) return true;
+  try {
+    return toMutations(ability, { controller: 'player', sourceCard: { instanceId: 'reflexive-probe-source', name: 'Probe' },
+      targetId: 'reflexive-probe', targetIds: ['reflexive-probe'], costPaid: REFLEXIVE_PROBE_PAID }).length > 0;
+  } catch { return false; }
+};
+export const reflexiveSacrificeGate = ability => {
+  const effects = ability?.effects || [];
+  return effects.length === 1 && effects[0].kind === 'sacrificeGate' && effects[0].reflexive ? effects[0] : null;
+};
+
 export const solePayGateShape = (ability) => {
   const effects = ability?.effects || [];
   const gi = effects.findIndex(e => e.kind === 'payGate');
   if (gi === -1) return null;
   const pre = effects.slice(0, gi);
   const rest = effects.slice(gi + 1);
+  // EDHREC cluster 294 — "you may discard a card. When you do, …" (Inti, The
+  // Restoration of Eiganjo): the payment's payoff is a reflexive ability,
+  // which chooses its own targets as it goes on the stack.
+  if (rest.length === 1 && rest[0].kind === 'whenYouDo') {
+    const gate = effects[gi];
+    if (gate.manaCost && /\{(?:X|E)\}/i.test(gate.manaCost)) return null;
+    const plain = e => !['unparsed', 'payGate', 'ifYouDo', 'whenYouDo', 'chooseOne', 'search', 'reorderTop', 'putLandFromHand', 'drawAndRepeat'].includes(e.kind) &&
+      !RUNG_ONLY_EFFECT_KINDS.includes(e.kind) && !needsSequencedTargets(e) && !(TARGETING_KINDS[e.kind] && e.target);
+    if (!pre.every(plain) || !reflexivePayoffServed(rest[0].then)) return null;
+    return { pre, gate, then: [{ kind: 'reflexive', effects: rest[0].then, raw: rest[0].raw }], reflexive: true };
+  }
   if (rest.length !== 1 || rest[0].kind !== 'ifYouDo') return null;
   // E9a review closed the same latent hole here as in solePutLandShape: a
   // targeted atom resolved with targetId null silently ignores the target.
@@ -15331,6 +15424,9 @@ export const soleDefenderExile = (ability) => {
 };
 
 export const decisionServedActivated = (ability) => {
+  // EDHREC cluster 294 — Grist's −2, Sorin's +1, Minsc & Boo's −2, Eden: the
+  // reflexive sacrifice gate on an activation, served as on a trigger.
+  if (['activated', 'loyalty'].includes(ability?.kind) && reflexiveSacrificeGate(ability)) return reflexivePayoffServed(reflexiveSacrificeGate(ability).then);
   // EDHREC cluster 268 — Liliana of the Dark Realms' −3: the sign is the rung's question.
   if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'pumpOrShrinkX') return true;
   // EDHREC cluster 266 — Mishra's Bauble's look and delayed draw (engine/peekTop.js).
@@ -15647,7 +15743,12 @@ export const soleAnyTargetDamage = (ability) => {
   // gain N life" (Sword of Fire and Ice): riders that follow any target.
   const plainRider = e => e.kind === 'amass' || (ability?.kind === 'triggered' &&
     ((e.kind === 'draw' && (!e.who || e.who === 'you') && Number.isFinite(e.amount)) ||
-     (e.kind === 'life' && (!e.who || e.who === 'you') && Number.isFinite(e.amount) && e.amount > 0)));
+     (e.kind === 'life' && (!e.who || e.who === 'you') && Number.isFinite(e.amount) && e.amount > 0) ||
+     // EDHREC cluster 294 — a reflexive payoff's riders: Ziatora's three
+     // Treasures, and Minsc & Boo's draw of the sacrificed Hamster's power.
+     (ability.reflexive && ((e.kind === 'token' && Number.isFinite(e.amount) && !e.target && !e.xFrom) ||
+       (e.kind === 'conditional' && e.condition?.kind === 'sacrificedSubtype' && (e.then || []).every(x =>
+         x.kind === 'draw' && (!x.who || x.who === 'you') && /^costPaid\.sacrificed(?:Power|Toughness)$/.test(x.xFrom?.kind || '')))))));
   if (effects.length < 1 || !riders.every(plainRider)) return null;
   const atom = effects[0];
   if (atom.kind !== 'damage') return null;
@@ -15880,6 +15981,9 @@ export const decisionServedTrigger = (ability) => {
   // reads (Ocelot Pride's city's blessing, Witch of the Moors, Alesha).
   if (ability?.interveningIf?.kind === 'boardTrigger' && (ability.effects || []).some(e => e.kind === 'unparsed')) return false;
   if(counterStorageShape(ability))return true;
+  // EDHREC cluster 294 — the reflexive sacrifice gate: the rung asks or picks,
+  // then its payoff triggers and is served as the triggered ability it is.
+  if (ability?.kind === 'triggered' && reflexiveSacrificeGate(ability)) return reflexivePayoffServed(reflexiveSacrificeGate(ability).then);
   // EDHREC cluster 140 — the sacrifice gate: the rung asks or picks, then the effect reads the record.
   if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'sacrificeGate' &&
     toMutations({ effects: ability.effects[0].then }, { controller: 'player', costPaid: { sacrificed: [{ power: 2, toughness: 2, manaValue: 2, cmc: 2, legendary: false }] } }).length > 0) return true;
@@ -17055,6 +17159,13 @@ export const toMutations = (ability, ctx = {}) => {
           const condition = e.condition.kind === 'playerMost' ? { ...e.condition, defender: ctx.defender ?? ctx.damaged ?? null } : e.condition;
           if (thenMuts.length) out.push({ type: 'CONDITIONAL', condition, controller,
             sourceCardId: sourceCard?.instanceId ?? null, sourceName: sourceCard?.name ?? null, then: thenMuts });
+          break;
+        }
+        // EDHREC cluster 294 — "If the sacrificed creature was a Hamster" reads
+        // the record the gate took of it (Minsc & Boo).
+        if (e.condition?.kind === 'sacrificedSubtype') {
+          const record = (ctx.costPaid?.sacrificed || [])[0];
+          if (record && new RegExp(`\\b${e.condition.subtype}\\b`, 'i').test(`${record.typeLine || ''} ${(record.subtypes || []).join(' ')}`)) emit(e.then || []);
           break;
         }
         if (!state) break; // condition unknowable — say nothing
@@ -19827,6 +19938,12 @@ export const toMutations = (ability, ctx = {}) => {
       // EDHREC cluster 291 — populate: the token is chosen as it resolves.
       case 'populate':
         out.push({ type: 'POPULATE', controller: asSeat(controller, 'ai'), sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 294 — the gate before this was done: its reflexive
+      // ability triggers (STACK_REFLEXIVE), with what the gate recorded.
+      case 'reflexive':
+        if (sourceCard && e.effects?.length) out.push({ type: 'STACK_REFLEXIVE', controller: asSeat(controller, 'ai'), sourceCard,
+          ability: { ...reflexivePayoffAbility(e.effects, e.raw), source: sourceCard.instanceId ?? null }, ...(ctx.costPaid ? { costPaid: ctx.costPaid } : {}) });
         break;
       // EDHREC cluster 290 — the cards the atom before drew for the other
       // players ("each opponent draws a card"): one per opponent who could.

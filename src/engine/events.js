@@ -2210,9 +2210,15 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
 // and controller, but are not abilities the permanent has: trigger doublers
 // such as Roaming Throne and Panharmonicon do not apply (CR 603.2d, 603.12).
 // The caller finishes the resolution/SBAs before ordering and announcing them.
-export const stackReflexiveAbility = (state, source, controller, ability) => {
-  const item=buildStackItem({stackName:card=>`${card.name} Reflexive Trigger`,idSuffix:'_reflexive'},
-    source,controller,{type:'reflexive',controller,subject:source},ability);
+// EDHREC cluster 294 — `extra` is what the gate recorded for its payoff: the
+// creature it sacrificed (costPaid), read as a paid cost's record is.
+export const reflexiveStackItem = (source, controller, ability, extra = {}) => ({
+  ...buildStackItem({stackName:card=>`${card.name} Reflexive Trigger`,idSuffix:'_reflexive'},
+    source,controller,{type:'reflexive',controller,subject:source},ability),
+  ...extra
+});
+export const stackReflexiveAbility = (state, source, controller, ability, extra = {}) => {
+  const item=reflexiveStackItem(source,controller,ability,extra);
   return afterStackPush({...state,stack:[...state.stack,item],logHistory:[...state.logHistory,
     `[Trigger] "${source.name}": its reflexive ability goes on the stack.`]});
 };

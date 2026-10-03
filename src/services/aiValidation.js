@@ -1283,6 +1283,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      the stack id is the event's, not the model's
       //   POPULATE           populate (EDHREC cluster 291): the token copied
       //                      is a choice the engine asks of the human
+      //   STACK_REFLEXIVE    a reflexive ability (EDHREC cluster 294): it
+      //                      triggers only once its gate was done, a fact
+      //                      about a payment no model may assert
       //   RETURN_RESOLVING_SPELL_TO_HAND marks the engine's own resolving spell
       //   FINISH_DIG         applies an engine-owned private library choice
       //   GRANT_PERMANENT_ABILITIES carries parsed, timestamped abilities supplied by a resolving engine effect
