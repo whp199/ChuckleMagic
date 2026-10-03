@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.61.0: cluster 291 — populate (2026-10-03).**
+[The milestone](milestones/edhrec-populate-291.md): populate copies a creature
+token its controller controls — a human with several is asked which, an engine
+seat copies its biggest — and its riders ride the copy (Rootborn Defenses,
+Nesting Dovehawk, Trostani, Selesnya's Voice, Determined Iteration, Druid's
+Deliverance, Cayth, Growing Ranks). Top 3,000 2,732 → 2,733 executable, 5,385
+→ 5,386 served rows; top 5,000 4,080 → 4,084 and 8,248 → 8,255. 14,709 passing
+tests plus one expected failure across 848 files; the browser drive and a
+four-seat Practice game (138 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 292.
+
 **Development checkpoint after 0.61.0: cluster 290 — Siege modes
 (2026-10-03).** [The milestone](milestones/edhrec-sieges-290.md): a Siege's
 chosen static mode applies (Frostcliff Siege's Temur); "a counter is put on a

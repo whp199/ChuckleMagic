@@ -495,7 +495,9 @@ const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage
   // EDHREC cluster 249 — explore (a Map token, Seeker of Sunlight).
   'explore',
   // EDHREC cluster 250 — bolster (Echoes of the Kin Tree).
-  'bolster']);
+  'bolster',
+  // EDHREC cluster 291 — populate (Trostani, Selesnya's Voice).
+  'populate']);
 
 // EDHREC cluster 136 — what transforming is worth: a creature face that hits
 // harder than this one (a land counts as power 0). Never a Saga face, whose

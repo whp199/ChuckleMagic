@@ -4018,7 +4018,8 @@ const EFFECT_TEMPLATES = [
     // "That token gains haste." — a rider on the token the sentence before
     // it created; the emitter writes the keyword into that token's text.
     // EDHREC cluster 287 — and "Those tokens gain haste." (Mirror March).
-    re: /^(?:that token gains|those tokens gain) (.+?)( until end of turn)?\.?$/i,
+    // EDHREC cluster 291 — and "The token created this way gains haste." (Determined Iteration's populate).
+    re: /^(?:that token gains|those tokens gain|the token created this way gains) (.+?)( until end of turn)?\.?$/i,
     build: (m) => {
       const parsed = parseKeywordList(m[1]);
       return parsed && parsed.keywords.length > 0 && !(parsed.protection && parsed.protection.length)
@@ -7786,6 +7787,11 @@ const parseSentence = (sentence, depth = 0) => {
   // (Struggle for Project Purity's Brotherhood, after "each opponent draws a
   // card"): the opponents' draw counted as it happens.
   if (/^you draw a card for each card drawn this way\.?$/i.test(sentence)) return [{ kind: 'drawForEachDrawnThisWay', raw: sentence }];
+  // EDHREC cluster 291 — populate (CR 701.30): a copy of a creature token
+  // its controller controls, chosen as it resolves (mutations.js POPULATE).
+  if (/^populate\.?$/i.test(sentence)) return [{ kind: 'populate', raw: sentence }];
+  // …and Druid's Deliverance's fog before it: combat damage to its controller only.
+  if (/^prevent all combat damage that would be dealt to you this turn\.?$/i.test(sentence)) return [{ kind: 'combatShield', audience: 'you', raw: sentence }];
   // …and Monastery Siege's Khans: "draw an additional card, then discard a card".
   if (/^draw an additional card, then discard a card\.?$/i.test(sentence) && depth < 6) {
     const loot = parseSentence('draw a card, then discard a card', depth + 1);
@@ -9867,7 +9873,7 @@ export const parseEffectAtoms = (right) => {
   // with no minting sentence before it (past other token riders) re-reads as
   // unparsed, for the reason the end-step rider below gives.
   if (atoms.some(a => (a.kind === 'lastTokenKeywords' && a.bare) || a.kind === 'grantHasteIt' || a.kind === 'grantKeywordsIt')) {
-    const MINTS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken'];
+    const MINTS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken', 'populate'];
     const RIDERS = ['lastTokenKeywords', 'lastTokenAtNextEndStep'];
     const afterMint = (i) => { let j = i - 1; while (j >= 0 && RIDERS.includes(atoms[j].kind)) j -= 1; return j >= 0 && MINTS.includes(atoms[j].kind); };
     atoms = atoms.map((a, i) => {
@@ -9885,7 +9891,7 @@ export const parseEffectAtoms = (right) => {
   // acceptor keyed on 'unparsed' and half-serves the card. The partner may
   // sit behind another token rider ("That token gains haste").
   if (atoms.some(a => a.kind === 'lastTokenAtNextEndStep')) {
-    const MINT_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken'];
+    const MINT_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken', 'populate'];
     const RIDER_KINDS = ['lastTokenKeywords', 'lastTokenAtNextEndStep'];
     atoms = atoms.map((a, i) => {
       if (a.kind !== 'lastTokenAtNextEndStep') return a;
@@ -17904,7 +17910,9 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 250 — "each creature … with a +1/+1 counter on it" is
         // counted as the instruction happens, after a bolster before it in
         // the same ability has placed its counters (Sunbringer's Touch).
-        if (e.withCounter && !e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
+        // EDHREC cluster 291 — and after a populate, whose copy is one of them
+        // (Rootborn Defenses: "Populate. Creatures you control gain indestructible").
+        if ((e.withCounter || (effects || []).slice(0, idx).some(a => a.kind === 'populate')) && !e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
         if (e.targetPlayer && !seatsOf(state).includes(targetId)) break;
         const fieldKey = zoneKey(e.targetPlayer ? targetId : asSeat(controller, 'ai'), 'Battlefield');
         const wantCreature = e.kind === 'massPump' || e.scope !== 'permanent';
@@ -19376,7 +19384,7 @@ export const toMutations = (ability, ctx = {}) => {
         // after its oil counter) rides a COUNT_SIZED wrapper: its parts are
         // the mints stamped.
         const stamp = m => {
-          if (m?.type === 'CREATE_TOKEN') { m.atNextEndStep = e.action; return true; }
+          if (m?.type === 'CREATE_TOKEN' || m?.type === 'POPULATE') { m.atNextEndStep = e.action; return true; }
           const minted = m?.type === 'COUNT_SIZED' ? (m.parts || []).filter(p => p.mutation?.type === 'CREATE_TOKEN') : [];
           minted.forEach(p => { p.mutation.atNextEndStep = e.action; });
           return minted.length > 0;
@@ -19424,7 +19432,8 @@ export const toMutations = (ability, ctx = {}) => {
       case 'lastTokenKeywords': {
         // A separate grant isn't part of the token's copiable text.
         const last = out[out.length - 1];
-        if (!last || last.type !== 'CREATE_TOKEN') break;
+        // EDHREC cluster 291 — or the copy a POPULATE will make.
+        if (!last || (last.type !== 'CREATE_TOKEN' && last.type !== 'POPULATE')) break;
         // EDHREC cluster 117 — a granted quoted ability ("It gains haste and
         // "When this token dies, draw a card."", Jaxis) is written into the
         // token's text, where the trigger rungs read it. An approximation in
@@ -19781,6 +19790,10 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       // EDHREC cluster 256 — clash: one CLASH (its opponent the defending
       // player when the text names it), and a named self-return.
+      // EDHREC cluster 291 — populate: the token is chosen as it resolves.
+      case 'populate':
+        out.push({ type: 'POPULATE', controller: asSeat(controller, 'ai'), sourceName: sourceCard?.name || null });
+        break;
       // EDHREC cluster 290 — the cards the atom before drew for the other
       // players ("each opponent draws a card"): one per opponent who could.
       case 'drawForEachDrawnThisWay': {

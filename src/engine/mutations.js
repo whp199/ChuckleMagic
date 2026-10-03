@@ -5276,6 +5276,39 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // creature its controller controls gets the counters. A tie is the
         // controller's: a human is asked, and the rest of the batch parks on
         // the answer; none, nothing happens.
+        // EDHREC cluster 291 — populate (CR 701.30): a copy of a creature token
+        // its controller controls. A human with several is asked which (the
+        // 'populate' resumer below); an engine seat copies its biggest, the
+        // newest of a tie. Riders stamped on the POPULATE ("The token created
+        // this way gains haste", "Sacrifice it at the beginning of the next end
+        // step") ride the copy.
+        case 'POPULATE': {
+          const seat=asSeat(mut.controller||controller,'ai'),name=mut.sourceName||resolvingCard?.name||'Populate';
+          if(!liveSeats(updated).includes(seat))break;
+          const statics=computeStatics(updated);
+          const cands=(updated[zoneKey(seat,'Battlefield')]||[]).filter(c=>c.isToken&&!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics)));
+          if(!cands.length){logs.push(`[Populate] "${name}": ${labelFor(seat)} controls no creature token to copy.`);break;}
+          let pick=mut.chosenId?cands.find(c=>c.instanceId===mut.chosenId)||null:null;
+          if(!pick&&cands.length>1&&seatIsHuman(updated,seat)&&!updated.pendingCardPick&&!updated.pendingResolutionChoice&&!updated.pendingAsEntersChoice){
+            const riders=Object.fromEntries(['grantedKeywords','temporaryKeywords','permanentKeywords','atNextEndStep'].filter(k=>mut[k]!==undefined).map(k=>[k,mut[k]]));
+            updated.pendingResolutionChoice={type:'resolutionChoice',kind:'cards',controller:seat,who:seat,audience:seat,sourceCardName:name,
+              cards:cands,min:1,max:1,choiceLabel:'Populate',resumeKey:'populate',remainingSeats:[],answers:[],
+              prompt:'Populate: choose a creature token you control to copy.',
+              payload:{controller:seat,riders,candidateIds:cands.map(c=>c.instanceId),candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null])),
+                continuations:[],previousStack:state.stack||[],sourceName:name}};
+            logs.push(`[Populate] "${name}": ${labelFor(seat)} chooses which creature token to copy.`);
+            break;
+          }
+          if(!pick){const size=c=>{const s=effectiveStats(updated,c);return (Number(s.power)||0)+(Number(s.toughness)||0);};
+            pick=[...cands].sort((a,b)=>size(b)-size(a)||(b.enteredAt??0)-(a.enteredAt??0))[0];}
+          const spec=tokenCopySpec(pick,{controller:seat,amount:1});
+          if(!spec)break;
+          for(const k of ['grantedKeywords','temporaryKeywords','permanentKeywords','atNextEndStep'])if(mut[k]!==undefined)spec[k]=mut[k];
+          logs.push(`[Populate] "${name}": ${labelFor(seat)} creates a token that's a copy of "${pick.name}".`);
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},[spec],seat,{...ctx,resolvingCard:null});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
         case 'BOLSTER': {
           const seat=asSeat(mut.controller||controller,'ai'),amount=Math.max(0,Math.floor(Number(mut.amount)||0));
           const name=mut.sourceName||resolvingCard?.name||'Bolster';
@@ -7555,6 +7588,17 @@ registerResumer('clash', (request, ctx) => ({decide:()=>[], settle:(state, answe
 // EDHREC cluster 250 — bolster's tie: the chosen creature, still one of the
 // creatures tied for the least toughness; a stale answer asks again over the
 // creatures tied now, with the same continuations.
+// EDHREC cluster 291 — the human's populate pick: one of the offered tokens,
+// still the same object; anything else asks again.
+registerResumer('populate', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0])) return {...state,pendingResolutionChoice:request};
+  const live = (state[zoneKey(seat,'Battlefield')]||[]).find(c => c.instanceId === ids[0] && !c.phasedOut);
+  const stale = !live || (live.enteredAt ?? null) !== (data.candidateEnteredAt?.[ids[0]] ?? null);
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{type:'POPULATE',controller:seat,chosenId:stale?null:ids[0],sourceName:data.sourceName,...(data.riders||{})}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
 registerResumer('bolster', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
   const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
   if (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0])) return {...state,pendingResolutionChoice:request};

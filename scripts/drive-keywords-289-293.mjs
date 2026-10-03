@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster289';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-289-293', fixtures: ['edhrec-modes-289', 'edhrec-sieges-290'] });
+const t = await openTable({ scenario: 'keywords-289-293', fixtures: ['edhrec-modes-289', 'edhrec-sieges-290', 'edhrec-populate-291'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
@@ -68,4 +68,21 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerManaPool.G, 2, '{G}{G} in the postcombat main phase');
   console.log('PASS 290a: Frontier Siege — the human chooses Khans as it enters and gets {G}{G} at the postcombat main phase.');
+
+  // 291a — Trostani, Selesnya's Voice: the human populates with two creature
+  // tokens out and chooses the Grizzly Bears token to copy.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ["Trostani, Selesnya's Voice", { name: 'Grizzly Bears', isToken: true }, { name: 'Hill Giant', isToken: true }, 'Forest', 'Plains', 'Plains'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act(`activate(${JSON.stringify("Trostani, Selesnya's Voice")})`);
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='populate'`, 'the populate question');
+  await shot('291-populate');
+  s = await t.raw();
+  const bearsToken = s.playerBattlefield.find(c => c.isToken && c.name === 'Grizzly Bears').instanceId;
+  await t.cdp.evaluate(`document.getElementById(${JSON.stringify(`cost-pick-${bearsToken}`)}).click();`);
+  await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`, 5000, 'Confirm');
+  await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&s.playerBattlefield.filter(c=>c.isToken&&c.name==='Grizzly Bears').length===2`, 'the copy');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.isToken && c.name === 'Hill Giant').length, 1, 'the Giant token not copied');
+  console.log("PASS 291a: Trostani — the human populates and chooses the Grizzly Bears token; a second Bears token enters.");
 } finally { await t.close(); }
