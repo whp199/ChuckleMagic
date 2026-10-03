@@ -25,6 +25,9 @@ import {millDamageTargetSpec} from './punisherShape';
 import {opponentSequenceTargetSpec} from './opponentSequenceShape';
 import {revealedHandTargetSpec} from './revealedHandShape';
 import {opponentReanimateTargetSpec} from './opponentReanimationShape';
+import { perOpponentTargetsOk, onePerController, perOpponentRefs } from './fixedTargets';
+import { graveyardTypeOk } from './perOpponentGraveyard';
+import { spellManaValue } from './delayedMana';
 
 // EDHREC cluster 63 — mentor (Legion Warboss): "put a +1/+1 counter on target
 // attacking creature with lesser power", the power compared as it stands.
@@ -39,9 +42,27 @@ export const mentorTargetSpec = (ability, sourceCard) => {
 };
 
 export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
+  // EDHREC cluster 276 — a per-opponent target in a graveyard (Sepulchral Primordial).
+  ? ability.effects[0].zone === 'graveyard' ? { ...ability.effects[0], zone:'graveyard', hint:`${ability.effects[0].types.join(' or ')} card in an opponent's graveyard`,
+    legal:card=>graveyardTypeOk(ability.effects[0],card) }
   // EDHREC cluster 62 — a blink or a phase-out of one's own permanents is a
   // benefit, so the practice seat picks its own (Brago, Guardian of Faith).
-  ? { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '),beneficialTarget:['counter','blink','blinkEndStep','phaseOut'].includes(ability.effects[0].action) } : null;
+  : { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '),beneficialTarget:['counter','blink','blinkEndStep','phaseOut'].includes(ability.effects[0].action) } : null;
+
+// EDHREC cluster 276 — the refs a fixed-target item follows its targets by:
+// a permanent by its entry, and a per-opponent one by the seat it was chosen
+// from; a graveyard card by this visit to the graveyard (its object id).
+const fixedTargetsRefs = (state, spec, ids, stackItemId) => {
+  if (spec.zone !== 'graveyard') return { state, refs: perOpponentRefs(state, spec, ids) };
+  const refs = [];
+  for (const cardId of ids) {
+    const seat = liveSeats(state).find(side => (state[zoneKey(side,'Graveyard')]||[]).some(c => c.instanceId === cardId)) || null;
+    const remembered = rememberGraveyardTarget(state, cardId, stackItemId);
+    state = remembered.state;
+    refs.push({ cardId, seat, graveyardObjectId: remembered.objectId });
+  }
+  return { state, refs };
+};
 
 export const conditionalRemovalTarget = (ability, sourceCard) => ability?.effects?.length === 1 && ability.effects[0].kind === 'destroyOrExileType'
   ? {...triggerTargetSpec(ability),zone:'battlefield',sourceCard} : null;
@@ -311,6 +332,8 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     return liveSeats(state).filter(side=>(!spec.opponentOnly||side!==controller)&&(!spec.ownSideOnly||side===controller)).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=> !card.phasedOut &&
       !(spec.excludeSelf&&spec.sourceCard?.instanceId&&card.instanceId===spec.sourceCard.instanceId) &&
       (spec.types ? spec.types.some(type=>admitsType(card,type)) : spec.legal(card,statics,state)) &&
+      // EDHREC cluster 276 — "with an even mana value" (zero is even; face down is zero).
+      (!spec.evenManaValue||(card.faceDown||card.isFaceDown?0:spellManaValue({...card,xValue:0}))%2===0) &&
       canTarget(source,controller,card,side,statics)).map(card=>({...card,owner:side})));
   }
   if (spec?.zone === 'damageTargets') {
@@ -423,15 +446,19 @@ export const announceZoneTargets = state => {
       // permanent is a gift; only a nonland worth more than the token (mana
       // value 4 or more) is aimed at.
       const worthTargeting=c=>!spec.perCasualtyToken||(!/\bland\b/i.test(c.typeLine||'')&&(c.cmc||0)>=4);
-      const picks=(spec.min===0 ? ordered.filter(c=>c===hinted||(worthTargeting(c)&&(spec.beneficialTarget?c.owner===item.controller:c.owner!==item.controller))) : ordered).slice(0,spec.max??1);
+      const aimed=spec.min===0 ? ordered.filter(c=>c===hinted||(worthTargeting(c)&&(spec.beneficialTarget?c.owner===item.controller:c.owner!==item.controller))) : ordered;
+      // EDHREC cluster 276 — for each opponent, that opponent's best one.
+      const picks=(spec.perOpponent?onePerController(aimed):aimed).slice(0,spec.max??1);
       // EDHREC cluster 110 — counters go to ONE creature, the seat's most
       // valuable other one (the ranking above), every counter on it.
       if(spec.dividedCounters){stack.push(lockDamageDivision(item,divisionTargets(picks.slice(0,1)),spec.dividedDamage));continue;}
       if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,divisionTargets(picks),spec.dividedDamage));continue;}
       const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,picks[0]?.instanceId,item.instanceId):{state};
       state=remembered.state;
+      const fixedRefs=spec.kind==='fixedTargets'?fixedTargetsRefs(state,spec,picks.map(c=>c.instanceId),item.instanceId):null;
+      if(fixedRefs)state=fixedRefs.state;
       stack.push({...item,targetCardId:picks[0]?.instanceId??null,...(spec.max!=null?{targetCardIds:picks.map(c=>c.instanceId)}:{}),
-        ...(spec.kind==='fixedTargets'?{fixedTargetRefs:picks.map(c=>({cardId:c.instanceId,enteredAt:c.enteredAt??null}))}:{}),
+        ...(fixedRefs?{fixedTargetRefs:fixedRefs.refs}:{}),
         ...(spec.graveyardIdentity?{targetGraveyardObjectId:remembered.objectId}:{}),
         ...(spec.sameName||spec.entryIdentity?{targetEnteredAt:picks[0]?.enteredAt??null}:{}),zoneTargetAnnounced:true});
     }
@@ -456,7 +483,8 @@ export const chooseZoneTriggerTarget = (state,selection) => {
   const spec=item&&announcedTriggerSpec(item);
   if(spec?.zone==='damageDivision')return state;
   if (!item || ids.length < (spec?.min??1) || ids.length > (spec?.max??1) || new Set(ids).size!==ids.length ||
-      !ids.every(id=>zoneTargetLegal(state,spec,item.controller,id))) return state;
+      !ids.every(id=>zoneTargetLegal(state,spec,item.controller,id)) ||
+      !perOpponentTargetsOk(state,spec,ids,zoneTargetCandidates(state,spec,item.controller).map(c=>c.owner))) return state;
   const target=zoneTargetCandidates(state,spec,item.controller).find(c=>c.instanceId===id);
   if(spec.dividedDamage!==undefined){
     const candidates=zoneTargetCandidates(state,spec,item.controller),targets=divisionTargets(ids.map(id=>candidates.find(c=>c.instanceId===id)));
@@ -465,12 +493,14 @@ export const chooseZoneTriggerTarget = (state,selection) => {
   }
   const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,id,item.instanceId):{state};
   state=remembered.state;
+  const fixedRefs=spec.kind==='fixedTargets'?fixedTargetsRefs(state,spec,ids,item.instanceId):null;
+  if(fixedRefs)state=fixedRefs.state;
   if (spec.zone === 'modes') return announceZoneTargets({...rememberTriggerMode(state,item,target.modeIndex),stack:state.stack.map(i=>i===item?
     (i.card.ability?.collapseModes?collapseAnnouncedMode(i,target.modeIndex):{...i,chosenModes:[target.modeIndex],awaitingZoneTarget:false})
   :i),logHistory:[...state.logHistory,`[Mode] ${labelFor(item.controller)} chooses “${target.name}” for "${pending.sourceCardName}".`]});
   return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{
     ...i,targetCardId:id??null,...(spec.max!=null?{targetCardIds:ids}:{}),
-    ...(spec.kind==='fixedTargets'?{fixedTargetRefs:ids.map(cardId=>({cardId,enteredAt:findPermanent(state,cardId)?.card.enteredAt??null}))}:{}),
+    ...(fixedRefs?{fixedTargetRefs:fixedRefs.refs}:{}),
     ...(spec.graveyardIdentity?{targetGraveyardObjectId:remembered.objectId}:{}),
     ...(spec.sameName||spec.entryIdentity?{targetEnteredAt:target?.enteredAt??null}:{}),zoneTargetAnnounced:true,awaitingZoneTarget:false
   }:i),logHistory:[...state.logHistory,spec.max!=null

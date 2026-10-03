@@ -182,6 +182,8 @@ import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
 import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
+import { exiledByStamp, exilingObjectPresent } from './linkedExile';
+import { resolvePerOpponentGraveyard } from './perOpponentGraveyard';
 import { exileHandMutations } from './emerge';
 import { modalRecordLegal } from './modalTargets';
 import { fixedSpellTargetSpec, compileAbilities } from './abilities';
@@ -2954,10 +2956,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
 
   const fixedTargets = (card.isTrigger && fixedAbilityTargets(card.ability)) || fixedSpellTargetSpec(card, state, controller, item);
+  // EDHREC cluster 276 — per-opponent targets in graveyards (Sepulchral Primordial).
+  if (fixedTargets?.zone === 'graveyard') return resolvePerOpponentGraveyard(state, item, fixedTargets, ctx);
   if (fixedTargets) {
     const chosenIds=item.targetCardIds || (item.targetCardId ? [item.targetCardId] : []);
+    // EDHREC cluster 276 — a per-opponent target is still controlled by the
+    // opponent it was chosen for ("that player controls"), or it is illegal.
     const ids = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets) &&
-      (!item.fixedTargetRefs || item.fixedTargetRefs.some(ref => ref.cardId === id && (findPermanent(state,id)?.card.enteredAt ?? null) === ref.enteredAt)));
+      (!item.fixedTargetRefs || item.fixedTargetRefs.some(ref => ref.cardId === id && (findPermanent(state,id)?.card.enteredAt ?? null) === ref.enteredAt &&
+        (!ref.seat || findPermanent(state,id)?.seat === ref.seat))));
     if (!ids.length && (chosenIds.length || fixedTargets.min > 0)) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
     if (fixedTargets.action === 'exileStack') return { handled: true, state: applyMutations(popStack(state),
       [{ type: 'EXILE_STACK_SPELLS', stackItemIds: ids }], controller, { ...ctx, resolvingCard: card }) };
@@ -3005,11 +3012,36 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ] : [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets — nothing is destroyed.` }], controller, { ...ctx, resolvingCard: card }) };
     }
     // EDHREC cluster 250 — a support spell's untargeted rest, read as it happens (after the counters).
+    // EDHREC cluster 276 — and a per-opponent steal's ("The Ring tempts you.").
     const rest = fixedTargets.rest ? [{ type: 'EMIT_ATOMS_LIVE', effects: fixedTargets.rest, controller,
       sourceCard: { instanceId: (card.originalCard || card).instanceId, name: (card.originalCard || card).name } }] : [];
-    if (rest.length) return { handled: true, state: applyMutations(popStack(state), [
+    if (rest.length && fixedTargets.action === 'counter') return { handled: true, state: applyMutations(popStack(state), [
       ...ids.map(cardId => ({ type: 'ADD_COUNTER', cardId, amount: fixedTargets.amount, counterType: fixedTargets.counterType })), ...rest],
       controller, { ...ctx, resolvingCard: card }) };
+    // EDHREC cluster 276 — the per-opponent actions. "Until this enchantment
+    // leaves the battlefield" (Grasp of Fate, Bronzebeak Foragers) links each
+    // exile to the source, and nothing is exiled once it has left (CR
+    // 610.3c); "third from the top" (Riptide Gearhulk) is a depth in each
+    // owner's library; a steal (Blatant Thievery; until end of turn, untapped
+    // and with the riders, In the Darkness Bind Them and Hideous Taskmaster).
+    if (['exileUntilLeaves', 'tuck', 'gainControl'].includes(fixedTargets.action)) {
+      const source = card.originalCard || card, named = ids.map(id => `"${findPermanent(state, id)?.card.name}"`).join(', ');
+      const done = mutations => ({ handled: true, state: applyMutations(popStack(state), [...mutations, ...rest], controller, { ...ctx, resolvingCard: card }) });
+      if (!ids.length) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets.` }]);
+      if (fixedTargets.action === 'exileUntilLeaves') {
+        if (!exilingObjectPresent(state, exiledByStamp(source))) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" has already left the battlefield — nothing is exiled.` }]);
+        const stamp = exiledByStamp(findPermanent(state, source.instanceId).card, { untilLeaves: true });
+        return done(ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile', exiledBy: stamp })));
+      }
+      if (fixedTargets.action === 'tuck') return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" puts ${named} into ${ids.length === 1 ? 'its owner\'s library' : 'their owners\' libraries'} ${['', 'on top', 'second from the top', 'third from the top', 'fourth from the top', 'fifth from the top'][fixedTargets.depth] || 'from the top'}.` },
+        ...ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'library', position: fixedTargets.depth - 1 }))]);
+      const haste = (fixedTargets.keywords || []).includes('haste'), others = (fixedTargets.keywords || []).filter(k => k !== 'haste');
+      return done([
+        ...ids.map(cardId => ({ type: 'GAIN_CONTROL', cardId, controller, ...(fixedTargets.duration ? { duration: fixedTargets.duration } : {}),
+          ...(fixedTargets.untap ? { untap: true } : {}), ...(haste ? { haste: true } : {}) })),
+        ...(others.length || fixedTargets.annihilator ? [{ type: 'GRANT_TEMP', cardIds: ids, flags: others, ...(fixedTargets.annihilator ? { annihilator: fixedTargets.annihilator } : {}) }] : [])
+      ]);
+    }
     return { handled: true, state: applyMutations(popStack(state), ids.length ? fixedTargets.action==='counter'
       ? ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount,counterType:fixedTargets.counterType}))
       : fixedTargets.action==='grantKeywords' ? [{type:'GRANT_TEMP',cardIds:ids,flags:fixedTargets.keywords}]

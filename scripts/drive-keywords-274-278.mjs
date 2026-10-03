@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster274';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-274-278', fixtures: ['edhrec-spent-mana-274', 'edhrec-tempting-offers-275'] });
+const t = await openTable({ scenario: 'keywords-274-278', fixtures: ['edhrec-spent-mana-274', 'edhrec-tempting-offers-275', 'edhrec-per-opponent-276'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 try {
@@ -82,4 +82,68 @@ try {
   const elementalsOf = seat => s[seat + 'Battlefield'].filter(c => c.isToken && /Elemental/.test(c.name)).length;
   assert.deepEqual([elementalsOf('player'), elementalsOf('ai')], [2, 4], 'two for the human, four for the caster');
   console.log('PASS 275b: Tempt with Vengeance — the human accepts the offer: two hasty Elementals, and two more for the caster.');
+
+  // The picker's tiles, clicked as a player clicks them; the pressed ones by name.
+  const tiles = async ids => { for (const id of ids) await t.cdp.evaluate(`document.getElementById(${JSON.stringify('cost-pick-' + id)}).click();`); };
+  const pressed = () => t.cdp.evaluate(`return [...document.querySelectorAll('[id^="cost-pick-"]')].filter(e=>e.getAttribute('aria-pressed')==='true').map(e=>e.getAttribute('aria-label')).sort();`);
+  const confirm = async () => { await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the confirm'); await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();"); };
+  const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
+
+  // 276a — the human's Grasp of Fate: the picker asks one target per
+  // opponent; the AI's Hill Giant takes its Serra Angel's place, ai2's Mind
+  // Stone joins. Disenchant on the Grasp returns both.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Grasp of Fate', 'Disenchant'], battlefield: Array(5).fill('Plains'), library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel', 'Hill Giant'] }, ai2: { ...t.base.ai2, battlefield: ['Mind Stone'] }, ai3: { ...t.base.ai3, battlefield: ['Forest'] } });
+  await t.act("cast('Grasp of Fate')");
+  await t.progress(`p?.kind==='zoneTarget'`, 'the Grasp targets');
+  s = await t.raw();
+  await tiles([idOf(s, 'aiBattlefield', 'Serra Angel'), idOf(s, 'aiBattlefield', 'Hill Giant'), idOf(s, 'ai2Battlefield', 'Mind Stone')]);
+  assert.deepEqual(await pressed(), ['Hill Giant', 'Mind Stone'], 'one per opponent: the Giant replaced the Angel');
+  assert.ok(await t.cdp.evaluate(`return /Choose 0.2 targets/i.test(document.body.innerText);`), 'up to two targets, one per opponent with one');
+  await shot('276-grasp');
+  await confirm();
+  await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Hill Giant')&&s.ai2Exile.some(c=>c.name==='Mind Stone')`, 'the Grasp exiles');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiBattlefield.some(c => c.name === 'Serra Angel'), 'the Angel stays');
+  await t.act("cast('Disenchant')");
+  await t.aimAt('Grasp of Fate', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.name==='Hill Giant')&&s.ai2Battlefield.some(c=>c.name==='Mind Stone')`, 'the exiled return');
+  console.log('PASS 276a: Grasp of Fate — one target per opponent (a second pick from one seat replaces the first); both return when it leaves.');
+
+  // 276b — Dismantling Wave on the board: the AI's Mind Stone, then its Sol
+  // Ring is refused (one per opponent), then ai2's Arcane Signet.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Dismantling Wave'], battlefield: Array(3).fill('Plains'), library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Mind Stone', 'Sol Ring'] }, ai2: { ...t.base.ai2, battlefield: ['Arcane Signet'] }, ai3: { ...t.base.ai3, battlefield: ['Forest'] } });
+  await t.act("cast('Dismantling Wave')");
+  await t.progress(`p?.kind==='targeting'`, 'the Wave session');
+  await t.act("target('Mind Stone','ai')");
+  await t.act("target('Sol Ring','ai')");
+  assert.equal((await t.prompt())?.selected, 1, 'the second AI artifact is refused');
+  await t.act("target('Arcane Signet','ai2')");
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Mind Stone')&&!s.ai2Battlefield.some(c=>c.name==='Arcane Signet')`, 'the Wave resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiBattlefield.some(c => c.name === 'Sol Ring'), 'the Sol Ring stays');
+  console.log("PASS 276b: Dismantling Wave — one artifact per opponent on the board; a second from the AI is refused.");
+
+  // 276c — Sepulchral Primordial: a creature card from the AI's and ai2's
+  // graveyards, then the "you may" asks which; the human puts ai2's Giant only.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Sepulchral Primordial'], battlefield: Array(7).fill('Swamp'), library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, graveyard: ['Serra Angel', 'Grizzly Bears'] }, ai2: { ...t.base.ai2, graveyard: ['Hill Giant'] }, ai3: { ...t.base.ai3, graveyard: ['Sol Ring'] } });
+  await t.act("cast('Sepulchral Primordial')");
+  await t.progress(`p?.kind==='zoneTarget'`, 'the Primordial targets');
+  s = await t.raw();
+  await tiles([idOf(s, 'aiGraveyard', 'Serra Angel'), idOf(s, 'ai2Graveyard', 'Hill Giant')]);
+  await confirm();
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='perOpponentGraveyard'`, 'the you-may choice');
+  s = await t.raw();
+  await tiles([idOf(s, 'ai2Graveyard', 'Hill Giant')]);
+  await shot('276-primordial');
+  await confirm();
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the Giant enters');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiGraveyard.some(c => c.name === 'Serra Angel'), 'the declined Angel stays in its graveyard');
+  console.log("PASS 276c: Sepulchral Primordial — one creature card per opponent's graveyard; the human puts ai2's Hill Giant and keeps the AI's Angel out.");
 } finally { await t.close(); }

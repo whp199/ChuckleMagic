@@ -66,7 +66,8 @@ import { liveSeats, seatIsHuman, isSeatId } from '../engine/seats';
 import {graveyardCollectorAbility} from '../engine/graveyardCollectorShape';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {archivedCards} from '../engine/sacrificeArchive';
-import { announcedTriggerSpec } from '../engine/zoneTargets';
+import { announcedTriggerSpec, fixedAbilityTargets } from '../engine/zoneTargets';
+import { perOpponentGraveyardTargets } from '../engine/perOpponentGraveyard';
 import {asEntersChoice} from '../engine/asEnters';
 import {annihilatorCount,annihilatorDefender} from '../engine/annihilator';
 import {graveyardReturnShape} from '../engine/graveyardReturns';
@@ -1097,6 +1098,18 @@ const knownRequest = (state, key, request) => {
         request.who===request.controller&&request.audience===request.controller&&request.kind==='cards'&&request.min===1&&request.max===1&&
         request.answers?.length===0&&request.remainingSeats?.length===0&&library.length>0&&
         JSON.stringify(request.cards.map(c=>c.instanceId))===JSON.stringify(library.map(c=>c.instanceId));
+    }
+    // EDHREC cluster 276 — which per-opponent graveyard targets a human puts
+    // onto the battlefield (engine/perOpponentGraveyard.js): the item's
+    // targets still legal, as the request lists them.
+    if (request.resumeKey === 'perOpponentGraveyard') {
+      const item = stackItem(data.itemId), spec = fixedAbilityTargets(item?.card?.ability);
+      const legal = item && spec?.zone === 'graveyard' ? perOpponentGraveyardTargets(state, item, spec) : [];
+      return !!item?.card?.isTrigger && item.controller === request.controller && request.who === request.controller &&
+        request.audience === request.controller && JSON.stringify({ types: spec.types, mayEach: !!spec.mayEach }) === JSON.stringify(data.spec) && legal.length > 0 &&
+        request.min === 0 && request.max === legal.length && request.answers.length === 0 && request.remainingSeats.length === 0 &&
+        JSON.stringify(request.cards.map(c => c.instanceId)) === JSON.stringify(legal.map(c => c.instanceId)) &&
+        JSON.stringify(request.selectableIds) === JSON.stringify(legal.map(c => c.instanceId));
     }
     if (request.resumeKey === 'triggerOrder') {
       const group = value => record(value) && human(value.controller) && distinct(value.targetCardIds) &&

@@ -63,8 +63,13 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
 
   const toggle = (instanceId) => {
     if(selectableIds&&!selectableIds.includes(instanceId))return;
+    // EDHREC cluster 276 — one pick per group (a per-opponent target, one per
+    // seat): a second pick from a group takes the first one's place.
+    const groupOf = id => need.groupBy ? candidates.find(c => c.instanceId === id)?.[need.groupBy] : undefined;
+    const group = groupOf(instanceId);
     setPicked(prev => prev.includes(instanceId)
       ? prev.filter(id => id !== instanceId)
+      : group !== undefined ? [...prev.filter(id => groupOf(id) !== group), instanceId]
       // A threshold has no upper bound — over-crewing is legal, and refusing
       // the click would be a rule this modal invented.
       : (threshold === null && prev.length >= required) ? prev : [...prev, instanceId]);

@@ -1904,6 +1904,22 @@ const EFFECT_TEMPLATES = [
     build: m => ({kind:'fixedTargets',action:m[1].toLowerCase(),types:[m[3]?'nonland permanent':'permanent'],min:toCount(m[2]),max:toCount(m[2])}) },
   { re: /^exile up to (one|two|three) target permanents? that'?s one or more colors\.?$/i,
     build: m => ({kind:'fixedTargets',action:'exile',types:['permanent'],colored:true,min:0,max:toCount(m[1])}) },
+  // EDHREC cluster 276 — per-opponent targets: "For each opponent, destroy up
+  // to one target creature or planeswalker that player controls" (The True
+  // Scriptures' chapter I, Dismantling Wave), "exile … until this enchantment
+  // leaves the battlefield" (Grasp of Fate, Bronzebeak Foragers), "put … into
+  // its owner's library third from the top" (Riptide Gearhulk), "tap …"
+  // (Hammers of Moradin), "… with an even mana value" (Desecrate Reality),
+  // "gain control of …" (Blatant Thievery; "until end of turn", In the
+  // Darkness Bind Them, Hideous Taskmaster): the fixed-target session, each
+  // target controlled by a different opponent (engine/fixedTargets.js).
+  { re: /^for each opponent, (exile|destroy|tap|put|gain control of) (up to one )?target ([a-z ,]+?) that player controls( until (?:this (?:enchantment|creature|artifact|permanent)|~) leaves the battlefield| into its owner['’]s library (second|third|fourth|fifth) from the top| with an even mana value| until end of turn)?\.?$/i,
+    build: m => perOpponentTargets(m) },
+  // EDHREC cluster 276 — and a graveyard's: "for each opponent, you may put up
+  // to one target creature card from that player's graveyard onto the
+  // battlefield under your control" (Sepulchral Primordial; engine/perOpponentGraveyard.js).
+  { re: /^for each opponent, you may put up to one target (creature|artifact|enchantment|permanent) card from that player['’]s graveyard onto the battlefield under your control\.?$/i,
+    build: m => ({ kind: 'fixedTargets', zone: 'graveyard', action: 'reanimate', types: [m[1].toLowerCase()], min: 0, max: Number.MAX_SAFE_INTEGER, perOpponent: true, opponentOnly: true, mayEach: true }) },
   // "Defending player exiles the top twenty cards of their library." (Ulamog,
   // the Ceaseless Hunger's attack) — the defending scope `millPlayers` reads.
   { re: new RegExp(`^defending player exiles the top ${COUNT_RE} cards of their library\\.?$`, 'i'),
@@ -2354,6 +2370,10 @@ const EFFECT_TEMPLATES = [
   // battlefield tapped." inside a sentence list (Will of the Sultai, Lumra).
   { re: /^return all (land|creature|artifact) cards from your graveyard to the battlefield( tapped)?\.?$/i,
     build: m => ({ kind: 'returnAllGraveyard', cardType: m[1].toLowerCase(), tapped: !!m[2] }) },
+  // EDHREC cluster 276 — and every graveyard's, in a sentence list (The True
+  // Scriptures' chapter III; Rise of the Dark Realms is the whole-text read).
+  { re: /^put all (creature|artifact) cards from all graveyards onto the battlefield under your control\.?$/i,
+    build: m => ({ kind: 'returnAllGraveyard', cardType: m[1].toLowerCase(), from: 'all' }) },
   // EDHREC cluster 235 — "Return all permanent cards from your graveyard to
   // your hand." (Wrenn and Seven's −8): the mass return, to the hand.
   { re: /^return all (permanent|creature|artifact|enchantment|land) cards from your graveyard to your hand\.?$/i,
@@ -7727,6 +7747,12 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 146 — "discard a card, then draw a card" (Ashling): the
   // rummage, the discard first — what follows it waits for a discard still
   // being chosen (toMutations marks it `afterDiscardOf`, mutations.js parks it).
+  // EDHREC cluster 276 — one subject, two instructions: "Each opponent
+  // discards three cards, then mills three cards." (The True Scriptures'
+  // chapter II) reads as the two sentences it abbreviates.
+  { const both = sentence.match(/^(each (?:opponent|player)) ((?:discards|mills) [^,]+?), then ((?:discards|mills) [^,]+?)\.?$/i);
+    if (both) { const first = parseSentence(`${both[1]} ${both[2]}`, depth + 1), second = parseSentence(`${both[1]} ${both[3]}`, depth + 1);
+      if (first.length === 1 && second.length === 1 && first[0].kind !== 'unparsed' && second[0].kind !== 'unparsed') return [first[0], second[0]]; } }
   const rummage = sentence.match(/^(?:you )?(discard (?:a|an|one|two|three|\d+) cards?), then (draw (?:a|an|one|two|three|\d+) cards?)\.?$/i);
   if (rummage) {
     const shed = parseSentence(rummage[1], depth + 1), drawn = parseSentence(rummage[2], depth + 1);
@@ -7832,9 +7858,12 @@ const parseSentence = (sentence, depth = 0) => {
   // "{1}{U}: Exile this creature, then return it to the battlefield under your control."
   // Untransformed, only the self nouns: "exile target creature you control,
   // then return it …" is a targeted blink (Y'shtola Rhul), not this.
-  const exileReturn = sentence.match(/^exile (.+?), then return it to the battlefield( transformed)? under (its owner['’]s|your) control\.?$/i);
-  if (exileReturn && (exileReturn[2] || /^(?:this (?:creature|permanent|artifact)|~)$/i.test(exileReturn[1]))) return [{ kind: 'exileReturnSelf', subjectName: exileReturn[1], transformed: !!exileReturn[2],
-    control: /^your$/i.test(exileReturn[3]) ? 'you' : 'owner', raw: sentence }];
+  // EDHREC cluster 276 — and The True Scriptures' "Exile this Saga, then
+  // return it to the battlefield (front face up)": no controller named is
+  // its owner's (CR 110.2), and the front face is the face it returns as.
+  const exileReturn = sentence.match(/^exile (.+?), then return it to the battlefield( transformed)?(?: under (its owner['’]s|your) control)?\.?$/i);
+  if (exileReturn && (exileReturn[2] || /^(?:this (?:creature|permanent|artifact|saga)|~)$/i.test(exileReturn[1]))) return [{ kind: 'exileReturnSelf', subjectName: exileReturn[1], transformed: !!exileReturn[2],
+    control: /^your$/i.test(exileReturn[3] || '') ? 'you' : 'owner', raw: sentence }];
   if (/^Ferocious — /i.test(sentence)) return parseSentence(sentence.replace(/^Ferocious — /i, ''), depth + 1);
   // Deck D — the noun phrase grew a closed adjective slot and a scope tail:
   // "each NONLEGENDARY creature" (Piru, the Volatile's death trigger), "each
@@ -8486,6 +8515,26 @@ const PUT_TYPE_WORDS = new Set(['artifact', 'creature', 'enchantment', 'land', '
 const putTypeWords = (list) => {
   const words = String(list || '').toLowerCase().split(/\s*,\s*(?:and\/or\s+|and\s+|or\s+)?|\s+and\/or\s+|\s+and\s+|\s+or\s+/).map(w => w.trim()).filter(Boolean);
   return words.length && words.every(w => PUT_TYPE_WORDS.has(w)) ? words : null;
+};
+// EDHREC cluster 276 — the singular list a per-opponent target names
+// ("nonland permanent", "creature or planeswalker", "artifact or enchantment"),
+// and the sentence's verb and tail on the fixed-target atom. "Target" without
+// "up to one" (Blatant Thievery) is one target for each opponent who has one.
+const PER_OPPONENT_TYPES = new Set(['artifact', 'creature', 'enchantment', 'land', 'planeswalker', 'battle', 'permanent', 'nonland permanent']);
+const perOpponentTypes = (list) => {
+  const words = String(list || '').toLowerCase().split(/\s*,\s*(?:or\s+)?|\s+or\s+/).map(w => w.trim()).filter(Boolean);
+  return words.length && words.every(w => PER_OPPONENT_TYPES.has(w)) ? words : null;
+};
+const LIBRARY_DEPTH = { second: 2, third: 3, fourth: 4, fifth: 5 };
+const perOpponentTargets = (m) => {
+  const verb = m[1].toLowerCase(), types = perOpponentTypes(m[3]), tail = String(m[4] || '').trim().toLowerCase();
+  if (!types) return { kind: 'unparsed' };
+  const atom = { kind: 'fixedTargets', types, min: 0, max: Number.MAX_SAFE_INTEGER, perOpponent: true, opponentOnly: true, ...(m[2] ? {} : { eachRequired: true }) };
+  if (verb === 'put') return m[5] ? { ...atom, action: 'tuck', depth: LIBRARY_DEPTH[m[5].toLowerCase()] } : { kind: 'unparsed' };
+  if (verb === 'gain control of') return !tail || tail === 'until end of turn' ? { ...atom, action: 'gainControl', ...(tail ? { duration: 'endOfTurn' } : {}) } : { kind: 'unparsed' };
+  if (/leaves the battlefield$/.test(tail)) return verb === 'exile' ? { ...atom, action: 'exileUntilLeaves' } : { kind: 'unparsed' };
+  if (/even mana value$/.test(tail)) return verb === 'tap' ? { kind: 'unparsed' } : { ...atom, action: verb, evenManaValue: true };
+  return tail ? { kind: 'unparsed' } : { ...atom, action: verb };
 };
 const MULTI_TARGET_TYPES = { artifacts: 'artifact', creatures: 'creature', enchantments: 'enchantment', lands: 'land',
   planeswalkers: 'planeswalker', permanents: 'permanent', 'nonland permanents': 'nonland permanent' };
@@ -9511,6 +9560,30 @@ export const parseEffectAtoms = (right) => {
         else folded.push({ kind: 'unparsed', raw: a.raw });
         continue;
       }
+      folded.push(a);
+    }
+    atoms = folded;
+  }
+  // EDHREC cluster 276 — a per-opponent steal's riders fold onto it: "Untap
+  // those creatures. They gain haste until end of turn." (In the Darkness
+  // Bind Them; Hideous Taskmaster's "trample, haste, and annihilator 1"),
+  // and "The Ring tempts you." after them, once the steals are done.
+  if (atoms.some(a => a.kind === 'fixedTargets' && a.perOpponent && a.action === 'gainControl')) {
+    const folded = [];
+    for (const a of atoms) {
+      const partner = folded.length ? folded[folded.length - 1] : null;
+      const steal = partner?.kind === 'fixedTargets' && partner.perOpponent && partner.action === 'gainControl' ? partner : null;
+      if (steal && a.kind === 'untapThem' && !steal.untap && !steal.keywords) { folded[folded.length - 1] = { ...steal, untap: true }; continue; }
+      if (steal && a.kind === 'theyGainRider' && !steal.keywords) {
+        const annihilator = a.keywords.map(k => k.match(/^annihilator (\d+)$/)).filter(Boolean).map(x => Number(x[1]));
+        const plain = a.keywords.filter(k => !/^annihilator \d+$/.test(k));
+        const parsed = plain.length ? parseKeywordList(plain.join(', ')) : { keywords: [], protection: [] };
+        if (parsed && !parsed.protection.length && annihilator.length <= 1) {
+          folded[folded.length - 1] = { ...steal, keywords: parsed.keywords, ...(annihilator.length ? { annihilator: annihilator[0] } : {}) };
+          continue;
+        }
+      }
+      if (steal && a.kind === 'ringTempts' && !steal.rest) { folded[folded.length - 1] = { ...steal, rest: [a] }; continue; }
       folded.push(a);
     }
     atoms = folded;
@@ -15374,7 +15447,10 @@ export const decisionServedTrigger = (ability) => {
   if (ability.effects?.length === 1 && ['linkedExileIllusions', 'returnLinkedExiles'].includes(ability.effects[0].kind)) return true;
   // EDHREC cluster 264 — Hydroelectric Specimen: the change-the-target rung.
   if (ability.effects?.length === 1 && ability.effects[0].kind === 'changeTarget' && ability.effects[0].toSelf) return true;
-  if (stackedEffectRequired(ability)) return true;
+  // EDHREC cluster 276 — stacked for one of its atoms (a scry, an exile and
+  // return), the trigger is served only when every atom is read: The Great
+  // Work's chapter III returns the Saga, but its graveyard casts are unread.
+  if (stackedEffectRequired(ability)) return !(ability.effects || []).some(e => e.kind === 'unparsed');
   if (ability.effects?.length === 1 && ability.effects[0].kind === 'combatRollRestrictions') return true;
   // 0.8.4 S16 — Reflections of Littjara: the copy rung reads the spell off
   // the cast event and asks (or answers) the new-targets question. Claimed

@@ -5,6 +5,26 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.58.0: cluster 276 — per-opponent targets
+(2026-10-03).** [The milestone](milestones/edhrec-per-opponent-276.md):
+"for each opponent, … up to one target … that player controls" is one
+fixed-target session whose targets are controlled by different opponents
+(`engine/fixedTargets.js`); each target remembers its seat, and one that
+changes controller before resolution is illegal. Grasp of Fate and
+Bronzebeak Foragers exile until they leave, Riptide Gearhulk tucks third
+from the top, Dismantling Wave and The True Scriptures' chapter I destroy,
+Hammers of Moradin taps, and Blatant Thievery, In the Darkness Bind Them and
+Hideous Taskmaster steal (the Taskmaster's annihilator 1 through its granted
+attack trigger). Sepulchral Primordial targets one creature card per
+opponent's graveyard and asks a human which to put
+(`engine/perOpponentGraveyard.js`). The True Scriptures' other chapters read.
+A coverage correction: a trigger stacked for one atom is served only when
+every atom is read. Top 3,000 2,706 → 2,707 executable, 5,330 → 5,333 served
+rows. 14,493 passing tests plus one expected failure across 833 files; the
+browser drive and a four-seat Practice game (156 seconds) pass with zero
+stalls or validator refusals; coverage has no other changes. Next: cluster
+277.
+
 **Development checkpoint after 0.58.0: cluster 275 — tempting offers
 (2026-10-03).** [The milestone](milestones/edhrec-tempting-offers-275.md):
 a tempting offer of plain effects (Tempt with Bunnies, Vengeance, Glory and

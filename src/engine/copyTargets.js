@@ -33,9 +33,11 @@ export const copyTargetSlots = original => {
  const seq=ability&&sequencedTargetSpecs(ability);
  if(seq)return ids.map((id,index)=>({spec:seq[index],id,distinct:['playerSequence','moveCounter'].includes(ability.effects[0].kind)}));
  const fixed = !ability && fixedSpellTargetSpec(card);
+ // EDHREC cluster 276 — a per-opponent spell's copy keeps to its controller's
+ // opponents' permanents (and Desecrate Reality's even mana values).
  if (fixed) return ids.map(id => ({id,distinct:true,spec:fixed.zone === 'stack'
    ? {zone:'stack',excludeStackId:original.instanceId,legal:item=>matchesCounterFilter(item,{any:true})}
-   : {zone:'battlefield',types:fixed.types}}));
+   : {zone:'battlefield',types:fixed.types,...(fixed.opponentOnly?{opponentOnly:true}:{}),...(fixed.evenManaValue?{evenManaValue:true}:{})}}));
  let spec=ability?specFor(ability):compiledSpellEffects(card).map(specFor).find(Boolean)||compiledSpellTargetSpec(card);
  if(!spec&&isAura(card))spec=enchantScope(card)==='player'?{zone:'players'}:enchantScope(card)==='graveyard'?graveyardAuraTargetSpec(card):{zone:'battlefield',enchantAura:card,legal:c=>canEnchant(card,c)};
  if(!spec){const registry=getEffectTargetSpec(card);if(registry)spec={...registry,zone:'battlefield',ownSideOnly:registry.side==='own'};}

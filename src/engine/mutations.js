@@ -6508,7 +6508,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // EDHREC cluster 187 — Crimson Wisps: "becomes red" until end of turn (temporary.js clears it).
           const idSet = new Set(cardIds || []);
           const grantStatics=mut.triggeredAbilities?.length||mut.activatedAbilities?.length?computeStatics(updated):null;
-          const timestamp=flags.length||protection.length||mut.hexproofColors?.length||mut.triggeredAbilities?.length||mut.activatedAbilities?.length?nextEffectTimestamp(updated):null;
+          const timestamp=flags.length||protection.length||mut.hexproofColors?.length||mut.triggeredAbilities?.length||mut.activatedAbilities?.length||mut.annihilator?nextEffectTimestamp(updated):null;
           if(timestamp!==null)updated.entryOrdinal=timestamp;
           for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
@@ -6528,6 +6528,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               }
               if(flags.length||protection.length)next.tempKeywordGrants=[...(c.tempKeywordGrants||[]),
                 ...[...flags,...protection.map(color=>'protection:'+String(color).toLowerCase())].map(keyword=>({keyword,timestamp}))];
+              // EDHREC cluster 276 — "annihilator 1" until end of turn (Hideous
+              // Taskmaster's steals): its trigger is annihilatorGrants.js's.
+              if(mut.annihilator>0)next.tempKeywordGrants=[...(next.tempKeywordGrants||[]),{keyword:'annihilator',amount:mut.annihilator,timestamp}];
               flags.forEach(flag => { next[flag] = true; });
               if (Array.isArray(mut.colors) && mut.colors.length) next.tempColors = mut.colors.filter(c => ['W','U','B','R','G'].includes(c));
               if (next.tempLostKeywords) next.tempLostKeywords = next.tempLostKeywords.filter(k => !flags.includes(k));

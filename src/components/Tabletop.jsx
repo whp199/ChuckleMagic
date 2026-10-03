@@ -3595,6 +3595,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         notifyRule(`${targeting.card.name} targets ${targeting.multi.spec.hint} — choose an opponent's creature.`);
         return;
       }
+      // EDHREC cluster 276 — "for each opponent, … target … that player controls".
+      if (targeting.multi.spec.perOpponent && targeting.multi.collected.some(id => findPermanent(gameStateRef.current || gameState, id)?.seat === targetSide)) {
+        notifyRule(`${targeting.card.name} targets one ${targeting.multi.spec.hint} for each opponent — ${seatShortIn(gameStateRef.current || gameState, targetSide)} already has one chosen.`);
+        return;
+      }
     } else if (targeting.abilityActivation) {
       // 0.6.3 H6 — the ABILITY's spec, not the source permanent's. Reading
       // getTargetSpec(targeting.card) here would ask what the source would
@@ -7364,11 +7369,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const available = fixedTargetCandidates(castState,card,'player');
       if (available.length < fixedTargets.min) { notifyRule(`${card.name} needs ${fixedTargets.min} distinct legal targets.`); return; }
       if (!available.length && fixedTargets.min === 0) { executeCastSpell({...card,multiTargets:[]},isKicked,null,addlChoice,{isOverloaded,skipOverload}); return; }
-      const spec = {hint:fixedTargets.types.join(' or '),legal:c=>fixedTargetLegal(gameStateRef.current,card,'player',c.instanceId)};
-      const count = Math.min(fixedTargets.max,available.length);
-      setTargeting({card,isKicked,...(fixedTargets.zone ? {zone:fixedTargets.zone} : {}),multi:{count,min:fixedTargets.min,collected:[],spec,
+      const spec = {hint:fixedTargets.types.join(' or '),legal:c=>fixedTargetLegal(gameStateRef.current,card,'player',c.instanceId),
+        ...(fixedTargets.perOpponent ? {perOpponent:true} : {})};
+      // EDHREC cluster 276 — one target for each opponent who controls one
+      // (all of them for a required target, Blatant Thievery's).
+      const seats = fixedTargets.perOpponent ? new Set(available.map(c => findPermanent(castState,c.instanceId)?.seat)).size : null;
+      const count = Math.min(fixedTargets.max,seats ?? available.length), min = fixedTargets.eachRequired ? count : fixedTargets.min;
+      setTargeting({card,isKicked,...(fixedTargets.zone ? {zone:fixedTargets.zone} : {}),multi:{count,min,collected:[],spec,
         pendingExecute:{isKicked,addlChoice}}});
-      toast(`${card.name}: choose ${fixedTargets.min === count ? fixedTargets.min : `${fixedTargets.min}–${count}`} targets.`, 'info', { tag: 'targeting' });
+      toast(`${card.name}: choose ${fixedTargets.eachRequired || fixedTargets.min === count ? count : `${fixedTargets.min}–${count}`} targets${seats !== null ? ', one for each opponent' : ''}.`, 'info', { tag: 'targeting' });
       return;
     }
 
@@ -7896,7 +7905,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // EDHREC — a sequenced spell session switches to the next spec.
       const nextSpec = m.specs?.[collected.length] || m.spec;
       setTargeting({ ...t, multi: { ...m, collected, spec: nextSpec } });
-      toast(`${t.card.name}: choose a ${nextSpec.label || nextSpec.hint} (${collected.length + 1}/${m.count}).`, 'info');
+      const noun = nextSpec.label || nextSpec.hint;
+      toast(`${t.card.name}: choose ${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun} (${collected.length + 1}/${m.count}).`, 'info');
       return;
     }
     setTargeting(null);
@@ -8241,6 +8251,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if(!item)return null;
     const spec=announcedTriggerSpec(item);
     return {stackItemId:item.instanceId,card:item.card.originalCard||item.card,spec,candidates:zoneTargetCandidates(s,spec,'player')};
+  };
+  // EDHREC cluster 276 — a per-opponent session asks one target per seat
+  // (CostChoiceModal's `groupBy`), as many as the seats that have one.
+  const zoneTargetNeed = prompt => {
+    const seats = prompt.spec.perOpponent ? new Set(prompt.candidates.map(c => c.owner)).size : null;
+    return {atom:{kind:prompt.spec.zone==='modes'?'mode':'target'},count:seats ?? prompt.spec.max ?? 1,
+      min:prompt.spec.eachRequired ? seats : prompt.spec.min ?? 1,...(seats !== null ? {groupBy:'owner'} : {})};
   };
   const handleZoneTargetChosen = ids => {
     const choice=zoneTargetPrompt(gameStateRef.current),id=ids[0];if(!choice)return;
@@ -14255,7 +14272,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         onComplete={answers=>setGameState(prev=>chooseDamageDivision(prev,answers))} />}
       {zoneTargetPrompt() && zoneTargetPrompt().spec.zone!=='damageDivision' && <CostChoiceModal
         key={`${tableGenRef.current}:${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??zoneTargetPrompt().seqIds?.length??zoneTargetPrompt().modalSession?.modal.queueIndex??''}`}
-        need={{atom:{kind:zoneTargetPrompt().spec.zone==='modes'?'mode':'target'},count:zoneTargetPrompt().spec.max??1,min:zoneTargetPrompt().spec.min??1}} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}
+        need={zoneTargetNeed(zoneTargetPrompt())} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}
         sourceName={`${zoneTargetPrompt().card.name} — ${zoneTargetPrompt().spec.hint}`}
         onConfirm={handleZoneTargetChosen}
         onCancel={zoneTargetChoice?()=>setZoneTargetChoice(null):null} />}

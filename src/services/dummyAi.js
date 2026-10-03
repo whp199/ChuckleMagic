@@ -39,7 +39,7 @@ import { hiddenCardsOf } from '../engine/hideaway';
 import { cloneShapeOf, compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOptions, castDiscardSelection, graveyardVariableSpec, soleKeepSacrifice, sacrificePool, keepSacrificeRiderShape } from '../engine/abilities';
 import { soleCounterUnlessPay } from '../engine/counterTax';
 import { graveyardVariablePicks } from '../engine/graveyardVariable';
-import { fixedTargetLegal, fixedTargetCandidates } from '../engine/fixedTargets';
+import { fixedTargetLegal, fixedTargetCandidates, onePerController } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } from '../engine/abilities';
 import { permissionCastCost } from '../engine/castPermissionCost';
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
@@ -1412,8 +1412,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         if (fixedTargets) {
           const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));
           const friendly = ['grantAttackToken','counter'].includes(fixedTargets.action)||(fixedTargets.action==='grantKeywords'&&!fixedTargets.keywords.includes('cantBlock'));
-          const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>fixedTargets.zone==='stack' ? c.owner!=='ai' : friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
-            .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,fixedTargets.max).map(c=>c.instanceId);
+          const ranked = fixedTargetCandidates(gameState,card,'ai').filter(c=>fixedTargets.zone==='stack' ? c.owner!=='ai' : friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
+            .sort((a,b)=>(b.cmc||0)-(a.cmc||0));
+          // EDHREC cluster 276 — for each opponent, that opponent's biggest one.
+          const ids = (fixedTargets.perOpponent ? onePerController(ranked.map(c=>({...c,owner:seatOfPermanent(gameState,c.instanceId)}))) : ranked)
+            .slice(0,fixedTargets.max).map(c=>c.instanceId);
+          if (fixedTargets.perOpponent && !ids.length) continue;
           if (friendly) {
             while (ids.length && !planPayment({},ids).payment?.ok) ids.pop();
             if (!ids.length) continue;

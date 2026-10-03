@@ -1,0 +1,73 @@
+// EDHREC cluster 276 — per-opponent targets in graveyards: "When this
+// creature enters, for each opponent, you may put up to one target creature
+// card from that player's graveyard onto the battlefield under your control"
+// (Sepulchral Primordial).
+//
+// The targets are announced with the trigger, at most one in each opponent's
+// graveyard (engine/zoneTargets.js), each followed as that object in that
+// graveyard (`graveyardObjectId` and the seat it was chosen from, on the
+// item's `fixedTargetRefs`). At resolution the cards still there are the
+// legal targets, and each "you may" is the controller's: a human chooses
+// which of them to put onto the battlefield, an engine seat puts them all.
+import { registerResumer } from './resumers';
+import { applyMutations } from './mutations';
+import { orderSimultaneousTriggers } from './events';
+import { orderNewControllerTriggers } from './triggerOrder';
+import { seatIsHuman, zoneKey, labelFor, opponentsOf } from './seats';
+
+export const PER_OPPONENT_GRAVEYARD_KEY = 'perOpponentGraveyard';
+
+const PERMANENT_TYPES = /\b(?:artifact|battle|creature|enchantment|land|planeswalker)\b/i;
+/** Does a graveyard card match the atom's card types? */
+export const graveyardTypeOk = (spec, card) => (spec?.types || []).some(t =>
+  t === 'permanent' ? PERMANENT_TYPES.test(card?.typeLine || '') : new RegExp(`\\b${t}\\b`, 'i').test(card?.typeLine || ''));
+
+/** The announced targets still legal: each in the graveyard it was chosen from, as that object. */
+export const perOpponentGraveyardTargets = (state, item, spec) => {
+  const opponents = opponentsOf(state, item.controller);
+  return (item.fixedTargetRefs || []).map(ref => {
+    if (!opponents.includes(ref.seat) || !ref.graveyardObjectId) return null;
+    const card = (state[zoneKey(ref.seat, 'Graveyard')] || []).find(c => c.instanceId === ref.cardId);
+    return card && card.graveyardObjectId === ref.graveyardObjectId && graveyardTypeOk(spec, card) ? card : null;
+  }).filter(Boolean);
+};
+
+const finish = (state, data, ids, ctx) => {
+  const item = (state.stack || []).find(i => i.instanceId === data.itemId);
+  if (!item) return state;
+  const source = item.card.originalCard || item.card;
+  const put = perOpponentGraveyardTargets(state, item, data.spec).filter(c => ids.includes(c.instanceId));
+  const popped = { ...state, stack: state.stack.filter(i => i.instanceId !== item.instanceId) };
+  const next = applyMutations(popped, put.length ? [
+    { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(item.controller)} puts ${put.map(c => `"${c.name}"`).join(', ')} onto the battlefield.` },
+    ...put.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: item.controller }))
+  ] : [{ type: 'LOG_MESSAGE', message: `"${source.name}": nothing is put onto the battlefield.` }], item.controller, { ...ctx, resolvingCard: item.card });
+  return orderNewControllerTriggers(orderSimultaneousTriggers(next, state.stack), state.stack);
+};
+
+registerResumer(PER_OPPONENT_GRAVEYARD_KEY, (request, ctx) => ({
+  decide: () => null,
+  settle: (state, answers) => finish(state, request.payload, Array.isArray(answers.at(-1)?.answer) ? answers.at(-1).answer : [], ctx)
+}));
+
+/** The request asking a human controller which targets to put (each "you may"). */
+export const perOpponentGraveyardRequest = (item, cards, data) => ({
+  type: 'resolutionChoice', kind: 'cards', controller: item.controller, who: item.controller, audience: item.controller,
+  sourceCardName: item.card.originalCard?.name || item.card.name, cards, selectableIds: cards.map(c => c.instanceId), min: 0, max: cards.length,
+  prompt: 'You may put each targeted card onto the battlefield under your control — choose which.',
+  resumeKey: PER_OPPONENT_GRAVEYARD_KEY, remainingSeats: [], answers: [], payload: data
+});
+
+export const resolvePerOpponentGraveyard = (state, item, spec, ctx = {}) => {
+  const legal = perOpponentGraveyardTargets(state, item, spec);
+  // Every target gone: the ability does nothing (CR 608.2b).
+  if (!legal.length && (item.targetCardIds || []).length) {
+    const popped = { ...state, stack: state.stack.filter(i => i.instanceId !== item.instanceId),
+      logHistory: [...(state.logHistory || []), `[Fizzle] "${item.card.originalCard?.name || item.card.name}" has no legal targets.`] };
+    return { handled: true, state: applyMutations(popped, [], item.controller, { ...ctx, resolvingCard: item.card, fizzled: true }) };
+  }
+  // The request rides the state, so it keeps the atom's words, never the spec's function.
+  const data = { itemId: item.instanceId, spec: { types: spec.types, mayEach: !!spec.mayEach } };
+  if (!legal.length || !spec.mayEach || !seatIsHuman(state, item.controller)) return { handled: true, state: finish(state, data, legal.map(c => c.instanceId), ctx) };
+  return { handled: true, state: { ...state, pendingResolutionChoice: perOpponentGraveyardRequest(item, legal, data) } };
+};

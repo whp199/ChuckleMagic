@@ -5,6 +5,7 @@ import { canTarget } from './targeting';
 import { liveSeats, zoneKey, findPermanent } from './seats';
 import { cardColors } from './colors';
 import { matchesCounterFilter } from './counterTargets';
+import { spellManaValue } from './delayedMana';
 
 export const fixedTargetLegal = (state, card, controller, id, spec = fixedSpellTargetSpec(card, state, controller)) => {
   if (spec?.zone === 'stack') {
@@ -16,6 +17,11 @@ export const fixedTargetLegal = (state, card, controller, id, spec = fixedSpellT
   // EDHREC cluster 62 — "you control" and "other" (the multi-target blink and
   // phase-out), and the "nonland permanent" / "permanent" type words.
   if (spec.ownSideOnly && host.seat !== controller) return false;
+  // EDHREC cluster 276 — "for each opponent, … target … that player
+  // controls": an opponent's permanent ("with an even mana value", Desecrate
+  // Reality; zero is even).
+  if (spec.opponentOnly && host.seat === controller) return false;
+  if (spec.evenManaValue && (host.card.faceDown || host.card.isFaceDown ? 0 : spellManaValue({ ...host.card, xValue: 0 })) % 2 !== 0) return false;
   if (spec.excludeSelf && card?.instanceId && host.card.instanceId === card.instanceId) return false;
   const statics = computeStatics(state), type = effectiveTypeLine(host.card, statics).toLowerCase();
   // EDHREC cluster 139 — and "noncreature permanent" (Terastodon).
@@ -33,5 +39,29 @@ export const fixedTargetSelection = (state, card, controller, ids) => {
   const spec = fixedSpellTargetSpec(card,state,controller);
   if (!spec) return true;
   return Array.isArray(ids) && ids.length >= spec.min && ids.length <= spec.max && new Set(ids).size === ids.length &&
-    ids.every(id => fixedTargetLegal(state,card,controller,id,spec));
+    ids.every(id => fixedTargetLegal(state,card,controller,id,spec)) &&
+    perOpponentTargetsOk(state, spec, ids, fixedTargetCandidates(state,card,controller).map(c => findPermanent(state,c.instanceId)?.seat));
 };
+
+// EDHREC cluster 276 — the per-opponent session ("for each opponent, …
+// target … that player controls"): the targets' controllers are different
+// opponents, and a required target (Blatant Thievery's "target permanent
+// that player controls") names one for each opponent who controls a legal
+// one. `candidateSeats` are the controllers of the legal candidates.
+const seatHolding = (state, id) => findPermanent(state, id)?.seat ||
+  liveSeats(state).find(side => (state[zoneKey(side, 'Graveyard')] || []).some(c => c.instanceId === id));
+export const perOpponentTargetsOk = (state, spec, ids, candidateSeats) => {
+  if (!spec?.perOpponent) return true;
+  const seats = ids.map(id => seatHolding(state, id));
+  if (seats.some(seat => !seat) || new Set(seats).size !== seats.length) return false;
+  return !spec.eachRequired || candidateSeats.filter(Boolean).every(seat => seats.includes(seat));
+};
+
+/** The ranked picks `cards` (each `owner` its controller), one per controller. */
+export const onePerController = cards => cards.filter((c, i) => cards.findIndex(d => d.owner === c.owner) === i);
+
+/** The seat each per-opponent target was chosen from, for its resolution check. */
+export const perOpponentRefs = (state, spec, ids) => ids.map(cardId => {
+  const hit = findPermanent(state, cardId);
+  return { cardId, enteredAt: hit?.card.enteredAt ?? null, ...(spec?.perOpponent ? { seat: hit?.seat ?? null } : {}) };
+});
