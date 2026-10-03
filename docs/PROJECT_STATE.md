@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.61.0: cluster 293 — crimes (2026-10-03).**
+[The milestone](milestones/edhrec-crimes-293.md): a crime (CR 700.13) is seen
+as a stack object's targets are announced — a spell, an activated ability or a
+triggered ability aimed at an opponent, their permanent or spell, or a card in
+their graveyard — once per object, and raises "Whenever you commit a crime" /
+"Whenever an opponent commits a crime" (Magda, Gisa, Vadmir, Patrolling
+Peacemaker, Forsaken Miner from its graveyard). Top 3,000 2,733 → 2,735
+executable, 5,386 → 5,389 served rows; top 5,000 4,086 → 4,088 and 8,257 →
+8,261. 14,732 passing tests plus one expected failure across 850 files; the
+browser drive and a four-seat Practice game (139 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: release
+0.62.0.
+
 **Development checkpoint after 0.61.0: cluster 292 — incubate (2026-10-03).**
 [The milestone](milestones/edhrec-incubate-292.md): incubate makes an
 Incubator token with its +1/+1 counters and "{2}: Transform this token.",

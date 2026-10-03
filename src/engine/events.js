@@ -1724,6 +1724,18 @@ export const EVENT_CATALOG = {
     fallbackRules: card => card.rulesText,
     stackLog: (names) => `[Trigger] A clash is won — ${names.join(', ')} trigger(s) go on the Stack.`
   },
+  // EDHREC cluster 293 — "Whenever you commit a crime" (Magda, Gisa) and
+  // "Whenever an opponent commits a crime" (Patrolling Peacemaker), raised
+  // by targetEvents.js as a stack object's targets are announced.
+  crimeCommitted: {
+    mode: 'observed', forceStack: true, checkSubject: false,
+    selfMatches: () => false,
+    observes: (card, side, event, state) => !!event && matchTriggeredAbilities(card, 'crimeCommitted', { controller: side, subjectController: event.controller, subject: null, state, ...event.payload }).length > 0,
+    patterns: [/\bwhenever (?:you commit|an opponent commits) a crime\b/i],
+    idSuffix: '_crime_trigger', stackName: card => `${card.name} Crime Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} commits a crime — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   // EDHREC cluster 287 — "Whenever you win a coin flip" (Tavern Scoundrel,
   // Chance Encounter) and "Whenever a player wins a coin flip" (Okaun,
   // Zndrsplt): one event per won flip (engine/coins.js).

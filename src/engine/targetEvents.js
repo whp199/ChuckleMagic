@@ -1,4 +1,4 @@
-import { findPermanent, isEliminated } from './seats';
+import { findPermanent, isEliminated, opponentsOf, zoneKey } from './seats';
 import { computeStatics } from './statics';
 import { wardCosts } from './targeting';
 import { generateInstanceId } from '../services/gameEngine';
@@ -6,13 +6,35 @@ import { extraTriggerTimes } from './replacements';
 import { emitEvent, orderSimultaneousTriggers } from './events';
 import {wardPaymentText} from './wardShape';
 
+// EDHREC cluster 293 — a crime (CR 700.13): a spell cast, an ability
+// activated or a triggered ability put on the stack that targets an opponent,
+// a permanent or spell an opponent controls, or a card in an opponent's
+// graveyard. Seen once per stack object (its `crime` stamp), as its targets
+// are announced; a copy is not cast and commits none.
+const crimeTargets = item => [item.targetCardId, ...(item.targetCardIds || []), ...(item.modeTargets || []).map(t => t?.targetId),
+  ...(item.targetGroups || []).map(t => t?.targetId), ...(item.multiTargets || [])].filter(id => typeof id === 'string');
+const commitsCrime = (state, item) => {
+  if (!item.controller || item.crime || item.ward || (item.card?.isCopy && !item.castFrom)) return false;
+  const opponents = opponentsOf(state, item.controller);
+  return crimeTargets(item).some(id => {
+    if (opponents.includes(id)) return true;
+    const hit = findPermanent(state, id);
+    if (hit) return opponents.includes(hit.seat);
+    const spell = (state.stack || []).find(s => s !== item && (s.instanceId === id || s.card?.instanceId === id));
+    if (spell) return opponents.includes(spell.controller);
+    return opponents.some(seat => (state[zoneKey(seat, 'Graveyard')] || []).some(c => c.instanceId === id));
+  });
+};
+
 // Observe a stack object's newly announced permanent targets exactly once.
 // Keeping the previous set also distinguishes a later retarget from a refresh.
 export const observeTargetEvents = state => {
   const pending = [];
+  const crimes = [];
   let changed = false;
   const stack = (state.stack || []).map(item => {
     if (item.countered) return item;
+    if (commitsCrime(state, item)) { changed = true; crimes.push(item.controller); item = { ...item, crime: true }; }
     const ids = [...new Set([item.targetCardId, ...(item.targetCardIds || [])].filter(Boolean))];
     const before = item.observedTargets || [];
     const newlyTargeted = ids.filter(id=>!before.includes(id)).map(id=>findPermanent(state,id)).filter(Boolean);
@@ -24,6 +46,7 @@ export const observeTargetEvents = state => {
   });
   if (!changed) return state;
   let next = {...state,stack};
+  for (const seat of crimes) next = emitEvent(next,{type:'crimeCommitted',controller:seat,subject:null}).state;
   const statics = computeStatics(state);
   const wards = [];
   for (const {item,target} of pending) {

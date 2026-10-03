@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster289';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-289-293', fixtures: ['edhrec-modes-289', 'edhrec-sieges-290', 'edhrec-populate-291', 'edhrec-incubate-292'] });
+const t = await openTable({ scenario: 'keywords-289-293', fixtures: ['edhrec-modes-289', 'edhrec-sieges-290', 'edhrec-populate-291', 'edhrec-incubate-292', 'edhrec-crimes-293'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
@@ -102,4 +102,24 @@ try {
   assert.equal(phyrexian.counters['+1/+1'], 5, 'its counters kept');
   await shot('292-incubator');
   console.log("PASS 292a: Converter Beast — the human's Incubator enters with five +1/+1 counters and transforms into a 5/5 Phyrexian.");
+
+  // 293a — Magda, the Hoardmaster: the human's Lightning Bolt at the AI's
+  // Hill Giant is a crime and makes a tapped Treasure; a second Bolt the same
+  // turn makes none (once each turn).
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt', 'Lightning Bolt'], battlefield: ['Magda, the Hoardmaster', 'Mountain', 'Mountain'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant', 'Grizzly Bears'] } });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Treasure/.test(c.name))`, 'the Treasure');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.find(c => c.isToken && /Treasure/.test(c.name)).tapped, 'a tapped Treasure');
+  assert.ok(s.logHistory.some(l => /PLAYER commits a crime/.test(l)), 'the crime logged');
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Grizzly Bears', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.filter(c=>c.name==='Lightning Bolt').length===2`, 'the second Bolt');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.isToken && /Treasure/.test(c.name)).length, 1, 'only one Treasure this turn');
+  await shot('293-crime');
+  console.log("PASS 293a: Magda — the human's Bolt at the AI's Hill Giant is a crime and makes a tapped Treasure; the second crime that turn makes none.");
 } finally { await t.close(); }
