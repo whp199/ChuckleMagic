@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.57.0 — Hostages and Holdouts (2026-10-02).** [The release
+notes](milestones/hostages-and-holdouts-0570.md): clusters 264 (four top-1,000
+holdouts), 265 (Tibalt's Trickery and Beseech the Mirror), 266 (X burn,
+Electrodominance and four top-3,000 rows), 267 (exile until it leaves, and
+linked exiles) and 268 (Time Wipe, Traverse the Outlands, Grapple with the
+Past and Liliana's −3). Validation: 14,367 passing tests plus one expected
+failure across 825 files. All fifteen browser flows pass; every cluster's
+four-seat Practice game passed with zero stalls or validator refusals. Lint
+has no errors and one existing hook warning; build and included-precon checks
+pass. All four coverage comparisons have no card or ability regressions. The
+fixed top 1,000 has 993/1,000 executable buckets and 1,817/1,822 served rows;
+the top 3,000 has 2,696/3,000 and 5,300/5,907; the presets 546/553 and
+986/993; the supplied corpus 298/310 and 548/584. Publication status is in
+release/STATUS-0.57.0.md. Next: clusters 269–273 toward 0.58.0.
+
 **Development checkpoint after 0.56.0: cluster 268 — Time Wipe, Traverse
 the Outlands, Grapple with the Past and Liliana's −3 (2026-10-02).** [The
 milestone](milestones/edhrec-top-dead-rows-268.md): Time Wipe
