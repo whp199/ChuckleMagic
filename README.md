@@ -10,7 +10,17 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.63.0 — Reflexes and Radiation** brings reflexive "When you do"
+Version **0.64.0 — Copies and Combats** brings token copies of targets and for
+the turn (Clone Legion, Octomancer, Flamerush Rider, Hazel of the Rootbloom,
+Twinflame, Mimic Vat, Rionya, Fire Dancer, Nightmare Shepherd); untaps and
+additional combats (Full Throttle, All-Out Assault, Fear of Missing Out, Tifa,
+Martial Artist); goad's other forms (Geode Rager, Alela, Cunning Conqueror,
+Bothersome Quasit, The Sound of Drums, Baeloth Barrityl); and cost reductions
+(Alisaie Leveilleur, Fortune Teller's Talent, Heartstone, Zirda, the
+Dawnwaker, Scion of Draco) ([release
+notes](docs/milestones/copies-and-combats-0640.md)).
+
+Version 0.63.0 — Reflexes and Radiation brought reflexive "When you do"
 triggers after a sacrifice, a discard, a payment or an instruction (Grist, the
 Hunger Tide, Ziatora, Minsc & Boo, Inti, Electro, Guide of Souls, The Balrog
 of Moria); "Whenever you discard one or more cards" once per discard (Magmakin
@@ -128,9 +138,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.63.0 includes Commander rules clusters 109–298, the card menu, the
+Version 0.64.0 includes Commander rules clusters 109–303, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/reflexes-and-radiation-0630.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/copies-and-combats-0640.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

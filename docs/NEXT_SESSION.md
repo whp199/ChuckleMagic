@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.64.0 — Copies and Combats (2026-10-03).** [The release
+notes](milestones/copies-and-combats-0640.md): clusters 299 (token copies of
+targets), 300 (token copies for the turn), 301 (untaps and additional
+combats), 302 (goad) and 303 (cost reductions). Validation: 14,918 passing
+tests plus one expected failure across 860 files. All twelve browser flows
+pass; every cluster's four-seat Practice game passed with zero stalls or
+validator refusals. Lint has no errors and one existing hook warning; build
+and included-precon checks pass. The coverage comparisons have no card or
+ability regressions. The top 5,000 goes from 4,104 to 4,134 executable buckets
+and from 8,296 to 8,344 served rows. The fixed top 1,000 has 993/1,000
+executable buckets and 1,819/1,822 served rows; the top 3,000 has 2,745/3,000
+and 5,409/5,907; the presets 546/553 and 987/993; the supplied corpus 299/310
+and 551/584. Publication status is in release/STATUS-0.64.0.md. Next: clusters
+304–308 toward 0.65.0.
+
 **Development checkpoint after 0.63.0: cluster 303 — cost reductions
 (2026-10-03).** [The milestone](milestones/edhrec-cost-reductions-303.md):
 cost reductions: conditional and counted self-reductions (Mortality Spear,
