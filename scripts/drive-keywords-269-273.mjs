@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster269';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-269-273', fixtures: ['edhrec-stones-and-bestow-269'] });
+const t = await openTable({ scenario: 'keywords-269-273', fixtures: ['edhrec-stones-and-bestow-269', 'edhrec-next-cast-270'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 // Pass with a stack, step without one, stop on `condition`.
@@ -59,4 +59,45 @@ try {
   await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&c.name==='Grizzly Bears')`, 'the token copy');
   s = await t.raw(); t.noFallback(s);
   console.log('PASS 269b: Springheart Nantuko bestowed on the Grizzly Bears pays {1}{G} at landfall for a token copy of the Bears.');
+
+  // 270a — Sword of Wealth and Power: the equipped Bears connect (a
+  // Treasure), then the next Lightning Bolt is copied and the player aims the
+  // copy at the opponent's second creature.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Grizzly Bears', { name: 'Sword of Wealth and Power', attachedToName: 'Grizzly Bears' }, 'Mountain'], library: Array(8).fill('Island') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: ['Hill Giant', 'Llanowar Elves'] } });
+  await t.act("attack('Grizzly Bears','ai2')");
+  await t.act('holdAi(false)');
+  await walk(`s.currentPhase==='main2'&&!s.stack.length`, 'combat over');
+  s = await t.raw();
+  assert.ok(s.playerBattlefield.some(c => c.isToken && /Treasure/.test(c.name)), 'a Treasure');
+  await t.act('holdAi(true)');
+  await t.act("cast('Lightning Bolt')");
+  await t.progress(`p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the Bolt target');
+  if ((await t.prompt())?.kind === 'zoneTarget') await t.act("zoneTarget('Hill Giant')"); else await t.act("target('Hill Giant','ai')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'`, 'the copy target');
+  await shot('270-copy-target');
+  await button('/Llanowar Elves/');
+  await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve');
+  await button('/^Resolve [(]1/');
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&!s.aiBattlefield.some(c=>c.name==='Hill Giant')`, 'both Bolts resolve');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.aiBattlefield.some(c => c.name === 'Llanowar Elves'), 'the copy killed the Elves');
+  console.log('PASS 270a: Sword of Wealth and Power — a Treasure, then the next Lightning Bolt is copied and the copy kills the Llanowar Elves.');
+
+  // 270b — Delay counters the opponent's Divination, exiled with three time
+  // counters and suspended.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Delay'], battlefield: ['Island', 'Island'], library: Array(8).fill('Island') },
+    { phase: 'main1', activePlayer: 'ai', priority: 'ai', ai: { ...t.base.ai, hand: ['Divination'], mana: { U: 1, C: 2 }, battlefield: [], library: Array(8).fill('Mountain') } });
+  s = await t.raw();
+  await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:${JSON.stringify(s.aiHand[0].instanceId)}}])`);
+  await t.cdp.until(`const s=window.__chuckle.state;return s.stack.some(i=>i.card.name==='Divination')&&s.priorityPlayer==='player';`, 15000, 'Divination on the stack');
+  await t.act("cast('Delay')");
+  await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Divination')`, 'Divination suspended');
+  s = await t.raw(); t.noFallback(s);
+  const delayed = s.aiExile.find(c => c.name === 'Divination');
+  assert.equal(delayed.counters?.time, 3, 'three time counters');
+  assert.ok((delayed.keywords || []).some(k => /suspend/i.test(k)), 'it gained suspend');
+  console.log("PASS 270b: Delay counters the opponent's Divination; it is exiled with three time counters and gains suspend.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

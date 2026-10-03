@@ -2620,6 +2620,10 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'blinkTarget', target: 'another creature you control', targetMin: 0 }) },
   // EDHREC cluster 266 — Mishra's Bauble's look (engine/peekTop.js): rung-only.
   { re: /^look at the top card of target player['’]s library\.?$/i, build: () => ({ kind: 'peekTopTargetPlayer' }) },
+  // EDHREC cluster 270 — "When you next cast …" (engine/nextCast.js): a
+  // one-shot record the next matching cast this turn consumes.
+  { re: /^when you next cast an? (instant or sorcery|creature) spell this turn, (copy (?:that spell|it)( for each time you['’]ve cast your commander from the command zone this game)?|that creature enters with an additional \+1\/\+1 counter on it)\.?$/i,
+    build: m => ({ kind: 'nextCastDelayed', filter: /creature/i.test(m[1]) ? 'creature' : 'instantSorcery', effect: /^copy/i.test(m[2]) ? 'copy' : 'entryCounter', ...(m[3] ? { times: 'commanderCasts' } : {}) }) },
   // EDHREC cluster 269 — "Harness The Soul Stone": the designation (engine/harness.js).
   { re: /^harness (?:~|this (?:artifact|permanent)|[A-Z][^.]*)\.?$/i, build: () => ({ kind: 'harnessSelf' }) },
   // EDHREC cluster 268 — Liliana of the Dark Realms' −3: "+X/+X or -X/-X",
@@ -7219,6 +7223,17 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // EDHREC cluster 193 — compare the damaged player with every other live
   // player, including this ability's controller. Ties do not qualify.
   if (condition.kind === 'playerMost') return playerHasMost(state, condition.defender, condition.metric);
+  // EDHREC cluster 270 — the controller has a creature with the greatest
+  // power on the table, or tied for it.
+  if (condition.kind === 'controlsGreatestPower') {
+    if (!state) return false;
+    const statics = computeStatics(state);
+    const powers = liveSeats(state).flatMap(seat => (state[zoneKey(seat, 'Battlefield')] || [])
+      .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).map(c => ({ seat, power: Number(effectiveStats(state, c).power) || 0 })));
+    if (!powers.length) return false;
+    const max = Math.max(...powers.map(x => x.power));
+    return powers.some(x => x.seat === asSeat(controller, 'ai') && x.power === max);
+  }
   // EDHREC cluster 174 — "if your library has no cards in it".
   if (condition.kind === 'libraryEmpty') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).length === 0;
   // EDHREC cluster 177 — "If this spell was kicked, …" (Orim's Chant).
@@ -8019,6 +8034,14 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 119 — the same trailing form on the controller's own life
   // GAIN (Haliya, Guided by Light: "draw a card if you've gained 3 or more
   // life this turn"), read off the life-gain tracker the one applier keeps.
+  // EDHREC cluster 270 — "… if you control the creature with the greatest
+  // power or tied for the greatest power" (Summon: Fenrir's chapter III).
+  const greatestIf = sentence.match(/^(.+?)\s+if you control the creature with the greatest power or tied for the greatest power\.?$/i);
+  if (greatestIf) {
+    const then = parseSentence(greatestIf[1].trim(), depth + 1);
+    if (then.length > 0 && !then.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind: 'controlsGreatestPower' }, then, raw: sentence }];
+    return [{ kind: 'unparsed', raw: sentence }];
+  }
   const gainedIf = sentence.match(/^(.+?)\s+if you(?:'ve| have)? gained\s+(\w+)\s+or more life this turn\.?$/i);
   if (gainedIf) {
     const n = toCount(gainedIf[2]);
@@ -8732,6 +8755,9 @@ export const parseEffectAtoms = (right) => {
   if (TIME_WIPE_RE.test(wholeText)) return [{ kind: 'timeWipe', raw: wholeText }];
   if (/^search your library for up to X basic land cards, where X is the greatest power among creatures you control\. Put those cards onto the battlefield tapped, then shuffle\.?$/i.test(wholeText))
     return [{ kind: 'search', filter: { types: ['land'], basicOnly: true }, destination: 'battlefield', tapped: true, amount: 'greatestPower', raw: wholeText }];
+  // EDHREC cluster 270 — Delay: the counter files the spell suspended.
+  if(/^counter target spell\. if the spell is countered this way, exile it with three time counters on it instead of putting it into its owner['’]s graveyard\. if it doesn['’]t have suspend, it gains suspend\.?$/i.test(wholeText))
+    return [{kind:'counterSpell',filter:{any:true},filterText:'spell',suspendInstead:3,raw:wholeText}];
   // EDHREC cluster 265 — Tibalt's Trickery: one counter atom; the rest is
   // its rung's (engine/trickery.js). Beseech the Mirror: its rung's whole
   // (engine/beseech.js).
@@ -9439,7 +9465,7 @@ export const parseEffectAtoms = (right) => {
     atoms.forEach(a => {
       if (a.kind !== 'copyNewTargets') { folded.push(a); return; }
       const prev = folded[folded.length - 1];
-      if (prev && ['copySpell', 'targetedStackCopy'].includes(prev.kind)) folded[folded.length - 1] = { ...prev, mayRetarget: true };
+      if (prev && (['copySpell', 'targetedStackCopy'].includes(prev.kind) || (prev.kind === 'nextCastDelayed' && prev.effect === 'copy'))) folded[folded.length - 1] = { ...prev, mayRetarget: true };
       else folded.push({ kind: 'unparsed', raw: a.raw });
     });
     atoms = folded;
@@ -10682,7 +10708,10 @@ const classifyClause = (clause, card, index) => {
   // and the layer that owns the answer decides which.
   const chapter = CHAPTER_CLAUSE_RE.exec(clause);
   if (chapter && /\bsaga\b/i.test(String(card?.typeLine || ''))) {
-    const effectText = chapter[2].trim();
+    // EDHREC cluster 270 — a NAMED chapter ("II — Heavenward Howl — …", the
+    // Final Fantasy Summons): the title is flavor; the effect follows it.
+    const named = chapter[2].trim().match(/^(?!choose\b)([A-Z][\w'’!-]*(?:\s+(?:of|the|and|to|a|[A-Z][\w'’!-]*))*)\s+[—–]\s+([\s\S]+)$/);
+    const effectText = (named ? named[2] : chapter[2]).trim();
     const effects = parseEffectAtoms(effectText);
     return {
       ...base, kind: 'triggered', costs: [], timing: 'triggered',
@@ -17682,7 +17711,9 @@ export const toMutations = (ability, ctx = {}) => {
           ...(e.drawAtNextUpkeep ? { drawAtNextUpkeep: e.drawAtNextUpkeep, sourceName: sourceCard?.name || 'Counterspell' } : {}),
           ...(e.lifeLossCreatures ? { lifeLossCreatures: true } : {}),
           // EDHREC — Force of Negation: exile the countered spell instead.
-          ...(e.exileInstead ? { exileInstead: true } : {})
+          ...(e.exileInstead ? { exileInstead: true } : {}),
+          // EDHREC cluster 270 — Delay: exiled with time counters, suspended.
+          ...(e.suspendInstead ? { suspendInstead: e.suspendInstead } : {})
         });
         break;
       case 'delayedUpkeepDraw':
@@ -18904,6 +18935,11 @@ export const toMutations = (ability, ctx = {}) => {
         }
         break;
       }
+      // EDHREC cluster 270 — the "when you next cast" record (engine/nextCast.js).
+      case 'nextCastDelayed':
+        out.push({ type: 'NEXT_CAST_DELAYED', controller, filter: e.filter, effect: e.effect, times: e.times ?? 1,
+          mayRetarget: !!e.mayRetarget, sourceName: sourceCard?.name || 'An effect' });
+        break;
       // EDHREC cluster 269 — harness: the source, while it is on the battlefield.
       // (The applier finds it on the battlefield, or harnesses nothing.)
       case 'harnessSelf':

@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.57.0: cluster 270 — "when you next cast",
+named saga chapters, and Delay (2026-10-03).** [The
+milestone](milestones/edhrec-next-cast-270.md): "When you next cast an
+instant or sorcery spell this turn, copy that spell" (Sword of Wealth and
+Power) and Thunderclap Drake's copy per commander cast from the command zone
+leave a one-shot record for the turn, used up by the next matching spell its
+controller casts, which gets a replicate-shaped copy trigger
+(`engine/nextCast.js`); Summon: Fenrir's record gives the next creature spell
+an extra +1/+1 counter. A saga chapter's name is dropped before the chapter
+is read, and "if you control the creature with the greatest power or tied"
+is a condition. Delay exiles the countered spell with three time counters
+and suspend. Top 3,000 2,696 → 2,697 executable, 5,303 → 5,309 served rows.
+14,391 passing tests plus one expected failure across 827 files; the browser
+drive and a four-seat Practice game (86 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 271.
+
 **Development checkpoint after 0.57.0: cluster 269 — harness and ∞, and
 Springheart Nantuko (2026-10-03).** [The
 milestone](milestones/edhrec-stones-and-bestow-269.md): The Soul Stone's

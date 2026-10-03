@@ -70,6 +70,7 @@ import {artifactEmblemTriggersFor} from './artifactEmblem';
 import {ringTriggersFor} from './theRing';
 import { quotedEmblemTriggersFor, emblemStormCount, withoutEmblemQuotes } from './quotedEmblem';
 import { infinityGatedText } from './harness';
+import { consumeNextCast } from './nextCast';
 import {equippedAbilityCopyOf,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
@@ -2974,6 +2975,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   }
   let withSpell = { ...state, stack: [...(state.stack || []), stackItem] };
   if(isCast)withSpell=stackSharedExilePlay(withSpell,stackItem.card.instanceId);
+  // EDHREC cluster 270 — "When you next cast …" records this cast consumes.
+  if(isCast&&(withSpell.nextCastDelayed||[]).length)withSpell=consumeNextCast(withSpell,stackItem);
   if (stackItem.isTrigger || stackItem.card?.isTrigger || stackItem.card?.isAbility || (stackItem.card?.isCopy && !stackItem.castFrom)) {
     // Triggers reach the stack DURING a resolution, and CR 117.3b already
     // hands priority to the active player once that resolution finishes.

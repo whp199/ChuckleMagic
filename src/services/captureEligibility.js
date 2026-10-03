@@ -803,7 +803,8 @@ const knownRequest = (state, key, request) => {
       if(data?.targetedCopy)return validTargetedCopyRequest(state,request);
       const item=data?.item,current=stackItem(item?.instanceId),instruction=item?.card?.copyInstruction,original=data?.original;
       // EDHREC cluster 243 — and casualty's and conspire's one copy.
-      if(['replicate','storm','casualty','conspire'].includes(instruction?.kind)){
+      // EDHREC cluster 270 — and the "when you next cast" copies.
+      if(['replicate','storm','casualty','conspire','nextCast'].includes(instruction?.kind)){
         const slots=original&&copyTargetSlots(original);
         return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
           request.audience===request.controller&&request.min===1&&request.max===1&&strings(request.labels)&&
@@ -812,7 +813,7 @@ const knownRequest = (state, key, request) => {
           current.card.copyInstruction?.kind===instruction.kind&&count(instruction.count)&&instruction.count>0&&
           instruction.count===current.card.copyInstruction.count&&count(data.remainingCopies)&&data.remainingCopies>0&&data.remainingCopies<=instruction.count&&
           record(original)&&card(original.card)&&(instruction.kind==='storm'?stormInstances(original.card)>0:instruction.kind==='casualty'?original.card.casualtyPaid===true:
-            instruction.kind==='conspire'?original.card.conspired===true:!!replicateTapCost(original.card))&&
+            instruction.kind==='conspire'?original.card.conspired===true:instruction.kind==='nextCast'?true:!!replicateTapCost(original.card))&&
           original.instanceId===instruction.original?.instanceId&&original.instanceId===current.card.copyInstruction.original?.instanceId&&
           data.canCopy===true&&!data.opponentCopy&&!instruction.cost&&data.stage==='target'&&count(data.index)&&data.index<slots.length&&
           strings(data.targetCardIds)&&data.targetCardIds.length===data.index&&Array.isArray(data.choices)&&

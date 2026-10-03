@@ -672,6 +672,8 @@ const freshOnEntry = (card) => {
     'prowled', 'freerun',
     // EDHREC cluster 269 — harnessed is a designation of this object.
     'harnessed',
+    // EDHREC cluster 270 — the next-cast counter rode the spell, not the permanent.
+    'nextCastCounters',
     // EDHREC cluster 254 — and surge and spectacle.
     'surged', 'spectacled',
     // EDHREC cluster 255 — and converge's colors.
@@ -1750,6 +1752,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // only) and, above it, freshOnEntry's CR 400.7 scrub.
   const entryCounters={...normalizeCounters(arriving)};
   for(const [name,count] of Object.entries(overrides.entryCounters||{}))entryCounters[name]=(entryCounters[name]||0)+count;
+  // EDHREC cluster 270 — Summon: Fenrir's "that creature enters with an
+  // additional +1/+1 counter on it": the stamp its cast took (engine/nextCast.js).
+  if(ctx.castEntry)for(const [name,count] of Object.entries(card.nextCastCounters||{}))entryCounters[name]=(entryCounters[name]||0)+(Number(count)||0);
   if(overrides.extraCopyCounter)entryCounters[overrides.extraCopyCounter]=(entryCounters[overrides.extraCopyCounter]||0)+1;
   // EDHREC cluster 221 — devour's counters, before the CR 614.1c pass.
   if (devouredCount > 0) entryCounters['+1/+1'] = (entryCounters['+1/+1'] || 0) + devour.amount * devouredCount;
@@ -5454,6 +5459,15 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // graveyard (a token is no card; a card exiled instead by Rest in
         // Peace was never put there), still there. An engine seat takes the
         // biggest; a human with a choice is asked, and the batch waits.
+        // EDHREC cluster 270 — "When you next cast …": the one-shot record
+        // the next matching cast this turn consumes (engine/nextCast.js).
+        case 'NEXT_CAST_DELAYED': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          updated.nextCastDelayed = [...(updated.nextCastDelayed || []), { controller: seat, filter: mut.filter, effect: mut.effect,
+            times: mut.times ?? 1, mayRetarget: !!mut.mayRetarget, sourceName: mut.sourceName, turn: turnOrdinal(updated) }];
+          logs.push(`"${mut.sourceName}": the next ${mut.filter === 'creature' ? 'creature' : 'instant or sorcery'} spell ${labelFor(seat)} casts this turn ${mut.effect === 'copy' ? 'is copied' : 'enters with an additional +1/+1 counter'}.`);
+          break;
+        }
         // EDHREC cluster 269 — harness: the permanent's ∞ abilities are active
         // from now on (engine/harness.js); a new object starts unharnessed.
         case 'HARNESS': {
@@ -5812,13 +5826,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             const owner = ownerOf(card, target.controller);
             if (!isEliminated(updated, owner)) {
               // EDHREC — Force of Negation's rider exiles the countered spell.
-              const toExile = target.exileOnResolve || castExileFor(target.card) || mut.exileInstead === true;
+              const toExile = target.exileOnResolve || castExileFor(target.card) || mut.exileInstead === true || Number(mut.suspendInstead) > 0;
               const destination = zoneKey(owner, toExile ? 'Exile' : 'Graveyard');
-              updated[destination] = [...(updated[destination] || []), restoreCastFace(endBestow(card))];
+              const filed = restoreCastFace(endBestow(card));
+              // EDHREC cluster 270 — Delay: exiled with time counters, and it
+              // gains suspend if it has none (engine/suspend.js takes it on).
+              const suspendedCard = Number(mut.suspendInstead) > 0 ? { ...filed, counters: { ...normalizeCounters(filed), time: Number(mut.suspendInstead) },
+                ...(hasSuspend(filed) ? {} : { keywords: [...(filed.keywords || []), 'Suspend'] }) } : filed;
+              updated[destination] = [...(updated[destination] || []), suspendedCard];
             }
           }
           logs.push(`"${card?.name}" is countered and leaves the stack${isCard ?
-            ((target.exileOnResolve || mut.exileInstead === true) ? ' for exile' : ' for its owner’s graveyard') : ''}.`);
+            (Number(mut.suspendInstead) > 0 ? ` for exile with ${mut.suspendInstead} time counters on it` : (target.exileOnResolve || mut.exileInstead === true) ? ' for exile' : ' for its owner’s graveyard') : ''}.`);
           applyLifeRider();
           // EDHREC cluster 178 — "Whenever a spell or ability you control
           // counters a spell" (Baral): a spell, not an ability, was countered.
