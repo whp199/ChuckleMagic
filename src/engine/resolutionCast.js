@@ -68,8 +68,10 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
   }
   const bottom = [];
   // EDHREC cluster 145 — discover: the card not cast goes to its owner's hand.
+  // EDHREC cluster 265 — and Beseech the Mirror's face-down card (`handIfUncast`).
   const discover = request.discover || null;
-  const toHand = discover?.candidateId && discover.candidateId !== castCardId ? discover.candidateId : null;
+  const handId = discover?.candidateId || request.handIfUncast || null;
+  const toHand = handId && handId !== castCardId ? handId : null;
   const handed = [];
   const sourceIndex = (state.stack || []).findIndex(i => i.instanceId === request.sourceItemId);
   const waiting = sourceIndex < 0 ? [] : state.stack.slice(sourceIndex + 1).filter(i => i.isTrigger || i.card?.isTrigger);
@@ -86,7 +88,7 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
       if (!remaining.has(c.instanceId)) return c;
       const clean = { ...c }; delete clean.castPermission; return clean;
     }).filter(c => {
-      if (toHand && c.instanceId === toHand) { const clean = { ...c }; delete clean.castPermission; handed.push(clean); return false; }
+      if (toHand && c.instanceId === toHand) { const clean = { ...c }; delete clean.castPermission; delete clean.hideawayOf; delete clean.faceDown; delete clean.hiddenBy; handed.push(clean); return false; }
       if (request.cleanup==='removeCopies'&&remaining.has(c.instanceId))return false;
       if (request.cleanup && request.cleanup !== 'bottom') return true;
       if (!remaining.has(c.instanceId)) return true;
@@ -104,9 +106,10 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
   next.logHistory = [...next.logHistory,
     discover ? `[Discover] ${!discover.candidateId ? `"${request.sourceCardName}" found no nonland card with mana value ${discover.amount} or less`
       : castCardId ? `${labelFor(request.controller)} casts "${discover.candidateName}"` : `${labelFor(request.controller)} puts "${discover.candidateName}" into their hand`}; ${bottom.length} other card(s) go to the bottom in a random order.`
+    : request.handIfUncast ? `"${request.sourceCardName}": ${labelFor(request.controller)} ${castCardId ? 'casts the exiled card' : 'puts the exiled card into their hand'}.`
     : request.cleanup && request.cleanup !== 'bottom'
       ? `[Cast choice] ${labelFor(request.controller)} finishes casting for "${request.sourceCardName}".`
-      : `[Cascade] ${castCardId ? `${labelFor(request.controller)} casts the exiled card` : `${labelFor(request.controller)} declines to cast`}; ${bottom.length} uncast card(s) go to the bottom in a random order.`];
+      : `[${request.trickery ? 'Trickery' : 'Cascade'}] ${castCardId ? `${labelFor(request.controller)} casts the exiled card` : `${labelFor(request.controller)} declines to cast`}; ${bottom.length} uncast card(s) go to the bottom in a random order.`];
   // Hit the Mother Lode: "If the discovered card's mana value is less than
   // 10, create a number of tapped Treasure tokens equal to the difference."
   if (discover?.rider?.kind === 'treasureDifference' && Number.isFinite(discover.candidateManaValue) && discover.candidateManaValue < discover.amount) {
@@ -118,8 +121,10 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
   // (Smuggler's Buggy): only when the hidden card was cast, and only from the battlefield.
   if (castCardId && request.ifCastReturn && findPermanent(next, request.ifCastReturn))
     next = applyMutations(next, [{ type: 'MOVE_CARD', cardId: request.ifCastReturn, to: 'hand' }], request.controller, ctx);
+  // EDHREC cluster 265 — Tibalt's Trickery's window is its victim's; the
+  // Trickery itself is filed as its caster's spell.
   if (request.finishCard) {
-    next = applyMutations(next, [], request.controller, { resolvingCard: request.finishCard,
+    next = applyMutations(next, [], request.finishController || request.controller, { resolvingCard: request.finishCard,
       exileOnResolve: request.finishZone === 'Exile', rebound: request.finishRebound });
   }
   return next;

@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster264';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-264-268', fixtures: ['edhrec-top-thousand-264'] });
+const t = await openTable({ scenario: 'keywords-264-268', fixtures: ['edhrec-top-thousand-264', 'edhrec-trickery-and-mirror-265'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 const SPECIMEN = 'Hydroelectric Specimen // Hydroelectric Laboratory';
@@ -98,4 +98,54 @@ try {
   assert.equal(specimen?.damageMarked, 3, 'the Specimen took the Bolt');
   assert.ok(s.logHistory.some(l => /\[Redirect\].*"Grizzly Bears" to "Hydroelectric Specimen/.test(l)), 'the redirect is logged');
   console.log("PASS 264d: Hydroelectric Specimen's entry moves the opponent's Lightning Bolt from the Grizzly Bears onto the Specimen.");
+
+  // 265a — Tibalt's Trickery: the opponent's Divination is countered; it
+  // mills 1–3 at random (only Islands), exiles down to the Mulldrifter and
+  // casts it free; the exiled Islands go to the bottom.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Tibalt's Trickery"], battlefield: ['Mountain', 'Mountain'], library: Array(8).fill('Plains') },
+    { phase: 'main1', activePlayer: 'ai', priority: 'ai', ai: { ...t.base.ai, hand: ['Divination'], mana: { U: 1, C: 2 }, battlefield: [],
+      library: ['Island', 'Island', 'Island', 'Mulldrifter', ...Array(8).fill('Island')] } });
+  s = await t.raw();
+  await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:${JSON.stringify(s.aiHand[0].instanceId)}}])`);
+  await t.cdp.until(`const s=window.__chuckle.state;return s.stack.some(i=>i.card.name==='Divination')&&s.priorityPlayer==='player';`, 15000, 'Divination on the stack');
+  // The Divination is the only spell to counter, so the cast aims at it unasked.
+  await t.act(`cast("Tibalt's Trickery")`);
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionCast&&s.aiBattlefield.some(c=>c.name==='Mulldrifter')`, 'the Mulldrifter cast free');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiGraveyard.some(c => c.name === 'Divination'), 'Divination is countered');
+  assert.ok(s.playerGraveyard.some(c => c.name === "Tibalt's Trickery"), 'the Trickery is filed with its caster');
+  assert.ok(s.logHistory.some(l => /\[Trickery\] "Tibalt's Trickery": [123] is chosen at random\./.test(l)), 'the random number is logged');
+  assert.equal(s.aiExile.length, 0, 'nothing is left in exile');
+  await shot('265-trickery');
+  console.log("PASS 265a: Tibalt's Trickery counters Divination; the opponent mills at random and casts the Mulldrifter it exiled free.");
+
+  // 265b — Beseech the Mirror, bargained away an Ornithopter: the player
+  // picks Hill Giant from the library, it waits face down, and the free-cast
+  // window casts it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Beseech the Mirror'], battlefield: ['Ornithopter', 'Swamp', 'Swamp', 'Swamp', 'Swamp'], library: ['Island', 'Hill Giant', 'Shivan Dragon', 'Island', 'Island'] }, { phase: 'main1' });
+  await t.act("cast('Beseech the Mirror')");
+  await t.progress(`p?.kind==='castCost'&&p.mode==='alternative'`, 'the bargain question');
+  await t.cdp.evaluate(`document.querySelector('[data-additional-cost-option="0"]').click();`);
+  await t.progress(`p?.kind==='castCost'&&p.mode!=='alternative'`, 'the sacrifice pick');
+  s = await t.raw();
+  await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(s.playerBattlefield.find(c => c.name === 'Ornithopter').instanceId)}).click();`);
+  await t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled)b.click();`);
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='beseechPick'`, 'the library pick');
+  s = await t.raw();
+  await shot('265-beseech-pick');
+  await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(s.playerLibrary.find(c => c.name === 'Hill Giant').instanceId)}).click();`);
+  await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the pick confirm');
+  await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();");
+  await t.progress(`p?.kind==='resolutionCast'`, 'the free cast window');
+  assert.deepEqual((await t.prompt()).cards, ['Hill Giant'], 'the Hill Giant is offered');
+  await t.act('chooseModes(0)');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'Hill Giant resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Beseech the Mirror'), 'Beseech is filed');
+  assert.ok(!s.playerBattlefield.some(c => c.name === 'Ornithopter'), 'the Ornithopter was bargained away');
+  assert.equal(s.playerLibrary.length, 4, 'the rest is shuffled back');
+  assert.ok(!s.logHistory.some(l => /exiles a card face down.*Hill Giant/.test(l)), 'the face-down card is not named');
+  console.log('PASS 265b: Beseech the Mirror bargained away an Ornithopter; the player picks Hill Giant, which is cast free from face down.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

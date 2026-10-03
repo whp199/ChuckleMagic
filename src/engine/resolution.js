@@ -49,6 +49,9 @@ import {targetRedirectionShape} from './targetRedirectionSpec';
 import {resolveTargetRedirection} from './targetRedirection';
 import { resolveChangeTarget,changeTargetForItem,resolveTriggerChangeTarget } from './changeTarget';
 import { soleChangeTarget } from './changeTargetSpec';
+import { soleTrickery, trickeryAmount, beginTrickery } from './trickery';
+import { soleBeseech } from './beseechShape';
+import { beseechRequest, beseechPolicyPick, finishBeseech } from './beseech';
 import {cycleCounterShape} from './cycleCounterShape';
 import {resolveCycleCounters} from './cycleCounterResolution';
 import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
@@ -4342,6 +4345,31 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // Leak): the target's controller decides, through its own rung.
     const tax = soleCounterUnlessPay(compiledSpellEffects(card));
     if (tax) return resolveCounterUnlessPay({ state, item, card, controller, ctx, popStack, tax });
+    // EDHREC cluster 265 — Tibalt's Trickery (engine/trickery.js): the
+    // counter, 1–3 cards milled at random, then the countered spell's
+    // controller's free-cast window over the first nonland card with another
+    // name; the Trickery waits on the stack until that window closes.
+    if (soleTrickery(compiledSpellEffects(card))) {
+      const target = (state.stack || []).find(i => i.instanceId === item.targetCardId && i.instanceId !== item.instanceId);
+      if (!target) return declineWith(`[Fizzle] "${card.name}" — its target is no longer on the stack.`);
+      const victim = target.controller, spellName = target.card?.name || '';
+      const countered = applyMutations(state, toMutations({ effects: [{ kind: 'counterSpell', filter: { any: true }, filterText: 'spell' }] },
+        { controller, sourceCard: card, targetId: target.instanceId, state }), controller, { ...ctx, resolvingCard: null });
+      const amount = trickeryAmount();
+      const milled = applyMutations({ ...countered, logHistory: [...countered.logHistory, `[Trickery] "${card.name}": ${amount} is chosen at random.`] },
+        [{ type: 'MILL', controller: victim, amount }], controller, { ...ctx, resolvingCard: null });
+      const next = beginTrickery(milled, item, victim, spellName);
+      return { handled: true, state: next.pendingResolutionCast && !seatIsHuman(next, victim) ? resolveAutomaticCastChoice(next, ctx) : next };
+    }
+    // EDHREC cluster 265 — Beseech the Mirror (engine/beseech.js): the human
+    // picks with the spell on the stack; an engine seat picks by policy.
+    const beseech = soleBeseech(compiledSpellEffects(card));
+    if (beseech) {
+      if (seatIsHuman(state, controller)) return { handled: true, state: { ...state, pendingResolutionChoice: beseechRequest(state, item) } };
+      const pick = beseechPolicyPick(state[zoneKey(controller, 'Library')], !!card.bargained, beseech.mvMax);
+      const next = finishBeseech(state, item, pick?.instanceId || null, ctx);
+      return { handled: true, state: next.pendingResolutionCast ? resolveAutomaticCastChoice(next, ctx) : next };
+    }
   }
 
   // EDHREC cluster 146 — "add one mana of any color. Then …" (Nissa's second

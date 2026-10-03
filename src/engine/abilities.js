@@ -101,9 +101,10 @@ import {splitSecondLine} from './splitSecond';
 import {upkeepPaymentCost,echoCost,cumulativeUpkeepCost} from './upkeepPaymentShape';
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
 import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
+import { BESEECH_RE, soleBeseech } from './beseechShape';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
 // the abilities module it already loads.
-export { changeTargetSpec, soleChangeTarget };
+export { changeTargetSpec, soleChangeTarget, soleBeseech };
 import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, graveyardExileRiderShape, playerMillTargetSpec, graveyardBottomTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal, linkedExileKey } from './zoneTargets';
 export { graveyardExileRiderShape };
 import {namedActivationProhibitionServed, activationProhibitionOf} from './namedActivations';
@@ -8665,6 +8666,12 @@ export const parseEffectAtoms = (right) => {
       ...(grant[5] ? { counters: { '+1/+1': 1 } } : {}), ...(grant[6] ? { treasure: true } : {}), raw: wholeText }];
   }
   if(/^prevent all combat damage that would be dealt this turn\.?$/i.test(wholeText))return [{kind:'combatShield',raw:wholeText}];
+  // EDHREC cluster 265 — Tibalt's Trickery: one counter atom; the rest is
+  // its rung's (engine/trickery.js). Beseech the Mirror: its rung's whole
+  // (engine/beseech.js).
+  if(/^counter target spell\. choose 1, 2, or 3 at random\. its controller mills that many cards, then exiles cards from the top of their library until they exile a nonland card with a different name than that spell\. they may cast that card without paying its mana cost\. then they put the exiled cards on the bottom of their library in a random order\.?$/i.test(wholeText))
+    return [{kind:'counterSpell',filter:{any:true},filterText:'spell',trickery:true,raw:wholeText}];
+  {const beseech=BESEECH_RE.exec(wholeText);if(beseech)return [{kind:'beseech',mvMax:Number(beseech[1]),raw:wholeText}];}
   // EDHREC cluster 264 — Sword of Hearth and Home: the blink of a creature
   // its controller owns (up to one), then the basic land; both enter under
   // its control. The search rung serves it, the blink as its rider.
@@ -12838,7 +12845,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   // EDHREC cluster 257 — the targeted wheel: a spell mode's adapter serves it.
   'targetPlayerWheel',
-  'changeTarget', 'counterUnlessPay',
+  'changeTarget', 'counterUnlessPay', 'beseech',
   // EDHREC — the fight family and the target-power sweep (engine/fight.js).
   'fight', 'fightPump', 'targetPowerSweep', 'tokensFightOpponents',
   // EDHREC — imprint from hand and the imprinted copy (engine/imprintHand.js).
@@ -13087,6 +13094,8 @@ export const compiledSpellEffects = (card) => {
   // EDHREC — the change-the-target spell escapes for its own rung; a life
   // rider (Imp's Mischief) rides along, anything else refuses whole.
   if (soleChangeTarget(abilities)) return abilities;
+  // EDHREC cluster 265 — Beseech the Mirror: its rung (engine/beseech.js).
+  if (soleBeseech(abilities)) return abilities;
   if (consultationShape(abilities)) return abilities;
   // EDHREC — the counter-unless-pay tax escapes for its own rung.
   if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'counterUnlessPay') return abilities;

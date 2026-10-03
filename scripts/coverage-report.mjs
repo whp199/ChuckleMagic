@@ -621,7 +621,8 @@ const classify = (card, engine) => {
       return { bucket: 'spellExecutes', executable: true };
     }
     // EDHREC — the change-the-target spell (Bolt Bend, Deflecting Swat): rung-only.
-    if (engine.abilities.consultationShape?.(impulse) || engine.abilities.soleChangeTarget?.(impulse)) {
+    // EDHREC cluster 265 — and Beseech the Mirror's pick and window (engine/beseech.js).
+    if (engine.abilities.consultationShape?.(impulse) || engine.abilities.soleChangeTarget?.(impulse) || engine.abilities.soleBeseech?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
     // EDHREC — the chosen-colour protection spell (Sejiri Shelter): rung-only.
@@ -1388,7 +1389,7 @@ const classifyFaceAbilities = (card, engine) => {
     // EDHREC cluster 155 — and after an untargeted effect (Crackling Doom).
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && (A.edictAfterEffectsShape?.(A.compiledSpellEffects(card)[0]) || A.survivorWipeShape?.(A.compiledSpellEffects(card)[0]))) return { text, served: true, by: 'decision' };
     // EDHREC — the change-the-target spell.
-    if (a.kind === 'spell' && (A.consultationShape?.(A.compiledSpellEffects(card)) || A.soleChangeTarget?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
+    if (a.kind === 'spell' && (A.consultationShape?.(A.compiledSpellEffects(card)) || A.soleChangeTarget?.(A.compiledSpellEffects(card)) || A.soleBeseech?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleChosenColorProtection?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleHandRenewal?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 145 — discover (Hit the Mother Lode): the discover rung.
