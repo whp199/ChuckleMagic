@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Release 0.66.0 — Denials and Doubles (2026-10-03).** [The release
+notes](milestones/denials-and-doubles-0660.md): clusters 309 (chosen mana),
+310 (energy), 311 (counterspells), 312 (returns and riders) and 313 (spell
+copies). Validation: 15,074 passing tests plus one expected failure across 870
+files. All ten browser flows pass; every cluster's four-seat Practice game
+passed with zero stalls or validator refusals. Lint has no errors and one
+existing hook warning; build and included-precon checks pass. The coverage
+comparisons have no card or ability regressions. The top 5,000 goes from 4,146
+to 4,169 executable buckets and from 8,388 to 8,430 served rows. The fixed top
+1,000 has 993/1,000 executable buckets and 1,819/1,822 served rows; the top
+3,000 has 2,752/3,000 and 5,432/5,907; the presets 546/553 and 987/993; the
+supplied corpus 299/310 and 551/584. Publication status is in
+release/STATUS-0.66.0.md. Next: clusters 314–318 toward 0.67.0.
+
 **Development checkpoint after 0.65.0: cluster 313 — spell copies
 (2026-10-03).** [The milestone](milestones/edhrec-copies-313.md): spell
 copies: a copy's mana value cap (Expansion), the second spell each turn copied

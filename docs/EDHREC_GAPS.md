@@ -1,14 +1,13 @@
 # EDHREC gap audit
 
-The latest [0.65.0 audit](milestones/tops-and-tallies-0650.md) covers clusters
-304–308: casting from the top of the library, Equipment bonuses, upkeep
-payoffs, divided damage and phasing, and counted mana. The fixed top 1,000 has
-1,819/1,822 served rows and 993/1,000 executable buckets; two cards still have
-unserved rows (Opposition Agent and Archdruid's Charm). The historical
-inventory below is the cluster 148 checkpoint; use a fresh coverage report to
-select the next batch, 309–313. Of the whole-pool keyword survey, mutate,
-craft and splice remain; the other batches come from the top-3,000 and
-top-5,000 dead rows grouped by mechanism.
+The latest [0.66.0 audit](milestones/denials-and-doubles-0660.md) covers
+clusters 309–313: chosen mana, energy, counterspells, returns and riders, and
+spell copies. The fixed top 1,000 has 1,819/1,822 served rows and 993/1,000
+executable buckets; two cards still have unserved rows (Opposition Agent and
+Archdruid's Charm). The historical inventory below is the cluster 148
+checkpoint; use a fresh coverage report to select the next batch, 314–318. Of
+the whole-pool keyword survey, mutate, craft and splice remain; the other
+batches come from the top-3,000 and top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

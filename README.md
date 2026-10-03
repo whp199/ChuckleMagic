@@ -10,7 +10,18 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.65.0 — Tops and Tallies** brings casting from the top of the
+Version **0.66.0 — Denials and Doubles** brings mana of a chosen colour from
+spells, triggers and loyalty abilities (Manamorphose, Burnt Offering,
+Coalition Relic, Carpet of Flowers, Chandra, Hope's Beacon); energy paid by
+symbol and counted for the turn (Aether Hub, Unstable Amulet, Aetherworks
+Marvel, Izzet Generatorium, Lightning Runner); counterspells' riders and taxes
+(Memory Lapse, Remand, Render Silent, Dazzling Denial, Spell Stutter,
+Spellstutter Sprite, Mana Sculpt); Aura returns and sacrifice gates (Angelic
+Destiny, Ghoulish Impetus, Gift of Immortality, Wilhelt, the Rotcleaver, Folio
+of Fancies); and spell copies (Expansion, Storm of Saruman, Double Major,
+Tataru Taru) ([release notes](docs/milestones/denials-and-doubles-0660.md)).
+
+Version 0.65.0 — Tops and Tallies brought casting from the top of the
 library by type, power and mana value (Conspicuous Snoop, Sigarda, Font of
 Blessings, Thundermane Dragon, Glarb, Calamity's Augur, Fortune Teller's
 Talent); Equipment bonuses counted by their own counters and the board
@@ -149,9 +160,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.65.0 includes Commander rules clusters 109–308, the card menu, the
+Version 0.66.0 includes Commander rules clusters 109–313, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/tops-and-tallies-0650.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/denials-and-doubles-0660.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
