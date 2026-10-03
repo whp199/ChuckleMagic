@@ -12,7 +12,8 @@ import { hasKeyword, hasKeywordWithStatics, toNumber } from '../services/rules';
 import { cardColors } from './colors';
 import { staticsFor } from './statics';
 import { spellManaValue } from './delayedMana';
-import {CREATURE_TYPES,creatureTypeNames} from './creatureTypeEffects';
+import {CREATURE_TYPES,creatureTypeNames,typeLineOf} from './creatureTypeEffects';
+import {cardTypeProtectionsIn,protectionWordsIn,CARD_TYPE_QUALITY} from './protectionTypes';
 import {grantedAfterControlLock} from './linkedControl';
 import {lifeWardCost,sacrificeWardCost,discardWardCost,wardLineServed} from './wardShape';
 
@@ -113,10 +114,16 @@ export const protectionFrom = (card, staticsMap = null) => {
     // "protection from black and from red" — the `and from` continuation
     const cont = /and from (white|blue|black|red|green)/g;
     while ((m = cont.exec(t)) !== null) out.push(m[1]);
+    // EDHREC cluster 271 — and a creature type after "and from"
+    // (Greensleeves: "Protection from planeswalkers and from Wizards").
+    const words=protectionWordsIn(t);
     for(const type of CREATURE_TYPES){
       const plural=type.toLowerCase()==='elf'?'elves':type.toLowerCase()==='dwarf'?'dwarves':type.toLowerCase()+'s';
-      if(new RegExp(`\\bprotection from ${plural}\\b`,'i').test(t))out.push(`creature type:${type}`);
+      if(new RegExp(`\\bprotection from ${plural}\\b`,'i').test(t)||words.includes(plural))out.push(`creature type:${type}`);
     }
+    // EDHREC cluster 271 — a card type ("Protection from planeswalkers and
+    // from Wizards", Emrakul's "protection from instants").
+    out.push(...cardTypeProtectionsIn(t));
   }
   // 0.3.4 V5: protection GRANTED until end of turn (Akroma's Will). This reads
   // rules text, so a boolean flag would have granted nothing at all — the
@@ -141,6 +148,9 @@ export const protectionBlocksSource = (qualities, source, { onStack = false,stat
     xValue: onStack && !source.isAbility && !source.isTrigger ? original.xValue : 0 });
   return qualities.some(quality => {
     if(quality.startsWith('creature type:'))return creatureTypeNames(original,staticsMap).includes(quality.slice('creature type:'.length));
+    // EDHREC cluster 271 — a card type: the source's type line (an ability's
+    // source is the permanent or card it came from).
+    if(quality.startsWith(CARD_TYPE_QUALITY))return new RegExp(`\\b${quality.slice(CARD_TYPE_QUALITY.length)}\\b`,'i').test(typeLineOf(original,staticsMap));
     const cap = quality.match(/^mana value (\d+) or less$/);
     // EDHREC cluster 266 — protection from colorless (Giver of Runes).
     if (quality === 'colorless') return colors.size === 0;
@@ -154,7 +164,7 @@ export const hasProtectionFromSource = (target, source, staticsMap = null, optio
 export const protectionClauseServed = (card) => {
   const clause = String(card?.rulesText || '').trim().replace(/^[A-Z][A-Za-z'!,\- ]{0,44}—\s*/, '');
   return /^protection from (?:everything|mana value \d+ or less)\.?$/i.test(clause) && protectionFrom(card).length > 0 ||
-    /^protection from [\w -]+\.?$/i.test(clause) && protectionFrom(card).some(q=>q.startsWith('creature type:'));
+    /^protection from [\w -]+\.?$/i.test(clause) && protectionFrom(card).some(q=>q.startsWith('creature type:')||q.startsWith(CARD_TYPE_QUALITY));
 };
 
 /**

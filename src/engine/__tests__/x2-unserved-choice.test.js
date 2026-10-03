@@ -3,24 +3,22 @@
 // Reported live: "Serra's Emissary did ETB with no option to pick what card
 // type I and my creatures gain protection from (I would have picked
 // Creatures)." It is a genuine CR 614.12 as-enters choice; `asEntersChoice`
-// serves three domains (creature type, colour, named mode) and "choose a card
-// type" is none of them, so the whole choice block is skipped and the card
-// enters in silence.
+// served three domains (creature type, colour, named mode) and "choose a card
+// type" was none of them, so the whole choice block was skipped and the card
+// entered in silence.
 //
-// THIS FILE PINS THE REFUSAL, NOT A FIX, and the second describe block is why.
-// Serra's payoff is "protection from the chosen card type", and protection is
-// implemented for COLOURS only. Offering the prompt without the payoff would
-// be a modal that changes nothing — and would score a coverage point, because
-// the report marks an as-enters clause served on `asEntersChoice() != null`
-// alone. The honest move is to claim nothing and say so.
-//
-// If protection-by-card-type is ever built, the tests below invert: delete the
-// second block's assertions and this file becomes the fix's regression guard.
+// This file pinned the REFUSAL while protection was implemented for colours
+// only: offering the prompt without the payoff would have been a modal that
+// changed nothing. EDHREC cluster 271 built protection from a card type
+// (engine/protectionTypes.js), so — as the pin asked — its second block is
+// inverted and the file is the fix's regression guard: Serra's Emissary asks,
+// and its answer protects its controller's creatures.
 
 import { describe, it, expect } from 'vitest';
 import { enterBattlefield } from '../mutations';
 import { asEntersChoice } from '../asEnters';
 import { protectionFrom } from '../targeting';
+import { computeStatics } from '../statics';
 import { hasKeyword } from '../../services/rules';
 import { realCard } from './real-cards';
 
@@ -34,19 +32,14 @@ const state = () => ({
 });
 
 describe('X2 — the engine says when it cannot make an as-enters choice', () => {
-  // Remaining corpus choices whose payoffs fall outside the supported set.
-  [
-    ['serra\'s emissary', 'a card type']
-  ].forEach(([key, domain]) => {
-    it(`names the unserved choice on entry — ${key} (${domain})`, () => {
-      const card = mk(key, 'x_' + key.replace(/\W/g, ''));
-      expect(asEntersChoice(card)).toBeNull();
-      const s = enterBattlefield(state(), card, 'player', {});
-      expect(s.logHistory.join('\n')).toMatch(/asks you to choose as it enters/);
-      // It must NOT invent an answer, and must NOT open a prompt it cannot
-      // populate — a half-offered choice is the thing being avoided.
-      expect(s.pendingAsEntersChoice).toBeFalsy();
-    });
+  // EDHREC cluster 271 — Serra's Emissary's card type is served now: a real
+  // prompt for the human, never the refusal line.
+  it("asks Serra's Emissary's card type on entry", () => {
+    const card = mk('serra\'s emissary', 'x_serrasemissary');
+    expect(asEntersChoice(card)).toEqual({ kind: 'cardType', protects: true });
+    const s = enterBattlefield(state(), card, 'player', {});
+    expect(s.logHistory.join('\n')).not.toMatch(/asks you to choose as it enters/);
+    expect(s.pendingAsEntersChoice).toBeTruthy();
   });
 
   it('stays quiet for the choices it DOES serve', () => {
@@ -65,24 +58,22 @@ describe('X2 — the engine says when it cannot make an as-enters choice', () =>
   });
 });
 
-describe('X2 — why this is a refusal and not a prompt', () => {
-  // These assertions exist to stop someone shipping the choice on its own.
-  // Every one of them must be made FALSE by a real implementation; until then
-  // they are the argument, written down and executable.
+describe('X2 — the payoff the prompt was waiting for (EDHREC cluster 271)', () => {
   const serra = mk('serra\'s emissary', 'se');
 
-  it('protection is implemented for COLOURS only, so a chosen type reads as nothing', () => {
+  it('a chosen card type protects the creatures its controller controls', () => {
+    // A GRANTER is not a HAVER by its printed text (0.6.3 H4): the protection
+    // reaches Serra, and every other creature its controller controls,
+    // through the statics layer once a type is chosen.
     expect(protectionFrom(serra)).toEqual([]);
-    expect(protectionFrom({ ...serra, chosenCardType: 'creature' })).toEqual([]);
-  });
-
-  it('and the printed branch cannot even be reached for this card', () => {
-    // `protectionFrom`'s printed arm is gated on hasKeyword(card,'protection'),
-    // and rules.js returns false the moment a card has a `keywords` array
-    // lacking the word — Scryfall gives Serra's Emissary ["Flying"]. The gate
-    // is deliberate (0.6.3 H4, so a GRANTER does not read as a HAVER); Serra
-    // is both, which is why it misfires here.
-    expect(serra.keywords).toContain('Flying');
     expect(hasKeyword(serra, 'protection')).toBe(false);
+    const chosen = { ...serra, chosenType: 'Creature' };
+    const bears = mk('grizzly bears', 'gb');
+    const s = { ...state(), playerBattlefield: [chosen, bears] };
+    const statics = computeStatics(s);
+    expect(protectionFrom(chosen, statics)).toEqual(['card type:creature']);
+    expect(protectionFrom(bears, statics)).toEqual(['card type:creature']);
+    // With no answer yet, nothing is granted.
+    expect(protectionFrom(bears, computeStatics({ ...s, playerBattlefield: [serra, bears] }))).toEqual([]);
   });
 });

@@ -185,6 +185,13 @@ export default function PlayerNameplate({
               {protection.everything ? 'PROTECTED' : 'LIFE LOCKED'}
             </span>
           )}
+          {protection?.types?.length > 0 && (
+            <span className="nameplate-chip"
+              title={`Protection from ${protection.types.join(' and from ')}: can't be targeted or enchanted by them, and damage they would deal is prevented.`}
+              style={{ color: '#fde68a', border: '1px solid rgba(253, 230, 138, 0.45)', fontWeight: 800 }}>
+              PROT: {protection.types.join(', ').toUpperCase()}
+            </span>
+          )}
           {phasedOut > 0 && (
             <span className="nameplate-chip" title="Permanents phased out — treated as though they don't exist until this player's next untap step"
               style={{ color: '#c4b5fd', border: '1px solid rgba(196, 181, 253, 0.4)' }}>

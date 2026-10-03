@@ -2622,7 +2622,9 @@ const EFFECT_TEMPLATES = [
   { re: /^look at the top card of target player['’]s library\.?$/i, build: () => ({ kind: 'peekTopTargetPlayer' }) },
   // EDHREC cluster 270 — "When you next cast …" (engine/nextCast.js): a
   // one-shot record the next matching cast this turn consumes.
-  { re: /^when you next cast an? (instant or sorcery|creature) spell this turn, (copy (?:that spell|it)( for each time you['’]ve cast your commander from the command zone this game)?|that creature enters with an additional \+1\/\+1 counter on it)\.?$/i,
+  // EDHREC cluster 271 — and Twinferno's "When you cast your next instant or
+  // sorcery spell this turn, …" (the same record, the words reordered).
+  { re: /^when you (?:next cast an?|cast your next) (instant or sorcery|creature) spell this turn, (copy (?:that spell|it)( for each time you['’]ve cast your commander from the command zone this game)?|that creature enters with an additional \+1\/\+1 counter on it)\.?$/i,
     build: m => ({ kind: 'nextCastDelayed', filter: /creature/i.test(m[1]) ? 'creature' : 'instantSorcery', effect: /^copy/i.test(m[2]) ? 'copy' : 'entryCounter', ...(m[3] ? { times: 'commanderCasts' } : {}) }) },
   // EDHREC cluster 269 — "Harness The Soul Stone": the designation (engine/harness.js).
   { re: /^harness (?:~|this (?:artifact|permanent)|[A-Z][^.]*)\.?$/i, build: () => ({ kind: 'harnessSelf' }) },
@@ -10116,6 +10118,14 @@ const classifyClause = (clause, card, index) => {
   const counterStorage=parseCounterStorage(clause,card);if(counterStorage)return {...base,...counterStorage};
   const nextUpkeepCost=/\b(?:instant|sorcery)\b/i.test(card?.typeLine||'')&&upkeepPaymentCost(clause);
   if(nextUpkeepCost)return {...base,kind:'spell',costs:[],effects:[{kind:'scheduleUpkeepPayment',manaCost:nextUpkeepCost}],confidence:'exact'};
+  // EDHREC cluster 271 — an instant's "When you next cast an instant or
+  // sorcery spell this turn, copy that spell." (Galvanic Iteration) is what
+  // the spell does as it resolves — the record engine/nextCast.js keeps — not
+  // a trigger of the spell itself.
+  if(/\b(?:instant|sorcery)\b/i.test(card?.typeLine||'')&&/^when you (?:next cast an?|cast your next) (?:instant or sorcery|creature) spell this turn, /i.test(clause)){
+    const effects=parseEffectAtoms(clause);
+    if(effects[0]?.kind==='nextCastDelayed'&&!effects.some(e=>e.kind==='unparsed'))return {...base,kind:'spell',costs:[],effects,confidence:'exact'};
+  }
   const echo=echoCost(clause);
   if(echo)return {...base,kind:'triggered',keyword:'echo',trigger:'At the beginning of your upkeep',costs:[],
     interveningIf:{kind:'echo'},effects:[{kind:'echoPayment',manaCost:echo}],confidence:'exact'};

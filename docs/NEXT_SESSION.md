@@ -5,6 +5,23 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.57.0: cluster 271 — protection from card
+types, and the next-cast instants (2026-10-03).** [The
+milestone](milestones/edhrec-protection-types-271.md): a protection quality
+may name a card type ("from creatures", "from instants and from sorceries",
+"from planeswalkers"), printed or granted by an Equipment, an Aura or an
+anthem, and the source's type line decides targeting, blocking and damage
+(`engine/protectionTypes.js`); a creature type after "and from" is read too.
+Serra's Emissary asks its card type (an engine seat names what its opponents
+show, from public zones), and protects its controller's creatures and its
+controller: no targeting or enchanting by such sources, their damage
+prevented, a nameplate chip. An instant's "When you next cast …" (Galvanic
+Iteration, Twinferno) leaves cluster 270's record as it resolves. Top 3,000
+2,697 → 2,701 executable, 5,309 → 5,316 served rows; corpus 298 → 299, 548
+→ 550. 14,408 passing tests plus one expected failure across 828 files; the
+browser drive and a four-seat Practice game (113 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 272.
+
 **Development checkpoint after 0.57.0: cluster 270 — "when you next cast",
 named saga chapters, and Delay (2026-10-03).** [The
 milestone](milestones/edhrec-next-cast-270.md): "When you next cast an

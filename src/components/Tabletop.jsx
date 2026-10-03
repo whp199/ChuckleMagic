@@ -98,7 +98,8 @@ import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor } from
 import { effectiveTypeLine } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
 import { runStateBasedActions } from '../engine/sba';
-import { legalPlayerTargets } from '../engine/playerProtection';
+import { legalPlayerTargets, playerProtectionQualities } from '../engine/playerProtection';
+import { qualityLabel } from '../engine/protectionTypes';
 import { fixedTargetLegal, fixedTargetCandidates, fixedTargetSelection } from '../engine/fixedTargets';
 import {groupedTargetSpecs, groupedTargetSelection} from '../engine/groupedTargets';
 import { fixedSpellTargetSpec } from '../engine/abilities';
@@ -452,6 +453,20 @@ const stableLiveViews = createLiveViewMemo();
 // instance each: a `|| []` written inline is a new array per render.
 const EMPTY_LIST = Object.freeze([]);
 const EMPTY_COMMAND_ZONE = Object.freeze({ inZone: false, commander: null, taxCount: 0 });
+// EDHREC cluster 271 — a seat's protection row with Serra's Emissary's card
+// types folded in ({ ...row, types: ['creatures'] }), the same object while
+// neither changes, so a memoised lane is not re-rendered for nothing.
+const protectionTypeCache = new Map();
+const protectionWithTypes = (state, seat) => {
+  const row = state.playerProtection?.[seat] || null;
+  const types = playerProtectionQualities(state, seat).map(qualityLabel);
+  if (!types.length) return row;
+  const key = types.join('|'), hit = protectionTypeCache.get(seat);
+  if (hit && hit.row === row && hit.key === key) return hit.value;
+  const value = { ...(row || {}), types };
+  protectionTypeCache.set(seat, { row, key, value });
+  return value;
+};
 
 // Four-seat series, step 4A (plan §7, §0.4 M20) — THE ONE LIST of this
 // component's own prompts, the half of "is a decision in flight?" that does
@@ -11080,7 +11095,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       persona: view.persona,
       portraitUrl: view.portraitUrl,
       life: view.life,
-      protection: gameState.playerProtection?.[seatId] || null,
+      protection: protectionWithTypes(gameState, seatId),
       phasedOutCount: (gameState[zoneKey(seatId, 'PhasedOut')] || []).length,
       // The fallbacks are the module's one instance each (problem 8): the
       // slices are the state's own references, so a lane whose seat nothing
@@ -12239,7 +12254,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             persona={opponent}
             portraitUrl={opponentPortraitUrl}
             life={aiLife}
-            protection={gameState.playerProtection?.ai || null}
+            protection={protectionWithTypes(gameState, 'ai')}
             poison={playerCountersOf(gameState,'ai').poison || 0}
             phasedOutCount={(gameState.aiPhasedOut || []).length}
             commandZone={aiCommandZone}
@@ -12717,7 +12732,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             offline={aiOffline.player}
             playerProfile={playerPersona ? {name:playerPersona.short,title:playerPersona.title} : playerProfile}
             life={playerLife}
-            protection={gameState.playerProtection?.player || null}
+            protection={protectionWithTypes(gameState, 'player')}
             poison={playerCountersOf(gameState,'player').poison || 0}
             phasedOutCount={(gameState.playerPhasedOut || []).length}
             commandZone={playerCommandZone}

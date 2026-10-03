@@ -28,6 +28,8 @@ import { colorHexproofBlocks } from './colorHexproof';
 
 import { asSeat, seatsOf, labelFor, isEliminated, zoneKey } from './seats';
 import { computeStatics } from './statics';
+import { protectionBlocksSource } from './targeting';
+import { YOU_AND_CREATURES_PROTECTION, chosenCardTypeQuality } from './protectionTypes';
 
 export const sideOf = (who) => asSeat(who, 'player');
 
@@ -48,12 +50,34 @@ const staticPlayerHexproof = (state, side) => (state?.[zoneKey(sideOf(side), 'Ba
   String(c.rulesText || '').split('\n').some(line => PLAYER_HEXPROOF_STATIC_RE.test(line.replace(/\([^)]*\)/g, '').trim())));
 export const isPlayerHexproof = (state, side, source = null) => !!playerProtectionFor(state, side)?.hexproof || staticPlayerHexproof(state, side) || !!playerProtectionFor(state, side)?.hexproofColors?.length && colorHexproofBlocks(playerProtectionFor(state, side).hexproofColors, source, computeStatics(state));
 /**
+ * EDHREC cluster 271 — Serra's Emissary's player half: "You and creatures you
+ * control have protection from the chosen card type." While it is on the
+ * battlefield with its answer, its controller can't be the target of spells
+ * or abilities from sources of that type, can't be enchanted by one, and
+ * damage such a source would deal them is prevented (CR 702.16b–e). The
+ * creatures' half is statics.js's grant.
+ */
+export const playerProtectionQualities = (state, side) => {
+  const holders = (state?.[zoneKey(sideOf(side), 'Battlefield')] || []).filter(c => !c.phasedOut &&
+    String(c.rulesText || '').split('\n').some(line => YOU_AND_CREATURES_PROTECTION.test(line.replace(/\([^)]*\)/g, '').trim())));
+  if (!holders.length) return [];
+  const statics = computeStatics(state);
+  return [...new Set(holders.filter(c => !statics.get(c.instanceId)?.losesAbilities).map(chosenCardTypeQuality).filter(Boolean))];
+};
+export const isPlayerProtectedFrom = (state, side, source) => {
+  if (!source) return false;
+  const qualities = playerProtectionQualities(state, side);
+  return qualities.length > 0 && protectionBlocksSource(qualities, source, { staticsMap: computeStatics(state) });
+};
+
+/**
  * The seats a player-target may name. With `controller`, a hexproof seat is
  * left out for everyone but itself; without one (a caller that does not know
  * who is asking) hexproof does not narrow the list — protection from
  * everything always does.
  */
 export const legalPlayerTargets = (state, controller = null, source = null) => seatsOf(state).filter(side => !isEliminated(state, side) && !isPlayerProtected(state, side) &&
+  !isPlayerProtectedFrom(state, side, source) &&
   !(controller && controller !== sideOf(side) && sideOf(controller) !== sideOf(side) && isPlayerHexproof(state, side, source)));
 
 export const isLifeLocked = (state, side) => !!playerProtectionFor(state, side)?.lifeLocked;
@@ -133,8 +157,8 @@ export const protectionLogLine = (side, grant) => {
  * "(all prevented)" note in the log. No `sourceInstanceId`: combat's
  * dead-source filter must never drop it.
  */
-export const protectionReplacements = (state) =>
-  seatsOf(state).filter(side => isPlayerProtected(state, side)).map(side => ({
+export const protectionReplacements = (state) => [
+  ...seatsOf(state).filter(side => isPlayerProtected(state, side)).map(side => ({
     id: `protection:${side}`,
     source: 'Protection from everything',
     side,
@@ -142,4 +166,11 @@ export const protectionReplacements = (state) =>
     event: 'damage',
     mode: 'preventAll',
     scope: 'playerOnly'
-  }));
+  })),
+  // EDHREC cluster 271 — protection from a card type: damage from a source
+  // of that type only (replacements.js's `protectedPlayer` scope).
+  ...seatsOf(state).flatMap(side => {
+    const protection = playerProtectionQualities(state, side);
+    return protection.length ? [{ id: `protectionTypes:${side}`, source: 'Protection', side, sourceInstanceId: null,
+      event: 'damage', mode: 'preventAll', scope: 'protectedPlayer', protection }] : [];
+  })];

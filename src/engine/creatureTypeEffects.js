@@ -17,6 +17,9 @@ const isType = (card, type, statics) => {
 // the subtype line, and adjacent pairs for "Time Lord"; catalog order kept.
 const TYPE_INDEX = new Map(CREATURE_TYPES.map((type, i) => [type.toLowerCase(), i]));
 
+/** A card's type line as the rules see it now (or as it last existed). */
+export const typeLineOf = (card, statics = null) => card ? card.lastKnownTypeLine || effectiveTypeLine(card, statics) : '';
+
 export const creatureTypeNames = (card, statics = null) => {
   if (!card) return [];
   if (card.lastKnownChangeling ?? hasKeywordWithStatics(card, 'changeling', statics)) return CREATURE_TYPES;

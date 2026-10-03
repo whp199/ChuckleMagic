@@ -640,6 +640,11 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
         const same=c=>c?.instanceId===r.targetCardId&&(c.enteredAt??null)===r.targetEnteredAt;
         return same(event.sourceCard)||same(event.targetCard);
       }
+      // EDHREC cluster 271 — a player's protection from a card type (Serra's
+      // Emissary): damage from a source of that type.
+      case 'protectedPlayer':
+        return event.targetKind === 'player' && event.targetSide === r.side && !!event.sourceCard &&
+          protectionBlocksSource(r.protection, event.sourceCard, { staticsMap: state && computeStatics(state) });
       case 'protectedPermanent':
         return event.targetCard?.instanceId === r.sourceInstanceId &&
           protectionBlocksSource(r.protection, event.sourceCard, {

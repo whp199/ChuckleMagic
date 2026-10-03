@@ -15,7 +15,7 @@
 
 import { ownerOf } from './ownership';
 import {deathDestination,deathExileCard} from './deathDestination';
-import { isPlayerProtected } from './playerProtection';
+import { isPlayerProtected, isPlayerProtectedFrom } from './playerProtection';
 import { hasProtectionFromSource } from './targeting';
 import { computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
@@ -140,7 +140,7 @@ export const canEnchant = (aura, host, statics = null, {state=null,auraControlle
 export const canEnchantPlayer = (aura, player, state, auraController, statics=null) => {
   const spec=enchantSpec(aura);
   return spec?.zone==='players'&&!/\bcreature\b/i.test(effectiveTypeLine(aura,statics))&&
-    liveSeats(state).includes(player)&&!isPlayerProtected(state,player)&&
+    liveSeats(state).includes(player)&&!isPlayerProtected(state,player)&&!isPlayerProtectedFrom(state,player,aura)&&
     (spec.audience!=='opponent'||opponentsOf(state,auraController).includes(player));
 };
 
@@ -187,7 +187,7 @@ export const attachAuraOnResolve = (card, item, state) => {
     // CR 704.5m sweep bins it — the same end an Aura whose target vanished
     // meets, which is what the rules say happens to a spell whose only
     // target became illegal.
-    if (isPlayerProtected(state, enchanted)) return enchantsNobody(card, 'protection');
+    if (isPlayerProtected(state, enchanted) || isPlayerProtectedFrom(state, enchanted, card)) return enchantsNobody(card, 'protection');
     // The badge names the seat by its log token (`PLAYER`, `AI`, `AI2`) — the
     // same token every log line uses, so the transposition can relabel it.
     return { ...card, attachedToPlayer: enchanted, attachedToName: labelFor(enchanted) };

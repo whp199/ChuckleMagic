@@ -5,8 +5,9 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster269';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-269-273', fixtures: ['edhrec-stones-and-bestow-269', 'edhrec-next-cast-270'] });
+const t = await openTable({ scenario: 'keywords-269-273', fixtures: ['edhrec-stones-and-bestow-269', 'edhrec-next-cast-270', 'edhrec-protection-types-271'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+const clickExact = label => t.cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b||b.disabled)throw Error('button unavailable '+${JSON.stringify(label)});b.click();`);
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 // Pass with a stack, step without one, stop on `condition`.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
@@ -100,4 +101,77 @@ try {
   assert.equal(delayed.counters?.time, 3, 'three time counters');
   assert.ok((delayed.keywords || []).some(k => /suspend/i.test(k)), 'it gained suspend');
   console.log("PASS 270b: Delay counters the opponent's Divination; it is exiled with three time counters and gains suspend.");
+
+  // 271a — Serra's Emissary: the human names Creature as it enters; the
+  // nameplate shows the protection, and the opponent's Hill Giant cannot
+  // block the Grizzly Bears.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Serra's Emissary"], battlefield: ['Grizzly Bears'], mana: { W: 3, C: 4 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act(`cast(${JSON.stringify("Serra's Emissary")})`);
+  await t.progress(`s.pendingAsEntersChoice?.kind==='cardType'`, "the Emissary's card type", 20000);
+  await clickExact('Creature');
+  await clickExact('Resolve (1 / 1)');
+  await t.progress(`!s.stack.length&&!p&&!s.pendingAsEntersChoice&&s.playerBattlefield.some(c=>c.name==="Serra's Emissary"&&c.chosenType==='Creature')`, 'the Emissary settles');
+  await t.cdp.until(`return [...document.querySelectorAll('.nameplate-chip')].some(c=>c.textContent.trim()==='PROT: CREATURES');`, 5000, 'the protection chip');
+  await shot('271-emissary');
+  await walk(`s.currentPhase==='declareAttackers'`, 'declare attackers');
+  await t.act("attack('Grizzly Bears','ai')");
+  await t.act('holdAi(false)');
+  await walk(`s.currentPhase==='main2'&&!s.stack.length`, 'combat over');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, 38, 'the Bears were unblockable by the Hill Giant');
+  console.log("PASS 271a: Serra's Emissary — the human names Creature; the nameplate shows it, and the Hill Giant cannot block the Grizzly Bears.");
+
+  // 271b — Sword of Wealth and Power on the opponent's Grizzly Bears: the
+  // human's Lightning Bolt cannot aim at them; it kills the Hill Giant.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Mountain'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', { name: 'Sword of Wealth and Power', attachedToName: 'Grizzly Bears' }, 'Hill Giant'] } });
+  await t.act("cast('Lightning Bolt')");
+  await t.progress(`p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the Bolt target');
+  const aim = await t.prompt();
+  if (aim?.kind === 'zoneTarget') {
+    assert.ok(!aim.candidates.includes('Grizzly Bears') && aim.candidates.includes('Hill Giant'), 'the equipped Bears are no target');
+    await t.act("zoneTarget('Hill Giant')");
+  } else {
+    await t.act("target('Grizzly Bears','ai')").catch(() => {});
+    s = await t.raw();
+    assert.ok(!s.stack.some(i => i.card.name === 'Lightning Bolt'), 'the click on the equipped Bears was refused');
+    await t.act("target('Hill Giant','ai')");
+  }
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Hill Giant')`, 'the Bolt resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiBattlefield.some(c => c.name === 'Grizzly Bears'), 'the Bears are untouched');
+  console.log('PASS 271b: Sword of Wealth and Power — the equipped Bears are no target for Lightning Bolt, which kills the Hill Giant.');
+
+  // 271c — Galvanic Iteration, then a Lightning Bolt: the copy is aimed at
+  // the Llanowar Elves.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Galvanic Iteration', 'Lightning Bolt'], battlefield: [], mana: { U: 1, R: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant', 'Llanowar Elves'] } });
+  await t.act("cast('Galvanic Iteration')");
+  await t.progress(`!s.stack.length&&!p&&(s.nextCastDelayed||[]).length===1`, 'the record');
+  await t.act("cast('Lightning Bolt')");
+  await t.progress(`p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the Bolt target');
+  if ((await t.prompt())?.kind === 'zoneTarget') await t.act("zoneTarget('Hill Giant')"); else await t.act("target('Hill Giant','ai')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'`, 'the copy target');
+  await button('/Llanowar Elves/');
+  await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve');
+  await button('/^Resolve [(]1/');
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&!s.aiBattlefield.some(c=>c.name==='Hill Giant'||c.name==='Llanowar Elves')`, 'both Bolts resolve');
+  s = await t.raw(); t.noFallback(s);
+  console.log('PASS 271c: Galvanic Iteration — the next Lightning Bolt is copied, and the copy kills the Llanowar Elves.');
+
+  // 271d — Spirit Mantle: the enchanted Grizzly Bears attack past the Hill
+  // Giant, which cannot block a creature with protection from creatures.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Grizzly Bears', { name: 'Spirit Mantle', attachedToName: 'Grizzly Bears' }], library: Array(8).fill('Island') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("attack('Grizzly Bears','ai')");
+  await t.act('holdAi(false)');
+  await walk(`s.currentPhase==='main2'&&!s.stack.length`, 'combat over');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, 37, 'the Mantled 3/3 Bears connected');
+  console.log('PASS 271d: Spirit Mantle — the Hill Giant cannot block the enchanted Grizzly Bears, which connect for 3.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -71,7 +71,11 @@ const CARD_TYPE = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose 
 // EDHREC — the cost reducer statics.js reads "of the chosen type" from (Cloud
 // Key: "Spells you cast of the chosen type cost {1} less to cast") is a
 // second reader on the same terms.
-const CARD_TYPE_READERS = [/\bwhenever you cast a spell of the chosen type\b/i, /\bspells you cast of the chosen type cost \{\d+\} (?:less|more) to cast\b/i];
+// EDHREC cluster 271 — Serra's Emissary's "protection from the chosen card
+// type" (statics.js and engine/playerProtection.js read it): a choice that
+// PROTECTS, so a seat answering for itself names what its opponents show.
+const CARD_TYPE_PROTECTION_READER = /\bprotection from the chosen card type\b/i;
+const CARD_TYPE_READERS = [/\bwhenever you cast a spell of the chosen type\b/i, /\bspells you cast of the chosen type cost \{\d+\} (?:less|more) to cast\b/i, CARD_TYPE_PROTECTION_READER];
 // EDHREC — Cloud Key: "As this artifact enters, choose artifact, creature,
 // enchantment, instant, or sorcery." The same card-type choice printed as a
 // LIST, so the options are the printed list rather than every card type,
@@ -102,7 +106,11 @@ export const asEntersChoice = (card, fullCard = card) => {
     return {kind:'player',...(/\bdamage to the chosen player\b/i.test(fullCard?.rulesText||'')?{harms:true}:{})};
   if (CREATURE_TYPE.test(text)) return { kind: 'creatureType' };
   if (COLOR.test(text)) return { kind: 'color' };
-  if (CARD_TYPE.test(text) && CARD_TYPE_READERS.some(re => re.test(text))) return { kind: 'cardType' };
+  // The reader may be printed on another line of the card (Serra's
+  // Emissary's protection), so the whole card is read for it, as the printed
+  // list below is.
+  const full = String(fullCard?.rulesText || text);
+  if (CARD_TYPE.test(text) && CARD_TYPE_READERS.some(re => re.test(full))) return { kind: 'cardType', ...(CARD_TYPE_PROTECTION_READER.test(full) ? { protects: true } : {}) };
   const list = CARD_TYPE_LIST.exec(text);
   if (list && CARD_TYPE_READERS.some(re => re.test(String(fullCard?.rulesText || text)))) return { kind: 'cardType',
     options: list[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(t => t.trim()).filter(Boolean).map(t => t[0].toUpperCase() + t.slice(1).toLowerCase()) };
@@ -194,6 +202,25 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
   if (kind === 'creatureType') return creatureTypeOptions(state, side)[0];
   // 0.8.4 S16 — the card type that side CASTS most. Lands are never cast, so
   // they are not counted; a deck that is all lands still answers.
+  // EDHREC cluster 271 — a protective choice (Serra's Emissary) names the
+  // card type the opponents show most: their permanents first, then the cards
+  // in their graveyards — public zones only, so no hidden card is read.
+  if (kind === 'cardType' && choice.protects) {
+    const counts = new Map();
+    const tally = (cards, weight) => (cards || []).forEach(c => {
+      if (!c || c.faceDown) return;
+      const line = String(c.typeLine || '').toLowerCase();
+      CARD_TYPES.filter(t => t !== 'Kindred').forEach(t => {
+        if (new RegExp(`\\b${t.toLowerCase()}\\b`).test(line)) counts.set(t, (counts.get(t) || 0) + weight);
+      });
+    });
+    liveSeats(state).filter(seat => seat !== asSeat(side, 'ai')).forEach(seat => {
+      tally((state?.[zoneKey(seat, 'Battlefield')] || []).filter(c => !/\bland\b/i.test(String(c.typeLine || ''))), 3);
+      tally(state?.[zoneKey(seat, 'Graveyard')], 1);
+    });
+    const best = [...counts.entries()].sort((a, b) => b[1] - a[1] || CARD_TYPES.indexOf(a[0]) - CARD_TYPES.indexOf(b[0]))[0];
+    return best ? best[0] : 'Creature';
+  }
   if (kind === 'cardType') {
     const zones = zonesOf(side, ['Battlefield', 'Hand', 'Library', 'Graveyard']);
     const counts = new Map();

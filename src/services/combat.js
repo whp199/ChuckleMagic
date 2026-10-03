@@ -5,6 +5,7 @@ import { canRegenerate, regenerateCard } from '../engine/regeneration';
 import { getStats, toNumber } from './rules';
 import { hasKeywordWithStatics, staticsFor } from '../engine/statics';
 import { protectionFrom, protectionBlocksSource, cardColors } from '../engine/targeting';
+import { qualityLabel } from '../engine/protectionTypes';
 import { replaceDamageAmount, effectiveTypeLine } from '../engine/replacements';
 import { LANDWALK_KEYWORDS, selfBlockingRestriction, hasSelfBlockingRestriction, conditionalCombatRestriction } from '../engine/evasion';
 import {validDamageAssignments,lethalAssignment} from '../engine/combatDistribution';
@@ -238,7 +239,7 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   const protectedQuality = protectionFrom(attacker, staticsMap)
     .find(quality => protectionBlocksSource([quality], blocker,{staticsMap}));
   if (protectedQuality) {
-    return `"${attacker.name}" has protection from ${protectedQuality.replace('creature type:','')} and can't be blocked by "${blocker.name}".`;
+    return `"${attacker.name}" has protection from ${qualityLabel(protectedQuality)} and can't be blocked by "${blocker.name}".`;
   }
   // 0.6.3 — evasion and its answers both read the statics map. Every one of
   // these keywords is more often GRANTED than printed (an anthem's flying, an

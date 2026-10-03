@@ -50,6 +50,7 @@ import { effectiveTypeLine } from './replacements';
 import { cardColors } from './colors';
 import { uncounterableSpellsOf } from './uncounterableShape';
 import { creatureTypeNames } from './creatureTypeEffects';
+import { cardTypeProtectionsIn, CHOSEN_CARD_TYPE_PROTECTION, chosenCardTypeQuality, YOU_AND_CREATURES_PROTECTION } from './protectionTypes';
 import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
 import {abilityLossKey,hasHauntedOneGrant} from './grantedTriggers';
@@ -624,6 +625,12 @@ const keywordParamsFrom = (tail) => {
       .map(c => c.toLowerCase());
     out.protection = [...new Set(colors)];
   }
+  // EDHREC cluster 271 — a card type ("protection from creatures", "from
+  // instants and from sorceries"), and Serra's Emissary's chosen one, read
+  // with its source's answer where the grant is made (`grantParams`).
+  const typed = cardTypeProtectionsIn(readable);
+  if (typed.length) out.protection = [...new Set([...(out.protection || []), ...typed])];
+  if (CHOSEN_CARD_TYPE_PROTECTION.test(readable)) out.protectionChosenCardType = true;
   if (/\bprotection from everything\b/i.test(readable)) out.protection = ['everything'];
   // EDHREC — Commander's Plate: "protection from each color that's not in
   // your commander's color identity". The colours are the CONTROLLER's, so
@@ -1738,6 +1745,13 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     keywords.forEach(kw=>{if(!rec.grantedKeywords.includes(kw))rec.grantedKeywords.push(kw);});
   };
   const grantParams=(rec,params,source)=>{
+    // EDHREC cluster 271 — "protection from the chosen card type": the
+    // source's answer, or nothing while it has none.
+    if(params.protectionChosenCardType){
+      const rest={...params},quality=chosenCardTypeQuality(source);
+      delete rest.protectionChosenCardType;
+      params=quality?{...rest,protection:[...new Set([...(rest.protection||[]),quality])]}:rest;
+    }
     keywordGrants.push({rec,keywords:[],params,timestamp:effectTimestamp(source)});
     mergeKeywordParams(rec,params);
   };
@@ -2247,6 +2261,16 @@ const computeStaticsUncached = (state, typeBasis = state) => {
             const rec = ensure(target.instanceId);
             grantParams(rec, gives.params, source);
             grantKeywords(rec, gives.kws, source);
+          });
+          return;
+        }
+        // EDHREC cluster 271 — Serra's Emissary: "You and creatures you
+        // control have protection from the chosen card type." The creatures'
+        // half; the player's is engine/playerProtection.js's.
+        if (YOU_AND_CREATURES_PROTECTION.test(sentence)) {
+          const quality = chosenCardTypeQuality(source);
+          if (quality) field.forEach(target => {
+            if (!target.phasedOut && isCreature(target)) grantParams(ensure(target.instanceId), { protection: [quality] }, source);
           });
           return;
         }
@@ -4061,7 +4085,7 @@ export const unclaimedStaticRestriction = (card) => {
       // "from" nobody reads (hexproof from monocolored) is still dropped.
       if (/\b(?:hexproof|protection|shroud)\s+from\b/i.test(s)) {
         const params = keywordParamsFrom(s);
-        if (!params.protection && !params.protectionOutsideCommanderIdentity) return s;
+        if (!params.protection && !params.protectionOutsideCommanderIdentity && !params.protectionChosenCardType) return s;
         if (/\b(?:hexproof|shroud)\s+from\b/i.test(s)) return s;
       }
       // EDHREC cluster 138 — anything else the arms do not read.
@@ -4499,6 +4523,8 @@ export const ownsStaticGrant = (card) => {
     if (opponentsLoseKeywordOf(sentence) || PLAYER_HEXPROOF_STATIC_RE.test(sentence.trim())) return true;
     const qualified = qualifiedGrantOf(sentence);
     if (qualified) return !!qualifiedGrantGives(qualified);
+    // EDHREC cluster 271 — MIRRORS the scan's Serra's Emissary grant. Edit both.
+    if (YOU_AND_CREATURES_PROTECTION.test(sentence)) return true;
     const countered = sentence.match(/^(creatures?|permanents?) you control with (?:a |one or more )?counters? on (?:them|it) (?:have|has) (.+)$/i);
     if (countered) {
       if (conditionalTail(countered[2])) return false;
