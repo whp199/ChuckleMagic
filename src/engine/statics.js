@@ -3958,6 +3958,18 @@ export const spellCostClauseOf = (line) => {
     if (types.some(w => !COST_CLAUSE_WORDS.includes(w.replace(/^non/, '')))) return null;
     return { types, who: 'you', zones: null, amount: 'speed', sign: -1 };
   }
+  // EDHREC cluster 303 — "Creature spells with flying you cast cost {1} less
+  // to cast." (Warden of Evos Isle), "Spells you cast from anywhere other
+  // than your hand cost {2} less to cast." (Fortune Teller's Talent), "The
+  // second spell you cast each turn costs {2} less to cast." (Alisaie
+  // Leveilleur) and "The first artifact spell you cast each turn costs {1}
+  // less to cast." (Artificer Class).
+  const keyworded = t.match(/^creature spells with (flying|trample|deathtouch|lifelink|haste|vigilance|menace|reach) you cast cost \{(\d+)\} less to cast$/i);
+  if (keyworded) return { types: ['creature'], keyword: keyworded[1].toLowerCase(), who: 'you', zones: null, amount: Number(keyworded[2]), sign: -1 };
+  const notHand = t.match(/^spells you cast from anywhere other than your hand cost \{(\d+)\} less to cast$/i);
+  if (notHand) return { types: [], who: 'you', zones: ['graveyard', 'exile', 'command', 'library'], amount: Number(notHand[1]), sign: -1 };
+  const nth = t.match(/^(?:[A-Z][\w' -]* [—–] )?the (first|second) (artifact )?spell you cast each turn costs \{(\d+)\} less to cast$/i);
+  if (nth) return { types: nth[2] ? ['artifact'] : [], who: 'you', zones: null, nth: { n: /^first$/i.test(nth[1]) ? 1 : 2, artifact: !!nth[2] }, amount: Number(nth[3]), sign: -1 };
   // EDHREC cluster 180 — Defense Grid: every player's spells, off their own turn.
   const grid = t.match(/^each spell costs \{(\d+)\} more to cast except during its controller['’]s turn$/i);
   if (grid) return { types: [], who: 'all', offTurn: true, zones: null, amount: Number(grid[1]), sign: 1 };
@@ -3983,6 +3995,12 @@ const spellCostClauseMatches = (clause, spell, state, side, map) => {
     const mv = spellManaValue({ ...spell, xValue: 0 });
     if (clause.mv.dir === 'greater' ? mv < clause.mv.n : mv > clause.mv.n) return false;
   }
+  // EDHREC cluster 303 — a printed keyword on the spell; the turn's Nth spell (of a type).
+  if (clause.keyword && !(spell.keywords || []).some(k => String(k).toLowerCase() === clause.keyword)) return false;
+  if (clause.nth) {
+    const cast = state?.spellsCastThisTurn?.[asSeat(side, 'ai')] || {};
+    if ((Number(clause.nth.artifact ? cast.artifact : cast.all) || 0) !== clause.nth.n - 1) return false;
+  }
   return true;
 };
 
@@ -3992,7 +4010,9 @@ const spellCostClauseMatches = (clause, spell, state, side, map) => {
 // that cost to less than one mana." (Training Grounds; Forensic Gadgeteer's
 // artifacts), "Equip abilities you activate cost {2} less to activate."
 // (Fighter Class, from level 2).
-const ACTIVATION_DISCOUNT_RE = /^activated abilities of (creatures|artifacts|lands|planeswalkers) you control cost \{(\d+)\} less to activate\.?(?:\s*this effect can['’]t reduce the mana in that cost to less than one mana\.?)?$/i;
+const ACTIVATION_DISCOUNT_RE = /^activated abilities of (creatures|artifacts|lands|planeswalkers)( you control)? cost \{(\d+)\} less to activate\.?(?:\s*this effect can['’]t reduce the mana in that cost to less than one mana\.?)?$/i;
+// EDHREC cluster 303 — Zirda, the Dawnwaker: "Abilities you activate that aren't mana abilities cost {2} less to activate. …"
+const OWN_ABILITY_DISCOUNT_RE = /^abilities you activate that aren['’]t mana abilities cost \{(\d+)\} less to activate\.?(?:\s*this effect can['’]t reduce the mana in that cost to less than one mana\.?)?$/i;
 const EQUIP_DISCOUNT_RE = /^equip abilities you activate cost \{(\d+)\} less to activate\.?$/i;
 // EDHREC cluster 231 — Boom Scholar: "Exhaust abilities of other permanents you control cost {2} less to activate."
 const EXHAUST_DISCOUNT_RE = /^exhaust abilities of other permanents you control cost \{(\d+)\} less to activate\.?$/i;
@@ -4000,7 +4020,10 @@ export const activationDiscountClauseOf = (line) => {
   const t = String(line || '').trim();
   if (boastDiscountClause(t)) return { boast: true, amount: 1, floorOne: false };
   const m = t.match(ACTIVATION_DISCOUNT_RE);
-  if (m) return { of: m[1].toLowerCase().replace(/s$/, ''), amount: Number(m[2]), floorOne: /less than one mana/i.test(t) };
+  // EDHREC cluster 303 — without "you control", every player's (Heartstone).
+  if (m) return { of: m[1].toLowerCase().replace(/s$/, ''), amount: Number(m[3]), floorOne: /less than one mana/i.test(t), ...(m[2] ? {} : { everyone: true }) };
+  const own = t.match(OWN_ABILITY_DISCOUNT_RE);
+  if (own) return { anyAbility: true, amount: Number(own[1]), floorOne: /less than one mana/i.test(t) };
   const x = t.match(EXHAUST_DISCOUNT_RE);
   if (x) return { exhaust: true, amount: Number(x[1]), floorOne: false };
   const e = t.match(EQUIP_DISCOUNT_RE);
@@ -4011,11 +4034,15 @@ export const activationDiscountFor = (state, side, ability, source) => {
   if (!state || !side || !source) return { amount: 0, floorOne: false };
   const map = computeStatics(state);
   let amount = 0, floorOne = false;
-  for (const perm of state[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []) {
+  const seat = asSeat(side, 'ai');
+  // EDHREC cluster 303 — a discount that reaches every player's creatures (Heartstone) counts from any seat.
+  for (const perm of seatsOf(state).flatMap(s => (state[zoneKey(s, 'Battlefield')] || []).map(c => ({ c, own: s === seat }))).map(x => ({ ...x.c, __own: x.own }))) {
     if (perm.phasedOut || hasLostAllAbilities(map, perm)) continue;
     for (const line of levelGatedLines(perm)) {
       const clause = activationDiscountClauseOf(line);
       if (!clause) continue;
+      if (!perm.__own && !clause.everyone) continue;
+      if (clause.anyAbility) { amount += clause.amount; floorOne = floorOne || clause.floorOne; continue; }
       if (clause.exhaust ? !(ability?.exhaust && perm.instanceId !== source.instanceId)
         : clause.boast ? ability?.keyword !== 'boast' : clause.equip ? !(ability?.keyword === 'equip' || (ability?.effects || []).some(e => e.kind === 'equip'))
         : !new RegExp(`\\b${clause.of}\\b`).test(effectiveTypeLine(source, map).toLowerCase())) continue;
@@ -4294,7 +4321,12 @@ const X_METRICS = {
   'the total power of creatures you control': (field, state) =>
     field.filter(isCreature).reduce((n, c) => n + Math.max(0, effectiveStats(state, c).power || 0), 0),
   'the total mana value of historic permanents you control': (field) =>
-    field.filter(isHistoric).reduce((n, c) => n + (toNumber(c.cmc ?? c.manaValue) || 0), 0)
+    field.filter(isHistoric).reduce((n, c) => n + (toNumber(c.cmc ?? c.manaValue) || 0), 0),
+  // EDHREC cluster 303 — Earthquake Dragon.
+  'the total mana value of dragons you control': (field, state) => {
+    const map = computeStatics(state);
+    return field.filter(c => !c.phasedOut && creatureTypeNames(c, map).includes('Dragon')).reduce((n, c) => n + (toNumber(c.cmc ?? c.manaValue) || 0), 0);
+  }
 };
 const xReductionMetricOf = (text) => {
   const m = String(text || '').match(SELF_X_REDUCTION_RE);
@@ -4328,11 +4360,44 @@ const SELF_METRIC_RES = [
   [/^this spell costs \{(\d+)\} less to cast for each 1 life your opponents have lost this turn\.?$/i, (m, state, side) =>
     opponentsOf(state, asSeat(side, 'ai')).reduce((n, seat) => n + Math.max(0, Number(state?.lifeLostThisTurn?.[seat]) || 0), 0)],
   [/^this spell costs \{(\d+)\} less to cast if an opponent controls no basic lands\.?$/i, (m, state, side) =>
-    opponentsOf(state, asSeat(side, 'ai')).some(seat => !(state[zoneKey(seat, 'Battlefield')] || []).some(c => /\bbasic\b/i.test(c.typeLine || '') && /\bland\b/i.test(c.typeLine || ''))) ? 1 : 0]
+    opponentsOf(state, asSeat(side, 'ai')).some(seat => !(state[zoneKey(seat, 'Battlefield')] || []).some(c => /\bbasic\b/i.test(c.typeLine || '') && /\bland\b/i.test(c.typeLine || ''))) ? 1 : 0],
+  // EDHREC cluster 303 — Mortality Spear, Winged Words, Wizard's Retort, Grim
+  // Reaper's Sprint (morbid), Hour of Revelation, Ghostfire Slice, Drag to
+  // the Roots (delirium), Scion of Draco (domain), The Magic Mirror and
+  // Shadow of Mortality.
+  [/^this spell costs \{(\d+)\} less to cast if you gained life this turn\.?$/i, (m, state, side) => (Number(state?.lifeGainedThisTurn?.[asSeat(side, 'ai')]) || 0) > 0 ? 1 : 0],
+  [/^this spell costs \{(\d+)\} less to cast if you control a creature with (flying|deathtouch|lifelink|trample|haste|vigilance|menace|reach)\.?$/i, (m, state, side) => {
+    const map = computeStatics(state);
+    return (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, map)) && hasKeywordWithStatics(c, m[2].toLowerCase(), map)) ? 1 : 0;
+  }],
+  [/^[Tt]his spell costs \{(\d+)\} less to cast if you control an? ([A-Z][a-z]+)\.?$/, (m, state, side) => {
+    const map = computeStatics(state);
+    return (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && creatureTypeNames(c, map).includes(m[2])) ? 1 : 0;
+  }],
+  [/^this spell costs \{(\d+)\} less to cast if a creature died this turn\.?$/i, (m, state) => (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0 ? 1 : 0],
+  [/^this spell costs \{(\d+)\} less to cast if there are (ten|five|seven|\d+) or more nonland permanents on the battlefield\.?$/i, (m, state) => {
+    const map = computeStatics(state), need = toNumber(m[2]) || { five: 5, seven: 7, ten: 10 }[m[2].toLowerCase()];
+    return allOf(state, 'Battlefield').filter(c => !c.phasedOut && !/\bland\b/i.test(effectiveTypeLine(c, map))).length >= need ? 1 : 0;
+  }],
+  [/^this spell costs \{(\d+)\} less to cast if an opponent controls a multicolored permanent\.?$/i, (m, state, side) =>
+    opponentsOf(state, asSeat(side, 'ai')).some(seat => (state[zoneKey(seat, 'Battlefield')] || []).some(c => !c.phasedOut && cardColors(c).size > 1)) ? 1 : 0],
+  [/^this spell costs \{(\d+)\} less to cast as long as there are four or more card types among cards in your graveyard\.?$/i, (m, state, side) =>
+    distinctCardTypes((state?.[zoneKey(asSeat(side, 'ai'), 'Graveyard')] || []).flatMap(cardTypeLinesOf)).length >= 4 ? 1 : 0],
+  [/^this spell costs \{(\d+)\} less to cast for each basic land type among lands you control\.?$/i, (m, state, side) => {
+    const map = computeStatics(state), lands = (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut && /\bland\b/i.test(effectiveTypeLine(c, map)));
+    return ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'].filter(type => lands.some(c => new RegExp(`\\b${type}\\b`).test(effectiveTypeLine(c, map)))).length;
+  }],
+  [/^this spell costs \{(\d+)\} less to cast for each instant and sorcery card in your graveyard\.?$/i, (m, state, side) =>
+    (state?.[zoneKey(asSeat(side, 'ai'), 'Graveyard')] || []).filter(c => /\b(?:instant|sorcery)\b/i.test(cardTypeLinesOf(c).join(' '))).length],
+  [/^if your life total is less than your starting life total, this spell costs \{X\} less to cast, where X is the difference\.?$/i, (m, state, side) => {
+    const seat = asSeat(side, 'ai'), start = Number(state?.startingLife?.[seat]);
+    return Math.max(0, (Number.isFinite(start) ? start : 40) - (Number(state?.[zoneKey(seat, 'Life')]) || 0));
+  }]
 ];
 export const selfCostMetricOf = (line) => {
-  const t = String(line || '').replace(/\([^)]*\)/g, '').trim();
-  for (const [re, count] of SELF_METRIC_RES) { const m = t.match(re); if (m) return { per: Number(m[1]), count: (state, side) => count(m, state, side) }; }
+  // EDHREC cluster 303 — an ability word ("Morbid —", "Delirium —", "Domain —") is a label.
+  const t = String(line || '').replace(/\([^)]*\)/g, '').trim().replace(/^[A-Z][\w' -]* [—–] /, '');
+  for (const [re, count] of SELF_METRIC_RES) { const m = t.match(re); if (m) return { per: Number(m[1]) || 1, count: (state, side) => count(m, state, side) }; }
   return null;
 };
 

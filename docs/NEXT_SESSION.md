@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.63.0: cluster 303 — cost reductions
+(2026-10-03).** [The milestone](milestones/edhrec-cost-reductions-303.md):
+cost reductions: conditional and counted self-reductions (Mortality Spear,
+Winged Words, Wizard's Retort, Grim Reaper's Sprint, Hour of Revelation,
+Ghostfire Slice, Drag to the Roots, Scion of Draco, The Magic Mirror,
+Earthquake Dragon, Shadow of Mortality), static discounts (Warden of Evos
+Isle, Watcher of the Spheres, Fortune Teller's Talent, Savvy Trader, Sage of
+the Beyond, Alisaie Leveilleur, Artificer Class) and activation discounts
+(Heartstone, Zirda, the Dawnwaker); a supported self-reduction is a casting
+property, so the top 5,000's rows go from 10,119 to 10,109. Top 3,000
+unchanged; top 5,000 4,122 → 4,134 and 8,334 → 8,344. 14,918 passing tests
+plus one expected failure across 860 files; the browser drive and a four-seat
+Practice game (149 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: release 0.64.0.
+
 **Development checkpoint after 0.63.0: cluster 302 — goad (2026-10-03).**
 [The milestone](milestones/edhrec-goad-302.md): goad: Geode Rager's "each
 creature target player controls", Alela, Cunning Conqueror's "target creature

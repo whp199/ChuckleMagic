@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster299';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-299-303', fixtures: ['edhrec-token-copies-299', 'edhrec-token-copies-300', 'edhrec-extra-combats-301', 'edhrec-goad-302'] });
+const t = await openTable({ scenario: 'keywords-299-303', fixtures: ['edhrec-token-copies-299', 'edhrec-token-copies-300', 'edhrec-extra-combats-301', 'edhrec-goad-302', 'edhrec-cost-reductions-303'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
@@ -192,4 +192,27 @@ try {
   assert.ok((s.aiBattlefield.find(c => c.name === 'Hill Giant').goads || []).some(g => g.controller === 'player'), 'goaded by the human');
   await shot('302-showdown');
   console.log("PASS 302b: Spectacular Showdown — the human's double strike counter on the AI's Hill Giant, and the Giant goaded.");
+
+  // 303a — Winged Words: with Serra Angel on the human's side it costs {1}
+  // less; the human pays {1}{U} and draws two cards.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Winged Words'], battlefield: ['Serra Angel'], mana: { U: 1, C: 1 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Winged Words')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Winged Words')`, 'the draw');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerHand.length, 2, 'two cards drawn');
+  assert.deepEqual([s.playerManaPool.U, s.playerManaPool.C], [0, 0], '{1}{U} paid');
+  console.log("PASS 303a: Winged Words — {1} less with Serra Angel out; the human pays {1}{U} and draws two.");
+
+  // 303b — Alisaie Leveilleur: the human's second spell this turn, a Hill
+  // Giant, costs {2} less.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Ornithopter', 'Hill Giant'], battlefield: ['Alisaie Leveilleur'], mana: { R: 1, C: 1 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Ornithopter')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Ornithopter')`, 'the Ornithopter');
+  await t.act("cast('Hill Giant')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the Giant');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerManaPool.R, s.playerManaPool.C], [0, 0], '{1}{R} for the Giant');
+  console.log("PASS 303b: Alisaie Leveilleur — after Ornithopter, the human's Hill Giant costs {2} less: {1}{R}.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
