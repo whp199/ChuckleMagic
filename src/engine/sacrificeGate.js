@@ -33,9 +33,10 @@ const candidatesFor = (state, seat, sourceId, gate = null) => {
   const statics = computeStatics(state);
   const word = String(gate?.filter || 'creature').toLowerCase(), another = gate ? gate.another !== false : true;
   return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && (!another || c.instanceId !== sourceId) &&
-    (!gate?.self || c.instanceId === sourceId) && new RegExp(`\\b${word}\\b`, 'i').test(effectiveTypeLine(c, statics)));
+    // EDHREC cluster 306 — "a token" (Chitterspitter) is the token flag: a copy keeps the copied type line.
+    (!gate?.self || c.instanceId === sourceId) && (word === 'token' ? !!c.isToken : new RegExp(`\\b${word}\\b`, 'i').test(effectiveTypeLine(c, statics))));
 };
-const NOUNS = { food: 'Food', treasure: 'Treasure', clue: 'Clue', artifact: 'artifact', creature: 'creature', enchantment: 'enchantment' };
+const NOUNS = { food: 'Food', treasure: 'Treasure', clue: 'Clue', artifact: 'artifact', creature: 'creature', enchantment: 'enchantment', token: 'token' };
 const gateNoun = gate => gate?.self ? `this ${gate.filter}` : gate?.another === false
   ? `${/^[aeiou]/i.test(gate.filter) ? 'an' : 'a'} ${NOUNS[gate.filter] || gate.filter[0].toUpperCase() + gate.filter.slice(1)}` : 'another creature';
 

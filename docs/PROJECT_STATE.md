@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.64.0: cluster 306 — upkeep payoffs
+(2026-10-03).** [The milestone](milestones/edhrec-upkeep-306.md): upkeep
+payoffs: each opponent's tokens (Akroan Horse), a -1/-1 counter on each
+nonblack creature (Midnight Banshee), tokens counted by player counters (Aang,
+Phyrexian Swarmlord), Clues for the opponents with more cards (Wojek
+Investigator), a land returned tapped (Undergrowth Recon), counters by each
+creature's toughness (Canopy Gargantuan), and a token sacrificed for an acorn
+counter (Chitterspitter). Top 3,000 unchanged; top 5,000 4,134 → 4,139 and
+8,365 → 8,373. 14,947 passing tests plus one expected failure across 863
+files; the browser drive and a four-seat Practice game (108 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: 307
+(divided damage and phasing).
+
 **Development checkpoint after 0.64.0: cluster 305 — Equipment bonuses
 (2026-10-03).** [The milestone](milestones/edhrec-equipment-305.md): Equipment
 bonuses: counts by the Equipment's own name (Excalibur II), every counter on

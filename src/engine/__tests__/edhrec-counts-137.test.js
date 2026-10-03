@@ -287,7 +287,8 @@ describe('137: tokens sized by a count', () => {
     expect(kinds(spellOf(card('Second Harvest')))).toEqual(['tokenCopyEachToken']);
     expect(kinds(spellOf(card("Ezuri's Predation")))).toEqual(['tokensFightOpponents']);
     expect(abilityOf(card('Adeline, Resplendent Cathar'), a => a.kind === 'triggered').effects[0]).toMatchObject({ kind: 'token', perOpponent: true });
-    expect(kinds(abilityOf(card('Phyrexian Swarmlord'), a => a.kind === 'triggered'))).toEqual(['unparsed']);
+    // EDHREC cluster 306 — the opponents' poison counters are a count now.
+    expect(abilityOf(card('Phyrexian Swarmlord'), a => a.kind === 'triggered').effects[0]).toMatchObject({ kind: 'token', amount: 'X', xFrom: { kind: 'opponentsPlayerCounter', counterType: 'poison' } });
   });
 });
 

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster304';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-304-308', fixtures: ['edhrec-top-casting-304', 'edhrec-equipment-305'] });
+const t = await openTable({ scenario: 'keywords-304-308', fixtures: ['edhrec-top-casting-304', 'edhrec-equipment-305', 'edhrec-upkeep-306'] });
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
@@ -74,4 +74,29 @@ try {
   await shot('305-excalibur');
   console.log('PASS 305b: Excalibur II — two charge counters make the Grizzly Bears a 4/4; the AI takes 4.');
   await t.act('holdAi(true)');
+
+  // 306a — Akroan Horse: at the human's upkeep, each opponent creates a 1/1
+  // Soldier.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Akroan Horse'], library: Array(8).fill('Plains') }, { phase: 'untap' });
+  await walk(`['ai','ai2','ai3'].every(seat=>s[seat+'Battlefield'].some(c=>c.isToken&&/Soldier/.test(c.name)))`, 'the Soldiers', 30000);
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.isToken), 'none for the human');
+  console.log("PASS 306a: Akroan Horse — at the human's upkeep each opponent creates a 1/1 Soldier.");
+
+  // 306b — Chitterspitter: at the human's upkeep, the human sacrifices the
+  // Squirrel token for an acorn counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Chitterspitter', { name: 'Grizzly Bears', isToken: true }], library: Array(8).fill('Plains') }, { phase: 'untap' });
+  s = await t.raw();
+  const tokenId = s.playerBattlefield.find(c => c.isToken).instanceId;
+  await walk(`s.pendingResolutionChoice?.resumeKey==='sacrificeGate'`, 'the sacrifice question', 30000);
+  await shot('306-chitterspitter');
+  await t.cdp.evaluate(`document.getElementById(${JSON.stringify(`cost-pick-${tokenId}`)}).click();`);
+  await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`, 5000, 'Confirm');
+  await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Chitterspitter')?.counters?.acorn||0)===1`, 'the acorn counter');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.instanceId === tokenId), 'the token sacrificed');
+  console.log('PASS 306b: Chitterspitter — at the human\'s upkeep they sacrifice a token for an acorn counter.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

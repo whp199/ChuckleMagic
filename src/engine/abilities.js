@@ -402,6 +402,11 @@ export const parseXDescriptor = (definition) => {
   // Earthbending Master): a player counter the controller has.
   const ownPlayerCounters = t.match(/^the number of (experience|energy|poison|rad|ticket) counters you have$/i);
   if (ownPlayerCounters) return { kind: 'playerCounter', counterType: ownPlayerCounters[1].toLowerCase() };
+  // EDHREC cluster 306 — the opponents' counters (Phyrexian Swarmlord's poison),
+  // and the opponents with more cards in hand (Wojek Investigator).
+  const opponentsCounters = t.match(/^the number of (experience|energy|poison|rad|ticket) counters your opponents have$/i);
+  if (opponentsCounters) return { kind: 'opponentsPlayerCounter', counterType: opponentsCounters[1].toLowerCase() };
+  if (/^the number of opponents who have more cards in hand than you$/i.test(t)) return { kind: 'opponentsMoreCards' };
   const powerCount = t.match(/^(?:the number of )?creatures? you control with power (\d+) or (greater|less)$/i);
   if (powerCount) return /^less$/i.test(powerCount[2]) ? { kind: 'creaturesWithPower', max: Number(powerCount[1]) } : { kind: 'creaturesWithPower', min: Number(powerCount[1]) };
   // 0.7.19 — the ZONE-COUNT half of this vocabulary is statics.js's
@@ -634,6 +639,13 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // EDHREC cluster 175 — a player counter the controller has (Otharri's experience).
     case 'playerCounter':
       return state ? (playerCountersOf(state, asSeat(controller, 'ai'))[xFrom.counterType] || 0) : null;
+    case 'opponentsPlayerCounter':
+      return state ? opponentsOf(state, asSeat(controller, 'ai')).reduce((n, seat) => n + (Number(playerCountersOf(state, seat)[xFrom.counterType]) || 0), 0) : null;
+    case 'opponentsMoreCards': {
+      if (!state) return null;
+      const mine = (state[zoneKey(asSeat(controller, 'ai'), 'Hand')] || []).length;
+      return opponentsOf(state, asSeat(controller, 'ai')).filter(seat => (state[zoneKey(seat, 'Hand')] || []).length > mine).length;
+    }
     case 'creaturesWithPower': {
       if (!state) return null;
       const statics = computeStatics(state);
@@ -3139,8 +3151,9 @@ const EFFECT_TEMPLATES = [
   // target land card …" (Titania), "… Equipment card …" (Forge Anew), "you may
   // return target enchantment card …" (Starfield of Nyx).
   {
-    re: /^(you may )?return target (land|equipment|enchantment|artifact|aura) card from your graveyard to the battlefield\.?$/i,
-    build: (m) => ({ kind: 'graveyardReturn', filter: m[2].toLowerCase(), ...(m[1] ? { optional: true } : {}) })
+    // EDHREC cluster 306 — "… to the battlefield tapped" (Undergrowth Recon).
+    re: /^(you may )?return target (land|equipment|enchantment|artifact|aura) card from your graveyard to the battlefield( tapped)?\.?$/i,
+    build: (m) => ({ kind: 'graveyardReturn', filter: m[2].toLowerCase(), ...(m[1] ? { optional: true } : {}), ...(m[3] ? { tapped: true } : {}) })
   },
   {
     re: /^put target card from a graveyard on top of its owner's library\.?$/i,
@@ -8712,6 +8725,22 @@ const parseSentence = (sentence, depth = 0) => {
   // player equal to the number of artifacts they control".
   if (/^(?:it|this creature) deals damage to defending player equal to the number of artifacts they control\.?$/i.test(sentence))
     return [{ kind: 'damageDefenderByArtifacts', raw: sentence }];
+  // EDHREC cluster 306 — Canopy Gargantuan: "put a number of +1/+1 counters on
+  // each other creature you control equal to that creature's toughness".
+  if (/^put a number of \+1\/\+1 counters on each other creature you control equal to that creature['’]s toughness\.?$/i.test(sentence))
+    return [{ kind: 'countersByOwnToughness', counterType: '+1/+1', raw: sentence }];
+  // EDHREC cluster 306 — "each opponent creates a 1/1 white Soldier creature
+  // token" (Akroan Horse); "create a 1/1 white Ally creature token for each
+  // experience counter you have" (Aang, Airbending Master), "… for each poison
+  // counter your opponents have" (Phyrexian Swarmlord); "investigate once for
+  // each opponent who has more cards in hand than you" (Wojek Investigator).
+  { const eachOpponent = sentence.match(/^each opponent creates (.+? tokens?)\.?$/i);
+    if (eachOpponent) { const token = parseTokenSpec(`create ${eachOpponent[1]}`); if (token) return [{ ...token, who: 'eachOpponent', raw: sentence }]; }
+    const perCounter = sentence.match(/^create (?:a|an) (.+?) tokens?((?: with [a-z ,]+?)?) for each (experience|energy|poison|rad|ticket) counter (you|your opponents) have\.?$/i);
+    if (perCounter) { const token = parseTokenSpec(`create a ${perCounter[1]} token${perCounter[2]}`), xFrom = parseXDescriptor(`the number of ${perCounter[3]} counters ${perCounter[4]} have`);
+      if (token && xFrom) return [{ ...token, amount: 'X', xFrom, raw: sentence }]; }
+    if (/^investigate once for each opponent who has more cards in hand than you\.?$/i.test(sentence))
+      return [{ kind: 'token', ...PREDEFINED_TOKENS.clue, amount: 'X', xFrom: { kind: 'opponentsMoreCards' }, raw: sentence }]; }
   // EDHREC cluster 175 — Otharri: "Then create a 2/2 red Rebel creature token
   // that's tapped and attacking for each experience counter you have".
   { const perExperience = sentence.match(/^(?:then )?create (?:a|an) (.+?) token that'?s tapped and attacking for each (experience|energy) counter you have\.?$/i);
@@ -9394,7 +9423,8 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'sacrificeGate', optional: !!may, ...gateFilter, ...(pre.length ? { pre } : {}), reflexive: true, then, raw: wholeText }];
     return [{ kind: 'unparsed', raw: wholeText }];
   }
-  const sacrificeGate = wholeText.match(/^(you may )?sacrifice (another creature|an? (?:Food|Treasure|Clue|artifact|creature|enchantment))(?: you control)?\. (if you do, )?(.+?)\.?$/i);
+  // EDHREC cluster 306 — and "a token" (Chitterspitter).
+  const sacrificeGate = wholeText.match(/^(you may )?sacrifice (another creature|an? (?:Food|Treasure|Clue|artifact|creature|enchantment|token))(?: you control)?\. (if you do, )?(.+?)\.?$/i);
   if (sacrificeGate && !!sacrificeGate[1] === !!sacrificeGate[3]) {
     const gateFilter = /^another creature$/i.test(sacrificeGate[2]) ? { filter: 'creature', another: true } : { filter: sacrificeGate[2].replace(/^an? /i, '').toLowerCase(), another: false };
     sacrificeGate.splice(2, 1);
@@ -14768,11 +14798,13 @@ const counterSweepOf = target => {
   // EDHREC cluster 175 — "each attacking creature you control" (Drana).
   const attackingQ=/^attacking /i.test(m[2]);
   const bare=attackingQ?m[2].replace(/^attacking /i,''):m[2];
-  const color=bare.match(/^(white|blue|black|red|green) (.+)$/i),phrase=color?color[2]:bare;
+  // EDHREC cluster 306 — and the negated colour ("each nonblack creature", Midnight Banshee).
+  const notColor=bare.match(/^non(white|blue|black|red|green) (.+)$/i);
+  const color=!notColor&&bare.match(/^(white|blue|black|red|green) (.+)$/i),phrase=notColor?notColor[2]:color?color[2]:bare;
   const words=phrase.toLowerCase().split(/\s+/).map(w=>cardTypes.includes(w.replace(/s$/,''))?w.replace(/s$/,''):w);
   if(!words.length||words.some(w=>!cardTypes.includes(w)&&!CREATURE_TYPES.some(t=>t.toLowerCase()===w)))return null;
   const others=/don't|opponents/i.test(m[4]||'');
-  return {words,own:!!m[4]&&!others,...(others?{others:true}:{}),excludeSelf:!!m[1],enteredThisTurn:!!m[3],color:color?.[1].toLowerCase(),...(attackingQ?{attacking:true}:{})};
+  return {words,own:!!m[4]&&!others,...(others?{others:true}:{}),excludeSelf:!!m[1],enteredThisTurn:!!m[3],color:color?color[1].toLowerCase():undefined,...(notColor?{notColor:notColor[1].toLowerCase()}:{}),...(attackingQ?{attacking:true}:{})};
 };
 export const massDamageFilterOf = (phrase) => {
   const m = String(phrase || '').trim().match(/^each\s+(other\s+)?((?:non-?[a-z]+\s+)*)creatures?(\s+you control|\s+you don'?t control|\s+your opponents control)?$/i);
@@ -19240,6 +19272,7 @@ export const toMutations = (ability, ctx = {}) => {
               if(sweep.enteredThisTurn && c.enteredTurn!==turnOrdinal(state))return;
               if(sweep.attacking && !c.attacking)return;
               if(sweep.color && !cardColors(c,statics).has(sweep.color))return;
+              if(sweep.notColor && cardColors(c,statics).has(sweep.notColor))return;
               const tl = effectiveTypeLine(c,statics).toLowerCase().split(/[\s—–]+/),subtypes=creatureTypeNames(c,statics).map(t=>t.toLowerCase());
               if (sweep.words.every(w => w==='permanent' || tl.includes(w) || subtypes.includes(w))) {
                 out.push({ type: 'ADD_COUNTER', cardId: c.instanceId, counterType: e.counterType, amount: sweepAmount });
@@ -19371,7 +19404,7 @@ export const toMutations = (ability, ctx = {}) => {
         // spell's controller, not at whoever cast this one.
         // EDHREC cluster 137 — "each player creates X Treasure tokens"
         // (Descent into Avernus): one mint per live seat, below.
-        const tokenSide = e.who === 'eachPlayer' ? controller : sideFor(e);
+        const tokenSide = e.who === 'eachPlayer' || e.who === 'eachOpponent' ? controller : sideFor(e);
         if (!tokenSide) break;
         // 0.7.19 — an X amount or an X/X body resolves against the live board
         // (the pre-scan already guaranteed resolvability). X=0 is a deliberate
@@ -19445,6 +19478,11 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.who === 'eachPlayer') {
           const minted = out.pop();
           if (state) liveSeats(state).forEach(seat => out.push({ ...minted, controller: seat }));
+        }
+        // EDHREC cluster 306 — Akroan Horse: one for each opponent, theirs.
+        if (e.who === 'eachOpponent') {
+          const minted = out.pop();
+          if (state) opponentsOf(state, asSeat(controller, 'ai')).forEach(seat => out.push({ ...minted, controller: seat }));
         }
         // EDHREC cluster 171 — living weapon / For Mirrodin!: this Equipment
         // attaches to the token just made (the applier finds the newest one).
@@ -19774,6 +19812,15 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
+      // EDHREC cluster 306 — Canopy Gargantuan: each other creature its own toughness in counters.
+      case 'countersByOwnToughness': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
+          .filter(c => !c.phasedOut && c.instanceId !== sourceCard?.instanceId && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
+          .forEach(c => { const n = Math.max(0, Number(effectiveStats(state, c).toughness) || 0); if (n > 0) out.push({ type: 'ADD_COUNTER', cardId: c.instanceId, counterType: e.counterType, amount: n }); });
+        break;
+      }
       // EDHREC cluster 300 — Mimic Vat: "you may exile that card. If you do,
       // return each other card exiled with this artifact to its owner's
       // graveyard." The card that died, still in a graveyard as the same
