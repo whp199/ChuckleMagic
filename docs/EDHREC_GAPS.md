@@ -1,16 +1,15 @@
 # EDHREC gap audit
 
-The latest [0.58.0 audit](milestones/summons-and-shields-0580.md)
-covers clusters 269–273: harness and ∞ with Springheart Nantuko, "when you
-next cast" records and Delay, protection from card types, Rings of
-Brighthearth, Wandering Archaic, Vantress Visions and Nalfeshnee's copies,
-and the summon sagas. The fixed top 1,000 has 1,819/1,822 served rows and
-993/1,000 executable buckets; two cards still have unserved rows
-(Opposition Agent and Archdruid's Charm). The historical inventory below is
-the cluster 148 checkpoint; use a fresh coverage report to select the next
-batch, 274–278. Of the whole-pool keyword survey, mutate, craft and splice
-remain; the other batches come from the top-3,000 and top-5,000 dead rows
-grouped by mechanism.
+The latest [0.59.0 audit](milestones/temptations-and-targets-0590.md)
+covers clusters 274–278: mana that remembers how it was spent, tempting
+offers, per-opponent targets (with a coverage correction), X-count targets,
+and "discard unless" with the Class and Siege entry triggers. The fixed top
+1,000 has 1,819/1,822 served rows and 993/1,000 executable buckets; two
+cards still have unserved rows (Opposition Agent and Archdruid's Charm). The
+historical inventory below is the cluster 148 checkpoint; use a fresh
+coverage report to select the next batch, 279–283. Of the whole-pool keyword
+survey, mutate, craft and splice remain; the other batches come from the
+top-3,000 and top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

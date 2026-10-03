@@ -5,6 +5,22 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.59.0 — Temptations and Targets (2026-10-03).** [The release
+notes](milestones/temptations-and-targets-0590.md): clusters 274 (mana that
+remembers how it was spent), 275 (tempting offers of plain effects), 276
+(per-opponent targets, and a coverage correction), 277 (X-count targets) and 278
+(discard unless, and "When this Class enters"). Validation: 14,526 passing
+tests plus one expected failure across 835 files. All thirteen browser flows
+pass; every cluster's four-seat Practice game passed with zero stalls or
+validator refusals. Lint has no errors and one existing hook warning; build
+and included-precon checks pass. The coverage comparisons have no card or
+ability regressions beyond cluster 276's two corrected over-claims (There and
+Back Again, Grave Researcher). The fixed top 1,000 has 993/1,000 executable
+buckets and 1,819/1,822 served rows; the top 3,000 has 2,714/3,000 and
+5,341/5,907; the presets 546/553 and 986/993; the supplied corpus 299/310 and
+550/584. Publication status is in release/STATUS-0.59.0.md. Next: clusters
+279–283 toward 0.60.0.
+
 **Development checkpoint after 0.58.0: cluster 278 — discard unless
 (2026-10-03).** [The milestone](milestones/edhrec-discard-unless-278.md):
 "discard N cards unless you discard a [type] card" carries its alternative

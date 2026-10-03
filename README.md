@@ -10,7 +10,16 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.58.0 — Summons and Shields** brings The Soul Stone's harness
+Version **0.59.0 — Temptations and Targets** brings mana that remembers how
+it was spent (Pyromancer's Goggles, Path of Ancestry, Cavern of Souls);
+Tempt with Bunnies, Vengeance, Glory and Reflections; "for each opponent"
+targets, from Grasp of Fate to Sheoldred's True Scriptures and Sepulchral
+Primordial; X-count targets for Pest Infestation, Crackle with Power,
+Doppelgang, Silkguard and Heliod's Intervention; and Thirst for Knowledge's
+"discard two cards unless you discard an artifact card"
+([release notes](docs/milestones/temptations-and-targets-0590.md)).
+
+Version 0.58.0 — Summons and Shields brought The Soul Stone's harness
 and ∞ and Springheart Nantuko; Sword of Wealth and Power's and Thunderclap
 Drake's "when you next cast" copies and Delay; protection from creatures,
 instants and other card types, with Serra's Emissary's chosen type; Rings of
@@ -82,9 +91,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.58.0 includes Commander rules clusters 109–273, the card menu, the
+Version 0.59.0 includes Commander rules clusters 109–278, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/summons-and-shields-0580.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/temptations-and-targets-0590.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
