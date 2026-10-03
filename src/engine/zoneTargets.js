@@ -222,7 +222,9 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
     legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))&&(!entryAttachmentShape(ability).legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}:null) ||
   goadTargetSpec(ability,sourceCard) ||
   targetRedirectionSpec(ability,stackItemId) || targetedCopySpec(ability,stackItemId) ||
-  (dividedDamageShape(ability)?{zone:'damageTargets',min:0,max:dividedDamageShape(ability).amount,sourceCard,
+  // EDHREC cluster 307 — "one, two, or three targets" (Inferno Titan); "your opponents control" (Dragonlord Atarka).
+  (dividedDamageShape(ability)?{zone:'damageTargets',min:dividedDamageShape(ability).minTargets??0,max:dividedDamageShape(ability).maxTargets??dividedDamageShape(ability).amount,sourceCard,
+    ...(dividedDamageShape(ability).opponentOnly?{opponentOnly:true}:{}),
     dividedDamage:dividedDamageShape(ability).amount,hint:dividedDamageShape(ability).permanentsOnly?'creatures and/or planeswalkers':'any targets',
     ...(dividedDamageShape(ability).permanentsOnly?{permanentsOnly:true}:{})}:null) ||
   // EDHREC cluster 110 — Forgotten Ancient's counter division: the other
@@ -355,7 +357,8 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     // EDHREC cluster 257 — "target opponent or planeswalker" (Collective
     // Defiance): opponents' faces and planeswalkers only.
     return [...(spec.permanentsOnly?[]:legalPlayerTargets(state,controller,spec.sourceCard).filter(side=>!spec.opponentFaces||side!==controller)).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
-      ...liveSeats(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut && !(spec.excludeCommanders&&card.isCommander) &&
+      // EDHREC cluster 307 — only the opponents' permanents (Dragonlord Atarka).
+      ...liveSeats(state).filter(side=>!spec.opponentOnly||side!==controller).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut && !(spec.excludeCommanders&&card.isCommander) &&
         (spec.planeswalkersOnly?/\bplaneswalker\b/i:/\b(?:creature|planeswalker)\b/i).test(effectiveTypeLine(card,statics)) && canTarget(source,controller,card,side,statics))
         .map(card=>({...card,owner:side})))];
   }

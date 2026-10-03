@@ -101,7 +101,8 @@ const probeStateFor = (ability, baseState, source = null) => {
     ...baseState, playerExile: [...(baseState.playerExile || []),
       { instanceId: 'player_probe_linked', owner: 'player', name: 'Probe Linked', typeLine: 'Creature — Bear', linkedExile: `${source.instanceId}:${source.enteredAt ?? 'initial'}` }]
   };
-  if (source && (ability?.effects || []).some(e => e.kind === 'untapHost')) baseState = {
+  // EDHREC cluster 307 — and Robe of Stars phases out what it is attached to.
+  if (source && (ability?.effects || []).some(e => ['untapHost', 'phaseOutHost'].includes(e.kind))) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, tapped: true } : c), { ...source, attachedTo: 'probe_c1' }]
   };
   // EDHREC cluster 173 — Sunspine Lynx's damage counts nonbasic lands: a

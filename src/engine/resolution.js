@@ -3069,7 +3069,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (fixedTargets.action === 'copyTokens') return done(copies > 0
         ? ids.flatMap(targetId => toMutations({ effects: [{ kind: 'tokenCopyOfTarget', amount: copies, ...(exceptKeywords ? { exceptKeywords } : {}), ...(atNextEndStep ? { atNextEndStep } : {}) }] }, { controller, sourceCard: source, state, targetId }))
         : [{ type: 'LOG_MESSAGE', message: `"${source.name}": X is 0 — no tokens are created.` }]);
-      const amount = (fixedTargets.per || 1) * x;
+      // EDHREC cluster 307 — Fireball: X divided evenly among the targets, rounded down.
+      const amount = fixedTargets.evenly ? Math.floor(x / ids.length) : (fixedTargets.per || 1) * x;
       if (amount <= 0) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" deals no damage — X is 0.` }]);
       return done(ids.map(id => liveSeats(state).includes(id)
         ? { type: 'CHANGE_LIFE', target: id, amount: -amount, isDamage: true, sourceCard: { ...source }, sourceSide: controller }

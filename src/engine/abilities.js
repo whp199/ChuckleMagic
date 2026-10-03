@@ -3440,6 +3440,8 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'phaseOut', target: `target ${m[2]}`, ...(m[1] ? { optional: true } : {}) })
   },
   { re: /^it phases out\.?$/i, build: () => ({ kind: 'phaseOutIt' }) },
+  // EDHREC cluster 307 — Robe of Stars: "Equipped creature phases out."
+  { re: /^equipped creature phases out\.?$/i, build: () => ({ kind: 'phaseOutHost' }) },
 
   // 0.7.13 — "Target player gains N life" (Titan of Industry mode 1).
   //
@@ -9354,6 +9356,11 @@ export const parseEffectAtoms = (right) => {
   if (survivorsGlobal)
     return [{ kind: 'survivorWipe', global: true, chooser: 'controller', upTo: toCount(survivorsGlobal[1]), slots: null, scope: 'creature', action: 'destroy', raw: wholeText }];
 
+  // EDHREC cluster 307 — Fireball: "deals X damage divided evenly, rounded
+  // down, among any number of targets" (its "{1} more for each target beyond
+  // the first" is strive's line).
+  if (/^.+? deals X damage divided evenly, rounded down, among any number of targets\.?$/i.test(wholeText))
+    return [{ kind: 'fixedTargets', action: 'damage', anyTarget: true, types: ['creature', 'planeswalker', 'battle'], min: 1, max: Number.MAX_SAFE_INTEGER, evenly: true, raw: wholeText }];
   // EDHREC cluster 302 — Spectacular Showdown: "Put a double strike counter
   // on target creature, then goad each creature that had a double strike
   // counter put on it this way." The one target, countered and goaded.
@@ -11940,8 +11947,11 @@ const classifyClause = (clause, card, index) => {
     if(optionalOtherCounter)triggeredEffects=[{kind:'counter',amount:1,counterType:optionalOtherCounter[1].toLowerCase(),target:'other target creature',raw:effectText}];
     // EDHREC cluster 120 — and Fury's "among any number of target creatures
     // and/or planeswalkers": the same division, no player among the targets.
-    const dividedDamage=/^(?:it|this creature) deals (\d+) damage divided as you choose among any number of (targets|target creatures and\/or planeswalkers)\.?$/i.exec(effectText);
-    if(dividedDamage)triggeredEffects=[{kind:'dividedDamage',amount:Number(dividedDamage[1]),...(/creatures/i.test(dividedDamage[2])?{permanentsOnly:true}:{}),raw:effectText}];
+    // EDHREC cluster 307 — and "one, two, or three targets" (Inferno Titan),
+    // "… your opponents control" (Dragonlord Atarka).
+    const dividedDamage=/^(?:it|this creature) deals (\d+) damage divided as you choose among (any number of targets|one, two, or three targets|one or two targets|any number of target creatures and\/or planeswalkers( your opponents control)?)\.?$/i.exec(effectText);
+    if(dividedDamage)triggeredEffects=[{kind:'dividedDamage',amount:Number(dividedDamage[1]),...(/creatures/i.test(dividedDamage[2])?{permanentsOnly:true}:{}),
+      ...(dividedDamage[3]?{opponentOnly:true}:{}),...(/^one, two, or three/i.test(dividedDamage[2])?{minTargets:1,maxTargets:3}:/^one or two/i.test(dividedDamage[2])?{minTargets:1,maxTargets:2}:{}),raw:effectText}];
     const dragonTargeted = /^whenever a Dragon you control becomes the target of a spell or ability an opponent controls$/i.test(split?.trigger || '') &&
       /^(?:this creature|Thunderbreak Regent) deals 3 damage to that player\.?$/i.test(effectText);
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
@@ -20518,6 +20528,12 @@ export const toMutations = (ability, ctx = {}) => {
       case 'phaseOutSelf':
         if (state && sourceCard?.instanceId && findPermanent(state, sourceCard.instanceId)) out.push({ type: 'PHASE_OUT', cardIds: [sourceCard.instanceId] });
         break;
+      // EDHREC cluster 307 — the creature the source is attached to (Robe of Stars).
+      case 'phaseOutHost': {
+        const hostId = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card?.attachedTo : null;
+        if (hostId && findPermanent(state, hostId)) out.push({ type: 'PHASE_OUT', cardIds: [hostId] });
+        break;
+      }
       case 'removeSelfFromCombat':
         if (sourceCard?.instanceId) out.push({ type: 'REMOVE_FROM_COMBAT', cardId: sourceCard.instanceId });
         break;

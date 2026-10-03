@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.64.0: cluster 307 — divided damage and
+phasing (2026-10-03).** [The milestone](milestones/edhrec-divided-307.md):
+divided damage and phasing: one to three targets (Inferno Titan), only the
+opponents' creatures and planeswalkers (Dragonlord Atarka), X divided evenly
+with a {1} tax per extra target (Fireball), and an Equipment phasing out its
+creature (Robe of Stars). Top 3,000 unchanged; top 5,000 4,139 → 4,141 and
+8,373 → 8,377. 14,957 passing tests plus one expected failure across 864
+files; the browser drive and a four-seat Practice game (92 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: 308
+(counted mana).
+
 **Development checkpoint after 0.64.0: cluster 306 — upkeep payoffs
 (2026-10-03).** [The milestone](milestones/edhrec-upkeep-306.md): upkeep
 payoffs: each opponent's tokens (Akroan Horse), a -1/-1 counter on each
