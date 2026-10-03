@@ -608,6 +608,8 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
       creaturesDiedThisTurn: 2,
       // EDHREC cluster 284 — and how many of them were nontoken (Gadrak).
       nontokenCreaturesDiedThisTurn: 2,
+      // EDHREC cluster 290 — and under whose control (Barrensteppe Siege).
+      creatureDeathsBySeatThisTurn: { player: 1, ai: 1 },
       logHistory: [
         '"Grizzly Bears" is destroyed and moves to PLAYER\'s Graveyard.',
         '"Grave Titan" is destroyed and moves to AI\'s Graveyard.'

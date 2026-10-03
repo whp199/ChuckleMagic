@@ -121,6 +121,8 @@ const EVENT_PATTERNS = [
   [/^whenever you exert a creature$/i,'exerted'],
   // EDHREC cluster 250 — Generous Patron: any kind, on a creature you don't control.
   [/^whenever you put one or more counters on a creature you don'?t control$/i,'countersPlaced'],
+  // EDHREC cluster 290 — "Whenever a counter is put on a creature you control" (Hollowmurk Siege's Sultai).
+  [/^whenever (?:a counter is|one or more counters are) put on a creature you control$/i,'countersPlaced'],
   [/\bbecomes the target of\b/i, 'becameTarget'],
   [/\bbecomes blocked\b/i, 'becomesBlocked'],
   [/whenever a player mills one or more creature cards/i, 'milled'],
@@ -179,6 +181,8 @@ const EVENT_PATTERNS = [
   [/whenever this land or another land you control enters|\blandfall\b|whenever a land\b[^,]*\benters\b/i, 'landfall'],
   [/at the beginning of [^,]*?upkeep/i, 'upkeep'],
   [/at the beginning of [^,]*?first main phase/i, 'firstMain'],
+  // EDHREC cluster 290 — the postcombat main phase.
+  [/at the beginning of [^,]*?(?:postcombat|second) main phase/i, 'secondMain'],
   [/at the beginning of [^,]*?draw step/i, 'drawStep'],   // 0.8.0 S7
   [/at the beginning of (?:each )?combat\b/i, 'beginCombat'],
   [/at the beginning of [^,]*?end step/i, 'endStep'],
@@ -309,6 +313,8 @@ export const triggerEventsOf = (condition) => {
   // EDHREC cluster 165 — Tergrid: an opponent's sacrifice or discard.
   if (/^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i.test(text)) return ['sacrificed', 'discard'];
   if (/^when (?:this creature|.+?) enters(?: the battlefield)? and at the beginning of your upkeep$/i.test(text)) return ['etb', 'upkeep'];
+  // EDHREC cluster 290 — "At the beginning of each of your main phases" (Frontier Siege's Khans): both of them.
+  if (/^at the beginning of each of your main phases$/i.test(text)) return ['firstMain', 'secondMain'];
   if (/^whenever this creature attacks or becomes the target of a spell an opponent controls$/i.test(text)) return ['attack', 'becameTarget'];
   // EDHREC — Goldspan Dragon: "Whenever this creature attacks or becomes the
   // target of a spell" is one trigger on two events. First-match order read
@@ -564,6 +570,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   }
   if (ability.interveningIf.kind==='linkedCastCard')return !!linkedCastCard(ctx.state,ctx.sourceCard||ctx.subject);
   if (ability.interveningIf.kind==='creatureDiedThisTurn')return !!ctx.state?.creatureDiedThisTurn;
+  // EDHREC cluster 290 — a creature its controller controlled died this turn (the per-seat ledger, events.js).
+  if (ability.interveningIf.kind==='creatureDiedUnderYouThisTurn')return (Number(ctx.state?.creatureDeathsBySeatThisTurn?.[ctx.controller])||0)>0;
   if (ability.interveningIf.kind === 'boardCondition') return evaluateCondition(ctx.state,ability.interveningIf.condition,ctx.controller,ctx.subject);
   if (ability.interveningIf.kind === 'isMonarch') return !!ctx.controller && ctx.state?.monarch === ctx.controller;
   // EDHREC — Boromir: "if no mana was spent to cast it". The cast event's
@@ -725,6 +733,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       return !!subject && counterType==='+1/+1' && amount>0 && subjectController===controller && (!by || by===controller) &&
         /\bcreature\b/i.test(subject.typeLine||'');
     }
+    // EDHREC cluster 290 — any kind, by anyone, on a creature its controller controls.
+    if(/^whenever (?:a counter is|one or more counters are) put on a creature you control$/i.test(ability.trigger||''))
+      return !!subject && amount>0 && subjectController===controller && /\bcreature\b/i.test(typeOf(subject,ctx.state));
     // EDHREC cluster 250 — Generous Patron: "whenever you put one or more
     // counters on a creature you don't control" (support's other targets).
     if(/^whenever you put one or more counters on a creature you don'?t control$/i.test(ability.trigger||'')){
@@ -1017,7 +1028,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 
   // 'scan' events (upkeep, end step, landfall) have no subject card to gate on
   if (eventType === 'landfall') return true;
-  if (eventType === 'upkeep' || eventType === 'endStep' || eventType === 'drawStep' || eventType === 'beginCombat' || eventType === 'firstMain') {
+  if (eventType === 'upkeep' || eventType === 'endStep' || eventType === 'drawStep' || eventType === 'beginCombat' || eventType === 'firstMain' || eventType === 'secondMain') {
     // Whose-step scoping is PER ABILITY, not per card. The bus scopes its
     // feeds per CARD (the one-sided scan, the cross-side "each" pass), which
     // is not enough: a card can carry BOTH a "your upkeep" ability and an

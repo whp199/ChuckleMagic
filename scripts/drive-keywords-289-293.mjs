@@ -4,10 +4,12 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster289';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-289-293', fixtures: ['edhrec-modes-289'] });
+const t = await openTable({ scenario: 'keywords-289-293', fixtures: ['edhrec-modes-289', 'edhrec-sieges-290'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
+// Passes priority (and steps on) for the human until `condition` holds.
+const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   let s;
@@ -46,4 +48,24 @@ try {
   const pumped = s.playerBattlefield.find(c => c.instanceId === bearsId);
   assert.equal((pumped.tempPower || 0) + Number(pumped.power), 4, 'the Bears are 4/4');
   console.log("PASS 289b: Umezawa's Jitte — activated from the card menu, the human's first mode makes the Grizzly Bears 4/4.");
+
+  // 290a — Frontier Siege: the human casts it and chooses Khans as it
+  // enters; at the postcombat main phase it adds {G}{G}.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Frontier Siege'], battlefield: Array(4).fill('Forest'), library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Frontier Siege')");
+  await t.progress(`!!s.pendingAsEntersChoice||!!document.querySelector('[role="dialog"]')`, 'the mode as it enters');
+  await shot('290-siege-mode');
+  await button('/^Khans/');
+  await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve');
+  await button('/^Resolve [(]1/');
+  await t.progress(`!s.stack.length&&!p&&!s.pendingAsEntersChoice&&!!s.playerBattlefield.find(c=>c.name==='Frontier Siege')?.chosenMode`, 'the Siege as Khans');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(String(s.playerBattlefield.find(c => c.name === 'Frontier Siege').chosenMode).toLowerCase(), 'khans', 'Khans chosen');
+  await t.act('holdAi(false)');
+  await walk(`s.currentPhase==='main2'`, 'the postcombat main phase', 45000);
+  await t.progress(`!s.stack.length&&!p&&(s.playerManaPool?.G||0)>=2`, 'the Khans mana');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerManaPool.G, 2, '{G}{G} in the postcombat main phase');
+  console.log('PASS 290a: Frontier Siege — the human chooses Khans as it enters and gets {G}{G} at the postcombat main phase.');
 } finally { await t.close(); }

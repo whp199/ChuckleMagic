@@ -297,7 +297,8 @@ export const fireUpkeepEndTriggers = (state, event, controller, ctx = {}) =>
 export const beginPhaseTriggers = (state, ctx = {}) => {
   if (!state || state.gameOver || state.mulliganPhase) return state;
   const event = phaseTriggerEventFor(state.currentPhase);
-  if (!['upkeep', 'beginCombat', 'endStep', 'firstMain', 'endCombat'].includes(event)) return state;
+  // EDHREC cluster 290 — and the postcombat main phase (Frontier Siege).
+  if (!['upkeep', 'beginCombat', 'endStep', 'firstMain', 'secondMain', 'endCombat'].includes(event)) return state;
   const key = phaseTriggerKey(state);
   if (state.phaseTriggersFiredFor === key) return state;
   const latched = { ...state, phaseTriggersFiredFor: key };

@@ -1582,7 +1582,7 @@ export const EVENT_CATALOG = {
   // total after placement and the seat whose batch placed them.
   countersPlaced: {
     mode:'observed',forceStack:true,checkSubject:true,
-    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/whenever one or more \+1\/\+1 counters are put on a creature you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i,/whenever you put one or more counters on a creature you don'?t control/i],
+    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/whenever one or more \+1\/\+1 counters are put on a creature you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i,/whenever you put one or more counters on a creature you don'?t control/i,/whenever (?:a counter is|one or more counters are) put on a creature you control/i],
     selfMatches:(card,event,state)=>!event ? /counters? (?:are|is) put on this/i.test(card.rulesText||'')
       : matchTriggeredAbilities(card,'countersPlaced',{controller:event.controller,subjectController:event.controller,subject:card,state,...(event.payload||{})}).length>0,
     observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'countersPlaced',{controller,subjectController:event?.controller,subject:event?.subject,state,...(event?.payload||{})}).length>0,
@@ -1677,11 +1677,21 @@ export const EVENT_CATALOG = {
   },
   firstMain: {
     mode: 'scan',
-    patterns: [/at the beginning of (your|each|the|each player's)[^.]*?first main phase/i],
+    patterns: [/at the beginning of (your|each|the|each player's)[^.]*?first main phase/i, /at the beginning of each of your main phases/i],
     idSuffix: '_trigger',
     stackName: card => `${card.name} First Main Phase Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: names => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} first-main-phase trigger(s) pushed onto the Stack.`
+  },
+  // EDHREC cluster 290 — the postcombat main phase, and "each of your main
+  // phases" (Frontier Siege's Khans).
+  secondMain: {
+    mode: 'scan',
+    patterns: [/at the beginning of (your|each|the|each player's)[^.]*?(?:postcombat|second) main phase/i, /at the beginning of each of your main phases/i],
+    idSuffix: '_trigger',
+    stackName: card => `${card.name} Main Phase Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: names => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} main-phase trigger(s) pushed onto the Stack.`
   },
   drawStep: {
     mode: 'scan',
@@ -2395,7 +2405,9 @@ const emitEventCore = (state, event, ctx = {}) => {
   if(event.type==='dies'&&!leftGameEvent(event)&&/\bcreature\b/i.test(event.subject?.lastKnownTypeLine||event.subject?.typeLine||''))
     state={...state,creatureDiedThisTurn:true,creaturesDiedThisTurn:(Number(state.creaturesDiedThisTurn)||0)+1,
       // EDHREC cluster 284 — and the nontoken ones (Gadrak, the Crown-Scourge).
-      ...(event.subject?.isToken?{}:{nontokenCreaturesDiedThisTurn:(Number(state.nontokenCreaturesDiedThisTurn)||0)+1})};
+      ...(event.subject?.isToken?{}:{nontokenCreaturesDiedThisTurn:(Number(state.nontokenCreaturesDiedThisTurn)||0)+1}),
+      // EDHREC cluster 290 — and under whose control (Barrensteppe Siege's Mardu).
+      ...(event.controller?{creatureDeathsBySeatThisTurn:{...(state.creatureDeathsBySeatThisTurn||{}),[event.controller]:(Number(state.creatureDeathsBySeatThisTurn?.[event.controller])||0)+1}}:{})};
   // EDHREC cluster 284 — the turn's discards (The Raven Man) and entries
   // (Éowyn's "another Human entered", Gyome's nontoken creatures), per seat.
   if(event.type==='discard'&&event.controller)

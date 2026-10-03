@@ -7782,6 +7782,15 @@ const parseSentence = (sentence, depth = 0) => {
   { const hostPump = sentence.match(/^equipped creature gets \+(\d+)\/\+(\d+) until end of turn\.?$/i);
     if (hostPump) return [{ kind: 'pumpHost', power: Number(hostPump[1]), toughness: Number(hostPump[2]), raw: sentence }]; }
   if (/^untap that land\.?$/i.test(sentence)) return [{ kind: 'untapSubject', raw: sentence }];
+  // EDHREC cluster 290 — "You draw a card for each card drawn this way"
+  // (Struggle for Project Purity's Brotherhood, after "each opponent draws a
+  // card"): the opponents' draw counted as it happens.
+  if (/^you draw a card for each card drawn this way\.?$/i.test(sentence)) return [{ kind: 'drawForEachDrawnThisWay', raw: sentence }];
+  // …and Monastery Siege's Khans: "draw an additional card, then discard a card".
+  if (/^draw an additional card, then discard a card\.?$/i.test(sentence) && depth < 6) {
+    const loot = parseSentence('draw a card, then discard a card', depth + 1);
+    if (loot.length && !loot.some(a => a.kind === 'unparsed')) return loot.map(a => ({ ...a, raw: sentence }));
+  }
   { const strip = sentence.match(/^remove up to (one|two|three|four|five|\d+) counters from target (creature|permanent)\.?$/i), n = strip && toCount(strip[1]);
     if (Number.isInteger(n) && n > 0) return [{ kind: 'removeCountersTarget', max: n, target: strip[2].toLowerCase(), raw: sentence }]; }
   { const multiply = sentence.match(/^(double|triple) target creature['’]s power and toughness until end of turn\.?$/i);
@@ -11424,7 +11433,8 @@ const classifyClause = (clause, card, index) => {
     const boardCondition=boardTriggerCondition(effectText);
     const landComparison = effectText.match(/^if that player controls more lands than you,\s*(.+)$/i);
     const monarchCondition = effectText.match(/^if you'?re the monarch,\s*(.+)$/i);
-    const creatureDeath=effectText.match(/^if a creature died this turn,\s*(.+)$/i);
+    // EDHREC cluster 290 — "… under your control this turn" (Barrensteppe Siege's Mardu): the controller's own.
+    const creatureDeath=effectText.match(/^if a creature died (?:under your control )?this turn,\s*(.+)$/i);
     // EDHREC — Boromir: "if no mana was spent to cast it" is an intervening
     // if read off the cast event (abilityTriggers.js interveningConditionHolds).
     // EDHREC cluster 144 — or "to cast that spell" (Roiling Vortex).
@@ -11669,7 +11679,7 @@ const classifyClause = (clause, card, index) => {
       ...(/^whenever you cast your first spell during each opponent['’]s turn$/i.test(split?.trigger || '') ? { castOrdinal: 1 } : {}),
       // EDHREC cluster 122 — Trouble in Pairs' three-event compound.
       ...(OPPONENT_SECOND_EVENT_RE.test(split?.trigger || '') ? { opponentSecondEvent: true } : {}),
-      ...(creatureDeath ? {interveningIf:{kind:'creatureDiedThisTurn'}} : {}),
+      ...(creatureDeath ? {interveningIf:{kind:/under your control/i.test(effectText)?'creatureDiedUnderYouThisTurn':'creatureDiedThisTurn'}} : {}),
       ...(conditionalWin ? {interveningIf:{kind:'boardCondition',condition:triggeredEffects[0].condition}} : {}),
       ...(triggeredEffects.length===1&&triggeredEffects[0].boardCondition?{interveningIf:{kind:'boardCondition',condition:triggeredEffects[0].boardCondition}}:{}),
       ...(imprintCharacteristics(card) && triggeredEffects.length===1 && triggeredEffects[0].kind==='exileTarget' &&
@@ -19771,6 +19781,17 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       // EDHREC cluster 256 — clash: one CLASH (its opponent the defending
       // player when the text names it), and a named self-return.
+      // EDHREC cluster 290 — the cards the atom before drew for the other
+      // players ("each opponent draws a card"): one per opponent who could.
+      case 'drawForEachDrawnThisWay': {
+        const prev = (effects || [])[idx - 1];
+        if (!state || prev?.kind !== 'draw' || !Number.isFinite(prev.amount)) break;
+        const drawers = seatsFor(prev, prev, 'draw') || [];
+        const drawn = drawers.filter(s => s !== asSeat(controller, 'ai')).reduce((n, s) => n + Math.min(prev.amount, (state[zoneKey(s, 'Library')] || []).length), 0);
+        if (drawn > 0) out.push({ type: 'DRAW_CARDS', controller, amount: drawn });
+        else out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The ability'}: no card was drawn that way.` });
+        break;
+      }
       // EDHREC cluster 289 — Umezawa's Jitte: the Equipment's creature.
       case 'pumpHost': {
         const home = sourceCard?.originalCard || sourceCard;

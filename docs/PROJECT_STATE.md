@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.61.0: cluster 290 — Siege modes
+(2026-10-03).** [The milestone](milestones/edhrec-sieges-290.md): a Siege's
+chosen static mode applies (Frostcliff Siege's Temur); "a counter is put on a
+creature you control" triggers (Hollowmurk Siege); the postcombat main phase
+begins with its own triggers and "each of your main phases" fires in both
+(Frontier Siege, Ninja Pizza); each death is recorded under its controller for
+"a creature died under your control this turn" (Barrensteppe Siege); Struggle
+for Project Purity's Brotherhood and Monastery Siege's Khans loot. Top 3,000
+2,731 → 2,732 executable, 5,383 → 5,385 served rows; corpus 550 → 551; top
+5,000 4,079 → 4,080 and 8,242 → 8,248. 14,698 passing tests plus one expected
+failure across 847 files; the browser drive and a four-seat Practice game (98
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 291.
+
 **Development checkpoint after 0.61.0: cluster 289 — modal modes
 (2026-10-03).** [The milestone](milestones/edhrec-modes-289.md): single unread
 modes that kept modal cards dead are read — Umezawa's Jitte's

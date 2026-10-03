@@ -35,8 +35,9 @@ describe('phaseTriggerEventFor', () => {
     // draw step"); the combat steps still owe nothing.
     // 0.8.3 S15 added the beginning of combat (Helm of the Host).
     // EDHREC cluster 131 added the end of combat (the Ring's blocker sacrifice).
+    // EDHREC cluster 290 added the postcombat main phase (Frontier Siege).
     const owed = STEPS.filter(s => phaseTriggerEventFor(s));
-    expect(owed.sort()).toEqual(['beginCombat', 'draw', 'end', 'endCombat', 'main1', 'upkeep']);
+    expect(owed.sort()).toEqual(['beginCombat', 'draw', 'end', 'endCombat', 'main1', 'main2', 'upkeep']);
   });
 
   it('accepts the legacy combat step name without throwing', () => {

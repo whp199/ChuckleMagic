@@ -227,6 +227,8 @@ export const phaseTriggerEventFor = (step) => {
   const s = normalizeStep(step);
   if (s === 'upkeep') return 'upkeep';
   if (s === 'main1') return 'firstMain';
+  // EDHREC cluster 290 — and the postcombat main phase (Frontier Siege).
+  if (s === 'main2') return 'secondMain';
   // 0.8.0 S7 — "At the beginning of your draw step" (Mana Vault). The draw
   // itself is turn-based and happens first; the trigger goes on the stack
   // after it, in the same step (CR 504.1–504.2).

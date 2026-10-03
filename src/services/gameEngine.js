@@ -867,6 +867,7 @@ export const progressPhase = (state) => {
     // EDHREC cluster 284 — the turn's ledgers: nontoken deaths, discards,
     // entries and loyalty activations.
     delete updatedState.nontokenCreaturesDiedThisTurn;
+    delete updatedState.creatureDeathsBySeatThisTurn;   // EDHREC cluster 290
     delete updatedState.discardsThisTurn;
     delete updatedState.entriesThisTurn;
     delete updatedState.loyaltyActivationsThisTurn;

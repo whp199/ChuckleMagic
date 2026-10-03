@@ -1106,6 +1106,9 @@ export const activationForbiddenBySource = (state, seat, source) => {
   return lock ? { name: lock.name, controller: lock.controller } : null;
 };
 
+// A mode's bullet: "• Name — text" (a Siege's chosen mode, CR 700.2).
+const MODE_BULLET = /^[•·*]\s*([A-Za-z][A-Za-z'’ -]*?)\s+[—–]\s+(.+)$/;
+
 export const staticClauses = (card) => {
   // A one-shot is never ON the battlefield, so it can never be the source of a
   // continuous effect from there. computeStatics only ever scans battlefields,
@@ -1125,8 +1128,13 @@ export const staticClauses = (card) => {
   let gated = false;
   // EDHREC cluster 119 — a Station card's reached bands only (engine/station.js).
   liveStationText(card).split(/\n/).forEach(rawLine => {
-    const line = rawLine.trim().replace(FRONT_MARKER, '');
+    let line = rawLine.trim().replace(FRONT_MARKER, '');
     if (!line) return;
+    // EDHREC cluster 290 — a mode chosen as the permanent entered (a Siege's
+    // "• Temur — Creatures you control get +1/+0 …"): its line is the card's
+    // while that mode is the one chosen, and no other bullet is.
+    const chosenLine = /^[•·*]/.test(line) && card?.chosenMode ? line.match(MODE_BULLET) : null;
+    if (chosenLine && chosenLine[1].trim().toLowerCase() === String(card.chosenMode).toLowerCase()) line = chosenLine[2].trim();
     if (BACK_MARKER.test(line)) { gated = true; return; }
     if (LEVEL_MARKER.test(line)) {
       const level=isClass(card)?line.match(/:\s*Level\s+(\d+)/i):null;
@@ -4868,6 +4876,11 @@ const wholeKeywordTail = tail => {
 };
 
 export const staticClauseServed = (card, sentence) => {
+  // EDHREC cluster 290 — a chosen mode's line is asked as the line it is
+  // while chosen (the static rung reads it then, keyed by `chosenMode`).
+  const bullet = /^[•·*]/.test(String(sentence || '').trim()) && /\bAs this \w+ enters, choose \w+ or \w+\b/i.test(String(card?.rulesText || ''))
+    ? String(sentence).trim().match(MODE_BULLET) : null;
+  if (bullet) return staticClauseServed({ ...card, chosenMode: bullet[1].trim() }, bullet[2]);
   const s = String(sentence || '').trim();
   if (!s || !card) return false;
   // EDHREC cluster 223 — a soulbond pair grant is served as the attachment
