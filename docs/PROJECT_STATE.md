@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Release 0.63.0 — Reflexes and Radiation (2026-10-03).** [The release
+notes](milestones/reflexes-and-radiation-0630.md): clusters 294 (reflexive
+triggers after a sacrifice or a discard), 295 (discard batches and the next
+end step), 296 (reflexive triggers after a payment or an instruction), 297
+(rad counters) and 298 (Courts and the monarch). Validation: 14,834 passing
+tests plus one expected failure across 855 files. All ten browser flows pass;
+every cluster's four-seat Practice game passed with zero stalls or validator
+refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. The coverage comparisons have no card or ability
+regressions. The top 5,000 goes from 4,088 to 4,104 executable buckets and
+from 8,261 to 8,296 served rows. The fixed top 1,000 has 993/1,000 executable
+buckets and 1,819/1,822 served rows; the top 3,000 has 2,739/3,000 and
+5,400/5,907; the presets 546/553 and 987/993; the supplied corpus 299/310 and
+551/584. Publication status is in release/STATUS-0.63.0.md. Next: clusters
+299–303 toward 0.64.0.
+
 **Development checkpoint after 0.62.0: cluster 298 — Courts and the monarch
 (2026-10-03).** [The milestone](milestones/edhrec-courts-298.md): a monarch
 branch that restates the base instruction with a new number or destination is

@@ -1,13 +1,15 @@
 # EDHREC gap audit
 
-The latest [0.62.0 audit](milestones/modes-and-misdeeds-0620.md) covers
-clusters 289–293: modal modes, Siege modes, populate, incubate and crimes. The
-fixed top 1,000 has 1,819/1,822 served rows and 993/1,000 executable buckets;
-two cards still have unserved rows (Opposition Agent and Archdruid's Charm).
-The historical inventory below is the cluster 148 checkpoint; use a fresh
-coverage report to select the next batch, 294–298. Of the whole-pool keyword
-survey, mutate, craft and splice remain; the other batches come from the
-top-3,000 and top-5,000 dead rows grouped by mechanism.
+The latest [0.63.0 audit](milestones/reflexes-and-radiation-0630.md) covers
+clusters 294–298: reflexive triggers after a sacrifice or a discard, discard
+batches and the next end step, reflexive triggers after a payment or an
+instruction, rad counters, and the Courts and the monarch. The fixed top 1,000
+has 1,819/1,822 served rows and 993/1,000 executable buckets; two cards still
+have unserved rows (Opposition Agent and Archdruid's Charm). The historical
+inventory below is the cluster 148 checkpoint; use a fresh coverage report to
+select the next batch, 299–303. Of the whole-pool keyword survey, mutate,
+craft and splice remain; the other batches come from the top-3,000 and
+top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

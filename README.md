@@ -10,7 +10,16 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.62.0 — Modes and Misdeeds** brings crimes (Magda, the Hoardmaster,
+Version **0.63.0 — Reflexes and Radiation** brings reflexive "When you do"
+triggers after a sacrifice, a discard, a payment or an instruction (Grist, the
+Hunger Tide, Ziatora, Minsc & Boo, Inti, Electro, Guide of Souls, The Balrog
+of Moria); "Whenever you discard one or more cards" once per discard (Magmakin
+Artillerist, Cryptcaller Chariot); rad counters and their payoffs (The Wise
+Mothman, Mirelurk Queen, Nuclear Fallout); the Courts' monarch branches (Court
+of Ire, Court of Ardenvale, Court of Garenbrig) and Aragorn, King of Gondor
+([release notes](docs/milestones/reflexes-and-radiation-0630.md)).
+
+Version 0.62.0 — Modes and Misdeeds brought crimes (Magda, the Hoardmaster,
 Gisa, the Hellraiser, Vadmir, New Blood, Forsaken Miner); populate (Trostani,
 Selesnya's Voice, Rootborn Defenses, Determined Iteration) and incubate
 (Chrome Host Seedshark, Sunfall, Converter Beast); the modes that were missing
@@ -119,9 +128,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.62.0 includes Commander rules clusters 109–293, the card menu, the
+Version 0.63.0 includes Commander rules clusters 109–298, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/modes-and-misdeeds-0620.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/reflexes-and-radiation-0630.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
