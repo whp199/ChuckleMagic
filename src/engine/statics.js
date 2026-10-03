@@ -769,12 +769,16 @@ const printedLines = (card) => String(card?.rulesText || '').replace(/\([^)]*\)/
 // Horizon Explorer): it wins over every enters-tapped instruction, a land's
 // own and an effect's "onto the battlefield tapped" alike (the controller
 // orders the replacements, and applies this one last).
-const LANDS_ENTER_UNTAPPED_RE = /^lands you control enter untapped\.?$/i;
+// EDHREC cluster 312 — and a land subtype ("Gates you control enter
+// untapped.", Gond Gate): only lands of that type.
+const LANDS_ENTER_UNTAPPED_RE = /^(lands|gates|deserts|caves|towns|spheres) you control enter untapped\.?$/i;
 export const landsEnterUntappedServed = (sentence) => LANDS_ENTER_UNTAPPED_RE.test(String(sentence || '').trim());
-export const landsEnterUntappedSource = (state, seat) => {
+export const landsEnterUntappedSource = (state, seat, card = null) => {
   let statics = null;
+  const admits = line => { const m = line.match(LANDS_ENTER_UNTAPPED_RE);
+    return !!m && (m[1].toLowerCase() === 'lands' || (!!card && new RegExp(`\\b${m[1].slice(0, -1)}\\b`, 'i').test(card.typeLine || ''))); };
   for (const source of state?.[zoneKey(seat, 'Battlefield')] || []) {
-    if (!source || source.phasedOut || !printedLines(source).some(l => LANDS_ENTER_UNTAPPED_RE.test(l))) continue;
+    if (!source || source.phasedOut || !printedLines(source).some(admits)) continue;
     if (statics === null) statics = computeStatics(state);
     if (hasLostAllAbilities(statics, source)) continue;
     return source.name;

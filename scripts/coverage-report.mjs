@@ -1431,6 +1431,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.soleSplitSearch?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
     // EDHREC — the counter-unless-pay tax.
     if (a.kind === 'spell' && A.compiledSpellEffects(card)?.[0]?.effects?.[0]?.kind === 'counterUnlessPay') return { text, served: true, by: 'decision' };
+    // EDHREC cluster 312 — a spell's sacrifice gate (Reactor Raid): engine/sacrificeGate.js.
+    if (a.kind === 'spell' && a.effects?.length === 1 && a.effects[0].kind === 'sacrificeGate' && !a.effects[0].reflexive) return { text, served: true, by: 'decision' };
     // EDHREC — the fight spells and the target-power sweep (engine/fight.js).
     if (a.kind === 'spell' && (A.fightSpellShape?.(A.compiledSpellEffects(card)) || A.targetPowerSweepShape?.(A.compiledSpellEffects(card)) || A.predationShape?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.groupedGraveyardReturnShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'announced targets'};

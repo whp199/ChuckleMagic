@@ -1906,7 +1906,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       let evaluation = evaluateLandEntry(updated, cardToInsert, controller, overrides.tapped === true || !!landTappedBy);
       // EDHREC cluster 170 — Spelunking: the land enters untapped whatever
       // said otherwise, and a shock land's life payment is never asked.
-      const untappedBy = landsEnterUntappedSource(updated, seat);
+      const untappedBy = landsEnterUntappedSource(updated, seat, cardToInsert);
       if (untappedBy && (evaluation.tapped || evaluation.lifeDelta || evaluation.request)) evaluation = { tapped: false, log: `"${cardToInsert.name}" enters untapped ("${untappedBy}").` };
       // Apply tapped state + any life delta / AI auto-behavior
       if (evaluation.tapped !== cardToInsert.tapped) {
@@ -3160,7 +3160,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ...(mut.from === 'graveyard' && mut.graveyardObjectId != null ? { graveyardObjectId: mut.graveyardObjectId } : {}),
             sourceName: mut.sourceName || 'Delayed return', after: endStepKeyOf(updated, seat), ...(mut.tapped ? { tapped: true } : {}),
             // EDHREC cluster 240 — Parting Gust's +1/+1 counter on the return.
-            ...(mut.entryCounters ? { entryCounters: { ...mut.entryCounters } } : {}) }];
+            ...(mut.entryCounters ? { entryCounters: { ...mut.entryCounters } } : {}),
+            // EDHREC cluster 312 — Gift of Immortality's Aura, attached to its creature.
+            ...(mut.attachedTo ? { attachedTo: mut.attachedTo } : {}) }];
           logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'It'} returns at the beginning of the next end step.`);
           break;
         }

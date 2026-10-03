@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.65.0: cluster 312 — returns and riders
+(2026-10-03).** [The milestone](milestones/edhrec-riders-312.md): returns and
+riders: Aura returns as their creature dies (Angelic Destiny to hand, Ghoulish
+Impetus at the end step, Gift of Immortality with its creature), sacrifice
+gates naming a creature type or an artifact or creature (Wilhelt, the
+Rotcleaver; Reactor Raid, a spell's gate), Folio of Fancies' X draw and
+hand-sized mill, Disciple of the Vault's optional drain and Gond Gate's
+untapped Gates. Top 3,000 2,749 → 2,752 executable, 5,422 → 5,431 served rows;
+top 5,000 4,164 → 4,167 and 8,417 → 8,426. 15,062 passing tests plus one
+expected failure across 869 files; the browser drive and a four-seat Practice
+game (135 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 313.
+
 **Development checkpoint after 0.65.0: cluster 311 — counterspells
 (2026-10-03).** [The milestone](milestones/edhrec-counterspells-311.md):
 counterspells: the countered card's other destinations (Memory Lapse, Remand),

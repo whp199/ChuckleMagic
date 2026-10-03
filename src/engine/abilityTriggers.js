@@ -916,7 +916,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (ability.attackOrOpponentSpellTargeted) return subject?.instanceId === card.instanceId &&
     (eventType === 'attack' || (eventType === 'becameTarget' && ctx.isSpell && ctx.sourceSide !== controller));
   const hostReturn = ability.effects?.find(e => e.kind === 'returnAuraAfterHostDies');
-  if (hostReturn && !new RegExp(`\\b${hostReturn.subtype}\\b`, 'i').test(subject?.lastKnownTypeLine ?? subject?.typeLine ?? '') &&
+  // EDHREC cluster 312 — Angelic Destiny's return names no subtype.
+  if (hostReturn?.subtype && !new RegExp(`\\b${hostReturn.subtype}\\b`, 'i').test(subject?.lastKnownTypeLine ?? subject?.typeLine ?? '') &&
       !(subject?.lastKnownChangeling ?? hasKeyword(subject, 'changeling'))) return false;
   // EDHREC cluster 166 — a qualified attack declaration (eventAmount.js):
   // whose declaration, and how many of its attackers qualify.

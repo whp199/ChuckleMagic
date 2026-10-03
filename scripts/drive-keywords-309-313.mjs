@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster309';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-309-313', fixtures: ['edhrec-chosen-mana-309', 'edhrec-energy-310', 'edhrec-counterspells-311'] });
+const t = await openTable({ scenario: 'keywords-309-313', fixtures: ['edhrec-chosen-mana-309', 'edhrec-energy-310', 'edhrec-counterspells-311', 'edhrec-riders-312'] });
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
@@ -97,4 +97,37 @@ try {
   assert.ok(s.logHistory.some(l => /pay \{4\}/.test(l)), 'the Bird made it {4}');
   await shot('311-dazzling-denial');
   console.log('PASS 311b: Dazzling Denial — with a Bird the AI must pay {4}; it cannot, and its Divination is countered.');
+
+  // 312a — Ghoulish Impetus: the human's Lightning Bolt kills their own
+  // enchanted Grizzly Bears; at the end step the Aura returns on the Hill Giant.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Grizzly Bears', 'Hill Giant', { name: 'Ghoulish Impetus', attachedToName: 'Grizzly Bears' }, 'Mountain'],
+    mana: { R: 1 }, library: Array(8).fill('Plains') }, { phase: 'main2' });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Ghoulish Impetus')`, 'the Aura in the graveyard');
+  // At the end step the Aura returns, and the human picks what it enchants.
+  await walk(`s.pendingAsEntersChoice?.kind==='auraAttachment'`, 'the Aura returning', 40000);
+  await t.act(`chooseAttachment(window.__chuckle.state.pendingAsEntersChoice.options[0])`);
+  await t.progress(`s.playerBattlefield.some(c=>c.name==='Ghoulish Impetus')`, 'the Aura back');
+  s = await t.raw(); t.noFallback(s);
+  const giant = s.playerBattlefield.find(c => c.name === 'Hill Giant');
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Ghoulish Impetus').attachedTo, giant.instanceId, 'on the Hill Giant');
+  await shot('312-ghoulish-impetus');
+  console.log("PASS 312a: Ghoulish Impetus — its creature dies, and at the end step it returns on the human's Hill Giant.");
+
+  // 312b — Wilhelt, the Rotcleaver: at the human's end step they sacrifice a
+  // Zombie token and draw a card.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Wilhelt, the Rotcleaver', { name: 'Walking Corpse', isToken: true }], library: Array(8).fill('Plains') }, { phase: 'main2' });
+  s = await t.raw();
+  const zombie = s.playerBattlefield.find(c => c.name === 'Walking Corpse').instanceId;
+  await walk(`s.pendingResolutionChoice?.resumeKey==='sacrificeGate'`, 'the sacrifice question', 30000);
+  await t.cdp.evaluate(`document.getElementById(${JSON.stringify(`cost-pick-${zombie}`)}).click();`);
+  await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`, 5000, 'Confirm');
+  await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.length===1`, 'the draw');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.instanceId === zombie), 'the Zombie sacrificed');
+  console.log("PASS 312b: Wilhelt, the Rotcleaver — at the human's end step they sacrifice a Zombie and draw a card.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

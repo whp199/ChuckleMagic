@@ -2338,7 +2338,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(millReanimate)return resolveMillReanimate(state,item,millReanimate,ctx);
   // EDHREC cluster 140 — the resolution-time sacrifice gate (the Disciples).
   // EDHREC cluster 294 — and the reflexive gate on an activation (Grist's −2).
-  const sacrificeGate=card.isTrigger||card.isAbility?sacrificeGateOf(card.ability):null;
+  // EDHREC cluster 312 — and a spell's (Midgar's Reactor Raid).
+  const spellGates=card.isTrigger||card.isAbility?[]:compileAbilities(card).filter(a=>a.kind==='spell');
+  const sacrificeGate=card.isTrigger||card.isAbility?sacrificeGateOf(card.ability)
+    :(spellGates.length===1?sacrificeGateOf(spellGates[0]):null);
   if(sacrificeGate)return resolveSacrificeGate(state,item,sacrificeGate,ctx);
   const sacrificeRoll=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='sacrificeRollReanimate')?.effects[0];
   if(sacrificeRoll)return resolveSacrificeRoll(state,item,sacrificeRoll,ctx);
@@ -2752,7 +2755,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const owner=record.owner||ownerOf(target,seat);
       return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
         `[Delayed] "${target.name}" returns to the battlefield under ${labelFor(owner)}'s control at the beginning of the end step ("${record.sourceName}").`]},
-        [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner}],owner,ctx)};
+        // EDHREC cluster 312 — an Aura returned attached to the creature it names, while that creature is still there.
+        [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner,
+          ...(record.attachedTo&&findPermanent(state,record.attachedTo)?{attachedTo:record.attachedTo}:{})}],owner,ctx)};
     }
     if(record.action==='returnFromExile'){
       const seat=seatsOf(state).find(s=>(state[zoneKey(s,'Exile')]||[]).some(c=>c.instanceId===record.cardId));

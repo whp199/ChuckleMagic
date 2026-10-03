@@ -22,6 +22,7 @@ import { lastKnownRecord } from './lastKnown';
 import { computeStatics, effectiveStats } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { seatIsHuman, zoneKey, labelFor, opponentsOf } from './seats';
+import { creatureTypeNames } from './creatureTypeEffects';
 import { sacrificePreference, drawsPastLibrary, sizedStat, sacrificedSize, WORTH } from './sacrificePreference';
 
 export const sacrificeGateOf = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'sacrificeGate' ? ability.effects[0] : null;
@@ -34,9 +35,12 @@ const candidatesFor = (state, seat, sourceId, gate = null) => {
   const word = String(gate?.filter || 'creature').toLowerCase(), another = gate ? gate.another !== false : true;
   return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && (!another || c.instanceId !== sourceId) &&
     // EDHREC cluster 306 — "a token" (Chitterspitter) is the token flag: a copy keeps the copied type line.
-    (!gate?.self || c.instanceId === sourceId) && (word === 'token' ? !!c.isToken : new RegExp(`\\b${word}\\b`, 'i').test(effectiveTypeLine(c, statics))));
+    // EDHREC cluster 312 — "an artifact or creature" (Reactor Raid) is either type; a creature type a changeling has.
+    (!gate?.self || c.instanceId === sourceId) && (word === 'token' ? !!c.isToken : new RegExp(`\\b(?:${word.split(' or ').join('|')})\\b`, 'i').test(effectiveTypeLine(c, statics)) ||
+      (/^[a-z]+$/.test(word) && !['artifact', 'creature', 'enchantment', 'food', 'treasure', 'clue', 'land'].includes(word) && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+        creatureTypeNames(c, statics).some(t => t.toLowerCase() === word))));
 };
-const NOUNS = { food: 'Food', treasure: 'Treasure', clue: 'Clue', artifact: 'artifact', creature: 'creature', enchantment: 'enchantment', token: 'token' };
+const NOUNS = { food: 'Food', treasure: 'Treasure', clue: 'Clue', artifact: 'artifact', creature: 'creature', enchantment: 'enchantment', token: 'token', 'artifact or creature': 'artifact or creature' };
 const gateNoun = gate => gate?.self ? `this ${gate.filter}` : gate?.another === false
   ? `${/^[aeiou]/i.test(gate.filter) ? 'an' : 'a'} ${NOUNS[gate.filter] || gate.filter[0].toUpperCase() + gate.filter.slice(1)}` : 'another creature';
 
@@ -108,6 +112,8 @@ const reflexivePick = (state, seat, gate, sourceId, cands) => {
 
 // The pick applied: the record first (as it last existed), the sacrifice,
 // then the effect reading it — one batch, the source still named.
+// EDHREC cluster 312 — a spell's gate (Reactor Raid) logs as the spell it is.
+const kindLabel = item => item.card.isTrigger ? 'Trigger' : item.card.isAbility ? 'Ability' : 'Spell';
 const finish = (state, item, gate, pickId, ctx) => {
   const seat = item.controller;
   const source = item.card.originalCard || item.card;
@@ -115,7 +121,7 @@ const finish = (state, item, gate, pickId, ctx) => {
   const pick = pickId ? candidatesFor(state, seat, source.instanceId, gate).find(c => c.instanceId === pickId) : null;
   if (!pick) {
     return applyMutations({ ...popped, logHistory: [...popped.logHistory,
-      `[${item.card.isTrigger ? 'Trigger' : 'Ability'}] "${source.name}": ${labelFor(seat)} ${gate.optional ? 'sacrifices nothing' : `has no ${gate.another === false ? gateNoun(gate).replace(/^an? |^this /, '') : 'other creature'} to sacrifice`}.`] },
+      `[${kindLabel(item)}] "${source.name}": ${labelFor(seat)} ${gate.optional ? 'sacrifices nothing' : `has no ${gate.another === false ? gateNoun(gate).replace(/^an? |^this /, '') : 'other creature'} to sacrifice`}.`] },
     [], seat, { ...ctx, resolvingCard: item.card });
   }
   const record = lastKnownRecord(state, pick, seat);
@@ -124,7 +130,7 @@ const finish = (state, item, gate, pickId, ctx) => {
   const then = toMutations({ effects: payoff }, { controller: seat, sourceCard: source, state, costPaid: { sacrificed: [record] } });
   const stat = sizedStat(gate.then);
   return applyMutations({ ...popped, logHistory: [...popped.logHistory,
-    `[${item.card.isTrigger ? 'Trigger' : 'Ability'}] "${source.name}": ${labelFor(seat)} sacrifices "${pick.name}"${stat ? ` (${stat} ${record[stat]})` : ''}.`] },
+    `[${kindLabel(item)}] "${source.name}": ${labelFor(seat)} sacrifices "${pick.name}"${stat ? ` (${stat} ${record[stat]})` : ''}.`] },
   [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard', controller: seat, sacrifice: true }, ...then],
   seat, { ...ctx, resolvingCard: item.card });
 };

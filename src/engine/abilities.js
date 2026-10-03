@@ -9554,8 +9554,13 @@ export const parseEffectAtoms = (right) => {
     return [{ kind: 'unparsed', raw: wholeText }];
   }
   // EDHREC cluster 306 — and "a token" (Chitterspitter).
-  const sacrificeGate = wholeText.match(/^(you may )?sacrifice (another creature|an? (?:Food|Treasure|Clue|artifact|creature|enchantment|token))(?: you control)?\. (if you do, )?(.+?)\.?$/i);
-  if (sacrificeGate && !!sacrificeGate[1] === !!sacrificeGate[3]) {
+  // EDHREC cluster 312 — and a creature type ("a Zombie", Wilhelt, the
+  // Rotcleaver) or "an artifact or creature" (Midgar's Reactor Raid).
+  const sacrificeGate = wholeText.match(/^(you may )?sacrifice (another creature|an? (?:Food|Treasure|Clue|artifact or creature|artifact|creature|enchantment|token|[A-Z][a-z]+))(?: you control)?\. (if you do, )?(.+?)\.?$/i);
+  const gateWord = sacrificeGate ? sacrificeGate[2].replace(/^an? /i, '') : '';
+  if (sacrificeGate && !/^(?:another creature|food|treasure|clue|artifact or creature|artifact|creature|enchantment|token)$/i.test(gateWord.replace(/^an? /i, '')) &&
+      !/^another creature$/i.test(sacrificeGate[2]) && !CREATURE_TYPES.includes(gateWord)) sacrificeGate.length = 0;
+  if (sacrificeGate?.length && !!sacrificeGate[1] === !!sacrificeGate[3]) {
     const gateFilter = /^another creature$/i.test(sacrificeGate[2]) ? { filter: 'creature', another: true } : { filter: sacrificeGate[2].replace(/^an? /i, '').toLowerCase(), another: false };
     sacrificeGate.splice(2, 1);
     const then = parseEffectAtoms(sacrificeGate[3].replace(/\bthat creature['’]s (power|toughness|mana value)\b/gi, "the sacrificed creature's $1"));
@@ -10145,6 +10150,14 @@ export const parseEffectAtoms = (right) => {
   if (/^they lose life equal to its mana value\.?$/i.test(wholeText)) return [{ kind: 'subjectOwnerManaLoss', raw: wholeText }];
   if (/^each opponent loses X life, where X is the number of other attacking creatures\.?$/i.test(wholeText)) return [{ kind: 'otherAttackersLifeLoss', raw: wholeText }];
   if (/^draw two cards for each opponent who controls fewer creatures than you\.?$/i.test(wholeText)) return [{ kind: 'drawPerSmallerOpponent', amount: 2, raw: wholeText }];
+  // EDHREC cluster 312 — Folio of Fancies: "Each opponent mills cards equal
+  // to the number of cards in their hand." — each its own hand's size.
+  if (/^each opponent mills cards equal to the number of cards in their hand\.?$/i.test(wholeText))
+    return [{ kind: 'millEachOpponentByHand', raw: wholeText }];
+  // EDHREC cluster 312 — Disciple of the Vault: "you may have target opponent
+  // lose 1 life", the "have" form of a target's life loss.
+  { const have = wholeText.match(/^you may have target (opponent|player) lose (\d+) life\.?$/i);
+    if (have) return [{ kind: 'life', amount: -Number(have[2]), who: have[1].toLowerCase() === 'opponent' ? 'opponent' : 'any', scope: 'target', optional: true, raw: wholeText }]; }
   // EDHREC cluster 310 — Aetherworks Marvel: "Look at the top six cards of
   // your library. You may cast a spell from among them without paying its
   // mana cost. Put the rest on the bottom of your library in a random
@@ -12104,6 +12117,15 @@ const classifyClause = (clause, card, index) => {
     if(chosenPlayerCast)triggeredEffects=[{kind:'chosenPlayerMill',raw:effectText}];
     const optionalOtherCounter=/^put (?:a|an|one) ([\w+/-]+) counter on up to one other target creature\.?$/i.exec(effectText);
     if(optionalOtherCounter)triggeredEffects=[{kind:'counter',amount:1,counterType:optionalOtherCounter[1].toLowerCase(),target:'other target creature',raw:effectText}];
+    // EDHREC cluster 312 — an Aura's own return as its creature dies: to its
+    // owner's hand (Angelic Destiny), to the battlefield at the next end step
+    // (Ghoulish Impetus), or the creature now and the Aura attached to it at
+    // the next end step (Gift of Immortality).
+    const hostDies=/^when(?:ever)? enchanted creature dies$/i.test(split?.trigger||'');
+    if(hostDies&&/^return this card to its owner['’]s hand\.?$/i.test(effectText))triggeredEffects=[{kind:'returnAuraAfterHostDies',raw:effectText}];
+    if(hostDies&&/^return this card to the battlefield at the beginning of the next end step\.?$/i.test(effectText))triggeredEffects=[{kind:'returnAuraNextEndStep',raw:effectText}];
+    if(hostDies&&/^return that card to the battlefield under its owner['’]s control\.\s+return this card to the battlefield attached to that creature at the beginning of the next end step\.?$/i.test(effectText))
+      triggeredEffects=[{kind:'returnAuraNextEndStep',withHost:true,raw:effectText}];
     // EDHREC cluster 120 — and Fury's "among any number of target creatures
     // and/or planeswalkers": the same division, no player among the targets.
     // EDHREC cluster 307 — and "one, two, or three targets" (Inferno Titan),
@@ -12681,6 +12703,8 @@ const classifyClause = (clause, card, index) => {
       if (reductionAtom) effects = effects.filter(e => e.kind !== 'activationReduction');
       effects = foldTokenHaste(effects);
       if (costs.some(c=>c.kind==='mana' && c.cost.x>0)) effects=bindCostXTokens(effects,'activationX');
+      // EDHREC cluster 312 — "{X}{X}, {T}: Each player draws X cards." (Folio of Fancies): the X the activation paid.
+      if (costs.some(c=>c.kind==='mana' && c.cost.x>0)) effects=effects.map(e=>e.kind==='draw'&&e.amount==='X'&&!e.xFrom?{...e,xFrom:{kind:'activationX'}}:e);
       // 0.7.19 — a pumpX's X is the count the COST consumed; on an ability
       // whose cost list records no 'X' count there is nothing to read, so the
       // atom re-tags unparsed and the ability refuses whole downstream.
@@ -16403,7 +16427,7 @@ export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) ||
   !!soleAnyTargetDamage(ability)?.riders?.length || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','manifestDread','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted || ability?.exertGate ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
-  (['opponentSequence','dividedDamage','dividedCounters','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
+  (['opponentSequence','dividedDamage','dividedCounters','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'returnAuraNextEndStep', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
     (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
     (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT))) ||
@@ -17951,6 +17975,18 @@ export const toMutations = (ability, ctx = {}) => {
         if (aura) out.push({ type: 'MOVE_CARD', cardId: aura.instanceId, to: 'hand' });
         break;
       }
+      // EDHREC cluster 312 — Ghoulish Impetus: the Aura back at the next end
+      // step (it enchants as it enters); Gift of Immortality: the creature
+      // back now, the Aura back then attached to it.
+      case 'returnAuraNextEndStep': {
+        const aura = allOf(state, 'Graveyard').find(c => c.instanceId === sourceCard?.instanceId);
+        const hostId = e.withHost ? (ctx.subject?.instanceId || null) : null;
+        const host = hostId ? allOf(state, 'Graveyard').find(c => c.instanceId === hostId) : null;
+        if (host) out.push({ type: 'MOVE_CARD', cardId: host.instanceId, to: 'battlefield', controller: ownerOf(host, seatOfPermanent(state, host.instanceId) || controller) });
+        if (aura) out.push({ type: 'SCHEDULE_DELAYED_RETURN', cardId: aura.instanceId, from: 'graveyard', controller, sourceName: sourceCard?.name || null,
+          ...(host ? { attachedTo: host.instanceId } : {}) });
+        break;
+      }
       case 'subjectControllerLifeLoss':
         if (ctx.subjectController && !isEliminated(state, ctx.subjectController)) {
           out.push({ type: 'CHANGE_LIFE', target: ctx.subjectController, amount: -e.amount });
@@ -19065,6 +19101,15 @@ export const toMutations = (ability, ctx = {}) => {
       case 'temporaryManaBonus': {
         const bonus={};for(const symbol of e.produces.match(/\{[WUBRGC]\}/gi)||[])bonus[symbol[1].toUpperCase()]=(bonus[symbol[1].toUpperCase()]||0)+1;
         out.push({type:'ADD_TEMPORARY_MANA_BONUS',subject:e.subject,bonus,sourceName:sourceCard?.name});
+        break;
+      }
+      // EDHREC cluster 312 — Folio of Fancies: each opponent mills its hand's size.
+      case 'millEachOpponentByHand': {
+        if (!state) break;
+        for (const seat of opponentsOf(state, asSeat(controller, 'ai'))) {
+          const n = (state[zoneKey(seat, 'Hand')] || []).length;
+          if (n > 0) out.push({ type: 'MILL', controller: seat, amount: n });
+        }
         break;
       }
       // EDHREC cluster 309 — Coalition Relic: the source's counters, removed,
