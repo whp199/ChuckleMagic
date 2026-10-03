@@ -1,0 +1,567 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Rings of Brighthearth",
+      "typeLine": "Artifact",
+      "rulesText": "Whenever you activate an ability, if it isn't a mana ability, you may pay {2}. If you do, copy that ability. You may choose new targets for the copy.",
+      "manaCost": "{3}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Wandering Archaic // Explore the Vastlands",
+      "typeLine": "Creature — Avatar",
+      "rulesText": "Whenever an opponent casts an instant or sorcery spell, they may pay {2}. If they don't, you may copy that spell. You may choose new targets for the copy.",
+      "manaCost": "{5}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "modal_dfc",
+      "backRulesText": "Each player looks at the top five cards of their library and may reveal a land card and/or an instant or sorcery card from among them. Each player puts the cards they revealed this way into their hand and the rest on the bottom of their library in a random order. Each player gains 3 life.",
+      "cardFaces": [
+        {
+          "name": "Wandering Archaic",
+          "keywords": [],
+          "typeLine": "Creature — Avatar",
+          "rulesText": "Whenever an opponent casts an instant or sorcery spell, they may pay {2}. If they don't, you may copy that spell. You may choose new targets for the copy.",
+          "manaCost": "{5}",
+          "colors": [],
+          "power": "4",
+          "toughness": "4"
+        },
+        {
+          "name": "Explore the Vastlands",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Each player looks at the top five cards of their library and may reveal a land card and/or an instant or sorcery card from among them. Each player puts the cards they revealed this way into their hand and the rest on the bottom of their library in a random order. Each player gains 3 life.",
+          "manaCost": "{3}",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Virtue of Knowledge // Vantress Visions",
+      "typeLine": "Enchantment",
+      "rulesText": "If a permanent entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+      "manaCost": "{4}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "adventure",
+      "backRulesText": "Copy target activated or triggered ability you control. You may choose new targets for the copy.",
+      "cardFaces": [
+        {
+          "name": "Virtue of Knowledge",
+          "keywords": [],
+          "typeLine": "Enchantment",
+          "rulesText": "If a permanent entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+          "manaCost": "{4}{U}"
+        },
+        {
+          "name": "Vantress Visions",
+          "keywords": [],
+          "typeLine": "Instant — Adventure",
+          "rulesText": "Copy target activated or triggered ability you control. You may choose new targets for the copy.",
+          "manaCost": "{1}{U}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Nalfeshnee",
+      "typeLine": "Creature — Beast Demon",
+      "rulesText": "Flying\nWhenever you cast a spell from exile, copy it. You may choose new targets for the copy. If it's a permanent spell, the copy gains haste and \"At the beginning of the end step, sacrifice this permanent.\" (A copy of a permanent spell becomes a token.)",
+      "manaCost": "{5}{R}",
+      "cmc": 6,
+      "power": "4",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Pyromancer's Goggles",
+      "typeLine": "Legendary Artifact",
+      "rulesText": "{T}: Add {R}. When that mana is spent to cast a red instant or sorcery spell, copy that spell and you may choose new targets for the copy.",
+      "manaCost": "{5}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Primal Amulet // Primal Wellspring",
+      "typeLine": "Artifact",
+      "rulesText": "Instant and sorcery spells you cast cost {1} less to cast.\nWhenever you cast an instant or sorcery spell, put a charge counter on this artifact. Then if there are four or more charge counters on it, you may remove those counters and transform it.",
+      "manaCost": "{4}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Transform"
+      ],
+      "colors": [],
+      "layout": "transform",
+      "backRulesText": "(Transforms from Primal Amulet.)\n{T}: Add one mana of any color. When that mana is spent to cast an instant or sorcery spell, copy that spell and you may choose new targets for the copy.",
+      "cardFaces": [
+        {
+          "name": "Primal Amulet",
+          "keywords": [
+            "Transform"
+          ],
+          "typeLine": "Artifact",
+          "rulesText": "Instant and sorcery spells you cast cost {1} less to cast.\nWhenever you cast an instant or sorcery spell, put a charge counter on this artifact. Then if there are four or more charge counters on it, you may remove those counters and transform it.",
+          "manaCost": "{4}",
+          "colors": []
+        },
+        {
+          "name": "Primal Wellspring",
+          "keywords": [],
+          "typeLine": "Land",
+          "rulesText": "(Transforms from Primal Amulet.)\n{T}: Add one mana of any color. When that mana is spent to cast an instant or sorcery spell, copy that spell and you may choose new targets for the copy.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Prodigal Pyromancer",
+      "typeLine": "Creature — Human Wizard",
+      "rulesText": "{T}: This creature deals 1 damage to any target.",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Evolving Wilds",
+      "typeLine": "Land",
+      "rulesText": "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Chandra, Torch of Defiance",
+      "typeLine": "Legendary Planeswalker — Chandra",
+      "rulesText": "+1: Exile the top card of your library. You may cast that card. If you don't, Chandra deals 2 damage to each opponent.\n+1: Add {R}{R}.\n−3: Chandra deals 4 damage to target creature.\n−7: You get an emblem with \"Whenever you cast a spell, this emblem deals 5 damage to any target.\"",
+      "manaCost": "{2}{R}{R}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": "4",
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Mulldrifter",
+      "typeLine": "Creature — Elemental",
+      "rulesText": "Flying\nWhen this creature enters, draw two cards.\nEvoke {2}{U} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)",
+      "manaCost": "{4}{U}",
+      "cmc": 5,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Evoke"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Elvish Visionary",
+      "typeLine": "Creature — Elf Shaman",
+      "rulesText": "When this creature enters, draw a card.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Shock",
+      "typeLine": "Instant",
+      "rulesText": "Shock deals 2 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Divination",
+      "typeLine": "Sorcery",
+      "rulesText": "Draw two cards.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Opt",
+      "typeLine": "Instant",
+      "rulesText": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Scry"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Hill Giant",
+      "typeLine": "Creature — Giant",
+      "rulesText": "",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Llanowar Elves",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Serra Angel",
+      "typeLine": "Creature — Angel",
+      "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Bonecrusher Giant // Stomp",
+      "typeLine": "Creature — Giant",
+      "rulesText": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "power": "4",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "adventure",
+      "backRulesText": "Damage can't be prevented this turn. Stomp deals 2 damage to any target.",
+      "cardFaces": [
+        {
+          "name": "Bonecrusher Giant",
+          "keywords": [],
+          "typeLine": "Creature — Giant",
+          "rulesText": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.",
+          "manaCost": "{2}{R}",
+          "power": "4",
+          "toughness": "3"
+        },
+        {
+          "name": "Stomp",
+          "keywords": [],
+          "typeLine": "Instant — Adventure",
+          "rulesText": "Damage can't be prevented this turn. Stomp deals 2 damage to any target.",
+          "manaCost": "{1}{R}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_20",
+      "owner": "player",
+      "name": "Light Up the Stage",
+      "typeLine": "Sorcery",
+      "rulesText": "Spectacle {R} (You may cast this spell for its spectacle cost rather than its mana cost if an opponent lost life this turn.)\nExile the top two cards of your library. Until the end of your next turn, you may play those cards.",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Spectacle"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_21",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_22",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_23",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_24",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_25",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_26",
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_27",
+      "owner": "player",
+      "name": "Giant Growth",
+      "typeLine": "Instant",
+      "rulesText": "Target creature gets +3/+3 until end of turn.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_28",
+      "owner": "player",
+      "name": "Short Sword",
+      "typeLine": "Artifact — Equipment",
+      "rulesText": "Equipped creature gets +1/+1.\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Equip"
+      ],
+      "colors": [],
+      "layout": "normal"
+    }
+  ]
+}

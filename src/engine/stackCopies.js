@@ -10,6 +10,21 @@ export const equippedAbilityCopyOf = text => {
   ?{cost:null,mandatory:true}:null;
 };
 export const equippedAbilityCopyCost = text => equippedAbilityCopyOf(text)?.cost||null;
+// EDHREC cluster 272 — Rings of Brighthearth: "Whenever you activate an
+// ability, if it isn't a mana ability, you may pay {2}. If you do, copy that
+// ability. You may choose new targets for the copy." Any source, any zone the
+// ability was activated from; the Bracers' copy rung, a pay of {2}.
+export const activationCopyOf = text => {
+ const m=String(text||'').match(/^Whenever you activate an ability, if it isn['’]t a mana ability, you may pay (\{\d+\})\. If you do, copy that ability\. You may choose new targets for the copy\.?$/im);
+ return m?{cost:m[1],mandatory:false}:null;
+};
+// What a copy of an activated ability would not change: moving an Equipment
+// or an Aura again, a crew or a level. An engine seat pays for no such copy.
+export const copyWorthless = original => {
+ const ability=original?.card?.ability,effects=ability?.effects||[];
+ return ['equip','reconfigure','crew','fortify','level up','outlast'].includes(String(ability?.keyword||'').toLowerCase())||
+  (effects.length>0&&effects.every(e=>['equip','attach','attachSelf','crew','levelUp','reconfigure'].includes(e.kind)));
+};
 export const hasDemonstrate = card => String(card?.rulesText||'').replace(/\([^)]*\)/g,'').split('\n').some(line=>/^demonstrate\.?$/i.test(line.trim()));
 export const stormInstances = card => String(card?.rulesText||'').replace(/\([^)]*\)/g,'').split('\n').filter(line=>/^storm\.?$/i.test(line.trim())).length;
 

@@ -1368,6 +1368,8 @@ const classifyFaceAbilities = (card, engine) => {
     }
     if (A.decisionServedActivated?.(a)) return { text, served: true, by: 'decision' };
     if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.librarySelectionShape?.(A.compiledSpellEffects(card)[0]))return {text,served:true,by:'decision'};
+    // EDHREC cluster 272 — a spell copying a target ability (Vantress Visions): the copy rung.
+    if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.targetedCopyShape?.(A.compiledSpellEffects(card)[0]))return {text,served:true,by:'decision'};
     if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.compiledSpellEffects(card)[0].effects?.length===1&&A.compiledSpellEffects(card)[0].effects[0].kind==='lookChooseGraveyard')return {text,served:true,by:'decision'};
     if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.compiledSpellEffects(card)[0].effects?.length===1&&A.compiledSpellEffects(card)[0].effects[0].kind==='manifestDread')return {text,served:true,by:'decision'};
     // EDHREC cluster 66 — Valakut Awakening's hand choice and Gitaxian Probe's look row (its draw row emits).

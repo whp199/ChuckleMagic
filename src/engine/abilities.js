@@ -146,7 +146,7 @@ import {imprintCharacteristics} from './imprint';
 import {cardColors} from './colors';
 import {linkedCastCard} from './linkedCastExile';
 import {printedCommanderPermission,chooseBackground} from './commanderPermission';
-import {equippedAbilityCopyOf,hasOpposingEntryCopy} from './stackCopies';
+import {equippedAbilityCopyOf,activationCopyOf,hasOpposingEntryCopy} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
 import {sacrificeArchiveAbility,archiveReturnEffect} from './sacrificeArchiveShape';
 import {classLevelOf} from './classLevels';
@@ -7474,6 +7474,13 @@ const parseSentence = (sentence, depth = 0) => {
     const sized = head.map(a => (a.amount === 'X' && !a.xFrom ? { ...a, xFrom: { kind: 'colorsSpent' } } : a));
     if (sized.length && !sized.some(a => a.kind === 'unparsed') && sized.some(a => a.xFrom?.kind === 'colorsSpent')) return sized;
   }
+  // EDHREC cluster 272 — Nalfeshnee's rider on its copy: "If it's a permanent
+  // spell, the copy gains haste and "At the beginning of the end step,
+  // sacrifice this permanent."" Read before the "If …" conditionals (it names
+  // no condition this compiler evaluates); parseEffectAtoms folds it onto the
+  // copySpell atom before it, and the copy's token takes haste and the
+  // end-step sacrifice (mutations.js).
+  if (/^if it['’]s a permanent spell, the copy gains haste and ["“]at the beginning of the end step, sacrifice this permanent\.?["”]\.?$/i.test(sentence)) return [{ kind: 'copyPermanentRider', raw: sentence }];
   // EDHREC cluster 230 — "Create a Monster Role token attached to …" (engine/roleShape.js).
   { const role = roleTokenAtom(sentence); if (role) return [role]; }
   // EDHREC cluster 237 — "Suspect it / target creature …" (engine/suspect.js).
@@ -9472,6 +9479,18 @@ export const parseEffectAtoms = (right) => {
     });
     atoms = folded;
   }
+  // EDHREC cluster 272 — Nalfeshnee's permanent-spell rider, on the copy the
+  // sentences before it made (after the new-targets rider has folded).
+  if (atoms.some(a => a.kind === 'copyPermanentRider')) {
+    const folded = [];
+    atoms.forEach(a => {
+      if (a.kind !== 'copyPermanentRider') { folded.push(a); return; }
+      const prev = folded[folded.length - 1];
+      if (prev?.kind === 'copySpell') folded[folded.length - 1] = { ...prev, permanentRider: true };
+      else folded.push({ kind: 'unparsed', raw: a.raw });
+    });
+    atoms = folded;
+  }
 
   // 0.6.0 E9b review — the route atoms are known to the parser but only
   // the EXACT mandatory trio is known to the emitter; anything else would
@@ -10420,6 +10439,10 @@ const classifyClause = (clause, card, index) => {
   const archive=sacrificeArchiveAbility({rulesText:clause});if(archive)return {...base,...archive};
   if (/^exploit\.?$/i.test(clause)) return {...base,kind:'triggered',keyword:'exploit',
     trigger:'When this creature enters',costs:[],effects:[{kind:'exploit'}],confidence:'exact'};
+  // EDHREC cluster 272 — Rings of Brighthearth's copy of an activation
+  // (events.js emitActivatedAbility puts the copy trigger on the stack).
+  const activationCopy=activationCopyOf(clause);
+  if(activationCopy)return {...base,kind:'triggered',trigger:'Whenever you activate an ability',costs:[],effects:[{kind:'activationCopy',cost:activationCopy.cost}],confidence:'exact'};
   const equippedCopy=equippedAbilityCopyOf(clause);
   if(equippedCopy)return {...base,kind:'triggered',trigger:'Whenever an ability of equipped creature is activated',costs:[],effects:[{kind:'equippedAbilityCopy',cost:equippedCopy.cost,...(equippedCopy.mandatory?{mandatory:true}:{})}],confidence:'exact'};
   if(hasOpposingEntryCopy(clause))return {...base,kind:'triggered',trigger:'Whenever an opposing entering creature ability triggers',
@@ -12936,7 +12959,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'graft','evolve',
   'frenzyPart',
   'sharedExileTop', 'sharedExilePlay',
-  'opposingEntryCopy',
+  'opposingEntryCopy', 'activationCopy',
   'redirectTargetToSource',
   'opponentSequence',
   'exileGraveyardCopySelf',
@@ -13215,6 +13238,9 @@ export const compiledSpellEffects = (card) => {
   if (soleBeseech(abilities)) return abilities;
   // EDHREC cluster 268 — Time Wipe: its rung (engine/timeWipe.js).
   if (soleTimeWipe(abilities)) return abilities;
+  // EDHREC cluster 272 — a spell copying a target ability (Vantress Visions):
+  // the copy rung (copyTriggerResolution.js resolveTargetedStackCopy).
+  if (abilities.length === 1 && targetedCopyShape(abilities[0])) return abilities;
   if (consultationShape(abilities)) return abilities;
   // EDHREC — the counter-unless-pay tax escapes for its own rung.
   if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'counterUnlessPay') return abilities;
@@ -15243,6 +15269,7 @@ export const decisionServedTrigger = (ability) => {
   if(soleMillReanimate([ability]))return true;
   if(ability?.keyword==='demonstrate')return true;
   if(ability?.effects?.length===1&&ability.effects[0].kind==='equippedAbilityCopy')return true;
+  if(ability?.effects?.length===1&&ability.effects[0].kind==='activationCopy')return true;
   if (graveyardSpellShape(ability)) return true;
   if (ability?.kind !== 'triggered') return false;
   if (ability.dragonTargeted) return true;
@@ -15500,6 +15527,9 @@ const spellTargetSpecOf = (card) => {
     if(handResolutionCastShape([ability])?.damage)return {zone:'damageTargets',hint:'any target',sourceCard:card,handCastDamage:true};
     // EDHREC — a change-the-target spell aims at the STACK (engine/changeTargetSpec.js).
     const change = changeTargetSpec(ability); if (change) return change;
+    // EDHREC cluster 272 — and a spell that copies a target ability (Vantress
+    // Visions): the copy rung's own stack spec.
+    const copy = targetedCopySpec(ability); if (copy) return copy;
     const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
     const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
     const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
@@ -18672,6 +18702,7 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({
           type: 'COPY_SPELL', stackItemId: itemId, controller,
           ...(times > 1 ? { times } : {}),
+          ...(e.permanentRider ? { permanentRider: true } : {}),
           ...(ctx.copyNewTargetId ? { newTargetId: ctx.copyNewTargetId } : {}),
           ...(e.returnToHand ? { returnToHand: true } : {}),
           sourceName: sourceCard?.name || null

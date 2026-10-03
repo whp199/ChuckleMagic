@@ -8,7 +8,7 @@ import {zoneKey,seatIsHuman,opponentsOf,isEliminated,labelFor,findPermanent} fro
 import {payManaPool,applyManaTapPlan} from './manaPool';
 import {applyMutations,applyTapPlanSacrifices} from './mutations';
 import {registerResumer} from './resumers';
-import {stackCopy} from './stackCopies';
+import {stackCopy,copyWorthless} from './stackCopies';
 import {copyTargetSlots,copyTargetCandidates,copyTargetName,copyTargetPatch} from './copyTargets';
 import {observeTargetEvents} from './targetEvents';
 import {compiledSpellEffects} from './abilities';
@@ -118,7 +118,9 @@ export const resolveCopyInstruction=(state,item,ctx={})=>{
   ?chooseTargets(state,{...data,remainingCopies:instruction.count,index:0,targetCardIds:[]},ctx):finish(state,data,ctx)};
  // Illusionist's Bracers — the copy is not a "may": only its targets are asked.
  if(instruction.mandatory&&!instruction.cost)return {handled:true,state:acceptCopy(state,data,ctx)};
- if(!seatIsHuman(state,item.controller))return {handled:true,state:data.canCopy?acceptCopy(state,data,ctx):finish(state,data,ctx)};
+ // EDHREC cluster 272 — Rings of Brighthearth's engine seat pays for no copy
+ // that changes nothing (a second equip, crew or level).
+ if(!seatIsHuman(state,item.controller))return {handled:true,state:data.canCopy&&!(instruction.kind==='activationCopy'&&copyWorthless(original))?acceptCopy(state,data,ctx):finish(state,data,ctx)};
  return {handled:true,state:ask(state,data,data.canCopy?[instruction.cost?`Pay ${instruction.cost} and copy the ability`:
   original.card.isTrigger||original.card.isAbility?'Copy this ability':'Copy this spell','Do not copy']:[`Do not copy (${instruction.cost} unavailable)`])};
 };

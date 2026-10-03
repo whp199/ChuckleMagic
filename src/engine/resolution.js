@@ -79,7 +79,7 @@ import {resolveEarthbendReturn} from './earthbendReturn';
 import {resolveBlitzDraw} from './blitz';
 import {resolveSoulbond} from './soulbond';
 import {graveyardVariableCandidates} from './graveyardVariable';
-import {effectiveTypeLine} from './replacements';
+import {effectiveTypeLine,twinningExtraCopies} from './replacements';
 import {defenderOf} from './attackers';
 import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
@@ -100,6 +100,7 @@ import {linkedControlShape} from './linkedControl';
 import {loyaltyChoiceShape,resolveLoyaltyChoice} from './loyaltyChoices';
 import {addArtifactReturnEmblem} from './artifactEmblem';
 import {resolveCopyInstruction,resolveTargetedStackCopy} from './copyTriggerResolution';
+import {copyTargetSlots} from './copyTargets';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget,sameNameTargetSpec,triggeredFlatDamageTargetSpec} from './zoneTargets';
@@ -1953,6 +1954,18 @@ const aiCopyNewTarget = (state, spellItem, copier, plan) => {
 const resolveCopySpell = ({ state, item, ability, spellItem, controller, ctx, popStack, card, sourceCard, label }) => {
   const plan = copyRetargetPlan(state, spellItem, controller);
   const atom = soleCopySpell(ability);
+  // EDHREC cluster 272 — a copy whose new target the one-click board plan
+  // cannot express (an "any target" spell such as Nalfeshnee's copied
+  // Lightning Bolt, a player among the answers) is put by the copy rung
+  // instead (copyTriggerResolution.js): the human is asked each copy's
+  // targets, an engine seat aims them by its policy, and Twinning Staff's
+  // extra copies are counted as COPY_SPELL counts them.
+  if (atom?.mayRetarget && !atom.times && !plan && card?.isTrigger && isSpellEntry(spellItem) &&
+      !isPermanentCard(spellItem.card) && copyTargetSlots(spellItem).length > 0) {
+    const stamped = { ...item, card: { ...item.card, copyInstruction: { kind: 'nextCast', count: 1 + twinningExtraCopies(state, controller).count, original: spellItem } } };
+    return resolveCopyInstruction({ ...state, stack: state.stack.map(i => i.instanceId === item.instanceId ? stamped : i),
+      logHistory: [...state.logHistory, label] }, stamped, ctx);
+  }
   let newTargetId = null;
   if (atom?.mayRetarget && plan) {
     if (item.copyNewTargetId) {
@@ -2258,6 +2271,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (consultationForItem(item)) return resolveConsultation(state,item,ctx);
   if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
   if (targetedCopyShape(card.ability)) return resolveTargetedStackCopy(state,item,ctx);
+  // EDHREC cluster 272 — a SPELL whose one effect copies a target activated or
+  // triggered ability (Vantress Visions) resolves through the same rung.
+  if (!card.isAbility && !card.isTrigger) {
+    const copySpells = compiledSpellEffects(card);
+    if (copySpells.length === 1 && targetedCopyShape(copySpells[0])) return resolveTargetedStackCopy(state, { ...item, card: { ...card, ability: copySpells[0] } }, ctx);
+  }
   // EDHREC cluster 115 — a modal spell whose one chosen mode copies a target
   // stack object (Return the Favor's spree) resolves through the copy rung as
   // if that mode were its ability; the mode's target is the item's first.
@@ -3661,7 +3680,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const original = card.originalCard;
     const copyAbility = matchTriggeredAbilities(original, 'cast', {
       controller, subjectController: item.triggerContext.subjectController || controller,
-      subject: item.triggerContext.subject || null, state
+      subject: item.triggerContext.subject || null, state, payload: item.triggerContext.payload || null
     }).find(a => soleCopyThatSpell(a));
     if (copyAbility) {
       const spellItem = findStackSpell(state, item.triggerContext.payload?.stackInstanceId, item.instanceId);

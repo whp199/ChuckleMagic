@@ -975,6 +975,17 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       }
     }
   }
+  // EDHREC cluster 272 — where the spell was cast from ("Whenever you cast a
+  // spell from exile", Nalfeshnee), off the cast event's payload. A cast that
+  // never said where (an older fixture) reads as cast from the hand.
+  if (eventType === 'cast') {
+    const origin = String(ability.trigger || '').match(/\bspells? from (exile|your graveyard|a graveyard|anywhere other than (?:your|their) hand)\b/i);
+    if (origin) {
+      const from = String(ctx.castFrom ?? ctx.payload?.castFrom ?? 'hand');
+      const want = origin[1].toLowerCase();
+      if (want === 'exile' ? from !== 'exile' : /graveyard/.test(want) ? from !== 'graveyard' : from === 'hand') return false;
+    }
+  }
   // EDHREC cluster 145 — and a cast qualifier after "spell": "a creature
   // spell with power 5 or greater" (Monstrous Vortex), "with mana value 3 or
   // greater": the spell's printed numbers (a star reads as no number).

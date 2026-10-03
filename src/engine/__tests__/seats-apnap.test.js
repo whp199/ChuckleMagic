@@ -235,7 +235,9 @@ describe('the intervention fork asks the actor\'s KIND, and an AI seat pays from
       listenerController: 'ai2',
       cost: { generic: 1 },
       prompt: 'Rhystic Study: pay {1} for your spell, or AI2 draws a card.',
-      subjectName: 'Cultivate'
+      subjectName: 'Cultivate',
+      // EDHREC cluster 272 — the taxed spell itself (Wandering Archaic's copy).
+      subjectId: 'sp1_c'
     }]);
     expect(res.state.ai2Hand).toHaveLength(0);
     expect(res.state.stack.map(s => s.card.name)).toEqual(['Cultivate']);
@@ -292,7 +294,8 @@ describe('the intervention fork asks the actor\'s KIND, and an AI seat pays from
       listenerController: 'ai',
       cost: { generic: 1 },
       prompt: 'Rhystic Study: pay {1} for your spell, or AI draws a card.',
-      subjectName: 'Cultivate'
+      subjectName: 'Cultivate',
+      subjectId: 'sp5_c'
     }]);
     const ai = pushSpellToStack(twoSeatState({ playerBattlefield: [rhystic('player')], playerLibrary: [top('player')], aiManaPool: { G: 2 } }),
       spellItem('sp6', 'ai', 'Brainstorm'), {});

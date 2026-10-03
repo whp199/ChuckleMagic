@@ -9686,6 +9686,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     const iv = entry.intervention;
     const beneficiary = activeTaxRequest.listenerController;
+    // EDHREC cluster 272 — the taxed spell, for an answer that acts on it.
+    const taxSubject = activeTaxRequest.subjectId ? { instanceId: activeTaxRequest.subjectId, name: activeTaxRequest.subjectName } : null;
 
     if (answer === 'pay') {
       const state = gameStateRef.current || gameState;
@@ -9702,7 +9704,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         updated.playerManaPool = newPool;
         updated.logHistory = [...updated.logHistory, `PLAYER pays {${iv.cost.generic}} for "${activeTaxRequest.cardName}".`];
         updated = applyTapPlanSacrifices(updated, payment.tapPlan, 'player', { tokensData });
-        return applyEnactorMutations(updated, iv.onPay({ controller: beneficiary }), beneficiary, null);
+        return applyEnactorMutations(updated, iv.onPay({ controller: beneficiary, subject: taxSubject }), beneficiary, null);
       });
     } else {
       recordHistory();
@@ -9712,7 +9714,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           pendingTaxRequests: (prev.pendingTaxRequests || []).slice(1),
           logHistory: [...prev.logHistory, `PLAYER declines to pay for "${activeTaxRequest.cardName}".`]
         };
-        return applyEnactorMutations(updated, iv.onDecline({ controller: beneficiary }), beneficiary, null);
+        return applyEnactorMutations(updated, iv.onDecline({ controller: beneficiary, subject: taxSubject }), beneficiary, null);
       });
     }
   };

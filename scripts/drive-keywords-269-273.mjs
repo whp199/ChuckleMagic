@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster269';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-269-273', fixtures: ['edhrec-stones-and-bestow-269', 'edhrec-next-cast-270', 'edhrec-protection-types-271'] });
+const t = await openTable({ scenario: 'keywords-269-273', fixtures: ['edhrec-stones-and-bestow-269', 'edhrec-next-cast-270', 'edhrec-protection-types-271', 'edhrec-copies-272'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickExact = label => t.cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b||b.disabled)throw Error('button unavailable '+${JSON.stringify(label)});b.click();`);
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
@@ -174,4 +174,86 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.aiLife, 37, 'the Mantled 3/3 Bears connected');
   console.log('PASS 271d: Spirit Mantle — the Hill Giant cannot block the enchanted Grizzly Bears, which connect for 3.');
+
+  // 272a — Rings of Brighthearth: the human pings the Llanowar Elves with
+  // Prodigal Pyromancer, pays {2} to copy the ability and aims the copy at
+  // the Hill Giant.
+  const option = async re => { await button(re); await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve'); await button('/^Resolve [(]1/'); };
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Rings of Brighthearth', 'Prodigal Pyromancer', 'Mountain', 'Mountain'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Llanowar Elves', 'Hill Giant'] } });
+  await t.act("activate('Prodigal Pyromancer')");
+  await t.aimAt('Llanowar Elves', 'ai');
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'`, 'the Rings question');
+  await shot('272-rings');
+  await option('/^Pay \\{2\\} and copy/');
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'||!s.stack.length`, 'the copy target');
+  if ((await t.raw()).pendingResolutionChoice) await option('/Hill Giant/');
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice`, 'both pings resolve');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.aiBattlefield.some(c => c.name === 'Llanowar Elves'), 'the Elves died');
+  assert.equal(s.aiBattlefield.find(c => c.name === 'Hill Giant')?.damageMarked, 1, 'the copy pinged the Giant');
+  assert.ok(s.playerBattlefield.filter(c => c.name === 'Mountain').every(c => c.tapped), 'the Mountains paid {2}');
+  console.log('PASS 272a: Rings of Brighthearth — the human pays {2} to copy Prodigal Pyromancer\'s ping and aims the copy at the Hill Giant.');
+
+  // 272b — Wandering Archaic: the opponent's Lightning Bolt at the human goes
+  // untaxed; the human copies it at the opponent's Hill Giant.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Wandering Archaic // Explore the Vastlands'], library: Array(8).fill('Island') },
+    { phase: 'main1', activePlayer: 'ai', priority: 'ai', ai: { ...t.base.ai, hand: ['Lightning Bolt'], mana: { R: 1 }, battlefield: ['Hill Giant'], library: Array(8).fill('Mountain') } });
+  s = await t.raw();
+  await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:${JSON.stringify(s.aiHand.find(c => c.name === 'Lightning Bolt').instanceId)},targetCardId:'player'}])`);
+  await t.cdp.until(`const s=window.__chuckle.state;return s.stack.some(i=>i.card.copyInstruction?.kind==='mayCopy')&&s.priorityPlayer==='player';`, 15000, 'the Archaic trigger');
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'`, 'the copy question');
+  await shot('272-archaic');
+  await option('/^Copy this spell/');
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'`, 'the copy target');
+  await option('/Hill Giant/');
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice`, 'both Bolts resolve');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.aiBattlefield.some(c => c.name === 'Hill Giant'), 'the copy killed the Giant');
+  assert.equal(s.playerLife, 37, 'the original Bolt hit the human');
+  console.log("PASS 272b: Wandering Archaic — the opponent's Lightning Bolt goes untaxed, and the human's copy kills the Hill Giant.");
+
+  // 272c — Vantress Visions copies the human's own Prodigal Pyromancer ping
+  // on the stack; the copy is aimed at the Hill Giant.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Virtue of Knowledge // Vantress Visions'], battlefield: ['Prodigal Pyromancer', 'Island', 'Island'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Llanowar Elves', 'Hill Giant'] } });
+  await t.act("activate('Prodigal Pyromancer')");
+  await t.aimAt('Llanowar Elves', 'ai');
+  await t.cdp.until(`const s=window.__chuckle.state;return s.stack.some(i=>i.card?.originalCard?.name==='Prodigal Pyromancer')&&s.priorityPlayer==='player';`, 10000, 'the ping on the stack');
+  s = await t.raw();
+  const ping = s.stack.find(i => i.card?.originalCard?.name === 'Prodigal Pyromancer');
+  await t.act(`cast(${JSON.stringify('Virtue of Knowledge // Vantress Visions')})`);
+  // Its one legal target, the ping, is taken without a click.
+  await t.cdp.until(`const p=window.__chuckle.do.prompt(),s=window.__chuckle.state;if(p?.kind==='faceChoice'){window.__chuckle.do.chooseFace(1);return false;}if(p?.kind==='targeting'||window.__chuckleFlags?.targeting){document.querySelector('[data-cm-stack-item="${ping.instanceId}"]')?.click();return false;}return s.stack.some(i=>i.card.name==='Vantress Visions'&&i.targetCardId===${JSON.stringify(ping.instanceId)});`, 10000, 'Vantress Visions aimed at the ping');
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'`, 'the copy target');
+  await shot('272-visions');
+  await option('/Hill Giant/');
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice`, 'the copy and the ping resolve');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.aiBattlefield.some(c => c.name === 'Llanowar Elves'), 'the ping killed the Elves');
+  assert.equal(s.aiBattlefield.find(c => c.name === 'Hill Giant')?.damageMarked, 1, 'the copy pinged the Giant');
+  assert.ok(s.playerExile.some(c => /Virtue of Knowledge/.test(c.name)), 'on an adventure');
+  console.log("PASS 272c: Vantress Visions copies the human's Prodigal Pyromancer ping, aimed at the Hill Giant; the card goes on an adventure.");
+
+  // 272d — Nalfeshnee: Light Up the Stage from the hand is not copied; the
+  // Lightning Bolt cast from exile is, and the human aims the copy.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Light Up the Stage'], battlefield: ['Nalfeshnee', 'Mountain', 'Mountain', 'Mountain', 'Mountain'], library: ['Lightning Bolt', 'Island', ...Array(6).fill('Island')] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant', 'Llanowar Elves'] } });
+  await t.act("cast('Light Up the Stage')");
+  await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Lightning Bolt')`, 'the exiled Bolt');
+  s = await t.raw();
+  assert.ok(!s.logHistory.some(l => /copies "Light Up the Stage"/.test(l)), 'no copy of a spell cast from the hand');
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'`, 'the copy target');
+  await shot('272-nalfeshnee');
+  await option('/Llanowar Elves/');
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Hill Giant')`, 'both Bolts resolve');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.aiBattlefield.some(c => c.name === 'Llanowar Elves'), 'the copy killed the Elves');
+  console.log('PASS 272d: Nalfeshnee — Light Up the Stage from the hand is not copied; the Lightning Bolt cast from exile is, and its copy kills the Llanowar Elves.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -76,7 +76,7 @@ import {revealedHandCandidates} from '../engine/revealedHand';
 import {millDamageChoiceShape} from '../engine/punisherShape';
 import {expectedMyriadRequest} from '../engine/myriad';
 import {discardDrawShape} from '../engine/discardDraw';
-import {hasOpposingEntryCopy,triggerStage} from '../engine/stackCopies';
+import {hasOpposingEntryCopy,triggerStage,activationCopyOf} from '../engine/stackCopies';
 // EDHREC cluster 132 — a name choice may allow lands (Pithing Needle, Sorcerous
 // Spyglass: no `nonland`) as well as refuse them (Phyrexian Revoker).
 const nameFlagOk = request => request.nonland === undefined || typeof request.nonland === 'boolean';
@@ -819,6 +819,25 @@ const knownRequest = (state, key, request) => {
           strings(data.targetCardIds)&&data.targetCardIds.length===data.index&&Array.isArray(data.choices)&&
           data.choices.length===request.labels.length&&data.choices.length>0&&
           data.choices.every(choice=>record(choice)&&(choice.allOriginal===true||text(choice.targetId)));
+      }
+      // EDHREC cluster 272 — Rings of Brighthearth's paid copy of an
+      // activation, and Wandering Archaic's copy of an opponent's spell.
+      if(['activationCopy','mayCopy'].includes(instruction?.kind)){
+        const source=item.card.originalCard,printed=card(source)?activationCopyOf(source.rulesText):null;
+        const sourceOk=instruction.kind==='activationCopy'?!!printed&&instruction.cost===printed.cost
+          :!instruction.cost&&card(source)&&/they may pay \{\d+\}\. If they don['’]t, you may copy that spell/i.test(String(source.rulesText||''));
+        if(request.type!=='resolutionChoice'||request.kind!=='options'||!human(request.who)||request.who!==request.controller||
+          request.audience!==request.controller||request.min!==1||request.max!==1||!strings(request.labels)||
+          !Array.isArray(request.remainingSeats)||request.remainingSeats.length||!Array.isArray(request.answers)||request.answers.length||
+          current?.controller!==request.controller||item.controller!==request.controller||data.controller!==request.controller||
+          current.card?.copyInstruction?.kind!==instruction.kind||!sourceOk||!record(original)||!card(original.card)||
+          original.instanceId!==instruction.original?.instanceId||original.instanceId!==current.card.copyInstruction.original?.instanceId||
+          data.opponentCopy)return false;
+        if(data.stage==='accept')return request.labels.length===(data.canCopy===true?2:1);
+        const slots=copyTargetSlots(original);
+        return data.canCopy===true&&data.stage==='target'&&count(data.index)&&data.index<slots.length&&strings(data.targetCardIds)&&
+          data.targetCardIds.length===data.index&&Array.isArray(data.choices)&&data.choices.length===request.labels.length&&
+          data.choices.length>0&&data.choices.every(choice=>record(choice)&&(choice.allOriginal===true||text(choice.targetId)));
       }
       if(request.type!=='resolutionChoice'||request.kind!=='options'||!human(request.who)||request.who!==request.controller||
         request.audience!==request.controller||request.min!==1||request.max!==1||!strings(request.labels)||

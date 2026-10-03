@@ -1499,6 +1499,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   UNATTACH_EQUIPMENT EDHREC cluster 219: reconfigure's unattach, emitted by the compiled ability for its own source; a model minting it would unequip any creature's Equipment.
       //   EARTHBEND          EDHREC cluster 216: the earthbend keyword action's stamp, emitted by the compiled ability with its counters; a model minting it would animate lands with a free return.
       //   NEXT_CAST_DELAYED  EDHREC cluster 270: a "when you next cast" record, emitted by its compiled ability; a model minting it would copy any spell.
+      //   STACK_SPELL_COPY  EDHREC cluster 272: Wandering Archaic's declined tax puts a copy trigger for a spell on the stack; a model minting it would copy any spell.
       //   HARNESS            EDHREC cluster 269: an Infinity Stone's harness, emitted by its compiled ability; a model minting it would wake any ∞ ability for free.
       //   HALF_COPIES_IF_DIED EDHREC cluster 264: Saw in Half's copies, read off its own destroy's ledger; a model minting it would copy any creature.
       //   TURN_GRAVEYARD_EXILE EDHREC cluster 263: Yawgmoth's Will's exile for the turn, emitted by its compiled spell.

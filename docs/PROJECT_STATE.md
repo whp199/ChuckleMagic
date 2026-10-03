@@ -1,5 +1,22 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.57.0: cluster 272 — copies: Rings of
+Brighthearth, Wandering Archaic, Vantress Visions and Nalfeshnee
+(2026-10-03).** [The milestone](milestones/edhrec-copies-272.md): Rings of
+Brighthearth copies any non-mana ability its controller activates for {2}
+(an engine seat skips a copy that changes nothing); Wandering Archaic is the
+Rhystic tax with a copy as its payoff, the tax request now carrying the
+spell; Vantress Visions copies a target ability through the stack-copy rung
+and goes on an adventure; a cast trigger reads where its spell was cast from
+("from exile"), so Nalfeshnee no longer fires for every spell, and its
+permanent copies take haste and the end-step sacrifice. A copy of an "any
+target" spell from the cast-trigger rung now asks each copy's targets,
+players included. Top 3,000 2,701 → 2,704 executable, 5,316 → 5,320 served
+rows. 14,423 passing tests plus one expected failure across 829 files; the
+browser drive and a four-seat Practice game (147 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster
+273, then release 0.58.0.
+
 **Development checkpoint after 0.57.0: cluster 271 — protection from card
 types, and the next-cast instants (2026-10-03).** [The
 milestone](milestones/edhrec-protection-types-271.md): a protection quality

@@ -286,7 +286,8 @@ describe('S16 — Reflections of Littjara, from the cast event to the token', ()
     expect(top(instant.state)).toMatchObject({ isTrigger: true, controller: 'player' });
     // EDHREC — the cast event also stamps the caster's ordinal this turn (Ledger Shredder reads it),
     // and (cluster 163) the instant-and-sorcery ordinal Thousand-Year Storm reads.
-    expect(top(instant.state).triggerContext.payload).toEqual({ stackInstanceId: 'p_t1_item', castOrdinal: 1, instantSorceryOrdinal: 1 });
+    // EDHREC cluster 272 — and where it was cast from (Nalfeshnee's "from exile").
+    expect(top(instant.state).triggerContext.payload).toEqual({ stackInstanceId: 'p_t1_item', castFrom: 'hand', castOrdinal: 1, instantSorceryOrdinal: 1 });
     expect(castAs(s, divination('p_d1'), 'player').stacked).toEqual([]);
     expect(castAs(s, twincast('ai_t1'), 'ai').stacked).toEqual([]);
     // a Reflections that never chose observes nothing

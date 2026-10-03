@@ -539,9 +539,58 @@ const parseInterventionEffect = (raw) => {
  * An intervention entry compiled from `card`'s own text, or null.
  * Same shape the registry entries use, so `events.js` needs no new branch.
  */
-export const compileIntervention = (card) => {
-  const m = String(card?.rulesText || '').replace(/\([^)]*\)/g, ' ').match(INTERVENTION_RE);
+// EDHREC cluster 272 — Wandering Archaic: "Whenever an opponent casts an
+// instant or sorcery spell, they may pay {2}. If they don't, you may copy
+// that spell. You may choose new targets for the copy." The same actor's
+// choice as the taxes above; declined, a copy trigger for that spell goes on
+// the stack (mutations.js STACK_SPELL_COPY) and its controller may copy it.
+const MAY_PAY_COPY_RE =
+  /whenever an opponent casts an? (noncreature |creature |artifact |instant or sorcery )?spell, they may pay \{(\d+)\}\. if they don['’]t, you may copy that spell\. you may choose new targets for the copy\.?/i;
+
+/** The cast-filter half every compiled intervention shares. */
+const interventionWhen = (filterWord, firstOnly) => {
+  const filter = (filterWord || '').trim().toLowerCase();
+  return ({ controller, subjectController, subject, state }) => {
+    if (subjectController === controller) return false;    // opponents only
+    if (filter === 'noncreature' && /\bcreature\b/i.test(subject?.typeLine || '')) return false;
+    if (filter === 'creature' && !/\bcreature\b/i.test(subject?.typeLine || '')) return false;
+    if (filter === 'artifact' && !/\bartifact\b/i.test(subject?.typeLine || '')) return false;
+    if (filter === 'instant or sorcery' && !/\b(instant|sorcery)\b/i.test(subject?.typeLine || '')) return false;
+    if (firstOnly) {
+      // The cast is already counted (events.js counts before firing), so the
+      // FIRST such spell reads exactly 1.
+      const counts = state?.spellsCastThisTurn?.[subjectController];
+      const n = filter === 'noncreature' ? counts?.noncreature : counts?.all;
+      if (n !== 1) return false;
+    }
+    return true;
+  };
+};
+
+const compileCopyIntervention = (card, text) => {
+  const m = text.match(MAY_PAY_COPY_RE);
   if (!m) return null;
+  const cost = parseInt(m[2], 10), name = card?.name || 'This permanent';
+  if (!(cost > 0)) return null;
+  return {
+    event: 'cast',
+    when: interventionWhen(m[1], false),
+    intervention: {
+      cost: { generic: cost },
+      prompt: ({ controller }) => `${name}: pay {${cost}} for your spell, or ${labelFor(controller)} may copy it.`,
+      onPay: () => [{ type: 'LOG_MESSAGE', message: `[${name}] The tax is paid.` }],
+      onDecline: ({ controller, subject }) => [
+        { type: 'LOG_MESSAGE', message: `[${name}] Tax declined — ${labelFor(controller)} may copy the spell.` },
+        ...(subject?.instanceId ? [{ type: 'STACK_SPELL_COPY', controller, spellId: subject.instanceId, sourceName: name, sourceId: card?.instanceId || null }] : [])
+      ]
+    }
+  };
+};
+
+export const compileIntervention = (card) => {
+  const text = String(card?.rulesText || '').replace(/\([^)]*\)/g, ' ');
+  const m = text.match(INTERVENTION_RE);
+  if (!m) return compileCopyIntervention(card, text);
   const [, firstOnly, filterWord, effectRaw, costRaw] = m;
 
   const cost = parseInterventionCost(costRaw, card);
@@ -549,26 +598,11 @@ export const compileIntervention = (card) => {
   const effect = parseInterventionEffect(effectRaw);
   if (!effect) return null;
 
-  const filter = (filterWord || '').trim().toLowerCase();
   const name = card?.name || 'This permanent';
 
   return {
     event: 'cast',
-    when: ({ controller, subjectController, subject, state }) => {
-      if (subjectController === controller) return false;    // opponents only
-      if (filter === 'noncreature' && /\bcreature\b/i.test(subject?.typeLine || '')) return false;
-      if (filter === 'creature' && !/\bcreature\b/i.test(subject?.typeLine || '')) return false;
-      if (filter === 'artifact' && !/\bartifact\b/i.test(subject?.typeLine || '')) return false;
-      if (filter === 'instant or sorcery' && !/\b(instant|sorcery)\b/i.test(subject?.typeLine || '')) return false;
-      if (firstOnly) {
-        // The cast is already counted (events.js counts before firing), so the
-        // FIRST such spell reads exactly 1.
-        const counts = state?.spellsCastThisTurn?.[subjectController];
-        const n = filter === 'noncreature' ? counts?.noncreature : counts?.all;
-        if (n !== 1) return false;
-      }
-      return true;
-    },
+    when: interventionWhen(filterWord, firstOnly),
     intervention: {
       cost: { generic: cost },
       prompt: ({ controller }) =>

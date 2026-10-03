@@ -71,7 +71,7 @@ import {ringTriggersFor} from './theRing';
 import { quotedEmblemTriggersFor, emblemStormCount, withoutEmblemQuotes } from './quotedEmblem';
 import { infinityGatedText } from './harness';
 import { consumeNextCast } from './nextCast';
-import {equippedAbilityCopyOf,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
+import {equippedAbilityCopyOf,activationCopyOf,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
@@ -728,7 +728,9 @@ const observesCast = (listener, listenerController, event, state = null) => {
   // the enactor on every unqualified cast (the opponent-draw lesson).
   if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.interveningIf?.kind === 'manaSpentAbovePower' || a.castOrdinal || a.castNotOwned || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger) ||
       // EDHREC cluster 145 — "a creature spell with power 5 or greater".
-      !!castStatQualifierOf(a.trigger))) {
+      !!castStatQualifierOf(a.trigger) ||
+      // EDHREC cluster 272 — and where it was cast from ("from exile", Nalfeshnee).
+      /\bspells? from (?:exile|your graveyard|a graveyard|anywhere other than)\b/i.test(a.trigger || ''))) {
     return matchTriggeredAbilities(listener, 'cast', { controller: listenerController, subjectController: event.controller,
       subject: event.subject, state, ...(event.payload || {}) }).length > 0;
   }
@@ -2028,6 +2030,7 @@ export const triggerReachable = (card, ability) => {
   if(ability.sacrificeArchive&&sacrificeArchiveAbility(card))return true;
   if(hasOpposingEntryCopy(ability?.raw))return true;
   if(equippedAbilityCopyOf(ability?.raw))return true;
+  if(activationCopyOf(ability?.raw))return true;
   // The observer path resolves through compiledTriggerMutations, which matches
   // on triggerEventsOf — so an event this bus HAS is the first and best answer.
   //
@@ -2609,7 +2612,10 @@ const emitCardEvent = (state, event, ctx = {}) => {
                 listenerController: side,
                 cost: iv.cost,
                 prompt: promptText,
-                subjectName: subject?.name || null
+                subjectName: subject?.name || null,
+                // EDHREC cluster 272 — the spell itself, for an answer that
+                // acts on it (Wandering Archaic's copy).
+                subjectId: subject?.instanceId || null
               }]
             };
             stacked.push(listener.name);
@@ -2926,16 +2932,20 @@ export const emitActivatedAbility = (state,stackItem) => {
   if (stackItem.card?.ability?.keyword === 'boast') state = emitEvent(state, { type: 'boasted', controller: stackItem.controller, subject: stackItem.card.originalCard }, { forceStackTriggers: true, deferTriggerAnnouncement: true }).state;
   const statics=computeStatics(state),sourceId=stackItem.card.originalCard?.instanceId;
   const source=allOf(state,'Battlefield').find(c=>c.instanceId===sourceId&&!c.phasedOut);
-  if(!source||!/\bcreature\b/i.test(effectiveTypeLine(source,statics)))return state;
-  const items=apnapOrder(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).flatMap(equipment=>{
-    const copyOf=equippedAbilityCopyOf(equipment.rulesText);
-    if(!copyOf||equipment.phasedOut||hasLostAllAbilities(statics,equipment)||equipment.attachedTo!==sourceId)return [];
-    const {cost,mandatory}=copyOf;
-    const event={type:'activated',controller:stackItem.controller,subject:source};
-    return Array.from({length:1+extraTriggerTimes(state,equipment,side,event)},()=>({instanceId:generateInstanceId('trigger'),controller:side,isTrigger:true,
-      card:{instanceId:generateInstanceId('trigger_card'),name:`${equipment.name} Trigger`,typeLine:'Triggered Ability',isTrigger:true,originalCard:equipment,
-        copyInstruction:{kind:'equippedAbility',cost,...(mandatory?{mandatory:true}:{}),original:stackItem},
-        rulesText:cost?'You may pay '+cost+' to copy the activated ability. You may choose new targets.':'Copy the activated ability. You may choose new targets for the copy.'}}));
+  const creatureSource=!!source&&/\bcreature\b/i.test(effectiveTypeLine(source,statics));
+  const event={type:'activated',controller:stackItem.controller,subject:source||stackItem.card.originalCard||null};
+  const copyTriggers=(perm,side,{cost,mandatory},kind)=>Array.from({length:1+extraTriggerTimes(state,perm,side,event)},()=>({instanceId:generateInstanceId('trigger'),controller:side,isTrigger:true,
+    card:{instanceId:generateInstanceId('trigger_card'),name:`${perm.name} Trigger`,typeLine:'Triggered Ability',isTrigger:true,originalCard:perm,
+      copyInstruction:{kind,cost,...(mandatory?{mandatory:true}:{}),original:stackItem},
+      rulesText:cost?'You may pay '+cost+' to copy the activated ability. You may choose new targets.':'Copy the activated ability. You may choose new targets for the copy.'}}));
+  const items=apnapOrder(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).flatMap(perm=>{
+    if(perm.phasedOut||hasLostAllAbilities(statics,perm))return [];
+    // The Bracers: an ability of the creature it equips.
+    const equipped=creatureSource&&perm.attachedTo===sourceId?equippedAbilityCopyOf(perm.rulesText):null;
+    // EDHREC cluster 272 — Rings of Brighthearth: any ability its controller
+    // activates, from any source and any zone (a sacrificed source too).
+    const rings=side===stackItem.controller?activationCopyOf(perm.rulesText):null;
+    return [...(equipped?copyTriggers(perm,side,equipped,'equippedAbility'):[]),...(rings?copyTriggers(perm,side,rings,'activationCopy'):[])];
   }));
   return items.length?afterStackPush({...state,stack:[...state.stack,...items],logHistory:[...state.logHistory,
     ...items.map(i=>`[Trigger] "${i.card.originalCard.name}" ${i.card.copyInstruction.mandatory?'copies':'can copy'} "${stackItem.card.name}".`)]},stackItem.controller):state;
@@ -3101,6 +3111,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     // had, not whatever the count grew to in response.
     payload: {
       stackInstanceId: stackItem.instanceId,
+      // EDHREC cluster 272 — where it was cast from ("a spell from exile").
+      castFrom: stackItem.castFrom || 'hand',
       ...(typeof stackItem.manaSpent === 'boolean' ? { manaSpent: stackItem.manaSpent } : {}),
       castOrdinal: counted.spellsCastThisTurn[side].all,
       // EDHREC cluster 163 — Thousand-Year Storm's count, as the cast had it.

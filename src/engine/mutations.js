@@ -5865,6 +5865,24 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // `returnToHand` is Narset's Reversal's rider: the ORIGINAL leaves the
         // stack for its owner's hand once the copy exists. An original that
         // is itself a copy ceases to exist instead (it has no hand to go to).
+        // EDHREC cluster 272 — Wandering Archaic's declined tax: a copy
+        // trigger for the spell above it; its controller may copy the spell
+        // (copyTriggerResolution.js, kind 'mayCopy').
+        case 'STACK_SPELL_COPY': {
+          const copier = mut.controller || controller;
+          const original = (updated.stack || []).find(i => i.card?.instanceId === mut.spellId && !i.isTrigger && !i.isAbility && !i.card?.isTrigger && !i.card?.isAbility);
+          if (!original || original.countered || isEliminated(updated, copier)) {
+            logs.push(`"${mut.sourceName}": the spell is no longer on the stack — nothing to copy.`);
+            break;
+          }
+          const source = (mut.sourceId && findPermanent(updated, mut.sourceId)?.card) || { name: mut.sourceName };
+          updated = { ...updated, stack: [...updated.stack, { instanceId: generateInstanceId('trigger'), controller: copier, isTrigger: true,
+            card: { instanceId: generateInstanceId('trigger_card'), name: `${mut.sourceName} Trigger`, typeLine: 'Triggered Ability', isTrigger: true,
+              originalCard: source, copyInstruction: { kind: 'mayCopy', original },
+              rulesText: 'You may copy the spell. You may choose new targets for the copy.' } }] };
+          logs.push(`[Trigger] "${mut.sourceName}": ${labelFor(copier)} may copy "${original.card.name}".`);
+          break;
+        }
         case 'COPY_SPELL': {
           const stack = updated.stack || [];
           const copier = mut.controller || controller;
@@ -5885,7 +5903,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           let nextStack = [...stack];
           for (let copyIndex = 0; copyIndex < times; copyIndex++) {
             const copyId = generateInstanceId('copy');
-            const copyCard = { ...src.card, instanceId: `${copyId}_card`, isCopy: true, owner: copier };
+            const copyCard = { ...src.card, instanceId: `${copyId}_card`, isCopy: true, owner: copier,
+              // EDHREC cluster 272 — Nalfeshnee: a permanent spell's copy
+              // gains haste and is sacrificed at the next end step.
+              ...(mut.permanentRider && isPermanentCard(src.card) ? { copyTokenRider: true } : {}) };
             delete copyCard.castPermission;
             delete copyCard.suspendHaste;
             const singleTarget = !src.chosenModes && !src.targetGroups &&
@@ -6919,7 +6940,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       // the tokenEnters and etb events below are the token's own (a "whenever
       // one or more tokens enter" trigger sees it; "would create" does not).
       const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
-      updated = applyMutations(withLogs, [{ ...asToken, ...(attach || {}), notCreated: true }], controller, { ...ctx, resolvingCard: null });
+      updated = applyMutations(withLogs, [{ ...asToken, ...(attach || {}), notCreated: true,
+        ...(resolvingCard.copyTokenRider ? { permanentKeywords: ['haste'], atNextEndStep: 'sacrifice' } : {}) }], controller, { ...ctx, resolvingCard: null });
       logs.push(...updated.logHistory);
       updated = { ...updated, logHistory: [] };
     } else {
