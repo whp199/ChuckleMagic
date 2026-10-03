@@ -1444,6 +1444,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      entry choices, before the next priority window.
       //   PREVENT_COMBAT_DAMAGE stores the compiled spell or ability's
       //                      durational prevention, never an enactor-selected shield.
+      //   PREVENTION_REWARDS EDHREC cluster 279: the replacement layer's own
+      //                      wrapper for a prevention with a payoff; a model
+      //                      naming it would be inventing counters and mills.
       //   FINISH_LAND_PLAY notifies land-play observers after actual entry;
       //                      only the legal land-play action can issue this event.
       //   DRAW_FOR_OPPONENTS_WHO_DREW finishes a compiled draw sequence.

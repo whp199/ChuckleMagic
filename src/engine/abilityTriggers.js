@@ -67,6 +67,8 @@ const EVENT_PATTERNS = [
   [/^whenever one or more (?:creature )?cards leave your graveyard$/i, 'graveyardLeft'],
   // EDHREC cluster 131 — the Ring (CR 701.54).
   [/^when(?:ever)? the ring tempts you$/i,'ringTempts'],
+  // EDHREC cluster 279 — Selfless Squire (the replacement layer reports it).
+  [/^whenever damage that would be dealt to you is prevented$/i,'damagePrevented'],
   [/^whenever you choose a creature as your ring-bearer$/i,'ringBearerChosen'],
   [/^whenever (?:an opponent|a player|you) searches? (?:their|your) library$/i,'librarySearched'],
   // EDHREC cluster 249 — explore's event (engine/explore.js).

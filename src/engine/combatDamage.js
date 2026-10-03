@@ -23,6 +23,7 @@ import {applyMutations} from './mutations';
 import {toMutations} from './abilities';
 import {propagateBandBlocks} from './banding';
 import {combatHitFacts} from './prowl';
+import {preventionRewardMutations,preventedEventsOf,consumedShieldsOf} from './preventionRewards';
 
 registerResumer('combatPreventionOrder',(request,ctx)=>({decide:()=>0,settle:(state,answers)=>{
   const {options,choice}=request.payload,selected=choice.effects[answers.at(-1)?.answer];
@@ -111,10 +112,16 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     const deferred={...ctx,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
     // Damage has happened, but lethal creatures remain until the prevention
     // payoff enters. Token replacements may ask a question before SBAs.
-    const observed=applyCombatDamageBatch({...batch,preventionRewards:[]},deferred);
-    const tokens=batch.preventionRewards.flatMap(reward=>toMutations({effects:[{...reward.token,amount:reward.amount}]},
+    let observed=applyCombatDamageBatch({...batch,preventionRewards:[]},deferred);
+    const tokens=batch.preventionRewards.filter(reward=>reward.token).flatMap(reward=>toMutations({effects:[{...reward.token,amount:reward.amount}]},
       {state:observed,controller:reward.controller,sourceCard:{name:reward.source}}));
-    return applyMutations(observed,[...tokens,{type:'FINISH_COMBAT_PREVENTION'}],observed.activePlayer,deferred);
+    // EDHREC cluster 279 — the other payoffs (engine/preventionRewards.js),
+    // the one-shot shields they use up, and the prevented-damage events.
+    const consumed=consumedShieldsOf(batch.preventionRewards);
+    if(consumed.length)observed={...observed,combatPreventionEffects:(observed.combatPreventionEffects||[]).filter(e=>!consumed.includes(e.id))};
+    const payoffs=batch.preventionRewards.filter(reward=>reward.reward).flatMap(reward=>preventionRewardMutations(observed,reward));
+    for(const ev of preventedEventsOf(batch.preventionRewards))observed=emitEvent(observed,{type:'damagePrevented',controller:ev.seat,payload:{amount:ev.amount}},deferred).state;
+    return applyMutations(observed,[...tokens,...payoffs,{type:'FINISH_COMBAT_PREVENTION'}],observed.activePlayer,deferred);
   }
   const { tokensData } = ctx;
   // EDHREC cluster 246 — each hit also says who controlled the source and

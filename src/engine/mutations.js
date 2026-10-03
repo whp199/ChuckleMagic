@@ -84,6 +84,7 @@ import {activeDamageGrants} from './grantedTriggers';
 import { ownerOf } from './ownership';
 import { untilLeavesDue } from './linkedExile';
 import { meetsDiscardUnless, discardUnlessLabel } from './discardUnless';
+import { preventionRewardMutations, preventedEventsOf, consumedShieldsOf } from './preventionRewards';
 import { printedExileSelfCast } from './graveyardCasting';
 // Four-seat series, step 1A — every zone is reached through the seat
 // vocabulary: `zoneKey(seat, Suffix)` for a key, `allOf` for "every
@@ -3656,6 +3657,20 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 279 — a prevention's payoff (engine/preventionRewards.js):
+        // what is left of the damage, the shield a one-shot payoff uses up,
+        // the payoffs, and the prevented-damage events for the watchers.
+        case 'PREVENTION_REWARDS': {
+          let next = { ...updated, logHistory: logs.splice(0) };
+          if (mut.damage) next = applyMutations(next, [mut.damage], controller, { ...ctx, resolvingCard: null });
+          const consumed = consumedShieldsOf(mut.rewards);
+          if (consumed.length) next = { ...next, combatPreventionEffects: (next.combatPreventionEffects || []).filter(e => !consumed.includes(e.id)) };
+          const payoff = (mut.rewards || []).flatMap(r => preventionRewardMutations(next, r));
+          if (payoff.length) next = applyMutations(next, payoff, controller, { ...ctx, resolvingCard: null });
+          for (const ev of preventedEventsOf(mut.rewards)) next = emitEvent(next, { type: 'damagePrevented', controller: ev.seat, payload: { amount: ev.amount } }, ctx).state;
+          logs.push(...(next.logHistory || [])); updated = { ...next, logHistory: [] };
+          break;
+        }
         case 'FINISH_COMBAT_PREVENTION': {
           const settled=runStateBasedActions({...updated,logHistory:logs.splice(0)});
           updated=beginStepPriority(orderNewControllerTriggers(orderSimultaneousTriggers(settled,[]),[]));
@@ -3669,6 +3684,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             id:generateInstanceId('prevention'),controller:mut.controller||controller,source:mut.source,
             targetCardId:target?.instanceId||null,targetEnteredAt:target?.enteredAt??null,
             ...(mut.audience?{audience:mut.audience}:{}),...(mut.rewardToken?{rewardToken:mut.rewardToken}:{}),
+            // EDHREC cluster 279 — a scope, a payoff, a chosen source.
+            ...(mut.scope?{scope:mut.scope}:{}),...(mut.reward?{reward:mut.reward}:{}),...(mut.chosenSourceId?{chosenSourceId:mut.chosenSourceId}:{}),
             // EDHREC cluster 118 — the prevention family's filters.
             ...(mut.allDamage?{allDamage:true}:{}),...(mut.sourceScope?{sourceScope:mut.sourceScope}:{}),...(mut.nonSubtype?{nonSubtype:mut.nonSubtype}:{}),
             ...(mut.targetSeat?{targetSeat:mut.targetSeat}:{})

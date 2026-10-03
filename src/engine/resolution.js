@@ -184,6 +184,8 @@ import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
 import { exiledByStamp, exilingObjectPresent } from './linkedExile';
 import { resolvePerOpponentGraveyard } from './perOpponentGraveyard';
+import { resolveChosenSourceShield } from './chosenSourceShield';
+import { soleChosenSourceShield } from './abilities';
 import { exileHandMutations } from './emerge';
 import { modalRecordLegal } from './modalTargets';
 import { fixedSpellTargetSpec, compileAbilities } from './abilities';
@@ -2955,6 +2957,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     ],controller,{...ctx,resolvingCard:card})};
   }
 
+  // EDHREC cluster 279 — Deflecting Palm's source of its controller's choice.
+  { const shield = !card.isTrigger && !card.isAbility && soleChosenSourceShield(compiledSpellEffects(card));
+    if (shield) return resolveChosenSourceShield(state, item, shield, ctx); }
   const fixedTargets = (card.isTrigger && fixedAbilityTargets(card.ability)) || fixedSpellTargetSpec(card, state, controller, item);
   // EDHREC cluster 276 — per-opponent targets in graveyards (Sepulchral Primordial).
   if (fixedTargets?.zone === 'graveyard') return resolvePerOpponentGraveyard(state, item, fixedTargets, ctx);

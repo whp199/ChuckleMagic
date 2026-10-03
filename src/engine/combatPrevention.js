@@ -13,7 +13,10 @@ export const combatPreventionReplacements=state=>(state?.combatPreventionEffects
  // or creatures without a subtype (Arachnogenesis, Galadhrim Ambush).
  return [{id:effect.id,source:effect.source,sourceInstanceId:null,side:effect.controller,
   event:'damage',mode:'preventAll',combatOnly:!effect.allDamage,
-  scope:effect.targetCardId?'fromOrToObject':effect.sourceScope?effect.sourceScope:effect.audience==='you'?'playerOnly':'all',
+  // EDHREC cluster 279 — an explicit scope (Comeuppance, Deflecting Palm,
+  // Mutational Advantage's shields), a payoff, and a chosen source.
+  scope:effect.scope?effect.scope:effect.targetCardId?'fromOrToObject':effect.sourceScope?effect.sourceScope:effect.audience==='you'?'playerOnly':'all',
+  ...(effect.reward?{reward:effect.reward}:{}),...(effect.chosenSourceId?{chosenSourceId:effect.chosenSourceId}:{}),
   ...(effect.nonSubtype?{nonSubtype:effect.nonSubtype}:{}),
   // EDHREC cluster 258 — the seat whose creatures are silenced (Encircling Fissure).
   ...(effect.targetSeat?{targetSeat:effect.targetSeat}:{}),

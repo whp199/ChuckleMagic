@@ -1,0 +1,42 @@
+// EDHREC cluster 279 — the payoff of a prevention, as mutations. A
+// replacement-layer entry with a `reward` (engine/replacements.js) reports
+// each prevention it made with the amount and what the damage was (its
+// source, the source's controller, whether a creature; its target), and the
+// payoff happens after the damage step or the damage mutation:
+//   countersOnTarget  Vigor: +1/+1 counters on the creature spared;
+//   opponentsMill     The Mindskinner: each opponent mills that many cards;
+//   reflect           Comeuppance: that much damage to the creature source,
+//                     or to a noncreature source's controller; Deflecting
+//                     Palm (`toController`): to the source's controller;
+//   preventedEvent    damage to a player was prevented: the event Selfless
+//                     Squire's trigger reads.
+// A one-shot shield (Deflecting Palm's "the next time") is used up by its
+// payoff (`consume`). A LEAF but for seats.js.
+import { findPermanent, opponentsOf, isEliminated, seatsOf } from './seats';
+
+/** The mutations a reported prevention pays out, read against `state`. */
+export const preventionRewardMutations = (state, reward) => {
+  const r = reward.reward || {}, n = Number(reward.amount) || 0, e = reward.event || {};
+  if (!(n > 0) || !state) return [];
+  const live = seat => seatsOf(state).includes(seat) && !isEliminated(state, seat);
+  const source = r.sourceCard || { name: reward.source };
+  if (r.kind === 'countersOnTarget')
+    return e.targetCardId && findPermanent(state, e.targetCardId) ? [{ type: 'ADD_COUNTER', cardId: e.targetCardId, counterType: r.counterType || '+1/+1', amount: n }] : [];
+  if (r.kind === 'opponentsMill')
+    return opponentsOf(state, reward.controller).filter(live).map(seat => ({ type: 'MILL', controller: seat, amount: n }));
+  if (r.kind === 'reflect') {
+    const back = { sourceCard: { ...source }, sourceSide: reward.controller };
+    if (!r.toController && e.sourceIsCreature && e.sourceCardId && findPermanent(state, e.sourceCardId))
+      return [{ type: 'DAMAGE_CREATURE', cardId: e.sourceCardId, amount: n, sourceName: source.name, ...back }];
+    const owner = e.sourceCardId ? findPermanent(state, e.sourceCardId)?.seat || e.sourceSide : e.sourceSide;
+    return owner && live(owner) ? [{ type: 'CHANGE_LIFE', target: owner, amount: -n, isDamage: true, ...back }] : [];
+  }
+  return [];
+};
+
+/** The prevention events to emit for the watchers (Selfless Squire): { seat, amount }. */
+export const preventedEventsOf = rewards => (rewards || []).filter(x => x.reward?.kind === 'preventedEvent')
+  .map(x => ({ seat: x.controller, amount: Number(x.amount) || 0 })).filter(x => x.amount > 0);
+
+/** The one-shot shields these payoffs use up. */
+export const consumedShieldsOf = rewards => (rewards || []).filter(x => x.reward?.consume && x.effectId).map(x => x.effectId);

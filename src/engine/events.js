@@ -1334,6 +1334,17 @@ export const EVENT_CATALOG = {
   // `lifeGained` is the amount that actually landed (a forbidden gain
   // emits nothing). Uses the stack for the reason lifeLost does: Sanguine
   // Bond + Exquisite Blood is a loop the table has to be able to watch.
+  // EDHREC cluster 279 — damage to the listener's controller was prevented
+  // (Selfless Squire's "put that many +1/+1 counters on this creature").
+  damagePrevented: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => side === event.controller && matchTriggeredAbilities(card, 'damagePrevented', {
+      controller: side, subjectController: event.controller, state, ...event.payload
+    }).length > 0,
+    idSuffix: '_damage_prevented', stackName: card => `${card.name} Prevention Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${event.payload.amount} damage to ${labelFor(event.controller)} is prevented — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   lifeGained: {
     mode: 'observed', forceStack: true,
     observes: (card, side, event, state) => matchTriggeredAbilities(card, 'lifeGained', {

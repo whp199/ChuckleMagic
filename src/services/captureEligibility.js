@@ -68,6 +68,7 @@ import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {archivedCards} from '../engine/sacrificeArchive';
 import { announcedTriggerSpec, fixedAbilityTargets } from '../engine/zoneTargets';
 import { perOpponentGraveyardTargets } from '../engine/perOpponentGraveyard';
+import { chosenSourceCandidates } from '../engine/chosenSourceShield';
 import {asEntersChoice} from '../engine/asEnters';
 import {annihilatorCount,annihilatorDefender} from '../engine/annihilator';
 import {graveyardReturnShape} from '../engine/graveyardReturns';
@@ -1110,6 +1111,14 @@ const knownRequest = (state, key, request) => {
         request.min === 0 && request.max === legal.length && request.answers.length === 0 && request.remainingSeats.length === 0 &&
         JSON.stringify(request.cards.map(c => c.instanceId)) === JSON.stringify(legal.map(c => c.instanceId)) &&
         JSON.stringify(request.selectableIds) === JSON.stringify(legal.map(c => c.instanceId));
+    }
+    // EDHREC cluster 279 — Deflecting Palm's source (engine/chosenSourceShield.js).
+    if (request.resumeKey === 'chosenSourceShield') {
+      const item = stackItem(data.itemId), legal = item ? chosenSourceCandidates(state, item) : [];
+      return !!item && !item.card?.isTrigger && item.controller === request.controller && request.who === request.controller &&
+        request.audience === request.controller && request.min === 1 && request.max === 1 && legal.length > 0 &&
+        request.answers.length === 0 && request.remainingSeats.length === 0 && record(data.reward) && data.reward.kind === 'reflect' &&
+        JSON.stringify(request.cards.map(c => c.instanceId)) === JSON.stringify(legal.map(c => c.instanceId));
     }
     if (request.resumeKey === 'triggerOrder') {
       const group = value => record(value) && human(value.controller) && distinct(value.targetCardIds) &&

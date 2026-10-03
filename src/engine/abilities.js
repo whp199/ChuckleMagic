@@ -6373,6 +6373,8 @@ export const soleRevealPiles = abilities => abilities?.length===1 && abilities[0
 export const soleTemptingOffer = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='temptingOfferSearch'
   ? abilities[0].effects[0] : null;
 // EDHREC cluster 275 — the tempting offer of plain effects (Tempt with Bunnies).
+export const soleChosenSourceShield = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='chosenSourceShield'
+  ? abilities[0].effects[0] : null;
 export const soleTemptingOfferEffects = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='temptingOffer'
   ? abilities[0].effects[0] : null;
 export const soleMillReanimate = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='millThenReanimate'
@@ -8943,6 +8945,21 @@ export const parseEffectAtoms = (right) => {
   // copies for the creature's controller if it died this way.
   if(/^destroy target creature\. if that creature dies this way, its controller creates two tokens that are copies of that creature, except their power is half that creature['’]s power and their toughness is half that creature['’]s toughness\. round up each time\.?$/i.test(wholeText))
     return [{kind:'destroy',target:'creature',raw:wholeText},{kind:'halfCopiesIfDied',amount:2,raw:wholeText}];
+  // EDHREC cluster 279 — prevention shields with payoffs (engine/preventionRewards.js).
+  // Comeuppance: its controller and their planeswalkers against sources they
+  // don't control, the damage turned on the creature source, or on a
+  // noncreature source's controller.
+  if (/^prevent all damage that would be dealt to you and planeswalkers you control this turn by sources you don['’]t control\. if damage from a creature source is prevented this way, [^.]+? deals that much damage to that creature\. if damage from a noncreature source is prevented this way, [^.]+? deals that much damage to the source['’]s controller\.?$/i.test(wholeText))
+    return [{ kind: 'combatShield', allDamage: true, scope: 'toYouAndPlaneswalkersFromOthers', reward: { kind: 'reflect' }, raw: wholeText }];
+  // Deflecting Palm: the next damage a chosen source would deal its
+  // controller, prevented and dealt to that source's controller instead.
+  if (/^the next time a source of your choice would deal damage to you this turn, prevent that damage\. if damage is prevented this way, [^.]+? deals that much damage to that source['’]s controller\.?$/i.test(wholeText))
+    return [{ kind: 'chosenSourceShield', reward: { kind: 'reflect', toController: true, consume: true }, raw: wholeText }];
+  // Mutational Advantage: the permanents with counters, hexproof and
+  // indestructible, each shielded from all damage this turn, then a proliferate.
+  if (/^permanents you control with counters on them gain hexproof and indestructible until end of turn\. prevent all damage that would be dealt to those permanents this turn\. proliferate\.?$/i.test(wholeText))
+    return [{ kind: 'massGrant', keywords: ['hexproof', 'indestructible'], protection: [], filter: null, scope: 'permanent', withAnyCounter: true, raw: wholeText },
+      { kind: 'shieldCounteredPermanents', raw: wholeText }, { kind: 'proliferate', raw: wholeText }];
   const preventionReward=/^prevent all combat damage that would be dealt to you this turn\. For each 1 damage prevented this way, (create .+?)\.?$/i.exec(wholeText);
   if(preventionReward){const token=parseTokenSpec(preventionReward[1]);if(token)return [{kind:'combatShield',audience:'you',rewardToken:token,raw:wholeText}];}
   if(/^untap target attacking creature\. Prevent all combat damage that would be dealt to and dealt by that creature this turn\.?$/i.test(wholeText))
@@ -13150,6 +13167,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  // EDHREC cluster 279 — Deflecting Palm's source choice.
+  'chosenSourceShield',
   'enchantedAttackReward',
   // EDHREC cluster 238 — the collect-evidence gate (engine/evidenceGate.js).
   'evidenceGate',
@@ -13431,6 +13450,8 @@ export const compiledSpellEffects = (card) => {
   if (soleTemptingOffer(abilities)) return abilities;
   // EDHREC cluster 275 — a tempting offer of plain effects (engine/temptingOffers.js).
   if (soleTemptingOfferEffects(abilities)) return abilities;
+  // EDHREC cluster 279 — Deflecting Palm's chosen source (engine/chosenSourceShield.js).
+  if (soleChosenSourceShield(abilities)) return abilities;
   if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
   // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
   // stamp a window whose expiry only the live turn ordinal knows.
@@ -17541,6 +17562,8 @@ export const toMutations = (ability, ctx = {}) => {
           if (e.without && hasKeywordWithStatics(c, e.without, statics)) return false;
           // EDHREC cluster 250 — "with a +1/+1 counter on it".
           if (e.withCounter && !((normalizeCounters(c)[e.withCounter] || 0) > 0)) return false;
+          // EDHREC cluster 279 — "with counters on them" (any kind).
+          if (e.withAnyCounter && !Object.values(normalizeCounters(c)).some(n => Number(n) > 0)) return false;
           if (e.minPower != null && effectiveStats(state,c).power < e.minPower) return false;
           // EDHREC — a subtype list (Valley Floodcaller): any one of them,
           // each plural read as its singular type word.
@@ -19301,6 +19324,13 @@ export const toMutations = (ability, ctx = {}) => {
         if (targetIds.length === 2 && targetIds[0] !== targetIds[1])
           out.push({ type: 'ATTACH_TO_TARGET', attachmentId: targetIds[0], hostId: targetIds[1], sourceName: sourceCard?.name || null });
         break;
+      // EDHREC cluster 279 — each permanent the massGrant before it named
+      // (Mutational Advantage's "those permanents"), shielded from all damage this turn.
+      case 'shieldCounteredPermanents':
+        if (!state) break;
+        (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut && Object.values(normalizeCounters(c)).some(n => Number(n) > 0))
+          .forEach(c => out.push({ type: 'PREVENT_COMBAT_DAMAGE', controller, cardId: c.instanceId, source: sourceCard?.name || 'Prevention', allDamage: true, scope: 'toObject' }));
+        break;
       case 'combatShield':
         if(e.target&&!targetId)break;
         // EDHREC cluster 258 — the targeted opponent's creatures (Encircling Fissure).
@@ -19308,6 +19338,8 @@ export const toMutations = (ability, ctx = {}) => {
         if(e.untap)out.push({type:'TAP_UNTAP_CARD',cardId:targetId,tapped:false});
         out.push({type:'PREVENT_COMBAT_DAMAGE',controller,cardId:e.target?targetId:null,source:sourceCard?.name||'Combat prevention',
           ...(e.audience?{audience:e.audience}:{}),...(e.rewardToken?{rewardToken:e.rewardToken}:{}),
+          // EDHREC cluster 279 — a scope and a payoff (Comeuppance), the payoff's source its spell.
+          ...(e.scope?{scope:e.scope}:{}),...(e.reward?{reward:{...e.reward,sourceCard:sourceCard?{instanceId:sourceCard.instanceId,name:sourceCard.name,typeLine:sourceCard.typeLine,colors:sourceCard.colors}:null}}:{}),
           ...(e.allDamage?{allDamage:true}:{}),...(e.sourceScope?{sourceScope:e.sourceScope}:{}),...(e.nonSubtype?{nonSubtype:e.nonSubtype}:{}),
           ...(e.targetPlayer?{targetSeat:targetId}:{})});
         break;

@@ -277,8 +277,18 @@ const STATIC_PREVENTION = [
     build: () => ({ mode: 'cannotPrevent', scope: 'fromOwnCreatures', combatOnly: true }) },
   // Sunspine Lynx, Everlasting Torment (already collected below; listed so the
   // audit's replacement question knows the line).
-  { re: /^damage can['’]?t be prevented\.?$/i, build: null }
+  { re: /^damage can['’]?t be prevented\.?$/i, build: null },
+  // EDHREC cluster 279 — a prevention with a payoff (engine/preventionRewards.js):
+  // Vigor's counters on the creature spared, The Mindskinner's mill.
+  { re: /^if damage would be dealt to another creature you control, prevent that damage\. put a \+1\/\+1 counter on that creature for each 1 damage prevented this way\.?$/i,
+    build: () => ({ mode: 'preventAll', scope: 'toOwnOtherCreatures', reward: { kind: 'countersOnTarget', counterType: '+1/+1' } }) },
+  { re: /^if a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards\.?$/i,
+    build: () => ({ mode: 'preventAll', scope: 'fromOwnSourcesToOpponentPlayers', reward: { kind: 'opponentsMill' } }) }
 ];
+// EDHREC cluster 279 — "Whenever damage that would be dealt to you is
+// prevented" (Selfless Squire): a watcher, not a replacement; the layer
+// reports each prevention to its player as an event the trigger reads.
+const PREVENTION_WATCH = /(?:^|\n)whenever damage that would be dealt to you is prevented,/i;
 const staticPreventionLines = (text) => String(text || '').split('\n').map(line => line.trim())
   .flatMap(line => STATIC_PREVENTION.map(entry => ({ entry, m: line.match(entry.re) })).filter(({ m }) => m).slice(0, 1));
 
@@ -515,6 +525,8 @@ export const collectReplacements = (state) => {
         out.push({ id: `${source.instanceId}:staticPrevention${i}`, source: source.name, side,
           sourceInstanceId: source.instanceId, event: 'damage', ...entry.build(m) });
       });
+      if (PREVENTION_WATCH.test(text)) out.push({ id: `${source.instanceId}:preventionWatch`, source: source.name, side,
+        sourceInstanceId: source.instanceId, event: 'damage', mode: 'preventionWatch' });
     });
   });
   return out;
@@ -686,6 +698,17 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
         return event.sourceCard?.instanceId === r.sourceInstanceId || event.targetCard?.instanceId === r.sourceInstanceId;
       case 'toSelf':
         return event.targetCard?.instanceId === r.sourceInstanceId;
+      // EDHREC cluster 279 — a shield on one object only (Mutational
+      // Advantage's "those permanents"), the controller and their
+      // planeswalkers against sources they don't control (Comeuppance), and
+      // the next damage from a chosen source to its player (Deflecting Palm).
+      case 'toObject':
+        return event.targetCard?.instanceId === r.targetCardId && (event.targetCard.enteredAt ?? null) === r.targetEnteredAt;
+      case 'toYouAndPlaneswalkersFromOthers':
+        return event.sourceSide !== r.side && event.targetSide === r.side && (event.targetKind === 'player' ||
+          (event.targetKind === 'permanent' && !!event.targetCard && /\bplaneswalker\b/i.test(effectiveTypeLine(event.targetCard, state && computeStatics(state)))));
+      case 'fromChosenSourceToYou':
+        return event.targetKind === 'player' && event.targetSide === r.side && !!r.chosenSourceId && event.sourceCard?.instanceId === r.chosenSourceId;
       // Obscuring Haze: damage from creatures an opponent of the effect's
       // controller controls. An event that names no source card cannot say.
       case 'fromOpponentCreatures':
@@ -740,8 +763,12 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
   const ask=reward&&choiceContext.humanSeats?.includes(event.targetSide);
   if(reward&&!ask)ordered=[...ordered.filter(r=>r.mode==='add'),...ordered.filter(r=>r.mode==='multiply'),
     ...ordered.filter(r=>r.rewardToken),...ordered.filter(r=>!r.rewardToken&&['preventAll','preventHalf'].includes(r.mode))];
-  let amount = before;
+  let amount = before, prevented = 0;
   const notes = [],preventionRewards=[],applied=[];
+  // EDHREC cluster 279 — what a payoff reads of the damage it prevented.
+  const rewardEvent = { sourceCardId: event.sourceCard?.instanceId ?? null, sourceName: event.sourceCard?.name ?? null, sourceSide: event.sourceSide ?? null,
+    sourceIsCreature: !!event.sourceCard && /\bcreature\b/i.test(effectiveTypeLine(event.sourceCard, state && computeStatics(state))),
+    targetCardId: event.targetCard?.instanceId ?? null, targetSide: event.targetSide ?? null, targetKind: event.targetKind ?? null };
   while(ordered.length&&amount>0){
     let r=ordered.find(r=>r.id===chosen[applied.length]);
     if(!r&&ask&&ordered.length>1)return {amount:before,notes:[],choice:{eventKey,controller:event.targetSide,order:applied,
@@ -758,14 +785,26 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
     else amount = amount * (r.factor || 2);
     if (amount !== was) {
       if(r.rewardToken&&amount<was)preventionRewards.push({controller:r.side,source:r.source,token:r.rewardToken,amount:was-amount});
+      if(r.reward&&amount<was)preventionRewards.push({controller:r.side,source:r.source,reward:r.reward,effectId:r.id,amount:was-amount,event:rewardEvent});
+      if(['preventAll','preventHalf'].includes(r.mode)&&amount<was)prevented+=was-amount;
       notes.push(`[Replacement] "${r.source}": ${was} damage becomes ${amount}${
         r.mode === 'preventHalf' ? ` (${was - amount} prevented)` :
         r.mode === 'preventAll' ? ' (all prevented)' : ''}.`);
     }
   }
   if (amount === before) return { amount: before, notes: [] };
+  // EDHREC cluster 279 — damage to a player prevented, for the watchers (Selfless Squire).
+  if (prevented > 0 && event.targetKind === 'player' && all.some(r => r.mode === 'preventionWatch'))
+    preventionRewards.push({ controller: event.targetSide, source: 'Prevention', reward: { kind: 'preventedEvent' }, amount: prevented, event: rewardEvent });
   return { amount, notes,...(preventionRewards.length?{preventionRewards}:{}) };
 };
+
+// EDHREC cluster 279 — a damage mutation whose prevention pays off: what is
+// left of the damage (marked, so this layer does not see it twice) and the
+// payoffs, applied by the PREVENTION_REWARDS case in mutations.js.
+const preventionPayoff = (left, res) => ({ type: 'PREVENTION_REWARDS',
+  damage: Math.abs(Number(left.amount) || 0) > 0 ? { ...left, damageReplaced: true } : null,
+  rewards: res.preventionRewards.filter(x => x.reward) });
 
 // 0.7.23 ZO — Esix, Fractal Bloom: "The first time you would create one or
 // more tokens during each of your turns, you may instead choose a creature
@@ -788,6 +827,9 @@ export const tokenCopyReplacerOf = (state, side) => {
 };
 
 export const replaceMutation = (state, mut, controller, replacements = null) => {
+  // EDHREC cluster 279 — what is left of a damage after a prevention payoff
+  // has already been through this layer once.
+  if (mut?.damageReplaced) return { mutation: mut, notes: [] };
   // 0.8.4 S16 (verifier) — CR 111.13: a copy of a permanent spell BECOMES a
   // token as it resolves, and that token "is not created for the purposes of
   // any replacement effects or triggered abilities that refer to creating a
@@ -822,6 +864,7 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
       targetCard: cardById(state, mut.cardId),
       targetAttacking: false, isCombat: false
     }, replacements);
+    if (res.preventionRewards?.some(x => x.reward)) return { mutation: preventionPayoff({ ...mut, amount: res.amount }, res), notes: res.notes };
     return res.amount === mut.amount
       ? { mutation: mut, notes: [] }
       : { mutation: { ...mut, amount: res.amount }, notes: res.notes };
@@ -838,6 +881,7 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
       targetSide: asSeat(mut.target, 'player'),
       targetCard: null, targetAttacking: false, isCombat: false
     }, replacements);
+    if (res.preventionRewards?.some(x => x.reward)) return { mutation: preventionPayoff({ ...mut, amount: -res.amount }, res), notes: res.notes };
     return res.amount === -mut.amount
       ? { mutation: mut, notes: [] }
       : { mutation: { ...mut, amount: -res.amount }, notes: res.notes };

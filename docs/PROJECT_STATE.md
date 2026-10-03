@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.59.0: cluster 279 — prevention with a payoff
+(2026-10-03).** [The milestone](milestones/edhrec-prevention-279.md): a
+prevention in the replacement layer may carry a payoff, applied after the
+damage in combat and out of it (`engine/preventionRewards.js`): Vigor's
+counters, The Mindskinner's mills, Comeuppance's and Deflecting Palm's damage
+back (Deflecting Palm's source chosen as it resolves,
+`engine/chosenSourceShield.js`), Mutational Advantage's per-permanent
+shields, and a prevented-damage event for Selfless Squire. Top 3,000 2,714 →
+2,718 executable, 5,341 → 5,347 served rows. 14,541 passing tests plus one
+expected failure across 836 files; the new browser drive
+(`drive-keywords-279-283.mjs`) and a four-seat Practice game (84 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 280.
+
 **Release 0.59.0 — Temptations and Targets (2026-10-03).** [The release
 notes](milestones/temptations-and-targets-0590.md): clusters 274 (mana that
 remembers how it was spent), 275 (tempting offers of plain effects), 276
