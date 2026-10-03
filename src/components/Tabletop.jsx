@@ -215,7 +215,7 @@ import { completeLibraryEntry, shouldDeferLibraryEntry } from '../engine/library
 import AuraAttachmentModal from './AuraAttachmentModal';
 import { reorderBattlefield, reorderStack } from '../services/reorderBattlefield';
 import {
-  canActivateLoyalty, markLoyaltyActivated,
+  canActivateLoyalty, markLoyaltyActivated, recordLoyaltyActivation,
   planeswalkersOn
 } from '../engine/planeswalkers';
 import { resolveScriptedItem, resolveWithFallback, applyEnactorResolution, resolveAutomaticCastChoice, legalTargetsForSpec, keepSacrificePolicy, completeTwoSeatKeepSacrifice } from '../engine/resolution';
@@ -8525,6 +8525,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (ability.kind === 'loyalty') {
         updated.playerBattlefield = (updated.playerBattlefield || []).map(c =>
           c.instanceId === card.instanceId ? markLoyaltyActivated(c) : c);
+        // EDHREC cluster 284 — and the seat's count for the turn (The Chain Veil).
+        updated = recordLoyaltyActivation(updated, 'player');
       }
 
       let abilityStackItem = {

@@ -2373,7 +2373,17 @@ const emitEventCore = (state, event, ctx = {}) => {
   // EDHREC cluster 154 — and how many ("a Treasure token for each creature
   // that died this turn", Mahadi), counted per death event.
   if(event.type==='dies'&&!leftGameEvent(event)&&/\bcreature\b/i.test(event.subject?.lastKnownTypeLine||event.subject?.typeLine||''))
-    state={...state,creatureDiedThisTurn:true,creaturesDiedThisTurn:(Number(state.creaturesDiedThisTurn)||0)+1};
+    state={...state,creatureDiedThisTurn:true,creaturesDiedThisTurn:(Number(state.creaturesDiedThisTurn)||0)+1,
+      // EDHREC cluster 284 — and the nontoken ones (Gadrak, the Crown-Scourge).
+      ...(event.subject?.isToken?{}:{nontokenCreaturesDiedThisTurn:(Number(state.nontokenCreaturesDiedThisTurn)||0)+1})};
+  // EDHREC cluster 284 — the turn's discards (The Raven Man) and entries
+  // (Éowyn's "another Human entered", Gyome's nontoken creatures), per seat.
+  if(event.type==='discard'&&event.controller)
+    state={...state,discardsThisTurn:{...(state.discardsThisTurn||{}),[event.controller]:(Number(state.discardsThisTurn?.[event.controller])||0)+1}};
+  if(event.type==='etb'&&event.subject&&event.controller){
+    const s=event.subject,entry={instanceId:s.instanceId,name:s.name,typeLine:s.typeLine||'',...(s.isToken?{isToken:true}:{})};
+    state={...state,entriesThisTurn:{...(state.entriesThisTurn||{}),[event.controller]:[...(state.entriesThisTurn?.[event.controller]||[]),entry]}};
+  }
   const inherent = monarchTriggerFor(state, event);
   const rebound = reboundTriggersFor(state, event, generateInstanceId);
   const suspend=suspendTriggersFor(rebound.state,event,generateInstanceId);

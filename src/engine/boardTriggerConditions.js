@@ -1,11 +1,11 @@
 import {creatureTypeNames} from './creatureTypeEffects';
 import {allOf,findPermanent,opponentsOf,zoneKey,liveSeats} from './seats';
-import {computeStatics} from './statics';
+import {computeStatics,effectiveStats} from './statics';
 import {effectiveTypeLine} from './replacements';
 import {spellManaValue} from './delayedMana';
 import {cardColors} from './colors';
 import {ownerOf} from './ownership';
-import {normalizeCounters} from '../services/rules';
+import {normalizeCounters,hasKeywordWithStatics} from '../services/rules';
 
 const conditions=[
  [/^if you control four or more creatures,\s*(.+)$/i,'fourCreatures'],
@@ -15,7 +15,18 @@ const conditions=[
  [/^if an opponent controls more lands than you,\s*(.+)$/i,'opponentMoreLands'],
  [/^if you control seven or more lands with different names,\s*(.+)$/i,'sevenLandNames'],
  [/^if you control the artifact with the greatest mana value or tied for the greatest mana value,\s*(.+)$/i,'greatestArtifact'],
- [/^if it doesn['’]t have the same name as another creature you control or a creature card in your graveyard,\s*(.+)$/i,'uniqueCreatureName']
+ [/^if it doesn['’]t have the same name as another creature you control or a creature card in your graveyard,\s*(.+)$/i,'uniqueCreatureName'],
+ // EDHREC cluster 284 — the turn's ledgers (events.js) and the board: Lunar
+ // Convocation, The Chain Veil, Luminarch Ascension, Scytheclaw Raptor and
+ // March of the World Ooze ("their turn"), Tataru Taru ("that player's
+ // turn"), The Raven Man; and High Score's trailing condition.
+ [/^if you gained and lost life this turn,\s*(.+)$/i,'lifeGainedAndLost'],
+ [/^if you didn['’]t activate a loyalty ability of a planeswalker this turn,\s*(.+)$/i,'noLoyaltyActivated'],
+ [/^if you didn['’]t lose life this turn,\s*(.+)$/i,'noLifeLost'],
+ [/^if it['’]s not their turn,\s*(.+)$/i,'notSubjectTurn'],
+ [/^if it isn['’]t that player['’]s turn,\s*(.+)$/i,'notSubjectTurn'],
+ [/^if a player discarded a card this turn,\s*(.+)$/i,'anyDiscard'],
+ [/^(draw a card) if you control a creature with the greatest power among creatures on the battlefield\.?$/i,'greatestPower']
 ];
 // EDHREC cluster 144 — the intervening "if" of a trigger, read off the
 // board and this turn's trackers (every one kept by the one applier that
@@ -54,7 +65,18 @@ const parameterized=[
 // puts onto the battlefield enter one at a time, so the count would come up
 // short for Mountains entering together.)
  [new RegExp(String.raw`^if this ${PERMANENT_WORD} has (\w+) or more ([\w+/-]+) counters on it,\s*(.+)$`,'i'),'sourceCounters',m=>({min:num(m[1]),counterType:m[2].toLowerCase()})],
- [new RegExp(String.raw`^if this ${PERMANENT_WORD} has fewer than (\w+) ([\w+/-]+) counters on it,\s*(.+)$`,'i'),'sourceCounters',m=>({below:num(m[1]),counterType:m[2].toLowerCase()})]
+ [new RegExp(String.raw`^if this ${PERMANENT_WORD} has fewer than (\w+) ([\w+/-]+) counters on it,\s*(.+)$`,'i'),'sourceCounters',m=>({below:num(m[1]),counterType:m[2].toLowerCase()})],
+ // EDHREC cluster 284 — Helix Pinnacle's "if there are 100 or more tower
+ // counters on this enchantment", Jadar's "no creatures with decayed",
+ // Glimmervoid's "no artifacts", Éowyn's "another Human entered …", and
+ // Bandit's Talent's "that player has one or fewer cards in hand".
+ [new RegExp(String.raw`^if there are (\w+) or more ([\w+/-]+) counters on this ${PERMANENT_WORD},\s*(.+)$`,'i'),'sourceCounters',m=>({min:num(m[1]),counterType:m[2].toLowerCase()})],
+ [/^if you control no creatures with (\w+),\s*(.+)$/i,'noKeywordCreatures',m=>({keyword:m[1].toLowerCase()})],
+ [/^if you control no (artifacts|creatures|enchantments|lands|planeswalkers),\s*(.+)$/i,'noneControlled',m=>({type:m[1].toLowerCase().replace(/s$/,'')})],
+ [/^if another ([A-Z][a-z]+) entered the battlefield under your control this turn,\s*(.+)$/,'typeEnteredThisTurn',m=>({type:m[1]})],
+ [/^if that player has (\w+) or fewer cards in hand,\s*(.+)$/i,'subjectHandAtMost',m=>({max:num(m[1])})],
+ // …and Liliana's Contract's "four or more Demons with different names".
+ [/^if you control (\w+) or more ([A-Z][a-z]+)s with different names,\s*(.+)$/,'distinctNamedType',m=>({min:num(m[1]),type:m[2]})]
 ];
 export const boardTriggerCondition=text=>{
  for(const [re,kind] of conditions){const match=re.exec(text);if(match)return {kind,effect:match[1]};}
@@ -78,6 +100,18 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='lifeGained')return (state.lifeGainedThisTurn?.[controller]||0)>=params.min;
  if(kind==='lifeLost')return (params.who==='any'?liveSeats(state):opponentsOf(state,controller)).some(side=>(state.lifeLostThisTurn?.[side]||0)>=params.min);
  if(kind==='tokenCreated')return (state.tokensCreatedThisTurn?.[controller]||0)>0;
+ // EDHREC cluster 284 — the turn's ledgers.
+ if(kind==='lifeGainedAndLost')return (state.lifeGainedThisTurn?.[controller]||0)>0&&(state.lifeLostThisTurn?.[controller]||0)>0;
+ if(kind==='noLifeLost')return !((state.lifeLostThisTurn?.[controller]||0)>0);
+ if(kind==='noLoyaltyActivated')return !(Number(state.loyaltyActivationsThisTurn?.[controller])>0);
+ if(kind==='notSubjectTurn')return !!ctx.subjectController&&state.activePlayer!==ctx.subjectController;
+ if(kind==='anyDiscard')return Object.values(state.discardsThisTurn||{}).some(n=>Number(n)>0);
+ if(kind==='subjectHandAtMost')return !!ctx.subjectController&&liveSeats(state).includes(ctx.subjectController)&&
+  (state[zoneKey(ctx.subjectController,'Hand')]||[]).length<=params.max;
+ if(kind==='typeEnteredThisTurn'){
+  const source=sourceForCondition(ctx);
+  return (state.entriesThisTurn?.[controller]||[]).some(e=>e.instanceId!==source?.instanceId&&new RegExp(`\\b${params.type}\\b`).test(e.typeLine||''));
+ }
  if(kind==='attacked')return (state.attackedWithThisTurn?.[controller]||0)>0;
  const life=side=>state[zoneKey(side,'Life')]??0;
  if(kind==='lifeAtLeast')return life(controller)>=params.min;
@@ -107,6 +141,16 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='permanentsNotOwned')return own.filter(c=>!c.phasedOut&&ownerOf(c,controller)!==controller).length>=params.min;
  if(kind==='drawsAtLeast')return (Number(state.drawsThisTurn?.[controller])||0)>=params.min;
  if(kind==='noCreatures')return !allOf(state,'Battlefield').some(c=>isType(c,'creature'));
+ // EDHREC cluster 284 — Jadar, Glimmervoid, High Score.
+ if(kind==='noKeywordCreatures')return !own.some(c=>isType(c,'creature')&&hasKeywordWithStatics(c,params.keyword,statics));
+ if(kind==='noneControlled')return !own.some(c=>isType(c,params.type));
+ if(kind==='distinctNamedType')return new Set(own.filter(c=>!c.phasedOut&&creatureTypeNames(c,statics).includes(params.type)).map(c=>c.name)).size>=params.min;
+ if(kind==='greatestPower'){
+  const all=allOf(state,'Battlefield').filter(c=>isType(c,'creature'));
+  if(!all.length)return false;
+  const power=c=>effectiveStats(state,c).power,top=Math.max(...all.map(power));
+  return own.some(c=>isType(c,'creature')&&power(c)===top);
+ }
  if(kind==='colorPermanent')return own.some(c=>!c.phasedOut&&cardColors(c,statics).has(params.color));
  if(kind==='fourCreatures')return own.filter(c=>isType(c,'creature')).length>=4;
  if(kind==='opponentMoreLands')return opponentsOf(state,controller).some(side=>lands(side).length>lands(controller).length);

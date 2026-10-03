@@ -59,9 +59,11 @@ describe('144: the conditions are read', () => {
       expect(conditioned[0].effects.every(e => e.kind !== 'unparsed'), n).toBe(true);
     }
   });
-  it('leaves Jadar (decayed is not enforced) and The Chain Veil (no per-seat loyalty tally) unread', () => {
-    expect(triggered('Jadar, Ghoulcaller of Nephalia').some(a => a.effects.some(e => e.kind === 'unparsed'))).toBe(true);
-    expect(triggered('The Chain Veil').some(a => a.effects.some(e => e.kind === 'unparsed'))).toBe(true);
+  // EDHREC cluster 284 — both read now: decayed is enforced (combat.js, attackers.js)
+  // and each seat's loyalty activations are tallied for the turn.
+  it('reads Jadar (decayed enforced) and The Chain Veil (the per-seat loyalty tally)', () => {
+    expect(triggered('Jadar, Ghoulcaller of Nephalia').some(a => a.effects.some(e => e.kind === 'unparsed'))).toBe(false);
+    expect(triggered('The Chain Veil').some(a => a.effects.some(e => e.kind === 'unparsed'))).toBe(false);
   });
 });
 

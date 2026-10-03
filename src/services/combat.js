@@ -155,6 +155,8 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // Datasmith's Robots.
   // EDHREC cluster 187 — and a "can't block" held until its controller's next
   // turn (Taunt from the Rampart's nextTurnGrants, read by hasKeyword).
+  // EDHREC cluster 284 — decayed: "This creature can't block" (CR 702.147a).
+  if (hasKeywordWithStatics(blocker, 'decayed', staticsMap)) return `"${blocker.name}" can't block (decayed).`;
   if (blocker.cantBlock || staticsMap?.get(blocker.instanceId)?.cantBlock || blocker.nextTurnGrants?.some(g => String(g.keyword).toLowerCase() === 'cantblock') ||
       (!staticsFor(staticsMap,blocker).losesAbilities && hasSelfBlockingRestriction(blocker,'cantBlock'))) {
     return `"${blocker.name}" can't block.`;

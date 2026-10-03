@@ -115,7 +115,7 @@ import {activationRestrictionError} from './namedActivations';
 import { sequencedSpellSelection } from './fight';
 import { sequencedSpellTargetSpecs } from './abilities';
 import { graveyardAuraTargetSpec } from './reanimationAura';
-import { canActivateLoyalty, markLoyaltyActivated } from './planeswalkers';
+import { canActivateLoyalty, markLoyaltyActivated, recordLoyaltyActivation } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
 import { giftOf, giftRecipients } from './gift';
@@ -1232,6 +1232,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
       if (ability.kind === 'loyalty') {
         updated.aiBattlefield = (updated.aiBattlefield || []).map(c =>
           c.instanceId === source.instanceId ? markLoyaltyActivated(c) : c);
+        // EDHREC cluster 284 — and the seat's count for the turn (The Chain Veil).
+        updated = recordLoyaltyActivation(updated, 'ai');
       }
 
       if (producedMana) {

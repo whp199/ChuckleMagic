@@ -433,6 +433,11 @@ export const activationConditionHolds = (condition, state, side, source = null) 
     const live = findPermanent(state, source?.instanceId)?.card;
     return live && live.enteredTurn === turnOrdinal(state) ? ok : no('Activate only if it entered this turn.');
   }
+  // EDHREC cluster 284 — Luminarch Ascension's quest counters.
+  if (condition.kind === 'sourceCountersAtLeast') {
+    const live = findPermanent(state, source?.instanceId)?.card;
+    return live && (normalizeCounters(live)[condition.counterType] || 0) >= condition.min ? ok : no(`Activate only if it has ${condition.min} or more ${condition.counterType} counters on it.`);
+  }
   if (condition.kind === 'sourcePowerAtLeast') {
     const live = findPermanent(state, source?.instanceId)?.card;
     return live && effectiveStats(state, live).power >= condition.min ? ok : no(`Activate only if its power is ${condition.min} or greater.`);

@@ -551,6 +551,8 @@ describe('1E — two-seat regression: the pay-gate and the may-gate for `ai` dee
         aiGraveyard: [{ ...hand[2], discardedTurn: 3 }, { ...hand[1], discardedTurn: 3 }, td],
         aiHand: [hand[0], ...lib.map(c => ({ ...c, drawnAtTurn: 3 }))],
         aiLibrary: [], aiLife: 42, stack: [], drawsThisTurn:{ai:3}, lifeGainedThisTurn: { ai: 2 },
+        // EDHREC cluster 284 — the turn's discards, per seat (The Raven Man).
+        discardsThisTurn: { ai: 2 },
         logHistory: [
           '[Pay-gate] "Thrilling Discovery": AI pays (discard 2 card(s)).',
           'AI life total changes by +2 (New: 42 HP).',

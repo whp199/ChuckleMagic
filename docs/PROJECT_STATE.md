@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.60.0: cluster 284 — conditions on the turn's
+events, and decayed (2026-10-03).** [The milestone](milestones/edhrec-turn-conditions-284.md):
+each seat's discards, entries and loyalty activations, and the nontoken
+creatures that died, are recorded for the turn; intervening "if"s read them
+and the board (Jadar, Lunar Convocation, The Chain Veil, Éowyn, Luminarch
+Ascension, Scytheclaw Raptor, Tataru Taru, The Raven Man, High Score,
+Glimmervoid, Helix Pinnacle, Liliana's Contract), and counts read them
+(Gadrak, Gyome). Decayed is enforced: no blocking, and sacrificed at end of
+combat after attacking. Top 3,000 2,727 → 2,730 executable, 5,375 → 5,378
+served rows; top 5,000 4,051 → 4,060 and 8,173 → 8,192 across 16 cards.
+14,607 passing tests plus one expected failure across 841 files; the browser
+drive and a four-seat Practice game (110 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 285.
+
 **Release 0.60.0 — Rooms and Rewards (2026-10-03).** [The release
 notes](milestones/rooms-and-rewards-0600.md): clusters 279 (prevention with a
 payoff), 280 (abilities granted until end of turn), 281 (Rooms), 282

@@ -714,6 +714,17 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     next = { ...next, seats };
   }
 
+  // EDHREC cluster 284 — decayed (CR 702.147a): "When this creature attacks,
+  // sacrifice it at end of combat" — recorded as its end-of-combat departure
+  // as it attacks (engine/delayedDepartures.js).
+  {
+    const decayedStatics = computeStatics(next);
+    const decaying = declared.map(d => (next[fieldKey] || []).find(c => c.instanceId === d.card.instanceId))
+      .filter(c => c && hasKeywordWithStatics(c, 'decayed', decayedStatics));
+    if (decaying.length) next = { ...next, delayedDepartures: [...(next.delayedDepartures || []), ...decaying.map(c => ({
+      controller: side, cardId: c.instanceId, enteredAt: c.enteredAt ?? null, action: 'sacrifice', at: 'endCombat', turn: turnOrdinal(next), sourceName: c.name }))] };
+  }
+
   // CR 508.2 — the triggers, after the whole declaration and in its order.
   const fired = [];
   const triggerCtx={tokensData,...(next.pendingTappedTriggers?.length?{deferTriggerAnnouncement:true,forceStackTriggers:true}:{})};

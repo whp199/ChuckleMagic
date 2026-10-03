@@ -99,6 +99,10 @@ export const canActivateLoyalty = (card) => {
 /** Mark a walker as having used its ability; cleared at untap. */
 export const markLoyaltyActivated = (card) => ({ ...card, loyaltyActivatedThisTurn: true });
 
+/** EDHREC cluster 284 — the seat's loyalty activations this turn (The Chain Veil), cleared as a turn begins. */
+export const recordLoyaltyActivation = (state, seat) =>
+  ({ ...state, loyaltyActivationsThisTurn: { ...(state.loyaltyActivationsThisTurn || {}), [seat]: (Number(state.loyaltyActivationsThisTurn?.[seat]) || 0) + 1 } });
+
 /** Untap-step reset for every walker on a side's battlefield. */
 export const clearLoyaltyActivations = (battlefield) =>
   (battlefield || []).map(c => c.loyaltyActivatedThisTurn ? { ...c, loyaltyActivatedThisTurn: false } : c);

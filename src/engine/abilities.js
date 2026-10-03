@@ -426,6 +426,11 @@ export const parseXDescriptor = (definition) => {
   if (/^(?:the number of )?cards? you['’]ve drawn this turn$/i.test(t)) return { kind: 'drawsThisTurn' };
   // EDHREC cluster 154 — the turn's death tally (events.js), every seat's.
   if (/^(?:the number of )?creatures? (?:that )?died this turn$/i.test(t)) return { kind: 'creaturesDiedThisTurn' };
+  // EDHREC cluster 284 — the nontoken ones (Gadrak), and the nontoken
+  // creatures that entered under the seat's control this turn (Gyome), read
+  // off the turn's ledgers (events.js).
+  if (/^(?:the number of )?nontoken creatures? (?:that )?died this turn$/i.test(t)) return { kind: 'nontokenCreaturesDiedThisTurn' };
+  if (/^the number of nontoken creatures you had enter the battlefield under your control this turn$/i.test(t)) return { kind: 'nontokenCreaturesEnteredThisTurn' };
   if (/^the number of tokens you['’]ve created this turn$|^the number of tokens you created this turn$/i.test(t)) return { kind: 'tokensCreatedThisTurn' };
   // EDHREC cluster 118 — the fogs that pay for themselves: "the number of
   // creatures attacking you" (Arachnogenesis) and "the number of attacking
@@ -725,6 +730,12 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state ? (state.tokensCreatedThisTurn?.[controller] || 0) : null;
     case 'creaturesDiedThisTurn':
       return state ? (Number(state.creaturesDiedThisTurn) || (state.creatureDiedThisTurn ? 1 : 0)) : null;
+    case 'opponentsHandAtMost':
+      return state ? opponentsOf(state, asSeat(controller, 'ai')).filter(seat => !isEliminated(state, seat) && (state[zoneKey(seat, 'Hand')] || []).length <= xFrom.max).length : null;
+    case 'nontokenCreaturesDiedThisTurn':
+      return state ? (Number(state.nontokenCreaturesDiedThisTurn) || 0) : null;
+    case 'nontokenCreaturesEnteredThisTurn':
+      return state ? (state.entriesThisTurn?.[controller] || []).filter(e => !e.isToken && /\bcreature\b/i.test(e.typeLine || '')).length : null;
     // Template-local sizes (never from parseXDescriptor): the power of the
     // atom's own subject ("counters equal to its power" on the entering
     // creature) and of its target ("+X/+X, where X is that creature's
@@ -1395,8 +1406,18 @@ export const parseTokenSpec = (sentence) => {
         rulesText: [keywords && keywords[0].toUpperCase() + keywords.slice(1), quoted[3].trim().replace(/\.?$/, '.')].filter(Boolean).join('\n') };
     }
   }
-  const cantBlockToken=text.match(/^(create .+? tokens?) with "(This (?:token|creature) can't block\.)"$/i);
-  if(cantBlockToken){const token=parseTokenSpec(cantBlockToken[1]);return token?{...token,rulesText:cantBlockToken[2]}:null;}
+  // EDHREC cluster 284 — and beside keywords (The Raven Man's Bird "with
+  // flying and "This token can't block.""): the keyword line, then the quote.
+  const cantBlockToken=text.match(/^(create .+? tokens?) with (?:(.+?),? and )?"(This (?:token|creature) can't block\.)"$/i);
+  // A keyword phrase this reader does not take (toxic, below) falls through.
+  if(cantBlockToken&&!/^toxic\b/i.test(cantBlockToken[2]||'')){
+    const token=parseTokenSpec(cantBlockToken[2]?`${cantBlockToken[1]} with ${cantBlockToken[2]}`:cantBlockToken[1]);
+    if(token&&token.kind==='token'&&!token.rulesText){
+      const keywords=String(token.keywords||'').trim();
+      return {...token,keywords:'',rulesText:[keywords&&keywords[0].toUpperCase()+keywords.slice(1),cantBlockToken[3]].filter(Boolean).join('\n')};
+    }
+    if(!cantBlockToken[2])return null;
+  }
   // EDHREC cluster 123 — the Phyrexian Mite: "create a 1/1 colorless
   // Phyrexian Mite artifact creature token with toxic 1 and "This token
   // can't block."" (Skrelv's Hive, Mirrex, White Sun's Twilight). The token's
@@ -4056,6 +4077,12 @@ const EFFECT_TEMPLATES = [
     re: /^activate only if you control an? (artifact|creature|enchantment|land|planeswalker)\.?$/i,
     build: m => ({ kind: 'activationCondition', condition: { kind: 'controlsType', type: m[1].toLowerCase() } })
   },
+  // EDHREC cluster 284 — the source's own counters (Luminarch Ascension's
+  // "four or more quest counters").
+  {
+    re: new RegExp(`^activate only if this (?:enchantment|artifact|creature|land|permanent) has ${COUNT_RE} or more ([\\w+/-]+) counters on it\\.?$`, 'i'),
+    build: m => { const n = toCount(m[1]); return Number.isFinite(n) ? { kind: 'activationCondition', condition: { kind: 'sourceCountersAtLeast', counterType: m[2].toLowerCase(), min: n } } : { kind: 'unparsed' }; }
+  },
   // EDHREC — the COUNT form (Inventors' Fair's "three or more artifacts").
   {
     re: new RegExp(`^activate only if you control ${COUNT_RE} or more (artifacts|creatures|enchantments|lands|planeswalkers)\\.?$`, 'i'),
@@ -4684,6 +4711,10 @@ const EFFECT_TEMPLATES = [
   { re: /^the ring tempts you\.?$/i, build: () => ({ kind: 'ringTempts' }) },
   // EDHREC cluster 132 — The Immortal Sun: "At the beginning of your draw step, draw an additional card."
   { re: /^draw an additional card\.?$/i, build: () => ({ kind: 'draw', amount: 1, who: 'you' }) },
+  // EDHREC cluster 284 — Bandit's Talent's level 3: "draw an additional card
+  // for each opponent who has one or fewer cards in hand".
+  { re: /^draw an additional card for each opponent who has (one|two|three|\d+) or fewer cards in hand\.?$/i,
+    build: m => ({ kind: 'draw', amount: 'X', who: 'you', xFrom: { kind: 'opponentsHandAtMost', max: toCount(m[1]) } }) },
   // Control change (0.3.2 T3). Two printed shapes and no more.
   //
   // Silence is the safe answer here more than anywhere else in the compiler: a
@@ -4822,6 +4853,10 @@ const EFFECT_TEMPLATES = [
   // oracle text, so they parse as their own atoms and fold into the preceding
   // gainControl in toMutations.
   { re: /^untap it$/i, build: () => ({ kind: 'untapIt' }) },
+  // EDHREC cluster 284 — "Tap it" (Gyome's "Target creature gains
+  // indestructible until end of turn. Tap it."): the ability's own target;
+  // after the permanent's own grant it is the permanent (tapSelf, folded).
+  { re: /^tap (?:it|him|her)$/i, build: () => ({ kind: 'tapIt' }) },
   // EDHREC — "Untap them." (Valley Floodcaller): the permanents the pump
   // just before it addressed, read off that atom's own GRANT_TEMP at emission
   // (the untapIt precedent one line up).
@@ -9528,11 +9563,13 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 282 — "… gains indestructible until end of turn. Tap it."
   // (Underrealm Lich; "Tap him", Witch-king of Angmar): the permanent the
   // sentence before it granted to taps itself.
-  if (atoms.some(a => a.kind === 'unparsed' && /^tap (?:it|him|her)$/i.test(a.raw || ''))) {
+  // EDHREC cluster 284 — "Tap it" now reads as `tapIt` (the target's); it
+  // stays the permanent's own after its own grant.
+  if (atoms.some(a => a.kind === 'tapIt')) {
     const folded = [];
     atoms.forEach(a => {
       const prev = folded[folded.length - 1];
-      if (a.kind === 'unparsed' && /^tap (?:it|him|her)$/i.test(a.raw || '') && prev?.kind === 'grantKeywordsSelf') folded.push({ kind: 'tapSelf', ...(prev.on ? { on: prev.on } : {}), raw: a.raw });
+      if (a.kind === 'tapIt' && prev?.kind === 'grantKeywordsSelf') folded.push({ kind: 'tapSelf', ...(prev.on ? { on: prev.on } : {}), raw: a.raw });
       else folded.push(a);
     });
     atoms = folded;
@@ -19510,6 +19547,10 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'untapSelf':
         if (sourceCard?.instanceId) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });
+        break;
+      // EDHREC cluster 284 — "Tap it": the ability's own target, nothing without one.
+      case 'tapIt':
+        if (targetId && state && findPermanent(state, targetId)) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: true });
         break;
       // EDHREC cluster 282 — "Tap it" after its own grant (Underrealm Lich).
       case 'tapSelf':
