@@ -45,7 +45,9 @@ const CONDITIONS = [
   [/^you control your commander$/i, () => ({ kind: 'controlsCommander' })],
   [/^an opponent controls an? (planeswalker|creature|artifact|enchantment)$/i, m => ({ kind: 'opponentControls', type: m[1].toLowerCase() })],
   // EDHREC cluster 282 — "As long as it's your turn, …" (and "During your turn, …", staticConditionOf).
-  [/^it['’]s your turn$/i, () => ({ kind: 'yourTurn' })]
+  [/^it['’]s your turn$/i, () => ({ kind: 'yourTurn' })],
+  // EDHREC cluster 305 — Merry, Esquire of Rohan: "as long as it's equipped".
+  [/^it['’]s equipped$/i, () => ({ kind: 'selfEquipped' })]
 ];
 
 /** A condition clause read, or null. */
@@ -76,7 +78,7 @@ export const staticConditionOf = (text) => {
   const condition = clause && readStaticCondition(clause);
   if (!condition) return null;
   // EDHREC cluster 215 — "As long as this creature is monstrous, it has …": "it" is this creature.
-  const own = condition.kind === 'selfMonstrous' || condition.kind === 'selfUntapped' || condition.kind === 'selfCounters' || condition.kind === 'selfEnteredThisTurn' || condition.kind === 'selfRenowned';
+  const own = condition.kind === 'selfMonstrous' || condition.kind === 'selfUntapped' || condition.kind === 'selfCounters' || condition.kind === 'selfEnteredThisTurn' || condition.kind === 'selfRenowned' || condition.kind === 'selfEquipped';
   return { sentence: (own ? sentence.replace(/^it\b/i, 'this creature') : sentence).replace(/\byou control also (get|have)\b/i, 'you control $1'), condition };
 };
 
@@ -109,6 +111,7 @@ export const staticConditionHolds = (condition, state, side, source) => {
     case 'selfMonstrous': return !!source?.monstrous;
     case 'selfEnteredThisTurn': return !!source && source.enteredTurn === turnOrdinal(state);
     case 'selfRenowned': return !!source?.renowned;
+    case 'selfEquipped': return !!source && seatsOf(state).some(s => fieldOf(state, s).some(c => c.attachedTo === source.instanceId && /\bequipment\b/i.test(c.typeLine || '')));
     case 'selfCounters': return (normalizeCounters(source || {})[condition.counterType] || 0) >= condition.min;
     case 'controlCount': return fieldOf(state, side).filter(c => typeRe(condition.type).test(c.typeLine || '')).length >= condition.min;
     case 'controlsCommander': return fieldOf(state, side).some(c => c.isCommander && (c.owner ?? side) === side);

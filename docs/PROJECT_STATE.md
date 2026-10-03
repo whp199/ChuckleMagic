@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.64.0: cluster 305 — Equipment bonuses
+(2026-10-03).** [The milestone](milestones/edhrec-equipment-305.md): Equipment
+bonuses: counts by the Equipment's own name (Excalibur II), every counter on
+the creature (Luxior), +X pumps (Chainsaw, Staff of Titania), artifacts with a
+type grant (Machinist's Arsenal), shared creature types (Stoneforge
+Masterwork), base 1s (Sword of the Squeak); Bilbo's Ring on its controller's
+turn, Prowler's Helm's Walls, and Merry while equipped. Top 3,000 unchanged;
+top 5,000 8,355 → 8,365 served rows (4,134 executable, unchanged). 14,938
+passing tests plus one expected failure across 862 files; the browser drive
+and a four-seat Practice game (114 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: 306 (upkeep payoffs).
+
 **Development checkpoint after 0.64.0: cluster 304 — casting from the top of
 the library (2026-10-03).** [The
 milestone](milestones/edhrec-top-casting-304.md): casting from the top of the

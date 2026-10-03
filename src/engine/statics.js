@@ -71,7 +71,7 @@ import { lifeGainProhibitionOf } from './lifeGainShape';
 import {combatAssignmentShape} from './combatAssignmentShape';
 import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf} from './namedActivations';
 import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
-import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated } from './seats';
+import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated, seatOfPermanent } from './seats';
 import { PLAYER_HEXPROOF_STATIC_RE } from './playerProtection';
 import { manaRetentionOf } from './manaRetention';
 import { refuelClause } from './exhaust';
@@ -584,6 +584,9 @@ const BLOCK_EXCEPT_RE =
   /can'?t be blocked except by creatures with ([\w\s]+?)(?:\.|$)/i;
 
 const blockExceptFrom = (sentence) => {
+  // EDHREC cluster 305 — "can't be blocked except by Walls" (Prowler's Helm).
+  const typed = String(sentence || '').match(/can'?t be blocked except by ([A-Z][a-z]+)s(?:\.|$)/);
+  if (typed && creatureTypeCatalog.types.includes(typed[1])) return { keywords: [], subtypes: [typed[1]] };
   const m = String(sentence || '').match(BLOCK_EXCEPT_RE);
   if (!m) return null;
   const kws = parseKeywords(m[1]);
@@ -1457,6 +1460,13 @@ const pairGrantSources = (field) => (field || []).flatMap(source => {
 const attachGrantSentences = (source, host, state) => {
   const out = [];
   attachClauses(source).forEach(sentence => {
+    // EDHREC cluster 305 — "During your turn, equipped creature has hexproof and
+    // can't be blocked" (Bilbo's Ring): its controller's turn.
+    const during = sentence.match(/^during your turn, (equipped|enchanted) creature (.+)$/i);
+    if (during) { if (state?.activePlayer && state.activePlayer === seatOfPermanent(state, source.instanceId)) out.push(`${during[1]} creature ${during[2]}`); return; }
+    // EDHREC cluster 305 — a trailing condition: "Equipped creature gets +3/+0 as long as it's legendary." (Toralf's Hammer).
+    const trailing = sentence.match(/^(equipped|enchanted) creature (.+?) as long as it['’]s (legendary)$/i);
+    if (trailing) { if (/\blegendary\b/i.test(effectiveTypeLine(host))) out.push(`${trailing[1]} creature ${trailing[2]}`); return; }
     const cond = sentence.match(COND_ATTACH);
     if (!cond) { out.push(sentence); return; }
     const entry = HOST_CONDITIONS
@@ -2494,6 +2504,17 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // EDHREC cluster 169 — "… and loses flying" (Colossus Hammer).
         lostKeywordsOf(sentence).forEach(kw => { rec.lostKeywords = [...new Set([...(rec.lostKeywords || []), kw])]; });
       });
+      // EDHREC cluster 305 — the +X pumps (Chainsaw, Staff of Titania).
+      grantSentences.forEach(sentence => {
+        const pump = attachXPumpOf(sentence);
+        // Opaline Bracers' "+X/+X … counters on this Equipment" is the own-counter pump's (cluster 247).
+        if (!pump || attachOwnCounterPumpOf(sentence)) return;
+        const n = evaluateStaticCount(pump.count, state, side, { statics: out, selfId: source.instanceId, host, source });
+        if (!Number.isFinite(n)) return;
+        const rec = ensure(host.instanceId);
+        if (pump.power) rec.powerDelta += n;
+        if (pump.toughness) rec.toughnessDelta += n;
+      });
       // EDHREC cluster 247 — the pump sized by the attachment's own counters.
       grantSentences.forEach(sentence => {
         const counterType = attachOwnCounterPumpOf(sentence);
@@ -3434,10 +3455,21 @@ export const relativeCountOf = (tail) => {
   if (onSource) return { kind: 'count', metric: 'sourceCounters', counter: onSource[1] };
   const sameName = t.match(/^other ([\w']+) you control with the same name as that creature$/i);
   if (sameName) return { kind: 'count', metric: 'sameNameAsSubject', filter: sameName[1].toLowerCase() };
+  // EDHREC cluster 305 — every counter on the subject (Luxior, Giada's Gift);
+  // a kind of counter on the source called by its name (Excalibur II); the
+  // other creatures sharing a creature type with the subject (Stoneforge
+  // Masterwork); the creatures with a base power or toughness of N (Sword of
+  // the Squeak).
+  if (/^counters? on (?:it|them)$/i.test(t)) return { kind: 'count', metric: 'subjectCounters', counter: '*' };
+  const onNamed = t.match(/^([\w+/-]+) counters? on ([A-Z][\w',. -]*)$/);
+  if (onNamed && !/^(?:It|Them|This)\b/.test(onNamed[2])) return { kind: 'count', metric: 'sourceCounters', counter: onNamed[1] };
+  if (/^other creatures? you control that shares? a creature type with it$/i.test(t)) return { kind: 'count', metric: 'sharesTypeWithSubject' };
+  const baseStat = t.match(/^creatures? you control with base power or toughness (\d+)$/i);
+  if (baseStat) return { kind: 'count', metric: 'baseStatCreatures', n: Number(baseStat[1]) };
   return null;
 };
 
-const RELATIVE_METRICS = new Set(['attachedToSubject', 'subjectCounters', 'sourceCounters', 'sameNameAsSubject']);
+const RELATIVE_METRICS = new Set(['attachedToSubject', 'subjectCounters', 'sourceCounters', 'sameNameAsSubject', 'sharesTypeWithSubject', 'baseStatCreatures']);
 
 /**
  * EDHREC cluster 138 — what an attach sentence says that no arm reads: its
@@ -3468,10 +3500,21 @@ export const attachSentenceRest = (sentence) => {
     .replace(/\bannihilator \d+\b/gi, ' ')
     .replace(/\b(?:is )?goaded\b/gi, ' ')
     .replace(/\b(?:is )?an? [\w' -]+? in addition to its other types\b/gi, ' ')
-    .replace(/\bcan't be blocked(?: by creatures with power \d+ or less)?/gi, ' ');
+    .replace(/\bcan't be blocked(?: by creatures with power \d+ or less| except by [A-Z][a-z]+s)?/gi, ' ');
   for (const kw of KEYWORD_WORDS) s = s.replace(new RegExp(`\\b${escapeRe(kw)}\\b`, 'gi'), ' ');
   // EDHREC cluster 169 — "loses <keyword>" is read (Colossus Hammer).
   return s.replace(/\b(?:and|has|have|gains?|is|loses?)\b|,/gi, ' ').replace(/\s+/g, ' ').trim();
+};
+
+// EDHREC cluster 305 — "Equipped creature gets +X/+0, where X is the number of
+// rev counters on this Equipment" (Chainsaw) and "+X/+X, where X is the
+// number of Forests you control" (Staff of Titania): { power, toughness, count }.
+export const attachXPumpOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/\.$/, '').replace(/[‘’]/g, "'")
+    .match(/^(?:equipped|enchanted) creature gets \+(X|0)\/\+(X|0), where X is (?:the number of )?(.+)$/i);
+  if (!m || (m[1] !== 'X' && m[2] !== 'X')) return null;
+  const count = relativeCountOf(m[3]) || parseCountPhrase(m[3]);
+  return count ? { power: m[1] === 'X', toughness: m[2] === 'X', count } : null;
 };
 
 /** EDHREC cluster 138 — an attach sentence's base P/T: {power, toughness, count?, tail?}, or null. */
@@ -3535,8 +3578,18 @@ export const evaluateStaticCount = (count, state, side, { statics = null, selfId
   if (!count) return null;
   if (!RELATIVE_METRICS.has(count.metric)) return evaluateCount(count, state, side, { statics, selfId });
   if (count.metric === 'sourceCounters') return source ? (normalizeCounters(source)[count.counter] || 0) : null;
+  // EDHREC cluster 305 — the printed base of the creatures on the source's side (Sword of the Squeak).
+  if (count.metric === 'baseStatCreatures') return (state[zoneKey(side, 'Battlefield')] || []).filter(c => !c.phasedOut &&
+    /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && (Number(c.power) === count.n || Number(c.toughness) === count.n)).length;
   if (!host) return null;
-  if (count.metric === 'subjectCounters') return normalizeCounters(host)[count.counter] || 0;
+  if (count.metric === 'subjectCounters') return count.counter === '*'
+    ? Object.values(normalizeCounters(host)).reduce((n, v) => n + Math.max(0, Number(v) || 0), 0)
+    : normalizeCounters(host)[count.counter] || 0;
+  if (count.metric === 'sharesTypeWithSubject') {
+    const types = creatureTypeNames(host, statics);
+    return types.length ? (state[zoneKey(side, 'Battlefield')] || []).filter(c => c.instanceId !== host.instanceId && !c.phasedOut &&
+      /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && creatureTypeNames(c, statics).some(type => types.includes(type))).length : 0;
+  }
   if (count.metric === 'attachedToSubject') {
     return allOf(state, 'Battlefield').filter(c => !c.phasedOut && c.attachedTo === host.instanceId &&
       count.filter.some(w => new RegExp(`\\b${w}\\b`, 'i').test(effectiveTypeLine(c, statics)))).length;
@@ -3581,7 +3634,8 @@ const attachForEachOf = (sentence) => {
   // (Ethereal Armor's first strike), and may be one of the subject-relative
   // counts (Lion Sash's counters on this Equipment). Returns { count, tail },
   // or null; a count nobody can read leaves `count` null.
-  const m = s.match(/\bfor each (.+?)(?:,? and (?:has|gains?) (.+))?$/i);
+  // EDHREC cluster 305 — and ", and is an Artificer in addition to its other types" (Machinist's Arsenal).
+  const m = s.match(/\bfor each (.+?)(?:,? and (?:has|gains?|is) (.+))?$/i);
   if (!m) return null;
   if (FOR_EACH_ATTACHED.test(s)) return null;
   const count = parseCountPhrase(m[1]) || relativeCountOf(m[1]);
@@ -4585,6 +4639,8 @@ export const ownsStaticGrant = (card) => {
   // asked by probe on a board where the count is non-zero — see
   // attachClauseServed for why an empty board cannot answer this.
   if (attachClauses(card).some(s => attachForEachOf(s) && attachClauseServed(s))) return true;
+  // EDHREC cluster 305 — the +X pumps and the "During your turn" grants, asked the same way.
+  if (attachClauses(card).some(s => (attachXPumpOf(s) || /^during your turn, (?:equipped|enchanted) creature /i.test(s)) && attachClauseServed(s))) return true;
   // EDHREC cluster 247 — MIRRORS the scan's own-counter attach pump (Opaline Bracers).
   if (attachClauses(card).some(s => attachOwnCounterPumpOf(s))) return true;
 
@@ -4938,7 +4994,19 @@ export const attachClauseServed = (sentence) => {
   // …and a counter on the source for "for each +1/+1 counter on this
   // Equipment" (Lion Sash).
   if (forEach?.count?.metric === 'sourceCounters') source.counters = { [forEach.count.counter]: 1 };
-  return grantsAnything(computeStatics({ playerBattlefield: [source, host, ...extras], aiBattlefield: [], playerLife: 40, aiLife: 40 })
+  // EDHREC cluster 305 — the same for the +X pumps (Chainsaw's rev counters,
+  // Staff of Titania's Forests), a counter on the host (Luxior), and its
+  // controller's turn ("During your turn", Bilbo's Ring).
+  const xPump = attachXPumpOf(s);
+  if (xPump?.count?.metric === 'sourceCounters') source.counters = { [xPump.count.counter]: 1 };
+  const counted = forEach?.count || xPump?.count;
+  const probedHost = counted?.metric === 'subjectCounters' ? { ...host, counters: { [counted.counter === '*' ? '+1/+1' : counted.counter]: 1 } }
+    : counted?.metric === 'sharesTypeWithSubject' ? { ...host, typeLine: 'Legendary Creature — Soldier' } : host;
+  const land = xPump ? [{ instanceId: '__probe_land__', name: 'Probe Land', typeLine: 'Land — Forest', rulesText: '', counters: 0, colors: ['G'] }] : [];
+  // …and a creature the count can see: one sharing the host's type (Stoneforge Masterwork), a 1/1 (Sword of the Squeak).
+  if (['sharesTypeWithSubject', 'baseStatCreatures'].includes(counted?.metric))
+    land.push({ ...host, instanceId: '__probe_kin__', name: 'Probe Kin', typeLine: 'Creature — Soldier', power: '1', toughness: '1', attachedTo: undefined });
+  return grantsAnything(computeStatics({ playerBattlefield: [source, probedHost, ...extras, ...land], aiBattlefield: [], playerLife: 40, aiLife: 40, activePlayer: 'player' })
     .get(host.instanceId));
 };
 

@@ -12,6 +12,7 @@ import {validDamageAssignments,lethalAssignment} from '../engine/combatDistribut
 import { minBlockersOf, blocksOnlyFlyingOf } from '../engine/combatLimitShape';
 import { protectiveDivision } from '../engine/banding';
 import { toxicTotal } from '../engine/toxic';
+import { creatureTypeNames } from '../engine/creatureTypeEffects';
 
 /**
  * Resolves combat for one attacking side.
@@ -259,7 +260,11 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   const rec = staticsMap && typeof staticsMap.get === 'function'
     ? staticsMap.get(attacker?.instanceId) : null;
   const except = rec?.blockExcept;
-  if (except && !except.keywords.some(kw => hasKeywordWithStatics(blocker, kw, staticsMap))) {
+  // EDHREC cluster 305 — or by a creature type (Prowler's Helm's Walls).
+  if (except?.subtypes?.length) {
+    if (!creatureTypeNames(blocker, staticsMap).some(t => except.subtypes.includes(t)))
+      return `"${attacker.name}" can't be blocked except by ${except.subtypes.map(t => `${t}s`).join(' or ')} — "${blocker.name}" isn't one.`;
+  } else if (except && !except.keywords.some(kw => hasKeywordWithStatics(blocker, kw, staticsMap))) {
     const list = except.keywords.map(k => k[0].toUpperCase() + k.slice(1)).join(' or ');
     return `"${attacker.name}" can't be blocked except by creatures with ${list} — "${blocker.name}" has neither.`;
   }
