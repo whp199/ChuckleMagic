@@ -70,6 +70,12 @@ export const eventAmountOf = (eventType, payload = {}, ability = null) => {
     case 'playerAttack': return finite(p.attackerCount);
     // EDHREC cluster 295 — the cards one discard discarded (Magmakin Artillerist).
     case 'cardsDiscarded': return finite(p.count);
+    // EDHREC cluster 297 — the cards one mill put into graveyards ("that many":
+    // the nonland ones when the trigger counts those, Screeching Scorchbeast).
+    case 'milled': {
+      const cards = Array.isArray(p.milledCards) ? p.milledCards : null;
+      return cards ? (/\bnonland\b/i.test(ability?.trigger || '') ? cards.filter(c => !/\bland\b/i.test(c?.typeLine || '')).length : cards.length) : null;
+    }
     // EDHREC cluster 296 — what a reflexive ability's gate paid (Electro's {X}).
     case 'reflexive': return finite(p.paid);
     default: return null;
@@ -97,7 +103,7 @@ export const eventFactsOf = (triggerContext, ability = null) => {
 // damage dealt or received, counters put. Read off the text so the parser's
 // leaf answers stay free of the trigger bus.
 // EDHREC cluster 295 — and a discard of one or more cards (how many it discarded).
-const AMOUNT_TRIGGER = /\bis prevented\b|\bdiscards? one or more cards\b|\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more [\w+/-]+ counters? on\b|^whenever one or more [^,]+ you control(?: with power \d+ or greater)? attack$/i;
+const AMOUNT_TRIGGER = /\bis prevented\b|\bdiscards? one or more cards\b|\bcards are milled\b|\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more [\w+/-]+ counters? on\b|^whenever one or more [^,]+ you control(?: with power \d+ or greater)? attack$/i;
 // EDHREC cluster 296 — a reflexive payoff's "that much" is its own (what its
 // gate paid), not the outer trigger's event's.
 const flat = effects => (effects || []).flatMap(e => [e, ...(Array.isArray(e?.then) && e.kind !== 'whenYouDo' ? flat(e.then) : [])]);

@@ -131,6 +131,12 @@ const EVENT_PATTERNS = [
   [/\bbecomes the target of\b/i, 'becameTarget'],
   [/\bbecomes blocked\b/i, 'becomesBlocked'],
   [/whenever a player mills one or more creature cards/i, 'milled'],
+  // EDHREC cluster 297 — "Whenever one or more nonland cards are milled" (The
+  // Wise Mothman, Mirelurk Queen, Screeching Scorchbeast): any player's mill.
+  [/^whenever one or more nonland cards are milled$/i, 'milled'],
+  // EDHREC cluster 297 — "Whenever a player attacks you with one or more
+  // creatures" (Struggle for Project Purity's Enclave): once per attacker.
+  [/^whenever (?:a player|an opponent) attacks you with one or more creatures$/i, 'playerAttack'],
   // 0.4.3 Z5 — "whenever a land YOU CONTROL enters" must match too, and this
   // is a shipped bug rather than a new wording. 0.4.2 Y1a strips the italic
   // ability word before classification, which removed the literal "Landfall"
@@ -852,7 +858,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // Bombshell: its own control by a player other than its owner.
   if (eventType === 'unblockedOnYou') return !!subjectController && subjectController !== controller && (ctx.defender ?? ctx.payload?.defender) === controller;
   if (eventType === 'nonOwnerControl') return !!subject && subject.instanceId === card?.instanceId && !!controller && ownerOf(card, controller) !== controller;
-  if (eventType === 'milled') return (ctx.milledCards || []).some(c => /\bcreature\b/i.test(c.typeLine || ''));
+  if (eventType === 'milled') return (ctx.milledCards || []).some(c => /\bnonland\b/i.test(ability.trigger || '') ? !/\bland\b/i.test(c.typeLine || '') : /\bcreature\b/i.test(c.typeLine || ''));
   if (ability.opponentOwnedEntry) return eventType === 'etb' && controller === subjectController &&
     opponentsOf(ctx.state, controller).includes(subject?.owner) &&
     !/\bland\b/i.test(effectiveTypeLine(subject, ctx.state && computeStatics(ctx.state)));
@@ -917,6 +923,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (eventType === 'graveyardLeft') return subjectController === controller &&
     (!/\bcreature cards\b/i.test(ability.trigger || '') || (ctx.creatureCount ?? ctx.payload?.creatureCount ?? 0) > 0);
   // EDHREC cluster 166 — Akiri: a player attacked by one or more equipped creatures.
+  if (eventType === 'playerAttack' && /^whenever (?:a player|an opponent) attacks you with one or more creatures$/i.test(ability.trigger || ''))
+    return (ctx.defender ?? ctx.payload?.defender) === controller && !!subjectController && subjectController !== controller;
   if (eventType === 'playerAttack' && /^whenever you attack a player with one or more equipped creatures$/i.test(ability.trigger || ''))
     return subjectController === controller && !!(ctx.equippedAttacker ?? ctx.payload?.equippedAttacker);
   if (ability.playerAttack === 'enchanted') return eventType === 'playerAttack' && !!ctx.defender && card.attachedToPlayer === ctx.defender;

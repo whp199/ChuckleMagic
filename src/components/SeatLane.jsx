@@ -6,6 +6,7 @@ import CardWidget from './CardWidget';
 import KeywordBadges from './KeywordBadges';
 import AttachmentFan from './AttachmentFan';
 import PlayerNameplate from './PlayerNameplate';
+import { PLAYER_COUNTER_NOTES, otherPlayerCounters } from './playerCounterChips';
 import { MANA_COLORS, normalizeCounters, counterTypeMeta } from '../services/rules';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { stackPermanents } from '../services/stackPermanents';
@@ -295,6 +296,8 @@ function SeatLane({
   commandZone,
   cmdDamage = 0,
   poison = 0,
+  // EDHREC cluster 297 — the seat's other player counters (energy, rad).
+  playerCounters = null,
   manaPool,
   library,
   graveyard,
@@ -714,6 +717,9 @@ function SeatLane({
           <span style={{ fontSize: '0.9rem', fontWeight: 900, fontFamily: 'Outfit', color: life <= 10 ? '#fb7185' : accent, lineHeight: 1 }}>{life}</span>
           {poison > 0 && <span data-cm-poison={seatId} title="Ten or more poison counters causes a loss."
             style={{fontSize:'0.52rem',fontWeight:800,color:'#a3e635'}}>Poison {poison}/10</span>}
+          {otherPlayerCounters(playerCounters).map(([kind, n]) => <span key={kind} data-cm-player-counter={`${seatId}:${kind}`}
+            title={PLAYER_COUNTER_NOTES[kind] || `${n} ${kind} counter${n === 1 ? '' : 's'}`}
+            style={{fontSize:'0.52rem',fontWeight:800,color:kind === 'rad' ? '#fde047' : '#e2e8f0'}}>{kind[0].toUpperCase() + kind.slice(1)} {n}</span>)}
           <span style={{ fontSize: '0.56rem', fontWeight: 700, color: 'var(--text-muted)' }}>hand {hand.length}</span>
           {prompt && (
             <span className="nameplate-chip" data-cm-choose-seat={seatId}
@@ -848,6 +854,7 @@ function SeatLane({
               tax={commandZone.additional?.length ? 0 : commandZone.taxCount}
               cmdDamage={cmdDamage}
               poison={poison}
+              counters={playerCounters}
               floating={floating}
               onLifeChange={(amt) => handlers.lifeChange(seatId, amt)}
               hasPriority={hasPriority}
@@ -1069,6 +1076,7 @@ function SeatLane({
           tax={commandZone.additional?.length ? 0 : commandZone.taxCount}
           cmdDamage={cmdDamage}
           poison={poison}
+          counters={playerCounters}
           floating={floating}
           onLifeChange={(amt) => handlers.lifeChange(seatId, amt)}
           hasPriority={hasPriority}

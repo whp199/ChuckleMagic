@@ -72,6 +72,7 @@ import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch } from './events';
 import { interveningConditionHolds } from './abilityTriggers';
+import { stackRadTrigger, radCountersOf } from './radCounters';
 import { cantBeSacrificed } from './selfRestrictions';
 import { spellCantBeCountered } from './uncounterable';
 import {orderNewControllerTriggers} from './triggerOrder';
@@ -305,7 +306,10 @@ export const beginPhaseTriggers = (state, ctx = {}) => {
   const latched = { ...state, phaseTriggersFiredFor: key };
   const withUntaps=['upkeep','beginCombat'].includes(event)?stackPendingUntapTriggers(latched):latched;
   const base = event === 'firstMain' ? advanceSagas(withUntaps, state.activePlayer, ctx) : withUntaps;
-  return orderSimultaneousTriggers(emitEvent(base, { type: event, controller: state.activePlayer }, ctx).state,state.stack);
+  // EDHREC cluster 297 — the active player's rad counters trigger as the
+  // precombat main phase begins, with the phase's other triggers.
+  const fired = emitEvent(base, { type: event, controller: state.activePlayer }, ctx).state;
+  return orderSimultaneousTriggers(event === 'firstMain' ? stackRadTrigger(fired, state.activePlayer) : fired, state.stack);
 };
 
 /**
@@ -5393,6 +5397,27 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if(!mut.heads)for(let i=0;i<result.wins;i+=1){
             const fired=emitEvent({...updated,logHistory:logs.splice(0)},{type:'coinFlipWon',controller:me,subject:null},{...ctx,deferTriggerAnnouncement:true});
             logs.push(...fired.state.logHistory);updated={...fired.state,logHistory:[]};
+          }
+          break;
+        }
+        // EDHREC cluster 297 — the rad counters' trigger resolving: mill as many
+        // cards as the player has rad counters (now), then for each nonland
+        // card milled, 1 life and a rad counter.
+        case 'RAD_MILL': {
+          const seat=asSeat(mut.controller||controller,'ai'),rad=radCountersOf(updated,seat);
+          if(!rad||!liveSeats(updated).includes(seat)){logs.push(`[Rad] ${labelFor(seat)} has no rad counters.`);break;}
+          const libKey=zoneKey(seat,'Library'),library=updated[libKey]||[];
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'MILL',controller:seat,amount:rad}],seat,{...ctx,resolvingCard:null});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          const milled=library.slice(0,library.length-(updated[libKey]||[]).length);
+          const nonland=milled.filter(c=>!/\bland\b/i.test(c.typeLine||'')).length;
+          logs.push(`[Rad] ${labelFor(seat)} mills ${milled.length} for ${rad} rad counter(s): ${nonland} nonland — ${nonland} life and ${nonland} rad counter(s) lost.`);
+          if(nonland>0){
+            const counters=playerCountersOf(updated,seat),left=Math.max(0,(counters.rad||0)-nonland);
+            const {rad:_spent,...rest}=counters;
+            updated.playerCounters={...(updated.playerCounters||{}),[seat]:left>0?{...rest,rad:left}:rest};
+            updated=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'CHANGE_LIFE',target:seat,amount:-nonland}],seat,{...ctx,resolvingCard:null});
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           }
           break;
         }

@@ -4,11 +4,13 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster294';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-294-298', fixtures: ['edhrec-reflexive-294', 'edhrec-discard-batches-295', 'edhrec-reflexive-payments-296'] });
+const t = await openTable({ scenario: 'keywords-294-298', fixtures: ['edhrec-reflexive-294', 'edhrec-discard-batches-295', 'edhrec-reflexive-payments-296', 'edhrec-rad-counters-297'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 const option = async re => { await button(re); await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve'); await button('/^Resolve [(]1/'); };
+// Passes priority (and steps on) for the human until `condition` holds.
+const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   let s;
@@ -137,4 +139,32 @@ try {
   assert.match(JSON.stringify(angel), /Angel/, 'an Angel');
   assert.equal(s.playerCounters?.player?.energy || 0, 0, 'three energy paid');
   console.log("PASS 296b: Guide of Souls — the human pays three energy as they attack: two +1/+1 counters and a flying counter on the Grizzly Bears, now an Angel.");
+  // 297a — rad counters: the human starts their turn with three rad counters;
+  // after the draw, the precombat main phase's rad trigger mills three
+  // (Plains, Hill Giant, Divination): two nonland — 2 life and 2 rad counters.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Plains'], library: ['Island', 'Plains', 'Hill Giant', 'Divination', 'Island', 'Island', 'Island', 'Island'] },
+    { phase: 'upkeep', playerCounters: { player: { rad: 3 } } });
+  s = await t.raw();
+  const radLife = s.playerLife;
+  await walk(`s.currentPhase==='main1'&&!s.stack.length&&s.playerGraveyard.length===3`, 'the rad mill', 45000);
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerGraveyard.map(c => c.name), ['Plains', 'Hill Giant', 'Divination'], 'three milled after the draw');
+  assert.equal(s.playerLife, radLife - 2, 'two nonland: 2 life');
+  assert.equal(s.playerCounters?.player?.rad, 1, 'two rad counters lost');
+  // The counter left shows on the human's plate.
+  assert.equal(await t.cdp.evaluate(`return document.querySelector('[data-cm-player-counter="player:rad"]')?.textContent.trim()||null;`), 'Rad 1', 'the rad chip');
+  await shot('297-rad-mill');
+  console.log('PASS 297a: rad counters — at the human\'s precombat main phase three rad counters mill three; two nonland cost 2 life and 2 rad counters.');
+
+  // 297b — Mirelurk Queen: the human casts it and chooses AI3 for its two rad counters.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Mirelurk Queen'], battlefield: ['Island', 'Forest', 'Forest', 'Forest', 'Forest'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Mirelurk Queen')");
+  await t.progress('!!s.pendingPlayerChoice', 'the player');
+  await t.act("choosePlayer('ai3')");
+  await t.progress(`!s.stack.length&&!p&&!s.pendingPlayerChoice&&(s.playerCounters?.ai3?.rad||0)===2`, 'the rad counters');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!(s.playerCounters?.ai?.rad) && !(s.playerCounters?.ai2?.rad), 'only AI3');
+  console.log("PASS 297b: Mirelurk Queen — the human chooses AI3, who gets two rad counters.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

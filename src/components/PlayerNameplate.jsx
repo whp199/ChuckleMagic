@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import PortraitPreview from './PortraitPreview';
+import { PLAYER_COUNTER_NOTES, otherPlayerCounters } from './playerCounterChips';
 
 // Arena-style nameplate pinned to a battlefield row corner: avatar, life orb,
 // and the status chips (commander tax, commander damage, floating mana) that
@@ -38,6 +39,8 @@ export default function PlayerNameplate({
   tax = 0,
   cmdDamage = 0,
   poison = 0,
+  // EDHREC cluster 297 — the player's other counters (energy, experience, rad).
+  counters = null,
   floating = [],  // [{ color, count }]
   onLifeChange,   // optional (amt) => void
   avatarUrl = null,
@@ -70,6 +73,7 @@ export default function PlayerNameplate({
   cmdRows = null,
   prompt = null
 }) {
+  const otherCounters = otherPlayerCounters(counters);
   const [hover, setHover] = useState(null);   // the mouseenter position, or null
   const [cmdHover, setCmdHover] = useState(false);
   const isAI = side !== 'player';
@@ -211,6 +215,13 @@ export default function PlayerNameplate({
               Poison {poison}/10
             </span>
           )}
+          {otherCounters.map(([kind, n]) => (
+            <span key={kind} className="nameplate-chip" data-cm-player-counter={`${side}:${kind}`}
+              title={PLAYER_COUNTER_NOTES[kind] || `${n} ${kind} counter${n === 1 ? '' : 's'}`}
+              style={{ color: kind === 'rad' ? '#fde047' : '#e2e8f0', border: `1px solid ${kind === 'rad' ? 'rgba(253, 224, 71, 0.45)' : 'rgba(226, 232, 240, 0.35)'}` }}>
+              {kind[0].toUpperCase() + kind.slice(1)} {n}
+            </span>
+          ))}
           {cmdDamage > 0 && (
             <span className="nameplate-chip" title="Highest combat damage from a single commander (21 loses the game)"
               onMouseEnter={cmdRows && cmdRows.length > 0 ? () => setCmdHover(true) : undefined}
@@ -260,7 +271,7 @@ export default function PlayerNameplate({
               choose{prompt.hotkey ? ` · ${prompt.hotkey}` : ''}
             </span>
           )}
-          {!subtitle && tax === 0 && cmdDamage === 0 && poison === 0 && floating.length === 0 && (
+          {!subtitle && tax === 0 && cmdDamage === 0 && poison === 0 && otherCounters.length === 0 && floating.length === 0 && (
             <span style={{ fontSize: '0.58rem', color: 'var(--text-subtle)', fontWeight: 600 }}>
               {isActive ? 'Active turn' : 'Waiting'}
             </span>

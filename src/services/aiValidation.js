@@ -1286,6 +1286,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //   STACK_REFLEXIVE    a reflexive ability (EDHREC cluster 294): it
       //                      triggers only once its gate was done, a fact
       //                      about a payment no model may assert
+      //   RAD_MILL           rad counters (EDHREC cluster 297): the game's own
+      //                      trigger, sized by the counters as it resolves
       //   RETURN_RESOLVING_SPELL_TO_HAND marks the engine's own resolving spell
       //   FINISH_DIG         applies an engine-owned private library choice
       //   GRANT_PERMANENT_ABILITIES carries parsed, timestamped abilities supplied by a resolving engine effect

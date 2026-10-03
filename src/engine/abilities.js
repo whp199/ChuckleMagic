@@ -5274,10 +5274,11 @@ const EFFECT_TEMPLATES = [
     re: /^all creatures get ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
     build: (m) => ({ kind: 'massPump', audience: 'all', filter: null, power: parseInt(m[1], 10), toughness: parseInt(m[2], 10) })
   },
+  // EDHREC cluster 297 — and "twice -X/-X" (Nuclear Fallout).
   {
-    re: /^each creature gets ([+-])X\/([+-])X until end of turn\.?$/i,
+    re: /^each creature gets (twice )?([+-])X\/([+-])X until end of turn\.?$/i,
     build: (m) => ({ kind: 'massPump', audience: 'all', filter: null, power: 'X', toughness: 'X',
-      powerSign: m[1] === '-' ? -1 : 1, toughnessSign: m[2] === '-' ? -1 : 1, xFrom: { kind: 'ownX' } })
+      powerSign: m[2] === '-' ? -1 : 1, toughnessSign: m[3] === '-' ? -1 : 1, xFrom: { kind: 'ownX' }, ...(m[1] ? { times: 2 } : {}) })
   },
   // EDHREC cluster 107 — Finale of Devastation's threshold rider: "If X is
   // 10 or more, creatures you control get +X/+X and gain haste until end of
@@ -5432,6 +5433,23 @@ const EFFECT_TEMPLATES = [
   {
     re: /^(?:you )?get (an?|one|two|three|\d+) (experience|energy) counters?\.?$/i,
     build: (m) => ({ kind: 'playerCounter', counterType: m[2].toLowerCase(), amount: toCount(m[1]) ?? 1 })
+  },
+  // EDHREC cluster 297 — rad counters (Fallout): "each player gets a rad
+  // counter", "target player gets two rad counters", "they get four rad
+  // counters", "(you may) get two rad counters", "each opponent gets a number
+  // of rad counters equal to its power", and an attacker's "twice that many".
+  {
+    re: /^(?:(each player|each opponent|target player|target opponent|they|that player|you) )?gets? (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+|X) rad counters?\.?$/i,
+    build: (m) => ({ kind: 'radCounters', ...RAD_AUDIENCES[String(m[1] || 'you').toLowerCase()],
+      ...(/^x$/i.test(m[2]) ? { amount: 'X', xFrom: { kind: 'ownX' } } : { amount: toCount(m[2]) ?? 1 }) })
+  },
+  {
+    re: /^each opponent gets a number of rad counters equal to (?:its|this creature['’]s) power\.?$/i,
+    build: () => ({ kind: 'radCounters', who: 'opponent', scope: 'each', amount: 'X', xFrom: { kind: 'selfPower' } })
+  },
+  {
+    re: /^that player gets twice that many rad counters\.?$/i,
+    build: () => ({ kind: 'radCounters', who: 'subjectController', amount: 'X', xFrom: { kind: 'eventAmount' }, times: 2 })
   },
   // 0.7.4 T7 — the SELF form: "This creature gains indestructible until end
   // of turn" (Arco-Flagellant's Endurant). Same closed keyword set; the
@@ -8975,6 +8993,11 @@ const splitSearchAtomOf = (text) => {
 };
 export const soleSplitSearch = (ability) => (ability?.effects?.length === 1 && ability.effects[0].kind === 'splitSearch' ? ability.effects[0] : null);
 
+// EDHREC cluster 297 — whose rad counters, in the audience specs every player
+// atom resolves through (engine/decisions.js audiencesFor).
+const RAD_AUDIENCES = { 'each player': { who: 'each' }, 'each opponent': { who: 'opponent', scope: 'each' },
+  'target player': { who: 'target', scope: 'player' }, 'target opponent': { who: 'opponent', scope: 'target' },
+  they: { who: 'opponent', scope: 'damaged' }, 'that player': { who: 'opponent', scope: 'damaged' }, you: { who: 'you' } };
 // EDHREC cluster 294 — a reflexive sacrifice gate's payoff names the creature
 // the gate sacrificed: "that creature's power" (Ziatora), and Minsc & Boo's
 // "X damage …, where X is that creature's power. If the sacrificed creature
@@ -15951,7 +15974,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // EDHREC cluster 288 — and Resurrection Orb's delayed return
 // ('returnSubjectNextEndStep'): a death trigger, stacked beside the others
 // the same death raised (Fiendlash's), never resolved inside the SBA.
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -18208,8 +18231,9 @@ export const toMutations = (ability, ctx = {}) => {
             break;
           }
           if (x === 0 && !e.keywords?.length && !e.protection?.length) { logX0(); break; }
-          power = e.power === 'X' ? (e.powerSign || 1) * x : e.power;
-          toughness = e.toughness === 'X' ? (e.toughnessSign || 1) * x : e.toughness;
+          // EDHREC cluster 297 — "twice -X/-X" (Nuclear Fallout).
+          power = e.power === 'X' ? (e.powerSign || 1) * x * (e.times || 1) : e.power;
+          toughness = e.toughness === 'X' ? (e.toughnessSign || 1) * x * (e.times || 1) : e.toughness;
         }
         out.push(e.kind === 'massPump'
           ? { type: 'GRANT_TEMP', cardIds: ids, tempPower: power, tempToughness: toughness,
@@ -20026,6 +20050,21 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       // EDHREC cluster 294 — the gate before this was done: its reflexive
       // ability triggers (STACK_REFLEXIVE), with what the gate recorded.
+      // EDHREC cluster 297 — rad counters on each seat the atom addresses.
+      case 'radCounters': {
+        const n = Number.isFinite(e.amount) ? e.amount : resolveXAmount(e.xFrom, xctx);
+        const amount = Number.isFinite(n) ? Math.max(0, n) * (e.times || 1) : null;
+        if (amount === null) break;
+        if (amount === 0) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'This ability'}: no rad counters.` }); break; }
+        const seats = e.who === 'subjectController' ? (isSeatId(ctx.subjectController) ? [ctx.subjectController] : null) : seatsFor(e, e, 'mill');
+        if (!seats) break;
+        seats.forEach(seat => out.push({ type: 'ADD_PLAYER_COUNTER', target: seat, counterType: 'rad', amount }));
+        break;
+      }
+      // EDHREC cluster 297 — the rad counters' own trigger (engine/radCounters.js).
+      case 'radMill':
+        out.push({ type: 'RAD_MILL', controller: asSeat(controller, 'ai') });
+        break;
       case 'reflexive':
         // A may's payoff triggers only when its instruction did something
         // (Balrog's card already gone from the graveyard exiles nothing).

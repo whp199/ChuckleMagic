@@ -1,5 +1,20 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.62.0: cluster 297 — rad counters
+(2026-10-03).** [The milestone](milestones/edhrec-rad-counters-297.md): rad
+counters (Fallout) are a player's counters whose own trigger mills that many
+at the precombat main phase, each nonland card milled costing 1 life and a rad
+counter; each player, each opponent, a target player, "you" and a combat
+trigger's player get them (The Wise Mothman, Mirelurk Queen, Feral Ghoul,
+Screeching Scorchbeast, Tato Farmer, Glowing One, Nuclear Fallout, Struggle
+for Project Purity's Enclave); "Whenever one or more nonland cards are milled"
+triggers; player counters show on each plate. Top 3,000 5,398 → 5,399 served
+rows (2,739 executable, unchanged); top 5,000 4,097 → 4,103 and 8,281 → 8,291.
+14,817 passing tests plus one expected failure across 854 files; the browser
+drive and a four-seat Practice game (193 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: 298 (Courts and the
+monarch), then release 0.63.0.
+
 **Development checkpoint after 0.62.0: cluster 296 — reflexive payments
 (2026-10-03).** [The milestone](milestones/edhrec-reflexive-payments-296.md):
 a reflexive ability after a payment its payer sizes ({X}, "any amount of {R}")

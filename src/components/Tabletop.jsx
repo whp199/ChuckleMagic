@@ -458,6 +458,8 @@ const stableLiveViews = createLiveViewMemo();
 // instance each: a `|| []` written inline is a new array per render.
 const EMPTY_LIST = Object.freeze([]);
 const EMPTY_COMMAND_ZONE = Object.freeze({ inZone: false, commander: null, taxCount: 0 });
+// EDHREC cluster 297 — a seat with no player counters, one instance (the lane memo).
+const EMPTY_PLAYER_COUNTERS = Object.freeze({});
 // EDHREC cluster 271 — a seat's protection row with Serra's Emissary's card
 // types folded in ({ ...row, types: ['creatures'] }), the same object while
 // neither changes, so a memoised lane is not re-rendered for nothing.
@@ -11204,6 +11206,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       commandZone: gameState[zoneKey(seatId, 'CommandZone')] || EMPTY_COMMAND_ZONE,
       cmdDamage: view.cmdDamage,
       poison: view.poison,
+      playerCounters: gameState.playerCounters?.[seatId] || EMPTY_PLAYER_COUNTERS,
       manaPool: gameState[zoneKey(seatId, 'ManaPool')],
       library: gameState[zoneKey(seatId, 'Library')] || EMPTY_LIST,
       graveyard: gameState[zoneKey(seatId, 'Graveyard')] || EMPTY_LIST,
@@ -12368,6 +12371,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             life={aiLife}
             protection={protectionWithTypes(gameState, 'ai')}
             poison={playerCountersOf(gameState,'ai').poison || 0}
+            playerCounters={gameState.playerCounters?.ai || EMPTY_PLAYER_COUNTERS}
             phasedOutCount={(gameState.aiPhasedOut || []).length}
             commandZone={aiCommandZone}
             cmdDamage={Math.max(0, ...Object.values(gameState.commanderDamage?.ai || {}), 0)}
@@ -12846,6 +12850,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             life={playerLife}
             protection={protectionWithTypes(gameState, 'player')}
             poison={playerCountersOf(gameState,'player').poison || 0}
+            playerCounters={gameState.playerCounters?.player || EMPTY_PLAYER_COUNTERS}
             phasedOutCount={(gameState.playerPhasedOut || []).length}
             commandZone={playerCommandZone}
             cmdDamage={Math.max(0, ...Object.values(gameState.commanderDamage?.player || {}), 0)}
