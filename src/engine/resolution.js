@@ -3186,21 +3186,28 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // target that left or stopped being the controller's creature is skipped;
   // its share is not redistributed (CR 601.2d: the division was fixed at
   // activation); none left fizzles the ability.
-  if (card.isAbility && card.ability && distributeCountersShape(card.ability)) {
+  // EDHREC cluster 298 — and a trigger's (Court of Garenbrig): anyone's
+  // creatures when it says so, none chosen allowed ("up to two"), then what
+  // follows it in the ability, read after the counters are placed.
+  if ((card.isAbility || card.isTrigger) && card.ability && distributeCountersShape(card.ability)) {
     const shape = distributeCountersShape(card.ability);
     const announced = [...new Set(item.targetCardIds?.length ? item.targetCardIds : (item.targetCardId ? [item.targetCardId] : []))];
     const statics = computeStatics(state);
     const live = announced.filter(id => {
       const found = findPermanent(state, id);
-      return found && !found.card.phasedOut && found.seat === controller && /\bcreature\b/i.test(effectiveTypeLine(found.card, statics));
+      return found && !found.card.phasedOut && (shape.target === 'creature' || found.seat === controller) && /\bcreature\b/i.test(effectiveTypeLine(found.card, statics));
     });
-    if (!live.length) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
-    const each = Math.max(1, Math.floor(shape.amount / announced.length));
+    if (!live.length && (announced.length || shape.min !== 0)) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
+    const each = Math.max(1, Math.floor(shape.amount / Math.max(1, announced.length)));
     const name = card.originalCard?.name || card.name;
-    return { handled: true, state: applyMutations({ ...popStack(state),
-      logHistory: [...state.logHistory, `"${name}": ${live.map(id => `${each} ${shape.counterType} counter${each === 1 ? '' : 's'} on "${findPermanent(state, id).card.name}"`).join(', ')}.`] },
+    const placed = applyMutations({ ...popStack(state),
+      logHistory: [...state.logHistory, live.length ? `"${name}": ${live.map(id => `${each} ${shape.counterType} counter${each === 1 ? '' : 's'} on "${findPermanent(state, id).card.name}"`).join(', ')}.`
+        : `"${name}": no creature chosen — no counters.`] },
     live.map(cardId => ({ type: 'ADD_COUNTER', cardId, counterType: shape.counterType, amount: each })),
-    controller, { ...ctx, resolvingCard: card }) };
+    controller, { ...ctx, resolvingCard: shape.after?.length ? null : card });
+    if (!shape.after?.length) return { handled: true, state: placed };
+    const after = toMutations({ effects: shape.after }, { controller, sourceCard: card.originalCard || card, state: placed });
+    return { handled: true, state: applyMutations(placed, after, controller, { ...ctx, resolvingCard: card }) };
   }
   if (isRealCard && !card.isOverloaded) {
     const fightSpells = compiledSpellEffects(card);

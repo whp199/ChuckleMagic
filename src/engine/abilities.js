@@ -2314,11 +2314,15 @@ const EFFECT_TEMPLATES = [
   // the split (both on one, one each on two), so no division is asked. Read
   // only when the count equals the counters — "three among one or two" would
   // leave a 2/1 or 1/2 choice this shape cannot express.
+  // EDHREC cluster 298 — and Court of Garenbrig's "among up to two target
+  // creatures": anyone's, none chosen allowed.
   {
-    re: /^distribute (two|three|four) \+1\/\+1 counters among (one or two|one, two, or three|one, two, three, or four) target creatures you control\.?$/i,
+    re: /^distribute (two|three|four) \+1\/\+1 counters among (one or two|one, two, or three|one, two, three, or four|up to two|up to three|up to four) target creatures( you control)?\.?$/i,
     build: (m) => {
-      const amount = toCount(m[1]), max = m[2].split(/,|\bor\b/).filter(s => s.trim()).length;
-      return amount === max ? { kind: 'distributeCounters', counterType: '+1/+1', amount, min: 1, max, target: 'creature you control' } : { kind: 'unparsed' };
+      const upTo = /^up to /i.test(m[2]);
+      const amount = toCount(m[1]), max = upTo ? toCount(m[2].replace(/^up to /i, '')) : m[2].split(/,|\bor\b/).filter(s => s.trim()).length;
+      return amount === max ? { kind: 'distributeCounters', counterType: '+1/+1', amount, min: upTo ? 0 : 1, max,
+        target: m[3] ? 'creature you control' : 'creature' } : { kind: 'unparsed' };
     }
   },
   // EDHREC cluster 67 — Sevinne's Reclamation's rider rides its graveyard
@@ -3086,6 +3090,12 @@ const EFFECT_TEMPLATES = [
   {
     re: /^return this card to your hand\.?$/i,
     build: () => ({ kind: 'returnSelfFromGraveyard', destination: 'hand', tapped: false })
+  },
+  // EDHREC cluster 298 — "… with mana value 3 or less from your graveyard to
+  // your hand" (Court of Ardenvale): the regrowth, capped.
+  {
+    re: /^return target (creature|permanent|artifact|enchantment) card with mana value (\d+) or less from your graveyard to your hand\.?$/i,
+    build: (m) => ({ kind: 'regrowth', filter: m[1].toLowerCase(), maxManaValue: Number(m[2]) })
   },
   {
     // EDHREC cluster 294 — "… to the battlefield tapped" (The Restoration of Eiganjo).
@@ -5366,6 +5376,17 @@ const EFFECT_TEMPLATES = [
   {
     re: /^target creature can't block this turn\.?$/i,
     build: () => ({ kind: 'targetGrant', target: 'creature', keywords: ['cantBlock'], protection: [] })
+  },
+  // EDHREC cluster 298 — Aragorn, King of Gondor: "up to one target creature
+  // can't block this turn", and the monarch's "creatures can't block this turn"
+  // (every seat's, for the turn).
+  {
+    re: /^up to one target creature can't block this turn\.?$/i,
+    build: () => ({ kind: 'targetGrant', target: 'creature', targetMin: 0, keywords: ['cantBlock'], protection: [] })
+  },
+  {
+    re: /^creatures can'?t block this turn\.?$/i,
+    build: () => ({ kind: 'massGrant', keywords: ['cantBlock'], protection: [], filter: null, scope: 'creature', audience: 'all' })
   },
   // EDHREC — Inspiring Call: "Those creatures gain indestructible until end
   // of turn" after "Draw a card for each creature you control with a +1/+1
@@ -9051,6 +9072,11 @@ export const parseEffectAtoms = (right) => {
         ...(restrictedUncounterableRider(restrictedMana[2]) ? { spentRider: restrictedUncounterableRider(restrictedMana[2]) } : {})}));
   }
   if (borrowedArtifactShape(right)) return [{kind:"borrowArtifactAbilities",raw:right}];
+  // EDHREC cluster 298 — Forth Eorlingas!: "Whenever one or more creatures you
+  // control deal combat damage to one or more players this turn, you become the
+  // monarch." A delayed trigger the spell creates, for this turn (engine/monarch.js).
+  if (/^whenever one or more creatures you control deal combat damage to one or more players this turn, you become the monarch\.?$/i.test(String(right || '').trim()))
+    return [{ kind: 'combatMonarchThisTurn', raw: String(right).trim() }];
   // 0.8.2 S13 — two sentences that are ONE mana ability ("Choose a color.
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
@@ -10805,10 +10831,26 @@ const withNthResolution = (ability, nth, clause) => {
 // EDHREC cluster 147 — the monarch branch ("If you're the monarch, …
 // instead"), parsed beside the ability compiled without it; any branch not
 // read leaves the whole ability unread.
+// EDHREC cluster 298 — an "instead" branch that restates the base's one
+// instruction with a new number or a new destination: Court of Ire's "it
+// deals 7 damage instead", Court of Ardenvale's "return that permanent card to
+// the battlefield instead" (the target the base announced).
+const restatedBranch = (base, b) => {
+  if (!b.instead || (base.effects || []).length !== 1) return null;
+  const [atom] = base.effects, text = String(b.text || '').trim();
+  const damage = text.match(/^(?:it|this (?:enchantment|creature|artifact|permanent)) deals (\d+) damage\.?$/i);
+  if (damage && atom.kind === 'damage' && Number.isFinite(atom.amount)) return [{ ...atom, amount: Number(damage[1]), raw: text }];
+  if (/^return that (?:permanent |creature |artifact |enchantment )?card to the battlefield\.?$/i.test(text) && atom.kind === 'regrowth')
+    return [{ ...atom, kind: 'graveyardReturn', destination: 'battlefield', raw: text }];
+  return null;
+};
 const withConditionBranches = (ability, branched, clause) => {
   if (ability?.kind !== 'triggered' || (ability.effects || []).some(e => e.kind === 'unparsed'))
     return { ...ability, raw: clause, effects: [{ kind: 'unparsed', raw: clause }], confidence: 'unparsed' };
-  const branches = branched.branches.map(b => ({ ...b, effects: parseEffectAtoms(b.text) }));
+  const branches = branched.branches.map(b => {
+    const effects = parseEffectAtoms(b.text);
+    return { ...b, effects: effects.some(e => e.kind === 'unparsed') ? (restatedBranch(ability, b) || effects) : effects };
+  });
   if (branches.some(b => !b.effects.length || b.effects.some(e => e.kind === 'unparsed')))
     return { ...ability, raw: clause, effects: [{ kind: 'unparsed', raw: clause }], confidence: 'unparsed' };
   return { ...ability, raw: clause, conditionBranches: branches };
@@ -11538,8 +11580,14 @@ const classifyClause = (clause, card, index) => {
   // this turn, …" (Ondu Rising) is a trigger the SPELL creates for the turn,
   // not one the card has: no rung creates it, so the sentence is refused as
   // the spell text it is rather than counted as a printed trigger.
-  if (/^whenever\b[^,]*\bthis turn,/i.test(triggerText) && /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && !/\bcreature\b/i.test(card?.typeLine || ''))
+  // EDHREC cluster 298 — except the turn's delayed triggers a rung creates
+  // (Forth Eorlingas!'s crown: parseEffectAtoms reads it whole).
+  if (/^whenever\b[^,]*\bthis turn,/i.test(triggerText) && /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && !/\bcreature\b/i.test(card?.typeLine || '')) {
+    const delayed = parseEffectAtoms(triggerText);
+    if (delayed.length && delayed.every(e => e.kind === 'combatMonarchThisTurn'))
+      return { ...base, kind: 'spell', costs: [], effects: delayed, timing: null, targetSpec: null, confidence: 'exact' };
     return { ...base, kind: 'spell', costs: [], effects: [{ kind: 'unparsed', raw: clause }], timing: null, targetSpec: null, confidence: 'unparsed' };
+  }
   if (/^(when|whenever|at )/i.test(triggerText)) {
     const split = splitTriggerClause(triggerText, card);
     const effectText = split ? split.effect : '';
@@ -16280,13 +16328,22 @@ export const hasTargetedEffect = (ability) => !subjectBackReference(ability) && 
  * to `max` of the controller's creatures; the rung splits the counters by
  * the count chosen.
  */
-export const distributeCountersShape = (ability) =>
-  ability?.effects?.length === 1 && ability.effects[0].kind === 'distributeCounters' ? ability.effects[0] : null;
-const distributeCountersSpec = (ability) => {
+// EDHREC cluster 298 — what follows the distribution in the same ability (the
+// monarch's "double the number of +1/+1 counters", Court of Garenbrig) rides
+// it as `after`, applied once the counters are placed.
+export const distributeCountersShape = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects[0]?.kind !== 'distributeCounters') return null;
+  const after = effects.slice(1);
+  if (after.some(e => e.kind === 'unparsed' || e.optional || RUNG_ONLY_EFFECT_KINDS.includes(e.kind) || (TARGETING_KINDS[e.kind] && /\btarget\b/i.test(String(e.raw || ''))))) return null;
+  return after.length ? { ...effects[0], after } : effects[0];
+};
+export const distributeCountersSpec = (ability) => {
   const shape = distributeCountersShape(ability);
   if (!shape) return null;
-  return { zone: 'battlefield', min: shape.min, max: shape.max, ownSideOnly: true,
-    hint: `${shape.max === 2 ? 'one or two' : `up to ${shape.max}`} creatures you control`,
+  const own = shape.target !== 'creature';
+  return { zone: 'battlefield', min: shape.min, max: shape.max, ownSideOnly: own,
+    hint: `${shape.min === 0 ? `up to ${shape.max}` : shape.max === 2 ? 'one or two' : `up to ${shape.max}`} creatures${own ? ' you control' : ''}`,
     legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) };
 };
 
@@ -20061,6 +20118,10 @@ export const toMutations = (ability, ctx = {}) => {
         seats.forEach(seat => out.push({ type: 'ADD_PLAYER_COUNTER', target: seat, counterType: 'rad', amount }));
         break;
       }
+      // EDHREC cluster 298 — Forth Eorlingas!'s crown for this turn's combat damage.
+      case 'combatMonarchThisTurn':
+        out.push({ type: 'COMBAT_MONARCH_THIS_TURN', controller: asSeat(controller, 'ai'), sourceName: sourceCard?.name || null });
+        break;
       // EDHREC cluster 297 — the rad counters' own trigger (engine/radCounters.js).
       case 'radMill':
         out.push({ type: 'RAD_MILL', controller: asSeat(controller, 'ai') });

@@ -1,5 +1,6 @@
 import { generateInstanceId } from '../services/gameEngine';
 import { liveSeats, labelFor, apnapOrder } from './seats';
+import { turnOrdinal } from './phases';
 
 export const becomeMonarch = (state, side) => {
   if (state.monarch === side || !liveSeats(state).includes(side)) return state;
@@ -24,6 +25,21 @@ export const monarchTriggerFor = (state, event) => {
     rulesText: draw ? `${labelFor(targetSeat)} draws a card.` : `${labelFor(targetSeat)} becomes the monarch.`,
     monarchAction: { kind: draw ? 'draw' : 'take', targetSeat }
   } };
+};
+
+// EDHREC cluster 298 — Forth Eorlingas!'s delayed trigger: this turn, combat
+// damage to a player by a creature its caster controls makes its caster the
+// monarch (one pending trigger at a time; none when they already are).
+export const combatMonarchTriggerFor = (state, event) => {
+  if (event.type !== 'combatDamageToPlayer' || !(event.payload?.damage > 0) || !/\bcreature\b/i.test(event.subject?.typeLine || '')) return null;
+  const seat = event.controller, record = state.combatMonarchThisTurn?.[seat];
+  if (!record || record.turn !== turnOrdinal(state) || state.monarch === seat || !liveSeats(state).includes(seat)) return null;
+  if ((state.stack || []).some(i => i.card?.monarchAction?.kind === 'take' && i.card.monarchAction.targetSeat === seat && i.card.delayedCrown)) return null;
+  const id = generateInstanceId('monarch');
+  return { instanceId: id, controller: seat, isTrigger: true, card: {
+    instanceId: `${id}_ability`, name: `${record.sourceName || 'Delayed trigger'} — combat damage`, typeLine: 'Triggered Ability', isTrigger: true,
+    manaCost: '', cmc: 0, rulesText: `${labelFor(seat)} becomes the monarch.`, delayedCrown: true,
+    monarchAction: { kind: 'take', targetSeat: seat } } };
 };
 
 export const insertMonarchTrigger = (before, result, item) => {

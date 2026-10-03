@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster294';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-294-298', fixtures: ['edhrec-reflexive-294', 'edhrec-discard-batches-295', 'edhrec-reflexive-payments-296', 'edhrec-rad-counters-297'] });
+const t = await openTable({ scenario: 'keywords-294-298', fixtures: ['edhrec-reflexive-294', 'edhrec-discard-batches-295', 'edhrec-reflexive-payments-296', 'edhrec-rad-counters-297', 'edhrec-courts-298'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
@@ -167,4 +167,33 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(!(s.playerCounters?.ai?.rad) && !(s.playerCounters?.ai2?.rad), 'only AI3');
   console.log("PASS 297b: Mirelurk Queen — the human chooses AI3, who gets two rad counters.");
+  // 298a — Court of Garenbrig: the human is the monarch; at their upkeep they
+  // choose the Grizzly Bears and the Llanowar Elves for its two counters,
+  // and the monarch's doubling makes each a +2/+2 counter pair.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Court of Garenbrig', 'Grizzly Bears', 'Llanowar Elves'], library: Array(8).fill('Plains') },
+    { phase: 'untap', monarch: 'player' });
+  s = await t.raw();
+  const gBears = idOf(s, 'playerBattlefield', 'Grizzly Bears'), gElves = idOf(s, 'playerBattlefield', 'Llanowar Elves');
+  await walk(`!!s.pendingZoneTarget`, 'the distribution', 30000);
+  await shot('298-garenbrig-targets');
+  for (const id of [gBears, gElves]) await t.cdp.evaluate(`document.getElementById(${JSON.stringify(`cost-pick-${id}`)}).click();`);
+  await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`, 5000, 'Confirm');
+  await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.instanceId===${JSON.stringify(gElves)})?.counters?.['+1/+1']||0)===2`, 'the doubled counters');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.instanceId === gBears).counters['+1/+1'], 2, 'the Bears: one, doubled');
+  console.log("PASS 298a: Court of Garenbrig — the monarch human chooses two creatures for its counters, and the monarch's doubling makes two each.");
+
+  // 298b — Court of Ire: the human is the monarch; at their upkeep it deals 7
+  // instead of 2, and the human aims it at the AI's 6/6 Hill Giant, which dies.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Court of Ire'], library: Array(8).fill('Plains') },
+    { phase: 'untap', monarch: 'player', ai: { ...t.base.ai, battlefield: [{ name: 'Hill Giant', counters: { '+1/+1': 3 } }] } });
+  await walk(`p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||!!s.pendingZoneTarget`, 'the Court of Ire target', 30000);
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Hill Giant')`, 'the 7 damage');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.logHistory.some(l => /deals 7 damage/.test(l)), '7, the monarch\'s');
+  console.log("PASS 298b: Court of Ire — at the monarch human's upkeep it deals 7 instead of 2, killing the AI's 6/6 Hill Giant.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

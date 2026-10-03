@@ -45,7 +45,7 @@ import {observeSacrificeReturns} from './sacrificeReturns';
 //                game is never visited (the four-seat series, step 2B).
 
 import { generateInstanceId } from '../services/gameEngine';
-import { monarchTriggerFor, insertMonarchTrigger } from './monarch';
+import { monarchTriggerFor, insertMonarchTrigger, combatMonarchTriggerFor } from './monarch';
 import { reboundTriggersFor } from './rebound';
 import {suspendTriggersFor,suspendGraveyardObserver} from './suspend';
 import {madnessTriggersFor} from './madness';
@@ -2490,6 +2490,8 @@ const emitEventCore = (state, event, ctx = {}) => {
   // EDHREC cluster 259 — a creature with a card encoded on it dealt combat damage to a player.
   const cipher=cipherTriggersFor(blitz.state,event,generateInstanceId);
   let result = insertMonarchTrigger(state, emitCardEvent(cipher.state, event, ctx), inherent);
+  // EDHREC cluster 298 — Forth Eorlingas!'s crown for this turn's combat damage.
+  result = insertMonarchTrigger(state, result, combatMonarchTriggerFor(result.state, event));
   if(ctx.forceStackTriggers){
     const old=new Set((state.stack||[]).map(i=>i.instanceId));
     result={...result,state:{...result.state,stack:(result.state.stack||[]).map(i=>old.has(i.instanceId)?i:

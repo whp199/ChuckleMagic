@@ -27,7 +27,7 @@ export const graveyardReturnShape=ability=>{
  // Preserve the distinction between a targeted return and choosing a card
  // during resolution (for example, "a creature card").
  // EDHREC cluster 294 — and "another target …", never the source's own card.
- if(atom.kind==='regrowth'&&/^return (?:another )?target (?:artifact|creature|enchantment|permanent) card from your graveyard to your hand\.?$/i.test(atom.raw||''))
+ if(atom.kind==='regrowth'&&/^return (?:another )?target (?:artifact|creature|enchantment|permanent) card (?:with mana value \d+ or less )?from your graveyard to your hand\.?$/i.test(atom.raw||''))
   return {...atom,destination:'hand',...(atom.another?{another:true,source:ability.source??null}:{})};
  return null;
 };

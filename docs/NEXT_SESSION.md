@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.62.0: cluster 298 — Courts and the monarch
+(2026-10-03).** [The milestone](milestones/edhrec-courts-298.md): a monarch
+branch that restates the base instruction with a new number or destination is
+that instruction at the announced target (Court of Ire's 7, Court of
+Ardenvale's return to the battlefield); Court of Garenbrig's distribution
+among up to two creatures, then the monarch's doubling; Aragorn's "can't
+block"; Forth Eorlingas!'s crown for the turn's combat damage. Top 3,000 5,399
+→ 5,400 served rows (2,739 executable, unchanged); top 5,000 4,103 → 4,104 and
+8,291 → 8,296. 14,834 passing tests plus one expected failure across 855
+files; the browser drive and a four-seat Practice game (137 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: release
+0.63.0.
+
 **Development checkpoint after 0.62.0: cluster 297 — rad counters
 (2026-10-03).** [The milestone](milestones/edhrec-rad-counters-297.md): rad
 counters (Fallout) are a player's counters whose own trigger mills that many

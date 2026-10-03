@@ -5400,6 +5400,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           }
           break;
         }
+        // EDHREC cluster 298 — "Whenever one or more creatures you control deal
+        // combat damage to one or more players this turn, you become the
+        // monarch" (Forth Eorlingas!): the delayed trigger, for this turn.
+        case 'COMBAT_MONARCH_THIS_TURN': {
+          const seat=asSeat(mut.controller||controller,'ai');
+          if(!liveSeats(updated).includes(seat))break;
+          updated.combatMonarchThisTurn={...(updated.combatMonarchThisTurn||{}),[seat]:{turn:turnOrdinal(updated),sourceName:mut.sourceName||null}};
+          logs.push(`[Monarch] This turn, combat damage to a player by ${labelFor(seat)}'s creatures makes ${labelFor(seat)} the monarch.`);
+          break;
+        }
         // EDHREC cluster 297 — the rad counters' trigger resolving: mill as many
         // cards as the player has rad counters (now), then for each nonland
         // card milled, 1 life and a rad counter.

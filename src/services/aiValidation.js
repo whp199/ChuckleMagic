@@ -1288,6 +1288,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      about a payment no model may assert
       //   RAD_MILL           rad counters (EDHREC cluster 297): the game's own
       //                      trigger, sized by the counters as it resolves
+      //   COMBAT_MONARCH_THIS_TURN Forth Eorlingas!'s delayed trigger (EDHREC
+      //                      cluster 298): the engine's, for this turn
       //   RETURN_RESOLVING_SPELL_TO_HAND marks the engine's own resolving spell
       //   FINISH_DIG         applies an engine-owned private library choice
       //   GRANT_PERMANENT_ABILITIES carries parsed, timestamped abilities supplied by a resolving engine effect

@@ -15,7 +15,7 @@ import { effectiveStats, computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
-import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility } from './abilities';
+import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,dividedCountersShape,lockDamageDivision,validDamageDivision} from './damageDivision';
@@ -212,6 +212,9 @@ export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.leng
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null, triggerContext = null) =>
   (counterStorageShape(ability)?.kind==='moveSelfCounters'?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,beneficialTarget:true}:null) ||
+  // EDHREC cluster 298 — a trigger's distribution (Court of Garenbrig): up to
+  // two creatures, chosen as it goes on the stack.
+  (ability?.kind==='triggered'&&distributeCountersSpec(ability)?{...distributeCountersSpec(ability),sourceCard,entryIdentity:true,beneficialTarget:true}:null) ||
   (cycleCounterShape(ability)?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,beneficialTarget:true}:null) ||
   (entryAttachmentShape(ability)?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,
     legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))&&(!entryAttachmentShape(ability).legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}:null) ||
