@@ -54,6 +54,8 @@ import { soleBeseech } from './beseechShape';
 import { beseechRequest, beseechPolicyPick, finishBeseech } from './beseech';
 import { peekTopShape, resolvePeekTop } from './peekTop';
 import { bestBlinkTarget } from './blinkChoice';
+import { soleTimeWipe } from './timeWipeShape';
+import { timeWipeRequest, timeWipeKeeper, finishTimeWipe } from './timeWipe';
 import {cycleCounterShape} from './cycleCounterShape';
 import {resolveCycleCounters} from './cycleCounterResolution';
 import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
@@ -3810,7 +3812,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (seatIsHuman(state, controller)) {
         return {
           handled: true,
-          requests: [{ type: 'mayGate', mandatory: true, sourceCardName: sourceCard.name, sourceCard, effectText,
+          // EDHREC cluster 268 — a "you may" pick (Grapple with the Past) asks first.
+          requests: [{ type: 'mayGate', mandatory: !shape.picker.optional, sourceCardName: sourceCard.name, sourceCard, effectText,
             preMutations, mayEffects: [shape.picker], pickerAtom: shape.picker, subject: null }]
         };
       }
@@ -4364,6 +4367,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (offer) return resolveTemptingOffer({ state, item, card, controller, ctx, popStack, shape: offer });
   }
 
+  // EDHREC cluster 268 — Liliana of the Dark Realms' −3: "+X/+X or -X/-X".
+  // The human picks the sign (a chooseOne, as the protection colour is
+  // asked); an engine seat grows its own creature and shrinks anyone else's.
+  if (card.isAbility && card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'pumpOrShrinkX') {
+    const atom = card.ability.effects[0], source = card.originalCard || card;
+    const found = item.targetCardId ? findPermanent(state, item.targetCardId) : null;
+    if (!found || found.card.phasedOut) return declineWith(`[Fizzle] "${source.name}": its target is gone.`);
+    const sized = sign => toMutations({ effects: [{ kind: 'pumpX', target: atom.target, sign, xFrom: atom.xFrom }] }, { controller, sourceCard: source, targetId: found.card.instanceId, state });
+    const x = Math.abs(Number(sized(1)[0]?.tempPower) || 0);
+    if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player', sourceCardName: source.name,
+      labels: [`+${x}/+${x}`, `-${x}/-${x}`], min: 1, max: 1, optionMutations: [sized(1), sized(-1)] }] };
+    const grow = found.seat === controller;
+    return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+      `${labelFor(controller)} chooses ${grow ? `+${x}/+${x}` : `-${x}/-${x}`} for "${found.card.name}".`] }, sized(grow ? 1 : -1), controller, { ...ctx, resolvingCard: card }) };
+  }
   // EDHREC cluster 266 — Mishra's Bauble: the activator's look at the top of
   // a player's library, then its delayed draw (engine/peekTop.js).
   if (card.isAbility && peekTopShape(card.ability)) {
@@ -4404,6 +4422,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const pick = beseechPolicyPick(state[zoneKey(controller, 'Library')], !!card.bargained, beseech.mvMax);
       const next = finishBeseech(state, item, pick?.instanceId || null, ctx);
       return { handled: true, state: next.pendingResolutionCast ? resolveAutomaticCastChoice(next, ctx) : next };
+    }
+    // EDHREC cluster 268 — Time Wipe (engine/timeWipe.js): the creature to
+    // keep is chosen with the spell on the stack, then the wipe.
+    if (soleTimeWipe(compiledSpellEffects(card))) {
+      const request = timeWipeRequest(state, item);
+      if (seatIsHuman(state, controller) && request.cards.length) return { handled: true, state: { ...state, pendingResolutionChoice: request } };
+      return { handled: true, state: finishTimeWipe(state, item, timeWipeKeeper(state, controller)?.instanceId || null, ctx) };
     }
   }
 
@@ -6955,6 +6980,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (spec?.amount === 'thatMany') {
       const n = card.isTrigger ? eventAmountOf(item.triggerContext?.eventType, item.triggerContext?.payload, searchAbilities[0]) : null;
       if (!Number.isFinite(n) || n <= 0) return {handled:false};
+      spec = { ...spec, amount: n };
+    }
+    // EDHREC cluster 268 — "up to X basic land cards, where X is the greatest
+    // power among creatures you control" (Traverse the Outlands): read as it resolves.
+    if (spec?.amount === 'greatestPower') {
+      const statics = computeStatics(state);
+      const n = Math.max(0, ...(state[zoneKey(controller, 'Battlefield')] || [])
+        .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).map(c => Number(effectiveStats(state, c).power) || 0));
+      if (n <= 0) return declineWith(`"${card.name}": the greatest power among ${labelFor(controller)}'s creatures is 0 — nothing is found.`);
       spec = { ...spec, amount: n };
     }
     // EDHREC cluster 107 — a mass pump is exempt from the emit-something

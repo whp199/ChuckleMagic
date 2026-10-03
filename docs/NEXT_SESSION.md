@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.56.0: cluster 268 — Time Wipe, Traverse
+the Outlands, Grapple with the Past and Liliana's −3 (2026-10-02).** [The
+milestone](milestones/edhrec-top-dead-rows-268.md): Time Wipe
+(`engine/timeWipe.js`) returns a creature chosen with the spell on the
+stack (the human's pick, or an engine seat's best entry creature), then
+destroys every creature. Traverse the Outlands reads its X from the
+greatest power among its caster's creatures. Grapple with the Past is the
+mill-then-pick spell rung with its pick optional (the human is asked first).
+Liliana of the Dark Realms' −3 asks the human for the sign; an engine seat
+grows its own creature and shrinks anyone else's. Top 3,000 2,693 → 2,696
+executable buckets, 5,296 → 5,300 served rows. 14,367 passing tests plus
+one expected failure across 825 files; the browser drive and a four-seat
+Practice game (124 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: release 0.57.0.
+
 **Development checkpoint after 0.56.0: cluster 267 — exile until it
 leaves, and linked exiles (2026-10-02).** [The
 milestone](milestones/edhrec-linked-exile-267.md): "exile … until this

@@ -103,9 +103,10 @@ import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionS
 import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 import { BESEECH_RE, soleBeseech } from './beseechShape';
 import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
+import { TIME_WIPE_RE, soleTimeWipe } from './timeWipeShape';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
 // the abilities module it already loads.
-export { changeTargetSpec, soleChangeTarget, soleBeseech };
+export { changeTargetSpec, soleChangeTarget, soleBeseech, soleTimeWipe };
 import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, graveyardExileRiderShape, playerMillTargetSpec, graveyardBottomTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal, linkedExileKey } from './zoneTargets';
 export { graveyardExileRiderShape };
 import {namedActivationProhibitionServed, activationProhibitionOf} from './namedActivations';
@@ -2614,6 +2615,10 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'blinkTarget', target: 'another creature you control', targetMin: 0 }) },
   // EDHREC cluster 266 — Mishra's Bauble's look (engine/peekTop.js): rung-only.
   { re: /^look at the top card of target player['’]s library\.?$/i, build: () => ({ kind: 'peekTopTargetPlayer' }) },
+  // EDHREC cluster 268 — Liliana of the Dark Realms' −3: "+X/+X or -X/-X",
+  // the controller's choice as it resolves (resolution.js).
+  { re: /^target creature gets \+X\/\+X or -X\/-X until end of turn, where X is (.+?)\.?$/i,
+    build: m => { const xFrom = parseXDescriptor(m[1]); return xFrom ? { kind: 'pumpOrShrinkX', target: 'creature', xFrom } : { kind: 'unparsed' }; } },
   // EDHREC cluster 266 — Electrodominance: X is the spell's own.
   {
     re: /^(?:you may )?cast a spell with mana value x or less from your hand without paying its mana cost\.?$/i,
@@ -8710,6 +8715,11 @@ export const parseEffectAtoms = (right) => {
       ...(grant[5] ? { counters: { '+1/+1': 1 } } : {}), ...(grant[6] ? { treasure: true } : {}), raw: wholeText }];
   }
   if(/^prevent all combat damage that would be dealt this turn\.?$/i.test(wholeText))return [{kind:'combatShield',raw:wholeText}];
+  // EDHREC cluster 268 — Time Wipe (engine/timeWipe.js), and Traverse the
+  // Outlands' search sized by the greatest power among its caster's creatures.
+  if (TIME_WIPE_RE.test(wholeText)) return [{ kind: 'timeWipe', raw: wholeText }];
+  if (/^search your library for up to X basic land cards, where X is the greatest power among creatures you control\. Put those cards onto the battlefield tapped, then shuffle\.?$/i.test(wholeText))
+    return [{ kind: 'search', filter: { types: ['land'], basicOnly: true }, destination: 'battlefield', tapped: true, amount: 'greatestPower', raw: wholeText }];
   // EDHREC cluster 265 — Tibalt's Trickery: one counter atom; the rest is
   // its rung's (engine/trickery.js). Beseech the Mirror: its rung's whole
   // (engine/beseech.js).
@@ -12896,7 +12906,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   // EDHREC cluster 257 — the targeted wheel: a spell mode's adapter serves it.
   'targetPlayerWheel',
-  'changeTarget', 'counterUnlessPay', 'beseech', 'peekTopTargetPlayer',
+  'changeTarget', 'counterUnlessPay', 'beseech', 'peekTopTargetPlayer', 'timeWipe', 'pumpOrShrinkX',
   // EDHREC — the fight family and the target-power sweep (engine/fight.js).
   'fight', 'fightPump', 'targetPowerSweep', 'tokensFightOpponents',
   // EDHREC — imprint from hand and the imprinted copy (engine/imprintHand.js).
@@ -13147,6 +13157,8 @@ export const compiledSpellEffects = (card) => {
   if (soleChangeTarget(abilities)) return abilities;
   // EDHREC cluster 265 — Beseech the Mirror: its rung (engine/beseech.js).
   if (soleBeseech(abilities)) return abilities;
+  // EDHREC cluster 268 — Time Wipe: its rung (engine/timeWipe.js).
+  if (soleTimeWipe(abilities)) return abilities;
   if (consultationShape(abilities)) return abilities;
   // EDHREC — the counter-unless-pay tax escapes for its own rung.
   if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'counterUnlessPay') return abilities;
@@ -13283,6 +13295,8 @@ const TARGETING_KINDS = {
   // EDHREC cluster 264 — "up to one target creature you own": its
   // controller's own side; the emitter checks the owner.
   blinkOwned: e => ({ ...specFor({ ...e, target: 'creature you control' }), hint: 'creature you own', label: 'creature you own', prefersOwn: true }),
+  // EDHREC cluster 268 — Liliana's −3 aims at any creature.
+  pumpOrShrinkX: specFor,
   // EDHREC cluster 266 — Thassa's "up to one other target creature you control".
   blinkTarget: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 219 — reconfigure's "another target creature you control".
@@ -13586,7 +13600,9 @@ export const soleMillThenPick = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length < 2) return null;
   const picker = effects[effects.length - 1];
-  if (!MAY_GATE_PICKER_KINDS.includes(picker.kind) || picker.optional) return null;
+  // EDHREC cluster 268 — a SPELL's "you may return" (Grapple with the Past)
+  // is this rung's too; a trigger's optional pick stays the may-gate's.
+  if (!MAY_GATE_PICKER_KINDS.includes(picker.kind) || (picker.optional && ability?.kind !== 'spell')) return null;
   if (/\btarget\b/i.test(String(picker.raw || ''))) return null;
   const pre = effects.slice(0, -1);
   if (!pre.some(e => e.kind === 'mill')) return null;
@@ -14593,6 +14609,8 @@ export const soleDefenderExile = (ability) => {
 };
 
 export const decisionServedActivated = (ability) => {
+  // EDHREC cluster 268 — Liliana of the Dark Realms' −3: the sign is the rung's question.
+  if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'pumpOrShrinkX') return true;
   // EDHREC cluster 266 — Mishra's Bauble's look and delayed draw (engine/peekTop.js).
   if (ability?.kind === 'activated' && (ability.effects || [])[0]?.kind === 'peekTopTargetPlayer' &&
     ability.effects.slice(1).every(e => e.kind === 'delayedUpkeepDraw')) return true;

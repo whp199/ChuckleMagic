@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster264';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-264-268', fixtures: ['edhrec-top-thousand-264', 'edhrec-trickery-and-mirror-265', 'edhrec-top-dead-rows-266', 'edhrec-top-dead-rows-267'] });
+const t = await openTable({ scenario: 'keywords-264-268', fixtures: ['edhrec-top-thousand-264', 'edhrec-trickery-and-mirror-265', 'edhrec-top-dead-rows-266', 'edhrec-top-dead-rows-267', 'edhrec-top-dead-rows-268'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 const SPECIMEN = 'Hydroelectric Specimen // Hydroelectric Laboratory';
@@ -282,4 +282,39 @@ try {
   assert.ok(s.aiExile.some(c => c.name === 'Hill Giant'), 'the Giant stays exiled');
   await shot('267-skyclave');
   console.log("PASS 267c: Skyclave Apparition exiles the Hill Giant; when it dies, the Giant's owner gets a 4/4 Illusion.");
+
+  // 268a — Time Wipe: the player keeps the Mulldrifter in hand; every
+  // creature on the table is destroyed.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Time Wipe'], battlefield: ['Mulldrifter', 'Grizzly Bears'], mana: { W: 2, U: 1, C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel'] } });
+  await t.act("cast('Time Wipe')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='timeWipe'`, 'the creature to keep');
+  s = await t.raw();
+  await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(s.playerBattlefield.find(c => c.name === 'Mulldrifter').instanceId)}).click();`);
+  await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the keep confirm');
+  await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();");
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&!s.aiBattlefield.some(c=>c.name==='Serra Angel')`, 'the wipe');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerHand.map(c => c.name), ['Mulldrifter'], 'the Mulldrifter kept');
+  assert.equal(s.playerBattlefield.filter(c => /creature/i.test(c.typeLine || '')).length, 0, 'no creature left');
+  console.log('PASS 268a: Time Wipe returns the chosen Mulldrifter to hand and destroys every creature.');
+
+  // 268b — Liliana of the Dark Realms' −3: the player picks -2/-2 and the
+  // opponent's Grizzly Bears die.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Liliana of the Dark Realms', counters: { loyalty: 6 } }, 'Swamp', 'Swamp'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.act("activate('Liliana of the Dark Realms')");
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind!=='abilityPicker')return true;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>b.textContent.includes('or -X'));if(!b)return false;b.click();return true;`, 8000, 'the −3');
+  await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the −3 target');
+  await t.act("target('Grizzly Bears','ai')");
+  await t.progress(`p&&p.kind==='chooseOne'&&p.labels?.includes('-2/-2')`, 'the sign');
+  await button('/^-2\\/-2$/');
+  await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve');
+  await button('/^Resolve [(]1/');
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears die');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Liliana of the Dark Realms').counters.loyalty, 3, 'paid −3');
+  console.log("PASS 268b: Liliana of the Dark Realms' −3 — the player picks -2/-2 and the Grizzly Bears die.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

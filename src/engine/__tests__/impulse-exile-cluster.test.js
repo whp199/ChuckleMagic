@@ -358,6 +358,9 @@ describe('0.7.19 — Apex is the FIRST real card to reach the chooseOne channel'
         // EDHREC cluster 247 — or an activated ability's wrapper carrying a
         // choice (Lunar Avenger): a wrapper, like a trigger's, never a card.
         if (/card\.isTrigger \|\| \(card\.isAbility && soleChoiceAtom\(card\.ability\)\)\) && card\.originalCard/.test(src[j])) return false;
+        // EDHREC cluster 268 — Liliana of the Dark Realms' −3: a loyalty
+        // ability's wrapper choosing its sign, never a card.
+        if (/card\.isAbility && card\.ability\?\.effects\?\.length === 1 && card\.ability\.effects\[0\]\.kind === 'pumpOrShrinkX'/.test(src[j])) return false;
         if (/soleApexShape\(compiledSpellEffects\(card\)\)/.test(src[j])) return false;
         // The type-choice spell rung has behavioral and browser disposal
         // coverage in precon-type-choice and drive-precon.

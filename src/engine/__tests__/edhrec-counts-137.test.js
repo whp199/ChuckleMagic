@@ -451,13 +451,15 @@ describe('137: pumps sized by a count, and a doubled power', () => {
     expect(effectiveStats(th, find(th, changeling.instanceId)).power).toBe(2);
     expect(effectiveStats(th, find(th, bears.instanceId)).power).toBe(2);
   });
-  it('a negative power doubled goes further down (CR 701.9); Liliana of the Dark Realms −3 stays unread', () => {
+  // EDHREC cluster 268 — Liliana of the Dark Realms' −3 is read now: the
+  // sign is its rung's question (resolution.js), the X the Swamp count.
+  it('a negative power doubled goes further down (CR 701.9); Liliana of the Dark Realms −3 is a choice of sign', () => {
     const bulk = card('Bulk Up'), weak = card('Grizzly Bears', 'player', { tempPower: -4 });
     const s = board({ playerBattlefield: [weak] });
     const before = effectiveStats(s, weak).power;
     const done = run(s, bulk, spellOf(bulk), 'player', { targetId: weak.instanceId });
     expect(effectiveStats(done, find(done, weak.instanceId)).power).toBe(2 * before);
-    expect(kinds(abilityOf(card('Liliana of the Dark Realms'), a => a.kind === 'loyalty' && /−3/.test(a.raw)))).toContain('unparsed');
+    expect(kinds(abilityOf(card('Liliana of the Dark Realms'), a => a.kind === 'loyalty' && /−3/.test(a.raw)))).toEqual(['pumpOrShrinkX']);
   });
 });
 
