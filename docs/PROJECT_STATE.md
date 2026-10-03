@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.58.0: cluster 277 — X-count targets
+(2026-10-03).** [The milestone](milestones/edhrec-x-targets-277.md): a
+target count of X is the fixed-target session with the spell's X for its
+count (`fixedSpellTargetSpec`), asked once X is paid: board clicks with
+Finish Targets for "up to", or the picker with players' faces for Crackle
+with Power. The engine seat plans its largest affordable X (no more than its
+targets when the count is exact) and aims by action. Pest Infestation,
+Crackle with Power, Doppelgang and Silkguard are served; Heliod's
+Intervention's modal destroy takes exactly X and its life mode a target
+player; Silkguard's "Auras, Equipment, and modified creatures" grant reads
+CR 700.9. Top 3,000 2,707 → 2,712 executable, 5,333 → 5,339 served rows.
+14,512 passing tests plus one expected failure across 834 files; the
+browser drive and a four-seat Practice game (164 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster
+278.
+
 **Development checkpoint after 0.58.0: cluster 276 — per-opponent targets
 (2026-10-03).** [The milestone](milestones/edhrec-per-opponent-276.md):
 "for each opponent, … up to one target … that player controls" is one

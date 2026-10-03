@@ -445,6 +445,31 @@ const pick = (list, seed) => list[seed % list.length];
 // Defined here rather than inlined at both sites so the two policies cannot
 // drift apart. If the response rung learns a third shape, this list is where it
 // has to be added, and the comment above it is the reminder.
+// EDHREC cluster 277 — the practice seat's targets for an X-count session,
+// best first: an opponent's most expensive artifacts and enchantments for a
+// destroy or exile; for "five times X damage to each of up to X targets"
+// what the damage kills (creatures by toughness, planeswalkers by loyalty),
+// then opponents' faces, lowest life first; and Doppelgang's copies, the most
+// expensive nonlegendary nonland permanents anywhere; Silkguard's counters,
+// the seat's own creatures.
+const fixedXPicks = (state, card, spec, x) => {
+  const statics = computeStatics(state), seatOf = id => seatOfPermanent(state, id);
+  const pool = fixedTargetCandidates(state, card, 'ai'), byCost = (a, b) => (b.cmc || 0) - (a.cmc || 0);
+  if (spec.action === 'damage') {
+    const dmg = (spec.per || 1) * x;
+    const dies = c => { const line = effectiveTypeLine(c, statics);
+      return /\bcreature\b/i.test(line) ? effectiveStats(state, c).toughness - (Number(c.damageMarked) || 0) <= dmg
+        : /\bplaneswalker\b/i.test(line) ? (normalizeCounters(c).loyalty || 0) <= dmg : false; };
+    const kills = pool.filter(c => !c.isPlayerTarget && seatOf(c.instanceId) !== 'ai' && dies(c)).sort(byCost);
+    const faces = pool.filter(c => c.isPlayerTarget && c.instanceId !== 'ai').sort((a, b) => (state[zoneKey(a.instanceId, 'Life')] || 0) - (state[zoneKey(b.instanceId, 'Life')] || 0));
+    return [...kills, ...faces].map(c => c.instanceId);
+  }
+  if (spec.action === 'copyTokens') return pool.filter(c => !c.isPlayerTarget && !/\b(?:legendary|land)\b/i.test(effectiveTypeLine(c, statics))).sort(byCost).map(c => c.instanceId);
+  // Silkguard's counters: the seat's own creatures, most expensive first.
+  if (spec.action === 'counter') return pool.filter(c => !c.isPlayerTarget && seatOf(c.instanceId) === 'ai').sort(byCost).map(c => c.instanceId);
+  return pool.filter(c => !c.isPlayerTarget && seatOf(c.instanceId) !== 'ai').sort(byCost).map(c => c.instanceId);
+};
+
 const RESPONSE_SPENDABLE = /counter target|destroy target|exile target/;
 
 const heldForResponse = (card) => {
@@ -1360,9 +1385,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           let proposedX = 0;
           if (cost.x > 0) {
             // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening) is an X this seat understands.
+            // EDHREC cluster 277 — and an X-count target session (Pest Infestation, Crackle, Doppelgang).
+            const fixedX = fixedSpellTargetSpec(card, castState, 'ai');
             if (!compileAbilities(card).some(a => a.effects?.some(e => e.kind === 'token' && e.xFrom?.kind === 'entryX')) &&
-                !modalTargetSpecs(card)?.some(spec => spec?.max === 'X') && !cloneShapeOf(card)?.maxManaSpent && !graveyardVariableSpec(card)) continue;
+                !modalTargetSpecs(card)?.some(spec => spec?.max === 'X') && !cloneShapeOf(card)?.maxManaSpent && !graveyardVariableSpec(card) && !fixedX?.xCount) continue;
             proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
+            // Exactly X targets (Doppelgang): no more X than there are targets worth it.
+            if (fixedX?.xCount && fixedX.min === 'X') proposedX = Math.min(proposedX, fixedXPicks(castState, { ...card, xValue: proposedX }, fixedX, proposedX).length);
             if (!proposedX && !cloneShapeOf(card)?.maxManaSpent) continue;
             // EDHREC cluster 132 — an X that gives an even mana value under Void Winnower: one less.
             if (printedCastTimingProblem({ ...card, xValue: proposedX, xChosen: true }, castState, 'ai')) {
@@ -1406,6 +1435,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           if (!ids.length) continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:ids,xValue,...castChoices});
           thoughts.push(`Casting ${card.name} for X=${xValue} to return ${ids.length} creature card(s).`);
+          break;
+        }
+        // EDHREC cluster 277 — an X-count session: X was planned above, the targets by action.
+        const fixedXSpec = fixedSpellTargetSpec({ ...card, xValue }, gameState, 'ai');
+        if (fixedXSpec?.xCount) {
+          const ids = fixedXPicks(gameState, { ...card, xValue }, fixedXSpec, xValue).slice(0, fixedXSpec.max);
+          if (!xValue || ids.length < fixedXSpec.min) continue;
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardIds: ids, xValue, ...castChoices });
+          thoughts.push(`Casting ${card.name} for X=${xValue} at ${ids.length} target(s).`);
           break;
         }
         const fixedTargets = fixedSpellTargetSpec(card, gameState, 'ai');
@@ -1537,7 +1575,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
               const ids = aimSeats(spec,modal.modes[i].effects,'ai',gameState).flatMap(side => (gameState[zoneKey(side,'Battlefield')] || [])
                 .filter(c => !c.phasedOut && spec.legal(c,modalStatics,gameState) && canTarget(card,'ai',c,side,modalStatics)))
                 .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,spec.max==='X'?xValue:spec.max).map(c=>c.instanceId);
-              if(ids.length<(spec.min??0))return;
+              // EDHREC cluster 277 — exactly X: fewer than X candidates is no mode.
+              if(ids.length<(spec.min==='X'?xValue:spec.min??0))return;
               viable.push({index:i,targetIds:ids}); return;
             }
             const target = aimAt(spec, i);

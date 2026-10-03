@@ -3013,8 +3013,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
     // EDHREC cluster 250 — a support spell's untargeted rest, read as it happens (after the counters).
     // EDHREC cluster 276 — and a per-opponent steal's ("The Ring tempts you.").
+    // EDHREC cluster 277 — the spell's X rides along (Pest Infestation's "twice X" Pests).
     const rest = fixedTargets.rest ? [{ type: 'EMIT_ATOMS_LIVE', effects: fixedTargets.rest, controller,
-      sourceCard: { instanceId: (card.originalCard || card).instanceId, name: (card.originalCard || card).name } }] : [];
+      sourceCard: { instanceId: (card.originalCard || card).instanceId, name: (card.originalCard || card).name,
+        ...(card.xValue != null ? { xValue: card.xValue, manaCost: card.manaCost, typeLine: card.typeLine } : {}) } }] : [];
     if (rest.length && fixedTargets.action === 'counter') return { handled: true, state: applyMutations(popStack(state), [
       ...ids.map(cardId => ({ type: 'ADD_COUNTER', cardId, amount: fixedTargets.amount, counterType: fixedTargets.counterType })), ...rest],
       controller, { ...ctx, resolvingCard: card }) };
@@ -3024,6 +3026,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // 610.3c); "third from the top" (Riptide Gearhulk) is a depth in each
     // owner's library; a steal (Blatant Thievery; until end of turn, untapped
     // and with the riders, In the Darkness Bind Them and Hideous Taskmaster).
+    // EDHREC cluster 277 — the X-count actions: X token copies of each target
+    // (Doppelgang), and "five times X damage to each of up to X targets"
+    // (Crackle with Power), a player's face as well as a permanent.
+    if (['copyTokens', 'damage'].includes(fixedTargets.action)) {
+      const source = card.originalCard || card, x = Math.max(0, Number(card.xValue) || 0);
+      const done = mutations => ({ handled: true, state: applyMutations(popStack(state), [...mutations, ...rest], controller, { ...ctx, resolvingCard: card }) });
+      if (!ids.length) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets.` }]);
+      if (fixedTargets.action === 'copyTokens') return done(x > 0
+        ? ids.flatMap(targetId => toMutations({ effects: [{ kind: 'tokenCopyOfTarget', amount: x }] }, { controller, sourceCard: source, state, targetId }))
+        : [{ type: 'LOG_MESSAGE', message: `"${source.name}": X is 0 — no tokens are created.` }]);
+      const amount = (fixedTargets.per || 1) * x;
+      if (amount <= 0) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" deals no damage — X is 0.` }]);
+      return done(ids.map(id => liveSeats(state).includes(id)
+        ? { type: 'CHANGE_LIFE', target: id, amount: -amount, isDamage: true, sourceCard: { ...source }, sourceSide: controller }
+        : { type: 'DAMAGE_CREATURE', cardId: id, amount, sourceName: source.name, sourceCard: { ...source }, sourceSide: controller }));
+    }
     if (['exileUntilLeaves', 'tuck', 'gainControl'].includes(fixedTargets.action)) {
       const source = card.originalCard || card, named = ids.map(id => `"${findPermanent(state, id)?.card.name}"`).join(', ');
       const done = mutations => ({ handled: true, state: applyMutations(popStack(state), [...mutations, ...rest], controller, { ...ctx, resolvingCard: card }) });
@@ -3042,7 +3060,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         ...(others.length || fixedTargets.annihilator ? [{ type: 'GRANT_TEMP', cardIds: ids, flags: others, ...(fixedTargets.annihilator ? { annihilator: fixedTargets.annihilator } : {}) }] : [])
       ]);
     }
-    return { handled: true, state: applyMutations(popStack(state), ids.length ? fixedTargets.action==='counter'
+    return { handled: true, state: applyMutations(popStack(state), [...(ids.length ? fixedTargets.action==='counter'
       ? ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount,counterType:fixedTargets.counterType}))
       : fixedTargets.action==='grantKeywords' ? [{type:'GRANT_TEMP',cardIds:ids,flags:fixedTargets.keywords}]
       : fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}]
@@ -3052,7 +3070,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // puts a stun counter on each as well.
       : fixedTargets.action==='tap' ? ids.flatMap(cardId=>[{type:'TAP_UNTAP_CARD',cardId,tapped:true},
         ...(fixedTargets.stun?[{type:'ADD_COUNTER',cardId,amount:fixedTargets.stun,counterType:'stun'}]:[])])
-      : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],
+      : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : []),
+      // EDHREC cluster 277 — and the untargeted rest after (Pest Infestation's Pests).
+      ...(fixedTargets.action === 'counter' ? [] : rest)],
       controller, { ...ctx, resolvingCard: card }) };
   }
 

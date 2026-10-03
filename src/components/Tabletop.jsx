@@ -6762,7 +6762,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       let sacrificeMutations = [];
 
       if (compiledSpellTargetSpec(card)?.zone === 'players' && !zoneTargetLegal(prev,compiledSpellTargetSpec(card),'player',stackItem.targetCardId)) return prev;
-      if (!fixedTargetSelection(prev, card, 'player', stackItem.targetCardIds)) return prev;
+      if (!fixedTargetSelection(prev, stackItem.card, 'player', stackItem.targetCardIds)) return prev;
       if (!sequencedSpellSelection(prev, card, 'player', stackItem.targetCardIds)) return prev;
       if (!groupedTargetSelection(prev,card,'player',stackItem.targetGroups)) return prev;
       const zoneSpec=compiledSpellTargetSpec(card);
@@ -7365,7 +7365,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
     const fixedTargets = fixedSpellTargetSpec(card, castState, 'player');
-    if (fixedTargets && !Array.isArray(card.multiTargets)) {
+    // EDHREC cluster 277 — an X count is asked once X is paid (below, after the payment).
+    if (fixedTargets && fixedTargets.max !== 'X' && !Array.isArray(card.multiTargets)) {
       const available = fixedTargetCandidates(castState,card,'player');
       if (available.length < fixedTargets.min) { notifyRule(`${card.name} needs ${fixedTargets.min} distinct legal targets.`); return; }
       if (!available.length && fixedTargets.min === 0) { executeCastSpell({...card,multiTargets:[]},isKicked,null,addlChoice,{isOverloaded,skipOverload}); return; }
@@ -7839,7 +7840,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const pendingCast = {isKicked,isCommander,payment:paymentSolution,cost,xValue,explicitTargetId,
         addlCosts:manaPayment.addlCosts,addlChoice:manaPayment.addlChoice,
         freeCast:!!manaPayment.freeCast,exileOnResolve:!!manaPayment.exileOnResolve};
-      const specs = modalSpecs.map(spec => spec?.max === 'X' ? {...spec,max:xValue,hint:`up to ${xValue} artifacts and/or enchantments`,sourceCard:card} : spec);
+      // EDHREC cluster 277 — and exactly X (Heliod's Intervention).
+      const specs = modalSpecs.map(spec => spec?.max === 'X' ? {...spec,max:xValue,...(spec.min === 'X' ? {min:xValue} : {}),
+        hint:`${spec.min === 'X' ? '' : 'up to '}${xValue} artifacts and/or enchantments`,sourceCard:card} : spec);
       const queue = card.chosenModes.filter(i => specs[i] && specs[i].max !== 0);
       if (!queue.length) {castWithPayment({...card,modeTargets:[]},pendingCast);return;}
       setZoneTargetChoice({card,spec:{...specs[queue[0]],sourceCard:card},modalSession:{card,isKicked,
@@ -7861,6 +7864,30 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setZoneTargetChoice({ card, spec: { zone: 'graveyard', ownSideOnly: true, min: 0, max: Math.min(x + 1, candidates.length),
         hint: `${graveVar.types.join(' or ')} cards with different mana values ${x} or less`, legal: (c) => legalIds.has(c.instanceId) },
       variableSession: { pendingCast, xValue: x } });
+      return;
+    }
+    // EDHREC cluster 277 — X-count targets on the fixed-target session: X is
+    // known now. Board clicks collect them, or the picker when a player may
+    // be one (Crackle with Power's "each of up to X targets").
+    const fixedX = !isCommander && !card.chosenModes && !Array.isArray(card.multiTargets)
+      ? fixedSpellTargetSpec({ ...card, xValue }, gameStateRef.current || gameState, 'player') : null;
+    if (fixedX?.xCount) {
+      const live = gameStateRef.current || gameState, xCard = { ...card, xValue };
+      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue,
+        addlCosts: manaPayment.addlCosts, addlChoice: manaPayment.addlChoice,
+        freeCast: !!manaPayment.freeCast, exileOnResolve: !!manaPayment.exileOnResolve };
+      const available = fixedTargetCandidates(live, xCard, 'player');
+      if (available.length < fixedX.min) { notifyRule(`${card.name} needs ${fixedX.min} distinct legal targets for X=${xValue}.`); return; }
+      const count = Math.min(fixedX.max, available.length);
+      if (count === 0) { castWithPayment({ ...card, multiTargets: [] }, pendingCast); return; }
+      if (fixedX.anyTarget) {
+        setZoneTargetChoice({ card, spec: { zone: 'damageTargets', min: fixedX.min, max: count, hint: `up to ${count} targets`, sourceCard: card,
+          legal: () => false }, fixedXSession: { pendingCast, xValue } });
+        return;
+      }
+      const spec = { hint: fixedX.types.join(' or '), legal: c => fixedTargetLegal(gameStateRef.current, xCard, 'player', c.instanceId) };
+      setTargeting({ card, isKicked, multi: { count, min: fixedX.min, collected: [], spec, pendingCast } });
+      toast(`${card.name}: choose ${fixedX.min === count ? count : `up to ${count}`} target${count === 1 ? '' : 's'} — ${spec.hint}.`, 'info', { tag: 'targeting' });
       return;
     }
     const multi = !isCommander ? variableTargetSpec(card) : null;
@@ -7906,7 +7933,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const nextSpec = m.specs?.[collected.length] || m.spec;
       setTargeting({ ...t, multi: { ...m, collected, spec: nextSpec } });
       const noun = nextSpec.label || nextSpec.hint;
-      toast(`${t.card.name}: choose ${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun} (${collected.length + 1}/${m.count}).`, 'info');
+      toast(`${t.card.name}: choose ${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun} (${collected.length + 1}/${m.count}).`, 'info', { tag: 'targeting' });
       return;
     }
     setTargeting(null);
@@ -7916,8 +7943,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   const finishOptionalTargets = () => {
     const t = targeting, m = t?.multi;
-    if (!m?.pendingExecute || m.collected.length < m.min) return;
+    if (!(m?.pendingExecute || m?.pendingCast) || m.collected.length < (m.min ?? m.count)) return;
     setTargeting(null);
+    // EDHREC cluster 277 — an X-count session finishes the paid cast.
+    if (m.pendingCast) { castWithPayment({ ...t.card, multiTargets: m.collected }, m.pendingCast); return; }
     executeCastSpell({...t.card,multiTargets:m.collected},m.pendingExecute.isKicked,null,m.pendingExecute.addlChoice);
   };
 
@@ -8279,6 +8308,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening): the
     // picks must be distinct in mana value when the spec says so; the cast
     // completes with them as its targets.
+    // EDHREC cluster 277 — the any-target X session completes the paid cast.
+    if(choice.fixedXSession){
+      setZoneTargetChoice(null);
+      castWithPayment({...choice.card,multiTargets:ids},choice.fixedXSession.pendingCast);
+      return;
+    }
     if(choice.variableSession){
       if(!graveyardVariableSelection(gameStateRef.current,choice.card,'player',ids,choice.variableSession.xValue)){notifyRule('Choose creature cards with different mana values, each X or less.');return;}
       setZoneTargetChoice(null);
@@ -14501,7 +14536,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           <Swords size={15} />
           Targeting with {targeting.card?.name || targeting.resolveItem?.card?.name || 'ability'} — click {targeting.zone === 'stack' ? 'a spell on the stack' : 'a permanent'}
           {targeting.multi && <span>{targeting.multi.collected.length}/{targeting.multi.count} chosen</span>}
-          {targeting.multi?.pendingExecute && targeting.multi.collected.length >= targeting.multi.min &&
+          {(targeting.multi?.pendingExecute || (targeting.multi?.pendingCast && targeting.multi.min != null)) && targeting.multi.collected.length >= targeting.multi.min &&
             <button className="btn-primary" onClick={finishOptionalTargets}>Finish Targets</button>}
           <button
             onClick={() => setTargeting(null)}

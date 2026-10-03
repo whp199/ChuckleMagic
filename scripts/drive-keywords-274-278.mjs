@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster274';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-274-278', fixtures: ['edhrec-spent-mana-274', 'edhrec-tempting-offers-275', 'edhrec-per-opponent-276'] });
+const t = await openTable({ scenario: 'keywords-274-278', fixtures: ['edhrec-spent-mana-274', 'edhrec-tempting-offers-275', 'edhrec-per-opponent-276', 'edhrec-x-targets-277'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 try {
@@ -146,4 +146,54 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(s.aiGraveyard.some(c => c.name === 'Serra Angel'), 'the declined Angel stays in its graveyard');
   console.log("PASS 276c: Sepulchral Primordial — one creature card per opponent's graveyard; the human puts ai2's Hill Giant and keeps the AI's Angel out.");
+
+  // 277a — Pest Infestation for X=2: one target clicked on the board, then
+  // Finish Targets; the Mind Stone goes, and four Pests come.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Pest Infestation'], battlefield: [], mana: { G: 1, C: 4 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Mind Stone', 'Sol Ring'] }, ai2: { ...t.base.ai2, battlefield: ['Arcane Signet'] } });
+  await t.act("cast('Pest Infestation')");
+  await t.progress(`p?.kind==='manaPayment'`, 'the X payment');
+  await t.act('payX(2)');
+  await t.progress(`p?.kind==='targeting'`, 'the X session');
+  await t.act("target('Mind Stone','ai')");
+  assert.equal((await t.prompt())?.selected, 1, 'one of up to two chosen');
+  await t.cdp.evaluate("const b=[...document.querySelectorAll('button')].find(b=>/Finish Targets/.test(b.textContent));if(!b)throw Error('no Finish Targets');b.click();");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&/Pest/.test(c.name)).length===4`, 'the Pests');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.aiBattlefield.some(c => c.name === 'Mind Stone') && s.aiBattlefield.some(c => c.name === 'Sol Ring'), 'the Mind Stone only');
+  console.log('PASS 277a: Pest Infestation for X=2 — one target and Finish Targets; the Mind Stone goes and four Pests come.');
+
+  // 277b — Crackle with Power for X=2: the picker offers players and
+  // creatures; the AI's Serra Angel and AI2 take ten each.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Crackle with Power'], battlefield: [], mana: { R: 2, C: 6 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel'] } });
+  await t.act("cast('Crackle with Power')");
+  await t.progress(`p?.kind==='manaPayment'`, 'the X payment');
+  await t.act('payX(2)');
+  await t.progress(`p?.kind==='zoneTarget'`, 'the Crackle targets');
+  s = await t.raw();
+  await tiles([idOf(s, 'aiBattlefield', 'Serra Angel'), 'ai2']);
+  await shot('277-crackle');
+  await confirm();
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Serra Angel')&&s.ai2Life===30`, 'ten to each');
+  s = await t.raw(); t.noFallback(s);
+  console.log("PASS 277b: Crackle with Power for X=2 — ten damage each to the AI's Serra Angel and to AI2.");
+
+  // 277c — Heliod's Intervention, its first mode for X=2: exactly two
+  // artifacts, the AI's Mind Stone and AI2's Arcane Signet.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Heliod's Intervention"], battlefield: [], mana: { W: 2, C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Mind Stone'] }, ai2: { ...t.base.ai2, battlefield: ['Arcane Signet'] } });
+  await t.act("cast(\"Heliod's Intervention\")");
+  await t.progress(`p?.kind==='castModalChoice'`, 'the mode');
+  await t.act('chooseModes(0)');
+  await t.progress(`p?.kind==='manaPayment'`, 'the X payment');
+  await t.act('payX(2)');
+  await t.progress(`p?.kind==='zoneTarget'`, 'the two targets');
+  await t.act("zoneTargets('Mind Stone','Arcane Signet')");
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Mind Stone')&&!s.ai2Battlefield.some(c=>c.name==='Arcane Signet')`, 'both destroyed');
+  s = await t.raw(); t.noFallback(s);
+  console.log("PASS 277c: Heliod's Intervention for X=2 — exactly two targets, the Mind Stone and the Arcane Signet.");
 } finally { await t.close(); }

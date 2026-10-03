@@ -56,8 +56,9 @@ export const modalSelectionLegal = (state, card, controller, modes, ids, options
   if (specs.some(spec => spec?.max === 'X') && (!Number.isInteger(x) || x < 0)) return false;
   return targeted.every(mode => {
     const spec = specs[mode], chosen = records.filter(r => r.mode === mode);
-    const max = spec.max === 'X' ? x : spec.max ?? 1;
-    return Number.isInteger(max) && max >= 0 && chosen.length >= (spec.min ?? 1) && chosen.length <= max &&
+    // EDHREC cluster 277 — and exactly X ("Destroy X target …").
+    const max = spec.max === 'X' ? x : spec.max ?? 1, min = spec.min === 'X' ? x : spec.min ?? 1;
+    return Number.isInteger(max) && max >= 0 && chosen.length >= min && chosen.length <= max &&
       new Set(chosen.map(r => r.targetId)).size === chosen.length &&
       chosen.every(r => modalRecordLegal(state, spec, card, controller, r));
   });

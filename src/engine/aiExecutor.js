@@ -489,7 +489,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
         }
         if(['graveyard','damageTargets'].includes(zoneSpec?.zone)&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
         if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(updated,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))break;
-        if (!fixedTargetSelection(updated, card, 'ai', action.targetCardIds)) {
+        // EDHREC cluster 277 — an X count is the cast's X.
+        if (!fixedTargetSelection(updated, { ...card, xValue: action.xValue }, 'ai', action.targetCardIds)) {
           logs.push(`[Validator] Blocked "${card.name}": choose its required number of distinct legal targets.`);
           break;
         }

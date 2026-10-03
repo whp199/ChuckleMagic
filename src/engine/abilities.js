@@ -1915,6 +1915,22 @@ const EFFECT_TEMPLATES = [
   // target controlled by a different opponent (engine/fixedTargets.js).
   { re: /^for each opponent, (exile|destroy|tap|put|gain control of) (up to one )?target ([a-z ,]+?) that player controls( until (?:this (?:enchantment|creature|artifact|permanent)|~) leaves the battlefield| into its owner['’]s library (second|third|fourth|fifth) from the top| with an even mana value| until end of turn)?\.?$/i,
     build: m => perOpponentTargets(m) },
+  // EDHREC cluster 277 — X-count targets on the fixed-target session, the
+  // spell's X chosen before them: "Destroy up to X target artifacts and/or
+  // enchantments" (Pest Infestation), "For each of X target permanents,
+  // create X tokens that are copies of that permanent" (Doppelgang), "~ deals
+  // five times X damage to each of up to X targets" (Crackle with Power).
+  // ("Exile X target creatures", Curse of the Swine, is the older X session's.)
+  { re: /^(?:(destroy) (up to )?|(exile) up to )X target ([a-z/ ,]+?)\.?$/i,
+    build: m => { const types = multiTargetTypes(m[4]); return types ? { kind: 'fixedTargets', action: (m[1] || m[3]).toLowerCase(), types, min: m[1] && !m[2] ? 'X' : 0, max: 'X' } : { kind: 'unparsed' }; } },
+  // Silkguard: "Put a +1/+1 counter on each of up to X target creatures you control."
+  { re: /^put a \+1\/\+1 counter on each of up to X target creatures you control\.?$/i,
+    build: () => ({ kind: 'fixedTargets', action: 'counter', types: ['creature'], amount: 1, counterType: '+1/+1', min: 0, max: 'X', ownSideOnly: true }) },
+  { re: /^for each of X target (permanents|creatures|artifacts), create X tokens that are copies of that (?:permanent|creature|artifact)\.?$/i,
+    build: m => ({ kind: 'fixedTargets', action: 'copyTokens', types: [MULTI_TARGET_TYPES[m[1].toLowerCase()]], min: 'X', max: 'X', copies: 'X' }) },
+  { re: /^.+? deals (twice|three times|four times|five times) X damage to each of up to X targets\.?$/i,
+    build: m => ({ kind: 'fixedTargets', action: 'damage', anyTarget: true, types: ['creature', 'planeswalker', 'battle'], min: 0, max: 'X',
+      per: { twice: 2, 'three times': 3, 'four times': 4, 'five times': 5 }[m[1].toLowerCase()] }) },
   // EDHREC cluster 276 — and a graveyard's: "for each opponent, you may put up
   // to one target creature card from that player's graveyard onto the
   // battlefield under your control" (Sepulchral Primordial; engine/perOpponentGraveyard.js).
@@ -3351,6 +3367,10 @@ const EFFECT_TEMPLATES = [
   // this shape in the 706-card cache as of 0.7.13. Per the 0.7.12 lesson that a
   // population claim in a comment is a time bomb with no fuse, the regression
   // test pins the refusals so the claim fails loudly rather than rotting.
+  // EDHREC cluster 277 — "Target player gains twice X life." (Heliod's
+  // Intervention): the spell's X, multiplied.
+  { re: /^target player gains (twice |three times )?X life\.?$/i,
+    build: m => ({ kind: 'life', amount: 'X', who: 'target', scope: 'player', ...(m[1] ? { multiplier: /^twice/i.test(m[1]) ? 2 : 3 } : {}) }) },
   {
     re: new RegExp(`^target player gains ${COUNT_RE} life`, 'i'),
     build: (m) => {
@@ -5034,6 +5054,12 @@ const EFFECT_TEMPLATES = [
     re: /^creatures without (flying|reach) can'?t block this turn\.?$/i,
     build: (m) => ({ kind: 'massGrant', keywords: ['cantBlock'], protection: [], filter: null, scope: 'creature', audience: 'all', without: m[1].toLowerCase() })
   },
+  // EDHREC cluster 277 — "Auras, Equipment, and modified creatures you
+  // control gain hexproof until end of turn" (Silkguard): the Auras and
+  // Equipment you control and your modified creatures (CR 700.9).
+  { re: /^auras, equipment, and modified creatures you control gain (.+?) until end of turn\.?$/i,
+    build: m => { const parsed = parseKeywordList(m[1]);
+      return parsed && !parsed.protection.length ? { kind: 'massGrant', keywords: parsed.keywords, protection: [], filter: 'modifiedGroups', scope: 'permanent' } : { kind: 'unparsed' }; } },
   {
     // EDHREC cluster 57 — "You and permanents you control gain hexproof"
     // (Dawn's Truce): the player half is a hexproof stamp until end of turn
@@ -6366,8 +6392,8 @@ export const opponentImpulseChoice = mode => mode?.effects?.length === 1 && mode
 
 const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode => {
   const multiple = mode.effects?.find(e => e.kind === 'xRemovalTargets');
-  if (multiple) return { zone:'battlefield', min:0, max:'X', types:multiple.types,
-    hint:'up to X artifacts and/or enchantments',
+  if (multiple) return { zone:'battlefield', min:multiple.exact ? 'X' : 0, max:'X', types:multiple.types,
+    hint:`${multiple.exact ? '' : 'up to '}X artifacts and/or enchantments`,
     legal:(card, statics) => multiple.types.some(type => effectiveTypeLine(card, statics).toLowerCase().includes(type)) };
   const grant=mode.effects?.length===1&&mode.effects[0].kind==='fixedTargets'&&mode.effects[0].action==='grantKeywords'&&mode.effects[0];
   if(grant)return {...grant,zone:'battlefield',hint:'creatures',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
@@ -6395,6 +6421,9 @@ const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode 
       return { zone: 'damageTargets', hint: 'opponent or planeswalker', opponentFaces: true, planeswalkersOnly: true, legal: () => false };
     if (narrowed && /^each creature target opponent controls$/i.test(narrowed))
       return { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false };
+    // EDHREC cluster 277 — "Target player gains twice X life" (Heliod's Intervention).
+    if (mode.effects?.length === 1 && mode.effects[0].kind === 'life' && mode.effects[0].who === 'target')
+      return { zone: 'players', hint: 'player', legal: () => false, beneficialTarget: true };
   }
   const player=playerBoardPumpSpec(mode)||playerCreatureCounterSpec(mode);if(player)return player;
   const counter = counterTargetSpec(mode); if (counter) return counter;
@@ -6966,14 +6995,22 @@ export const fixedSpellTargetSpec = (card, state, controller, item = null) => {
   // EDHREC cluster 250 — a support spell's untargeted instructions after it
   // (Shoulder to Shoulder's "Draw a card.", Unity of Purpose's untap): the
   // targets are the support's, the rest resolves after its counters.
-  const rest = effects[0]?.support && effects.length > 1 && effects.slice(1).every(supportTail) ? effects.slice(1) : null;
+  // EDHREC cluster 277 — and an X-count session's (Pest Infestation's "Create
+  // twice X … Pest creature tokens", read with the spell's X).
+  const rest = (effects[0]?.support || effects[0]?.max === 'X') && effects.length > 1 &&
+    effects.slice(1).every(e => supportTail(e) || (effects[0].max === 'X' && xCountTail(e))) ? effects.slice(1) : null;
   if ((effects.length !== 1 && !rest) || effects[0].kind !== 'fixedTargets') return null;
   const e = effects[0], ownMain = item ? !!item.castDuringOwnMain :
     state?.activePlayer === controller && ['main1','main2'].includes(state?.currentPhase);
-  return { ...e, max: e.ownMainBonus && !ownMain ? e.min : e.max, ...(rest ? { rest } : {}) };
+  // EDHREC cluster 277 — an X count is the spell's X once it is chosen (the
+  // stack item's card, or the card being cast); unknown, it stays 'X'.
+  const x = Number(item?.card?.xValue ?? card?.xValue), known = Number.isSafeInteger(x) && x >= 0;
+  const count = v => v === 'X' ? (known ? x : 'X') : v;
+  return { ...e, min: count(e.min), max: e.ownMainBonus && !ownMain ? count(e.min) : count(e.max), ...(e.max === 'X' ? { xCount: true } : {}), ...(rest ? { rest } : {}) };
 };
 const supportTail = e => (e.kind === 'draw' && e.who === 'you' && !e.target) || (e.kind === 'untapAll' && !e.everyone) ||
   (e.kind === 'massGrant' && !e.targetPlayer) || (e.kind === 'life' && !e.target);
+const xCountTail = e => e.kind === 'token' && !e.target && !e.attacking;
 
 export const variableTargetSpec = (card) => {
   const spells = compiledSpellEffects(card);
@@ -12329,7 +12366,11 @@ const compilePrintedAbilities = (card) => {
         // EDHREC cluster 183 — Alesha's power: its own.
         e.kind==='graveyardReturn'&&e.maxManaValue==='sourcePower'&&!/^this creature$/i.test(e.subjectName||'')&&!namesCard(e.subjectName,card);
       const death=e.kind==='returnDepartedSelf'&&e.transformed&&/^when (.+?) dies$/i.exec(a.trigger||'');
-      return invalidSelf || e.kind==='returnDepartedSelf'&&e.transformed&&(!death||!namesCard(death[1],card))?{kind:'unparsed',raw:e.raw}:e;
+      // EDHREC cluster 277 — an X count is the spell's X: an instant or sorcery with {X} in its cost.
+      const strayX=e.kind==='fixedTargets'&&(e.max==='X'||e.min==='X')&&!(a.kind==='spell'&&/\{X\}/i.test(card?.manaCost||'')&&/\b(?:instant|sorcery)\b/i.test(card?.typeLine||''))||
+        // …and "Target player gains X life" names a number only on an {X} card (Heliod's Intervention, not a bare probe).
+        e.kind==='life'&&e.who==='target'&&e.amount==='X'&&!e.xFrom&&!/\{X\}/i.test(card?.manaCost||'');
+      return invalidSelf || strayX || e.kind==='returnDepartedSelf'&&e.transformed&&(!death||!namesCard(death[1],card))?{kind:'unparsed',raw:e.raw}:e;
     });
     return {...a,...(effects?{effects}:{}),...(a.modes?{modes:a.modes.map(ownGrants)}:{})};
   };
@@ -12533,10 +12574,14 @@ const classifyModal = (clause, card, index) => {
   const modes = clause.modes.map(text => {
     const effectText = text.replace(/^[A-Za-z][A-Za-z'’ -]*\s+[—–]\s+/, '');
     // This target-count continuation is served for spells, not modal abilities.
+    // EDHREC cluster 277 — and exactly X (Heliod's Intervention's "Destroy X target …").
     const multiple = !clause.condition && /instant|sorcery/i.test(card.typeLine || '') &&
-      effectText.match(/^(destroy|exile) up to X target artifacts and\/or enchantments\.?$/i);
+      effectText.match(/^(destroy|exile) (up to )?X target artifacts and\/or enchantments\.?$/i);
+    // EDHREC cluster 277 — an X-count session is a whole spell's (Pest
+    // Infestation); inside a mode only the removal form above is served.
     return {text, effects:multiple ? [{kind:'xRemovalTargets',action:multiple[1].toLowerCase(),
-      types:['artifact','enchantment'],raw:effectText}] : parseEffectAtoms(effectText)};
+      types:['artifact','enchantment'],...(multiple[2] ? {} : {exact:true}),raw:effectText}]
+      : parseEffectAtoms(effectText).map(e => e.kind === 'fixedTargets' && (e.max === 'X' || e.min === 'X') ? { kind: 'unparsed', raw: e.raw || effectText } : e)};
   });
   // This continuation resolves one spell mode; other modal decision shapes
   // must not claim support until they can resume the remaining modes.
@@ -16820,7 +16865,8 @@ export const toMutations = (ability, ctx = {}) => {
         // its OWN board when the amount is scoped to "their" side.
         // EDHREC cluster 141 — "you and that player each gain": the event's
         // defender beside the controller.
-        const sides = e.who === 'selfAndDamaged'
+        // EDHREC cluster 277 — a targeted player, when the target is a live seat.
+        const sides = e.who === 'target' && state && liveSeats(state).includes(targetId) ? [targetId] : e.who === 'selfAndDamaged'
           ? [controller, ctx.defender ?? ctx.damaged].filter((seat, i, all) => seat && all.indexOf(seat) === i && (!state || !isEliminated(state, seat)))
           // EDHREC cluster 158 — every live seat, in APNAP order.
           : e.who === 'eachPlayer' ? (state ? apnapOrder(state).filter(seat => !isEliminated(state, seat)) : [])
@@ -17466,6 +17512,16 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 172 — "Zombies" is Zombie, not "Zomby": both singulars are tried.
           if (e.subtypes) return e.subtypes.some(t => [singularTypeWord(t), String(t).replace(/s$/, '')].some(w => new RegExp(`\\b${w}\\b`, 'i').test(tl)));
           if (!e.filter) return true;
+          // EDHREC cluster 277 — an Aura, an Equipment, or a modified creature:
+          // one with a counter, equipped, or enchanted by an Aura its controller controls.
+          if (e.filter === 'modifiedGroups') {
+            if (/\b(?:aura|equipment)\b/.test(tl)) return true;
+            if (!/\bcreature\b/.test(tl)) return false;
+            const attached = seatsOf(state).flatMap(s => (state[zoneKey(s, 'Battlefield')] || []).filter(p => p.attachedTo === c.instanceId).map(p => ({ p, s })));
+            return Object.values(normalizeCounters(c)).some(n => Number(n) > 0) ||
+              attached.some(({ p }) => /\bequipment\b/i.test(effectiveTypeLine(p, statics))) ||
+              attached.some(({ p, s }) => s === asSeat(controller, 'ai') && /\baura\b/i.test(effectiveTypeLine(p, statics)));
+          }
           if (e.filter === 'attacking') return !!c.attacking;
           // EDHREC cluster 254 — "other creatures you control" (Reckless Bushwhacker's surge).
           if (e.filter === 'other') return c.instanceId !== sourceCard?.instanceId;
