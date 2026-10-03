@@ -27,7 +27,7 @@ import { zoneKey, asSeat, labelFor, opponentsOf, isSeatId, seatOfPermanent, defa
 import { creatureTypeNames } from './creatureTypeEffects';
 
 const PERMANENT_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
-import { playerCountersOf } from './playerCounters';
+import { playerCountersOf, spendEnergy } from './playerCounters';
 import { loyaltyDelta } from './loyaltyX';
 import { exhaustSpent, exhaustRefueled } from './exhaust';
 import { evidenceCandidates, evidenceValue, canCollectEvidence, collectEvidenceMutations } from './evidence';
@@ -466,6 +466,9 @@ export const activationConditionHolds = (condition, state, side, source = null) 
     return open ? { ok: true, reason: null } : { ok: false, reason: 'Ninjutsu can be activated only after blockers are declared, during combat.' };
   }
   // EDHREC cluster 123 — corrupted: some live opponent has the poison.
+  // EDHREC cluster 310 — the energy its controller paid or lost this turn.
+  if (condition.kind === 'energySpentAtLeast') return (Number(state?.energySpentThisTurn?.[asSeat(side, 'ai')]) || 0) >= condition.min
+    ? { ok: true, reason: null } : { ok: false, reason: `Activate only if you've paid or lost ${condition.min} or more {E} this turn.` };
   if (condition.kind === 'opponentPoisonAtLeast') return opponentsOf(state, side).some(seat => (playerCountersOf(state, seat).poison || 0) >= condition.min)
     ? { ok: true, reason: null } : { ok: false, reason: `Activate only if an opponent has ${condition.min} or more poison counters.` };
   // The Beamtown Bullies — "target opponent whose turn it is": the ability has
@@ -1029,9 +1032,9 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
 
       // EDHREC cluster 167 — energy paid off the controller's counters.
       case 'energy': {
-        const counters = playerCountersOf(next, side), left = Math.max(0, (counters.energy || 0) - (atom.amount || 1));
-        next = { ...next, playerCounters: { ...(next.playerCounters || {}), [side]: { ...counters, energy: left } } };
-        logs.push(`[Cost] ${who} pays {E} (${left} energy left).`);
+        // EDHREC cluster 310 — through the turn's tally of energy paid.
+        next = spendEnergy(next, side, atom.amount || 1);
+        logs.push(`[Cost] ${who} pays {E} (${playerCountersOf(next, side).energy || 0} energy left).`);
         break;
       }
 

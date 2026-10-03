@@ -999,6 +999,10 @@ const parseCostSegment = (segment, card) => {
     const n = toCount(payEnergy[1]) ?? ({ four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 })[payEnergy[1].toLowerCase()];
     if (Number.isInteger(n) && n > 0) return Array.from({ length: n }, () => ({ kind: 'energy', amount: 1 }));
   }
+  // EDHREC cluster 310 — and by symbol: "Pay {E}" (Aether Hub, Solar
+  // Transformer), "Pay {E}{E}" (Unstable Amulet).
+  const payEnergySymbols = seg.match(/^pay ((?:\{E\})+)$/i);
+  if (payEnergySymbols) return payEnergySymbols[1].match(/\{E\}/gi).map(() => ({ kind: 'energy', amount: 1 }));
 
   // EDHREC cluster 217 — "Waterbend {N}": mana, part of which untapped
   // artifacts and creatures may pay, one generic each (engine/improvise.js).
@@ -3057,6 +3061,11 @@ const EFFECT_TEMPLATES = [
     build: m => ({ kind: 'playExiledWindow', duration: 'untilNextEndStep', verb: m[1].toLowerCase() === 'play' ? 'play' : 'cast', free: false }) },
   { re: /^until your next end step, you may (play|cast) (?:it|them|that card|those cards)\.?$/i,
     build: m => ({ kind: 'playExiledWindow', duration: 'untilNextEndStep', verb: m[1].toLowerCase() === 'play' ? 'play' : 'cast', free: false }) },
+  // EDHREC cluster 310 — "You may play it until you exile another card with
+  // this artifact." (Unstable Amulet): no clock; the next card the same
+  // source exiles this way ends it.
+  { re: /^(?:you may )?(play|cast) (?:it|that card) until you exile another card with this (?:artifact|creature|enchantment|permanent)\.?$/i,
+    build: m => ({ kind: 'playExiledWindow', duration: 'untilSourceExilesAnother', verb: m[1].toLowerCase() === 'play' ? 'play' : 'cast', free: false }) },
   // EDHREC cluster 187 — "You may play cards exiled this way until the end of
   // your next turn" (Escape to the Wilds).
   { re: /^(?:you may )?(play|cast) (?:cards|the cards|spells) exiled this way until (?:the )?end of (your next )?turn\.?$/i,
@@ -8874,6 +8883,16 @@ const parseSentence = (sentence, depth = 0) => {
   // Souls); "{X}" is an amount its payer names (Electro); "any amount of {R}"
   // is that many of one colour (Leyline Tyrant).
   if (payGateMana && /^(?:\{E\})+$/i.test(payGateMana[1])) return [{ kind: 'payGate', energy: payGateMana[1].match(/\{E\}/gi).length, raw: sentence }];
+  // EDHREC cluster 310 — energy by count ("you may pay eight {E}", Lightning
+  // Runner), after the energy the same sentence gets ("you get {E}{E}, then
+  // you may pay eight {E}").
+  { const gained = sentence.match(/^you get ((?:\{E\})+), then (you may pay .+)$/i);
+    if (gained) {
+      const gate = parseSentence(gained[2], depth + 1);
+      if (gate.length === 1 && gate[0].kind === 'payGate' && gate[0].energy)
+        return [{ kind: 'playerCounter', counterType: 'energy', amount: gained[1].match(/\{E\}/gi).length, raw: `you get ${gained[1]}` }, gate[0]]; }
+    const counted = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+pay\s+(one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+\{E\}\.?$/i);
+    if (counted && toCount(counted[1]) > 0) return [{ kind: 'payGate', energy: toCount(counted[1]), raw: sentence }]; }
   if (payGateMana && /^\{X\}$/i.test(payGateMana[1])) return [{ kind: 'payGate', manaCost: '{X}', x: true, raw: sentence }];
   const payAnyAmount = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+pay\s+any\s+amount\s+of\s+\{([WUBRG])\}\.?$/i);
   if (payAnyAmount) return [{ kind: 'payGate', anyAmountOf: payAnyAmount[1].toUpperCase(), raw: sentence }];
@@ -8955,9 +8974,15 @@ const parseSentence = (sentence, depth = 0) => {
     const subtype = sacrificedWas[1][0].toUpperCase() + sacrificedWas[1].slice(1).toLowerCase();
     return [{ kind: 'conditional', condition: { kind: 'sacrificedSubtype', subtype }, then, raw: sentence }];
   }
-  const ifYouDo = sentence.match(/^if you do,\s*(.+)$/i);
+  // EDHREC cluster 310 — "If you pay, untap all creatures you control, and
+  // after this phase, there is an additional combat phase." (Lightning
+  // Runner): "If you pay" is the gate's "If you do", and its two effects part
+  // at ", and after this phase".
+  const ifYouDo = sentence.match(/^if you (?:do|pay),\s*(.+)$/i);
   if (ifYouDo) {
-    const then = parseSentence(deconjugate(ifYouDo[1].trim()), depth + 1);
+    const then = /^if you pay,/i.test(sentence) && /, and after this phase, /i.test(ifYouDo[1])
+      ? ifYouDo[1].trim().split(/, and (?=after this phase, )/i).flatMap(part => parseSentence(deconjugate(part.trim()), depth + 1))
+      : parseSentence(deconjugate(ifYouDo[1].trim()), depth + 1);
     if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
     return [{ kind: 'ifYouDo', then, raw: sentence }];
   }
@@ -10083,6 +10108,12 @@ export const parseEffectAtoms = (right) => {
   if (/^they lose life equal to its mana value\.?$/i.test(wholeText)) return [{ kind: 'subjectOwnerManaLoss', raw: wholeText }];
   if (/^each opponent loses X life, where X is the number of other attacking creatures\.?$/i.test(wholeText)) return [{ kind: 'otherAttackersLifeLoss', raw: wholeText }];
   if (/^draw two cards for each opponent who controls fewer creatures than you\.?$/i.test(wholeText)) return [{ kind: 'drawPerSmallerOpponent', amount: 2, raw: wholeText }];
+  // EDHREC cluster 310 — Aetherworks Marvel: "Look at the top six cards of
+  // your library. You may cast a spell from among them without paying its
+  // mana cost. Put the rest on the bottom of your library in a random
+  // order." Rung-only (resolution.js, engine/resolutionCast.js).
+  { const lookCast = wholeText.match(/^look at the top (\w+) cards of your library\. you may cast a spell from among them without paying its mana cost\. put the rest on the bottom of your library in a random order\.?$/i);
+    if (lookCast && Number.isFinite(toCount(lookCast[1]))) return [{ kind: 'lookCastFree', amount: toCount(lookCast[1]), raw: wholeText }]; }
   // EDHREC cluster 309 — Coalition Relic: "remove all charge counters from
   // this artifact. Add one mana of any color for each charge counter removed
   // this way." The counters it has as it resolves; each mana any colour.
@@ -10995,6 +11026,9 @@ const activationConditionBody = (text) => {
   // Weathered Wayfarer, Barad-dûr, Glint-Horn Buccaneer, Kitsa, Endless Atlas,
   // Mox Jasper, Leechridden Swamp, Mirrex, Resonating Lute).
   if (/^you control a legendary creature$/i.test(t)) return { kind: 'controlsLegendaryCreature' };
+  // EDHREC cluster 310 — Izzet Generatorium's "you've paid or lost four or more {E} this turn".
+  { const spent = t.match(/^you['’]ve paid or lost (\w+) or more \{E\} this turn$/i);
+    if (spent && Number.isFinite(toCount(spent[1]))) return { kind: 'energySpentAtLeast', min: toCount(spent[1]) }; }
   if (/^an opponent controls more lands than you$/i.test(t)) return { kind: 'opponentMoreLands' };
   if (/^a creature died this turn$/i.test(t)) return { kind: 'creatureDiedThisTurn' };
   // EDHREC cluster 250 — Skarrgan Firebird's return (the turn's damage ledger).
@@ -13970,6 +14004,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (resolution.js).
+  'lookCastFree',
   // EDHREC cluster 279 — Deflecting Palm's source choice.
   'chosenSourceShield',
   'enchantedAttackReward',
@@ -15496,7 +15532,8 @@ export const soleSelfImpulse = (ability) => {
     amount,
     fromX,
     // EDHREC cluster 295 — and "until your next end step".
-    duration: ['endOfNextTurn', 'untilNextEndStep'].includes(effects[1].duration) ? effects[1].duration : 'endOfTurn',
+    // EDHREC cluster 310 — and "until you exile another card with this artifact".
+    duration: ['endOfNextTurn', 'untilNextEndStep', 'untilSourceExilesAnother'].includes(effects[1].duration) ? effects[1].duration : 'endOfTurn',
     verb: effects[1].verb === 'play' ? 'play' : 'cast',
     free: Boolean(effects[1].free),
     // 0.7.19 — both new members are present ONLY when true, the `hideaway`
@@ -15841,6 +15878,8 @@ export const decisionServedActivated = (ability) => {
   if (['activated', 'loyalty'].includes(ability?.kind) && reflexiveSacrificeGate(ability)) return reflexivePayoffServed(reflexiveSacrificeGate(ability).then);
   // EDHREC cluster 268 — Liliana of the Dark Realms' −3: the sign is the rung's question.
   if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'pumpOrShrinkX') return true;
+  // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (engine/resolutionCast.js).
+  if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'lookCastFree') return true;
   // EDHREC cluster 266 — Mishra's Bauble's look and delayed draw (engine/peekTop.js).
   if (ability?.kind === 'activated' && (ability.effects || [])[0]?.kind === 'peekTopTargetPlayer' &&
     ability.effects.slice(1).every(e => e.kind === 'delayedUpkeepDraw')) return true;

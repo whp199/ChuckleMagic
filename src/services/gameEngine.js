@@ -875,6 +875,8 @@ export const progressPhase = (state) => {
     delete updatedState.temporaryManaBonuses;
     updatedState.drawsThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     updatedState.lifeGainedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
+    // EDHREC cluster 310 — the energy each seat paid or lost this turn.
+    delete updatedState.energySpentThisTurn;
     // 0.7.19 — cleared beside it, and for the same reason: "this turn" is the
     // whole restriction, and a tracker that leaks would open Spinerock Knoll on
     // a turn nobody was hit.

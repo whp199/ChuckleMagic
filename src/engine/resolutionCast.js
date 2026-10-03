@@ -92,7 +92,10 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
       if (request.cleanup==='removeCopies'&&remaining.has(c.instanceId))return false;
       if (request.cleanup && request.cleanup !== 'bottom') return true;
       if (!remaining.has(c.instanceId)) return true;
-      const clean = { ...c }; delete clean.castPermission; bottom.push(clean); return false;
+      const clean = { ...c }; delete clean.castPermission;
+      // EDHREC cluster 310 — a card only looked at goes back as it was.
+      if (request.lookCast) { delete clean.faceDown; delete clean.hideawayOf; delete clean.hiddenBy; }
+      bottom.push(clean); return false;
     });
   }
   if (!request.cleanup || request.cleanup === 'bottom') {
@@ -107,6 +110,8 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
     discover ? `[Discover] ${!discover.candidateId ? `"${request.sourceCardName}" found no nonland card with mana value ${discover.amount} or less`
       : castCardId ? `${labelFor(request.controller)} casts "${discover.candidateName}"` : `${labelFor(request.controller)} puts "${discover.candidateName}" into their hand`}; ${bottom.length} other card(s) go to the bottom in a random order.`
     : request.handIfUncast ? `"${request.sourceCardName}": ${labelFor(request.controller)} ${castCardId ? 'casts the exiled card' : 'puts the exiled card into their hand'}.`
+    // EDHREC cluster 310 — the cards looked at stay unnamed.
+    : request.lookCast ? `[Look] "${request.sourceCardName}": ${labelFor(request.controller)} ${castCardId ? 'casts one of them' : 'casts none of them'}; ${bottom.length} card(s) go to the bottom in a random order.`
     : request.cleanup && request.cleanup !== 'bottom'
       ? `[Cast choice] ${labelFor(request.controller)} finishes casting for "${request.sourceCardName}".`
       : `[${request.trickery ? 'Trickery' : 'Cascade'}] ${castCardId ? `${labelFor(request.controller)} casts the exiled card` : `${labelFor(request.controller)} declines to cast`}; ${bottom.length} uncast card(s) go to the bottom in a random order.`];
@@ -175,6 +180,29 @@ export const beginGraveyardResolutionCast = (state,item,cards,{exileCast=false}=
   ...(exileCast?{exileCast:true}:{}),
   ...(!item.card.isCopy?{finishCard:item.card,finishZone:item.exileOnResolve?'Exile':'Graveyard'}:{})
 }});
+
+// EDHREC cluster 310 — "Look at the top six cards of your library. You may
+// cast a spell from among them without paying its mana cost. Put the rest on
+// the bottom of your library in a random order." (Aetherworks Marvel): the
+// cascade window over the cards looked at. They wait in exile face down,
+// seen by their looker only (the hideaway marks), every nonland one
+// castable for free, the biggest offered first; the rest go to the bottom.
+export const beginLookCastResolution = (state, item, amount) => {
+  if (state.pendingResolutionCast?.sourceItemId === item.instanceId) return state;
+  const side = item.controller, key = zoneKey(side, 'Library'), library = state[key] || [];
+  const taken = library.slice(0, Math.max(0, Math.floor(Number(amount) || 0)));
+  const mv = c => spellManaValue({ ...c, xValue: 0 });
+  const candidates = taken.filter(c => !/\bland\b/i.test(c.typeLine || '')).sort((a, b) => mv(b) - mv(a));
+  const ids = new Set(candidates.map(c => c.instanceId)), exile = zoneKey(side, 'Exile');
+  const source = item.card.originalCard || item.card, sourceCardName = source.name;
+  const request = { controller: side, libraryOwner: side, sourceItemId: item.instanceId, sourceCardName, lookCast: true,
+    cardIds: candidates.map(c => c.instanceId), exiledIds: taken.map(c => c.instanceId) };
+  const next = { ...state, [key]: library.slice(taken.length), pendingResolutionCast: request,
+    [exile]: [...(state[exile] || []), ...taken.map(c => ({ ...c, faceDown: true, hideawayOf: source.instanceId, hiddenBy: side,
+      ...(ids.has(c.instanceId) ? { castPermission: { by: side, free: true, resolutionOnly: item.instanceId, sourceName: sourceCardName } } : {}) }))],
+    logHistory: [...state.logHistory, `[Look] "${sourceCardName}": ${labelFor(side)} looks at the top ${taken.length} card(s) of their library.`] };
+  return candidates.length ? next : finishResolutionCast(next);
+};
 
 export const beginCascadeResolution = (state, item) => {
   if (state.pendingResolutionCast?.sourceItemId === item.instanceId) return state;

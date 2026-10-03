@@ -14,6 +14,21 @@ export const addPlayerCounter = (state, seat, kind, amount = 1) => {
   return {...state, playerCounters:{...(state.playerCounters || {}), [seat]:{...counters, [kind]:total}}};
 };
 
+// EDHREC cluster 310 — energy paid: off the seat's counters, and onto the
+// turn's tally of energy paid or lost (Izzet Generatorium's "if you've paid
+// or lost four or more {E} this turn"; cleared as each turn begins).
+export const spendEnergy = (state, seat, amount) => {
+  const counters = playerCountersOf(state, seat), have = counters.energy || 0;
+  const n = Math.max(0, Math.min(have, Math.floor(Number(amount) || 0)));
+  if (!n) return state;
+  return {...state, playerCounters:{...(state.playerCounters || {}), [seat]:{...counters, energy:have - n}},
+    energySpentThisTurn:{...(state.energySpentThisTurn || {}), [seat]:(Number(state.energySpentThisTurn?.[seat]) || 0) + n}};
+};
+
+// EDHREC cluster 310 — Izzet Generatorium: "If you would get one or more {E},
+// you get that many plus one {E} instead." One more for each such permanent.
+export const ENERGY_BONUS_LINE = /^if you would get one or more \{E\}, you get that many plus one \{E\} instead\.?$/i;
+
 export const playerCounterChoices = state => liveSeats(state).flatMap(seat => {
   const counters = playerCountersOf(state, seat);
   return Object.keys(counters).length ? [{instanceId:seat+'_player_counters', owner:seat, name:labelFor(seat), isPlayerTarget:true,

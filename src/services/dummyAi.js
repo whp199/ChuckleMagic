@@ -1009,12 +1009,15 @@ const paidManaPreparation = (state,candidates) => {
     // "{0}:"): nothing to pay, nothing tapped; validateCosts keeps its turn
     // and once-a-turn limits.
     const free=ability.costs.length>0&&!ability.costs.some(c=>c.kind==='tap')&&ability.costs.every(c=>c.kind==='mana')&&!!cost&&totalManaCost(cost)===0;
-    if(ability.kind!=='mana'||(!free&&(!ability.costs.some(c=>c.kind==='tap')||ability.costs.some(c=>!['tap','mana'].includes(c.kind))||
+    // EDHREC cluster 310 — "{T}, Pay {E}: Add one mana of any color" (Aether
+    // Hub): energy spent only for a spell its lands can't otherwise pay for.
+    const energyTap=ability.costs.some(c=>c.kind==='tap')&&ability.costs.some(c=>c.kind==='energy')&&ability.costs.every(c=>['tap','energy'].includes(c.kind));
+    if(ability.kind!=='mana'||(!free&&!energyTap&&(!ability.costs.some(c=>c.kind==='tap')||ability.costs.some(c=>!['tap','mana'].includes(c.kind))||
       !Object.values(cost?.pips||{}).some(n=>n>0)))||!validateCosts(ability,source,state,'ai').ok)continue;
-    const payment=free?{ok:true,tapPlan:[]}:solveManaPayment(cost,state.aiManaPool,manaSourcesFor(battlefield,ability,source),0,
+    const payment=free||energyTap?{ok:true,tapPlan:[]}:solveManaPayment(cost,state.aiManaPool,manaSourcesFor(battlefield,ability,source),0,
       {battlefield,staticsMap,abilitySource:source,commanderIdentity:commanderIdentity(state.aiCommandZone)});
     if(!payment.ok)continue;
-    const paid=free?state:{...state,aiManaPool:payManaPool(state.aiManaPool,payment),aiBattlefield:applyManaTapPlan(battlefield,payment.tapPlan)
+    const paid=free?state:{...state,aiManaPool:energyTap?state.aiManaPool:payManaPool(state.aiManaPool,payment),aiBattlefield:applyManaTapPlan(battlefield,payment.tapPlan)
       .map(c=>c.instanceId===source.instanceId?{...c,tapped:true}:c)};
     for(const intent of candidates){
       if(!intent.cost||intent.cost.x)continue;

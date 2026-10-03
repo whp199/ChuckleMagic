@@ -94,6 +94,8 @@ export const SIDE_KEYED_MAPS = new Set([
   'noMaximumHandSize',
   // EDHREC — tokens created / attackers declared this turn (Idol of Oblivion, Minas Tirith).
   'tokensCreatedThisTurn', 'attackedWithThisTurn',
+  // EDHREC cluster 310 — the energy paid or lost this turn (Izzet Generatorium).
+  'energySpentThisTurn',
   // EDHREC — the seat's next-spell shield (Mistrise Village) and the turn's
   // flash permission (Borne Upon a Wind). Silence's lock is a LIST of
   // `{seat, …}` records, swapped through SIDE_VALUE_KEYS.

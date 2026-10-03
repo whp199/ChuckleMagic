@@ -5933,6 +5933,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
         return applyMutations(updated, thenMuts, 'player', { tokensData });
       }
+      // EDHREC cluster 310 — an energy gate (Lightning Runner's eight {E}).
+      if (req.energy) {
+        if ((playerCountersOf(prev, 'player').energy || 0) < req.energy) {
+          return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot pay ${req.energy} {E} — declined.`] };
+        }
+        const updated = applyMutations(prev, [{ type: 'PAY_ENERGY', controller: 'player', amount: req.energy }], 'player', { tokensData });
+        const thenMuts = toMutations({ effects: req.thenEffects },
+          { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
+        return applyMutations(updated, thenMuts, 'player', { tokensData });
+      }
       // EDHREC cluster 245 — Herigast's "you may exile your hand".
       if (req.exileHand) {
         const updated = applyMutations(
@@ -8857,7 +8867,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               }
             }
             // EDHREC cluster 131 — a life gate the life total can't cover.
-            if (request.life && (Number(base.playerLife) || 0) < request.life) {
+            // EDHREC cluster 310 — and an energy gate the counters can't.
+            if ((request.life && (Number(base.playerLife) || 0) < request.life) ||
+                (request.energy && (playerCountersOf(base, 'player').energy || 0) < request.energy)) {
               return { ...base, logHistory: [...base.logHistory,
                 `[Pay-gate] "${request.sourceCardName}": PLAYER cannot ${request.costLabel} — declined.`] };
             }
@@ -8865,7 +8877,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               sourceCardName: request.sourceCardName,
               sourceCard: request.sourceCard || null,   // 0.7.4 review
               manaCost: request.manaCost, discard: request.discard, life: request.life || null,
-              exileHand: request.exileHand || null,
+              exileHand: request.exileHand || null, energy: request.energy || null,
               costLabel: request.costLabel,
               thenEffects: request.thenEffects || [],
               subject: request.subject || null,

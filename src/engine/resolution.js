@@ -14,7 +14,8 @@ import { conditionHolds, conditionBranchAbility } from './conditionBranches';
 import {consultationForItem,resolveConsultation} from './consultationResolution';
 import {extraVillainousChoices,resolveRepeatedVillainous} from './villainousRepeat';
 import {targetedCopyShape} from './targetedCopyShape';
-import {combatPoisonShape} from './playerCounters';
+import {combatPoisonShape,playerCountersOf} from './playerCounters';
+import {energyBonusFor} from './energyBonus';
 import {selectionShapeForItem,resolveLibrarySelection} from './librarySelectionResolution';
 // EDHREC cluster 66 — the card-selection spells (Valakut Awakening's hand choice, Gitaxian Probe's look).
 import {handBottomDrawForItem,resolveHandBottomDraw,lookHandRequest,finishLookHand} from './cardSelectionResolution';
@@ -178,7 +179,7 @@ import {resolveAnnihilator} from './annihilatorResolution';
 import {resolveSacrificeReturn} from './sacrificeReturnResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
-import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
+import { beginCascadeResolution, beginLookCastResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
 import { awakenLandNow } from './awaken';
 import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
 import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, subjectBackReference } from './abilities';
@@ -3272,6 +3273,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (!request || seatIsHuman(next, controller)) return { handled: true, state: next };
     return { handled: true, state: resolveAutomaticCastChoice(next, ctx) };
   }
+  // EDHREC cluster 310 — Aetherworks Marvel: look at the top N, cast one of
+  // them free, the rest to the bottom (engine/resolutionCast.js).
+  if ((card.isAbility || card.isTrigger) && card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'lookCastFree') {
+    const next = beginLookCastResolution(state, item, card.ability.effects[0].amount);
+    if (!next.pendingResolutionCast || seatIsHuman(next, controller)) return { handled: true, state: next };
+    return { handled: true, state: resolveAutomaticCastChoice(next, ctx) };
+  }
   // EDHREC cluster 145 — discover (engine/discover.js): a trigger's, an
   // activated ability's (Quintorius Kand's −3) or a spell's one effect,
   // cascade's window with the limit inclusive.
@@ -4122,6 +4130,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const gateCost = shape.gate.manaCost ? parseManaCost(shape.gate.manaCost) : null;
       const costLabel = shape.gate.manaCost
         ? `pay ${shape.gate.manaCost}`
+        // EDHREC cluster 310 — energy by count (Lightning Runner).
+        : shape.gate.energy ? `pay ${shape.gate.energy} {E}`
         : shape.gate.life ? `pay ${shape.gate.life} life`
         : shape.gate.exileHand ? 'exile your hand'
         : `discard ${shape.gate.discard} card(s)`;
@@ -4141,6 +4151,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             discard: shape.gate.discard || null,
             life: shape.gate.life || null,
             exileHand: shape.gate.exileHand || null,
+            energy: shape.gate.energy || null,
             costLabel,
             preMutations,
             thenEffects: shape.then,
@@ -4184,12 +4195,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // EDHREC cluster 245 — Herigast: the seat trades a hand of two or
         // fewer cards for the three the payoff draws.
         paid = (state[zoneKey(controller, 'Hand')] || []).length <= 2;
+      } else if (shape.gate.energy) {
+        // EDHREC cluster 310 — the seat pays when its energy, with what the
+        // effect gave just before the gate, covers it.
+        const gained = shape.pre.filter(e => e.kind === 'playerCounter' && e.counterType === 'energy')
+          .reduce((n, e) => n + (Number(e.amount) || 0) + energyBonusFor(state, controller), 0);
+        paid = (playerCountersOf(state, controller).energy || 0) + gained >= shape.gate.energy;
       }
       const muts = [...preMutations];
       if (paid && shape.gate.discard) {
         muts.push({ type: 'DISCARD', controller, amount: shape.gate.discard });
       }
       if (paid && shape.gate.life) muts.push({ type: 'CHANGE_LIFE', target: controller, amount: -shape.gate.life });
+      if (paid && shape.gate.energy) muts.push({ type: 'PAY_ENERGY', controller, amount: shape.gate.energy });
       if (paid && shape.gate.exileHand) muts.push(...exileHandMutations(state, controller));
       if (paid) muts.push(...toMutations({ effects: shape.then }, mctx));
       const line = paid
@@ -6866,7 +6884,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (card.isAbility && card.ability) {
     const shape = soleSelfImpulse(card.ability);
     if (shape && !shape.fromX && !shape.fromDamage) return {handled:true,state:applyMutations(popStack(state),
-      [...(shape.shuffleFirst?[{type:'SHUFFLE_LIBRARY',controller}]:[]),selfImpulseMutation(shape,state,controller,card.originalCard?.name||card.name,shape.amount)],
+      [...(shape.shuffleFirst?[{type:'SHUFFLE_LIBRARY',controller}]:[]),selfImpulseMutation(shape,state,controller,card.originalCard?.name||card.name,shape.amount,card.originalCard?.instanceId||null)],
       controller,{...ctx,resolvingCard:card})};
   }
 

@@ -10,7 +10,7 @@ import { computeStatics } from './statics';
 import { payManaPool, applyManaTapPlan } from './manaPool';
 import { applyMutations, applyTapPlanSacrifices } from './mutations';
 import { registerResumer } from './resumers';
-import { playerCountersOf } from './playerCounters';
+import { playerCountersOf, spendEnergy } from './playerCounters';
 import { reflexivePaysOff } from './reflexive';
 import { seatIsHuman, zoneKey, labelFor } from './seats';
 import { commanderIdentity } from './commandZone';
@@ -42,8 +42,8 @@ const finish = (state, itemId, amount, ctx) => {
   const pay = amount > 0 && amount <= mostPayable(next, seat, shape.gate);
   const label = shape.gate.energy ? `{E}`.repeat(shape.gate.energy) : costOf(shape.gate, amount);
   if (pay && shape.gate.energy) {
-    const counters = playerCountersOf(next, seat);
-    next = { ...next, playerCounters: { ...(next.playerCounters || {}), [seat]: { ...counters, energy: (counters.energy || 0) - shape.gate.energy } } };
+    // EDHREC cluster 310 — through the turn's tally of energy paid.
+    next = spendEnergy(next, seat, shape.gate.energy);
   } else if (pay) {
     const payment = paymentFor(next, seat, label), fieldKey = zoneKey(seat, 'Battlefield'), poolKey = zoneKey(seat, 'ManaPool');
     next = applyTapPlanSacrifices({ ...next, [fieldKey]: applyManaTapPlan(next[fieldKey], payment.tapPlan), [poolKey]: payManaPool(next[poolKey], payment) },

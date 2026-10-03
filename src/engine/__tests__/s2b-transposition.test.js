@@ -124,6 +124,8 @@ const fourSeatState = () => ({
   // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
   tokensCreatedThisTurn: { player: 0, ai: 1, ai2: 0, ai3: 0 },
   attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },
+  // EDHREC cluster 310 — the energy each seat paid or lost this turn.
+  energySpentThisTurn: { player: 0, ai: 4, ai2: 0, ai3: 1 },
   // EDHREC — the next-spell shield, the turn's flash permission, the turn's cast locks.
   nextSpellUncounterable: { ai2: 'Mistrise Village' },
   // EDHREC cluster 174 — the turn's shield (Domri, Veil of Summer).

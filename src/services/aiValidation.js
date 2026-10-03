@@ -1286,6 +1286,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //   ADD_CHOSEN_MANA    mana of a chosen colour (EDHREC cluster 309): mana
       //                      is conserved, as ADD_MANA's is, and the split is a
       //                      choice the engine asks of the human
+      //   PAY_ENERGY         an energy gate's payment (EDHREC cluster 310): the
+      //                      counters are the engine's, paid only as a gate is
       //   STACK_REFLEXIVE    a reflexive ability (EDHREC cluster 294): it
       //                      triggers only once its gate was done, a fact
       //                      about a payment no model may assert

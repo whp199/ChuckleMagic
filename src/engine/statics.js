@@ -27,7 +27,7 @@ import {onceFreeCastOf} from './onceFreeCast';
 import {extraTurnSkipClause} from './extraTurnShape';
 import {instantLoyaltyClause} from './loyaltyTiming';
 import {hasToxic} from './toxic';
-import {playerCountersOf} from './playerCounters';
+import {playerCountersOf,ENERGY_BONUS_LINE} from './playerCounters';
 import {attachedDamageAbilities} from './attachedDamageAbility';
 import {LANDWALK_KEYWORDS,conditionalCombatRestriction} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
@@ -5084,6 +5084,8 @@ export const staticClauseServed = (card, sentence) => {
   if(/^ninjutsu abilities you activate cost \{1\} less to activate\.?$/i.test(s))return true;
   // EDHREC cluster 146 — mana kept as steps end (engine/manaRetention.js, read by gameEngine.js).
   if(manaRetentionOf(s))return true;
+  // EDHREC cluster 310 — Izzet Generatorium's energy bonus (engine/energyBonus.js).
+  if(ENERGY_BONUS_LINE.test(String(s).trim()))return true;
   // EDHREC clusters 149/153 — "This creature can only attack alone"
   // (engine/attackers.js) and the Lure requirement (engine/blockRequirements.js).
   if(ATTACK_ALONE_CLAUSE.test(s)||LURE_STATIC_CLAUSE.test(s))return true;

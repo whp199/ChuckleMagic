@@ -225,6 +225,10 @@ const EVENT_PATTERNS = [
   // see "die".
   [/\bwhenever one or more[^,]*\bdie\b/i, 'dies'],
   [/\bdies\b|is put into a graveyard from the battlefield/i, 'dies'],
+  // EDHREC cluster 310 — "Whenever a permanent you control is put into a
+  // graveyard" (Aetherworks Marvel): a permanent goes there only from the
+  // battlefield, so it is the same leaving.
+  [/\bwhenever (?:a|another) (?:nontoken )?permanent you control is put into a graveyard\b/i, 'dies'],
   // EDHREC — a subtype LIST between the verb and "spell" (Sram: "casts an
   // Aura, Equipment, or Vehicle spell") carries commas the generic rule
   // below stops at.

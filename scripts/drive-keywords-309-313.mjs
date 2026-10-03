@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster309';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-309-313', fixtures: ['edhrec-chosen-mana-309'] });
+const t = await openTable({ scenario: 'keywords-309-313', fixtures: ['edhrec-chosen-mana-309', 'edhrec-energy-310'] });
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
@@ -39,4 +39,32 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerBattlefield.find(c => c.name === 'Coalition Relic').counters?.charge || 0, 0, 'the counters removed');
   console.log("PASS 309b: Coalition Relic — at the human's first main phase two charge counters become {G}{G}.");
+
+  // 310a — Aether Hub: the human pays {E} for {G}.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Aether Hub'], library: Array(8).fill('Plains') }, { phase: 'main1', playerCounters: { player: { energy: 1 } } });
+  await t.act("activate('Aether Hub')");
+  await t.cdp.until(`return window.__chuckle.do.prompt()?.kind==='manaColor';`, 5000, 'the colour');
+  await t.act("chooseColor('G')");
+  await t.cdp.until(`const s=window.__chuckle.state;return s.playerManaPool.G===1&&!(s.playerCounters?.player?.energy);`, 5000, 'the mana');
+  s = await t.raw(); t.noFallback(s);
+  console.log('PASS 310a: Aether Hub — the human pays {E} for {G}.');
+
+  // 310b — Lightning Runner: the human attacks with six energy, the trigger
+  // adds two, and the human pays eight; their creatures untap and a second
+  // combat follows.
+  await t.act('holdAi(false)');
+  await t.load({ hand: [], battlefield: ['Lightning Runner', 'Grizzly Bears'], library: Array(8).fill('Plains') },
+    { phase: 'main1', playerCounters: { player: { energy: 6 } }, ai: { ...t.base.ai, battlefield: [] } });
+  await walk(`s.currentPhase==='declareAttackers'&&s.combatOrdinal===1&&!s.attackersDeclared`, 'the combat', 40000);
+  await t.act("attack('Lightning Runner','ai')");
+  await t.progress(`p?.kind==='payGate'`, 'the energy gate');
+  await shot('310-lightning-runner');
+  await option('/^Pay 8/');
+  await t.progress(`!s.stack.length&&!p&&(s.extraCombats||[]).length===1`, 'the second combat');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerCounters?.player?.energy || 0, 0, 'eight paid');
+  assert.ok(!s.playerBattlefield.find(c => c.name === 'Lightning Runner').tapped, 'the Runner untapped');
+  console.log('PASS 310b: Lightning Runner — the human pays eight {E}; their creatures untap and another combat follows.');
+  await t.act('holdAi(true)');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

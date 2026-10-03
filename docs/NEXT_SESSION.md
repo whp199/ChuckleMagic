@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.65.0: cluster 310 — energy (2026-10-03).**
+[The milestone](milestones/edhrec-energy-310.md): energy: "Pay {E}" by symbol
+(Aether Hub, Solar Transformer, whose colour the engine seats buy only when
+their lands can't pay), the turn's tally of energy paid and Izzet
+Generatorium's extra {E}, Lightning Runner's eight-{E} gate, Unstable Amulet's
+card playable until it exiles another, and Aetherworks Marvel's look-and-cast
+over the top six. Top 3,000 unchanged; top 5,000 4,150 → 4,153 and 8,396 →
+8,404. 15,026 passing tests plus one expected failure across 867 files; the
+browser drive and a four-seat Practice game (114 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 311.
+
 **Development checkpoint after 0.65.0: cluster 309 — chosen mana
 (2026-10-03).** [The milestone](milestones/edhrec-chosen-mana-309.md): chosen
 mana: the split a spell, trigger or loyalty ability adds, asked of a human and

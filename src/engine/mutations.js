@@ -9,7 +9,8 @@ import {riotChoices,riotAnswerCount,printedUnleash,UNLEASH_CHOICES} from './riot
 import {chosenTypeEntryCounterOf} from './counterAnthemShape';
 export {chosenTypeEntryCounterOf} from './counterAnthemShape';
 import {proliferateCandidates} from './proliferate';
-import {addPlayerCounter,playerCountersOf,playerCounterChoices} from './playerCounters';
+import {addPlayerCounter,playerCountersOf,playerCounterChoices,spendEnergy} from './playerCounters';
+import {energyBonusFor} from './energyBonus';
 import {transformPermanent,transformFace} from './transform';
 import {clearMovedDepartureLinks} from './departureReturnShape';
 import {restoreModalZoneFaces} from './modalFaces';
@@ -4357,11 +4358,24 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
 
         case 'ADD_PLAYER_COUNTER': {
           const side = asSeat(mut.target, null), kind = mut.counterType;
-          const next = addPlayerCounter(updated, side, kind, mut.amount ?? 1);
+          // EDHREC cluster 310 — Izzet Generatorium: one more {E} for each.
+          const bonus = kind === 'energy' && (mut.amount ?? 1) > 0 && liveSeats(updated).includes(side) ? energyBonusFor(updated, side) : 0;
+          const amount = (mut.amount ?? 1) + bonus;
+          const next = addPlayerCounter(updated, side, kind, amount);
           if (next !== updated) {
             updated = next;
-            logs.push(`${labelFor(side)} gets ${mut.amount ?? 1} ${kind} counter(s) (${playerCountersOf(updated, side)[kind]} total).`);
+            logs.push(`${labelFor(side)} gets ${amount} ${kind} counter(s)${bonus ? ` (${bonus} more from "Izzet Generatorium")` : ''} (${playerCountersOf(updated, side)[kind]} total).`);
           }
+          break;
+        }
+
+        // EDHREC cluster 310 — energy a gate pays ("you may pay eight {E}. If
+        // you pay, …", Lightning Runner), onto the turn's tally.
+        case 'PAY_ENERGY': {
+          const side = asSeat(mut.controller || controller, 'ai');
+          const before = playerCountersOf(updated, side).energy || 0;
+          updated = spendEnergy(updated, side, mut.amount);
+          logs.push(`${labelFor(side)} pays ${before - (playerCountersOf(updated, side).energy || 0)} {E} (${playerCountersOf(updated, side).energy || 0} left).`);
           break;
         }
 
@@ -4873,6 +4887,15 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const permission = mut.castPermission
             ? { ...mut.castPermission, maxMv: mut.castPermission.maxMv ?? null }
             : null;
+          // EDHREC cluster 310 — Unstable Amulet: the card it exiled before
+          // may no longer be played once it exiles another.
+          if (permission?.lapsesWithSource) for (const seat of seatsOf(updated)) {
+            const key = zoneKey(seat, 'Exile');
+            if ((updated[key] || []).some(c => c.castPermission?.lapsesWithSource === permission.lapsesWithSource)) {
+              updated[key] = updated[key].map(c => { if (c.castPermission?.lapsesWithSource !== permission.lapsesWithSource) return c;
+                const clean = { ...c }; delete clean.castPermission; logs.push(`"${c.name}" may no longer be played.`); return clean; });
+            }
+          }
           updated[exKey] = [
             ...(updated[exKey] || []),
             // 0.6.2 G1 — `includeLands` is the play/cast distinction. E12a's

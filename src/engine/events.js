@@ -515,7 +515,10 @@ const observesDies = (listener, listenerController, event, state) => {
   // (withoutEmblemQuotes, every text gate of this bus). Other quotes — a grant
   // to a commander — still reach the enactor this way until they are served.
   const text = withoutEmblemQuotes(listener.rulesText).replace(/(\btokens?\b[^."“\n]*?\bwith\b[^"“\n]*?)["“][^"”]*["”]/gi, '$1""')
-    .split('\n').map(stripReminder).filter(line=>line&&!HOST_DEPARTURE_RETURN.test(line.split(',')[0])).join('\n');
+    .split('\n').map(stripReminder).filter(line=>line&&!HOST_DEPARTURE_RETURN.test(line.split(',')[0])).join('\n')
+    // EDHREC cluster 310 — "a permanent you control is put into a graveyard"
+    // (Aetherworks Marvel): a permanent gets there only from the battlefield.
+    .replace(/\b(permanents? you control (?:is|are) put into a graveyard)(?! from)/gi, '$1 from the battlefield');
   // 0.7.4 T4 — "is put into a graveyard from the battlefield" IS the dies
   // event in its long templating (the trigger classifier has said so at
   // abilityTriggers.js since 0.6.x; this gate never did). Marionette
