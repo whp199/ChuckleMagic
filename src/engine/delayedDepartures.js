@@ -11,11 +11,11 @@ export const departureTriggersFor = (state, event, makeId) => {
   return {
     state: { ...state, delayedDepartures: live.filter(r => !due.includes(r)) },
     items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
-      card: { instanceId: makeId('trigger'), name: `${r.sourceName} ${r.warpId ? 'Warp Exile' : `Delayed ${r.action === 'return' || r.action === 'returnFromExile'?'Return':r.action === 'hand' || r.action === 'handFromGraveyard' || r.action === 'handFromExile' ? 'Return to Hand':r.action === 'exile' ? 'Exile' : 'Sacrifice'}`}`,
+      card: { instanceId: makeId('trigger'), name: `${r.sourceName} ${r.warpId ? 'Warp Exile' : `Delayed ${r.action === 'return' || r.action === 'returnFromExile' || r.action === 'returnFromGraveyard'?'Return':r.action === 'hand' || r.action === 'handFromGraveyard' || r.action === 'handFromExile' ? 'Return to Hand':r.action === 'exile' ? 'Exile' : 'Sacrifice'}`}`,
         typeLine: 'Triggered Ability', isTrigger: true, delayedDeparture: r,
         // EDHREC cluster 58 — dash: "it's returned from the battlefield to its owner's hand at the beginning of the next end step."
         // EDHREC cluster 62 — Eerie Interlude: "Return those cards to the battlefield under their owner's control at the beginning of the next end step."
-        rulesText: r.action==='return'?'Return that card to the battlefield.':r.action==='returnFromExile'?"Return that card to the battlefield under its owner's control.":r.action==='hand'||r.action==='handFromGraveyard'||r.action==='handFromExile'?"Return it to its owner's hand.":r.warpId?'Exile it. Its owner may cast it from exile on a later turn.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId||r.putId?'that permanent':'the token'}.` } }))
+        rulesText: r.action==='return'?'Return that card to the battlefield.':r.action==='returnFromExile'||r.action==='returnFromGraveyard'?"Return that card to the battlefield under its owner's control.":r.action==='hand'||r.action==='handFromGraveyard'||r.action==='handFromExile'?"Return it to its owner's hand.":r.warpId?'Exile it. Its owner may cast it from exile on a later turn.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId||r.putId?'that permanent':'the token'}.` } }))
   };
 };
 

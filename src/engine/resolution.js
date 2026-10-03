@@ -2728,6 +2728,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (!target) return declineWith(`"${card.name}" cannot find the same card in exile.`);
       return { handled: true, state: applyMutations(popStack(state), [{ type: 'MOVE_CARD', cardId: target.instanceId, to: 'hand', unrevealed: true }], controller, ctx) };
     }
+    // EDHREC cluster 288 — Resurrection Orb: the creature that died, still the
+    // same card in its graveyard, comes back under its owner's control.
+    if(record.action==='returnFromGraveyard'){
+      const seat=seatsOf(state).find(s=>(state[zoneKey(s,'Graveyard')]||[]).some(c=>c.instanceId===record.cardId&&(record.graveyardObjectId==null||c.graveyardObjectId===record.graveyardObjectId)));
+      if(!seat)return declineWith(`"${card.name}" cannot find that card in a graveyard — it already left.`);
+      const target=(state[zoneKey(seat,'Graveyard')]||[]).find(c=>c.instanceId===record.cardId);
+      const owner=record.owner||ownerOf(target,seat);
+      return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+        `[Delayed] "${target.name}" returns to the battlefield under ${labelFor(owner)}'s control at the beginning of the end step ("${record.sourceName}").`]},
+        [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner}],owner,ctx)};
+    }
     if(record.action==='returnFromExile'){
       const seat=seatsOf(state).find(s=>(state[zoneKey(s,'Exile')]||[]).some(c=>c.instanceId===record.cardId));
       const target=seat?(state[zoneKey(seat,'Exile')]||[]).find(c=>c.instanceId===record.cardId):null;

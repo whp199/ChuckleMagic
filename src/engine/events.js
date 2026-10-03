@@ -844,6 +844,10 @@ const combatDamageWatches = (listener, subject, sameSide) => {
     const c = clause.toLowerCase();
 
     if (grantedToHost.has(clause)) return sameSide && !!listener?.attachedTo && !!subject && subject.instanceId === listener.attachedTo;
+    // EDHREC cluster 288 — "Whenever this creature or equipped creature …"
+    // (Komainu Battle Armor, a reconfigure Equipment): itself, or its host.
+    if (/^whenever this creature or equipped creature /.test(c))
+      return isSelf || (!!listener?.attachedTo && !!subject && subject.instanceId === listener.attachedTo);
     // A SELF clause ("Whenever this creature…", "Whenever Lathril…") matches
     // only the card itself.
     const selfShaped = /^whenever (?:this |[^,]*\bthis )/.test(c) ||

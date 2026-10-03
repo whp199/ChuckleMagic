@@ -1,5 +1,20 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.60.0: cluster 288 — Equipment payoffs
+(2026-10-03).** [The milestone](milestones/edhrec-equipment-288.md): the
+equipped creature's payoffs are read — Batterskull returns to hand, Sword of
+Body and Mind's Wolf and ten cards milled, Mage Slayer's power to what it
+attacks, Wand of Orcus's deathtouch for it and the Zombies, both Andúrils (the
+city's blessing; a legendary creature's attacking Spirits), Resurrection Orb's
+return at the end step, Komainu's (and Marisi's) goad of the damaged player's
+creatures, Mjölnir's tap, stun and damage, Blade of the Bloodchief's Vampire
+count and Hexplate Wallbreaker's untapped attackers; "X. If …, Y instead." is
+read whole for these conditions. Top 3,000 5,379 → 5,381 served rows; top
+5,000 4,071 → 4,072 executable, 8,220 → 8,232 served rows. 14,674 passing
+tests plus one expected failure across 845 files; the browser drive and a
+four-seat Practice game (99 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.61.0.
+
 **Development checkpoint after 0.60.0: cluster 287 — coin flips
 (2026-10-03).** [The milestone](milestones/edhrec-coin-flips-287.md): the
 engine flips coins (`engine/coins.js`): Krark's Thumb doubles the coins of a

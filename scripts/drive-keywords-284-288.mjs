@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster284';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-284-288', fixtures: ['edhrec-turn-conditions-284', 'edhrec-cast-sized-285', 'edhrec-attack-triggers-286', 'edhrec-coin-flips-287'] });
+const t = await openTable({ scenario: 'keywords-284-288', fixtures: ['edhrec-turn-conditions-284', 'edhrec-cast-sized-285', 'edhrec-attack-triggers-286', 'edhrec-coin-flips-287', 'edhrec-equipment-288'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
@@ -154,4 +154,25 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(s.logHistory.some(l => /\[Copy\] PLAYER copies "Lightning Bolt" with "Krark, the Thumbless"/.test(l)), 'the copy');
   console.log("PASS 287b: Krark — the human's lost flip returns the Bolt to hand; the won flip copies it and the two Bolts kill the Craw Wurm.");
+
+  // 288a — the human's Hill Giant wears Mage Slayer and the Grizzly Bears
+  // wear Sword of Body and Mind (4/4; its protection from green would shed
+  // the red-green Mage Slayer, CR 702.16). Both attack AI2: Mage Slayer deals
+  // 3 as the Giant attacks, combat deals 3 + 4, and the Sword makes a Wolf
+  // and mills AI2 ten cards.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Hill Giant', { name: 'Mage Slayer', attachedToName: 'Hill Giant' }, 'Grizzly Bears', { name: 'Sword of Body and Mind', attachedToName: 'Grizzly Bears' }], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const ai2Library = s.ai2Library.length;
+  await t.act("attack('Hill Giant','Grizzly Bears','ai2')");
+  await t.progress(`!s.stack.length&&!p&&s.ai2Life===37`, 'Mage Slayer');
+  await t.act('holdAi(false)');
+  await walk(`s.currentPhase==='main2'&&!s.stack.length`, 'combat over', 45000);
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai2Life, 30, 'three at the attack and seven in combat');
+  assert.ok(s.playerBattlefield.some(c => c.isToken && /Wolf/.test(c.name)), 'a Wolf');
+  assert.equal(s.ai2Library.length, ai2Library - 10, 'ten milled');
+  await shot('288-equipment');
+  console.log("PASS 288a: Mage Slayer and Sword of Body and Mind — Mage Slayer deals 3 as the human's Hill Giant attacks, combat deals 7, and the Sword makes a Wolf and mills AI2 ten.");
 } finally { await t.close(); }

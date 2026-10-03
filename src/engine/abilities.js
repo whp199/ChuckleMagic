@@ -5007,7 +5007,8 @@ const EFFECT_TEMPLATES = [
   },
   // EDHREC cluster 247 — Suncrusher: "Return this creature to its owner's hand."
   {
-    re: /^return this (?:creature|artifact|enchantment|permanent|aura) to its owner'?s hand\.?$/i,
+    // EDHREC cluster 288 — and "this Equipment" (Batterskull).
+    re: /^return this (?:creature|artifact|enchantment|permanent|aura|equipment) to its owner'?s hand\.?$/i,
     build: () => ({ kind: 'returnSelfToHand' })
   },
   // EDHREC cluster 247 — Heliophial: "It deals damage equal to the number of
@@ -7376,6 +7377,8 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'altKeywordPaid') return `its ${condition.keyword} cost was paid`;
   if (condition.kind === 'wonClash') return 'you won the clash';
   if (condition.kind === 'wonFlip') return 'the flip was won';
+  if (condition.kind === 'hostLegendary') return 'the equipped creature is legendary';
+  if (condition.kind === 'hostSubtype') return `the equipped creature is a ${condition.subtype}`;
   if (condition.kind === 'lostFlip') return 'the flip was lost';
   if (condition.kind === 'creatureDiedThisTurn') return 'another creature died this turn';
   if (condition.kind === 'yourMainPhase') return "it's your main phase";
@@ -7495,6 +7498,16 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // 0.8.0 S7 — the source's own tapped state, read off the LIVE permanent
   // (the compiled source is a snapshot from cast or trigger time).
   if (condition.kind === 'cityBlessing') return staticConditionHolds(condition, state, asSeat(controller, 'ai'), sourceCard);
+  // EDHREC cluster 288 — the Equipment's host as it stands (Andúril, Flame of
+  // the West's legendary creature; Blade of the Bloodchief's Vampire).
+  if (condition.kind === 'hostLegendary' || condition.kind === 'hostSubtype') {
+    const self = sourceCard?.instanceId ? findPermanent(state || {}, sourceCard.instanceId)?.card : null;
+    const host = self?.attachedTo ? findPermanent(state || {}, self.attachedTo)?.card : null;
+    if (!host || host.phasedOut) return false;
+    const statics = computeStatics(state);
+    return condition.kind === 'hostLegendary' ? /\blegendary\b/i.test(effectiveTypeLine(host, statics))
+      : creatureTypeNames(host, statics).includes(condition.subtype);
+  }
   if (condition.kind === 'selfTapped') {
     const live = allOf(state, 'Battlefield')
       .find(c => c.instanceId === sourceCard?.instanceId) || sourceCard;
@@ -7729,6 +7742,39 @@ const parseSentence = (sentence, depth = 0) => {
   if (/^this creature phases out\.?$/i.test(sentence)) return [{ kind: 'phaseOutSelf', raw: sentence }];
   // Krark, the Thumbless: "return that spell to its owner's hand" — the cast spell.
   if (/^return that spell to its owner['’]s hand\.?$/i.test(sentence)) return [{ kind: 'returnSubjectSpellToHand', raw: sentence }];
+  // EDHREC cluster 288 — Equipment payoffs, the equipped creature's:
+  //   "it deals damage equal to its power to the player or planeswalker it's
+  //   attacking" (Mage Slayer); "it and Zombies you control gain deathtouch
+  //   until end of turn" (Wand of Orcus); "you create a 2/2 green Wolf
+  //   creature token and that player mills ten cards" (Sword of Body and
+  //   Mind); "goad each creature that player controls" (Komainu Battle
+  //   Armor); "untap each attacking creature" (Hexplate Wallbreaker);
+  //   "return that card to the battlefield under its owner's control at the
+  //   beginning of the next end step" (Resurrection Orb: the creature that
+  //   died); "tap target creature defending player controls and put a stun
+  //   counter on it" and "Then Mjölnir deals damage to each opponent equal to
+  //   the number of tapped creatures that opponent controls" (Mjölnir, Storm
+  //   Hammer).
+  if (/^it deals damage equal to its power to the player or planeswalker it['’]s attacking\.?$/i.test(sentence))
+    return [{ kind: 'subjectPowerToDefender', raw: sentence }];
+  { const itAnd = sentence.match(/^it and ([A-Z][a-z]+?)s you control gain (.+?) until end of turn\.?$/);
+    const parsed = itAnd && parseKeywordList(itAnd[2]);
+    if (parsed && parsed.keywords.length && !parsed.protection?.length)
+      return [{ kind: 'grantKeywordsIt', keywords: parsed.keywords, protection: [], raw: sentence },
+        { kind: 'massGrant', keywords: parsed.keywords, protection: [], filter: null, subtypes: [itAnd[1]], scope: 'creature', raw: sentence }]; }
+  { const wolfMill = sentence.match(/^(?:you )?(create .+? tokens?) and that player mills (\w+) cards?\.?$/i), n = wolfMill && toCount(wolfMill[2]);
+    if (wolfMill && Number.isInteger(n) && n > 0) {
+      const made = parseSentence(wolfMill[1].trim(), depth + 1);
+      if (made.length === 1 && made[0].kind === 'token') return [{ ...made[0], raw: sentence }, { kind: 'millDamagedPlayer', amount: n, raw: sentence }];
+    } }
+  if (/^goad each creature that player controls\.?$/i.test(sentence)) return [{ kind: 'goad', damagedPlayer: true, raw: sentence }];
+  if (/^untap each attacking creature\.?$/i.test(sentence)) return [{ kind: 'untapAll', filter: 'attacking', raw: sentence }];
+  if (/^return that card to the battlefield under its owner['’]s control at the beginning of the next end step\.?$/i.test(sentence))
+    return [{ kind: 'returnSubjectNextEndStep', raw: sentence }];
+  if (/^tap target creature defending player controls and put a stun counter on it\.?$/i.test(sentence))
+    return [{ kind: 'tapTarget', target: 'creature defending player controls', raw: sentence }, { kind: 'counter', counterType: 'stun', amount: 1, target: 'it', raw: sentence }];
+  if (/^[Tt]hen (?:it|this [Ee]quipment|[A-Z][^.,]*?) deals damage to each opponent equal to the number of tapped creatures that opponent controls\.?$/.test(sentence))
+    return [{ kind: 'damageEachOpponentTapped', raw: sentence }];
   // EDHREC cluster 273 — "This creature gains "<ability>"" with no duration
   // (Summon: Primal Odin's Zantetsuken): the permanent keeps the quoted
   // ability while it remains this object (engine/gainedText.js). Read before
@@ -9197,6 +9243,22 @@ export const parseEffectAtoms = (right) => {
   // Brimaz, Parhelion II: the trigger's defender is only the default, so a
   // human controller chooses, CR 508.4), and "attacking that player" (Soaring
   // Lightbringer): the trigger's defender outright, no choice.
+  // EDHREC cluster 288 — Equipment payoffs printed as "X. If …, Y instead.":
+  // Andúril, Narsil Reforged (the city's blessing), Andúril, Flame of the West
+  // (a legendary equipped creature) and Blade of the Bloodchief (a Vampire).
+  // The condition reads the board when the trigger resolves; the equipped
+  // creature is the Equipment's host.
+  { const narsil = wholeText.match(/^(put a \+1\/\+1 counter on each creature you control)\. if you have the city['’]s blessing, (put two \+1\/\+1 counters on each creature you control) instead\.?$/i);
+    const flame = wholeText.match(/^(create two tapped 1\/1 white Spirit creature tokens with flying)\. if that creature is legendary, instead create two of those tokens that are tapped and attacking\.?$/i);
+    const blade = wholeText.match(/^(put a \+1\/\+1 counter on equipped creature)\. if equipped creature is an? ([A-Z][a-z]+), (put two \+1\/\+1 counters on) it instead\.?$/i);
+    const read = s => { const atoms = parseSentence(s, 1); return atoms.length && !atoms.some(a => a.kind === 'unparsed') ? atoms : null; };
+    if (narsil) { const one = read(narsil[1]), two = read(narsil[2]);
+      if (one && two) return [{ kind: 'conditional', condition: { kind: 'cityBlessing' }, then: two, otherwise: one, raw: wholeText }]; }
+    if (flame) { const tapped = read(flame[1]);
+      if (tapped?.length === 1 && tapped[0].kind === 'token')
+        return [{ kind: 'conditional', condition: { kind: 'hostLegendary' }, then: [{ ...tapped[0], attacking: true }], otherwise: tapped, raw: wholeText }]; }
+    if (blade) { const one = read(blade[1]), two = read(`${blade[3]} equipped creature`);
+      if (one && two) return [{ kind: 'conditional', condition: { kind: 'hostSubtype', subtype: blade[2] }, then: two, otherwise: one, raw: wholeText }]; } }
   const plainAttacking=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:['’]s| are) (tapped and )?attacking( that player)?\.?$/i);
   if(plainAttacking){const token=parseTokenSpec(plainAttacking[1]);if(token)return [{...token,attacking:true,tapped:!!plainAttacking[2],...(plainAttacking[3]?{thatPlayer:true}:{}),raw:wholeText}];}
   const attackingGrant=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) (tapped and )?attacking\. Then attacking creatures gain menace until end of turn\.?$/i);
@@ -11318,7 +11380,11 @@ const classifyClause = (clause, card, index) => {
         !(parseEffectAtoms(effectText).length===1 && ['destroyOrExileType','landThresholdTokenCopy'].includes(parseEffectAtoms(effectText)[0].kind)) &&
         !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].condition?.kind==='emergePaid') &&
         // EDHREC cluster 281 — Forgotten Cellar: its "instead" is the turn's graveyard exile itself.
-        parseEffectAtoms(effectText).map(a=>a.kind).join()!=='graveyardTurnPermission,turnGraveyardExile') {
+        parseEffectAtoms(effectText).map(a=>a.kind).join()!=='graveyardTurnPermission,turnGraveyardExile' &&
+        // EDHREC cluster 288 — the Equipment payoffs read whole, both branches
+        // (Andúril, Narsil Reforged; Andúril, Flame of the West; Blade of the Bloodchief).
+        !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].otherwise?.length &&
+          ['cityBlessing','hostLegendary','hostSubtype'].includes(parseEffectAtoms(effectText)[0].condition?.kind))) {
       return {
         ...base, kind: 'triggered', costs: [], timing: 'triggered',
         trigger: split ? split.trigger : triggerText,
@@ -15643,7 +15709,10 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 
 // EDHREC cluster 287 — and a coin flip ('coinFlip'): made as the ability
 // resolves from the stack, the players able to respond before it.
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+// EDHREC cluster 288 — and Resurrection Orb's delayed return
+// ('returnSubjectNextEndStep'): a death trigger, stacked beside the others
+// the same death raised (Fiendlash's), never resolved inside the SBA.
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -15919,7 +15988,8 @@ export const damagedBackReference = (ability) => subjectBackReference(ability) &
 
 export const subjectBackReference = (ability) => ability?.kind === 'triggered' &&
   // EDHREC cluster 252 — and Acolyte of the Inferno's damage to the creature that blocked it.
-  (ability.effects || []).filter(e => ((e.kind === 'destroy' || e.kind === 'exileTarget') && e.target === 'that') || (e.kind === 'damage' && e.target === 'subject')).length === 1 &&
+  // EDHREC cluster 288 — and Mage Slayer's equipped creature, the source of its own damage.
+  (ability.effects || []).filter(e => ((e.kind === 'destroy' || e.kind === 'exileTarget') && e.target === 'that') || (e.kind === 'damage' && e.target === 'subject') || e.kind === 'subjectPowerToDefender').length === 1 &&
   !(ability.effects || []).some(e => /\btarget\b/i.test(String(e.target || '')));
 
 export const hasTargetedEffect = (ability) => !subjectBackReference(ability) && (!!targetedCopyShape(ability) || !!playerCreatureCounterSpec(ability) || !!entryDamageTargetSpec(ability) || !!graveyardTargetSpec(ability) || !!counterTargetSpec(ability) ||
@@ -19647,6 +19717,13 @@ export const toMutations = (ability, ctx = {}) => {
           out.push({ type: 'EMIT_ATOMS_LIVE', effects: [e], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null });
           break;
         }
+        // EDHREC cluster 288 — "goad each creature that player controls" (Komainu Battle Armor): the damaged player's.
+        const damagedSeat = e.damagedPlayer ? asSeat(ctx.damaged ?? ctx.defender ?? ctx.affectedPlayer, null) : null;
+        if (e.damagedPlayer) {
+          const theirs = damagedSeat && state ? (state[zoneKey(damagedSeat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, computeStatics(state)))).map(c => c.instanceId) : [];
+          if (theirs.length) out.push({ type: 'GOAD', cardIds: theirs, controller });
+          break;
+        }
         const ids = e.suspected ? allOf(state, 'Battlefield').filter(c => c.suspected && !c.phasedOut).map(c => c.instanceId)
           : e.allOpponents ? allOf(state, 'Battlefield').filter(c =>
           /\bcreature\b/i.test(c.typeLine || '') && !c.phasedOut && seatOfPermanent(state, c.instanceId) !== controller)
@@ -19662,6 +19739,43 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       // EDHREC cluster 256 — clash: one CLASH (its opponent the defending
       // player when the text names it), and a named self-return.
+      // EDHREC cluster 288 — Mage Slayer: the equipped creature deals damage
+      // equal to its power to what it is attacking (a player, or the
+      // planeswalker it attacks), as the source of that damage.
+      case 'subjectPowerToDefender': {
+        const live = state && ctx.subject?.instanceId ? findPermanent(state, ctx.subject.instanceId)?.card : null;
+        // Removed from combat, it is attacking nothing (CR 506.4).
+        if (!live || live.attacking === false) break;
+        const power = effectiveStats(state, live).power;
+        if (!Number.isFinite(power) || power <= 0) { out.push({ type: 'LOG_MESSAGE', message: `"${live.name}" has no power to deal damage with.` }); break; }
+        const walker = live.attackingWalkerId ? findPermanent(state, live.attackingWalkerId)?.card : null;
+        // What it attacks: its own record, else the attack event's defender.
+        const seat = live.attackingPlayer || (typeof ctx.defender === 'string' ? ctx.defender : null);
+        if (walker) out.push({ type: 'DAMAGE_CREATURE', cardId: walker.instanceId, amount: power, sourceCard: live });
+        else if (seat && seatsOf(state).includes(seat) && !isEliminated(state, seat)) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -power, isDamage: true, sourceCard: live });
+        break;
+      }
+      // Resurrection Orb: the creature that died comes back at the next end step.
+      case 'returnSubjectNextEndStep': {
+        const id = ctx.subject?.instanceId;
+        const inYard = id && state ? seatsOf(state).map(s => (state[zoneKey(s, 'Graveyard')] || []).find(c => c.instanceId === id)).find(Boolean) : null;
+        if (!inYard) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The trigger'}: that card is no longer in a graveyard.` }); break; }
+        out.push({ type: 'SCHEDULE_DELAYED_RETURN', cardId: id, from: 'graveyard', ...(inYard.graveyardObjectId != null ? { graveyardObjectId: inYard.graveyardObjectId } : {}),
+          ...(inYard.owner ? { owner: inYard.owner } : {}), controller, sourceName: sourceCard?.name || null });
+        break;
+      }
+      // Mjölnir, Storm Hammer: each opponent, by the tapped creatures they control.
+      case 'damageEachOpponentTapped': {
+        if (!state) break;
+        // Counted as the instruction happens, after the tap before it ("Then …").
+        if (!e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
+        const statics = computeStatics(state);
+        for (const seat of opponentsOf(state, asSeat(controller, 'ai')).filter(s => !isEliminated(state, s))) {
+          const n = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && c.tapped && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).length;
+          if (n > 0) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -n, isDamage: true, ...(sourceCard ? { sourceCard } : {}) });
+        }
+        break;
+      }
       // EDHREC cluster 287 — a coin flip (engine/coins.js, mutations.js
       // COIN_FLIP): its controller's, or the caster's ("that player flips a
       // coin", Planar Chaos). Coins read as heads when a later instruction
@@ -20211,6 +20325,13 @@ export const toMutations = (ability, ctx = {}) => {
       }
 
       case 'millDamagedPlayer': {
+        // EDHREC cluster 288 — "that player mills ten cards" (Sword of Body
+        // and Mind): a printed number, the damaged player's.
+        if (Number.isInteger(e.amount)) {
+          const sides = seatsFor(e, { who: 'opponent', scope: 'damaged' }, 'mill');
+          (sides || []).forEach(side => out.push({ type: 'MILL', controller: side, amount: e.amount }));
+          break;
+        }
         // "That many" binds to the event, whether it was damage or life
         // loss. Life payments are loss too, without being damage.
         const dealt = toNumber(ctx.lifeLost ?? ctx.damage);

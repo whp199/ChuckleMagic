@@ -3143,7 +3143,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const seat = asSeat(mut.controller || controller, 'player');
           // EDHREC cluster 240 — an owner not known at emission is read at the return.
           updated.delayedDepartures = [...(updated.delayedDepartures || []), { controller: seat, cardId: mut.cardId, ...(mut.owner ? { owner: mut.owner } : {}),
-            action: 'returnFromExile', sourceName: mut.sourceName || 'Delayed return', after: endStepKeyOf(updated, seat), ...(mut.tapped ? { tapped: true } : {}),
+            // EDHREC cluster 288 — or from a graveyard (Resurrection Orb's creature that died), the same object only.
+            action: mut.from === 'graveyard' ? 'returnFromGraveyard' : 'returnFromExile',
+            ...(mut.from === 'graveyard' && mut.graveyardObjectId != null ? { graveyardObjectId: mut.graveyardObjectId } : {}),
+            sourceName: mut.sourceName || 'Delayed return', after: endStepKeyOf(updated, seat), ...(mut.tapped ? { tapped: true } : {}),
             // EDHREC cluster 240 — Parting Gust's +1/+1 counter on the return.
             ...(mut.entryCounters ? { entryCounters: { ...mut.entryCounters } } : {}) }];
           logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'It'} returns at the beginning of the next end step.`);
