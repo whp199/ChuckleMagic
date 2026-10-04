@@ -63,6 +63,7 @@ import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate,soleTemptingOffer,soleVoidPlay } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
 import {sacrificeGateOf,resolveSacrificeGate} from './sacrificeGate';
+import { resolveAmountGate } from './amountGate';
 import {reflexivePaysOff} from './reflexive';
 import {reflexivePaymentShape,resolveReflexivePayment} from './reflexivePayment';
 import {resolveTemptingOffer} from './temptingOffer';
@@ -211,7 +212,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
-  toMutations, enchantedAttackReward, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
+  toMutations, enchantedAttackReward, soleAmountGate, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -4202,6 +4203,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 296 — a reflexive ability's payment its payer sizes ({X},
   // "any amount of {R}") or pays in energy (engine/reflexivePayment.js).
   if ((card.isTrigger || card.isAbility) && card.ability && reflexivePaymentShape(card.ability)) return resolveReflexivePayment(state, item, ctx);
+  // EDHREC cluster 340 — a gate paid in an amount, then that many cards drawn (engine/amountGate.js).
+  if (card.isTrigger && soleAmountGate(card.ability)) return resolveAmountGate(state, item, ctx);
   // 0.6.0 E8 — the controller pay-gate ("you may pay {2} / discard two.
   // If you do, <effect>"), for SPELLS (Thrilling Discovery) and stacked
   // TRIGGERS (Mirrorworks) alike. The player gets a request; the AI pays

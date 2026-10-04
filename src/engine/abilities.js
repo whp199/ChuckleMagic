@@ -867,6 +867,13 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state?.spellsCastThisTurn ? (state.spellsCastThisTurn[controller]?.all || 0) : null;
     case 'costPaid.sacrificed':
       return costPaid ? (costPaid.sacrificed || []).length : null;
+    // EDHREC cluster 340 — "the number of opponents that were dealt combat
+    // damage this turn" (Tymna the Weaver): the turn's combat ledger.
+    case 'opponentsDealtCombatDamage': {
+      if (!state) return null;
+      const foes = opponentsOf(state, asSeat(controller, 'ai'));
+      return new Set((state.combatPlayerDamageThisTurn || []).filter(hit => hit.amount > 0 && foes.includes(hit.defender)).map(hit => hit.defender)).size;
+    }
     // EDHREC cluster 246 — every opponent's damage taken this turn, from any source.
     case 'damageToOpponentsThisTurn': {
       if (!state?.damageToPlayersThisTurn) return state ? 0 : null;
@@ -9953,6 +9960,14 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'fixedTargets', action: 'destroy', types: [perCasualtyTokens[2] ? `${perCasualtyTokens[2].trim().toLowerCase()} permanent` : 'permanent'],
         min: 0, max: toCount(perCasualtyTokens[1]), perCasualtyToken: token, raw: wholeText }];
   }
+  // EDHREC cluster 340 — a gate paid in an amount, then that many cards
+  // drawn (engine/amountGate.js): X life set by the dying creature's power
+  // (Mask of Griselbrand) or by the opponents dealt combat damage this turn
+  // (Tymna the Weaver), any amount of life (Necrodominance), or {X} up to the
+  // life gained (Well of Lost Dreams).
+  { const gate = wholeText.match(/^you may pay (X life, where X is (?:its power|the number of opponents that were dealt combat damage this turn)|any amount of life|\{X\}, where X is less than or equal to the amount of life you gained)\. If you do, draw (?:X|that many) cards\.?$/i);
+    if (gate) return [{ kind: 'amountGate', pay: /^\{X\}/.test(gate[1]) ? 'mana' : 'life', raw: wholeText,
+      amount: { kind: /its power/i.test(gate[1]) ? 'subjectPower' : /opponents that were dealt/i.test(gate[1]) ? 'opponentsDealtCombatDamage' : /any amount/i.test(gate[1]) ? 'any' : 'upToLifeGained' } }]; }
   // EDHREC cluster 140 — the resolution-time sacrifice gate (engine/
   // sacrificeGate.js): "(You may) sacrifice another creature (you control).
   // (If you do,) <effect>", where "that creature's power" is the sacrificed
@@ -14825,6 +14840,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  // EDHREC cluster 340 — the amount gate (engine/amountGate.js).
+  'amountGate',
   // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (resolution.js).
   'lookCastFree',
   // EDHREC cluster 279 — Deflecting Palm's source choice.
@@ -17321,8 +17338,13 @@ export const soleDamagedPlayerImpulse = (ability) => {
 export const enchantedAttackReward = ability => ability?.kind === 'triggered' && ability.playerAttack === 'enchanted' &&
   ability.effects?.length === 1 && ability.effects[0].kind === 'enchantedAttackReward' ? ability.effects[0].effects : null;
 
+/** EDHREC cluster 340 — the amount gate (engine/amountGate.js), or null. */
+export const soleAmountGate = ability => ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'amountGate' ? ability.effects[0] : null;
+
 export const decisionServedTrigger = (ability) => {
   if (enchantedAttackReward(ability)) return true;
+  // EDHREC cluster 340 — the amount gate asks its payer or pays by policy.
+  if (soleAmountGate(ability)) return true;
   // EDHREC cluster 238 — "you may collect evidence N. If you do, …".
   if (soleEvidenceGate(ability)) return true;
   // EDHREC cluster 210 — manifest dread (engine/manifest.js).

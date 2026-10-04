@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster339';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-339-343', fixtures: ['edhrec-gates-339'] });
+const t = await openTable({ scenario: 'keywords-339-343', fixtures: ['edhrec-gates-339', 'edhrec-amounts-340'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 const resolveGate = async () => {
@@ -58,4 +58,38 @@ try {
   assert.equal(s.playerHand.length, 1, 'a card drawn');
   assert.equal(s.playerBattlefield.find(c => c.name === 'Vraska, Golgari Queen').counters.loyalty, 6, 'loyalty 6');
   console.log("PASS 339b: Vraska, Golgari Queen — the human's +2 sacrifices their Mind Stone for 1 life and a card.");
+
+  // 340a — Mask of Griselbrand: the human's Lightning Bolt kills their own
+  // equipped Hill Giant; they pay 3 life and draw three cards.
+  const option = async re => t.cdp.evaluate(`const p=window.__chuckle.state.pendingResolutionChoice;const i=p.labels.findIndex(l=>${re}.test(l));if(i<0)throw Error('option missing: ${re}');window.__chuckle.do.resolutionChoice(i);return p.labels[i];`);
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Hill Giant', { name: 'Mask of Griselbrand', attachedToName: 'Hill Giant' }], mana: { R: 1 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  s = await t.raw();
+  const before = s.playerLife;
+  await t.act("cast('Lightning Bolt')");
+  await t.progress(`!!window.__chuckleFlags?.targeting||p?.kind==='targeting'||p?.kind==='zoneTarget'`, 'the target');
+  if ((await t.prompt())?.kind === 'zoneTarget') await t.act("zoneTarget('Hill Giant','player')");
+  else await t.act("target('Hill Giant','player')");
+  await t.progress(`p?.kind==='resolutionChoice'&&/Mask of Griselbrand/.test(p.sourceCardName||'')`, 'the payment');
+  await shot('340-mask');
+  assert.equal(await option('/^Pay 3 life/'), 'Pay 3 life and draw 3 cards');
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.length===3`, 'the draw');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerLife, before - 3, '3 life paid');
+  console.log("PASS 340a: Mask of Griselbrand — the human's equipped Hill Giant dies; they pay 3 life and draw three cards.");
+
+  // 340b — Well of Lost Dreams: the human's Revitalize gains 3 life; they pay
+  // {2} from two Swamps and draw two cards.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Revitalize'], battlefield: ['Well of Lost Dreams', 'Swamp', 'Swamp'], mana: { W: 1, C: 1 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Revitalize')");
+  await t.progress(`p?.kind==='resolutionChoice'&&/Well of Lost Dreams/.test(p.sourceCardName||'')`, 'the payment');
+  const offers = await t.cdp.evaluate(`return window.__chuckle.state.pendingResolutionChoice.labels;`);
+  assert.deepEqual(offers, ['Pay {2} and draw 2 cards', 'Pay {1} and draw a card', 'Decline'], 'up to the mana left');
+  await shot('340-well');
+  await option('/^Pay [{]2[}]/');
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.length===3`, 'the draws');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.filter(c => c.name === 'Swamp').every(c => c.tapped), 'both Swamps paid');
+  console.log('PASS 340b: Well of Lost Dreams — the human gains 3 life, pays {2} and draws two cards (plus Revitalize\'s one).');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

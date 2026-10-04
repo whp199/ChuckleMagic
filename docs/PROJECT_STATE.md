@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.71.0: cluster 340 — Amount gates
+(2026-10-04).** [The milestone](milestones/edhrec-amounts-340.md): Gates paid
+in an amount, then that many cards drawn: X life set by a dying creature's
+power (Mask of Griselbrand) or by the opponents dealt combat damage this turn
+(Tymna the Weaver), any amount of life (Necrodominance), or {X} up to the life
+gained (Well of Lost Dreams). Top 3,000 2,780 → 2,781 executable, 5,493 →
+5,494 served rows; top 5,000 4,269 → 4,272 and 8,625 → 8,629. 15,680 passing
+tests plus one expected failure across 897 files; the browser drive and a
+four-seat Practice game (100 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 341.
+
 **Development checkpoint after 0.71.0: cluster 339 — Optional gates
 (2026-10-04).** [The milestone](milestones/edhrec-gates-339.md): Pay gates
 whose payoff searches their controller's library (Formidable Speaker, Sanctum
