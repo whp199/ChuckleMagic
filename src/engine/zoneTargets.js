@@ -56,7 +56,7 @@ export const fixedAbilityTargets = ability => counterRest(ability) ? { ...abilit
     legal:card=>graveyardTypeOk(ability.effects[0],card) }
   // EDHREC cluster 62 — a blink or a phase-out of one's own permanents is a
   // benefit, so the practice seat picks its own (Brago, Guardian of Faith).
-  : { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '),beneficialTarget:['counter','blink','blinkEndStep','phaseOut'].includes(ability.effects[0].action) } : null;
+  : { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '),beneficialTarget:['counter','blink','blinkEndStep','phaseOut','doubleCounters'].includes(ability.effects[0].action) } : null;
 
 // EDHREC cluster 276 — the refs a fixed-target item follows its targets by:
 // a permanent by its entry, and a per-opponent one by the seat it was chosen

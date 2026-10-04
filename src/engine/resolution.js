@@ -3199,6 +3199,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // puts a stun counter on each as well.
       : fixedTargets.action==='tap' ? ids.flatMap(cardId=>[{type:'TAP_UNTAP_CARD',cardId,tapped:true},
         ...(fixedTargets.stun?[{type:'ADD_COUNTER',cardId,amount:fixedTargets.stun,counterType:'stun'}]:[])])
+      // EDHREC cluster 331 — Deepglow Skate: each kind of counter on each target, doubled.
+      : fixedTargets.action==='doubleCounters' ? ids.flatMap(cardId=>Object.entries(normalizeCounters(findPermanent(state,cardId)?.card||{}))
+        .filter(([,n])=>n>0).map(([counterType,n])=>({type:'ADD_COUNTER',cardId,counterType,amount:n})))
       : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : []),
       // EDHREC cluster 277 — and the untargeted rest after (Pest Infestation's Pests).
       ...(fixedTargets.action === 'counter' ? [] : rest)],

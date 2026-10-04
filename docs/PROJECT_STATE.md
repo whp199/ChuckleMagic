@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.69.0: cluster 331 — Counter payoffs
+(2026-10-04).** [The milestone](milestones/edhrec-counters-331.md): Counter
+payoffs: Nadir Kraken's paid counter and Tentacle (a pay gate's payoff on
+"this creature" no longer refuses it), Oakhollow Village's listed types that
+entered this turn, Forge of Heroes' commander by its type, Emiel the Blessed's
+paid counter (two on a Unicorn) and Deepglow Skate's doubling. Top 3,000 2,775
+→ 2,777 executable, 5,472 → 5,477 served rows; top 5,000 4,245 → 4,247 and
+8,567 → 8,572. 15,489 passing tests plus one expected failure across 888
+files; the browser drive and a four-seat Practice game (105 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+332.
+
 **Development checkpoint after 0.69.0: cluster 330 — Blocking restrictions
 (2026-10-04).** [The milestone](milestones/edhrec-blocking-330.md): Blocking
 restrictions: the narrower "can't be blocked this turn" targets (K-9, Merfolk

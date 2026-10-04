@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster329';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-329-333', fixtures: ['edhrec-treasure-329', 'edhrec-blocking-330'] });
+const t = await openTable({ scenario: 'keywords-329-333', fixtures: ['edhrec-treasure-329', 'edhrec-blocking-330', 'edhrec-counters-331'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 try {
@@ -70,4 +70,32 @@ try {
   assert.equal(await blocking('Llanowar Elves', 'Azure Beastbinder'), true, 'power 1 is accepted');
   s = await t.raw(); t.noFallback(s);
   console.log("PASS 330b: Azure Beastbinder — the human's Hill Giant may not block it; their Llanowar Elves may.");
+
+  // 331a — Emiel the Blessed: the human's Grizzly Bears enter, they pay {G/W}
+  // with a Plains, and the Bears get a +1/+1 counter.
+  const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Grizzly Bears'], battlefield: ['Emiel the Blessed', 'Plains'], mana: { G: 2 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Grizzly Bears')");
+  await t.progress(`p?.kind==='payGate'||!!document.querySelector('[role="dialog"]')`, 'the {G/W}');
+  await shot('331-emiel');
+  await button('/^Pay/');
+  await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()))||!document.querySelector('[role="dialog"]');`, 5000, 'pay chosen');
+  await t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>/^Resolve [(]1/.test(b.textContent.trim()));if(b)b.click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears'&&c.counters?.['+1/+1']===1)`, 'the counter');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Plains').tapped, '{G/W} paid with the Plains');
+  console.log("PASS 331a: Emiel the Blessed — the human pays {G/W} as their Grizzly Bears enter, and the Bears get a +1/+1 counter.");
+
+  // 331b — Deepglow Skate: the human aims it at their Hill Giant with two
+  // +1/+1 counters, which doubles to four.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Deepglow Skate'], battlefield: [{ name: 'Hill Giant', counters: { '+1/+1': 2 } }], mana: { U: 1, C: 4 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Deepglow Skate')");
+  await t.progress(`p?.kind==='zoneTarget'`, 'the targets');
+  await t.act("zoneTarget('Hill Giant')");
+  if ((await t.prompt())?.kind === 'zoneTarget') await button('/^Confirm/');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant'&&c.counters?.['+1/+1']===4)`, 'the doubling');
+  s = await t.raw(); t.noFallback(s);
+  console.log("PASS 331b: Deepglow Skate — the human doubles their Hill Giant's two +1/+1 counters to four.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

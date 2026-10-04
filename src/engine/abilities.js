@@ -10432,6 +10432,20 @@ export const parseEffectAtoms = (right) => {
   if(summons){const token=parseTokenSpec(summons[1]);if(token&&token.amount===1)return [{kind:'millEachTokens',amount:'X',token,raw:wholeText}];}
   // EDHREC cluster 321 — X damage to a target creature with tapped Treasures
   // for the excess dealt to it (Hell to Pay).
+  // EDHREC cluster 331 — Forge of Heroes: "Choose target commander that
+  // entered this turn. Put a +1/+1 counter on it if it's a creature and a
+  // loyalty counter on it if it's a planeswalker."
+  if(/^choose target commander that entered this turn\. put a \+1\/\+1 counter on it if it'?s a creature and a loyalty counter on it if it'?s a planeswalker\.?$/i.test(wholeText))
+    return [{kind:'counterByType',target:'target commander',enteredThisTurn:true,byType:{creature:'+1/+1',planeswalker:'loyalty'},raw:wholeText}];
+  // EDHREC cluster 331 — Emiel the Blessed: "you may pay {G/W}. If you do, put
+  // a +1/+1 counter on it. If it's a Unicorn, put two +1/+1 counters on it instead."
+  { const emiel=wholeText.match(/^you may pay ((?:\{[^}]+\})+)\. if you do, put a \+1\/\+1 counter on it\. if it['’]?s an? ([A-Z][a-z]+), put (two|three) \+1\/\+1 counters on it instead\.?(?:\s*\([^)]*\))?$/i);
+    if(emiel&&CREATURE_TYPES.includes(emiel[2]))return [{kind:'payGate',manaCost:emiel[1],raw:wholeText},
+      {kind:'ifYouDo',then:[{kind:'counter',amount:1,counterType:'+1/+1',target:'it',insteadIfSubtype:{subtype:emiel[2],amount:toCount(emiel[3])},raw:wholeText}],raw:wholeText}]; }
+  // EDHREC cluster 331 — Deepglow Skate: "double the number of each kind of
+  // counter on any number of target permanents."
+  if(/^double the number of each kind of counter on any number of target permanents\.?$/i.test(wholeText))
+    return [{kind:'fixedTargets',action:'doubleCounters',types:['permanent'],min:0,max:Number.MAX_SAFE_INTEGER,raw:wholeText}];
   // EDHREC cluster 329 — "… deals 5 damage to any target. If excess damage was
   // dealt to a permanent this way, create that many tapped Treasure tokens."
   // (Bottle-Cap Blast): a face takes no excess.
@@ -12505,7 +12519,9 @@ const classifyClause = (clause, card, index) => {
           // EDHREC cluster 322 — and The Necrobloom's Zombie instead of its Plant.
           ['cityBlessing','hostLegendary','hostSubtype','landsDifferentNames'].includes(parseEffectAtoms(effectText)[0].condition?.kind)) &&
         // EDHREC cluster 299 — Hazel of the Rootbloom's Squirrel: the copy's count, read whole.
-        !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].ifSubtype)) {
+        !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].ifSubtype) &&
+        // EDHREC cluster 331 — Emiel the Blessed's Unicorn: the counter's amount, read whole.
+        !parseEffectAtoms(effectText).some(a=>a.kind==='ifYouDo'&&(a.then||[]).some(x=>x.insteadIfSubtype))) {
       return {
         ...base, kind: 'triggered', costs: [], timing: 'triggered',
         trigger: split ? split.trigger : triggerText,
@@ -15233,6 +15249,8 @@ const TARGETING_KINDS = {
   removeCountersTarget: specFor,
   // EDHREC cluster 329 — Cloud, Ex-SOLDIER's Equipment.
   attachTargetToSelf: specFor,
+  // EDHREC cluster 331 — Forge of Heroes' commander that entered this turn.
+  counterByType: e => ({ ...specFor(e), beneficialTarget: true }),
   // 0.7.19 — Underdark Rift's tuck. Rung-only for the EFFECT (the depth is a
   // die result that does not exist at compile time) and aimable for the TARGET:
   // the two are separate questions, and the activation ask-flow must gather the
@@ -15453,7 +15471,9 @@ export const solePayGateShape = (ability) => {
     RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
     // 0.8.5 S19 — a two-target atom needs the sequenced session no gate opens.
     needsSequencedTargets(e) ||
-    !!(TARGETING_KINDS[e.kind] && e.target);
+    // EDHREC cluster 331 — a payoff on "this creature" or "it" names no
+    // target (Nadir Kraken's counter on itself, Emiel's on the creature).
+    !!(TARGETING_KINDS[e.kind] && e.target && /\btarget\b/i.test(String(e.target)));
   if (pre.some(undeliverable)) return null;
   if ((rest[0].then || []).some(undeliverable)) return null;
   return { pre, gate: effects[gi], then: rest[0].then || [] };
@@ -15544,8 +15564,21 @@ const COLOUR_WORDS = new Set(['white', 'blue', 'black', 'red', 'green', 'colorle
 // don't control" (Toxrill), "each creature your opponents control" (Archfiend
 // of Ifnir), every other live seat's field.
 const counterSweepOf = target => {
-  const m=String(target||'').trim().replace(/\.$/,'').replace(/[‘’]/g,"'").match(/^each (other )?(.+?)( that entered this turn)?( you control| you don't control| your opponents control)?$/i);
+  const raw=String(target||'').trim().replace(/\.$/,'').replace(/[‘’]/g,"'");
+  // EDHREC cluster 331 — "… you control that entered the battlefield this
+  // turn" (Oakhollow Village): the same qualifier, printed after the scope.
+  const late=raw.match(/^(.+?)( you control| you don't control| your opponents control) that entered (?:the battlefield )?this turn$/i);
+  const m=(late?`${late[1]} that entered this turn${late[2]}`:raw).match(/^each (other )?(.+?)( that entered this turn)?( you control| you don't control| your opponents control)?$/i);
   if(!m)return null;
+  // EDHREC cluster 331 — a list of creature types ("each Frog, Rabbit,
+  // Raccoon, or Squirrel"): any one of them.
+  const list=m[2].match(/^([A-Z][a-z]+(?:, [A-Z][a-z]+)+,? or [A-Z][a-z]+)$/);
+  if(list){
+    const kinds=list[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(w=>w.trim().toLowerCase()).filter(Boolean);
+    if(kinds.some(w=>!CREATURE_TYPES.some(t=>t.toLowerCase()===w)))return null;
+    const others=/don't|opponents/i.test(m[4]||'');
+    return {words:[],anyOf:kinds,own:!!m[4]&&!others,...(others?{others:true}:{}),excludeSelf:!!m[1],enteredThisTurn:!!m[3]};
+  }
   // EDHREC cluster 185 — and "legendary" (Aerith Gainsborough's "each
   // legendary creature you control"), a type-line word the emitter matches.
   const cardTypes=['permanent','artifact','creature','enchantment','planeswalker','land','battle','legendary'];
@@ -20245,7 +20278,7 @@ export const toMutations = (ability, ctx = {}) => {
               if(sweep.color && !cardColors(c,statics).has(sweep.color))return;
               if(sweep.notColor && cardColors(c,statics).has(sweep.notColor))return;
               const tl = effectiveTypeLine(c,statics).toLowerCase().split(/[\s—–]+/),subtypes=creatureTypeNames(c,statics).map(t=>t.toLowerCase());
-              if (sweep.words.every(w => w==='permanent' || tl.includes(w) || subtypes.includes(w))) {
+              if (sweep.anyOf ? sweep.anyOf.some(w => subtypes.includes(w)) : sweep.words.every(w => w==='permanent' || tl.includes(w) || subtypes.includes(w))) {
                 out.push({ type: 'ADD_COUNTER', cardId: c.instanceId, counterType: e.counterType, amount: sweepAmount });
               }
             });
@@ -20268,7 +20301,10 @@ export const toMutations = (ability, ctx = {}) => {
           const amount = e.amount === 'X' ? (Number.isFinite(x) ? (e.per ?? 1) * x : null) : e.amount;
           if (amount === null) break;
           if (amount === 0) { logX0(); break; }
-          if (recipient) out.push({ type: 'ADD_COUNTER', cardId: recipient, counterType: e.counterType, amount });
+          // EDHREC cluster 331 — "If it's a Unicorn, put two … instead" (Emiel the Blessed).
+          const kindOf = e.insteadIfSubtype && recipient && state ? findPermanent(state, recipient)?.card || ctx.subject : null;
+          const insteadAmount = kindOf && creatureTypeNames(kindOf, computeStatics(state)).includes(e.insteadIfSubtype.subtype) ? e.insteadIfSubtype.amount : amount;
+          if (recipient) out.push({ type: 'ADD_COUNTER', cardId: recipient, counterType: e.counterType, amount: insteadAmount });
         }
         break;
       // EDHREC cluster 119 — Station: charge counters equal to the tapped
@@ -21543,6 +21579,16 @@ export const toMutations = (ability, ctx = {}) => {
       case 'ringTempts':
         out.push({ type: 'RING_TEMPTS', controller, sourceName: sourceCard?.name || null });
         break;
+      // EDHREC cluster 331 — Forge of Heroes: a +1/+1 counter if the target is
+      // a creature, a loyalty counter if it is a planeswalker.
+      case 'counterByType': {
+        const host = state && targetId ? findPermanent(state, targetId) : null;
+        if (!host || host.card.phasedOut) break;
+        const tl = effectiveTypeLine(host.card, computeStatics(state));
+        if (/\bcreature\b/i.test(tl)) out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType: e.byType.creature, amount: 1 });
+        if (/\bplaneswalker\b/i.test(tl)) out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType: e.byType.planeswalker, amount: 1 });
+        break;
+      }
       // EDHREC cluster 329 — "attach up to one target Equipment you control to
       // it" (Cloud, Ex-SOLDIER): the target onto the source, still here.
       case 'attachTargetToSelf': {

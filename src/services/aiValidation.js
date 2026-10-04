@@ -902,7 +902,8 @@ export const validateAiAction = (state, action) => {
         const tid = action.targetCardId || null;
         const hit = tid ? findOnBattlefield(state, tid) : null;
         // 0.8.5 S19 — with the statics map: a spec may carry a power cap.
-        if (!hit || !abilitySpec.legal(hit.card, computeStatics(state))) {
+        // EDHREC cluster 331 — the state too, for a target that entered this turn (Forge of Heroes).
+        if (!hit || !abilitySpec.legal(hit.card, computeStatics(state), state)) {
           return {
             ok: false,
             reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint}, and ${tid ? `"${hit?.card?.name || tid}" is not one` : 'no target was named'}.`,
