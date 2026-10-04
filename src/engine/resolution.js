@@ -2836,7 +2836,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ? { ...printedPut, mvCap: Math.max(0, Number(subject?.cmc) || 0) } : printedPut;
     const types = (putShape.types || []).map(t => String(t).toLowerCase());
     const legal = putCandidates(state, controller, putShape);
-    const riders = putRidersOf(putShape, original.name, original.instanceId);
+    // EDHREC cluster 350 — a put "tapped and attacking" attacks whom the triggering attacker attacks (Ilharg).
+    const attackedSeat = item.triggerContext?.payload?.defender;
+    const printedRiders = putRidersOf(putShape, original.name, original.instanceId);
+    const riders = printedRiders?.attacking && isSeatId(attackedSeat) ? { ...printedRiders, attackingDefender: attackedSeat } : printedRiders;
     const typeWords = types.join(' or ');
     if (legal.length === 0) return declineWith(`[Resolve] "${original.name}": no ${typeWords} card in hand to put onto the battlefield.${graveNote}`);
     if (seatIsHuman(state, controller)) {
@@ -2937,7 +2940,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (record.action === 'hand') {
       if (!target) return declineWith(`"${card.name}" has no matching permanent to return — it already left the battlefield.`);
       return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
-        `[Dash] "${target.name}" returns to its owner's hand at the beginning of the end step.`] },
+        `[${record.putId ? 'Return' : 'Dash'}] "${target.name}" returns to its owner's hand at the beginning of the end step.`] },
         [{ type: 'MOVE_CARD', cardId: target.instanceId, to: 'hand' }], controller, ctx) };
     }
     // EDHREC cluster 119 — warp: the same object is exiled, and its OWNER may

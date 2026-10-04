@@ -38,8 +38,10 @@ export const putCandidates = (state, controller, shape) => {
 };
 
 /** The riders a put shape stamps on the entering card, or null when it prints none. */
-export const putRidersOf = (shape, sourceName, sourceId = null) => (shape?.haste || shape?.departure || (shape?.putBy && sourceId))
+export const putRidersOf = (shape, sourceName, sourceId = null) => (shape?.haste || shape?.departure || shape?.attacking || (shape?.putBy && sourceId))
   ? { ...(shape.haste ? { haste: true } : {}), ...(shape.departure ? { departure: shape.departure } : {}),
+    // EDHREC cluster 350 — tapped and attacking (Ilharg); the rung names whom.
+    ...(shape.attacking ? { attacking: true } : {}),
     // EDHREC cluster 150 — "put onto the battlefield with this ability"
     // (Kodama of the East Tree): the entry remembers which source put it.
     ...(shape.putBy && sourceId ? { putBy: { sourceId } } : {}), sourceName }

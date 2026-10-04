@@ -461,6 +461,9 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
 };
 
 const EXILED_FROM_BATTLEFIELD = /^whenever a creature is exiled from the battlefield$/i;
+// EDHREC cluster 350 — the God-Eternals' "dies or is put into exile from the
+// battlefield": the exile half is the card itself leaving to exile.
+const DIES_OR_EXILED_SELF = /\bdies or is put into exile from the battlefield\b/i;
 const observesLeavesBattlefield = (listener, listenerController, event, state) => {
   if(event.subject?.phasedOut)return false;
   // EDHREC cluster 179 — Soulherder watches exile, not every departure.
@@ -1922,7 +1925,9 @@ export const EVENT_CATALOG = {
           /^when (?:this (?:creature|permanent|enchantment|artifact)|~) leaves the battlefield$/i.test(String(a.trigger || ''))) ||
         // EDHREC cluster 296 — a payment and its reflexive payoff ("When Electro
         // leaves the battlefield, you may pay {X}. When you do, …").
-        (!!solePayGateShape(a)?.reflexive && /^when [^,]+ leaves the battlefield$/i.test(String(a.trigger || '')))),
+        (!!solePayGateShape(a)?.reflexive && /^when [^,]+ leaves the battlefield$/i.test(String(a.trigger || ''))) ||
+        // EDHREC cluster 350 — the God-Eternals' exile half, its own departure to exile.
+        (DIES_OR_EXILED_SELF.test(String(a.trigger || '')) && event?.payload?.departureZone === 'exile')),
     observes: observesLeavesBattlefield,
     patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i],
     idSuffix: '_leaves_trigger',

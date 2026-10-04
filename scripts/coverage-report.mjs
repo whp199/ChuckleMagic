@@ -129,7 +129,8 @@ const probeStateFor = (ability, baseState, source = null) => {
   };
   // EDHREC cluster 165 — a discard or sacrifice trigger's "that card" lies in
   // a graveyard when the trigger resolves; the probe's subject is the card.
-  if (source && (ability?.effects || []).some(e => ['exileSubjectFromGraveyard', 'putSubjectFromGraveyard', 'toLibraryBottom'].includes(e.kind))) baseState = {
+  // EDHREC cluster 350 — and the God-Eternals' tuck of the card that went there.
+  if (source && (ability?.effects || []).some(e => ['exileSubjectFromGraveyard', 'putSubjectFromGraveyard', 'toLibraryBottom', 'tuckSubject'].includes(e.kind))) baseState = {
     ...baseState, playerGraveyard: [...baseState.playerGraveyard, source]
   };
   // EDHREC cluster 161 — The Scarab God's delayed return reads the card in
@@ -312,9 +313,14 @@ const probeEventFacts = (ability, engine) => {
 // EDHREC cluster 141 (review) — "destroy it" of a damage trigger destroys the
 // creature that dealt the damage (Mikaeus, No Mercy): the game's subject is a
 // permanent on the battlefield, so the probe's is a creature of the probe board.
+// EDHREC cluster 350 — and a creature whose death fired the trigger is read
+// as it last existed: its power and the counters it had (Rakdos Joins Up,
+// Essence Channeler), which the game stamps on the departed card.
+const DEPARTED_READS = new Set(['subjectPower', 'subjectCounterTotal']);
+const readsDeparted = ability => (ability?.effects || []).some(e => e.kind === 'departedCountersTo' || DEPARTED_READS.has(e.xFrom?.kind));
 const probeSubjectFor = (ability, engine, state, card) => engine.abilities.subjectBackReference?.(ability)
   ? ([...(state?.aiBattlefield || []), ...(state?.playerBattlefield || [])].find(c => /\bcreature\b/i.test(c.typeLine || '')) || card)
-  : card;
+  : readsDeparted(ability) ? { ...card, lastKnownPower: 3, lastKnownToughness: 3, counters: { '+1/+1': 2 } } : card;
 
 // Some atoms read the BOARD rather than the text — Windfall's redraw count is
 // the largest hand pitched, "untap up to three lands" needs lands that are

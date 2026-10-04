@@ -1832,6 +1832,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // EDHREC cluster 124 — ninjutsu: the card enters attacking whom the
   // returned creature attacked, and unblocked — it was never declared as an
   // attacker, so no attack trigger fires (CR 506.3, 702.49c).
+  // EDHREC cluster 350 — a put "tapped and attacking" (Ilharg): the player the put's trigger attacker attacks.
+  if (putRiders?.attackingDefender) cardToInsert = { ...cardToInsert, tapped: true, attacking: true, attackingPlayer: putRiders.attackingDefender, blockedBy: [] };
   if (overrides.enterAttacking?.defender) cardToInsert = { ...cardToInsert, attacking: true, attackingPlayer: overrides.enterAttacking.defender,
     ...(overrides.enterAttacking.walkerId ? { attackingWalkerId: overrides.enterAttacking.walkerId } : {}), blockedBy: [] };
   let updated = {

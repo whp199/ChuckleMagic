@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster349';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-349-353', fixtures: ['edhrec-digs-349'] });
+const t = await openTable({ scenario: 'keywords-349-353', fixtures: ['edhrec-digs-349', 'edhrec-deaths-350'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -42,4 +42,34 @@ try {
   assert.ok(vanguard.indestructible, 'indestructible this turn');
   await shot('349-winota');
   console.log('PASS 349b: Winota, Joiner of Forces — the human puts Elite Vanguard onto the battlefield attacking the AI, indestructible.');
+
+  // 350a — Death's Presence: the human bolts their own Grizzly Bears, and
+  // puts two +1/+1 counters (its power) on their Hill Giant.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ["Death's Presence", 'Grizzly Bears', 'Hill Giant'], mana: { R: 1 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!!window.__chuckleFlags?.targeting||p?.kind==='targeting'||p?.kind==='zoneTarget'`, 'the counters');
+  await t.aimAt('Hill Giant', 'player');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Hill Giant')?.counters?.['+1/+1']||0)===2`, 'the counters');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Grizzly Bears'), 'the Bears died');
+  await shot('350-presence');
+  console.log("PASS 350a: Death's Presence — the human's Grizzly Bears dies and their Hill Giant gets two +1/+1 counters.");
+
+  // 350b — Ilharg, the Raze-Boar: as it attacks the AI, the human puts Hill
+  // Giant from their hand onto the battlefield tapped and attacking.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Hill Giant'], battlefield: ['Ilharg, the Raze-Boar'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("attack('Ilharg, the Raze-Boar','ai')");
+  await t.progress(`p?.kind==='cardPick'||!!s.pendingCardPick`, 'the put');
+  await t.cdp.evaluate(`window.__chuckle.do.pickCards('Hill Giant')`);
+  await t.progress(`!s.stack.length&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the Giant');
+  s = await t.raw(); t.noFallback(s);
+  const giant = s.playerBattlefield.find(c => c.name === 'Hill Giant');
+  assert.ok(giant.tapped && giant.attacking && giant.attackingPlayer === 'ai', 'tapped and attacking the AI');
+  assert.ok((s.delayedDepartures || []).some(r => r.cardId === giant.instanceId && r.action === 'hand'), 'back to hand at the end step');
+  await shot('350-ilharg');
+  console.log('PASS 350b: Ilharg, the Raze-Boar — the human puts Hill Giant onto the battlefield tapped and attacking the AI, to return at the end step.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

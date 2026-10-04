@@ -365,6 +365,8 @@ export const triggerEventsOf = (condition) => {
   // attacks, blocks, or becomes the target of a spell".
   if (/^whenever (?:this creature|.+?) attacks, blocks, or becomes the target of a spell$/i.test(text)) return ['attack', 'block', 'becameTarget'];
   if (/\benters(?: the battlefield)? or (?:dies|is put into a graveyard from the battlefield)\b/i.test(text)) return ['etb', 'dies'];
+  // EDHREC cluster 350 — the God-Eternals: a death, or leaving to exile.
+  if (/\bdies or is put into exile from the battlefield\b/i.test(text)) return ['dies', 'leavesBattlefield'];
   // 0.6.0 E11a — Kroxa and Kunoros: "enters or attacks" is one trigger on
   // two events; first-match order classified it attack-only, so the etb
   // half never matched at resolution.
@@ -830,6 +832,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // that is not the first of their draw step.
   // (spread at emission; nested under `payload` when a stacked item re-matches).
   if(HOST_DEPARTURE_RETURN.test(ability.trigger)&&!['graveyard','exile'].includes(ctx.departureZone??ctx.payload?.departureZone))return false;
+  // EDHREC cluster 350 — the exile half only for exile (the death half is the dies event's).
+  if(eventType==='leavesBattlefield'&&/\bdies or is put into exile from the battlefield\b/i.test(ability.trigger||'')&&
+    ((ctx.departureZone??ctx.payload?.departureZone)!=='exile'||subject?.instanceId!==card?.instanceId))return false;
   const drawIndex = ctx.drawIndex ?? ctx.payload?.drawIndex;
   const firstOfDrawStep = ctx.firstOfDrawStep ?? ctx.payload?.firstOfDrawStep;
   if (ability.drawOrdinal && (eventType !== 'draw' || drawIndex !== ability.drawOrdinal)) return false;

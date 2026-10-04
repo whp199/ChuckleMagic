@@ -452,6 +452,10 @@ export const parseXDescriptor = (definition) => {
   const namedPower = /^([A-Z][\w' ,-]*?)['’]s power$/.exec(t);
   if (namedPower) return { kind: 'selfPower', on: namedPower[1].trim() };
   if (/^(?:the number of )?cards? you['’]ve drawn this turn$/i.test(t)) return { kind: 'drawsThisTurn' };
+  // EDHREC cluster 350 — the creature whose death fired it, as it last existed
+  // (Death's Presence; Felisa's tokens for its counters).
+  if (/^the power of the creature that died$/i.test(t)) return { kind: 'subjectPower' };
+  if (/^the number of counters (?:it|that creature) had on it$/i.test(t)) return { kind: 'subjectCounterTotal' };
   // EDHREC cluster 154 — the turn's death tally (events.js), every seat's.
   if (/^(?:the number of )?creatures? (?:that )?died this turn$/i.test(t)) return { kind: 'creaturesDiedThisTurn' };
   // EDHREC cluster 284 — the nontoken ones (Gadrak), and the nontoken
@@ -839,6 +843,9 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       const t = effectiveStats(state, live).toughness;
       return Number.isFinite(t) ? Math.max(0, t) : null;
     }
+    // EDHREC cluster 350 — the counters the creature whose death fired it had (Felisa).
+    case 'subjectCounterTotal':
+      return subject ? Object.values(normalizeCounters(subject)).reduce((n, v) => n + (Number(v) || 0), 0) : null;
     case 'subjectPower':
     case 'targetPower': {
       const id = xFrom.kind === 'targetPower' ? targetId : subject?.instanceId;
@@ -1931,6 +1938,17 @@ const buildBecomeCopy = (phrase, untilEndOfTurn, keepOwnAbility) => {
 const EXCHANGE_FILTER_RE = /^(?:artifact or creature|creature or artifact|creature|artifact|permanent|nonland permanent)(?: you control| an opponent controls| you don't control)?(?: with power \d+ or (?:less|greater))?$/i;
 
 const EFFECT_TEMPLATES = [
+  // EDHREC cluster 350 — Rakdos Joins Up: "… deals damage equal to that
+  // creature's power to target opponent", the creature whose death fired it.
+  {
+    re: /^(?:it|this (?:creature|enchantment|artifact|permanent)|[A-Z][\w'’ ,-]*?) deals damage equal to that creature['’]s power to (target opponent|target player|each opponent)\.?$/,
+    build: (m) => ({ kind: 'damage', amount: 'X', target: m[1].toLowerCase(), xFrom: { kind: 'subjectPower' } })
+  },
+  // EDHREC cluster 350 — the God-Eternals: "you may put it into its owner's
+  // library third from the top", from the graveyard or exile it went to
+  // (ahead of the library templates, which decline a card that is no target).
+  { re: /^(you may )?put (?:it|her|him) into (?:its|her|his) owner['’]s library (second|third) from the top\.?$/i,
+    build: (m) => ({ kind: 'tuckSubject', depth: /second/i.test(m[2]) ? 2 : 3, ...(m[1] ? { optional: true } : {}) }) },
   // EDHREC cluster 255 — a target bounded by the colors the cast spent ("if
   // its mana value is less than or equal to the number of colors of mana
   // spent to cast this spell", Prismatic Ending; Sundering Archaic's "with mana
@@ -2378,12 +2396,13 @@ const EFFECT_TEMPLATES = [
   // ("a permanent card with mana value less than or equal to the number of
   // lands you control"), read at resolution by putCandidates.
   {
-    re: /^put an? ((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) card( with mana value less than or equal to the number of lands you control)? from your hand onto the battlefield( tapped)?\.?$/i,
+    // EDHREC cluster 350 — "… onto the battlefield tapped and attacking" (Ilharg, the Raze-Boar).
+    re: /^put an? ((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) card( with mana value less than or equal to the number of lands you control)? from your hand onto the battlefield( tapped and attacking| tapped)?\.?$/i,
     build: (m) => {
       const types = m[1].split(/[,\s]+/).map(w => w.toLowerCase())
         .filter(w => w && w !== 'or' && w !== 'a' && w !== 'an');
       if (types.length === 0) return { kind: 'unparsed' };
-      return { kind: 'putFromHand', types, tapped: !!m[3], ...(m[2] ? { mvMax: 'landsYouControl' } : {}) };
+      return { kind: 'putFromHand', types, tapped: !!m[3], ...(/attacking/i.test(m[3] || '') ? { attacking: true } : {}), ...(m[2] ? { mvMax: 'landsYouControl' } : {}) };
     }
   },
   // EDHREC cluster 150 — puts of SEVERAL cards, or by other players: "put any
@@ -2423,6 +2442,9 @@ const EFFECT_TEMPLATES = [
     re: /^(sacrifice|exile) (?:that|the) creature at the beginning of the next end step\.?$/i,
     build: (m) => ({ kind: 'putDepartureRider', action: m[1].toLowerCase() })
   },
+  // EDHREC cluster 350 — Ilharg's "Return that creature to your hand at the beginning of the next end step."
+  { re: /^return (?:that|the) creature to (?:your|its owner['’]s) hand at the beginning of the next end step\.?$/i,
+    build: () => ({ kind: 'putDepartureRider', action: 'hand' }) },
   // 0.7.1 Q10 — Syphon Mind's payoff, and it must sit ABOVE the generic draw
   // template below. That one is unanchored at the end, so "You draw a card for
   // each card discarded this way" matches its "you draw a card" prefix and
@@ -4613,6 +4635,11 @@ const EFFECT_TEMPLATES = [
   // Tergrid's "put that card from a graveyard onto the battlefield under your
   // control" (the sacrificed or discarded card).
   { re: /^exile (?:that card|it) from (?:your|their|its owner's) graveyard\.?$/i, build: () => ({ kind: 'exileSubjectFromGraveyard' }) },
+  // EDHREC cluster 350 — the dying creature's counters onto a target:
+  // Essence Channeler's "put its counters on target creature you control",
+  // Reluctant Role Model's "put those counters on up to one target creature".
+  { re: /^put (?:its|those) counters on (up to one )?target (creature(?: you control)?)\.?$/i,
+    build: (m) => ({ kind: 'departedCountersTo', target: m[2].toLowerCase(), ...(m[1] ? { min: 0 } : {}) }) },
   { re: /^put that card from a graveyard onto the battlefield under your control\.?$/i, build: () => ({ kind: 'putSubjectFromGraveyard' }) },
   // EDHREC cluster 161 — The Scarab God's "When The Scarab God dies, return it
   // to its owner's hand at the beginning of the next end step": a delayed
@@ -8466,6 +8493,22 @@ const parseSentence = (sentence, depth = 0) => {
     if (doubled) return [{ kind: 'doublePower', who: 'self', toughness: true, ...(/^this creature$/i.test(doubled[1]) ? {} : { on: doubled[1].trim() }), raw: sentence }]; }
   // Frenetic Efreet: "this creature phases out" (its own).
   if (/^this creature phases out\.?$/i.test(sentence)) return [{ kind: 'phaseOutSelf', raw: sentence }];
+  // EDHREC cluster 350 — "equal to its power" of the creature whose death
+  // fired it, as it last existed (Lifeblood Hydra's life and cards, Jenova's
+  // cards for a Mutant).
+  { const lastPower = sentence.match(/^you (gain life and draw cards|draw cards) equal to (?:its|that creature['’]s) power\.?$/i);
+    if (lastPower) {
+      const xFrom = { kind: 'subjectPower' };
+      return [...(/gain life/i.test(lastPower[1]) ? [{ kind: 'life', who: 'you', sign: 1, per: 1, xFrom, raw: sentence }] : []),
+        { kind: 'draw', amount: 'X', xFrom, who: 'you', raw: sentence }];
+    } }
+  // EDHREC cluster 350 — Patron of the Vein: "exile it and put a +1/+1
+  // counter on each Vampire you control" (the dead creature's card).
+  { const exiled = sentence.match(/^exile it and (put .+)$/i);
+    if (exiled) {
+      const rest = parseEffectAtoms(exiled[1]);
+      if (rest.length && rest.every(a => a.kind !== 'unparsed')) return [{ kind: 'exileSubjectFromGraveyard', raw: sentence }, ...rest];
+    } }
   // Krark, the Thumbless: "return that spell to its owner's hand" — the cast spell.
   if (/^return that spell to its owner['’]s hand\.?$/i.test(sentence)) return [{ kind: 'returnSubjectSpellToHand', raw: sentence }];
   // EDHREC cluster 346 — Communal Brewing: "that creature enters with X
@@ -13005,8 +13048,10 @@ const classifyClause = (clause, card, index) => {
     // that spell is greater than Liberator's power" (the cast's own record).
     const manaAbovePower = effectText.match(/^if the amount of mana spent to cast (?:that spell|it) is greater than (.+?)['’]s power,\s*(.+)$/i);
     const manaAbove = manaAbovePower && namesCard(manaAbovePower[1], card) ? manaAbovePower : null;
-    const subjectCondition = effectText.match(/^if (it had no counters on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand|it has (madness)|it wasn['’]t cast),\s*(.+)$/i);
+    // EDHREC cluster 350 — and "if it had counters on it" (Reluctant Role Model, Felisa).
+    const subjectCondition = effectText.match(/^if (it had no counters on it|it had counters on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand|it has (madness)|it wasn['’]t cast),\s*(.+)$/i);
     const subjectIf = subjectCondition ? (/^it had no/i.test(subjectCondition[1]) ? { kind: 'departedNoCounters' }
+      : /^it had counters/i.test(subjectCondition[1]) ? { kind: 'departedCounters' }
       // EDHREC cluster 300 — Preston, the Vanisher: "if it wasn't cast" (the entering creature).
       : /^it wasn/i.test(subjectCondition[1]) ? { kind: 'subjectNotCast' }
       // EDHREC cluster 211 — Anje Falkenrath: "if it has madness" (the discarded card).
@@ -15585,6 +15630,8 @@ const targetedSpecFor = (e) =>
 const HELPFUL_COUNTER_RE = /^(?:\+1\/\+1|shield|flying|first strike|double strike|deathtouch|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)$/i;
 
 const TARGETING_KINDS = {
+  // EDHREC cluster 350 — where the dying creature's counters go ("up to one" may be none).
+  departedCountersTo: e => ({ ...specFor(e), prefersOwn: true, ...(e.min === 0 ? { min: 0, max: 1 } : {}) }),
   // EDHREC cluster 348 — one target's abilities (Turn to Frog; Azure
   // Beastbinder's "up to one"); "it" is aimed by the sentence before it.
   loseAbilities: e => e.scope === 'target' ? { ...specFor({ ...e, target: e.target }), ...(e.min === 0 ? { min: 0, max: 1 } : {}) } : null,
@@ -21725,6 +21772,22 @@ export const toMutations = (ability, ctx = {}) => {
 
       // EDHREC cluster 165 — the trigger's card, in whichever graveyard holds
       // it now; one that already left is a new object nothing touches.
+      // EDHREC cluster 350 — the God-Eternals: the card, in the graveyard or
+      // exile it went to, into its owner's library at that depth.
+      case 'tuckSubject': {
+        const id = ctx.subject?.instanceId;
+        const there = id && state ? [...allOf(state, 'Graveyard'), ...allOf(state, 'Exile')].find(c => c.instanceId === id) : null;
+        if (there) out.push({ type: 'MOVE_CARD', cardId: id, to: 'library', position: e.depth - 1 });
+        break;
+      }
+      // EDHREC cluster 350 — the counters the dying creature had, onto the target.
+      case 'departedCountersTo': {
+        const counters = normalizeCounters(ctx.subjectLastKnown || ctx.subject || {});
+        if (!targetId || !state || !findPermanent(state, targetId)) break;
+        Object.entries(counters).filter(([, n]) => Number(n) > 0).forEach(([counterType, amount]) =>
+          out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType, amount: Number(amount) }));
+        break;
+      }
       case 'exileSubjectFromGraveyard':
       case 'putSubjectFromGraveyard': {
         const id = ctx.subject?.instanceId;

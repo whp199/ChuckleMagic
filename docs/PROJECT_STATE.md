@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.73.0: cluster 350 — Last breaths
+(2026-10-04).** [The milestone](milestones/edhrec-deaths-350.md): the
+God-Eternals third from the top from the graveyard or exile, Ilharg's
+attacking put back to hand, and death triggers reading the dead creature's
+power and counters (Lifeblood Hydra, Essence Channeler, Reluctant Role Model,
+Death's Presence, Rakdos Joins Up, Jenova, Felisa, Patron of the Vein). Top
+3,000 2,792 → 2,793 executable, 5,510 → 5,513 served rows; top 5,000 4,306 →
+4,311 and 8,682 → 8,694. 15,862 passing tests plus one expected failure across
+907 files; the browser drive and a four-seat Practice game (134 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 351.
+
 **Development checkpoint after 0.73.0: cluster 349 — Digs (2026-10-04).**
 [The milestone](milestones/edhrec-digs-349.md): Karumonix's Rats and its typal
 toxic, Lupinflower Village's four creature types, Horn of the Mark's two
