@@ -16,6 +16,8 @@ import {settleLinkedControl} from '../engine/linkedControl';
 import { STEPS, COMBAT_STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal, nextTurnOf, extraTurnOf } from '../engine/phases';
 import { skipsOpponentsExtraTurns } from '../engine/extraTurnShape';
 import { activatesLoyaltyAtInstantSpeed } from '../engine/loyaltyTiming';
+// EDHREC cluster 336 — the statics map, computed only when an emblem could grant instant loyalty.
+const instantLoyaltyStatics = state => (state?.emblems || []).some(e => e.kind === 'quoted') ? computeStatics(state) : new Map();
 import {expireAttackRequirementsAtTurn} from '../engine/attackRequirements';
 // 0.7.8 W8: the shared "what is until-end-of-turn residue?" answer, so the
 // end-of-turn sweep and freshOnEntry cannot drift again. engine/temporary has
@@ -1038,10 +1040,12 @@ export const progressPhase = (state) => {
     }
     const fieldKey = zoneKey(nextActivePlayer, 'Battlefield');
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => ({ ...card, summoningSickness: false, floatingFrom: undefined, loyaltyActivatedThisTurn: false }));
+    const loyaltyMap = instantLoyaltyStatics(updatedState);
     seats.filter(seat => seat !== nextActivePlayer).forEach(seat => {
       const key = zoneKey(seat, 'Battlefield');
+      // EDHREC cluster 336 — or one an emblem lets activate at instant speed (statics `instantLoyalty`).
       updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
-        c.loyaltyActivatedThisTurn && activatesLoyaltyAtInstantSpeed(c) ? { ...c, loyaltyActivatedThisTurn: false } : c);
+        c.loyaltyActivatedThisTurn && (activatesLoyaltyAtInstantSpeed(c) || loyaltyMap.get(c.instanceId)?.instantLoyalty) ? { ...c, loyaltyActivatedThisTurn: false } : c);
     });
     {
       const retention = manaRetentionFor(updatedState, nextActivePlayer);
@@ -1148,10 +1152,12 @@ export const progressPhase = (state) => {
     // EDHREC cluster 122 — a walker that activates loyalty abilities on any
     // player's turn (Teferi, Master of Time) gets its once-per-turn mark back
     // at EVERY untap step, so it may activate once in each player's turn.
+    const loyaltyMap = instantLoyaltyStatics(updatedState);
     seats.filter(seat => seat !== nextActivePlayer).forEach(seat => {
       const key = zoneKey(seat, 'Battlefield');
+      // EDHREC cluster 336 — or one an emblem lets activate at instant speed (statics `instantLoyalty`).
       updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
-        c.loyaltyActivatedThisTurn && activatesLoyaltyAtInstantSpeed(c) ? { ...c, loyaltyActivatedThisTurn: false } : c);
+        c.loyaltyActivatedThisTurn && (activatesLoyaltyAtInstantSpeed(c) || loyaltyMap.get(c.instanceId)?.instantLoyalty) ? { ...c, loyaltyActivatedThisTurn: false } : c);
     });
     const untapTriggers=collectUntapTriggers(beforeUntap,updatedState,c=>!hasLostAllAbilities(computeStatics(updatedState),c));
     if (untapTriggers.length) updatedState.pendingUntapTriggers=[...(updatedState.pendingUntapTriggers||[]),...untapTriggers];

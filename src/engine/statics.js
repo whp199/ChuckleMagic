@@ -3033,6 +3033,15 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           }
     }
   }
+  // EDHREC cluster 336 — Teferi, Temporal Archmage's emblem: "You may activate
+  // loyalty abilities of planeswalkers you control on any player's turn any
+  // time you could cast an instant." — read by compileAbilities' timing and
+  // the untap step's once-per-turn reset.
+  for(const side of seatsOf(state)){
+    if(!quotedEmblemsOf(state,side).some(e=>instantLoyaltyClause(e.text)&&/\bplaneswalkers you control\b/i.test(e.text)))continue;
+    for(const walker of state?.[zoneKey(side,'Battlefield')]||[])
+      if(!walker.phasedOut&&/\bplaneswalker\b/i.test(effectiveTypeLine(walker,out)))ensure(walker.instanceId).instantLoyalty=true;
+  }
   // EDHREC cluster 253 — unleash: "It can't block as long as it has a +1/+1
   // counter on it."
   for(const side of seatsOf(state))for(const card of state?.[zoneKey(side,'Battlefield')]||[]){
@@ -4887,6 +4896,8 @@ const grantsAnything = (rec) => !!rec && (
   typeof rec.basePower === 'number' || typeof rec.baseToughness === 'number' || Number.isFinite(rec.minBlockerPower) ||
   // EDHREC cluster 330 — the other block edges.
   Number.isFinite(rec.maxBlockers) || Number.isFinite(rec.maxBlockerPower) || !!rec.blockerPowerAtMostOwn ||
+  // EDHREC cluster 336 — Teferi, Temporal Archmage's emblem.
+  !!rec.instantLoyalty ||
   // EDHREC cluster 333 — a typed lord's "except by".
   !!rec.blockExceptTypes?.length ||
   rec.grantedKeywords.length > 0 || rec.typeGrants?.some(grant=>grant.addCreatureSubtypes?.length) ||

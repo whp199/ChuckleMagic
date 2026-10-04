@@ -184,7 +184,7 @@ import { isSunburstLine, isModularSunburstLine } from './sunburst';
 import { isBloodthirstLine } from './bloodthirst';
 import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
 import { exploreMutations } from './explore';
-import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
+import { activatesLoyaltyAtInstantSpeed, instantLoyaltyClause } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
 import { selfImpulseMutation } from './selfImpulse';
@@ -192,7 +192,7 @@ import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { emblemStaticServed, staticFreeCastFor, firstEquipIsFree, ownsStaticGrant, freeCastStaticOf } from './statics';
-import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
+import { quotedEmblemGrant, EMBLEM_STORM_RE } from './quotedEmblem';
 import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
 import { nthResolutionClause, nthResolutionAbility } from './nthResolution';
 import { manaRetentionOf } from './manaRetention';
@@ -1362,6 +1362,10 @@ export const activatedQuoteServed = (quote) => {
 // collector reads permanents only) and stays unread.
 const EMBLEM_TRIGGER_RES = [
   /^whenever (?:you cast a spell|a creature (?:you control )?dies)$/i,
+  // EDHREC cluster 336 — any player's draw (Ob Nixilis Reignited's emblem) and
+  // the controller's creatures' combat damage (Vraska, Golgari Queen's).
+  /^whenever a player draws a card$/i,
+  /^whenever a creature you control deals combat damage to a player$/i,
   /^at the beginning of (?:combat on your turn|your (?:upkeep|draw step|end step)|each (?:upkeep|end step)|each opponent['’]s (?:upkeep|end step))$/i,
   /^whenever (?:you cast|a player casts) (?:a|an) (?:[a-z]+(?: or [a-z]+)? )?spell$/i,
   /^whenever (?:a|an) (?:creature|artifact|enchantment|land|plains|island|swamp|mountain|forest) you control enters$/i,
@@ -1370,6 +1374,8 @@ const EMBLEM_TRIGGER_RES = [
 export const quotedEmblemServed = (text) => {
   const t = String(text || '').trim();
   if (EMBLEM_STORM_RE.test(t) || emblemStaticServed(t)) return true;
+  // EDHREC cluster 336 — instant-speed loyalty for its controller's planeswalkers (statics `instantLoyalty`).
+  if (instantLoyaltyClause(t) && /\bplaneswalkers you control\b/i.test(t)) return true;
   // EDHREC cluster 235 — the static emblems the readers take: a grant the
   // statics layer applies from the emblem as it would from a permanent
   // (anthems with keyword lists, lords, base power and toughness: Vivien Reid,
@@ -8686,8 +8692,10 @@ const parseSentence = (sentence, depth = 0) => {
   if (punisher) return [{ ...punisher, raw: sentence }];
   // EDHREC cluster 143 — "You get an emblem with "…"": taken only when the
   // engine reads the quote (quotedEmblemServed); otherwise the enactor's.
-  const emblemText = quotedEmblemText(sentence);
-  if (emblemText) return [quotedEmblemServed(emblemText) ? { kind: 'quotedEmblem', text: emblemText, raw: sentence } : { kind: 'unparsed', raw: sentence }];
+  // EDHREC cluster 336 — or an opponent's: one aimed ("target opponent gets"), or each opponent's.
+  const emblem = quotedEmblemGrant(sentence);
+  if (emblem) return [quotedEmblemServed(emblem.text) ? { kind: 'quotedEmblem', text: emblem.text,
+    ...(emblem.who === 'targetOpponent' ? { who: 'targetOpponent', target: 'target opponent' } : emblem.who === 'eachOpponent' ? { who: 'eachOpponent' } : {}), raw: sentence } : { kind: 'unparsed', raw: sentence }];
   // EDHREC cluster 142 — a token created with a quoted ability is read by the
   // token spec first: the unanchored damage template would otherwise meet the
   // quote's "this token deals 1 damage …" and decline the whole sentence
@@ -14064,7 +14072,10 @@ export const compileAbilities = (card, statics) => [
     compilePrintedAbilities({...card,rulesText:grant.text,keywords:[]}).filter(a=>a.kind==='activated'&&
       (a.effects||[]).length>0&&a.effects.every(e=>e.kind!=='unparsed')&&(a.costs||[]).every(c=>c.kind!=='unparsed'))
       .map(a=>({...a,id:`${card.instanceId}#granted.${grant.sourceId.replace(/^(?:player|ai\d*)_/, '')}.${grant.sourceEnteredAt}.${grant.index}`,activationGrant:grant})))
-].map(a => a.keyword === 'equip' && statics?.get(card?.instanceId)?.equipInstantSpeed ? { ...a, timing: 'instant' } : a);
+].map(a => a.keyword === 'equip' && statics?.get(card?.instanceId)?.equipInstantSpeed ? { ...a, timing: 'instant' }
+  // EDHREC cluster 336 — Teferi, Temporal Archmage's emblem: every planeswalker
+  // its controller controls activates loyalty abilities any time an instant could be cast.
+  : a.kind === 'loyalty' && statics?.get(card?.instanceId)?.instantLoyalty ? { ...a, timing: 'instant' } : a);
 
 /**
  * 0.8.2 S13 — the channel for a GRANTED QUOTED TRIGGER. "Enchanted creature
@@ -15339,6 +15350,8 @@ const TARGETING_KINDS = {
   targetPumpGrant: specFor,
   // EDHREC cluster 137 — only the target form of a doubling is aimed.
   // EDHREC cluster 322 — "target creature you control" (Mightform Harmonizer) is its controller's.
+  // EDHREC cluster 336 — "Target opponent gets an emblem with …" (Ob Nixilis Reignited).
+  quotedEmblem: e => e.who === 'targetOpponent' ? { zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false } : null,
   doublePower: e => e.who === 'target' ? specFor({ ...e, target: /you control$/i.test(String(e.target || '')) ? 'creature you control' : 'creature' }) : null,
   // EDHREC cluster 289 — Heartless Act's and Glissa's counters.
   removeCountersTarget: specFor,
@@ -21705,9 +21718,14 @@ export const toMutations = (ability, ctx = {}) => {
         if (sourceCard?.instanceId) out.push({ type: 'BECOME_RENOWNED', cardId: sourceCard.instanceId });
         break;
       // EDHREC cluster 143 — an emblem with a quoted ability (quotedEmblem.js).
-      case 'quotedEmblem':
-        out.push({ type: 'ADD_QUOTED_EMBLEM', controller, text: e.text, name: `${sourceCard?.name || 'Planeswalker'} Emblem` });
+      case 'quotedEmblem': {
+        // EDHREC cluster 336 — the emblem may be the target opponent's or each opponent's.
+        const name = `${sourceCard?.name || 'Planeswalker'} Emblem`;
+        const owners = e.who === 'targetOpponent' ? (state && liveSeats(state).includes(targetId) ? [targetId] : [])
+          : e.who === 'eachOpponent' ? othersOf() : [controller];
+        owners.forEach(seat => out.push({ type: 'ADD_QUOTED_EMBLEM', controller: seat, text: e.text, name }));
         break;
+      }
       // EDHREC cluster 131 — the Ring tempts the ability's controller.
       case 'ringTempts':
         out.push({ type: 'RING_TEMPTS', controller, sourceName: sourceCard?.name || null });

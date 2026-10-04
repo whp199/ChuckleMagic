@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.70.0: cluster 336 — Emblems (2026-10-04).**
+[The milestone](milestones/edhrec-emblems-336.md): an emblem may go to a
+target opponent (Ob Nixilis Reignited) or to each opponent (Chandra, Awakened
+Inferno), its "you" then that player; an emblem's trigger may watch any
+player's draw or its controller's creatures' combat damage (Vraska, Golgari
+Queen); and Teferi, Temporal Archmage's emblem gives its controller's
+planeswalkers instant-speed loyalty abilities, once in every player's turn.
+Top 3,000 unchanged; top 5,000 8,605 → 8,609 served rows (4,264 executable,
+unchanged). 15,611 passing tests plus one expected failure across 893 files;
+the browser drive and a four-seat Practice game (75 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 337.
+
 **Development checkpoint after 0.70.0: cluster 335 — Slivers (2026-10-04).**
 [The milestone](milestones/edhrec-slivers-335.md): "All Slivers have …"
 reaches every player's Slivers (Crystalline Sliver's shroud, Gemhide Sliver's

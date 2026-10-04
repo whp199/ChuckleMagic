@@ -20,10 +20,18 @@ const clean = s => String(s || '').replace(/[“”]/g, '"').replace(/[‘’]/g
 
 /** The quote of "You get an emblem with "…"", its nested quotes made double. */
 export const quotedEmblemText = (sentence) => {
-  const m = clean(sentence).match(/^you get an emblem with "(.+)"\.?$/i);
+  const grant = quotedEmblemGrant(sentence);
+  return grant?.who === 'you' ? grant.text : null;
+};
+// EDHREC cluster 336 — and the emblem an ability gives an opponent: "Target
+// opponent gets an emblem with "…"" (Ob Nixilis Reignited), "Each opponent
+// gets an emblem with "…"" (Chandra, Awakened Inferno). `who` names the
+// emblem's controller: 'you', 'targetOpponent' or 'eachOpponent'.
+export const quotedEmblemGrant = (sentence) => {
+  const m = clean(sentence).match(/^(you get|target opponent gets|each opponent gets) an emblem with "(.+)"\.?$/i);
   if (!m) return null;
-  const text = m[1].replace(/'(\{[^']+)'/g, '"$1"').trim();
-  return /\."?$/.test(text) ? text : `${text}.`;
+  const text = m[2].replace(/'(\{[^']+)'/g, '"$1"').trim();
+  return { who: /^you/i.test(m[1]) ? 'you' : /^target/i.test(m[1]) ? 'targetOpponent' : 'eachOpponent', text: /\."?$/.test(text) ? text : `${text}.` };
 };
 
 export const EMBLEM_STORM_RE = /^instant and sorcery spells you cast have storm\.$/i;

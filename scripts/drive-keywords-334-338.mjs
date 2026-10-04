@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster334';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-334-338', fixtures: ['edhrec-untaps-334', 'edhrec-slivers-335'] });
+const t = await openTable({ scenario: 'keywords-334-338', fixtures: ['edhrec-untaps-334', 'edhrec-slivers-335', 'edhrec-emblems-336'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 try {
@@ -73,4 +73,32 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(s.aiBattlefield.some(c => c.name === 'Muscle Sliver'), 'the Sliver survives');
   console.log("PASS 335b: Crystalline Sliver — the human's Lightning Bolt may not target the AI's Muscle Sliver and kills its Grizzly Bears.");
+
+  // 336a — Chandra, Awakened Inferno's +2: each opponent of the human gets an
+  // emblem that deals 1 damage to them at their upkeep.
+  const pickAbility = async (name, pattern, label) => {
+    await t.cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);
+    await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind!=='abilityPicker')return !!window.__chuckle.state.stack.length||p?.kind==='zoneTarget'||p?.kind==='choosePlayer';const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>${pattern}.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, label);
+  };
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Chandra, Awakened Inferno', counters: { loyalty: 6 } }], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await pickAbility('Chandra, Awakened Inferno', '/Each opponent gets an emblem/i', 'the +2');
+  await t.progress(`!s.stack.length&&!p&&(s.emblems||[]).filter(e=>e.kind==='quoted').length===3`, 'the emblems');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.emblems.filter(e => e.kind === 'quoted').map(e => e.controller).sort(), ['ai', 'ai2', 'ai3']);
+  console.log("PASS 336a: Chandra, Awakened Inferno — the human's +2 gives each of the three opponents an emblem.");
+
+  // 336b — Ob Nixilis Reignited's −8: the human gives the AI an emblem that
+  // drains it 2 life whenever a player draws a card.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Ob Nixilis Reignited', counters: { loyalty: 8 } }], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await pickAbility('Ob Nixilis Reignited', '/Target opponent gets an emblem/i', 'the −8 target');
+  const aim = await t.prompt();
+  if (aim?.kind === 'zoneTarget') { assert.deepEqual(aim.candidates, ['AI', 'AI2', 'AI3'], 'only the opponents'); await t.act("zoneTarget('AI','ai')"); }
+  else await t.cdp.evaluate("window.__chuckle.do.choosePlayer('ai');");
+  await shot('336-ob-nixilis');
+  await t.progress(`!s.stack.length&&!p&&(s.emblems||[]).some(e=>e.kind==='quoted'&&e.controller==='ai')`, 'the emblem');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.emblems.filter(e => e.kind === 'quoted').map(e => e.controller), ['ai']);
+  console.log("PASS 336b: Ob Nixilis Reignited — the human's −8 gives the AI its draw-drain emblem.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
