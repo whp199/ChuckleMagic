@@ -12,7 +12,10 @@ export const LANDWALK_KEYWORDS = ['swampwalk','islandwalk','forestwalk','mountai
 const selfNamed = (line, name) => {
   const text = String(line || '').trim();
   const full = String(name || '').trim(), short = full.split(',')[0].trim();
-  for (const n of [full, short]) if (n && text.startsWith(`${n} `)) return `This creature ${text.slice(n.length + 1)}`;
+  // EDHREC cluster 330 — a double-faced card's face by its own name ("Norman
+  // Osborn can't be blocked." on Norman Osborn // Green Goblin).
+  const faces = full.includes(' // ') ? full.split(' // ').flatMap(f => [f.trim(), f.split(',')[0].trim()]) : [];
+  for (const n of [full, short, ...faces]) if (n && text.startsWith(`${n} `)) return `This creature ${text.slice(n.length + 1)}`;
   return text;
 };
 export const selfBlockingRestriction = (line, name = null) => {

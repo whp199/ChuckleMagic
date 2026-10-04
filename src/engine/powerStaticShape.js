@@ -11,6 +11,17 @@ export const powerBlockRestrictionOf = (text, card = null) => {
  const floor=/^(.+?) can['’]t be blocked by creatures with power (\d+) or less\.?$/i.exec(String(text||'').trim());
  if(floor&&(/^this creature$/i.test(floor[1])||selfNamesOf(card).some(n=>n.toLowerCase()===floor[1].trim().toLowerCase().replace(/[‘’]/g,"'"))))
   return {kind:'floor',min:Number(floor[2])+1,selfOnly:true};
+ // EDHREC cluster 330 — the other edges a creature prints on itself: "can't be
+ // blocked by creatures with power 2 or greater" (Azure Beastbinder), "… with
+ // greater power" (Locke, Treasure Hunter) and "… by more than one creature"
+ // (Hungering Hydra).
+ const own=phrase=>/^this creature$/i.test(phrase)||selfNamesOf(card).some(n=>n.toLowerCase()===String(phrase).trim().toLowerCase().replace(/[‘’]/g,"'"));
+ const ceiling=/^(.+?) can['’]t be blocked by creatures with power (\d+) or greater\.?$/i.exec(String(text||'').trim());
+ if(ceiling&&own(ceiling[1]))return {kind:'ceiling',max:Number(ceiling[2])-1,selfOnly:true};
+ const greater=/^(.+?) can['’]t be blocked by creatures with greater power\.?$/i.exec(String(text||'').trim());
+ if(greater&&own(greater[1]))return {kind:'notGreater',selfOnly:true};
+ const single=/^(.+?) can['’]t be blocked by more than one creature\.?$/i.exec(String(text||'').trim());
+ if(single&&own(single[1]))return {kind:'maxBlockers',max:1,selfOnly:true};
  // EDHREC cluster 250 — the creature's own form (Battering Wurm, Skarrgan Pit-Skulk).
  if(/^creatures with power less than this creature['’]s power can't block it\.?$/i.test(text))return {kind:'sourcePower',selfOnly:true};
  const m=/^creatures you control with power (\d+) or less can't be blocked by creatures with power (\d+) or greater\.?$/i.exec(text);

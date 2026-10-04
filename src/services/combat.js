@@ -146,6 +146,14 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
     return `"${blocker.name}" can't block "${attacker.name}" because its power is less than ${restrictions.minBlockerPower}.`;
   if(restrictions.powerBlockRestrictions?.some(r=>attackerPower<=r.attackerMax&&blockerPower>=r.blockerMin))
     return `"${blocker.name}" can't block "${attacker.name}" because of their power.`;
+  // EDHREC cluster 330 — Azure Beastbinder's ceiling and Locke's "greater power".
+  if(!atDamage&&Number.isFinite(restrictions.maxBlockerPower)&&blockerPower>restrictions.maxBlockerPower)
+    return `"${blocker.name}" can't block "${attacker.name}" because its power is greater than ${restrictions.maxBlockerPower}.`;
+  if(!atDamage&&restrictions.blockerPowerAtMostOwn&&blockerPower>attackerPower)
+    return `"${blocker.name}" can't block "${attacker.name}" because its power is greater.`;
+  // EDHREC cluster 330 — Gingerbrute's "except by creatures with haste" this turn.
+  if(attacker.blockableOnlyByHaste===true&&!hasKeywordWithStatics(blocker,'haste',staticsMap))
+    return `"${attacker.name}" can't be blocked this turn except by creatures with haste — "${blocker.name}" has none.`;
 
   // 0.7.4 T6 — the BLOCKER's own printed restriction. Every branch below
   // reads what the ATTACKER forbids; nothing ever read the blocker's own
@@ -277,6 +285,10 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
  * one block-legality answer with no way to see a granted keyword.
  */
 export const menaceError = (attacker, blockerCount, staticsMap = null) => {
+  // EDHREC cluster 330 — and the cap: "can't be blocked by more than one
+  // creature" (Hungering Hydra, Alpha Authority).
+  const max = maxBlockersFor(attacker, staticsMap);
+  if (blockerCount > max) return `"${attacker.name}" can't be blocked by more than ${max === 1 ? 'one creature' : `${max} creatures`}.`;
   const min = minBlockersFor(attacker, staticsMap);
   if (!(blockerCount > 0 && blockerCount < min)) return null;
   return min === 2 && hasKeywordWithStatics(attacker, 'menace', staticsMap)
@@ -289,6 +301,12 @@ export const menaceError = (attacker, blockerCount, staticsMap = null) => {
  * for menace, N for "This creature can't be blocked except by N or more
  * creatures." (Pathrazer of Ulamog, Troll of Khazad-dûm), 0 otherwise.
  */
+/** EDHREC cluster 330 — how many creatures may block `attacker` at most. */
+export const maxBlockersFor = (attacker, staticsMap = null) => {
+  const rec = staticsFor(staticsMap, attacker);
+  return Number.isFinite(rec?.maxBlockers) ? rec.maxBlockers : Infinity;
+};
+
 export const minBlockersFor = (attacker, staticsMap = null) => {
   const printed = staticsFor(staticsMap, attacker).losesAbilities ? 0
     : Math.max(0, ...String(attacker?.rulesText || '').split('\n').map(minBlockersOf).filter(Boolean));
@@ -309,6 +327,10 @@ export const minBlockersFor = (attacker, staticsMap = null) => {
 export const blockDeclarationError = (attacker, blocker, { currentBlockerIds = [], sideCreatures = [], staticsMap = null, defendingField = null } = {}) => {
   const pair = blockPairError(attacker, blocker, staticsMap, { defendingField });
   if (pair) return pair;
+  // EDHREC cluster 330 — a blocker past the cap is refused as it is declared.
+  const cap = maxBlockersFor(attacker, staticsMap);
+  if (new Set([...currentBlockerIds, blocker.instanceId]).size > cap)
+    return `"${attacker.name}" can't be blocked by more than ${cap === 1 ? 'one creature' : `${cap} creatures`}.`;
 
   const min = minBlockersFor(attacker, staticsMap);
   if (min >= 2) {
@@ -395,7 +417,8 @@ export const assignAiBlocks = ({ attackers = [], blockers = [], defenderLife = u
   attackers.filter(isMenace).forEach(attacker => {
     const min = minBlockersFor(attacker, staticsMap);
     const eligible = eligibleFor(attacker);
-    if (eligible.length < min || used + min > maxBlockers) return;
+    // EDHREC cluster 330 — a team the cap forbids is no block at all.
+    if (eligible.length < min || used + min > maxBlockers || min > maxBlockersFor(attacker, staticsMap)) return;
     const sorted = [...eligible].sort((a, b) => getStats(a).power - getStats(b).power);
     const team = sorted.slice(0, min);
     if (min > 2) {

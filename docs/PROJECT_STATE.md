@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.69.0: cluster 330 — Blocking restrictions
+(2026-10-04).** [The milestone](milestones/edhrec-blocking-330.md): Blocking
+restrictions: the narrower "can't be blocked this turn" targets (K-9, Merfolk
+Sovereign, Deekah, Gossip's Talent, Kaito), Gingerbrute's haste-only blockers,
+one blocker at most (Hungering Hydra, Alpha Authority), Azure Beastbinder's
+and Locke's power edges, and Norman Osborn by his face's name; a target filter
+naming a creature type now requires it. Top 3,000 5,471 → 5,472 served rows
+(2,775 executable, unchanged); top 5,000 4,240 → 4,245 and 8,556 → 8,567.
+15,472 passing tests plus one expected failure across 887 files; the browser
+drive and a four-seat Practice game (103 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 331.
+
 **Development checkpoint after 0.69.0: cluster 329 — Treasure makers
 (2026-10-04).** [The milestone](milestones/edhrec-treasure-329.md): Treasure
 makers: Bloodroot Apothecary's Treasures for its controller and a chosen

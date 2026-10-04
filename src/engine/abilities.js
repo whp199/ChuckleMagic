@@ -5710,9 +5710,18 @@ const EFFECT_TEMPLATES = [
     re: /^target creature( with power \d+ or less| you control)? can't be blocked this turn\.?$/i,
     build: m => ({ kind: 'targetGrant', target: 'creature'+(m[1]||''), keywords: ['unblockable'], protection: [] })
   },
+  // EDHREC cluster 330 — a narrower target: "target legendary creature" (K-9,
+  // Mark I), "target Merfolk creature" (Merfolk Sovereign), "target creature
+  // token" (Deekah, Fractal Theorist), "target attacking creature with power 3
+  // or less" (Gossip's Talent).
   {
-    re: /^up to one target creature can't be blocked this turn\.?$/i,
-    build: () => ({kind:'targetGrant',target:'creature',targetMin:0,keywords:['unblockable'],protection:[]})
+    re: /^[Tt]arget (legendary creature|[A-Z][a-z]+ creature|creature token|attacking creature(?: with power \d+ or less)?) can't be blocked this turn\.?$/,
+    build: m => ({ kind: 'targetGrant', target: m[1], keywords: ['unblockable'], protection: [] })
+  },
+  {
+    // EDHREC cluster 330 — "… target creature you control …" (Kaito, Cunning Infiltrator's +1).
+    re: /^up to one target creature( you control)? can't be blocked this turn\.?$/i,
+    build: m => ({kind:'targetGrant',target:'creature'+(m[1]||''),targetMin:0,keywords:['unblockable'],protection:[]})
   },
   {
     re: /^target creature can't block this turn\.?$/i,
@@ -5946,6 +5955,10 @@ const EFFECT_TEMPLATES = [
   // blocked this turn" (the permanent by its name).
   { re: /^(?!(?:It|They|That|Those|Each|Target|Up|All|Creatures)\b)([A-Z][\w'’ ,-]*?|[Tt]his creature) can['’]t be blocked this turn\.?$/,
     build: (m) => ({ kind: 'selfUnblockable', on: m[1].trim() }) },
+  // EDHREC cluster 330 — "This creature can't be blocked this turn except by
+  // creatures with haste." (Gingerbrute): the restriction for the turn.
+  { re: /^(this creature|[A-Z][\w' ,-]*?) can't be blocked this turn except by creatures with haste\.?$/,
+    build: (m) => ({ kind: 'selfUnblockable', on: m[1].trim(), flag: 'blockableOnlyByHaste' }) },
   // EDHREC cluster 172 — "Untap Tergrid's Lantern." (a self untap by name).
   { re: /^[Uu]ntap ([A-Z][^.]*?)\.?$/, build: (m) => ({ kind: 'untapNamed', name: m[1].trim() }) },
   { re: /^exile each opponent'?s graveyard\.?$/i, build: () => ({ kind: 'exileZone', zone: 'graveyard', side: 'opponent', scope: 'each' }) },
@@ -15302,6 +15315,10 @@ const legalForFilter = (filter) => {
   const anyOf = /\bor\b/.test(scan);
   // EDHREC cluster 63 — "attacking creature" (Reconnaissance, mentor).
   const attacking = /\battacking\b/.test(want), blocking = /\bblocking\b/.test(want);
+  // EDHREC cluster 330 — a creature type before the noun, as printed ("target
+  // Merfolk creature", Merfolk Sovereign).
+  const kind = String(filter || '').match(/^(?:target )?([A-Z][a-z]+) creatures?\b/);
+  const subtypeWord = kind && !['Legendary', 'Creature', 'Artifact', 'Target', 'Another', 'Other', 'Each', 'Nontoken', 'Attacking', 'Blocking', 'Tapped', 'Untapped'].includes(kind[1]) ? kind[1].toLowerCase() : null;
   return (c, staticsMap = null) => {
     if ((attacking || blocking) && !((attacking && c?.attacking) || (blocking && c?.blocking))) return false;
     const tl = effectiveTypeLine(c, staticsMap).toLowerCase();
@@ -15324,6 +15341,7 @@ const legalForFilter = (filter) => {
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
     if (tokenOnly && !(c?.isToken || /^token\b/.test(tl))) return false;
     if (/\blegendary\b/.test(want) && !/\blegendary\b/.test(tl)) return false;
+    if (subtypeWord && !new RegExp(`\\b${subtypeWord}\\b`).test(tl.split('—')[1] || '')) return false;
     // EDHREC cluster 178 — "target commander" (Witch's Clinic): the stamp, not a type.
     if (/\bcommander\b/.test(want) && !c?.isCommander) return false;
     if (powerCap && !eitherCap) {
@@ -21573,7 +21591,8 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       case 'selfUnblockable':
-        if (sourceCard?.instanceId && namesCard(e.on, sourceCard)) out.push({ type: 'GRANT_TEMP', cardIds: [sourceCard.instanceId], flags: ['unblockable'] });
+        // EDHREC cluster 330 — or "… except by creatures with haste" (Gingerbrute).
+        if (sourceCard?.instanceId && namesCard(e.on, sourceCard)) out.push({ type: 'GRANT_TEMP', cardIds: [sourceCard.instanceId], flags: [e.flag || 'unblockable'] });
         break;
       // EDHREC cluster 284 — "Tap it": the ability's own target, nothing without one.
       case 'tapIt':

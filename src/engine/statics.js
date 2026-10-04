@@ -2603,6 +2603,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if (/can't be blocked by\b/i.test(sentence)) {
           const floor = sentence.match(/can't be blocked by creatures with power (\d+) or less/i);
           if (floor) rec.minBlockerPower = Math.max(rec.minBlockerPower ?? -Infinity, Number(floor[1]) + 1);
+          // EDHREC cluster 330 — Alpha Authority's one blocker at most.
+          if (/can't be blocked by more than one creature/i.test(sentence)) rec.maxBlockers = Math.min(rec.maxBlockers ?? Infinity, 1);
           return;
         }
         // 0.6.0 E6 — the PLAIN form. `except` is served by blockExcept above;
@@ -2980,6 +2982,10 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           if(shape.kind==='sourcePower'&&Number.isFinite(sourcePower))rec.minBlockerPower=Math.max(rec.minBlockerPower??-Infinity,sourcePower);
           if(shape.kind==='powerPair')rec.powerBlockRestrictions=[...(rec.powerBlockRestrictions||[]),shape];
           if(shape.kind==='floor')rec.minBlockerPower=Math.max(rec.minBlockerPower??-Infinity,shape.min);
+          // EDHREC cluster 330 — a ceiling, "greater power", one blocker at most.
+          if(shape.kind==='ceiling')rec.maxBlockerPower=Math.min(rec.maxBlockerPower??Infinity,shape.max);
+          if(shape.kind==='notGreater')rec.blockerPowerAtMostOwn=true;
+          if(shape.kind==='maxBlockers')rec.maxBlockers=Math.min(rec.maxBlockers??Infinity,shape.max);
         }
       }
     }
@@ -3520,7 +3526,8 @@ export const attachSentenceRest = (sentence) => {
     .replace(/\bannihilator \d+\b/gi, ' ')
     .replace(/\b(?:is )?goaded\b/gi, ' ')
     .replace(/\b(?:is )?an? [\w' -]+? in addition to its other types\b/gi, ' ')
-    .replace(/\bcan't be blocked(?: by creatures with power \d+ or less| except by [A-Z][a-z]+s)?/gi, ' ');
+    // EDHREC cluster 330 — and "by more than one creature" (Alpha Authority).
+    .replace(/\bcan't be blocked(?: by creatures with power \d+ or less| except by [A-Z][a-z]+s| by more than one creature)?/gi, ' ');
   for (const kw of KEYWORD_WORDS) s = s.replace(new RegExp(`\\b${escapeRe(kw)}\\b`, 'gi'), ' ');
   // EDHREC cluster 169 — "loses <keyword>" is read (Colossus Hammer).
   return s.replace(/\b(?:and|has|have|gains?|is|loses?)\b|,/gi, ' ').replace(/\s+/g, ' ').trim();
@@ -4832,6 +4839,8 @@ const grantsAnything = (rec) => !!rec && (
   // EDHREC cluster 251 — a host lock (engine/hostLocks.js).
   !!rec.cantAttack || !!rec.cantBlock || !!rec.doesntUntap || !!rec.activationProhibitedBy?.length ||
   typeof rec.basePower === 'number' || typeof rec.baseToughness === 'number' || Number.isFinite(rec.minBlockerPower) ||
+  // EDHREC cluster 330 — the other block edges.
+  Number.isFinite(rec.maxBlockers) || Number.isFinite(rec.maxBlockerPower) || !!rec.blockerPowerAtMostOwn ||
   rec.grantedKeywords.length > 0 || rec.typeGrants?.some(grant=>grant.addCreatureSubtypes?.length) ||
   Object.keys(rec.keywordParams || {}).length > 0 || !!rec.blockExcept
 );
