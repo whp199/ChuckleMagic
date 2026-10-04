@@ -425,6 +425,8 @@ export const parseXDescriptor = (definition) => {
   if (/^the number of spells you['’]ve cast this turn$/i.test(t)) return { kind: 'spellsCastThisTurn' };
   // EDHREC cluster 321 — Stinging Study's commander.
   if (/^the mana value of a commander you own on the battlefield or in the command zone$/i.test(t)) return { kind: 'commanderMv' };
+  // EDHREC cluster 344 — and "the greatest mana value among your commanders" (Cactus Preserve).
+  if (/^the greatest mana value among your commanders$/i.test(t)) return { kind: 'commanderMv' };
   { const modified = t.match(/^the number of modified creatures you control( other than (?:this creature|it))?$/i);
     if (modified) return { kind: 'modifiedCreatures', ...(modified[1] ? { excludeSelf: true } : {}) }; }
   // EDHREC cluster 285 — and "the mana value of that spell" (Ovika).
@@ -5916,10 +5918,26 @@ const EFFECT_TEMPLATES = [
   //
   // Fixed-size self-animation preserves the named colors and card types.
   // Unsupported X/X values and quoted ability grants still refuse as a whole.
+  // EDHREC cluster 344 — and an X/X, its X the activation's (Lair of the
+  // Hydra) or "where X is …" (Cactus Preserve), and a quoted attack trigger
+  // the land has while it is a creature (Raging Ravine's +1/+1 counter, Den of
+  // the Bugbear's tapped and attacking Goblin).
   {
-    re: /^(?:until end of turn,\s*)?(?:this (?:land|artifact|creature|permanent)|it) becomes an? (\d+)\/(\d+)\s+([^.]*?)creature(?:\s+with\s+(.+?))?(?:\s+until end of turn)?\.?$/i,
+    re: /^(?:until end of turn,\s*)?(?:this (?:land|artifact|creature|permanent)|it) becomes an? (\d+|X)\/(\d+|X)\s+([^.]*?)creature(?:\s+with\s+((?:["“][^"”]+["”])|[^"“]+?))?(?:,\s+where X is ([^.]+?))?(?:\s+until end of turn)?\.?$/i,
     build: (m) => {
       const COLOR_WORDS = new Set([...ALL_COLORS, 'colorless', 'and', 'or', '']);
+      if ((m[1] === 'X') !== (m[2] === 'X')) return { kind: 'unparsed' };
+      const xFrom = m[1] !== 'X' ? null : m[5] ? parseXDescriptor(m[5]) : { kind: 'activationX' };
+      if (m[1] === 'X' && !xFrom) return { kind: 'unparsed' };
+      const quoted = m[4] && /^["“]/.test(m[4].trim()) ? m[4].trim().replace(/^["“]|["”]$/g, '').trim() : null;
+      let triggeredAbilities = null;
+      if (quoted) {
+        const attackToken = quoted.match(/^Whenever this creature attacks, create a (\d+)\/(\d+) (white|blue|black|red|green) ([A-Z][a-z]+) creature token that['’]s tapped and attacking\.?$/);
+        if (/^Whenever this creature attacks, put a \+1\/\+1 counter on it\.?$/.test(quoted)) triggeredAbilities = [{ kind: 'attackCounter' }];
+        else if (attackToken) triggeredAbilities = [{ kind: 'attackToken', token: { power: Number(attackToken[1]), toughness: Number(attackToken[2]),
+          colors: [{ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[attackToken[3]]], subtype: attackToken[4] } }];
+        else return { kind: 'unparsed' };
+      }
       const blob = String(m[3] || '').trim();
       const rest = blob.split(/\s+/).filter(w => !COLOR_WORDS.has(w.toLowerCase()) && w.toLowerCase() !== 'artifact');
       // A creature subtype is always capitalised. Anything lowercase left in
@@ -5929,7 +5947,7 @@ const EFFECT_TEMPLATES = [
       let keywords = [];
       // EDHREC cluster 172 — "with all creature types" (Mutavault) is changeling's meaning.
       if (m[4] && /^all creature types$/i.test(m[4].trim())) keywords = ['changeling'];
-      else if (m[4]) {
+      else if (m[4] && !quoted) {
         const parsed = parseKeywordList(m[4]);
         // Protection has no home on the animation verb's boolean flags (0.6.3
         // H4), so a protection rider refuses rather than being dropped.
@@ -5938,7 +5956,8 @@ const EFFECT_TEMPLATES = [
       }
       return {
         kind: 'animateSelf',
-        power: Number(m[1]), toughness: Number(m[2]),
+        power: xFrom ? 'X' : Number(m[1]), toughness: xFrom ? 'X' : Number(m[2]),
+        ...(xFrom ? { xFrom } : {}), ...(triggeredAbilities ? { triggeredAbilities } : {}),
         subtypes: rest.slice(0, 3), keywords,
         ...(/\bartifact\b/i.test(blob) ? {cardTypes:['Artifact']} : {}),
         ...(/\b(?:white|blue|black|red|green|colorless)\b/i.test(blob) ? {colors:
@@ -6060,6 +6079,12 @@ const EFFECT_TEMPLATES = [
   // (a compiled ability refuses whole on any unparsed sibling).
   {
     re: /^it'?s still an? (land|artifact|creature|enchantment)\.?$/i,
+    build: () => ({ kind: 'noop' })
+  },
+  // EDHREC cluster 344 — "X can't be 0." beside an X/X animation (Lair of the
+  // Hydra): the animation emits nothing for an X below 1.
+  {
+    re: /^X can['’]t be 0\.?$/i,
     build: () => ({ kind: 'noop' })
   },
   // 0.6.0 E3 — "Draw cards equal to the greatest mana value among artifacts
@@ -9694,6 +9719,20 @@ const reflexiveSacrificePayoff = text => {
   return out;
 };
 export const parseEffectAtoms = (right) => {
+  // EDHREC cluster 344 — a whole-text reading survives a trailing restriction:
+  // "… It's still a land. Activate only as a sorcery." (Llanowar Loamspeaker)
+  // and "… X can't be 0." (Katara, Water Tribe's Hope), whose X atoms then
+  // refuse an X below 1.
+  { const tail = String(right || '').trim().match(/^(.+?\.)\s+(X can['’]t be 0|Activate only (?:as a sorcery|during your turn|once each turn))\.?$/i);
+    if (tail) {
+      const head = parseEffectAtoms(tail[1]);
+      if (head.length > 1 || (head.length === 1 && !['unparsed', 'noop'].includes(head[0].kind))) {
+        if (!head.some(e => e.kind === 'unparsed')) {
+          const minimum = /^X can/i.test(tail[2]);
+          return [...head.map(e => minimum && e.xFrom ? { ...e, xMin: 1 } : e), ...parseEffectAtoms(tail[2])];
+        }
+      }
+    } }
   if (/^untap this creature\. put a \+1\/\+1 counter on it\.?$/i.test(String(right).trim()))
     return [{ kind: 'untapSelf' }, { kind: 'counter', amount: 1, counterType: '+1/+1', target: 'this creature' }];
   if (necropotenceExileClause(right)) return [{ kind: 'necropotenceExile' }];
@@ -10767,6 +10806,16 @@ export const parseEffectAtoms = (right) => {
   const massCharacteristics=wholeText.match(/^until end of turn, creatures you control have base power and toughness (X|\d+)\/\1 and gain all creature types\.?$/i);
   if(massCharacteristics)return [{kind:'massCharacteristics',power:/^X$/i.test(massCharacteristics[1])?'X':Number(massCharacteristics[1]),
     xFrom:{kind:'activationX'},allCreatureTypes:true,raw:wholeText}];
+  // EDHREC cluster 344 — and the other mass base sizes until end of turn:
+  // "where X is the number of cards in your hand" (Jolrael, Mwonvuli
+  // Recluse), the cost's X (Biomass Mutation, Katara), and one creature type
+  // that also becomes another (Allosaurus Shepherd's Elves as 5/5 Dinosaurs).
+  { const mass=wholeText.match(/^([Uu]ntil end of turn, )?([Cc]reatures you control|[Ee]ach ([A-Z][a-z]+) creature you control) (?:have|has) base power and toughness (X|\d+)\/(X|\d+)(?: and becomes? an? ([A-Z][a-z]+) in addition to (?:its|their) other creature types)?(?:, where X is ([^.]+?))?( until end of turn)?\.?$/);
+    if(mass&&(!!mass[1]!==!!mass[8])&&mass[4]===mass[5]){
+      const xFrom=mass[4]!=='X'?null:mass[7]?parseXDescriptor(mass[7]):{kind:'costX'};
+      if(mass[4]!=='X'||xFrom)return [{kind:'massCharacteristics',power:mass[4]==='X'?'X':Number(mass[4]),...(xFrom?{xFrom}:{}),
+        ...(mass[3]?{subtype:mass[3]}:{}),...(mass[6]?{addCreatureSubtypes:[mass[6]]}:{}),raw:wholeText}];
+    } }
   const counterGrant=wholeText.match(/^put (a|an|one|two|three|four|\d+) ([\w+/-]+) counters? on each creature you control\. Those creatures gain (.+?) until end of turn\.?$/i);
   if(counterGrant){const grant=parseKeywordList(counterGrant[3]);return grant?[{kind:'massGrant',keywords:grant.keywords,protection:grant.protection,
     counters:{type:counterGrant[2],amount:toCount(counterGrant[1])},raw:wholeText}]:[{kind:'unparsed',raw:wholeText}];}
@@ -20095,10 +20144,13 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'massCharacteristics': {
         const power=e.power==='X'?resolveXAmount(e.xFrom,xctx):e.power;
-        if(power===null||!state)break;
+        if(power===null||!state||(e.xMin&&power<e.xMin))break;
         const statics=computeStatics(state);
-        const cardIds=(state[zoneKey(controller,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics))).map(c=>c.instanceId);
-        out.push({type:'SET_TEMP_CHARACTERISTICS',cardIds,power,toughness:power,allCreatureTypes:e.allCreatureTypes});
+        // EDHREC cluster 344 — one creature type only (Allosaurus Shepherd's Elves).
+        const cardIds=(state[zoneKey(controller,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics))&&
+          (!e.subtype||creatureTypeNames(c,statics).some(t=>t.toLowerCase()===e.subtype.toLowerCase()))).map(c=>c.instanceId);
+        out.push({type:'SET_TEMP_CHARACTERISTICS',cardIds,power,toughness:power,allCreatureTypes:e.allCreatureTypes,
+          ...(e.addCreatureSubtypes?{addCreatureSubtypes:e.addCreatureSubtypes}:{})});
         break;
       }
       case 'animateArtifacts': {
@@ -20110,13 +20162,17 @@ export const toMutations = (ability, ctx = {}) => {
       }
       case 'animateSelf':
         if (ctx.sourceCard?.instanceId) {
+          // EDHREC cluster 344 — an X/X sized as it resolves; X can't be 0.
+          const size = e.xFrom ? resolveXAmount(e.xFrom, xctx) : null;
+          if (e.xFrom && !(Number.isFinite(size) && size > 0)) break;
           out.push({
             type: 'ANIMATE_PERMANENT',
             cardIds: [ctx.sourceCard.instanceId],
-            power: e.power, toughness: e.toughness,
+            power: e.xFrom ? size : e.power, toughness: e.xFrom ? size : e.toughness,
             subtypes: e.subtypes || [],
             ...(e.cardTypes ? {cardTypes:e.cardTypes} : {}),
             ...(e.colors ? {colors:e.colors} : {}),
+            ...(e.triggeredAbilities ? { triggeredAbilities: e.triggeredAbilities.map(grant => ({ ...grant, sourceName: ctx.sourceCard.name })) } : {}),
             flags: e.keywords || []
           });
         }

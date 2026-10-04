@@ -364,6 +364,10 @@ const PROBE_STATE = {
   // player's graveyard" (One Ring to Rule Them All) emits nothing against
   // empty graveyards the game rarely presents.
   playerGraveyard: [], aiGraveyard: [{ instanceId: 'probe_ag1', name: 'Fallen Ogre', typeLine: 'Creature — Ogre', power: '3', toughness: '3', cmc: 3 }],
+  // EDHREC cluster 344 — a commander in the command zone, which every
+  // Commander game has: "X is the greatest mana value among your commanders"
+  // (Cactus Preserve) sizes nothing against a table without one.
+  playerCommandZone: { commander: { instanceId: 'probe_cmd', name: 'Probe Commander', typeLine: 'Legendary Creature — Human', manaCost: '{2}{G}{G}', cmc: 4, power: '4', toughness: '4' }, inZone: true },
   playerLibrary: [], aiLibrary: [],
   playerLife: 40, aiLife: 40, stack: [], logHistory: [],
   // 0.6.7 M3 — the probe supplies the turn trackers a rung may read, for the

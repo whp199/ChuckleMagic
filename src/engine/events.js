@@ -2535,8 +2535,12 @@ const emitEventCore = (state, event, ctx = {}) => {
         buildStackItem({...EVENT_CATALOG.damageDealt,stackName:c=>`${c.name} — ${g.sourceName}`},event.subject,event.controller,event,grantedDamageTokenAbility(g,i)))):[];
   const attackingGrants = event.type === 'attack' && event.subject && !isEliminated(state, event.controller)
     ? activeAttackGrants(event.subject, computeStatics(observerState)).flatMap((grant, index) =>
-      Array.from({length:1 + extraTriggerTimes(observerState,event.subject,event.controller,event,computeStatics(observerState))}, () =>
-        buildStackItem(EVENT_CATALOG.attack,event.subject,event.controller,event,attackGrantAbility(grant,index)))) : [];
+      Array.from({length:1 + extraTriggerTimes(observerState,event.subject,event.controller,event,computeStatics(observerState))}, () => {
+        const item = buildStackItem(EVENT_CATALOG.attack,event.subject,event.controller,event,attackGrantAbility(grant,index));
+        // EDHREC cluster 344 — a manland's counter (Raging Ravine) resolves
+        // through the stacked trigger's own emitter; the tokens keep theirs.
+        return grant.kind === 'attackCounter' ? { ...item, card: { ...item.card, deferredByResolution: true } } : item;
+      })) : [];
   const deathReturnGrants=event.type==='dies'&&!leftGameEvent(event)&&event.subject&&!isEliminated(state,event.controller)
     ?activeDeathReturnGrants(event.subject,computeStatics(powerState)).flatMap((grant,index)=>
       Array.from({length:1+extraTriggerTimes(powerState,event.subject,event.controller,event)},()=>

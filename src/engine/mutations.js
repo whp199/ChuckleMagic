@@ -6682,6 +6682,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               }
               if (Array.isArray(mut.colors)) next.tempColors = mut.colors.filter(c=>['W','U','B','R','G'].includes(c));
               if (mut.hexproofColors?.length) next.tempHexproofColors = [...(c.tempHexproofColors || []), ...mut.hexproofColors.map(color => ({ color, timestamp }))];
+              // EDHREC cluster 344 — the animation's quoted attack trigger (Raging Ravine, Den of the Bugbear), until end of turn.
+              if (mut.triggeredAbilities?.length) next.tempTriggeredAbilities = [...(c.tempTriggeredAbilities || []), ...mut.triggeredAbilities.map(grant => ({ ...grant, timestamp }))];
               if (flags.length > 0) {
                 // Same record-what-was-granted contract as GRANT_TEMP below
                 // (0.3.4 V4), so the cleanup removes exactly what was given.

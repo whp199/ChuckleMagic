@@ -137,13 +137,23 @@ it('Mutavault animates with all creature types', () => {
 
 describe('Z8 — what it must REFUSE, so the enactor still gets its turn', () => {
   const refuses = [
-    ['Lair of the Hydra — X/X has no number to set', HYDRA],
     ['Den of the Bugbear — a QUOTED granted ability', BUGBEAR],
     ['Hall of Storm Giants — ward {3} has no room for its cost (0.6.3 H4)', GIANTS]
   ];
   it.each(refuses)('%s', (_label, text) => {
     const card = land('Refused', text);
     expect(animationOf(card).confidence).not.toBe('parsed');
+    expect(mutationsOf(card)).toEqual([]);
+  });
+});
+
+// EDHREC cluster 344 — Lair of the Hydra left the refusals: its X/X is the
+// activation's X, and with no X there is still nothing to set.
+describe('Z8 — Lair of the Hydra sizes itself by the activation', () => {
+  it('becomes an X/X for X, and nothing without one', () => {
+    const card = land('Lair of the Hydra', HYDRA), ability = animationOf(card);
+    expect(ability.confidence).toBe('parsed');
+    expect(toMutations(ability, { controller: 'player', sourceCard: card, state: {}, xValue: 3 })).toMatchObject([{ type: 'ANIMATE_PERMANENT', power: 3, toughness: 3 }]);
     expect(mutationsOf(card)).toEqual([]);
   });
 });

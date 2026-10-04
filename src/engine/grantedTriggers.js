@@ -21,7 +21,9 @@ export const damageGrantAbility = (grant, index) => ({
 });
 
 export const activeDamageGrants = (card, statics) => activeGrants(card, statics, 'damageSacrifice');
-export const activeAttackGrants = (card, statics) => activeGrants(card, statics, 'attackToken');
+// EDHREC cluster 344 — and a manland's own attack trigger while it is a
+// creature (Raging Ravine's counter, Den of the Bugbear's Goblin).
+export const activeAttackGrants = (card, statics) => [...activeGrants(card, statics, 'attackToken'), ...activeGrants(card, statics, 'attackCounter')];
 export const activeDeathReturnGrants = (card, statics) => activeGrants(card, statics, 'deathReturn');
 const titled = role => String(role || '').replace(/\b[a-z]/g, ch => ch.toUpperCase());
 export const deathReturnGrantAbility = (grant,index) => ({
@@ -31,7 +33,16 @@ export const deathReturnGrantAbility = (grant,index) => ({
  // EDHREC cluster 280 — Not Dead After All's Role, on the creature returned.
  effects:[{kind:'returnDepartedSelf',tapped:true,...(grant.counters?{entryCounters:grant.counters}:{}),...(grant.treasure?{treasure:true}:{}),...(grant.role?{role:grant.role}:{})}]
 });
-export const attackGrantAbility = (grant, index) => ({
+const COLOR_NAMES = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+export const attackGrantAbility = (grant, index) => grant.kind === 'attackCounter' ? {
+  id:`grantedAttack:${index}`, kind:'triggered', confidence:'exact', costs:[], trigger:'Whenever this creature attacks',
+  raw:`Whenever this creature attacks, put a +1/+1 counter on it. (${grant.sourceName})`,
+  effects:[{kind:'counter',amount:1,counterType:'+1/+1',target:'it'}]
+} : grant.token ? {
+  id:`grantedAttack:${index}`, kind:'triggered', confidence:'exact', costs:[], trigger:'Whenever this creature attacks',
+  raw:`Whenever this creature attacks, create a ${grant.token.power}/${grant.token.toughness} ${(grant.token.colors || []).map(c => COLOR_NAMES[c]).join(' and ')} ${grant.token.subtype} creature token that's tapped and attacking. (${grant.sourceName})`,
+  effects:[{kind:'token',amount:1,name:`${grant.token.subtype} Token`,subtype:grant.token.subtype,power:grant.token.power,toughness:grant.token.toughness,colors:grant.token.colors || [],tapped:true,attacking:true}]
+} : ({
   id:`grantedAttack:${index}`, kind:'triggered', confidence:'exact', costs:[], trigger:'Whenever this creature attacks',
   raw:`Whenever this creature attacks, create a 1/1 white Soldier creature token that's tapped and attacking. (${grant.sourceName})`,
   effects:[{kind:'token',amount:1,name:'Soldier Token',subtype:'Soldier',power:1,toughness:1,colors:['W'],tapped:true,attacking:true}]

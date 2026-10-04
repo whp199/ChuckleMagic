@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.72.0: cluster 344 — Manlands and base sizes
+(2026-10-04).** [The milestone](milestones/edhrec-manlands-344.md): Manlands
+that grow with X (Lair of the Hydra, Cactus Preserve) or carry a quoted attack
+trigger while they are creatures (Raging Ravine's counter, Den of the
+Bugbear's Goblin), Llanowar Loamspeaker's land animation, and base sizes until
+end of turn for one creature type (Allosaurus Shepherd) or by a count or the
+cost (Jolrael, Biomass Mutation, Katara). Top 3,000 2,785 → 2,786 executable,
+5,500 → 5,504 served rows; top 5,000 4,284 → 4,286 and 8,643 → 8,652. 15,739
+passing tests plus one expected failure across 901 files; the browser drive
+and a four-seat Practice game (116 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 345.
+
 **Release 0.72.0 — Gates and Gambits (2026-10-04).** [The release
 notes](milestones/gates-and-gambits-0720.md): clusters 339 (optional gates),
 340 (amount gates), 341 (any number, then that many), 342 (gates that pick and
