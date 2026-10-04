@@ -4700,9 +4700,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // EDHREC cluster 153 — "sacrifice that many permanents" (Phyrexian
       // Negator): the number the event carried (the damage it was dealt).
       const printedKs = soleKeepSacrifice(ksAbility);
+      // EDHREC cluster 351 — "X creatures" on an entry: the X it was cast with (Meathook Massacre II).
       const ks = printedKs.sacrificeFrom === 'eventAmount'
         ? { ...printedKs, sacrifice: Math.max(0, eventAmountOf(item.triggerContext.eventType, item.triggerContext.payload, ksAbility) || 0) }
-        : printedKs;
+        : printedKs.sacrificeFrom === 'entryX'
+          ? { ...printedKs, sacrifice: Math.max(0, Number(card.originalCard?.entryX ?? item.triggerContext.subject?.entryX) || 0) }
+          : printedKs;
       // 0.6.7 M2 — the shared pool answer, and the filter is not always
       // `creature`: Earth-Cult Elemental says `permanent`.
       const shape = { ...ks, filter: ks.filter || 'creature', ...(ks.another && card.originalCard?.instanceId ? { exceptId: card.originalCard.instanceId } : {}) };
@@ -4732,7 +4735,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           // and "target opponent" (whose chooser is §9.3's `choosePlayer`,
           // not this rung's; at more than two seats it takes the first
           // opponent in turn order and the limit is recorded in the report).
-          : (stepOwner ? [stepOwner] : []);
+          // EDHREC cluster 351 — on "each player's" step that player may be its
+          // controller (Braids, Cabal Minion's own upkeep).
+          : /^at the beginning of each player['’]s\b/i.test(ksAbility.trigger || '') && stamped ? [stamped]
+            : (stepOwner ? [stepOwner] : []);
       // Fix round 1, P3 — the same DEPARTURE filter `askEachSeat` applies,
       // applied here too, so the empty-audience guard below sees what the walk
       // would see. `stepOwner` comes off a `subjectController` stamp, which

@@ -232,13 +232,14 @@ describe('144: the human\'s questions (found by the drive)', () => {
 });
 
 describe('144: the review', () => {
-  it('a read condition reaches the stack and, read whole since cluster 161, resolves (Ocelot Pride); Fevered Visions\' conditional damage stays unread', () => {
+  // EDHREC cluster 351 — Fevered Visions' conditional damage is read now (damageStepOwnerIf).
+  it('a read condition reaches the stack and, read whole since cluster 161, resolves (Ocelot Pride); Fevered Visions\' conditional damage is read since cluster 351', () => {
     const s = fourSeatState({ activePlayer: 'ai2', priorityPlayer: 'ai2', currentPhase: 'end', ai2Battlefield: [card('Ocelot Pride')], lifeGainedThisTurn: { ai2: 1 } });
     const fired = fireUpkeepEndTriggers(s, 'endStep', 'ai2', ctx()).state;
     expect(fired.stack).toHaveLength(1);
     expect(resolveScriptedItem(fired, fired.stack.at(-1), ctx()).handled).toBe(true);
     const visions = triggered('Fevered Visions')[0];
-    expect(visions.effects.map(e => e.kind)).toEqual(['draw', 'unparsed']);
+    expect(visions.effects.map(e => e.kind)).toEqual(['draw', 'damageStepOwnerIf']);
   });
   it('attacking a planeswalker is not attacking its controller (Angel of Destiny\'s players)', () => {
     const angel = card('Angel of Destiny', 'ai2'), teferi = card('Teferi, Hero of Dominaria', 'ai3', { counters: { loyalty: 4 } });

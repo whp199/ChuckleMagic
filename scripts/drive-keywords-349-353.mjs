@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster349';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-349-353', fixtures: ['edhrec-digs-349', 'edhrec-deaths-350'] });
+const t = await openTable({ scenario: 'keywords-349-353', fixtures: ['edhrec-digs-349', 'edhrec-deaths-350', 'edhrec-each-player-351'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -72,4 +72,33 @@ try {
   assert.ok((s.delayedDepartures || []).some(r => r.cardId === giant.instanceId && r.action === 'hand'), 'back to hand at the end step');
   await shot('350-ilharg');
   console.log('PASS 350b: Ilharg, the Raze-Boar — the human puts Hill Giant onto the battlefield tapped and attacking the AI, to return at the end step.');
+
+  // 351a — Seizan, Perverter of Truth (the AI's): at the human's upkeep they
+  // lose 2 life and draw two cards.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [], library: Array(8).fill('Plains') },
+    { phase: 'untap', ai: { ...t.base.ai, battlefield: ['Seizan, Perverter of Truth'] } });
+  await t.cdp.evaluate("window.__chuckle.do.nextStep();");
+  await t.progress(`!s.stack.length&&s.playerLife===38&&s.logHistory.some(l=>/PLAYER draws 2 cards/.test(l))`, 'the upkeep');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerHand.length >= 2, 'two cards drawn');
+  await shot('351-seizan');
+  console.log("PASS 351a: Seizan, Perverter of Truth — at the human's upkeep they lose 2 life and draw two cards.");
+
+  // 351b — Braids, Cabal Minion (the AI's): at the human's upkeep they
+  // sacrifice their Sol Ring and keep their Forest.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Sol Ring', 'Forest'], library: Array(8).fill('Plains') },
+    { phase: 'untap', ai: { ...t.base.ai, battlefield: ['Braids, Cabal Minion'] } });
+  await t.cdp.evaluate("window.__chuckle.do.nextStep();");
+  await t.progress(`p?.kind==='keepSacrifice'||p?.kind==='resolutionChoice'||!!s.pendingKeepSacrifice||!!document.querySelector('[role="dialog"]')`, 'the choice');
+  await shot('351-braids');
+  const kind = (await t.prompt())?.kind;
+  if (kind === 'resolutionChoice') await t.cdp.evaluate(`const p=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([p.cards.find(c=>c.name==='Sol Ring').instanceId]);`);
+  // The edict's prompt picks what is sacrificed: the Sol Ring.
+  else await t.act("keepCreatures('Sol Ring')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.length===1`, 'the sacrifice');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield[0].name, 'Forest', 'the Forest stays');
+  console.log("PASS 351b: Braids, Cabal Minion — at the human's upkeep they sacrifice Sol Ring and keep their Forest.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

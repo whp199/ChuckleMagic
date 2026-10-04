@@ -4233,11 +4233,13 @@ const EFFECT_TEMPLATES = [
     // (Sheoldred's Edict's other modes); the token form is the pool's filter.
     // EDHREC cluster 316 — "… and loses 10 life" (Ob Nixilis, Unshackled):
     // every seat asked loses it, like the poison counter.
-    re: /^(?:each player|each opponent|each other player|that player|target opponent) sacrifices (a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|\d+) (nontoken )?(creature or planeswalker|creature|planeswalker|permanent|artifact|enchantment|land)(?:s| (tokens?))? of their choice(?: and gets? (a|an|one|two|three|\d+) poison counters?)?(?: and loses (\d+) life)?\.?$/i,
+    // EDHREC cluster 351 — "X creatures" (Meathook Massacre II's entry, X as
+    // it was cast) and "an artifact, creature, or land" (Braids, Cabal Minion).
+    re: /^(?:each player|each opponent|each other player|that player|target opponent) sacrifices (a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|\d+|X) (nontoken )?(artifact, creature, or land|creature or planeswalker|creature|planeswalker|permanent|artifact|enchantment|land)(?:s| (tokens?))? of their choice(?: and gets? (a|an|one|two|three|\d+) poison counters?)?(?: and loses (\d+) life)?\.?$/i,
     build: (m) => m[2] && m[4] ? { kind: 'unparsed', raw: m[0] } : ({
       kind: 'keepSacrifice',
-      sacrifice: /^(a|an)$/i.test(m[1]) ? 1 : (toCount(m[1]) ?? 1),
-      filter: m[4] ? `${m[3].toLowerCase()} token` : m[3].toLowerCase(),
+      ...(/^x$/i.test(m[1]) ? { sacrifice: 0, sacrificeFrom: 'entryX' } : { sacrifice: /^(a|an)$/i.test(m[1]) ? 1 : (toCount(m[1]) ?? 1) }),
+      filter: m[4] ? `${m[3].toLowerCase()} token` : m[3].toLowerCase().replace(/, or |, /g, ' or '),
       ...(m[2] ? { nontoken: true } : {}),
       ...(m[5] ? { poison: toCount(m[5]) ?? 1 } : {}),
       ...(m[6] ? { lifeLoss: Number(m[6]) } : {})
@@ -5398,6 +5400,9 @@ const EFFECT_TEMPLATES = [
   // proliferate use.
   { re: new RegExp(`^(each opponent|target opponent|target player|that player) gets? ${COUNT_RE} poison counters?\\.?$`, 'i'),
     build: (m) => toCount(m[2]) > 0 ? ({ kind: 'poison', amount: toCount(m[2]), who: 'opponent', scope: subjectScopeOf(m[1]) }) : ({ kind: 'unparsed' }) },
+  // EDHREC cluster 351 — "each player gets a poison counter" (Ichor Rats): every seat, its controller's too.
+  { re: new RegExp(`^each player gets? ${COUNT_RE} poison counters?\\.?$`, 'i'),
+    build: (m) => toCount(m[1]) > 0 ? ({ kind: 'poison', amount: toCount(m[1]), who: 'each', scope: 'all' }) : ({ kind: 'unparsed' }) },
   // Vraska, Betrayal's Sting's −9: "If target player has fewer than nine
   // poison counters, they get a number of poison counters equal to the
   // difference."
@@ -8493,6 +8498,17 @@ const parseSentence = (sentence, depth = 0) => {
     if (doubled) return [{ kind: 'doublePower', who: 'self', toughness: true, ...(/^this creature$/i.test(doubled[1]) ? {} : { on: doubled[1].trim() }), raw: sentence }]; }
   // Frenetic Efreet: "this creature phases out" (its own).
   if (/^this creature phases out\.?$/i.test(sentence)) return [{ kind: 'phaseOutSelf', raw: sentence }];
+  // EDHREC cluster 351 — the step owner's life and cards (Seizan, Perverter of Truth).
+  { const both = sentence.match(/^that player loses (\d+) life and draws (a card|one card|two cards|three cards|four cards|\d+ cards)\.?$/i);
+    if (both) return [{ kind: 'subjectControllerLifeLoss', amount: Number(both[1]), raw: sentence },
+      { kind: 'draw', amount: /^a /i.test(both[2]) ? 1 : toCount(both[2].split(' ')[0]), who: 'subjectController', raw: sentence }]; }
+  // EDHREC cluster 351 — Burning Inquiry: "each player draws three cards, then discards three cards at random".
+  { const inquiry = sentence.match(/^each player draws (two|three|four|\d+) cards, then discards (two|three|four|\d+) cards at random\.?$/i);
+    if (inquiry) return [{ kind: 'draw', amount: toCount(inquiry[1]), who: 'each', scope: 'all', raw: sentence },
+      { kind: 'randomDiscardEach', amount: toCount(inquiry[2]), raw: sentence }]; }
+  // EDHREC cluster 351 — Heartless Hidetsugu: half of each player's own life, rounded down.
+  if (/^(?:[A-Z][\w'’ ,-]*?|it|this creature) deals damage to each player equal to half that player['’]s life total, rounded down\.?$/.test(sentence))
+    return [{ kind: 'damage', target: 'each player', halfLife: true, raw: sentence }];
   // EDHREC cluster 350 — "equal to its power" of the creature whose death
   // fired it, as it last existed (Lifeblood Hydra's life and cards, Jenova's
   // cards for a Mutant).
@@ -10162,6 +10178,11 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'fixedTargets', action: 'destroy', types: [perCasualtyTokens[2] ? `${perCasualtyTokens[2].trim().toLowerCase()} permanent` : 'permanent'],
         min: 0, max: toCount(perCasualtyTokens[1]), perCasualtyToken: token, raw: wholeText }];
   }
+  // EDHREC cluster 351 — Fevered Visions: the step owner draws, then takes
+  // 2 damage if they are an opponent holding four or more cards.
+  { const visions = wholeText.match(/^that player draws a card\. If the player is your opponent and has (\w+) or more cards in hand, (?:this enchantment|this artifact|[A-Z][\w'’ ,-]*?) deals (\d+) damage to that player\.?$/i);
+    if (visions && Number.isFinite(toCount(visions[1]))) return [{ kind: 'draw', amount: 1, who: 'subjectController', raw: wholeText },
+      { kind: 'damageStepOwnerIf', amount: Number(visions[2]), minHand: toCount(visions[1]), opponentOnly: true, raw: wholeText }]; }
   // EDHREC cluster 348 — Azure Beastbinder: "up to one target artifact,
   // creature, or planeswalker an opponent controls loses all abilities until
   // your next turn. If it's a creature, it also has base power and toughness
@@ -19842,6 +19863,30 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'SHUFFLE_LIBRARY', controller });
         break;
 
+      // EDHREC cluster 351 — each player discards at random, read as it
+      // applies (after Burning Inquiry's draws).
+      case 'randomDiscardEach': {
+        if (!state) break;
+        if (!e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
+        apnapOrder(state).filter(seat => !isEliminated(state, seat)).forEach(seat => {
+          // At random, as gameEngine's shuffle draws it (Math.random), one card at a time.
+          const hand = [...(state[zoneKey(seat, 'Hand')] || [])], picks = [];
+          while (picks.length < e.amount && hand.length) picks.push(hand.splice(Math.floor(Math.random() * hand.length), 1)[0]);
+          if (picks.length) out.push({ type: 'DISCARD', controller: seat, amount: picks.length, cardIds: picks.map(c => c.instanceId) });
+        });
+        break;
+      }
+      // EDHREC cluster 351 — Fevered Visions' damage to the step owner, an
+      // opponent holding enough cards once it has drawn (read as it applies).
+      case 'damageStepOwnerIf': {
+        if (!state) break;
+        const seat = e.seat ?? ctx.subjectController;
+        if (!seat || (e.opponentOnly && seat === asSeat(controller, 'ai'))) break;
+        if (!e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true, seat }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
+        if ((state[zoneKey(seat, 'Hand')] || []).length >= e.minHand)
+          out.push({ type: 'CHANGE_LIFE', target: seat, amount: -e.amount, isDamage: true, sourceCard: sourceCard ? { ...sourceCard } : null, sourceSide: controller });
+        break;
+      }
       case 'loseAbilities': {
         // EDHREC cluster 348 — "loses all abilities" until end of turn (or until
         // its controller's next turn, Azure Beastbinder): a characteristics
@@ -20628,6 +20673,15 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       case 'damage': {
+        // EDHREC cluster 351 — Heartless Hidetsugu: half of each player's own life, rounded down.
+        if (e.halfLife) {
+          if (!state) break;
+          apnapOrder(state).filter(seat => !isEliminated(state, seat)).forEach(seat => {
+            const amount = Math.floor(Math.max(0, Number(state[`${seat}Life`]) || 0) / 2);
+            if (amount > 0) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -amount, isDamage: true, sourceCard: sourceCard ? { ...sourceCard } : null, sourceSide: controller });
+          });
+          break;
+        }
         // EDHREC cluster 318 — "Then … deals X damage, where X is the number of
         // modified creatures you control" (Thundering Raiju): counted after the
         // counter before it lands, not as the trigger begins to resolve.

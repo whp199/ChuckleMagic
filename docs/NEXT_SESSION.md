@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.73.0: cluster 351 — Each player
+(2026-10-04).** [The milestone](milestones/edhrec-each-player-351.md): the
+step owner as "that player" on each player's upkeep and end step (Seizan,
+Fevered Visions, Braids, Cabal Minion), every player's poison, random discards
+and halved life (Ichor Rats, Burning Inquiry, Heartless Hidetsugu), and an
+edict of X creatures (Meathook Massacre II). Top 3,000 unchanged; top 5,000
+4,311 → 4,318 and 8,694 → 8,701. 15,882 passing tests plus one expected
+failure across 908 files; the browser drive and a four-seat Practice game (159
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 352.
+
 **Development checkpoint after 0.73.0: cluster 350 — Last breaths
 (2026-10-04).** [The milestone](milestones/edhrec-deaths-350.md): the
 God-Eternals third from the top from the graveyard or exile, Ilharg's
