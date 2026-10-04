@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.67.0: cluster 323 — impulse draws
+(2026-10-04).** [The milestone](milestones/edhrec-impulse-323.md): impulse
+draws: Chandra, Torch of Defiance's +1 as a cast window at the card's own cost
+(its damage for a card not cast), Blazing Crescendo's pump and window, Glimpse
+the Impossible's end-step Spawn, Bonehoard Dracosaur's tokens for what it
+exiled, Stolen Strategy's and Fallen Shinobi's cards from other libraries,
+Tablet of Discovery's milled card and Savvy Trader's graveyard card; a
+graveyard "permanent card" target now matches, and a trigger's target hint
+leaves with the targeting. Top 3,000 2,770 → 2,772 executable, 5,456 → 5,460
+served rows; top 5,000 4,220 → 4,224 and 8,496 → 8,504. 15,291 passing tests
+plus one expected failure across 880 files; the browser drive and a four-seat
+Practice game (103 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: release 0.68.0.
+
 **Development checkpoint after 0.67.0: cluster 322 — landfall (2026-10-04).**
 [The milestone](milestones/edhrec-landfall-322.md): landfall: "Whenever a land
 enters" as every player's land (Zo-Zu the Punisher, Ankh of Mishra), Ob

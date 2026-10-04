@@ -7659,7 +7659,8 @@ export const ghostHandEntries = (state, controller) => {
 };
 
 export const canCastFree = (card, state, controller) => {
-  if (resolutionCastAllowed(state, card, controller)) return !state.pendingResolutionCast.alternativeCost;
+  // EDHREC cluster 323 — a window at the card's own cost is not free (Chandra, Torch of Defiance).
+  if (resolutionCastAllowed(state, card, controller)) return !state.pendingResolutionCast.alternativeCost && !state.pendingResolutionCast.ownCost;
   // EDHREC cluster 184 — Omniscience, Dracogenesis, Rooftop Storm (never an X spell).
   if (staticFreeCastFor(state, asSeat(controller, 'ai'), card)) return true;
   const option = freeCastOption(card);
@@ -10150,6 +10151,45 @@ export const parseEffectAtoms = (right) => {
   const agniKai=wholeText.match(/^target creature you control fights target creature (you don'?t control|an opponent controls)\. if the creature the opponent controls is dealt excess damage this way, add that much \{([WUBRG])\}\.?$/i);
   if(agniKai)return [{kind:'fightPump',targets:['creature you control',`creature ${agniKai[1].toLowerCase().replace(/’/g,"'")}`],
     power:0,toughness:0,secondOptional:false,excessMana:agniKai[2].toUpperCase(),raw:wholeText}];
+  // EDHREC cluster 323 — "that player exiles the top two cards of their
+  // library. Until end of turn, you may play those cards without paying their
+  // mana costs." (Fallen Shinobi): the damaged player's cards, for the controller.
+  { const shinobi=wholeText.match(/^that player exiles the top (\w+) cards? of their library\. until end of turn, you may (play|cast) (?:those cards|that card)( without paying (?:their|its) mana costs?)?\.?$/i);
+    if(shinobi&&Number.isFinite(toCount(shinobi[1])))return [{kind:'exileTopPlayersPlay',who:'damaged',amount:toCount(shinobi[1]),verb:shinobi[2].toLowerCase(),free:!!shinobi[3],duration:'endOfTurn',raw:wholeText}];
+    // EDHREC cluster 323 — "exile the top card of each opponent's library.
+    // Until end of turn, you may cast spells from among those exiled cards,
+    // and you may spend mana as though it were mana of any color to cast those
+    // spells." (Stolen Strategy).
+    const stolen=wholeText.match(/^exile the top (card|\w+ cards) of each opponent['’]s library\. until end of turn, you may (cast spells|play cards|play lands and cast spells) from among (?:those )?(?:exiled )?cards(?: exiled this way)?(, and you may spend mana as though it were mana of any (?:color|type) to cast (?:those|these) spells)?\.?$/i);
+    const stolenN=stolen?(/^card$/i.test(stolen[1])?1:toCount(stolen[1].split(' ')[0])):null;
+    if(stolen&&Number.isFinite(stolenN))return [{kind:'exileTopPlayersPlay',who:'eachOpponent',amount:stolenN,verb:/play/i.test(stolen[2])?'play':'cast',free:false,anyColor:!!stolen[3],duration:'endOfTurn',raw:wholeText}]; }
+  // EDHREC cluster 323 — Bonehoard Dracosaur: the impulse, then a token for
+  // a land among the exiled cards and another for a nonland card.
+  { const hoard=wholeText.match(/^(exile the top (?:\w+) cards of your library\. you may play them this turn)\. if you exiled a land card this way, (create .+? token)\. if you exiled a nonland card this way, (create .+? token)\.?$/i);
+    const impulse=hoard?parseEffectAtoms(hoard[1]):[], land=hoard&&parseTokenSpec(hoard[2]), nonland=hoard&&parseTokenSpec(hoard[3]);
+    if(impulse.length===2&&impulse[0].kind==='exileTopSelf'&&impulse[1].kind==='playExiledWindow'&&land&&nonland)
+      return [...impulse.map(a=>({...a,raw:wholeText})),{...land,ifExiled:'land'},{...nonland,ifExiled:'nonland'}]; }
+  // EDHREC cluster 323 — "Exile the top card of your library. You may cast
+  // that card. If you don't, Chandra deals 2 damage to each opponent."
+  // (Chandra, Torch of Defiance): the resolution cast window at its own cost.
+  { const chandra=wholeText.match(/^exile the top card of your library\. you may cast that card\. if you don['’]t, .+? deals (\d+) damage to each opponent\.?$/i);
+    if(chandra)return [{kind:'castTopOrBurn',amount:Number(chandra[1]),raw:wholeText}]; }
+  // EDHREC cluster 323 — Glimpse the Impossible: the impulse, then at the
+  // next end step the cards still exiled go to the graveyard for a token each.
+  { const glimpse=wholeText.match(/^(exile the top \w+ cards of your library\. you may play those cards this turn)\. at the beginning of the next end step, if any of those cards remain exiled, put them into your graveyard, then (create an? .+? creature token) for each card put into your graveyard this way\. those tokens have ["“](.+?)["”]\.?$/i);
+    const impulse=glimpse?parseEffectAtoms(glimpse[1]):[], token=glimpse&&parseTokenSpec(`${glimpse[2]} with "${glimpse[3].replace(/\.?$/,'.')}"`);
+    if(impulse.length===2&&impulse[0].kind==='exileTopSelf'&&impulse[1].kind==='playExiledWindow'&&token&&token.kind==='token')
+      return [...impulse.map(a=>({...a,raw:wholeText})),{kind:'delayedExiledToGraveyard',token,raw:wholeText}]; }
+  // EDHREC cluster 323 — "Mill a card. You may play that card this turn."
+  // (Tablet of Discovery): the milled card's window, read off the library's top.
+  if(/^mill a card\. you may (play|cast) that card this turn\.?$/i.test(wholeText))
+    return [{kind:'millThenWindow',verb:/^play$/i.test(wholeText.match(/you may (play|cast)/i)[1])?'play':'cast',raw:wholeText}];
+  // EDHREC cluster 323 — "Exile target permanent card from your graveyard. You
+  // may play that card for as long as it remains exiled." (Savvy Trader).
+  { const savvy=wholeText.match(/^(exile target (?:[\w-]+ )?card from your graveyard)\. you may (play|cast) that card for as long as it remains exiled\.?$/i);
+    const exiled=savvy?parseEffectAtoms(savvy[1]):[];
+    if(exiled.length===1&&exiled[0].kind==='exileTarget'&&exiled[0].zone==='graveyard')
+      return [{...exiled[0],castWindow:{duration:'whileExiled',...(/^play$/i.test(savvy[2])?{includeLands:true}:{})},raw:wholeText}]; }
   // EDHREC cluster 322 — "if there are cards exiled with this enchantment, put
   // them into their owner's graveyard, then this enchantment deals that much
   // damage to each opponent" (Valakut Exploration's end step).
@@ -14735,6 +14775,8 @@ export const compiledSpellEffects = (card) => {
   // reads the announced targets and deals the damage, so the spell passes
   // through whole for that rung — the soleAnyTargetDamage escape one line up.
   if (fightSpellShape(abilities) || (abilities.length === 1 && (targetPowerSweepShape(abilities) || predationShape(abilities)))) return abilities;
+  // EDHREC cluster 323 — Blazing Crescendo's pump, then its impulse (resolution.js's impulse rung).
+  if (abilities.length === 2 && spellSelfImpulse(abilities)) return abilities;
   if (abilities.some(a => (a.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind)))) return [];
 
   // 0.6.0 E9a — putLandFromHand mirrors the pay-gate escape: a spell whose
@@ -15846,6 +15888,17 @@ export const soleExileTop = ability => {
   return e?.kind==='exileTopSelf'&&!e.optional&&Number.isInteger(e.amount)&&e.amount>=0?e:null;
 };
 
+// EDHREC cluster 323 — a spell's targeted pump paragraph before its impulse
+// paragraph (Blazing Crescendo): the impulse's lead, as Haste Magic's pump in
+// the same sentence is.
+export const spellSelfImpulse = (abilities) => {
+  if (abilities?.length === 1) return soleSelfImpulse(abilities[0]);
+  if (abilities?.length !== 2 || abilities.some(a => a.kind !== 'spell')) return null;
+  const [lead, rest] = abilities;
+  if (lead.effects?.length !== 1 || !['pump', 'targetPumpGrant'].includes(lead.effects[0].kind)) return null;
+  const shape = soleSelfImpulse(rest);
+  return shape && !shape.lead && !shape.fromDamage ? { ...shape, lead: lead.effects } : null;
+};
 export const soleSelfImpulse = (ability) => {
   let effects = ability?.effects || [];
   const shuffleFirst=effects[0]?.kind==='shuffle';
@@ -15864,8 +15917,12 @@ export const soleSelfImpulse = (ability) => {
   // additional land this turn", carried as `extraLand` and emitted after.
   // EDHREC cluster 187 — or a Treasure (Inspired Tinkering), as `tail`.
   const TAIL_KINDS = ['extraLandDrop', 'token'];
-  if (effects.length === 3) {
-    if (!['windowFreeIfGraveyard', ...TAIL_KINDS].includes(effects[2].kind)) return null;
+  // EDHREC cluster 323 — Bonehoard Dracosaur's two tokens, each for a kind of card exiled.
+  const exiledTail = effects.length === 4 && effects.slice(2).every(e => e.kind === 'token' && e.ifExiled && Number.isFinite(e.amount)) ? effects.slice(2) : null;
+  if (exiledTail) { /* read below as `tail` */ }
+  else if (effects.length === 3) {
+    // EDHREC cluster 323 — or Glimpse the Impossible's end-step sweep, as `delayed`.
+    if (!['windowFreeIfGraveyard', 'delayedExiledToGraveyard', ...TAIL_KINDS].includes(effects[2].kind)) return null;
     if (effects[2].kind === 'token' && !Number.isFinite(effects[2].amount)) return null;
   } else if (effects.length !== 2) return null;
   if (effects[0].kind !== 'exileTopSelf') return null;
@@ -15902,6 +15959,8 @@ export const soleSelfImpulse = (ability) => {
     ...(effects.length === 3 && effects[2].kind === 'windowFreeIfGraveyard' ? { freeIfGraveyard: true } : {}),
     ...(effects.length === 3 && effects[2].kind === 'extraLandDrop' ? { extraLand: effects[2].amount || 1 } : {}),
     ...(effects.length === 3 && effects[2].kind === 'token' ? { tail: [effects[2]] } : {}),
+    ...(exiledTail ? { tail: exiledTail } : {}),
+    ...(effects.length === 3 && effects[2].kind === 'delayedExiledToGraveyard' ? { delayed: effects[2] } : {}),
     ...(lead ? { lead } : {})
   };
 };
@@ -16300,6 +16359,8 @@ export const decisionServedActivated = (ability) => {
   // EDHREC cluster 145 (review) — an activated discover (Quintorius Kand's
   // −3, Buried Treasure): the discover rung takes ability items too.
   if (['activated', 'loyalty'].includes(ability?.kind) && soleDiscover(ability)) return true;
+  // EDHREC cluster 323 — Chandra, Torch of Defiance's +1: the cast-or-burn window.
+  if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'castTopOrBurn') return true;
   // EDHREC cluster 147 — an activated punisher (Tergrid's Lantern).
   if (['activated', 'loyalty'].includes(ability?.kind) && punisherShape(ability)) return true;
   if (ability?.kind !== 'activated') return false;
@@ -21273,6 +21334,28 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 314 — Archdruid's Charm's land find goes to the battlefield.
           ...(e.spec.landDestination ? { landDestination: e.spec.landDestination, landTapped: !!e.spec.landTapped } : {}) });
         break;
+      // EDHREC cluster 323 — another player's top cards exiled for the
+      // controller to play or cast this turn: the damaged player's (Fallen
+      // Shinobi, free) or each opponent's (Stolen Strategy, any colour).
+      case 'exileTopPlayersPlay': {
+        if (!state) break;
+        const me = asSeat(controller, 'ai');
+        const seats = e.who === 'damaged' ? [ctx.damaged ?? ctx.defender ?? null].filter(s => s && liveSeats(state).includes(s))
+          : opponentsOf(state, me);
+        if (!seats.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": no player to exile from.` }); break; }
+        for (const seat of seats) out.push({ type: 'EXILE_TOP', from: seat, amount: e.amount,
+          castPermission: { by: me, maxMv: null, free: !!e.free, includeLands: e.verb === 'play', ...(e.anyColor ? { anyColor: true } : {}),
+            sourceName: sourceCard?.name || null, expiresAfterTurn: windowExpiry(state, me, e.duration || 'endOfTurn') } });
+        break;
+      }
+      // EDHREC cluster 323 — Tablet of Discovery: the top card is milled and
+      // may be played from the graveyard this turn.
+      case 'millThenWindow': {
+        const top = state ? (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || [])[0] : null;
+        out.push({ type: 'MILL', controller, amount: 1 });
+        if (top) out.push({ type: 'GRANT_CAST_WINDOW', cardId: top.instanceId, controller, sourceName: sourceCard?.name || null, ...(e.verb === 'play' ? { includeLands: true } : {}) });
+        break;
+      }
       // EDHREC cluster 322 — Valakut Exploration's end step: the cards still
       // exiled with it go to their owners' graveyards, and it deals that many
       // damage to each opponent.

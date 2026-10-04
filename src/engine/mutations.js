@@ -4178,6 +4178,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             by: who, zone: 'graveyard',
             expiresAfterTurn: windowExpiry(updated, who, 'endOfTurn'),
             sourceName: mut.sourceName || resolvingCard?.name || null,
+            // EDHREC cluster 323 — "you may PLAY that card" (Tablet of Discovery).
+            ...(mut.includeLands ? { includeLands: true } : {}),
             // EDHREC cluster 109 — Conduit of Worlds' two riders on the stamp.
             ...(mut.onlyIfNoSpellsCastThisTurn ? { onlyIfNoSpellsCastThisTurn: true } : {}),
             ...(mut.lockAfter ? { lockAfter: true } : {})
@@ -6140,9 +6142,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // EDHREC cluster 161 — a delayed "at the beginning of the next end
         // step" record written by an effect (The Scarab God's return to hand).
         case 'SCHEDULE_DELAYED_DEPARTURE': {
-          if (!mut.record?.cardId) break;
+          // EDHREC cluster 323 — or a sweep of what a source exiled (Glimpse the Impossible).
+          if (!mut.record?.cardId && !mut.record?.exiledWith) break;
           updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), { ...mut.record, controller: asSeat(mut.record.controller || controller, 'ai') }] };
-          logs.push(`[Delayed] "${mut.record.sourceName || 'The card'}" returns to its owner's hand at the beginning of the next end step.`);
+          logs.push(mut.record.action === 'exiledWithToGraveyardTokens'
+            ? `[Delayed] "${mut.record.sourceName || 'The spell'}": at the beginning of the next end step, the cards still exiled go to the graveyard.`
+            : `[Delayed] "${mut.record.sourceName || 'The card'}" returns to its owner's hand at the beginning of the next end step.`);
           break;
         }
         case 'SCHEDULE_UPKEEP_PAYMENT':

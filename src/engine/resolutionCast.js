@@ -1,4 +1,4 @@
-import { seatsOf, zoneKey, labelFor, apnapOrder, findPermanent } from './seats';
+import { seatsOf, zoneKey, labelFor, apnapOrder, findPermanent, opponentsOf } from './seats';
 import { generateInstanceId, shuffle } from '../services/gameEngine';
 import { spellManaValue } from './delayedMana';
 import { reboundsOnResolution } from './rebound';
@@ -122,6 +122,14 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
     next = applyMutations(next, toMutations({ effects: parseEffectAtoms(`Create ${n} tapped Treasure tokens`) }, { controller: request.controller, state: next }),
       request.controller, ctx);
   }
+  // EDHREC cluster 323 — Chandra, Torch of Defiance: not cast, so its source
+  // deals the damage to each opponent.
+  if (request.uncastBurn && !castCardId) {
+    const live = findPermanent(next, request.uncastBurn.sourceId)?.card || null;
+    next = { ...next, logHistory: [...next.logHistory, `"${request.sourceCardName}": the card was not cast — ${request.uncastBurn.amount} damage to each opponent.`] };
+    next = applyMutations(next, opponentsOf(next, request.controller).map(seat => ({ type: 'CHANGE_LIFE', target: seat, amount: -request.uncastBurn.amount,
+      isDamage: true, sourceCard: live, sourceSide: request.controller })), request.controller, ctx);
+  }
   // EDHREC cluster 239 — "If you do, return this Vehicle to its owner's hand"
   // (Smuggler's Buggy): only when the hidden card was cast, and only from the battlefield.
   if (castCardId && request.ifCastReturn && findPermanent(next, request.ifCastReturn))
@@ -221,4 +229,23 @@ export const beginCascadeResolution = (state, item) => {
       ? { ...c, castPermission: { by: side, free: true, resolutionOnly: item.instanceId, sourceName: request.sourceCardName } } : c)],
     logHistory: [...state.logHistory, `[Cascade] "${request.sourceCardName}" exiles ${taken.length ? taken.map(c => `"${c.name}"`).join(', ') : 'no cards'}.`] };
   return candidate ? next : finishResolutionCast(next);
+};
+
+// EDHREC cluster 323 — "Exile the top card of your library. You may cast that
+// card. If you don't, Chandra deals 2 damage to each opponent." (Chandra,
+// Torch of Defiance): the window at the card's own cost (madness's paid
+// window); a card not cast — a land never is — stays exiled, and the source
+// deals the damage as the window closes.
+export const beginCastTopOrBurn = (state, item, atom) => {
+  if (state.pendingResolutionCast?.sourceItemId === item.instanceId) return state;
+  const side = item.controller, libKey = zoneKey(side, 'Library'), exKey = zoneKey(side, 'Exile');
+  const library = state[libKey] || [], top = library[0] || null;
+  const source = item.card.originalCard || item.card;
+  const castable = !!top && !/\bland\b/i.test(top.typeLine || '');
+  const request = { controller: side, sourceItemId: item.instanceId, sourceCardName: source.name, cardIds: castable ? [top.instanceId] : [],
+    exiledIds: top ? [top.instanceId] : [], cleanup: 'remainExiled', ownCost: true, uncastBurn: { amount: atom.amount, sourceId: source.instanceId } };
+  const next = { ...state, [libKey]: library.slice(top ? 1 : 0), pendingResolutionCast: request,
+    [exKey]: [...(state[exKey] || []), ...(top ? [castable ? { ...top, castPermission: { by: side, free: false, resolutionOnly: item.instanceId, sourceName: source.name } } : top] : [])],
+    logHistory: [...state.logHistory, `"${source.name}": ${labelFor(side)} exiles ${top ? `"${top.name}"` : 'nothing — the library is empty'} from the top of their library.`] };
+  return castable ? next : finishResolutionCast(next);
 };

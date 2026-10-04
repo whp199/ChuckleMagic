@@ -1193,7 +1193,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       .flatMap(c => expandFaces(c, 'hand'))
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
       .filter(c => resolutionCardId || !held(c))
-      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : c.manaCost), gameState, 'ai') }))
+      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? (gameState.pendingResolutionCast?.ownCost ? c.manaCost : gameState.pendingResolutionCast?.alternativeCost || '') : c.manaCost), gameState, 'ai') }))
       // EDHREC cluster 283 — a once-each-turn {0} (As Foretold): planned as
       // free; the executor takes it when nothing else makes the cast free.
       .map(entry => !resolutionCardId && onceFreeCastSource(gameState, 'ai', entry.card, 'hand') ? { ...entry, cost: parseManaCost('') } : entry)
@@ -1371,7 +1371,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       const replicatePlans=replicateTapCost(card)?Array.from({length:replicateMax+1},(_,i)=>({tapIds:replicateIds.slice(0,replicateMax-i)})):[{}];
       const planPayment = (modeSelection = {}, targetIds = []) => {
         const plannedCost = striveCost(card) ? castCostUnderPermission(card,gameState,'ai',effectiveCost(card,
-          addStriveCost(card,parseManaCost(resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : card.castPermission?.free ? '' : card.manaCost),targetIds),gameState,'ai')) : cost;
+          addStriveCost(card,parseManaCost(resolutionCardId ? (gameState.pendingResolutionCast?.ownCost ? card.manaCost : gameState.pendingResolutionCast?.alternativeCost || '') : card.castPermission?.free ? '' : card.manaCost),targetIds),gameState,'ai')) : cost;
         for (const repeat of replicatePlans) for (const plan of additionalCastPlans(card, castState)) {
           const selection = { ...plan.selection, ...repeat, ...modeSelection };
           if (!castDiscardSelection(card, castState, 'ai', selection.discardIds, selection.additionalCostChoices).ok) continue;

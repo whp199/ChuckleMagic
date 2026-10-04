@@ -182,7 +182,7 @@ import {resolveAnnihilator} from './annihilatorResolution';
 import {resolveSacrificeReturn} from './sacrificeReturnResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
-import { beginCascadeResolution, beginLookCastResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
+import { beginCascadeResolution, beginLookCastResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast, beginCastTopOrBurn } from './resolutionCast';
 import { awakenLandNow } from './awaken';
 import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
 import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, subjectBackReference } from './abilities';
@@ -217,7 +217,7 @@ import {
   soleKeepSacrifice, castBranchEdict, edictAfterEffectsShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
-  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
+  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
   soleAnyTargetDamage, soleTargetPlayerDrawLose, drawLoseAmountsFor, soleSplitSearch, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana, punisherShape,
@@ -1534,6 +1534,13 @@ const SEARCH_SLOT_LABELS = {
 // own, or the target opponent's (Bribery). A search of another player's
 // library is not that player searching theirs, so only the searcher's own
 // search is recorded (LIBRARY_SEARCHED).
+// EDHREC cluster 323 — an impulse's tokens for the kinds of card it exiles
+// (Bonehoard Dracosaur), read off the library's top before it is exiled.
+const exiledTailFor = (state, controller, shape) => {
+  const top = (state[zoneKey(controller, 'Library')] || []).slice(0, Number(shape.amount) || 0);
+  return (shape.tail || []).filter(t => !t.ifExiled || top.some(c => (t.ifExiled === 'land') === /\bland\b/i.test(c.typeLine || '')));
+};
+
 const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai', owner = searcher) => {
   const card = item.card;
   const Z = {
@@ -2654,7 +2661,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const live = (card.isAbility || card.isTrigger) ? findPermanent(state, snapshot?.instanceId)?.card : null;
     const sameObject = !!live && (live.enteredAt ?? null) === (snapshot?.enteredAt ?? null);
     const mctx = { controller, sourceCard: sameObject ? live : snapshot, state, targetId: null };
-    const muts = [{ type: 'MOVE_CARD', cardId: victim.instanceId, to: 'exile' }];
+    const muts = [{ type: 'MOVE_CARD', cardId: victim.instanceId, to: 'exile' },
+      // EDHREC cluster 323 — "You may play that card for as long as it remains exiled" (Savvy Trader).
+      ...(graveyardExile.exile.castWindow ? [{ type: 'GRANT_EXILED_CAST', cardId: victim.instanceId, controller, sourceName: original.name, ...graveyardExile.exile.castWindow }] : [])];
     const lines = [`[Resolve] "${original.name}": ${labelFor(controller)} exiles "${victim.name}" from ${possessive(victimSeat)} graveyard.`];
     let anyColor = 0;
     for (const rider of graveyardExile.riders) {
@@ -2804,6 +2813,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const target = allOf(state, 'Exile').find(c => c.instanceId === record.cardId && c.exileReturnId === record.exileReturnId);
       if (!target) return declineWith(`"${card.name}" cannot find the same card in exile.`);
       return { handled: true, state: applyMutations(popStack(state), [{ type: 'MOVE_CARD', cardId: target.instanceId, to: 'hand', unrevealed: true }], controller, ctx) };
+    }
+    // EDHREC cluster 323 — Glimpse the Impossible: the cards still exiled with
+    // it go to their owners' graveyards, and a token for each.
+    if (record.action === 'exiledWithToGraveyardTokens') {
+      const exiled = seatsOf(state).flatMap(s => (state[zoneKey(s, 'Exile')] || []).filter(c => c.exiledWith === record.exiledWith));
+      const muts = [...exiled.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' })),
+        ...(exiled.length ? toMutations({ effects: [{ ...record.token, amount: exiled.length }] }, { controller, state }) : [])];
+      return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+        `[Delayed] "${record.sourceName}": ${exiled.length} card(s) still exiled go to the graveyard${exiled.length ? `, and ${exiled.length} token(s) are created` : ''}.`] },
+        muts, controller, ctx) };
     }
     // EDHREC cluster 288 — Resurrection Orb: the creature that died, still the
     // same card in its graveyard, comes back under its owner's control.
@@ -3341,6 +3360,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // them free, the rest to the bottom (engine/resolutionCast.js).
   if ((card.isAbility || card.isTrigger) && card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'lookCastFree') {
     const next = beginLookCastResolution(state, item, card.ability.effects[0].amount);
+    if (!next.pendingResolutionCast || seatIsHuman(next, controller)) return { handled: true, state: next };
+    return { handled: true, state: resolveAutomaticCastChoice(next, ctx) };
+  }
+  // EDHREC cluster 323 — Chandra, Torch of Defiance's +1: cast the exiled
+  // card at its own cost, or its source deals the damage.
+  if ((card.isTrigger || card.isAbility) && card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'castTopOrBurn') {
+    const next = beginCastTopOrBurn(state, item, card.ability.effects[0]);
     if (!next.pendingResolutionCast || seatIsHuman(next, controller)) return { handled: true, state: next };
     return { handled: true, state: resolveAutomaticCastChoice(next, ctx) };
   }
@@ -6983,7 +7009,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         [selfImpulseMutation(shape, state, controller, original.name, shape.amount, shape.duration === 'unbounded' ? original.instanceId : null),
           // EDHREC cluster 183 — Sword of Forge and Frontier's extra land.
           ...(shape.extraLand ? [{ type: 'EXTRA_LAND_DROP', controller, amount: shape.extraLand }] : []),
-          ...(shape.tail ? toMutations({ effects: shape.tail }, { state, controller, sourceCard: original }) : [])],
+          ...(shape.tail ? toMutations({ effects: exiledTailFor(state, controller, shape) }, { state, controller, sourceCard: original }) : [])],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -6991,7 +7017,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
   if (!card.isAbility && !card.isTrigger) {
     const selfSpells = compiledSpellEffects(card);
-    const shape = selfSpells.length === 1 ? soleSelfImpulse(selfSpells[0]) : null;
+    // EDHREC cluster 323 — and a pump paragraph before it (Blazing Crescendo).
+    const shape = spellSelfImpulse(selfSpells);
     if (shape && !shape.fromDamage) {
       // Commune with Lava: X is the spell's own X, which only the stack item
       // knows — the same read the E12a rung below makes.
@@ -7021,7 +7048,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
               ? [`[Flashback] "${card.name}" was cast from a graveyard — those cards may be played without paying their mana costs.`]
               : [])]
         },
-        [...leadMuts, selfImpulseMutation(live, state, controller, card.name, amount),
+        [...leadMuts, selfImpulseMutation(live, state, controller, card.name, amount, shape.delayed ? card.instanceId : null),
+          // EDHREC cluster 323 — Glimpse the Impossible's end step, linked to what it exiled.
+          ...(shape.delayed ? [{ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { action: 'exiledWithToGraveyardTokens', controller, exiledWith: card.instanceId,
+            sourceName: card.name, token: shape.delayed.token, ...(state.currentPhase === 'end' ? { after: endStepKeyOf(state, controller) } : {}) } }] : []),
           // EDHREC cluster 187 — the spell's own riders (Escape to the Wilds, Inspired Tinkering).
           ...(shape.extraLand ? [{ type: 'EXTRA_LAND_DROP', controller, amount: shape.extraLand }] : []),
           ...(shape.tail ? toMutations({ effects: shape.tail }, { state, controller, sourceCard: card }) : [])],

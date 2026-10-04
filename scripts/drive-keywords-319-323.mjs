@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster319';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-319-323', fixtures: ['edhrec-agent-319', 'edhrec-fights-320', 'edhrec-xspells-321', 'edhrec-landfall-322'] });
+const t = await openTable({ scenario: 'keywords-319-323', fixtures: ['edhrec-agent-319', 'edhrec-fights-320', 'edhrec-xspells-321', 'edhrec-landfall-322', 'edhrec-impulse-323'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Picks cards in the card-choice modal by id, then confirms.
 const pickCards = async ids => {
@@ -173,4 +173,39 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('322-mightform');
   console.log("PASS 322b: Mightform Harmonizer — the human's Forest doubles their Hill Giant's power to 6.");
+
+  // 323a — Chandra, Torch of Defiance's +1: the human casts the exiled
+  // Lightning Bolt for {R} at the AI, and Chandra deals no damage.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Chandra, Torch of Defiance', counters: { loyalty: 4 } }], mana: { R: 1 }, library: ['Lightning Bolt', ...Array(7).fill('Plains')] }, { phase: 'main1' });
+  s = await t.raw();
+  const lives = ['ai', 'ai2', 'ai3'].map(seat => s[seat + 'Life']);
+  await t.cdp.evaluate(`window.__chuckle.do.activate('Chandra, Torch of Defiance');`);
+  // The planeswalker's ability picker: its +1 that exiles the top card.
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind!=='abilityPicker')return !!window.__chuckle.state.stack.length;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/Exile the top card/i.test(b.textContent));if(!b)return false;b.click();return true;`, 8000, 'the +1');
+  await t.progress(`s.pendingResolutionCast?.controller==='player'`, 'the cast window');
+  await shot('323-chandra-window');
+  const labels = await t.cdp.evaluate(`return [...document.querySelectorAll('[role=dialog] *')].map(e=>e.textContent).join(' | ');`);
+  assert.ok(/Cast Lightning Bolt for \{R\}/.test(labels), "the window asks for the Bolt's own cost");
+  await t.act('chooseModes(0)');
+  await t.aimAt('AI', 'ai', 1);
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionCast&&s.playerGraveyard.some(c=>c.name==='Lightning Bolt')`, 'the Bolt');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(['ai', 'ai2', 'ai3'].map(seat => s[seat + 'Life']), [lives[0] - 3, lives[1], lives[2]], 'the Bolt hits the AI, and Chandra deals nothing');
+  assert.equal(s.playerManaPool.R, 0, 'the {R} was paid');
+  console.log("PASS 323a: Chandra, Torch of Defiance — the human casts the exiled Lightning Bolt for {R} at the AI, and Chandra deals no damage.");
+
+  // 323b — Savvy Trader: the human exiles their Mind Stone from the graveyard
+  // and casts it from exile.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Savvy Trader'], battlefield: [], graveyard: ['Mind Stone'], mana: { G: 1, C: 5 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Savvy Trader')");
+  await t.progress(`p?.kind==='zoneTarget'||s.playerExile.some(c=>c.name==='Mind Stone')`, 'the graveyard target');
+  if ((await t.prompt())?.kind === 'zoneTarget') await t.act("zoneTarget('Mind Stone')");
+  await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Mind Stone'&&c.castPermission)`, 'the Mind Stone exiled');
+  await shot('323-savvy-trader');
+  await t.act("cast('Mind Stone')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Mind Stone')`, 'the Mind Stone cast');
+  s = await t.raw(); t.noFallback(s);
+  console.log("PASS 323b: Savvy Trader — the human exiles their Mind Stone from the graveyard and casts it from exile.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

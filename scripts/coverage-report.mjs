@@ -616,6 +616,10 @@ const classify = (card, engine) => {
     if (impulse.length === 1 && engine.abilities.soleSelfImpulse?.(impulse[0])) {
       return { bucket: 'spellExecutes', executable: true };
     }
+    // EDHREC cluster 323 — and a pump paragraph before it (Blazing Crescendo).
+    if (impulse.length === 2 && engine.abilities.spellSelfImpulse?.(impulse)) {
+      return { bucket: 'spellExecutes', executable: true };
+    }
     // 0.7.19 — Apex of Power: the same self-impulse plus a cast-from-hand mana
     // rider, which is a CARD-level shape (two sentences, two abilities) and so
     // sits outside the length-1 checks above. `soleApexShape` is the shared
@@ -1526,6 +1530,8 @@ const classifyFaceAbilities = (card, engine) => {
       if (compiled.length === 1 && (A.soleImpulseExile?.(compiled[0]) || A.soleSelfImpulse?.(compiled[0]))) {
         return { text, served: true, by: 'impulse' };
       }
+      // EDHREC cluster 323 — Blazing Crescendo's pump, then its impulse.
+      if (compiled.length === 2 && A.spellSelfImpulse?.(compiled)) return { text, served: true, by: 'impulse' };
       if (A.soleSearchSpec?.(compiled)) return { text, served: true, by: 'search' };
       if (A.soleReorderSpec?.(compiled)) return { text, served: true, by: 'reorder' };
       // 0.7.1 Q6b — the spell-side pay-gate, asked of the rung that serves it.

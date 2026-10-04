@@ -183,7 +183,9 @@ export const graveyardTargetSpec = (ability,triggerContext=null) => {
       // EDHREC cluster 167 — "up to one" (Lord Skitter).
       ...(exileShape.exile.targetMin===0?{min:0,max:1}:{}),
       hint:`${typeWords} in ${audience==='own'?'your':audience==='opponent'?"an opponent's":'a'} graveyard`,
-      legal:card=>!cardTypes.length||cardTypes.some(type=>new RegExp(`\\b${type}\\b`,'i').test(card?.typeLine||''))};
+      // EDHREC cluster 323 — "permanent card" is any permanent type (Savvy Trader).
+      legal:card=>!cardTypes.length||cardTypes.some(type=>type==='permanent'?/\b(?:artifact|creature|enchantment|land|planeswalker|battle)\b/i.test(card?.typeLine||'')
+        :new RegExp(`\\b${type}\\b`,'i').test(card?.typeLine||''))};
   }
   if(ability?.effects?.length===1&&ability.effects[0].kind==='exileGraveyardCopySelf')return {
     zone:'graveyard',opponentOnly:true,min:0,max:1,graveyardIdentity:true,

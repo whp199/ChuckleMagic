@@ -9357,9 +9357,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // an instruction that cannot be followed.
       const zone = modalTargetZoneFor(itemToResolve);
       setTargeting({ resolveItem: itemToResolve, zone });
+      // EDHREC cluster 323 — tagged, so the hint leaves with the targeting
+      // (ToastScope) instead of lingering into the next prompts.
       toast(zone === 'stack'
         ? `${card.name}: choose a target — click a spell on the stack (Esc to skip).`
-        : `${card.name}: choose a target — click a permanent (Esc to skip).`, 'info');
+        : `${card.name}: choose a target — click a permanent (Esc to skip).`, 'info', { tag: 'targeting' });
       return;
     }
 
@@ -13863,11 +13865,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           key={`${req.sourceItemId}:${req.cardIds.join(',')}`}
           isOpen
           sourceCardName={req.sourceCardName}
-          modes={[...candidates.map(c => req.alternativeCost ? `Cast ${c.name} for ${req.alternativeCost}` : `Cast ${c.name} without paying its mana cost`),
+          modes={[...candidates.map(c => req.alternativeCost ? `Cast ${c.name} for ${req.alternativeCost}`
+              // EDHREC cluster 323 — a window at the card's own cost (Chandra, Torch of Defiance).
+              : c.castPermission?.free === false ? `Cast ${c.name} for ${c.manaCost || 'its mana cost'}` : `Cast ${c.name} without paying its mana cost`),
             // EDHREC cluster 145 — discover: the card not cast goes to the hand.
             req.multiple ? 'Finish casting' : req.discover?.candidateName ? `Put ${req.discover.candidateName} into your hand`
               // EDHREC cluster 211 — madness: the card not cast goes to the graveyard.
-              : req.cleanup === 'madness' ? 'Put it into your graveyard' : 'Decline']}
+              : req.cleanup === 'madness' ? 'Put it into your graveyard'
+              // EDHREC cluster 323 — Chandra's "If you don't, … deals 2 damage to each opponent".
+              : req.uncastBurn ? `Decline — ${req.sourceCardName} deals ${req.uncastBurn.amount} damage to each opponent` : 'Decline']}
           modeCards={[...candidates, null]}
           min={1} max={1}
           onComplete={handleResolutionCastChoice}
