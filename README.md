@@ -10,7 +10,21 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.68.0 — Spies and Spellfire** brings Opposition Agent's control of
+Version **0.69.0 — Chapters and Comebacks** brings combat damage payoffs (Ikra
+Shidiqi, the Usurper, Waterbender Ascension, Xyris, the Writhing Storm, RMS
+Titanic, Vexing Radgull, Spawning Kraken); Saga chapters (One Ring to Rule
+Them All, Phyrexian Scriptures, The Mending of Dominaria, The Eldest Reborn,
+Urabrask's The Great Work, Fable of the Mirror-Breaker, Summon: Ixion, Summon:
+Leviathan, Elspeth Conquers Death); graveyard returns with "up to one",
+"another", caps, subtypes and counters (Metamorphosis Fanatic, Yuna, Hope of
+Spira, Gixian Puppeteer, Carmen, Cruel Skymarcher, Guardian Scalelord,
+Bladewing the Risen, Heliod, the Radiant Dawn, Unnatural Restoration, Revive
+the Shire) and the finality counter; and the pick after a mill (Blossoming
+Tortoise, Teval, the Balanced Scale, Tyvar, Jubilant Brawler, Zoological
+Study, Fetch Quest) ([release
+notes](docs/milestones/chapters-and-comebacks-0690.md)).
+
+Version 0.68.0 — Spies and Spellfire brought Opposition Agent's control of
 an opponent's search, the last unserved card of the fixed top 1,000; fights
 and bites with riders (Prizefight, Smell Fear, Primal Might, Ancient Animus,
 Tail Swipe, Windswift Slice, The Last Agni Kai); X spells (Banefire, Jaya's
@@ -184,9 +198,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.68.0 includes Commander rules clusters 109–323, the card menu, the
+Version 0.69.0 includes Commander rules clusters 109–328, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/spies-and-spellfire-0680.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/chapters-and-comebacks-0690.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

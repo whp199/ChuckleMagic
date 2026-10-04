@@ -1,12 +1,12 @@
 # EDHREC gap audit
 
-The latest [0.68.0 audit](milestones/spies-and-spellfire-0680.md) covers
-clusters 319–323: Opposition Agent, fights and bites with riders, X spells,
-landfall, and impulse draws. The fixed top 1,000 now serves every row:
-1,822/1,822 served rows and 995/1,000 executable buckets. The historical
-inventory below is the cluster 148 checkpoint; use a fresh coverage report to
-select the next batch, 324–328. Of the whole-pool keyword survey, mutate,
-craft and splice remain; the other batches come from the top-3,000 and
+The latest [0.69.0 audit](milestones/chapters-and-comebacks-0690.md) covers
+clusters 324–328: combat damage payoffs, Saga chapters, graveyard returns, the
+pick after a mill, and more Saga chapters. The fixed top 1,000 still serves
+every row: 1,822/1,822 served rows and 995/1,000 executable buckets. The
+historical inventory below is the cluster 148 checkpoint; use a fresh coverage
+report to select the next batch, 329–333. Of the whole-pool keyword survey,
+mutate, craft and splice remain; the other batches come from the top-3,000 and
 top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148

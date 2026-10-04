@@ -4,7 +4,6 @@ import { fourSeatState, SEATS, human } from './deckd.fixture';
 import { compileAbilities } from '../abilities';
 import { resolveScriptedItem } from '../resolution';
 import { applyMutations } from '../mutations';
-import { effectiveStats } from '../statics';
 import { hasKeywordWithStatics } from '../../services/rules';
 import { computeStatics } from '../statics';
 
