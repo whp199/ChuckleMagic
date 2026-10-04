@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster314';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-314-318', fixtures: ['edhrec-tutors-314', 'edhrec-libraries-315'] });
+const t = await openTable({ scenario: 'keywords-314-318', fixtures: ['edhrec-tutors-314', 'edhrec-libraries-315', 'edhrec-hosers-316'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 // Picks cards in the card-choice modal by id, then confirms.
@@ -100,4 +100,48 @@ try {
   await shot('315-praetors-grasp');
   assert.equal(s.aiLife, life - 3, 'the Bolt hits the AI');
   console.log("PASS 315b: Praetor's Grasp — the human exiles the AI's Lightning Bolt face down and casts it at the AI.");
+
+  // 316a — Aven Mindcensor: under the AI's Mindcensor the human's Diabolic
+  // Tutor sees only the top four cards; Shivan Dragon, fifth, is not offered.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Diabolic Tutor'], battlefield: [], mana: { B: 2, C: 2 }, library: ['Island', 'Island', 'Lightning Bolt', 'Island', 'Shivan Dragon', 'Plains', 'Plains', 'Plains'] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Aven Mindcensor'] } });
+  await t.act("cast('Diabolic Tutor')");
+  await t.progress(`!!document.querySelector('[data-search-card="Lightning Bolt"]')||s.isSearchingLibrary`, 'the search');
+  await t.cdp.until(`return !!document.querySelector('[data-search-card="Lightning Bolt"]');`, 10000, 'the top four');
+  const offered = await t.cdp.evaluate(`return [...document.querySelectorAll('[data-search-card]')].map(e=>e.getAttribute('data-search-card'));`);
+  assert.ok(!offered.includes('Shivan Dragon'), 'the fifth card is not offered');
+  await shot('316-aven-mindcensor');
+  await t.cdp.evaluate(`document.querySelector('[data-search-card="Lightning Bolt"]').click();`);
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/Confirm/i.test(b.textContent)&&!b.disabled);`, 5000, 'confirmable');
+  await button('/Confirm/i');
+  await t.progress(`!s.stack.length&&!p&&!s.isSearchingLibrary&&s.playerHand.some(c=>c.name==='Lightning Bolt')`, 'the Bolt in hand');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerLibrary.some(c => c.name === 'Shivan Dragon'), 'the Dragon stays in the library');
+  assert.ok(s.logHistory.some(l => /top 4 cards.*Aven Mindcensor/.test(l)), 'the limit is logged');
+  console.log("PASS 316a: Aven Mindcensor — the human's Diabolic Tutor sees only the top four cards and takes Lightning Bolt.");
+
+  // 316b — Ob Nixilis, Unshackled: the human's Evolving Wilds finds a Forest,
+  // and the AI's Ob Nixilis makes them sacrifice a creature and lose 10 life.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Evolving Wilds', 'Grizzly Bears', 'Hill Giant'], library: ['Forest', ...Array(7).fill('Plains')] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Ob Nixilis, Unshackled'] } });
+  s = await t.raw();
+  const lifeBefore = s.playerLife;
+  await t.act("activate('Evolving Wilds')");
+  await t.progress(`!!document.querySelector('[data-search-card="Forest"]')||s.isSearchingLibrary`, 'the fetch');
+  await t.cdp.until(`return !!document.querySelector('[data-search-card="Forest"]');`, 10000, 'the library open');
+  await t.cdp.evaluate(`document.querySelector('[data-search-card="Forest"]').click();`);
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/Confirm/i.test(b.textContent)&&!b.disabled);`, 5000, 'confirmable');
+  await button('/Confirm/i');
+  await t.progress(`p?.kind==='keepSacrifice'`, 'the edict');
+  await shot('316-ob-nixilis');
+  // The edict asks which creature goes: the Bears.
+  await t.cdp.evaluate("window.__chuckle.do.keepCreatures('Grizzly Bears');");
+  await t.progress(`!s.stack.length&&!p&&!s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the trigger resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Hill Giant'), 'the Giant stays');
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Forest'), 'the Forest was found');
+  assert.equal(s.playerLife, lifeBefore - 10, 'ten life');
+  console.log("PASS 316b: Ob Nixilis, Unshackled — the human's fetch costs them Grizzly Bears and 10 life.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -15,6 +15,7 @@ import { applyMutations } from './mutations';
 import { reboundsOnResolution } from './rebound';
 import { soleBeseech } from './beseechShape';
 import { compiledSpellEffects } from './abilities';
+import { searchableCards } from './searchHosers';
 
 export const BESEECH_KEY = 'beseechPick';
 
@@ -30,7 +31,8 @@ export const beseechPolicyPick = (library, bargained, mvMax) => {
 /** The human's pick: every card of their library, in name order (the order is the shuffle's to hide). */
 export const beseechRequest = (state, item) => {
   const seat = item.controller, atom = soleBeseech(compiledSpellEffects(item.card));
-  const cards = [...(state[zoneKey(seat, 'Library')] || [])].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  // EDHREC cluster 316 — limited by Aven Mindcensor and Ashiok (engine/searchHosers.js).
+  const cards = [...searchableCards(state, seat)].sort((a, b) => String(a.name).localeCompare(String(b.name)));
   return { type: 'resolutionChoice', kind: 'cards', controller: seat, who: seat, audience: seat, sourceCardName: item.card.name,
     choiceLabel: 'card to exile face down', cards, min: cards.length ? 1 : 0, max: 1,
     prompt: `Search your library for a card to exile face down.${item.card.bargained ? ` Bargained: if its mana value is ${atom?.mvMax ?? 4} or less, you may cast it without paying its mana cost.` : ''} Otherwise it goes to your hand.`,
@@ -73,7 +75,7 @@ registerResumer(BESEECH_KEY, (request, ctx) => ({
     const item = (state.stack || []).find(i => i.instanceId === request.payload?.itemId);
     if (!item) return state;
     const id = answers.at(-1)?.answer?.[0] || null;
-    const library = state[zoneKey(item.controller, 'Library')] || [];
+    const library = searchableCards(state, item.controller);
     // A stale answer (the card is no longer in the library) asks again.
     if (id && !library.some(c => c.instanceId === id)) return { ...state, pendingResolutionChoice: beseechRequest(state, item) };
     return finishBeseech(state, item, id, ctx);

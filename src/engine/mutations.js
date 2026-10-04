@@ -121,6 +121,7 @@ import {deathDestination,deathExileCard} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount, toMutations, GRANTABLE_KEYWORDS } from './abilities';
 import { policySearchPicks, searchPlacementOf } from './searchPolicy';
+import { searchLimitOf, searchableCards, searchLimitLine } from './searchHosers';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
 // stamp (Oko's +1) and its restore; imports only seats.js.
@@ -5727,7 +5728,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const seat = asSeat(mut.controller || controller, 'ai');
           const libKey = zoneKey(seat, 'Library');
           const library = updated[libKey] || [];
-          const legal = library.filter(c => matchesSearchFilter(c, mut.filter, computeStatics(updated)));
+          // EDHREC cluster 316 — Aven Mindcensor's top four, Ashiok's lock.
+          const limit = searchLimitOf(updated, seat, seat, asSeat(controller, 'ai'));
+          if (limit) logs.push(searchLimitLine(limit, labelFor(seat)));
+          const legal = searchableCards(updated, seat, seat, asSeat(controller, 'ai')).filter(c => matchesSearchFilter(c, mut.filter, computeStatics(updated)));
           const picks = policySearchPicks(updated, seat, legal, mut);
           const pickedIds = new Set(picks.map(c => c.instanceId));
           const name = mut.sourceName ? `"${mut.sourceName}"` : 'the search';

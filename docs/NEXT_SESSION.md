@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.66.0: cluster 316 — search hosers
+(2026-10-04).** [The milestone](milestones/edhrec-hosers-316.md): search
+hosers: every search path asks one question — which cards its searcher may
+find: the top four under an opponent's Aven Mindcensor, none under an
+opponent's Ashiok, Dream Render for a player's own spell or ability; Ob
+Nixilis, Unshackled's edict with its 10 life; and an edict's riders (Vraska's
+Fall's poison too) reaching a human who answers alone. Top 3,000 2,760 → 2,761
+executable, 5,441 → 5,443 served rows; top 5,000 4,183 → 4,184 and 8,448 →
+8,451. 15,129 passing tests plus one expected failure across 873 files; the
+browser drive and a four-seat Practice game (112 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 317.
+
 **Development checkpoint after 0.66.0: cluster 315 — other libraries
 (2026-10-03).** [The milestone](milestones/edhrec-libraries-315.md): other
 libraries: a search of the target opponent's library, its find put onto the

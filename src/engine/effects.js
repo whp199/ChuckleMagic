@@ -19,6 +19,7 @@ import { ownerOf } from './ownership';
 import { canTarget } from './targeting';
 import { seatsOf, zoneKey, asSeat, allOf, seatOfPermanent, opponentsOf, seatIsAi, seatIsHuman, labelFor } from './seats';
 import { chooseOpponent } from './threat';
+import { searchableCards } from './searchHosers';
 
 // Four-seat series, step 1D: every zone below is reached through the seat
 // vocabulary, every human/AI fork asks the seat RECORD (`seatIsHuman`, never
@@ -743,7 +744,8 @@ export const EFFECT_REGISTRY = [
         return ['forest', 'island', 'swamp', 'mountain', 'plains'].includes(name) ||
           (type.includes('basic') && type.includes('land'));
       };
-      const basics = (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).filter(isBasicLand);
+      // EDHREC cluster 316 — a search Aven Mindcensor or Ashiok limits (engine/searchHosers.js).
+      const basics = searchableCards(state, asSeat(controller, 'ai')).filter(isBasicLand);
       const toBattlefield = [];
       const toHand = [];
 
@@ -806,7 +808,7 @@ export const EFFECT_REGISTRY = [
       }
 
       // AI: find the first matching card in its library, to hand, then shuffle
-      const matches = (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).filter(c =>
+      const matches = searchableCards(state, asSeat(controller, 'ai')).filter(c =>
         effectiveTypeLine(c,computeStatics(state)).toLowerCase().includes(subtype) ||
         (c.name || '').toLowerCase().includes(subtype));
       if (matches.length === 0) {
@@ -873,7 +875,7 @@ export const EFFECT_REGISTRY = [
 
       // AI auto-fetch: first matching land to the battlefield (tapped for slow
       // fetches, untapped for true fetches), then shuffle.
-      const lib = state[zoneKey(asSeat(controller, 'ai'), 'Library')] || [];
+      const lib = searchableCards(state, asSeat(controller, 'ai'));
       const found = matches(lib)[0];
       const who = labelFor(controller);
       const mutations = [
@@ -1509,7 +1511,7 @@ export const EFFECT_REGISTRY = [
       }
 
       // AI resolves programmatically against its own library
-      const lib = state[zoneKey(asSeat(controller, 'ai'), 'Library')] || [];
+      const lib = searchableCards(state, asSeat(controller, 'ai'));
       const matches = lib.filter(c => {
         const tl = (c.typeLine || '').toLowerCase();
         if (!tl.includes('land')) return false;

@@ -128,6 +128,7 @@ import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 import { legalSequencedTargets } from '../engine/sequencedTargets';
 import { searchSelectionLegal, activationSource, graveyardActivatableAbilities, manuallyActivatedAbilities } from '../engine/abilities';
 import { routeLandFinds } from '../engine/searchPolicy';
+import { searchLimitOf, searchableCards, searchLimitLine } from '../engine/searchHosers';
 import { activationLifePaymentContext, validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf, hasExileBoundX, exileCostX, validExileCostChoices } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
@@ -8783,6 +8784,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 // EDHREC — the nontoken pool (Accursed Marauder) and the parked
                 // SPELL to file (Blasphemous Edict) travel with the request.
                 ...(request.nontoken ? { nontoken: true } : {}),
+                // EDHREC cluster 316 — the riders the asked seat receives (Vraska's Fall, Ob Nixilis).
+                ...(request.poison > 0 ? { poison: request.poison } : {}),
+                ...(request.lifeLoss > 0 ? { lifeLoss: request.lifeLoss } : {}),
                 ...((request.payload?.resolvingCard || request.payload?.after?.length) ? { payload: {
                   ...(request.payload.resolvingCard ? { resolvingCard: request.payload.resolvingCard } : {}),
                   // EDHREC cluster 136 — Kefka's transform after the sacrifice.
@@ -9033,10 +9037,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             if (lifeCost > 0) base = applyMutations(base,
               [{ type: 'CHANGE_LIFE', target: 'player', amount: -lifeCost }], itemToResolve.controller, { tokensData });
             const newStack = (base.stack || []).filter(s => s.instanceId !== itemToResolve.instanceId);
+            // EDHREC cluster 316 — Aven Mindcensor's top four, Ashiok's lock.
+            const searchOwner = asSeat(request.libraryOwner || 'player', 'player');
+            const searchCauser = asSeat(request.spellController || itemToResolve.controller, 'player');
+            const limit = searchLimitOf(base, 'player', searchOwner, searchCauser);
             setLibrarySearch({
               isOpen: true,
               card,
               controller: 'player',
+              ...(limit ? { searchableIds: searchableCards(base, 'player', searchOwner, searchCauser).map(c => c.instanceId) } : {}),
               sourceCardName: request.sourceCardName || card.name,
               subtype: request.subtype || '',
               fetchSubtypes: request.fetchSubtypes || null,
@@ -9064,7 +9073,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               ...base,
               stack: newStack,
               isSearchingLibrary: true,
-              logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches ${request.libraryOwner ? `${labelFor(request.libraryOwner)}'s library` : 'their library'}${request.alsoGraveyard ? ' and graveyard' : ''}...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`]
+              logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches ${request.libraryOwner ? `${labelFor(request.libraryOwner)}'s library` : 'their library'}${request.alsoGraveyard ? ' and graveyard' : ''}...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`,
+                ...(limit ? [searchLimitLine(limit, 'PLAYER')] : [])]
             };
           });
         } else if (request.type === 'graveyardPick') {
@@ -13643,6 +13653,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           optional={librarySearch.optional}
           cardFilter={librarySearch.cardFilter}
           extraCards={librarySearch.extraCards || []}
+          searchableIds={librarySearch.searchableIds || null}
           statics={computeStatics(gameState)}
           slotConfig={librarySearch.slotConfig}
           rulesText={librarySearch.rulesText}

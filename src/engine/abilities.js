@@ -4007,13 +4007,16 @@ const EFFECT_TEMPLATES = [
     // asked receives whatever it sacrificed (the settle's `poison`).
     // EDHREC cluster 130 — "a creature token" and "a planeswalker"
     // (Sheoldred's Edict's other modes); the token form is the pool's filter.
-    re: /^(?:each player|each opponent|each other player|that player|target opponent) sacrifices (a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|\d+) (nontoken )?(creature or planeswalker|creature|planeswalker|permanent|artifact|enchantment|land)(?:s| (tokens?))? of their choice(?: and gets? (a|an|one|two|three|\d+) poison counters?)?\.?$/i,
+    // EDHREC cluster 316 — "… and loses 10 life" (Ob Nixilis, Unshackled):
+    // every seat asked loses it, like the poison counter.
+    re: /^(?:each player|each opponent|each other player|that player|target opponent) sacrifices (a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|\d+) (nontoken )?(creature or planeswalker|creature|planeswalker|permanent|artifact|enchantment|land)(?:s| (tokens?))? of their choice(?: and gets? (a|an|one|two|three|\d+) poison counters?)?(?: and loses (\d+) life)?\.?$/i,
     build: (m) => m[2] && m[4] ? { kind: 'unparsed', raw: m[0] } : ({
       kind: 'keepSacrifice',
       sacrifice: /^(a|an)$/i.test(m[1]) ? 1 : (toCount(m[1]) ?? 1),
       filter: m[4] ? `${m[3].toLowerCase()} token` : m[3].toLowerCase(),
       ...(m[2] ? { nontoken: true } : {}),
-      ...(m[5] ? { poison: toCount(m[5]) ?? 1 } : {})
+      ...(m[5] ? { poison: toCount(m[5]) ?? 1 } : {}),
+      ...(m[6] ? { lifeLoss: Number(m[6]) } : {})
     })
   },
   {

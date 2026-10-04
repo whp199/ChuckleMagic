@@ -33,6 +33,7 @@ import { registerResumer } from './resumers';
 import { matchesSearchFilter } from './abilities';
 import { legalPlayerTargets } from './playerProtection';
 import { reboundsOnResolution } from './rebound';
+import { searchableCards } from './searchHosers';
 
 export const SPLIT_SEARCH_KEY = 'splitSearch';
 
@@ -42,7 +43,8 @@ const byCost = (a, b) => (Number(b.cmc) || 0) - (Number(a.cmc) || 0);
 const zoneWord = z => (z === 'hand' ? 'hand' : z === 'battlefield' ? 'battlefield' : 'graveyard');
 
 /** The library cards the search may find. */
-const legalFinds = (state, seat, atom) => (state[zoneKey(seat, 'Library')] || []).filter(c => matchesSearchFilter(c, atom.filter));
+// EDHREC cluster 316 — limited by Aven Mindcensor and Ashiok (engine/searchHosers.js).
+const legalFinds = (state, seat, atom) => searchableCards(state, seat).filter(c => matchesSearchFilter(c, atom.filter));
 const distinctNames = ids => new Set(ids.map(c => c.name)).size === ids.length;
 
 /** How many the searcher must and may find. */

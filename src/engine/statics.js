@@ -78,6 +78,7 @@ import { refuelClause } from './exhaust';
 import { isMaxSpeedLine, MAX_SPEED_PREFIX, hasMaxSpeed, speedGatedLines, speedGatedText, speedOf } from './speed';
 import { staticConditionOf, staticConditionHolds, selfStaticOf, splitSelfAndOthers } from './staticConditions';
 import { goadersOf, POWER_GOAD_RE } from './goad';
+import { searchHoserLine } from './searchHosers';
 // EDHREC cluster 302 — the goad statics: Bothersome Quasit's block lock, The
 // Sound of Drums' goaded host (goad.js goadersOf), Baeloth's power goad.
 const GOADED_CANT_BLOCK_RE = /^goaded creatures your opponents control can['’]t block\.?$/i;
@@ -4608,6 +4609,8 @@ export const ownsStaticGrant = (card) => {
   // EDHREC cluster 170 — Spelunking's untapped lands (the land entry reads
   // it) and Blood Moon's nonbasic lands (the scan above).
   if (printedLines(card).some(s => landsEnterUntappedServed(s) || !!nonbasicLandsAreOf(s))) return true;
+  // EDHREC cluster 316 — the search hosers, read by every search path (engine/searchHosers.js).
+  if (printedLines(card).some(searchHoserLine)) return true;
   if(String(card.rulesText||'').split('\n').some(counterTransformOf))return true;
   if(String(card.rulesText||'').split('\n').some(combatAssignmentShape))return true;
   if (String(card.rulesText || '').split('\n').some(activationHasteServed)) return true;

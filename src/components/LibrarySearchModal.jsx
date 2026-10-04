@@ -33,11 +33,15 @@ export default function LibrarySearchModal({
   // shuffled; the completion lifts a graveyard pick out of the graveyard.
   extraCards = [],
   extraZoneLabel = 'Graveyard',
+  // EDHREC cluster 316 — the cards a limited search may see and find (Aven
+  // Mindcensor's top four, none under Ashiok, Dream Render); null is the
+  // whole library. The whole library is still shuffled.
+  searchableIds = null,
   onHover,
   onComplete
 }) {
   const extraIds = new Set((extraCards || []).map(c => c.instanceId));
-  const offered = [...library, ...(extraCards || [])];
+  const offered = [...(searchableIds ? library.filter(c => searchableIds.includes(c.instanceId)) : library), ...(extraCards || [])];
   const [searchTerm, setSearchTerm] = useState('');
   const [validOnly, setValidOnly] = useState(true);
   const [accepted, setAccepted] = useState(!optional);

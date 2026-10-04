@@ -127,6 +127,7 @@ import { putCandidates, putRidersOf, aiPutPick, handPutWalkShape } from './handP
 import { resolveHandPutWalk } from './handPutWalk';
 import { resolveSplitSearch } from './splitSearch';
 import { staticConditionHolds } from './staticConditions';
+import { searchLimitOf, searchableCards, searchLimitLine } from './searchHosers';
 import { soleOpponentReanimate } from './opponentReanimationShape';
 import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
@@ -969,6 +970,8 @@ const keepSacrificeShapeOf = (request) => {
     ...(src?.counter ? { counter: String(src.counter), ...(src.attackLock ? { attackLock: true } : {}) } : {}),
     // EDHREC cluster 123 — Vraska's Fall's poison rider.
     ...(Number(src?.poison) > 0 ? { poison: Number(src.poison) } : {}),
+    // EDHREC cluster 316 — Ob Nixilis, Unshackled's life loss.
+    ...(Number(src?.lifeLoss) > 0 ? { lifeLoss: Number(src.lifeLoss) } : {}),
     // EDHREC cluster 155 — "with the greatest power / mana value" (Crackling Doom).
     ...(['power', 'manaValue'].includes(src?.greatest || request?.greatest) ? { greatest: src?.greatest || request?.greatest } : {}),
     ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 }),
@@ -1014,10 +1017,15 @@ export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) =>
   const muts = [...(doomed.length ? edictWithReturn(doomed.map(c => ({ cardId: c.instanceId })), { after, returnAfter: req.payload?.returnAfter }, spellController, req.sourceCardName)
     .map(m => m.type === 'SACRIFICE_ALL' ? { ...m, filter: { ...m.filter, side: 'player' } } : m)
     : edictWithReturn([], { after, returnAfter: req.payload?.returnAfter }, spellController, req.sourceCardName))];
+  // EDHREC cluster 316 — the riders every seat asked receives.
+  const poison = Number(req.poison) > 0 ? Number(req.poison) : 0, lifeLoss = Number(req.lifeLoss) > 0 ? Number(req.lifeLoss) : 0;
+  const riders = [...(poison ? [{ type: 'ADD_PLAYER_COUNTER', target: 'player', counterType: 'poison', amount: poison }] : []),
+    ...(lifeLoss ? [{ type: 'CHANGE_LIFE', target: 'player', amount: -lifeLoss }] : [])];
+  const riderText = [poison ? ` PLAYER gets ${poison} poison counter(s).` : '', lifeLoss ? ` PLAYER loses ${lifeLoss} life.` : ''].join('');
   return applyMutations(
     { ...state, pendingKeepSacrifice: null,
-      logHistory: [...state.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER sacrifices ${doomed.length} ${req.filter || 'creature'}(s).`] },
-    muts, 'player', { ...ctx, resolvingCard: req.payload?.resolvingCard || null });
+      logHistory: [...state.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER sacrifices ${doomed.length} ${req.filter || 'creature'}(s).${riderText}`] },
+    [...muts, ...riders], 'player', { ...ctx, resolvingCard: req.payload?.resolvingCard || null });
 };
 
 /** What a seat may give up, and how many of them go. */
@@ -1094,6 +1102,11 @@ const keepSacrificeDecide = (shape, sourceCardName) => (state, seat) => {
     ...(shape.nontoken ? { nontoken: true } : {}),
     ...(shape.greatest ? { greatest: shape.greatest } : {}),
     ...(shape.exceptId ? { exceptId: shape.exceptId } : {}),
+    // EDHREC cluster 316 — what every seat asked receives whatever it gave
+    // up (Vraska's Fall's poison counter, Ob Nixilis, Unshackled's 10 life),
+    // for the table's two-seat completion too.
+    ...(shape.poison > 0 ? { poison: shape.poison } : {}),
+    ...(shape.lifeLoss > 0 ? { lifeLoss: shape.lifeLoss } : {}),
     // EDHREC cluster 136 — what runs after the sacrifice (Kefka's transform),
     // for the table's two-seat completion.
     ...(shape.after?.length || shape.returnAfter ? { payload: { ...(shape.after?.length ? { after: shape.after } : {}),
@@ -1156,6 +1169,11 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
     if (shape.poison > 0) {
       extras.push({ type: 'ADD_PLAYER_COUNTER', target: seat, counterType: 'poison', amount: shape.poison });
       clauses.push(`${labelFor(seat)} gets ${shape.poison} poison counter(s).`);
+    }
+    // EDHREC cluster 316 — "… and loses 10 life" (Ob Nixilis, Unshackled), every seat asked.
+    if (shape.lifeLoss > 0) {
+      extras.push({ type: 'CHANGE_LIFE', target: seat, amount: -shape.lifeLoss });
+      clauses.push(`${labelFor(seat)} loses ${shape.lifeLoss} life.`);
     }
     // EDHREC cluster 111 — Promise of Loyalty: the creature that STAYS gets
     // the counter the card names, and the lock on attacking the caster that
@@ -1528,8 +1546,10 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai', owner = s
   // EDHREC cluster 107 — "library and/or graveyard" (Finale of Devastation):
   // the searcher's graveyard is a second pool for the same pick.
   const fromGraveyard = (spec.zones || []).includes('graveyard') ? (popped[Z.graveyard] || []).filter(admits) : [];
-  const legal = [...library.filter(admits), ...fromGraveyard];
-  const logs = [...popped.logHistory];
+  // EDHREC cluster 316 — Aven Mindcensor's top four, Ashiok's lock (engine/searchHosers.js).
+  const limit = searchLimitOf(popped, searcher, owner, item.controller);
+  const legal = [...searchableCards(popped, searcher, owner, item.controller).filter(admits), ...fromGraveyard];
+  const logs = [...popped.logHistory, ...(limit ? [searchLimitLine(limit, Z.label)] : [])];
 
   // The life-loss instruction still happens when no card can be found.
   if (spec.lifeCost > 0) {
@@ -5407,7 +5427,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // cards. Fewer than two distinct names → the optional search is
       // declined with a log line, never silence (and no shuffle — the
       // library was never searched).
-      const legal = (state[zoneKey(controller, 'Library')] || []).filter(c => String(c.name || '').toLowerCase() !== notName);
+      const legal = searchableCards(state, controller).filter(c => String(c.name || '').toLowerCase() !== notName);
       const sorted = [...legal].sort((a, b) => (b.cmc || 0) - (a.cmc || 0));
       const first = sorted[0];
       const second = sorted.find(c => first && c.name !== first.name);
