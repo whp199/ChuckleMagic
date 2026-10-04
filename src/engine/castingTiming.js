@@ -2,7 +2,7 @@ import { hasKeyword } from '../services/rules';
 import {splitSecondProblem} from './splitSecond';
 import { computeStatics, hasLostAllAbilities, castForbiddenBySource } from './statics';
 import { labelFor } from './seats';
-import { zoneKey } from './seats';
+import { zoneKey, liveSeats } from './seats';
 import {FRENZY_TIMING,COMBAT_CAST_TIMING} from './frenzyShape';
 import {normalizeStep,isCombatStep} from './phases';
 import {printedFlashCost} from './flashCost';
@@ -66,6 +66,14 @@ export const flashPermissionClause = card => {
   return words.length ? words.join(' and ') : 'spells';
 };
 
+// EDHREC cluster 335 — "Any player may cast Sliver spells as though they had
+// flash." (Quick Sliver): a permission for every player, read off any
+// battlefield. Returns the creature type, lowercased.
+export const anyPlayerFlashClause = card => {
+  const m = /^Any player may cast ([A-Z][a-z]+) spells as though they had flash\.$/.exec(String(card?.rulesText || '').trim());
+  return m ? m[1].toLowerCase() : null;
+};
+
 // Does a permission scope admit a spell of this type line? A `non<word>`
 // scope excludes that word; a list admits any of its words.
 // EDHREC cluster 176 — "colorless" is read off the card's colours, not its type line.
@@ -96,9 +104,14 @@ export const hasInstantTimingPermission = (card, state, side) => {
       const scope = flashPermissionClause({ rulesText: line });
       return !!scope && scopeAdmits(scope, type, card);
     }));
-  if (!sources.length) return false;
+  const shared = liveSeats(state || {}).flatMap(seat => state?.[zoneKey(seat, 'Battlefield')] || []).filter(source =>
+    !source.phasedOut && String(source.rulesText || '').split('\n').some(line => {
+      const kind = anyPlayerFlashClause({ rulesText: line });
+      return !!kind && new RegExp(`\\b${kind}\\b`, 'i').test(type);
+    }));
+  if (!sources.length && !shared.length) return false;
   const statics = computeStatics(state);
-  return sources.some(source => !hasLostAllAbilities(statics, source));
+  return [...sources, ...shared].some(source => !hasLostAllAbilities(statics, source));
 };
 
 export const canCastAtInstantSpeed=(card,state,side)=>hasInstantTimingPermission(card,state,side)||

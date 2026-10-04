@@ -1223,6 +1223,8 @@ const classifyFaceAbilities = (card, engine) => {
     if(A.graveyardGrantOf?.(a.raw))return {text,served:true,by:'graveyard casting grant'};
     if(A.conditionalGraveyardCastOf?.(a.raw))return {text,served:true,by:'graveyard permission'};
     if (engine.castingTiming?.flashPermissionClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
+    // EDHREC cluster 335 — "Any player may cast Sliver spells as though they had flash." (Quick Sliver).
+    if (engine.castingTiming?.anyPlayerFlashClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
     // EDHREC — Necromancy's self-flash and its cleanup-step sacrifice (engine/castingTiming.js).
     if (engine.castingTiming?.selfFlashClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
     if (engine.openingHand?.openingHandClauseServed?.(clauseCard(a))) return {text,served:true,by:'opening hand'};

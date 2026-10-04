@@ -38,6 +38,11 @@ export const attachedActivatedGrantsOf = (line) => {
 export const classActivatedGrantOf = (line) => {
   const text = clean(line);
   const m = text.match(/^([Ll]ands you control|[Cc]reatures you control|[Oo]ther ([A-Z][\w-]+)) have "([^"]+)"\.?$/);
+  // EDHREC cluster 335 — "All Slivers have …" (Gemhide Sliver: every player's)
+  // and "Sliver creatures you control have …" (Manaweft Sliver), the source too.
+  const typed = !m && text.match(/^(?:[Aa]ll ([A-Z][\w-]+)s|([A-Z][\w-]+) creatures you control) have "([^"]+)"\.?$/);
+  if (typed && ACTIVATED_QUOTE.test(typed[3].trim()))
+    return { subject: typed[1] ? 'allType' : 'ownType', type: typed[1] || typed[2], quote: typed[3].trim().replace(/\.?$/, '.') };
   if (!m || !ACTIVATED_QUOTE.test(m[3].trim())) return null;
   return { subject: m[2] ? 'otherType' : m[1].toLowerCase(), ...(m[2] ? { type: m[2] } : {}), quote: m[3].trim().replace(/\.?$/, '.') };
 };
@@ -57,6 +62,9 @@ export const classGrantReaches = (grant, source, sourceSide, target, targetSide,
   if (grant.subject === 'lands you control') return targetSide === sourceSide && /\bland\b/i.test(typeLine);
   if (grant.subject === 'creatures you control') return targetSide === sourceSide && /\bcreature\b/i.test(typeLine);
   if (grant.subject === 'otherType') return target.instanceId !== source.instanceId &&
+    creatureTypes.some(t => singulars(grant.type).includes(t.toLowerCase()));
+  if (grant.subject === 'allType') return creatureTypes.some(t => singulars(grant.type).includes(t.toLowerCase()));
+  if (grant.subject === 'ownType') return targetSide === sourceSide && /\bcreature\b/i.test(typeLine) &&
     creatureTypes.some(t => singulars(grant.type).includes(t.toLowerCase()));
   return false;
 };

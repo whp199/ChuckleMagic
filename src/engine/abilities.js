@@ -61,7 +61,7 @@ import {ownerOf} from './ownership';
 import {cantBeSacrificed} from './selfRestrictions';
 import {canChooseDraw} from './drawLimits';
 import {powerTriggerShape} from './powerTriggerShape';
-import {powerBlockRestrictionOf,powerTriggerDoublerOf} from './powerStaticShape';
+import {powerBlockRestrictionOf,powerTriggerDoublerOf,typedCountAnthemOf,typedWardTriggerOf} from './powerStaticShape';
 import {counterChoiceShape} from './counterChoiceShape';
 import {boardTriggerCondition,boardTriggerConditionHolds} from './boardTriggerConditions';
 import {playerHasMost} from './playerMetrics';
@@ -11854,6 +11854,9 @@ const classifyClause = (clause, card, index) => {
     return card?.nthOrdinal && full.nthResolution ? nthResolutionAbility(full, card.nthOrdinal) : full;
   }
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  // EDHREC cluster 335 — Diffusion Sliver's trigger is a ward on its
+  // controller's Slivers, served where wards are (statics.js `wardCosts`).
+  if (typedWardTriggerOf(clause)) return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   // EDHREC cluster 236 — "Whenever this creature attacks while saddled, …":
   // the attack trigger, gated on the Mount being saddled as it attacks
   // (abilityTriggers.js triggerMatches `whileSaddled`).
@@ -13429,7 +13432,7 @@ const classifyClause = (clause, card, index) => {
   // the compiler may only file a clause as `static` when the statics scan can
   // actually read it, and Nighthowler's "+X/+X, where X is …" is a shape
   // STATIC_RE's printed [+-]\d+ cannot see.
-  if ((powerBlockRestrictionOf(clause, card) || powerTriggerDoublerOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause, card) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause) || combatLimitClause(clause, card)) &&
+  if ((powerBlockRestrictionOf(clause, card) || powerTriggerDoublerOf(clause) || typedCountAnthemOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause, card) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause) || combatLimitClause(clause, card)) &&
       !/until end of turn/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }

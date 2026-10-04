@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster334';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-334-338', fixtures: ['edhrec-untaps-334'] });
+const t = await openTable({ scenario: 'keywords-334-338', fixtures: ['edhrec-untaps-334', 'edhrec-slivers-335'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 try {
@@ -38,4 +38,39 @@ try {
   await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Sol Ring')`, 'the destruction');
   s = await t.raw(); t.noFallback(s);
   console.log("PASS 334b: Siege Smash — the human destroys the AI's Sol Ring with its first mode.");
+
+  // 335a — Quick Sliver: on the AI's turn, the human casts Muscle Sliver at
+  // instant speed beside the AI's Quick Sliver.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Muscle Sliver'], battlefield: [], mana: { G: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: ['Quick Sliver'] } });
+  await t.act("cast('Muscle Sliver')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Muscle Sliver')`, 'the Sliver resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.activePlayer, 'ai', "cast during the AI's turn");
+  console.log("PASS 335a: Quick Sliver — the human casts Muscle Sliver during the AI's turn.");
+
+  // 335b — Crystalline Sliver: the human's Lightning Bolt may not target the
+  // AI's shrouded Muscle Sliver; it kills the AI's Grizzly Bears instead.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: [], mana: { R: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Crystalline Sliver', 'Muscle Sliver', 'Grizzly Bears'] } });
+  await t.act("cast('Lightning Bolt')");
+  await t.progress(`!!window.__chuckleFlags?.targeting||p?.kind==='targeting'||p?.kind==='zoneTarget'`, 'the target');
+  const zoned = (await t.prompt())?.kind === 'zoneTarget';
+  if (zoned) {
+    const names = await t.cdp.evaluate("return window.__chuckle.do.prompt().candidates.map(c=>c.name);");
+    assert.ok(!names.includes('Muscle Sliver') && !names.includes('Crystalline Sliver'), 'the Slivers are not offered');
+    await t.act("zoneTarget('Grizzly Bears','ai')");
+  } else {
+    await t.cdp.evaluate("try{window.__chuckle.do.target('Muscle Sliver','ai');}catch(e){}"); await t.sleep(200);
+    s = await t.raw();
+    assert.ok(!s.stack.length, 'the shrouded Sliver is refused');
+    await shot('335-crystalline');
+    await t.act("target('Grizzly Bears','ai')");
+  }
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears die');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiBattlefield.some(c => c.name === 'Muscle Sliver'), 'the Sliver survives');
+  console.log("PASS 335b: Crystalline Sliver — the human's Lightning Bolt may not target the AI's Muscle Sliver and kills its Grizzly Bears.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -898,6 +898,15 @@ export const getManaProduction = (card, ctx = {}) => {
       if (n !== null && (n > 0 || ctx.includeZeroMana)) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, cost, restriction));
       continue;
     }
+    // EDHREC cluster 335 — "one mana of any of this creature's colors"
+    // (Katilda, Dawnhart Prime's grant to its Humans): the permanent's own
+    // colours now, and nothing from a colourless one.
+    if (/^one mana of any of this (?:creature|permanent|artifact)['’]s colou?rs\.?$/.test(clauseLower)) {
+      const letters = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+      [...cardColors(card, ctx.staticsMap)].map(c => letters[c]).filter(Boolean)
+        .forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }, cost, restriction));
+      continue;
+    }
     // "any color", optionally restricted to the commander's color identity
     if (clauseLower.includes('any color') || clauseLower.includes('any one color')) {
       const colors = clauseLower.includes("commander's color identity") && Array.isArray(ctx.commanderIdentity)

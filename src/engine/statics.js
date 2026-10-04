@@ -45,7 +45,7 @@ import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 // enactor, so a card we can't parse simply grants nothing.
 
 import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts, hasKeywordWithStatics, hasKeyword } from '../services/rules';
-import {counterAnthemOf,powerBlockRestrictionOf,sharedCreatureTypeAnthemOf} from './powerStaticShape';
+import {counterAnthemOf,powerBlockRestrictionOf,sharedCreatureTypeAnthemOf,typedCountAnthemOf,typedWardTriggerOf} from './powerStaticShape';
 import {hostLockOf} from './hostLocks';
 import {printedUnleash} from './riotShape';
 import {requiredFlashCost} from './castingTiming';
@@ -481,6 +481,9 @@ export const qualifiedGrantOf = (sentence) => {
   if (m) return { other: !!m[1], qualifier: /counter/i.test(m[2]) ? 'plusCounter' : /flying/i.test(m[2]) ? 'flying' : 'smallStat',
     n: m[3] ? Number(m[3]) : null, tail: m[4] || null, unblockable: !m[4] };
   if ((m = s.match(ALL_CREATURES_GRANT_RE))) return { everyone: true, tail: m[1] };
+  // EDHREC cluster 335 — "All Slivers have shroud" (Crystalline Sliver): every
+  // player's permanents of that creature type.
+  if ((m = s.match(/^[Aa]ll ([A-Z][a-z]+)s have (.+?)\.?$/)) && m[1] !== 'Creature') return { everyone: true, subtype: m[1].toLowerCase(), tail: m[2] };
   // EDHREC cluster 176 — "Other Zombie creatures have swampwalk" (Zombie
   // Master, every player's) and "Creatures you control that are enchanted or
   // equipped have double strike" (Halvar).
@@ -1543,7 +1546,12 @@ export const landsManaGrantServed = (sentence) => LANDS_ANY_COLOR_RE.test(String
 // EDHREC cluster 143 — and a basic land type ("Swamps you control have
 // "{T}: Add {B}{B}{B}{B}."", Liliana of the Dark Realms' emblem).
 const MANA_GRANT_RE = /^(?:(creature tokens|creatures|tokens|treasures|foods|lands|swamps|forests|islands|mountains|plains) you control have|each creature you control with a counter on it has|each (land and ally) you control has)\s+"(\{T\}(?:, sacrifice this artifact)?: add [^"]+?)\.?"?$/i;
+// EDHREC cluster 335 — a creature type's: "Sliver creatures you control have
+// …" (Manaweft Sliver), and every player's "All Slivers have …" (Gemhide Sliver).
+const TYPED_MANA_GRANT_RE = /^(?:[Aa]ll ([A-Z][a-z]+)s|([A-Z][a-z]+) creatures you control) have\s+"(\{T\}: [Aa]dd [^"]+?)\.?"?$/;
 export const manaGrantOf = (sentence) => {
+  const typed = String(sentence || '').trim().match(TYPED_MANA_GRANT_RE);
+  if (typed) return { subject: typed[1] ? 'typeAll' : 'typeOwn', type: (typed[1] || typed[2]).toLowerCase(), line: `${typed[3].replace(/\s+/g, ' ')}.` };
   const m = String(sentence || '').trim().match(MANA_GRANT_RE);
   if (!m) return null;
   return { subject: (m[1] || m[2]) ? (m[1] || m[2]).toLowerCase() : 'creatureWithCounter', line: `${m[3].replace(/\s+/g, ' ')}.` };
@@ -2797,8 +2805,11 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       activeGrantSentences(source, state, side).forEach(sentence => {
         const grant = manaGrantOf(sentence);
         if (!grant) return;
-        field.forEach(target => {
-          if (!manaGrantSubjectMatches(grant.subject, target, out)) return;
+        // EDHREC cluster 335 — a typed grant reaches its type, every seat's for "All Slivers".
+        const typedMatch = target => !target.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(target, out)) &&
+          creatureTypeNames(target, out).some(type => String(type).toLowerCase() === grant.type);
+        (grant.subject === 'typeAll' ? allPermanents : field).forEach(target => {
+          if (!(grant.type ? typedMatch(target) : manaGrantSubjectMatches(grant.subject, target, out))) return;
           const rec = ensure(target.instanceId);
           if (!grantSurvivesLoss(rec, source)) return;
           if (!rec.manaGrants.includes(grant.line)) rec.manaGrants.push(grant.line);
@@ -2961,6 +2972,16 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // Blocking restrictions read final stats, including anthems and counters.
   // Layer 7c counts other creatures, once per matching permanent, using
   // the types derived above. Opposing creatures and tokens count too.
+  // EDHREC cluster 335 — Sliver Legion: each creature of the type gets the
+  // bonus once for every other permanent of that type on the battlefield.
+  for(const anthem of liveSources.flatMap(source=>printedLines(source).map(typedCountAnthemOf).filter(Boolean))){
+    const kin=allPermanents.filter(c=>!c.phasedOut&&creatureTypeNames(c,out).includes(anthem.type));
+    for(const creature of kin){
+      if(!/\bcreature\b/i.test(effectiveTypeLine(creature,out)))continue;
+      const count=kin.length-1;if(count<=0)continue;
+      const rec=ensure(creature.instanceId);rec.powerDelta+=anthem.power*count;rec.toughnessDelta+=anthem.toughness*count;
+    }
+  }
   const sharedAnthems=liveSources.flatMap(source=>printedLines(source).map(sharedCreatureTypeAnthemOf).filter(Boolean));
   if(sharedAnthems.length){
     const creatures=allPermanents.filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,out)));
@@ -2998,6 +3019,18 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           if(shape.kind==='maxBlockers')rec.maxBlockers=Math.min(rec.maxBlockers??Infinity,shape.max);
         }
       }
+    }
+  }
+  // EDHREC cluster 335 — Diffusion Sliver's ward on its controller's Slivers.
+  for(const side of seatsOf(state)){
+    const field=state?.[zoneKey(side,'Battlefield')]||[];
+    for(const source of field){
+      if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+      for(const ward of printedLines(source).map(typedWardTriggerOf).filter(Boolean))
+        for(const target of field)
+          if(!target.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(target,out))&&creatureTypeNames(target,out).includes(ward.type)){
+            const rec=ensure(target.instanceId);rec.wardCosts=[...(rec.wardCosts||[]),ward.cost];
+          }
     }
   }
   // EDHREC cluster 253 — unleash: "It can't block as long as it has a +1/+1
@@ -4386,7 +4419,10 @@ const AFFINITY_COUNTERS = {
   islands: (c) => /\bisland\b/.test(typeOf(c)),
   swamps: (c) => /\bswamp\b/.test(typeOf(c)),
   mountains: (c) => /\bmountain\b/.test(typeOf(c)),
-  forests: (c) => /\bforest\b/.test(typeOf(c))
+  forests: (c) => /\bforest\b/.test(typeOf(c)),
+  // EDHREC cluster 335 — "Affinity for Slivers" (Thrumming Hivepool), a
+  // changeling counted too.
+  slivers: (c) => /\bsliver\b/.test(typeOf(c)) || (c?.keywords || []).some(k => /^changeling$/i.test(k))
 };
 
 const typeOf = (c) => String(c?.typeLine || '').toLowerCase();
@@ -4608,7 +4644,7 @@ export const ownsStaticGrant = (card) => {
   if(printedLines(card).some(line=>ALL_COLORS_STATIC_RE.test(line.trim())))return true;
   // EDHREC cluster 184 — Glacial Chasm, Grafdigger's Cage.
   if(printedLines(card).some(line=>OWN_CANT_ATTACK_RE.test(line.trim())||CAGE_ENTRY_RE.test(line.trim())||cantCastFromZonesOf(line)||freeCastStaticOf(line)||freeFirstEquipOf(line)))return true;
-  if(printedLines(card).some(line=>powerBlockRestrictionOf(line,card)||sharedCreatureTypeAnthemOf(line)))return true;
+  if(printedLines(card).some(line=>powerBlockRestrictionOf(line,card)||sharedCreatureTypeAnthemOf(line)||typedCountAnthemOf(line)||typedWardTriggerOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
   // EDHREC cluster 241 — a control Aura's "You control enchanted …" (the SBA sweep, engine/controlAuras.js).
   if(printedLines(card).some(isControlAuraLine))return true;

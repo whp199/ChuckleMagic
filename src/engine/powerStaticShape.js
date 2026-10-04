@@ -43,6 +43,21 @@ const pluralTypes = list => {
  const types=words.map(w=>[w.replace(/ves$/,'f'),w.replace(/ies$/,'y'),w.replace(/es$/,''),w.replace(/s$/,''),w].find(t=>creatureTypeCatalog.types.includes(t)));
  return words.length&&words.every(w=>/s$/.test(w))&&types.every(Boolean)?types:null;
 };
+// EDHREC cluster 335 — Sliver Legion: "All Sliver creatures get +1/+1 for
+// each other Sliver on the battlefield." — every seat's, counted on every
+// battlefield.
+export const typedCountAnthemOf = text => {
+ const m=/^[Aa]ll ([A-Z][a-z]+) creatures get ([+-]\d+)\/([+-]\d+) for each other ([A-Z][a-z]+) on the battlefield\.?$/.exec(String(text||'').trim());
+ return m&&m[1]===m[4]?{type:m[1],power:Number(m[2]),toughness:Number(m[3])}:null;
+};
+// EDHREC cluster 335 — Diffusion Sliver: "Whenever a Sliver creature you
+// control becomes the target of a spell or ability an opponent controls,
+// counter that spell or ability unless its controller pays {2}." — a ward
+// on its controller's creatures of that type (statics.js `wardCosts`).
+export const typedWardTriggerOf = text => {
+ const m=/^[Ww]henever an? ([A-Z][a-z]+) creature you control becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays \{(\d+)\}\.?$/.exec(String(text||'').trim());
+ return m?{type:m[1],cost:Number(m[2])}:null;
+};
 export const powerTriggerDoublerOf = text => {
  const m=/^if a triggered ability of a creature you control with power (\d+) or less triggers, that ability triggers an additional time\.?$/i.exec(text);
  return m ? {maxPower:Number(m[1])} : null;

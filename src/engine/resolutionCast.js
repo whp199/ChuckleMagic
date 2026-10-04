@@ -17,6 +17,9 @@ export const cascadeGrantOf = (line) => {
   const text = String(line || '').replace(/\([^)]*\)/g, '').trim().replace(/[“”]/g, '"');
   const plain = text.match(/^spells you cast with mana value (\d+) or greater have cascade\.?$/i);
   if (plain) return { minManaValue: Number(plain[1]), count: 1 };
+  // EDHREC cluster 335 — "Sliver spells you cast have cascade." (The First Sliver).
+  const typed = text.match(/^([A-Z][a-z]+) spells you cast have cascade\.?$/);
+  if (typed) return { minManaValue: 0, subtype: typed[1].toLowerCase(), count: 1 };
   const colorless = text.match(/^colorless spells you cast from your hand with mana value (\d+) or greater have "cascade, cascade\.?"\.?$/i);
   if (colorless) return { minManaValue: Number(colorless[1]), colorless: true, fromHand: true, count: 2 };
   return null;
@@ -32,7 +35,8 @@ export const cascadeGrantsFor = (state, item) => {
   const statics = computeStatics(state);
   const mv = spellManaValue(item.card), colorless = cardColors(item.card, statics).size === 0;
   return grantors.filter(([c]) => !hasLostAllAbilities(statics, c)).reduce((n, [, grants]) => n + grants.reduce((m, g) =>
-    m + (mv >= g.minManaValue && (!g.colorless || colorless) && (!g.fromHand || item.castFrom === 'hand') ? g.count : 0), 0), 0);
+    m + (mv >= g.minManaValue && (!g.colorless || colorless) && (!g.fromHand || item.castFrom === 'hand') &&
+      (!g.subtype || new RegExp(`\\b${g.subtype}\\b`, 'i').test(item.card?.typeLine || '')) ? g.count : 0), 0), 0);
 };
 
 export const cascadeTriggersFor = (item, granted = 0) => {

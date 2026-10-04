@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.70.0: cluster 335 — Slivers (2026-10-04).**
+[The milestone](milestones/edhrec-slivers-335.md): "All Slivers have …"
+reaches every player's Slivers (Crystalline Sliver's shroud, Gemhide Sliver's
+mana) and "Sliver creatures you control have …" its controller's (Manaweft
+Sliver); Sliver Legion counts every other Sliver; Quick Sliver lets any player
+cast Slivers at instant speed; The First Sliver's cascade names a creature
+type; Diffusion Sliver is a ward {2} on its controller's Slivers; affinity
+counts Slivers (Thrumming Hivepool); and the same readers serve Katilda,
+Dawnhart Prime and Marrow-Gnawer. Top 3,000 unchanged; top 5,000 4,258 → 4,264
+and 8,597 → 8,605. 15,597 passing tests plus one expected failure across 892
+files; the browser drive and a four-seat Practice game (105 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+336.
+
 **Development checkpoint after 0.70.0: cluster 334 — Untaps (2026-10-04).**
 [The milestone](milestones/edhrec-untaps-334.md): an untap of several targets
 (Tezzeret the Seeker, Teferi, Temporal Archmage), a delayed untap of lands and
