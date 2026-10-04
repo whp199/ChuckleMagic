@@ -8385,7 +8385,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // (CostChoiceModal's `groupBy`), as many as the seats that have one.
   const zoneTargetNeed = prompt => {
     const seats = prompt.spec.perOpponent ? new Set(prompt.candidates.map(c => c.owner)).size : null;
-    return {atom:{kind:prompt.spec.zone==='modes'?'mode':'target'},count:seats ?? prompt.spec.max ?? 1,
+    // EDHREC cluster 343 — "any number of target players" offers the players at the table.
+    const most = prompt.spec.zone === 'players' ? Math.min(prompt.spec.max ?? 1, prompt.candidates.length) : prompt.spec.max ?? 1;
+    return {atom:{kind:prompt.spec.zone==='modes'?'mode':'target'},count:seats ?? most,
       min:prompt.spec.eachRequired ? seats : prompt.spec.min ?? 1,...(seats !== null ? {groupBy:'owner'} : {})};
   };
   const handleZoneTargetChosen = ids => {

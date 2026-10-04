@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.71.0: cluster 343 — Target players, each
+(2026-10-04).** [The milestone](milestones/edhrec-players-343.md): One effect
+for each of several target players, aimed as the ability goes on the stack:
+Court of Cunning's mill (ten cards for the monarch), Priest of Forgotten Gods'
+drain and edict with its controller's mana and card, Gleaming Splendor's two
+draws, and Riverchurn Monument's mill. Top 3,000 2,784 → 2,785 executable,
+5,497 → 5,500 served rows; top 5,000 4,282 → 4,284 and 8,639 → 8,643. 15,721
+passing tests plus one expected failure across 900 files; the browser drive
+and a four-seat Practice game (137 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.72.0.
+
 **Development checkpoint after 0.71.0: cluster 342 — Gates that pick and aim
 (2026-10-04).** [The milestone](milestones/edhrec-gates-342.md): Gates that
 pick a creature to return (Temur Sabertooth) or a graveyard card to exile with

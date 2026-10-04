@@ -38,7 +38,7 @@ import { findPermanent, opponentsOf, zoneKey } from './seats';
 import { computeStatics, staticsFor, effectiveStats } from './statics';
 import { getStats, hasKeywordWithStatics } from '../services/rules';
 import { canTarget, wardCost, wardCosts } from './targeting';
-import { sequencedTargetSpecs, triggerTargetSpec, soleFight, resolveXAmount, sacrificePool } from './abilities';
+import { sequencedTargetSpecs, triggerTargetSpec, soleFight, resolveXAmount, sacrificePool, soleTargetPlayersEach } from './abilities';
 // 0.9.2 fix pass — WHICH SIDE a single-target ability is aimed at, from the
 // one classifier that already answers it for the modal cast path. Imports
 // only `./seats`, so there is no cycle back into this module.
@@ -355,6 +355,18 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     if(!pool.length)return null;
     const best=pool.reduce((hi,x)=>(permanentValue(x.card,statics)>permanentValue(hi.card,statics)?x:hi));
     return {targetCardIds:[best.card.instanceId],targetCardId:best.card.instanceId};
+  }
+  // EDHREC cluster 343 — several target players: a gift (Gleaming Splendor's
+  // draws) to the seat itself first, then the opponent holding the fewest
+  // cards; a harm (Court of Cunning, Priest of Forgotten Gods) to every
+  // opponent it may target.
+  const many=soleTargetPlayersEach(ability);
+  if(many&&zoneSpec?.zone==='players'){
+    const cands=zoneTargetCandidates(state,zoneSpec,seat).map(c=>c.instanceId);
+    const ids=many.each.every(e=>e.kind==='draw')
+      ? [...(cands.includes(seat)?[seat]:[]),...cands.filter(s=>s!==seat).sort((a,b)=>(state[zoneKey(a,'Hand')]||[]).length-(state[zoneKey(b,'Hand')]||[]).length)].slice(0,many.max)
+      : cands.filter(s=>s!==seat).slice(0,many.max);
+    return ids.length<many.min?null:{targetCardIds:ids,targetCardId:ids[0]??null};
   }
   // EDHREC cluster 128 — Emrakul, the World Anew's "gain control of all
   // creatures target player controls": the opponent whose creatures are worth

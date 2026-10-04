@@ -213,7 +213,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
-  toMutations, enchantedAttackReward, soleAmountGate, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
+  toMutations, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -2232,6 +2232,30 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ...(card.originalCard ? { originalCard: { ...card.originalCard, conditionHolds: holds } } : {}) } };
     return resolveScriptedItem({ ...state, stack: (state.stack || []).map(i => i.instanceId === item.instanceId ? chosenItem : i) }, chosenItem, rawCtx);
   }
+  // EDHREC cluster 343 — several target players, each the same effect (Court
+  // of Cunning's mill, ten cards for the monarch; Priest of Forgotten Gods'
+  // life and edict, then its controller's mana and card; Gleaming Splendor's
+  // draws): the announced players still legal, in turn order. With none of
+  // them left it does nothing (CR 608.2b).
+  { const many = (card.isTrigger || card.isAbility) ? soleTargetPlayersEach(card.ability) : null;
+    if (many) {
+      const source = card.originalCard || card, name = source.name;
+      const announced = (item.targetCardIds || []).filter(isSeatId), legal = legalPlayerTargets(state, controller, source);
+      const seats = apnapOrder(state).filter(s => announced.includes(s) && legal.includes(s));
+      if (announced.length && !seats.length) return declineWith(`[Fizzle] "${name}": its target players can no longer be targeted.`);
+      const mill = many.monarchMill && state.monarch === controller ? many.monarchMill : null;
+      const per = seats.flatMap(seat => many.each.flatMap(e => e.kind === 'mill' ? [{ type: 'MILL', controller: seat, amount: mill ?? e.amount }]
+        : e.kind === 'loseLife' ? [{ type: 'CHANGE_LIFE', target: seat, amount: -e.amount }]
+        : e.kind === 'draw' ? [{ type: 'DRAW_CARDS', controller: seat, amount: e.amount }] : []));
+      const after = many.then?.length ? toMutations({ effects: many.then }, { controller, sourceCard: source, state }) : [];
+      const line = `[${card.isTrigger ? 'Trigger' : 'Ability'}] "${name}": ${seats.length ? seats.map(labelFor).join(', ') : 'no players'}${mill ? ` (each mills ${mill} for the monarch)` : ''}.`;
+      if (seats.length && many.each.some(e => e.kind === 'sacrifice')) {
+        const struck = applyMutations({ ...state, logHistory: [...state.logHistory, line] }, per, controller, { ...ctx, resolvingCard: null });
+        return walkKeepSacrifice({ state: struck, card, controller, ctx, shape: { kind: 'keepSacrifice', sacrifice: 1, filter: 'creature', after, raw: many.raw },
+          sourceCardName: name, audiences: seats, popStack, label: 'Ability/Trigger' });
+      }
+      return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, line] }, [...per, ...after], controller, { ...ctx, resolvingCard: null }) };
+    } }
   if (card.isTrigger && card.ability?.nthResolution?.length) {
     const { ordinal, mutation } = nthResolutionStamp(state, item);
     const chosenItem = { ...item, card: { ...card, ability: nthResolutionAbility(card.ability, ordinal),

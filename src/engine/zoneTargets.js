@@ -15,7 +15,7 @@ import { effectiveStats, computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
-import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec,chosenManaPlayerSpec,offeredDrawPlayerSpec,searchPlayerSpec } from './abilities';
+import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec,chosenManaPlayerSpec,offeredDrawPlayerSpec,searchPlayerSpec,soleTargetPlayersEach } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,dividedCountersShape,lockDamageDivision,validDamageDivision} from './damageDivision';
@@ -259,6 +259,11 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||
       creatureTypeNames(card,statics).includes(linkedControlShape(ability).creatureType)}:null) ||
   (ability?.imprintCharacteristics?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
+  // EDHREC cluster 343 — several target players (Court of Cunning, Priest of
+  // Forgotten Gods, Gleaming Splendor): a draw is a gift, anything else harm.
+  (soleTargetPlayersEach(ability)?{zone:'players',min:soleTargetPlayersEach(ability).min,max:soleTargetPlayersEach(ability).max,sourceCard,
+    hint:soleTargetPlayersEach(ability).min===2?'two players':'players',
+    ...(soleTargetPlayersEach(ability).each.every(e=>e.kind==='draw')?{beneficialTarget:true}:{})}:null) ||
   // EDHREC cluster 342 — a gate's targeted payoff (Masked Vandal), aimed as the trigger goes on the stack.
   (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='sacrificeGate'&&ability.effects[0].targeted&&triggerTargetSpec(ability)
     ?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||

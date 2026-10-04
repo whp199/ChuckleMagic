@@ -4,13 +4,15 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster339';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-339-343', fixtures: ['edhrec-gates-339', 'edhrec-amounts-340', 'edhrec-any-number-341', 'edhrec-gates-342'] });
+const t = await openTable({ scenario: 'keywords-339-343', fixtures: ['edhrec-gates-339', 'edhrec-amounts-340', 'edhrec-any-number-341', 'edhrec-gates-342', 'edhrec-players-343'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 const resolveGate = async () => {
   await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()))||!document.querySelector('[role="dialog"]')||window.__chuckle.do.prompt()?.kind==='resolutionChoice';`, 5000, 'pay chosen');
   await t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>/^Resolve [(]1/.test(b.textContent.trim()));if(b)b.click();`);
 };
+// Pass with a stack, step without one, until `condition` (or a question) holds.
+const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const pickAbility = async (name, pattern, label) => {
   await t.cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);
   await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind!=='abilityPicker')return !!window.__chuckle.state.stack.length||p?.kind==='zoneTarget'||p?.kind==='resolutionChoice';const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>${pattern}.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, label);
@@ -151,4 +153,32 @@ try {
   assert.ok(s.playerExile.some(c => c.name === 'Grizzly Bears'), 'the Bears exiled from the graveyard');
   assert.ok(s.aiExile.some(c => c.name === 'Sol Ring'), "the AI's Sol Ring exiled");
   console.log("PASS 342b: Masked Vandal — the human exiles Grizzly Bears from their graveyard to exile the AI's Sol Ring.");
+
+  // 343a — Court of Cunning: at the human's upkeep they aim it at the AI and
+  // AI3, who each mill two cards.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Court of Cunning'], library: Array(8).fill('Plains') }, { phase: 'untap' });
+  await walk(`p?.kind==='zoneTarget'`, 'the players', 30000);
+  await shot('343-court');
+  await t.act("zoneTargets('AI','AI3')");
+  await walk(`!s.stack.length&&s.aiGraveyard.length===2&&s.ai3Graveyard.length===2`, 'the mills', 30000);
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai2Graveyard.length, 0, 'AI2 was not aimed at');
+  assert.equal(s.playerGraveyard.length, 0, 'nor the human');
+  console.log("PASS 343a: Court of Cunning — at the human's upkeep the AI and AI3 each mill two cards.");
+
+  // 343b — Gleaming Splendor: the human aims it at themselves and the AI,
+  // who each draw a card.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Gleaming Splendor'], mana: { W: 1, C: 2 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  s = await t.raw();
+  const aiHand = s.aiHand.length;
+  await pickAbility('Gleaming Splendor', '/Two target players/i', 'the two players');
+  await t.progress(`p?.kind==='zoneTarget'||!!window.__chuckleFlags?.targeting`, 'the players');
+  await shot('343-splendor');
+  await t.act("zoneTargets('PLAYER','AI')");
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.length===1`, 'the draws');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiHand.length, aiHand + 1, 'the AI drew a card');
+  console.log('PASS 343b: Gleaming Splendor — the human and the AI each draw a card.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

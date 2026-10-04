@@ -9964,6 +9964,29 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'fixedTargets', action: 'destroy', types: [perCasualtyTokens[2] ? `${perCasualtyTokens[2].trim().toLowerCase()} permanent` : 'permanent'],
         min: 0, max: toCount(perCasualtyTokens[1]), perCasualtyToken: token, raw: wholeText }];
   }
+  // EDHREC cluster 343 — several target players, each the same effect
+  // (resolution.js's targetPlayersEach rung), aimed as the ability goes on the
+  // stack: Court of Cunning's mill (ten cards for the monarch), Priest of
+  // Forgotten Gods' life and edict with its controller's mana and card, and
+  // Gleaming Splendor's two draws.
+  { const many = wholeText.match(/^(any number of|two) target players each (mill (?:two|three|four|\d+) cards|lose \d+ life and sacrifice a creature of their choice|draw (?:a card|two cards))\.(?:\s+(.+?))?\.?$/i);
+    if (many) {
+      const per = many[2].toLowerCase(), rest = (many[3] || '').trim();
+      const each = /^mill/.test(per) ? [{ kind: 'mill', amount: toCount(per.match(/^mill (\w+)/)[1]) }]
+        : /^lose/.test(per) ? [{ kind: 'loseLife', amount: Number(per.match(/^lose (\d+)/)[1]) }, { kind: 'sacrifice', filter: 'creature' }]
+        : [{ kind: 'draw', amount: /two cards/.test(per) ? 2 : 1 }];
+      const monarch = rest.match(/^If you['’]re the monarch, each of those players mills (\w+) cards instead$/i);
+      // Priest of Forgotten Gods' "You add {B}{B} and draw a card".
+      const manaDraw = rest.match(/^You add ((?:\{[WUBRGC]\})+) and draw a card$/i);
+      const then = manaDraw ? [{ kind: 'mana', produces: manaDraw[1].toUpperCase(), raw: rest }, { kind: 'draw', amount: 1, who: 'you', raw: rest }]
+        : rest && !monarch ? parseEffectAtoms(rest) : [];
+      const readable = !rest || (monarch && Number.isFinite(toCount(monarch[1]))) ||
+        (then.length && !then.some(a => a.kind === 'unparsed' || a.optional || RUNG_ONLY_EFFECT_KINDS.includes(a.kind) || (TARGETING_KINDS[a.kind] && a.target)));
+      if (readable && each.every(e => e.kind !== 'mill' || Number.isFinite(e.amount)))
+        return [{ kind: 'targetPlayersEach', min: /^two/i.test(many[1]) ? 2 : 0, max: /^two/i.test(many[1]) ? 2 : 8, each,
+          ...(monarch ? { monarchMill: toCount(monarch[1]) } : {}), ...(then.length ? { then } : {}), raw: wholeText }];
+      return [{ kind: 'unparsed', raw: wholeText }];
+    } }
   // EDHREC cluster 342 — the gate's other picks: "you may return another
   // creature you control to its owner's hand. If you do, …" (Temur
   // Sabertooth) and "you may exile a creature card from your graveyard. If
@@ -11928,6 +11951,11 @@ const restatedBranch = (base, b) => {
   if (damage && atom.kind === 'damage' && Number.isFinite(atom.amount)) return [{ ...atom, amount: Number(damage[1]), raw: text }];
   if (/^return that (?:permanent |creature |artifact |enchantment )?card to the battlefield\.?$/i.test(text) && atom.kind === 'regrowth')
     return [{ ...atom, kind: 'graveyardReturn', destination: 'battlefield', raw: text }];
+  // EDHREC cluster 343 — Court of Cunning's "each of those players mills ten
+  // cards instead": the same target players, a bigger mill.
+  const mills = text.match(/^each of those players mills (\w+) cards\.?$/i);
+  if (mills && atom.kind === 'targetPlayersEach' && atom.each.length === 1 && atom.each[0].kind === 'mill' && Number.isFinite(toCount(mills[1])))
+    return [{ ...atom, each: [{ kind: 'mill', amount: toCount(mills[1]) }], raw: text }];
   return null;
 };
 const withConditionBranches = (ability, branched, clause) => {
@@ -14869,6 +14897,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  // EDHREC cluster 343 — several target players, each the same effect.
+  'targetPlayersEach',
   // EDHREC cluster 340 — the amount gate (engine/amountGate.js).
   'amountGate',
   // EDHREC cluster 341 — any number, then that many (engine/numberThenDraw.js).
@@ -16822,6 +16852,8 @@ export const decisionServedActivated = (ability) => {
   // EDHREC cluster 339 — and the "If you do" gate (Vraska, Golgari Queen's +2,
   // Tevesh Szat's +1), which resolution.js serves on an activation too.
   if (['activated', 'loyalty'].includes(ability?.kind) && sacrificeGateServed(ability)) return true;
+  // EDHREC cluster 343 — several target players (Priest of Forgotten Gods, Gleaming Splendor).
+  if (soleTargetPlayersEach(ability)) return true;
   // EDHREC cluster 268 — Liliana of the Dark Realms' −3: the sign is the rung's question.
   if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'pumpOrShrinkX') return true;
   // EDHREC cluster 311 — an activated counter-unless-pay (engine/counterTax.js).
@@ -17369,6 +17401,8 @@ export const soleDamagedPlayerImpulse = (ability) => {
 export const enchantedAttackReward = ability => ability?.kind === 'triggered' && ability.playerAttack === 'enchanted' &&
   ability.effects?.length === 1 && ability.effects[0].kind === 'enchantedAttackReward' ? ability.effects[0].effects : null;
 
+/** EDHREC cluster 343 — several target players, each the same effect, or null. */
+export const soleTargetPlayersEach = ability => ['triggered', 'activated'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'targetPlayersEach' ? ability.effects[0] : null;
 /** EDHREC cluster 340 — the amount gate (engine/amountGate.js), or null. */
 export const soleAmountGate = ability => ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'amountGate' ? ability.effects[0] : null;
 /** EDHREC cluster 341 — "any number, then that many" (engine/numberThenDraw.js): a trigger's, a spell's or a mode's, or null. */
@@ -17381,6 +17415,8 @@ export const decisionServedTrigger = (ability) => {
   if (enchantedAttackReward(ability)) return true;
   // EDHREC cluster 340 — the amount gate asks its payer or pays by policy.
   if (soleAmountGate(ability)) return true;
+  // EDHREC cluster 343 — the target players' rung (resolution.js).
+  if (ability?.kind === 'triggered' && soleTargetPlayersEach(ability)) return true;
   // EDHREC cluster 341 — and "any number, then that many".
   if (['triggered', 'spell'].includes(ability?.kind) && soleNumberThenDraw(ability)) return true;
   // EDHREC cluster 238 — "you may collect evidence N. If you do, …".
@@ -17678,6 +17714,12 @@ export const searchPlayerSpec = ability => {
 
 export const triggerTargetSpec = (ability, source = null) => {
   if (subjectBackReference(ability)) return null;
+  // EDHREC cluster 343 — several target players (Court of Cunning, Priest of
+  // Forgotten Gods, Gleaming Splendor): the zone the fizzle check and the
+  // announcement both read.
+  { const many = soleTargetPlayersEach(ability);
+    if (many) return { zone: 'players', min: many.min, max: many.max, hint: many.min === 2 ? 'two players' : 'players', legal: () => false,
+      ...(many.each.every(e => e.kind === 'draw') ? { beneficialTarget: true } : {}) }; }
   // EDHREC cluster 342 — a gate's targeted payoff (Masked Vandal): aimed as
   // the trigger goes on the stack, before the gate is asked.
   { const gate = (ability?.effects || []).length === 1 && ability.effects[0].kind === 'sacrificeGate' && ability.effects[0].targeted ? ability.effects[0] : null;
