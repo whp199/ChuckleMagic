@@ -464,7 +464,9 @@ const excludesSelf = (condition, card = null) => {
   // creature you control enters": the named source is the first half.
   const named = /^when(?:ever)?\s+(.+?)\s+or\s+another\b/i.exec(text);
   if (named && card && namesCard(named[1], card)) return false;
-  return /\banother\b/i.test(text);
+  // EDHREC cluster 341 — and the batch's "one or more other creatures"
+  // (Celes, Rune Knight): its own entry is not among them.
+  return /\banother\b|\bone or more other\b/i.test(text);
 };
 
 /**

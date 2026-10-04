@@ -611,9 +611,13 @@ const observesDies = (listener, listenerController, event, state) => {
   // triggerEventsOf special-cases it rather than generalising "or" over
   // arbitrary conditions.
   const SELF_COMPOUND = '(?:enters(?:\\s+the\\s+battlefield)?\\s+or\\s+)?';
+  // EDHREC cluster 341 — "When God-Eternal Bontu dies or is put into exile
+  // from the battlefield": that "or" is a second fate of the same object,
+  // not a second subject, so the God-Eternals watch only their own deaths.
   const selfOnly = (re) => {
     const mm = new RegExp(`^when(?:ever)?\\s+${re}\\s+${SELF_COMPOUND}${DIES_VERB}\\s*(.*)$`, 'i').exec(condition);
-    return !!mm && !/^or\b/i.test(String(mm[1] || '').trim());
+    const rest = String(mm?.[1] || '').trim();
+    return !!mm && (!/^or\b/i.test(rest) || /^or is put into exile from the battlefield$/i.test(rest));
   };
   if (selfOnly(`this\\s+[\\w'’-]+`)) return false;
   if (selfNouns.some(n => selfOnly(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))) return false;

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster339';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-339-343', fixtures: ['edhrec-gates-339', 'edhrec-amounts-340'] });
+const t = await openTable({ scenario: 'keywords-339-343', fixtures: ['edhrec-gates-339', 'edhrec-amounts-340', 'edhrec-any-number-341'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 const resolveGate = async () => {
@@ -92,4 +92,32 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(s.playerBattlefield.filter(c => c.name === 'Swamp').every(c => c.tapped), 'both Swamps paid');
   console.log('PASS 340b: Well of Lost Dreams — the human gains 3 life, pays {2} and draws two cards (plus Revitalize\'s one).');
+
+  // 341a — Celes, Rune Knight: the human discards two of their three cards
+  // as it enters and draws three.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Celes, Rune Knight', 'Island', 'Lightning Bolt', 'Swamp'], battlefield: [], mana: { R: 1, W: 1, B: 1, C: 1 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Celes, Rune Knight')");
+  await t.progress(`p?.kind==='resolutionChoice'&&/Celes/.test(p.sourceCardName||'')`, 'the discards');
+  await shot('341-celes');
+  await t.cdp.evaluate(`const p=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice(p.cards.filter(c=>/Island|Swamp/.test(c.name)).map(c=>c.instanceId));`);
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.length===4`, 'the draws');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(['Island', 'Swamp'].every(n => s.playerGraveyard.some(c => c.name === n)), 'the two lands were discarded');
+  assert.ok(s.playerHand.some(c => c.name === 'Lightning Bolt'), 'the Bolt was kept');
+  console.log('PASS 341a: Celes, Rune Knight — the human discards their Island and Swamp as it enters and draws three cards.');
+
+  // 341b — God-Eternal Bontu: the human sacrifices their Mind Stone as it
+  // enters and draws a card.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['God-Eternal Bontu'], battlefield: ['Mind Stone', 'Grizzly Bears'], mana: { B: 2, C: 3 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('God-Eternal Bontu')");
+  await t.progress(`p?.kind==='resolutionChoice'&&/Bontu/.test(p.sourceCardName||'')`, 'the sacrifices');
+  const offeredBontu = await t.cdp.evaluate(`return window.__chuckle.state.pendingResolutionChoice.cards.map(c=>c.name).sort();`);
+  assert.deepEqual(offeredBontu, ['Grizzly Bears', 'Mind Stone'], 'every other permanent is offered');
+  await t.cdp.evaluate(`const p=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([p.cards.find(c=>c.name==='Mind Stone').instanceId]);`);
+  await t.progress(`!s.stack.length&&!p&&!s.playerBattlefield.some(c=>c.name==='Mind Stone')&&s.playerHand.length===1`, 'the sacrifice and the draw');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Grizzly Bears'), 'the Bears stay');
+  console.log('PASS 341b: God-Eternal Bontu — the human sacrifices their Mind Stone as it enters and draws a card.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

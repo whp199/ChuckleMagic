@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.71.0: cluster 341 — Any number, then that
+many (2026-10-04).** [The milestone](milestones/edhrec-any-number-341.md): Any
+number of cards or permanents, then that many cards: discards plus one
+(Brass's Tunnel-Grinder, Celes, Rune Knight), sacrifices (God-Eternal Bontu),
+Neheb's discards with red mana that lasts the turn, Cathartic Pyre's up-to-two
+mode and Tolarian Winds' whole hand; Celes's other-creatures trigger and the
+God-Eternals' death triggers no longer fire for the wrong object. Top 3,000
+2,781 → 2,782 executable, 5,494 → 5,495 served rows; top 5,000 4,272 → 4,278
+and 8,629 → 8,635. 15,695 passing tests plus one expected failure across 898
+files; the browser drive and a four-seat Practice game (162 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+342.
+
 **Development checkpoint after 0.71.0: cluster 340 — Amount gates
 (2026-10-04).** [The milestone](milestones/edhrec-amounts-340.md): Gates paid
 in an amount, then that many cards drawn: X life set by a dying creature's

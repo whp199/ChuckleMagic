@@ -10752,6 +10752,17 @@ export const parseEffectAtoms = (right) => {
     return [{kind:'revealUntilLandToGraveyard',raw:wholeText}];
   if (/^destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard\.?$/i.test(wholeText)) return [{kind:'destroy',target:'creature',controllerGraveyardCap:true,raw:wholeText}];
   if (/^you may discard all the cards in your hand\. If you do, draw that many cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'own',draw:'discarded',raw:wholeText}];
+  // EDHREC cluster 341 — and its mandatory twin (Tolarian Winds).
+  if (/^discard all the cards in your hand, then draw that many cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'own',draw:'discarded',mandatory:true,raw:wholeText}];
+  // EDHREC cluster 341 — any number, then that many cards (engine/
+  // numberThenDraw.js): Brass's Tunnel-Grinder's and Celes's "plus one",
+  // Cathartic Pyre's "up to two", Neheb's red mana that lasts the turn,
+  // Sephiroth's other creatures and God-Eternal Bontu's other permanents.
+  { const shed = wholeText.match(/^(you may )?(discard|sacrifice) (any number of|up to (two|three)) (cards|other creatures|other permanents)(\. If you do,|, then) draw that many cards( plus one)?( and add that much \{R\}\. Until end of turn, you don['’]t lose this mana as steps and phases end)?\.?$/i);
+    if (shed && !!shed[1] === /^\. If you do,$/i.test(shed[6]) && (shed[2].toLowerCase() === 'discard') === (shed[5].toLowerCase() === 'cards'))
+      return [{ kind: 'numberThenDraw', action: shed[2].toLowerCase(), ...(shed[2].toLowerCase() === 'sacrifice' ? { filter: /permanents/i.test(shed[5]) ? 'permanent' : 'creature', another: true } : {}),
+        ...(shed[1] ? { optional: true } : {}), ...(shed[4] ? { max: toCount(shed[4]) } : {}), ...(shed[7] ? { plus: 1 } : {}),
+        ...(shed[8] ? { manaColor: 'R', retain: true } : {}), raw: wholeText }]; }
   if (/^each player may discard their hand and draw seven cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'all',draw:7,raw:wholeText}];
   // EDHREC — Wheel of Fortune: the MANDATORY whole-table renewal; nobody is asked.
   // EDHREC cluster 106 — Last March of the Ents: a draw sized by the
@@ -14302,7 +14313,8 @@ const classifyModal = (clause, card, index) => {
   // their own rungs (Izzet Charm, Sheoldred's Edict).
   // EDHREC cluster 339 — and the sacrifice gate (Witherbloom Charm's "You may
   // sacrifice a permanent. If you do, draw two cards.").
-  const decisionModes = modes.filter(m => m.effects.some(e => ['impulseOpponentChoice','changeTarget','counterUnlessPay','keepSacrifice'].includes(e.kind) ||
+  // EDHREC cluster 341 — and "any number, then that many" (Cathartic Pyre).
+  const decisionModes = modes.filter(m => m.effects.some(e => ['impulseOpponentChoice','changeTarget','counterUnlessPay','keepSacrifice','numberThenDraw','rummageUpTo'].includes(e.kind) ||
     (e.kind === 'sacrificeGate' && !e.reflexive)));
   // EDHREC cluster 130 — a mode must DO something when chosen. The chosen modes
   // resolve through toMutations, which has no case for an atom only a
@@ -14551,7 +14563,7 @@ export const spreeModalOf = card => compileAbilities(card).find(ability => abili
 export const entwineManaCost = card => compileAbilities(card)
   .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'entwine')?.costs.find(atom => atom.kind === 'mana')?.cost || null;
 const repeatManaCost = (cost, n) => { let sum = parseManaCost(''); for (let i = 0; i < n; i++) sum = addCosts(sum, cost); return sum; };
-const MODAL_DECISION_KINDS = ['impulseOpponentChoice', 'changeTarget', 'targetedStackCopy', 'counterUnlessPay', 'keepSacrifice', 'sacrificeGate'];
+const MODAL_DECISION_KINDS = ['impulseOpponentChoice', 'changeTarget', 'targetedStackCopy', 'counterUnlessPay', 'keepSacrifice', 'sacrificeGate', 'numberThenDraw', 'rummageUpTo'];
 
 export const additionalCastCosts = (card, state, controller, choices = null, selection = {}) => {
   const modes = selection.chosenModes ?? card?.chosenModes;
@@ -14842,6 +14854,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
 const RUNG_ONLY_EFFECT_KINDS = [
   // EDHREC cluster 340 — the amount gate (engine/amountGate.js).
   'amountGate',
+  // EDHREC cluster 341 — any number, then that many (engine/numberThenDraw.js).
+  'numberThenDraw',
   // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (resolution.js).
   'lookCastFree',
   // EDHREC cluster 279 — Deflecting Palm's source choice.
@@ -17340,11 +17354,18 @@ export const enchantedAttackReward = ability => ability?.kind === 'triggered' &&
 
 /** EDHREC cluster 340 — the amount gate (engine/amountGate.js), or null. */
 export const soleAmountGate = ability => ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'amountGate' ? ability.effects[0] : null;
+/** EDHREC cluster 341 — "any number, then that many" (engine/numberThenDraw.js): a trigger's, a spell's or a mode's, or null. */
+export const soleNumberThenDraw = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'numberThenDraw' ? ability.effects[0] : null;
+/** EDHREC cluster 341 — a mode's "Discard up to two cards, then draw that many cards" (Cathartic Pyre), read as the same rung's. */
+export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
+  (mode?.effects?.length === 1 && mode.effects[0].kind === 'rummageUpTo' && Number.isInteger(mode.effects[0].max) ? { kind: 'numberThenDraw', action: 'discard', max: mode.effects[0].max, raw: mode.text || '' } : null);
 
 export const decisionServedTrigger = (ability) => {
   if (enchantedAttackReward(ability)) return true;
   // EDHREC cluster 340 — the amount gate asks its payer or pays by policy.
   if (soleAmountGate(ability)) return true;
+  // EDHREC cluster 341 — and "any number, then that many".
+  if (['triggered', 'spell'].includes(ability?.kind) && soleNumberThenDraw(ability)) return true;
   // EDHREC cluster 238 — "you may collect evidence N. If you do, …".
   if (soleEvidenceGate(ability)) return true;
   // EDHREC cluster 210 — manifest dread (engine/manifest.js).

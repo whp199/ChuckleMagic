@@ -64,6 +64,7 @@ import { soleRevealPiles,soleRollTokensPass,soleMillReanimate,soleTemptingOffer,
 import {resolveMillReanimate} from './millReanimate';
 import {sacrificeGateOf,resolveSacrificeGate} from './sacrificeGate';
 import { resolveAmountGate } from './amountGate';
+import { resolveNumberThenDraw } from './numberThenDraw';
 import {reflexivePaysOff} from './reflexive';
 import {reflexivePaymentShape,resolveReflexivePayment} from './reflexivePayment';
 import {resolveTemptingOffer} from './temptingOffer';
@@ -212,7 +213,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
-  toMutations, enchantedAttackReward, soleAmountGate, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
+  toMutations, enchantedAttackReward, soleAmountGate, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -2383,6 +2384,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // or picks through the gate's own rung.
       const modeGate = sacrificeGateOf(mode);
       if (modeGate && !modeGate.reflexive) return resolveSacrificeGate(state, item, modeGate, ctx);
+      // EDHREC cluster 341 — and "any number, then that many" (Cathartic Pyre).
+      const modeShed = modeNumberThenDraw(mode);
+      if (modeShed) return resolveNumberThenDraw(state, item, modeShed, ctx);
     }
   }
   if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
@@ -4205,6 +4209,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if ((card.isTrigger || card.isAbility) && card.ability && reflexivePaymentShape(card.ability)) return resolveReflexivePayment(state, item, ctx);
   // EDHREC cluster 340 — a gate paid in an amount, then that many cards drawn (engine/amountGate.js).
   if (card.isTrigger && soleAmountGate(card.ability)) return resolveAmountGate(state, item, ctx);
+  // EDHREC cluster 341 — any number, then that many (engine/numberThenDraw.js): a trigger's or a spell's.
+  { const spells = card.isTrigger || card.isAbility ? null : compiledSpellEffects(card);
+    const shed = card.isTrigger ? soleNumberThenDraw(card.ability) : spells?.length === 1 ? soleNumberThenDraw(spells[0]) : null;
+    if (shed) return resolveNumberThenDraw(state, item, shed, ctx); }
   // 0.6.0 E8 — the controller pay-gate ("you may pay {2} / discard two.
   // If you do, <effect>"), for SPELLS (Thrilling Discovery) and stacked
   // TRIGGERS (Mirrorworks) alike. The player gets a request; the AI pays
