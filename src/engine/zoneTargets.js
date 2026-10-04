@@ -88,8 +88,10 @@ export const playerTokenTarget = ability => ability?.effects?.length===1 && abil
 // EDHREC cluster 257 — and the grant form (Savage Alliance's "Creatures
 // target player controls gain trample until end of turn").
 export const playerBoardPumpSpec = ability => ability?.effects?.length === 1 &&
-  ['massPump', 'massGrant'].includes(ability.effects[0].kind) && ability.effects[0].targetPlayer
-  ? {zone:'players',hint:'player',legal:()=>false} : null;
+  (['massPump', 'massGrant'].includes(ability.effects[0].kind) && ability.effects[0].targetPlayer ||
+    // EDHREC cluster 348 — a target player's creatures lose all abilities (Sudden Spoiling).
+    ability.effects[0].kind === 'loseAbilities' && ability.effects[0].scope === 'targetPlayer')
+  ? {zone:'players',hint:ability.effects[0].opponentOnly?'opponent':'player',...(ability.effects[0].opponentOnly?{opponentOnly:true}:{}),legal:()=>false} : null;
 
 export const playerCreatureCounterSpec = ability => ability?.effects?.length === 1 &&
   ability.effects[0].kind === 'playerCreatureCounters'

@@ -2032,6 +2032,16 @@ const EFFECT_TEMPLATES = [
     build: m => ({kind:'fixedTargets',action:m[1].toLowerCase(),types:['artifact','enchantment'],min:0,max:toCount(m[2])}) },
   { re: /^creatures target player controls get ([+-]\d+)\/([+-]\d+) until end of turn\.?$/i,
     build: m => ({kind:'massPump',targetPlayer:true,power:Number(m[1]),toughness:Number(m[2])}) },
+  // EDHREC cluster 348 — "loses all abilities" until end of turn, with a base
+  // size and maybe a colour and a creature type: one target creature (Turn to
+  // Frog, Ovinize), a target player's creatures (Sudden Spoiling,
+  // Polymorphist's Jest), the creature a sentence before aimed at ("It loses
+  // all abilities until end of turn", Merfolk Trickster), or every creature.
+  { re: /^until end of turn, (target creature|creatures target (?:player|opponent) controls|each creature target (?:player|opponent) controls|all creatures) (?:loses|lose) all abilities and (?:has|have|becomes?) (?:an? (white|blue|black|red|green) ([a-z]+) with )?base power and toughness (\d+)\/(\d+)\.?$/i,
+    build: m => ({ kind: 'loseAbilities', ...loseAbilitiesScope(m[1]), power: Number(m[4]), toughness: Number(m[5]),
+      ...(m[2] ? { color: m[2].toLowerCase(), subtype: m[3][0].toUpperCase() + m[3].slice(1).toLowerCase() } : {}) }) },
+  { re: /^(it|that creature|target creature|target creature an opponent controls|all creatures) (?:loses|lose) all abilities until end of turn\.?$/i,
+    build: m => ({ kind: 'loseAbilities', ...loseAbilitiesScope(m[1]) }) },
   // EDHREC cluster 257 — the grant form (Savage Alliance's trample mode).
   { re: /^creatures target player controls gain (.+?) until end of turn\.?$/i,
     build: m => { const parsed = parseKeywordList(m[1]); return parsed && !parsed.protection.length
@@ -9766,6 +9776,15 @@ const reflexiveSacrificePayoff = text => {
     .replace(/\bdraw X cards\b/gi, `draw cards equal to the sacrificed creature's ${sized[1].toLowerCase()}`);
   return out;
 };
+// EDHREC cluster 348 — whose abilities go: the words before "loses all abilities".
+const loseAbilitiesScope = words => {
+  const w = String(words || '').trim().toLowerCase();
+  if (w === 'it' || w === 'that creature') return { scope: 'it' };
+  if (w === 'all creatures') return { scope: 'all' };
+  if (/target (?:player|opponent) controls$/.test(w)) return { scope: 'targetPlayer', ...(/opponent/.test(w) ? { opponentOnly: true } : {}) };
+  return { scope: 'target', target: w.replace(/^target /, '') };
+};
+
 // EDHREC cluster 347 — the card types a hand pick admits: "noncreature,
 // nonland" (Duress), "nonland" (Thoughtseize), "creature or planeswalker"
 // (Despise); null when the words say more than types.
@@ -10097,6 +10116,13 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'fixedTargets', action: 'destroy', types: [perCasualtyTokens[2] ? `${perCasualtyTokens[2].trim().toLowerCase()} permanent` : 'permanent'],
         min: 0, max: toCount(perCasualtyTokens[1]), perCasualtyToken: token, raw: wholeText }];
   }
+  // EDHREC cluster 348 — Azure Beastbinder: "up to one target artifact,
+  // creature, or planeswalker an opponent controls loses all abilities until
+  // your next turn. If it's a creature, it also has base power and toughness
+  // 2/2 until your next turn."
+  { const bind = wholeText.match(/^up to one target (artifact, creature, or planeswalker) an opponent controls loses all abilities until your next turn\. If it['’]s a creature, it also has base power and toughness (\d+)\/(\d+) until your next turn\.?$/i);
+    if (bind) return [{ kind: 'loseAbilities', scope: 'target', target: `${bind[1].toLowerCase()} an opponent controls`, min: 0, untilNextTurn: true,
+      power: Number(bind[2]), toughness: Number(bind[3]), creatureOnlyBase: true, raw: wholeText }]; }
   // EDHREC cluster 347 — one player's graveyard exiled and counted: "Exile
   // all creature cards from target player's graveyard. You gain 3 life for
   // each card exiled this way." (Crypt Incursion), "exile target player's
@@ -15556,6 +15582,9 @@ const targetedSpecFor = (e) =>
 const HELPFUL_COUNTER_RE = /^(?:\+1\/\+1|shield|flying|first strike|double strike|deathtouch|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)$/i;
 
 const TARGETING_KINDS = {
+  // EDHREC cluster 348 — one target's abilities (Turn to Frog; Azure
+  // Beastbinder's "up to one"); "it" is aimed by the sentence before it.
+  loseAbilities: e => e.scope === 'target' ? { ...specFor({ ...e, target: e.target }), ...(e.min === 0 ? { min: 0, max: 1 } : {}) } : null,
   // EDHREC cluster 167 — the host the event named is no target (Hero's Blade).
   attachEntryEquipment:e=>e.scope==='subjectHost'?null:specFor(e),
   // EDHREC cluster 152 — Humble Defector's target opponent; Gilded Drake's
@@ -19763,6 +19792,27 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'SHUFFLE_LIBRARY', controller });
         break;
 
+      case 'loseAbilities': {
+        // EDHREC cluster 348 — "loses all abilities" until end of turn (or until
+        // its controller's next turn, Azure Beastbinder): a characteristics
+        // entry statics reads as the loss, with the base size, colour and
+        // creature type the card names, cleared by the same sweep as every
+        // until-end-of-turn characteristic.
+        if (!state) break;
+        const lossStatics = computeStatics(state);
+        const isCreature = c => /\bcreature\b/i.test(effectiveTypeLine(c, lossStatics));
+        const field = seat => (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && isCreature(c)).map(c => c.instanceId);
+        const ids = e.scope === 'all' ? liveSeats(state).flatMap(field)
+          : e.scope === 'targetPlayer' ? (seatsOf(state).includes(targetId) ? field(targetId) : [])
+            : (targetId && findPermanent(state, targetId) ? [targetId] : []);
+        if (!ids.length) break;
+        const sized = Number.isFinite(e.power) && (!e.creatureOnlyBase || ids.every(id => isCreature(findPermanent(state, id).card)));
+        out.push({ type: 'SET_TEMP_CHARACTERISTICS', cardIds: ids, loseAbilities: true,
+          ...(sized ? { power: e.power, toughness: e.toughness } : {}),
+          ...(e.color ? { colorOverride: [e.color] } : {}), ...(e.subtype ? { setSubtypes: [e.subtype] } : {}),
+          ...(e.untilNextTurn ? { untilNextTurn: true, controller } : {}) });
+        break;
+      }
       case 'graveyardExileCount': {
         // EDHREC cluster 347 — one target player's graveyard, or its creature
         // cards, exiled (Crypt Incursion, Canoptek Scarab Swarm), then life

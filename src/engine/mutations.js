@@ -6574,6 +6574,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ...(Array.isArray(mut.addTypes)?{addTypes:mut.addTypes}:{}),
             ...(Array.isArray(mut.addCreatureSubtypes)?{addCreatureSubtypes:mut.addCreatureSubtypes}:{}),
             ...(mut.allCreatureTypes?{allCreatureTypes:true}:{}),
+            // EDHREC cluster 348 — all abilities lost, maybe a colour and a creature type set (statics reads them).
+            ...(mut.loseAbilities?{loseAbilities:true}:{}),
+            ...(Array.isArray(mut.colorOverride)?{colorOverride:mut.colorOverride}:{}),
+            ...(Array.isArray(mut.setSubtypes)?{setSubtypes:mut.setSubtypes}:{}),
             ...(Number.isFinite(mut.power)&&Number.isFinite(mut.toughness)?{power:mut.power,toughness:mut.toughness}:{})};
           updated.entryOrdinal=timestamp;
           for(const key of battlefieldKeys(updated))updated[key]=(updated[key]||[]).map(c=>ids.has(c.instanceId)&&!c.phasedOut?

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster344';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-344-348', fixtures: ['edhrec-manlands-344', 'edhrec-copies-345', 'edhrec-players-346', 'edhrec-hands-347'] });
+const t = await openTable({ scenario: 'keywords-344-348', fixtures: ['edhrec-manlands-344', 'edhrec-copies-345', 'edhrec-players-346', 'edhrec-hands-347', 'edhrec-abilities-348'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const pickAbility = async (name, pattern, label) => {
   await t.cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);
@@ -130,4 +130,39 @@ try {
   assert.ok(['Grizzly Bears', 'Sol Ring'].every(n => s.ai2Hand.some(c => c.name === n)), 'both returned to AI2’s hand');
   await shot('347-rebuke');
   console.log("PASS 347b: River's Rebuke — the human casts it at AI2, whose Grizzly Bears and Sol Ring return to its hand.");
+
+  // 348a — Turn to Frog: the human aims it at the AI's Serra Angel, a 1/1
+  // blue Frog without flying until end of turn.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Turn to Frog'], battlefield: [], mana: { U: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel'] } });
+  await t.act("cast('Turn to Frog')");
+  await t.aimAt('Serra Angel', 'ai');
+  await t.progress(`!s.stack.length&&!p&&(s.aiBattlefield.find(c=>c.name==='Serra Angel')?.tempCharacteristics||[]).some(e=>e.loseAbilities)`, 'the Frog');
+  s = await t.raw(); t.noFallback(s);
+  const frog = await t.cdp.evaluate(`const c=window.__chuckle.state.aiBattlefield.find(c=>c.name==='Serra Angel');return {entry:(c.tempCharacteristics||[]).at(-1)};`);
+  assert.equal(frog.entry.power, 1, 'base 1/1');
+  assert.deepEqual(frog.entry.setSubtypes, ['Frog'], 'a Frog');
+  await shot('348-frog');
+  // The hover preview says what the printed text no longer does.
+  const at = await t.cdp.evaluate(`const el=[...document.querySelectorAll('.mtg-card-container')].find(e=>e.textContent.includes('Serra Angel'));if(!el)return null;el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};`);
+  await t.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(at.x), y: Math.round(at.y) });
+  await t.cdp.until(`return !!document.querySelector('[data-abilities-lost]');`, 5000, 'the preview');
+  const lost = await t.cdp.evaluate(`return document.querySelector('[data-abilities-lost]').textContent;`);
+  assert.match(lost, /lost all its abilities until end of turn — now Creature — Frog/, 'the preview names the loss');
+  await shot('348-frog-preview');
+  await t.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+  console.log("PASS 348a: Turn to Frog — the human makes the AI's Serra Angel a 1/1 blue Frog without its abilities.");
+
+  // 348b — Polymorphist's Jest: the human aims it at AI2, whose creatures
+  // lose all abilities and become 1/1 Frogs.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Polymorphist's Jest"], battlefield: [], mana: { U: 2, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai2: { ...t.base.ai2, battlefield: ['Shivan Dragon', 'Llanowar Elves'] } });
+  await t.act(`cast(${JSON.stringify("Polymorphist's Jest")})`);
+  await t.aimAt('AI2', 'ai2', 2);
+  await t.progress(`!s.stack.length&&!p&&s.ai2Battlefield.every(c=>(c.tempCharacteristics||[]).some(e=>e.loseAbilities))`, 'the Frogs');
+  s = await t.raw(); t.noFallback(s);
+  await shot('348-jest');
+  console.log("PASS 348b: Polymorphist's Jest — the human makes AI2's Shivan Dragon and Llanowar Elves 1/1 Frogs without their abilities.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

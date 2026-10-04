@@ -186,6 +186,15 @@ export default function CardPreview({ card, statics, sourceKey = '', setHovered 
           Has now: {grantedKeywordsNow(card, statics).join(', ')}
         </div>
       )}
+      {/* EDHREC cluster 348 — a permanent that has lost all its abilities
+          (Turn to Frog, Sudden Spoiling, a transform Aura): the printed text
+          above no longer applies, and its type may have changed. */}
+      {statics?.get?.(card.instanceId)?.losesAbilities&&(
+        <div data-abilities-lost="1" style={{background:'#2f1d10',border:'1px solid #ac8060',borderRadius:8,padding:'8px 12px',color:'#ffe3c5',fontSize:'.85rem'}}>
+          Has lost all its abilities{(card.tempCharacteristics||[]).some(e=>e?.loseAbilities&&!Number.isFinite(e.expiresAtTurn)) ? ' until end of turn'
+            : (card.tempCharacteristics||[]).some(e=>e?.loseAbilities) ? ' until a player’s next turn' : ''} — now {effectiveTypeLine(card, statics)}.
+        </div>
+      )}
       {statics?.get?.(card.instanceId)?.mustAttack&&(
         <div data-must-attack="1" style={{background:'#2f1d10',border:'1px solid #ac8060',borderRadius:8,padding:'8px 12px',color:'#ffe3c5',fontSize:'.85rem'}}>
           Attacks each combat if able.

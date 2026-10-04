@@ -1882,6 +1882,29 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // Resolve type-changing Auras before counter effects ask whether a target
   // is a Horror. Then blank suppressed sources in the scan's local view so
   // their static grants cannot continue to benefit other permanents.
+    // EDHREC cluster 348 — "loses all abilities" until end of turn or until a
+    // player's next turn (Turn to Frog, Sudden Spoiling, Merfolk Trickster,
+    // Azure Beastbinder): the characteristics entry the effect wrote, read
+    // here exactly as a transform Aura's loss is, with its colour and its
+    // creature type; the sweep that clears the entry ends the loss.
+    allPermanents.forEach(card => {
+      if (card.phasedOut) return;
+      for (const e of card.tempCharacteristics || []) {
+        if (!e?.loseAbilities) continue;
+        const rec = ensure(card.instanceId), at = Number(e.timestamp) || 0;
+        rec.losesAbilities = true;
+        rec.abilityLossSources = [...(rec.abilityLossSources || []), `temp:${card.instanceId}:${at}`];
+        rec.abilityLossAt = Math.max(rec.abilityLossAt ?? -1, at);
+        if (e.colorOverride) rec.colorOverride = e.colorOverride;
+        if (e.setSubtypes && at >= (rec.typeSetAt ?? -1)) {
+          // The card types stay; the creature types are replaced (Turn to Frog's Frog).
+          const [types, tail = ''] = effectiveTypeLine(card, out).split(/\s*[—–]\s*/);
+          const otherSubtypes = creatureTypeNames(card, out).reduce((line, type) => line.replace(new RegExp(`\\b${escapeRe(type)}\\b`, 'gi'), ' '), tail).trim().split(/\s+/).filter(Boolean);
+          rec.typeLineOverride = `${types.trim()} — ${[...e.setSubtypes, ...otherSubtypes].join(' ')}`;
+          rec.typeSetAt = at;
+        }
+      }
+    });
     // ---- 0.7.21 ZH — transform Auras on this side, host on either side ----
     allPermanents.forEach(source => {
       if (!source.attachedTo || source.phasedOut || out.get(source.instanceId)?.losesAbilities) return;

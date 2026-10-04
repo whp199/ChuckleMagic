@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.72.0: cluster 348 — Abilities lost
+(2026-10-04).** [The milestone](milestones/edhrec-abilities-348.md): Turn to
+Frog's, Ovinize's and Humble's blanked creatures, Sudden Spoiling's and
+Polymorphist's Jest's blanked boards, Merfolk Trickster's tapped target and
+Azure Beastbinder's until its caster's next turn, read as a transform Aura's
+loss is; the card preview says so. Top 3,000 2,791 → 2,792 executable, 5,509 →
+5,510 served rows; top 5,000 4,299 → 4,301 and 8,671 → 8,674. 15,818 passing
+tests plus one expected failure across 905 files; the browser drive and a
+four-seat Practice game (140 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.73.0.
+
 **Development checkpoint after 0.72.0: cluster 347 — Hands, boards and
 graveyards (2026-10-04).** [The milestone](milestones/edhrec-hands-347.md):
 Duress, Thoughtseize, Inquisition of Kozilek and Despise's picks from a
