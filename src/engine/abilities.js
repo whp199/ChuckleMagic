@@ -1941,6 +1941,9 @@ const EFFECT_TEMPLATES = [
   // and each of a type you control (Thrakkus the Butcher).
   {re:/^double (?:target creature's power|the power of target creature) until end of turn\.?$/i,
     build:()=>({kind:'doublePower',who:'target',target:'target creature'})},
+  // EDHREC cluster 322 — and one its controller controls (Mightform Harmonizer).
+  {re:/^double the power of target creature you control until end of turn\.?$/i,
+    build:()=>({kind:'doublePower',who:'target',target:'target creature you control'})},
   {re:/^double its power until end of turn\.?$/i,build:()=>({kind:'doublePower',who:'subject'})},
   {re:/^[Dd]ouble ([A-Z][\w' ,-]*?)'s power until end of turn\.?$/,build:m=>({kind:'doublePower',who:'self',on:m[1].trim()})},
   {re:/^double the power of each ([\w-]+) you control until end of turn\.?$/i,build:m=>({kind:'doublePower',who:'each',filter:m[1]})},
@@ -5964,7 +5967,8 @@ const EFFECT_TEMPLATES = [
       return parsed && !parsed.protection.length && xFrom ? { kind: 'selfPump', power: 'X', toughness: 'X', keywords: parsed.keywords, xFrom } : { kind: 'unparsed' }; }
   },
   {
-    re: /^this creature gets \+(x|\d+)\/\+(x|\d+) until end of turn(?:, where x is (.+?))?\.?$/i,
+    // EDHREC cluster 322 — "this token gets" on a token's own quoted line (Chocobo Racetrack's Birds).
+    re: /^this (?:creature|token) gets \+(x|\d+)\/\+(x|\d+) until end of turn(?:, where x is (.+?))?\.?$/i,
     build: (m) => {
       const hasX = /^x$/i.test(m[1]) || /^x$/i.test(m[2]);
       if (!hasX) {
@@ -7785,6 +7789,14 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     if (!powers.length) return false;
     const max = Math.max(...powers.map(x => x.power));
     return powers.some(x => x.seat === asSeat(controller, 'ai') && x.power === max);
+  }
+  // EDHREC cluster 322 — "if you control seven or more lands with different names" (The Necrobloom).
+  if (condition.kind === 'landsDifferentNames') {
+    if (!state) return false;
+    const statics = computeStatics(state);
+    const names = new Set((state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
+      .filter(c => !c.phasedOut && /\bland\b/i.test(effectiveTypeLine(c, statics))).map(c => c.name));
+    return names.size >= (condition.min || 0);
   }
   // EDHREC cluster 174 — "if your library has no cards in it".
   if (condition.kind === 'libraryEmpty') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).length === 0;
@@ -10138,6 +10150,22 @@ export const parseEffectAtoms = (right) => {
   const agniKai=wholeText.match(/^target creature you control fights target creature (you don'?t control|an opponent controls)\. if the creature the opponent controls is dealt excess damage this way, add that much \{([WUBRG])\}\.?$/i);
   if(agniKai)return [{kind:'fightPump',targets:['creature you control',`creature ${agniKai[1].toLowerCase().replace(/’/g,"'")}`],
     power:0,toughness:0,secondOptional:false,excessMana:agniKai[2].toUpperCase(),raw:wholeText}];
+  // EDHREC cluster 322 — "if there are cards exiled with this enchantment, put
+  // them into their owner's graveyard, then this enchantment deals that much
+  // damage to each opponent" (Valakut Exploration's end step).
+  if(/^if there are cards exiled with this (?:enchantment|artifact|creature|permanent), put them into their owners?['’]s? graveyards?, then this (?:enchantment|artifact|creature|permanent) deals that much damage to each opponent\.?$/i.test(wholeText))
+    return [{kind:'exiledWithToGraveyardBurn',raw:wholeText}];
+  // EDHREC cluster 322 — a token, or another "instead" when its controller
+  // has lands with N different names (The Necrobloom).
+  const namedLands=wholeText.match(/^(create an? .+? creature token)\. if you control (\w+) or more lands with different names, (create an? .+? creature token) instead\.?$/i);
+  if(namedLands){const plant=parseTokenSpec(namedLands[1]),zombie=parseTokenSpec(namedLands[3]),min=toCount(namedLands[2]);
+    if(plant&&zombie&&Number.isFinite(min))return [{kind:'conditional',condition:{kind:'landsDifferentNames',min},then:[zombie],otherwise:[plant],raw:wholeText}];}
+  // EDHREC cluster 322 — "you may have target player lose 3 life. If you do,
+  // put three +1/+1 counters on Ob Nixilis." Losing life is never better
+  // declined, so the target is chosen as it resolves and the counters follow.
+  const obNix=wholeText.match(/^you may have target player lose (\d+) life\. if you do, (put (?:a|an|one|two|three|four|five|\d+) \+1\/\+1 counters? on .+?)\.?$/i);
+  if(obNix){const counters=parseEffectAtoms(obNix[2]);
+    if(counters.length===1&&counters[0].kind==='counter')return [{kind:'life',amount:-Number(obNix[1]),who:'opponent',scope:'target',raw:wholeText},{...counters[0],raw:wholeText}];}
   // EDHREC cluster 321 — "Each player mills X cards. For each creature card
   // put into a graveyard this way, you create a tapped 2/2 black Zombie
   // creature token." (Dread Summons).
@@ -12206,7 +12234,8 @@ const classifyClause = (clause, card, index) => {
         // EDHREC cluster 288 — the Equipment payoffs read whole, both branches
         // (Andúril, Narsil Reforged; Andúril, Flame of the West; Blade of the Bloodchief).
         !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].otherwise?.length &&
-          ['cityBlessing','hostLegendary','hostSubtype'].includes(parseEffectAtoms(effectText)[0].condition?.kind)) &&
+          // EDHREC cluster 322 — and The Necrobloom's Zombie instead of its Plant.
+          ['cityBlessing','hostLegendary','hostSubtype','landsDifferentNames'].includes(parseEffectAtoms(effectText)[0].condition?.kind)) &&
         // EDHREC cluster 299 — Hazel of the Rootbloom's Squirrel: the copy's count, read whole.
         !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].ifSubtype)) {
       return {
@@ -14928,7 +14957,8 @@ const TARGETING_KINDS = {
   // the plain builder rather than the declining one.
   targetPumpGrant: specFor,
   // EDHREC cluster 137 — only the target form of a doubling is aimed.
-  doublePower: e => e.who === 'target' ? specFor({ ...e, target: 'creature' }) : null,
+  // EDHREC cluster 322 — "target creature you control" (Mightform Harmonizer) is its controller's.
+  doublePower: e => e.who === 'target' ? specFor({ ...e, target: /you control$/i.test(String(e.target || '')) ? 'creature you control' : 'creature' }) : null,
   // EDHREC cluster 289 — Heartless Act's and Glissa's counters.
   removeCountersTarget: specFor,
   // 0.7.19 — Underdark Rift's tuck. Rung-only for the EFFECT (the depth is a
@@ -15839,7 +15869,8 @@ export const soleSelfImpulse = (ability) => {
     if (effects[2].kind === 'token' && !Number.isFinite(effects[2].amount)) return null;
   } else if (effects.length !== 2) return null;
   if (effects[0].kind !== 'exileTopSelf') return null;
-  if (effects[1].kind !== 'playExiledWindow') return null;
+  // EDHREC cluster 322 — or "for as long as it remains exiled" (Valakut Exploration).
+  if (effects[1].kind !== 'playExiledWindow' && !(effects[1].kind === 'playExiledUnbounded' && effects.length === 2)) return null;
   // `toCount` returns the STRING 'X' for an X count, and Commune with Lava
   // ("exile the top X cards of your library") is in a shipped deck. Coercing
   // that to a number yields NaN, which slices ZERO cards — the card would
@@ -15858,7 +15889,8 @@ export const soleSelfImpulse = (ability) => {
     fromX,
     // EDHREC cluster 295 — and "until your next end step".
     // EDHREC cluster 310 — and "until you exile another card with this artifact".
-    duration: ['endOfNextTurn', 'untilNextEndStep', 'untilSourceExilesAnother'].includes(effects[1].duration) ? effects[1].duration : 'endOfTurn',
+    duration: effects[1].kind === 'playExiledUnbounded' ? 'unbounded'
+      : ['endOfNextTurn', 'untilNextEndStep', 'untilSourceExilesAnother'].includes(effects[1].duration) ? effects[1].duration : 'endOfTurn',
     verb: effects[1].verb === 'play' ? 'play' : 'cast',
     free: Boolean(effects[1].free),
     // 0.7.19 — both new members are present ONLY when true, the `hideaway`
@@ -19723,14 +19755,16 @@ export const toMutations = (ability, ctx = {}) => {
           // (Sarkhan's Unsealing): every opponent's face and permanents of
           // those kinds, served whole (a walker loses loyalty through the
           // creature hit's own planeswalker arm).
-          const oppAndTheirs = phrase.match(/^each opponent and each (creature(?: and planeswalker)?) they control$/i);
+          // EDHREC cluster 322 — and "… each planeswalker they control" alone
+          // (Omnath, Locus of Creation's third time).
+          const oppAndTheirs = phrase.match(/^each opponent and each (creature(?: and planeswalker)?|planeswalker) (?:they|you don'?t) control$/i);
           if (oppAndTheirs) {
             if (!state) break;
             const faces = seatsFor(e, { who: 'opponent', scope: subjectScopeOf('each opponent') }, 'damage');
             if (!faces) break;
-            const statics = computeStatics(state), walkers = /planeswalker/i.test(oppAndTheirs[1]);
+            const statics = computeStatics(state), walkers = /planeswalker/i.test(oppAndTheirs[1]), creatures = /creature/i.test(oppAndTheirs[1]);
             faces.forEach(seat => (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut &&
-              (/\bcreature\b/i.test(effectiveTypeLine(c, statics)) || (walkers && /\bplaneswalker\b/i.test(effectiveTypeLine(c, statics)))))
+              ((creatures && /\bcreature\b/i.test(effectiveTypeLine(c, statics))) || (walkers && /\bplaneswalker\b/i.test(effectiveTypeLine(c, statics)))))
               .forEach(c => out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: dmgAmount, sourceName: dmgSource?.name,
                 sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide })));
             faces.forEach(faceHit);
@@ -21239,6 +21273,19 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 314 — Archdruid's Charm's land find goes to the battlefield.
           ...(e.spec.landDestination ? { landDestination: e.spec.landDestination, landTapped: !!e.spec.landTapped } : {}) });
         break;
+      // EDHREC cluster 322 — Valakut Exploration's end step: the cards still
+      // exiled with it go to their owners' graveyards, and it deals that many
+      // damage to each opponent.
+      case 'exiledWithToGraveyardBurn': {
+        if (!state || !sourceCard?.instanceId) break;
+        const exiled = liveSeats(state).flatMap(seat => (state[zoneKey(seat, 'Exile')] || []).filter(c => c.exiledWith === sourceCard.instanceId));
+        if (!exiled.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard.name}": no cards are exiled with it — nothing happens.` }); break; }
+        exiled.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' }));
+        const live = findPermanent(state, sourceCard.instanceId);
+        opponentsOf(state, asSeat(controller, 'ai')).forEach(seat => out.push({ type: 'CHANGE_LIFE', target: seat, amount: -exiled.length, isDamage: true,
+          sourceCard: damageSourceSnapshot(live?.card || sourceCard), sourceSide: live?.seat || controller }));
+        break;
+      }
       // EDHREC cluster 321 — Dread Summons: each player mills the spell's X,
       // and a token for each creature card among what was milled (read off
       // the libraries' tops as it resolves).

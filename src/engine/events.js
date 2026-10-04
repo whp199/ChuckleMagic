@@ -211,6 +211,9 @@ const observesEtb = (listener, listenerController, event, state) => {
     if (/\bland\b|landfall/.test(c.split(',')[0])) {
       // Own-land triggers are emitted through landfall. Opponent-land
       // triggers use this ETB event and still obey its type/side checks.
+      // EDHREC cluster 322 — "Whenever a land enters" is every player's land
+      // (Zo-Zu the Punisher, Ankh of Mishra), its controller's own included.
+      if (/^whenever a land enters,/.test(c)) return /\bland\b/i.test(event.subject.typeLine || '');
       if (!/^whenever a land an opponent controls enters\b/.test(c)) return false;
       return event.controller !== listenerController && /\bland\b/i.test(event.subject.typeLine || '');
     }

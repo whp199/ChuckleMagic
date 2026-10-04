@@ -6980,7 +6980,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const popped = popStack(state);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${selfImpulseLog(shape, shape.amount)}`] },
-        [selfImpulseMutation(shape, state, controller, original.name, shape.amount),
+        [selfImpulseMutation(shape, state, controller, original.name, shape.amount, shape.duration === 'unbounded' ? original.instanceId : null),
           // EDHREC cluster 183 — Sword of Forge and Frontier's extra land.
           ...(shape.extraLand ? [{ type: 'EXTRA_LAND_DROP', controller, amount: shape.extraLand }] : []),
           ...(shape.tail ? toMutations({ effects: shape.tail }, { state, controller, sourceCard: original }) : [])],

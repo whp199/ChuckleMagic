@@ -4941,7 +4941,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             logs.push(`${labelFor(from)} exiles nothing${lib.length === 0 ? ' — the library is empty' : ''}.`);
             break;
           }
-          const taken = lib.slice(0, n).map(c => ({ ...c, ...(mut.faceDown ? { faceDown: true } : {}), ...(mut.returnAtOwnEnd ? { exileReturnId: generateInstanceId('exile_return') } : {}) }));
+          const taken = lib.slice(0, n).map(c => ({ ...c, ...(mut.faceDown ? { faceDown: true } : {}), ...(mut.returnAtOwnEnd ? { exileReturnId: generateInstanceId('exile_return') } : {}),
+            ...(mut.exiledWith ? { exiledWith: mut.exiledWith } : {}) }));
           if (mut.returnAtOwnEnd) updated.delayedDepartures = [...(updated.delayedDepartures || []), ...taken.map(c => ({
             action: 'handFromExile', ownEnd: true, controller: from, cardId: c.instanceId, exileReturnId: c.exileReturnId,
             sourceName: mut.sourceName || 'Delayed return', after: endStepKeyOf(updated, from)

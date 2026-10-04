@@ -189,6 +189,10 @@ const EVENT_PATTERNS = [
   // other trigger word at all; it is here for order-consistency, not conflict.
   [/\brolls? one or more dice\b/i, 'diceRolled'],
   [/whenever a land an opponent controls enters/i, 'etb'],
+  // EDHREC cluster 322 — and any player's land, the bare wording only (Zo-Zu
+  // the Punisher, Ankh of Mishra); "… enters the battlefield under your
+  // control" is landfall's.
+  [/^whenever a land enters$/i, 'etb'],
   [/whenever this land or another land you control enters|\blandfall\b|whenever a land\b[^,]*\benters\b/i, 'landfall'],
   [/at the beginning of [^,]*?upkeep/i, 'upkeep'],
   [/at the beginning of [^,]*?first main phase/i, 'firstMain'],

@@ -17,9 +17,22 @@ export const ORDINAL_WORD = { 1: 'first', 2: 'second', 3: 'third', 4: 'fourth', 
 const FIRST_RE = /\b(?:then )?if this is the (?:second|third|fourth|fifth) time this ability has resolved this turn, /i;
 const BRANCH_RE = /\b(?:then )?if (?:this is|it['’]s) the (second|third|fourth|fifth) time(?: this ability has resolved this turn)?, /gi;
 
+// EDHREC cluster 322 — the first time named too (Omnath, Locus of Creation:
+// "…, you gain 4 life if this is the first time this ability has resolved
+// this turn. If it's the second time, …"): the first time's effect is the
+// base, and each later branch replaces it.
+const FIRST_NAMED_RE = /^(.+?) if this is the first time this ability has resolved this turn\.\s+(?=if it['’]s the (?:second|third|fourth|fifth) time, )/i;
+
 /** The clause's base sentences and its branches ({ n, text, instead }), or null. */
 export const nthResolutionClause = (clause) => {
   const text = String(clause || '');
+  const named = FIRST_NAMED_RE.exec(text);
+  if (named) {
+    const rest = text.slice(named[0].length), starts = [...rest.matchAll(BRANCH_RE)];
+    if (!starts.length || starts[0].index !== 0) return null;
+    return { baseClause: `${named[1].trim()}.`, branches: starts.map((m, k) => ({ n: ORDINAL[m[1].toLowerCase()],
+      text: rest.slice(m.index + m[0].length, k + 1 < starts.length ? starts[k + 1].index : rest.length).trim(), instead: true })) };
+  }
   const first = text.search(FIRST_RE);
   if (first <= 0) return null;
   const rest = text.slice(first);

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster319';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-319-323', fixtures: ['edhrec-agent-319', 'edhrec-fights-320', 'edhrec-xspells-321'] });
+const t = await openTable({ scenario: 'keywords-319-323', fixtures: ['edhrec-agent-319', 'edhrec-fights-320', 'edhrec-xspells-321', 'edhrec-landfall-322'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Picks cards in the card-choice modal by id, then confirms.
 const pickCards = async ids => {
@@ -146,4 +146,31 @@ try {
   await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Hill Giant')&&s.ai2Life===${ai2Life - 3}`, 'three to each');
   s = await t.raw(); t.noFallback(s);
   console.log("PASS 321b: Jaya's Immolating Inferno — the human's X=3 kills the AI's Hill Giant and deals 3 to AI2.");
+
+  // 322a — Ob Nixilis, the Fallen: the human plays a Swamp and chooses the AI
+  // to lose 3 life; Ob Nixilis gets three +1/+1 counters.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Swamp'], battlefield: ['Ob Nixilis, the Fallen'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  s = await t.raw();
+  const aiLife = s.aiLife;
+  await t.act("playLand('Swamp')");
+  await t.progress(`!!s.pendingPlayerChoice||p?.kind==='choosePlayer'`, 'the player to lose 3');
+  await shot('322-ob-nixilis');
+  await t.cdp.evaluate("window.__chuckle.do.choosePlayer('ai');");
+  await t.progress(`!s.stack.length&&!p&&!s.pendingPlayerChoice&&s.aiLife===${aiLife - 3}`, 'the drain');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Ob Nixilis, the Fallen').counters['+1/+1'], 3, 'three counters');
+  console.log("PASS 322a: Ob Nixilis, the Fallen — the human's Swamp makes the AI lose 3, and Ob Nixilis gets three counters.");
+
+  // 322b — Mightform Harmonizer: the human plays a Forest and doubles their
+  // Hill Giant's power.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Forest'], battlefield: ['Mightform Harmonizer', 'Hill Giant'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("playLand('Forest')");
+  await t.progress(`p?.kind==='targeting'||p?.kind==='zoneTarget'||!!window.__chuckleFlags?.targeting`, 'the landfall target');
+  await t.act("target('Hill Giant','player')");
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Hill Giant')?.tempPower||0)===3`, 'the doubling');
+  s = await t.raw(); t.noFallback(s);
+  await shot('322-mightform');
+  console.log("PASS 322b: Mightform Harmonizer — the human's Forest doubles their Hill Giant's power to 6.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

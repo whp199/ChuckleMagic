@@ -154,8 +154,10 @@ describe('landfall classification (regression, shipped in 0.4.2)', () => {
     expect(triggerEventOf(ability.trigger)).toBe('landfall');
   });
 
-  it('still reads the bare wording', () => {
-    expect(triggerEventOf(trigOf('Whenever a land enters, draw a card.').trigger)).toBe('landfall');
+  // EDHREC cluster 322 — the bare wording is every player's land (Zo-Zu the
+  // Punisher, Ankh of Mishra): an entry the etb observer reads, not landfall.
+  it('reads the bare wording as any land entering', () => {
+    expect(triggerEventOf(trigOf('Whenever a land enters, draw a card.').trigger)).toBe('etb');
   });
 
   it('does NOT swallow ordinary enters-the-battlefield triggers', () => {

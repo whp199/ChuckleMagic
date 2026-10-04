@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.67.0: cluster 322 — landfall (2026-10-04).**
+[The milestone](milestones/edhrec-landfall-322.md): landfall: "Whenever a land
+enters" as every player's land (Zo-Zu the Punisher, Ankh of Mishra), Ob
+Nixilis, the Fallen's drain and counters, Mightform Harmonizer's doubled
+power, Chocobo Racetrack's self-pumping Birds, The Necrobloom's Plant or
+Zombie by differently named lands, Omnath, Locus of Creation's three
+resolutions a turn, and Valakut Exploration's unclocked exile and end-step
+burn. Top 3,000 2,768 → 2,770 executable, 5,453 → 5,456 served rows; top 5,000
+4,212 → 4,220 and 8,485 → 8,496. 15,262 passing tests plus one expected
+failure across 879 files; the browser drive and a four-seat Practice game (136
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 323.
+
 **Development checkpoint after 0.67.0: cluster 321 — X spells (2026-10-04).**
 [The milestone](milestones/edhrec-xspells-321.md): X spells: Banefire's "If X
 is 5 or more" read as it is countered and as its damage is dealt, Jaya's

@@ -15,6 +15,9 @@ export const selfImpulseMutation = (shape, state, controller, sourceName, amount
     type: 'EXILE_TOP',
     from: controller,
     amount,
+    // EDHREC cluster 322 — what this source exiled, for "cards exiled with
+    // this enchantment" (Valakut Exploration's end step).
+    ...(sourceId ? { exiledWith: sourceId } : {}),
     castPermission: {
       by: controller,
       maxMv: null,          // this shape never caps mana value; E12a's does
@@ -25,6 +28,8 @@ export const selfImpulseMutation = (shape, state, controller, sourceName, amount
       // artifact" (Unstable Amulet) has no clock: EXILE_TOP ends the older
       // permission when the same source exiles again.
       ...(shape.duration === 'untilSourceExilesAnother' && sourceId ? { lapsesWithSource: sourceId }
+        // EDHREC cluster 322 — "for as long as it remains exiled": no clock.
+        : shape.duration === 'unbounded' ? {}
         : { expiresAfterTurn: windowExpiry(state, controller, shape.duration) }),
       // EDHREC cluster 295 — "until your next end step" closes as it begins.
       ...(shape.duration === 'untilNextEndStep' ? { closesAtEndStep: true } : {})
