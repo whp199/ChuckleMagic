@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.68.0: cluster 324 — combat damage payoffs
+(2026-10-04).** [The milestone](milestones/edhrec-combat-324.md): combat
+damage payoffs: a combat damage trigger may begin "When" (RMS Titanic's
+Treasures) and name a comma list of subtypes (Spawning Kraken's 9/9); Ikra
+Shidiqi's lifegain for the connecting creature's toughness, Waterbender
+Ascension's draw at four quest counters read live, Xyris's draws for both
+players, and Vexing Radgull's rad counters or proliferate (the practice
+proliferate now grows an opponent's rad counters). Top 3,000 unchanged; top
+5,000 4,224 → 4,227 and 8,504 → 8,512. 15,312 passing tests plus one expected
+failure across 881 files; the browser drive and a four-seat Practice game (550
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 325.
+
 **Release 0.68.0 — Spies and Spellfire (2026-10-04).** [The release
 notes](milestones/spies-and-spellfire-0680.md): clusters 319 (Opposition
 Agent), 320 (fights and bites with riders), 321 (X spells), 322 (landfall) and

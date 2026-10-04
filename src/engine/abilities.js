@@ -7791,6 +7791,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     const max = Math.max(...powers.map(x => x.power));
     return powers.some(x => x.seat === asSeat(controller, 'ai') && x.power === max);
   }
+  // EDHREC cluster 324 — "if they don't have any rad counters" (Vexing Radgull): the damaged player.
+  if (condition.kind === 'damagedHasNoCounters') return !!state && !!condition.defender && !((Number(playerCountersOf(state, condition.defender)[condition.counterType]) || 0) > 0);
   // EDHREC cluster 322 — "if you control seven or more lands with different names" (The Necrobloom).
   if (condition.kind === 'landsDifferentNames') {
     if (!state) return false;
@@ -8336,6 +8338,12 @@ const parseSentence = (sentence, depth = 0) => {
         then: [{ kind: 'removeAllOwnCounters', counterType: ring[2].toLowerCase() },
           { kind: 'token', amount: toCount(ring[3]), name: ring[5], subtype: null, typeLine: `Token ${ring[4] ? 'Snow ' : ''}Artifact`, color: null, power: null, toughness: null, rulesText: ring[6] }],
         raw: sentence }]; }
+  // EDHREC cluster 324 — "Then if it has four or more quest counters on it,
+  // draw a card." (Waterbender Ascension): read live, after its counter.
+  { const threshold = sentence.match(/^[Tt]hen if it has (\w+) or more ([\w+/-]+) counters on it, (.+?)\.?$/);
+    const then = threshold && Number.isFinite(toCount(threshold[1])) ? parseEffectAtoms(threshold[3]) : [];
+    if (then.length && then.every(e => e.kind !== 'unparsed' && !(TARGETING_KINDS[e.kind] && e.target)))
+      return [{ kind: 'conditional', live: true, condition: { kind: 'selfCountersAtLeast', counterType: threshold[2].toLowerCase(), min: toCount(threshold[1]) }, then, raw: sentence }]; }
   // EDHREC cluster 182 — Nezahal, Primal Tide: "Exile Nezahal. Return it to
   // the battlefield tapped under its owner's control at the beginning of the
   // next end step." The name must be the card's own (ownGrants checks it).
@@ -10151,6 +10159,21 @@ export const parseEffectAtoms = (right) => {
   const agniKai=wholeText.match(/^target creature you control fights target creature (you don'?t control|an opponent controls)\. if the creature the opponent controls is dealt excess damage this way, add that much \{([WUBRG])\}\.?$/i);
   if(agniKai)return [{kind:'fightPump',targets:['creature you control',`creature ${agniKai[1].toLowerCase().replace(/’/g,"'")}`],
     power:0,toughness:0,secondOptional:false,excessMana:agniKai[2].toUpperCase(),raw:wholeText}];
+  // EDHREC cluster 324 — combat damage payoffs: "you gain life equal to that
+  // creature's toughness" (Ikra Shidiqi), "you and that player each draw that
+  // many cards" (Xyris), "sacrifice it and create that many Treasure tokens"
+  // (RMS Titanic).
+  if(/^you gain life equal to that creature['’]s toughness\.?$/i.test(wholeText))return [{kind:'life',who:'you',sign:1,per:1,xFrom:{kind:'subjectToughness'},raw:wholeText}];
+  if(/^you and that player each draw that many cards\.?$/i.test(wholeText))return [{kind:'drawSelfAndDamaged',amount:'thatMany',raw:wholeText}];
+  { const titanic=wholeText.match(/^sacrifice (?:it|this (?:creature|vehicle|artifact)) and (create that many .+? tokens?)\.?$/i);
+    const tokens=titanic?parseTokenSpec(titanic[1]):null;
+    if(tokens&&tokens.kind==='token')return [{kind:'sacrificeSelf',raw:wholeText},{...tokens,raw:wholeText}]; }
+  // EDHREC cluster 324 — "that player gets two rad counters if they don't
+  // have any rad counters. Otherwise, proliferate." (Vexing Radgull).
+  { const radgull=wholeText.match(/^(that player gets \w+ (\w+) counters?) if they don['’]t have any \2 counters\. otherwise, (.+?)\.?$/i);
+    const give=radgull?parseEffectAtoms(radgull[1]):[], otherwise=radgull?parseEffectAtoms(radgull[3]):[];
+    if(give.length===1&&give[0].kind!=='unparsed'&&otherwise.length&&otherwise.every(e=>e.kind!=='unparsed'))
+      return [{kind:'conditional',condition:{kind:'damagedHasNoCounters',counterType:radgull[2].toLowerCase()},then:give,otherwise,raw:wholeText}]; }
   // EDHREC cluster 323 — "that player exiles the top two cards of their
   // library. Until end of turn, you may play those cards without paying their
   // mana costs." (Fallen Shinobi): the damaged player's cards, for the controller.
@@ -11458,6 +11481,9 @@ const splitTriggerClause = (clause, card) => {
   // EDHREC cluster 145 (review) — Kozilek's Unsealing: "a creature spell with
   // mana value 4, 5, or 6" — the numbers' commas are not the boundary.
   masked = masked.replace(/\bspells? with (?:power|toughness|mana value) \d+(?:, \d+)+, or \d+\b/gi, (m) => m.replace(/,/g, '\u0001'));
+  // EDHREC cluster 324 — Spawning Kraken: "a Kraken, Leviathan, Octopus, or
+  // Serpent you control" — the subtype list's commas are not the boundary.
+  masked = masked.replace(/^[Ww]henever an? (?:[A-Z][\w-]+, )+or [A-Z][\w-]+ you control\b/, (m) => m.replace(/,/g, '\u0001'));
   const idx = masked.indexOf(',');
   if (idx === -1) return null;
   return {
@@ -18143,7 +18169,8 @@ export const toMutations = (ability, ctx = {}) => {
           }
           break;
         }
-        if (evaluateCondition(state, e.condition, controller, sourceCard)) {
+        // EDHREC cluster 324 — the damaged player a condition names (Vexing Radgull).
+        if (evaluateCondition(state, e.condition?.kind === 'damagedHasNoCounters' ? { ...e.condition, defender: ctx.damaged ?? ctx.defender ?? null } : e.condition, controller, sourceCard)) {
           emit(e.then || []);
         } else if (e.otherwise?.length) {
           // EDHREC cluster 144 — "Otherwise, …" (Cosmos Elixir).
@@ -21334,6 +21361,16 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 314 — Archdruid's Charm's land find goes to the battlefield.
           ...(e.spec.landDestination ? { landDestination: e.spec.landDestination, landTapped: !!e.spec.landTapped } : {}) });
         break;
+      // EDHREC cluster 324 — Xyris: its controller and the damaged player each
+      // draw the damage it dealt.
+      case 'drawSelfAndDamaged': {
+        const n = Number.isFinite(ctx.eventAmount) ? ctx.eventAmount : Number.isFinite(ctx.amount) ? ctx.amount : Number(ctx.payload?.damage ?? ctx.payload?.amount);
+        if (!(n > 0)) break;
+        const damaged = ctx.damaged ?? ctx.defender ?? null;
+        out.push({ type: 'DRAW_CARDS', controller, amount: n });
+        if (damaged && damaged !== asSeat(controller, 'ai')) out.push({ type: 'DRAW_CARDS', controller: damaged, amount: n });
+        break;
+      }
       // EDHREC cluster 323 — another player's top cards exiled for the
       // controller to play or cast this turn: the damaged player's (Fallen
       // Shinobi, free) or each opponent's (Stolen Strategy, any colour).

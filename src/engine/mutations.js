@@ -4455,9 +4455,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             .flatMap(seat => (updated[zoneKey(seat, 'Battlefield')] || []).filter(hasCounters));
           const harmful = (c) => Object.entries(normalizeCounters(c)).every(([k, n]) => n === 0 || /^-\d+\/-\d+$|^(stun|finality|shield-breaking)$/i.test(k));
           const players = playerCounterChoices(updated);
+          // EDHREC cluster 324 — an opponent's rad counters hurt them too (Vexing Radgull).
           const playerPolicy = players.filter(c => c.owner === who
-            ? !playerCountersOf(updated, who).poison
-            : playerCountersOf(updated, c.owner).poison > 0);
+            ? !playerCountersOf(updated, who).poison && !playerCountersOf(updated, who).rad
+            : playerCountersOf(updated, c.owner).poison > 0 || playerCountersOf(updated, c.owner).rad > 0);
           const policy = [...own, ...theirs.filter(harmful), ...playerPolicy].map(c => c.instanceId);
           const proliferateIds = (ids) => {
             const inner = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },

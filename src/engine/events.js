@@ -830,7 +830,8 @@ const combatDamageWatches = (listener, subject, sameSide) => {
   // damageDealt event's (Psychic Frog, Grateful Apparition); read here too it
   // stacked a second, unmatched item beside the real trigger.
   const fullText = withoutEmblemQuotes(listener?.rulesText);
-  const clauseMatches = [...fullText.matchAll(/whenever [^.\n]*?deals combat damage to a player(?! or planeswalker)[^.\n]*/gi)];
+  // EDHREC cluster 324 — and "When RMS Titanic deals combat damage to a player".
+  const clauseMatches = [...fullText.matchAll(/when(?:ever)? [^.\n]*?deals combat damage to a player(?! or planeswalker)[^.\n]*/gi)];
   const clauses = clauseMatches.map(m => m[0]);
   // EDHREC cluster 142 — a self clause INSIDE a quotation an Aura or
   // Equipment grants its creature ("Enchanted creature has "Whenever this
@@ -862,8 +863,8 @@ const combatDamageWatches = (listener, subject, sameSide) => {
       return isSelf || (!!listener?.attachedTo && !!subject && subject.instanceId === listener.attachedTo);
     // A SELF clause ("Whenever this creature…", "Whenever Lathril…") matches
     // only the card itself.
-    const selfShaped = /^whenever (?:this |[^,]*\bthis )/.test(c) ||
-      selfNames.some(n => new RegExp(`^whenever ${n}\\b`, 'i').test(clause));
+    const selfShaped = /^when(?:ever)? (?:this |[^,]*\bthis )/.test(c) ||
+      selfNames.some(n => new RegExp(`^when(?:ever)? ${n}\\b`, 'i').test(clause));
     if (selfShaped) return isSelf;
     // EDHREC — equipped/enchanted is the permanent the Equipment or Aura is
     // on: `attachedTo` names it (equipment.js, auras.js), and an unattached
@@ -884,7 +885,8 @@ const combatDamageWatches = (listener, subject, sameSide) => {
     // creature/permanent noun is any of them; anything else is a subtype the
     // subject must carry — without this the Captain mills for every creature
     // rather than every Horror.
-    const m = c.match(/whenever\s+(?:one or more\s+)?(?:another\s+|a\s+|an\s+)?([\w' -]{0,48}?)\s*deals combat damage to a player/);
+    // EDHREC cluster 324 — and a subtype list with commas (Spawning Kraken).
+    const m = c.match(/whenever\s+(?:one or more\s+)?(?:another\s+|a\s+|an\s+)?([\w' ,-]{0,64}?)\s*deals combat damage to a player/);
     if (!m) return false;
     let noun = m[1].replace(/\byou control\b|\ban opponent controls\b/g, '').trim();
     // EDHREC cluster 123 — a keyword qualifier ("a creature you control with
@@ -896,7 +898,7 @@ const combatDamageWatches = (listener, subject, sameSide) => {
     }
     // EDHREC cluster 246 — "a Goblin or Rogue you control" (Auntie's Snitch):
     // either noun will do.
-    return noun.split(/\s+or\s+/).some(alternative => {
+    return noun.split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean).some(alternative => {
       const words = alternative.split(/\s+/).filter(w =>
         w && !['creature', 'creatures', 'permanent', 'permanents', 'source', 'sources'].includes(w));
       return words.every(w => new RegExp(`\\b${escapeRe(w.replace(/s$/, ''))}s?\\b`, 'i').test(subjectTypes));
