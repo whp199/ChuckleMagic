@@ -10,7 +10,20 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.73.0 — Frogs and Forgeries** brings manlands that grow as they
+Version **0.74.0 — Digs and Dominions** brings picks from the top of the
+library (Karumonix, the Rat King, Winota, Joiner of Forces, Genesis Ultimatum,
+Trail of Crumbs, Horn of the Mark); death triggers that read the creature that
+died (the God-Eternals, Lifeblood Hydra, Essence Channeler, Death's Presence,
+Rakdos Joins Up); effects on each player or on whoever's step it is (Seizan,
+Perverter of Truth, Braids, Cabal Minion, Fevered Visions, Burning Inquiry,
+Heartless Hidetsugu); triggers on a cast spell (Memory Erosion, Rug of
+Smothering, Lord of the Nazgûl, Ichormoon Gauntlet, Lurking Predators,
+Cori-Steel Cutter); and commander abilities that work from the command zone
+(Edgar Markov, Arahbo, Roar of the World, Inalla, Archmage Ritualist, Oloro,
+Ageless Ascetic, Hellkite Courser) ([release
+notes](docs/milestones/digs-and-dominions-0740.md)).
+
+Version 0.73.0 — Frogs and Forgeries brought manlands that grow as they
 attack and base sizes until end of turn (Raging Ravine, Den of the Bugbear,
 Lair of the Hydra, Cactus Preserve, Allosaurus Shepherd, Biomass Mutation);
 copies that keep their own name (Silent Hallcreeper, For the Common Good,
@@ -248,9 +261,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.73.0 includes Commander rules clusters 109–348, the card menu, the
+Version 0.74.0 includes Commander rules clusters 109–353, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/frogs-and-forgeries-0730.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/digs-and-dominions-0740.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

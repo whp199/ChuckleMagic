@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.74.0 — Digs and Dominions (2026-10-04).** [The release
+notes](milestones/digs-and-dominions-0740.md): clusters 349 (digs), 350 (last
+breaths), 351 (each player), 352 (spell watchers) and 353 (the command zone).
+Validation: 15,929 passing tests plus one expected failure across 910 files.
+All ten browser flows pass; every cluster's four-seat Practice game passed
+with zero stalls or validator refusals. Lint has no errors and one existing
+hook warning; build and included-precon checks pass. The coverage comparisons
+have no card or ability regressions. The top 5,000 goes from 4,301 to 4,325
+executable buckets and from 8,674 to 8,712 served rows. The fixed top 1,000
+has 995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000
+has 2,795/3,000 and 5,515/5,903; the presets 546/553 and 987/993; the supplied
+corpus 301/310 and 554/584. Publication status is in release/STATUS-0.74.0.md.
+Next: clusters 354–358 toward 0.75.0, after a pause.
+
 **Development checkpoint after 0.73.0: cluster 353 — Command zone
 (2026-10-04).** [The milestone](milestones/edhrec-command-353.md): commander
 abilities that work from the command zone — eminence (Edgar Markov's Vampires,
