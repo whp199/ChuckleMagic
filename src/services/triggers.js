@@ -393,11 +393,26 @@ const UNTAPS_ON_OTHERS_RE = /\buntap this (?:artifact|creature|permanent|land) d
 // EDHREC cluster 282 — and a colour-qualified class: Murkfiend Liege's "all
 // green and/or blue creatures you control" (`untapsAllColorsOf`).
 const UNTAPS_ALL_ON_OTHERS_RE = /^untap (?:all|each) (?:((?:white|blue|black|red|green)(?:(?:,| and\/or| or| and) (?:white|blue|black|red|green))*) )?(permanents?|artifacts?|creatures?|lands?) you control during each other player['’]s untap step\.?$/i;
-export const untapsAllOnOthersServed = (sentence) => UNTAPS_ALL_ON_OTHERS_RE.test(String(sentence || '').trim());
+// EDHREC cluster 334 — "As long as there are four or more quest counters on
+// this enchantment, untap all creatures you control during each other
+// player's untap step." (Quest for Renewal): the class only while the source
+// holds that many counters.
+const COUNTER_GATE_RE = /^as long as there are (\w+) or more ([\w+/-]+) counters on this (?:enchantment|artifact|creature|permanent), (.+)$/i;
+const GATE_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const gatedLine = (line, card = null) => {
+  const text = String(line || '').trim(), m = text.match(COUNTER_GATE_RE);
+  if (!m) return text;
+  const need = GATE_WORDS[m[1].toLowerCase()] ?? Number(m[1]);
+  if (!Number.isFinite(need)) return null;
+  if (!card) return m[3];
+  const counters = card.counters && typeof card.counters === 'object' ? Number(card.counters[m[2].toLowerCase()]) || 0 : 0;
+  return counters >= need ? m[3] : null;
+};
+export const untapsAllOnOthersServed = (sentence) => UNTAPS_ALL_ON_OTHERS_RE.test(gatedLine(sentence) || '');
 /** The class word ('permanents' | 'artifacts' | 'creatures' | 'lands') the card untaps at each other player's untap step, or null. */
 export const untapsAllDuringOthersUntap = (card) => {
   for (const line of String(card?.rulesText || '').split('\n')) {
-    const m = line.trim().match(UNTAPS_ALL_ON_OTHERS_RE);
+    const m = (gatedLine(line, card) || '').match(UNTAPS_ALL_ON_OTHERS_RE);
     if (m) return m[2].toLowerCase().replace(/s?$/, 's');
   }
   return null;
@@ -405,7 +420,7 @@ export const untapsAllDuringOthersUntap = (card) => {
 /** The colours that class is limited to ([] when none): Murkfiend Liege's green and/or blue. */
 export const untapsAllColorsOf = (card) => {
   for (const line of String(card?.rulesText || '').split('\n')) {
-    const m = line.trim().match(UNTAPS_ALL_ON_OTHERS_RE);
+    const m = (gatedLine(line, card) || '').match(UNTAPS_ALL_ON_OTHERS_RE);
     if (m) return m[1] ? m[1].toLowerCase().match(/white|blue|black|red|green/g) : [];
   }
   return [];

@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.70.0: cluster 334 — Untaps (2026-10-04).**
+[The milestone](milestones/edhrec-untaps-334.md): an untap of several targets
+(Tezzeret the Seeker, Teferi, Temporal Archmage), a delayed untap of lands and
+a tuck third from the top (Teferi, Hero of Dominaria), total toughness as a
+board condition (Betor, Kin to All), a counter-gated untap during each other
+player's untap step (Quest for Renewal), a trigger's untap mode collapsed to
+its announced form (Pip-Boy 3000), and split second no longer hiding a spell's
+modes (Siege Smash). Top 3,000 5,485 → 5,487 served rows (2,779 executable,
+unchanged); top 5,000 4,256 → 4,258 and 8,589 → 8,597. 15,572 passing tests
+plus one expected failure across 891 files; the browser drive and a four-seat
+Practice game (99 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 335.
+
 **Release 0.70.0 — Blocks and Bounties (2026-10-04).** [The release
 notes](milestones/blocks-and-bounties-0700.md): clusters 329 (Treasure
 makers), 330 (blocking restrictions), 331 (counter payoffs), 332 (copies) and

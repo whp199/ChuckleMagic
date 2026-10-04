@@ -2803,6 +2803,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         `[Delayed] ${labelFor(controller)} ${record.action==='exile'?'exiles':'sacrifices'} ${targets.length} token(s) created by "${record.sourceName}".`]},
         targets.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:record.action==='exile'?'exile':'graveyard',...(record.action==='sacrifice'?{sacrifice:true}:{})})),controller,ctx)};
     }
+    // EDHREC cluster 334 — Teferi, Hero of Dominaria: up to N of its controller's lands.
+    if(record.action==='untapLands'){
+      const muts=toMutations({effects:[{kind:'untapLands',amount:record.amount}]},{controller,state,sourceCard:{name:record.sourceName}});
+      return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+        `[Delayed] "${record.sourceName}": ${labelFor(controller)} untaps up to ${record.amount} lands.`]},muts,controller,ctx)};
+    }
     if(record.action==='return'){
       const target=(state[zoneKey(controller,'Graveyard')]||[]).find(c=>c.instanceId===record.cardId&&c.graveyardObjectId===record.graveyardObjectId);
       if(!target)return declineWith(`"${card.name}" cannot find the same card in its owner's graveyard.`);
@@ -3197,6 +3203,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       : fixedTargets.action==='bounce' ? ids.map(cardId=>({type:'MOVE_CARD',cardId,to:'hand'}))
       // EDHREC cluster 245 — Elder Deep-Fiend taps them; Twisted Riddlekeeper
       // puts a stun counter on each as well.
+      // EDHREC cluster 334 — an untap of several targets.
+      : fixedTargets.action==='untap' ? ids.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:false}))
       : fixedTargets.action==='tap' ? ids.flatMap(cardId=>[{type:'TAP_UNTAP_CARD',cardId,tapped:true},
         ...(fixedTargets.stun?[{type:'ADD_COUNTER',cardId,amount:fixedTargets.stun,counterType:'stun'}]:[])])
       // EDHREC cluster 331 — Deepglow Skate: each kind of counter on each target, doubled.

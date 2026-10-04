@@ -6170,9 +6170,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // step" record written by an effect (The Scarab God's return to hand).
         case 'SCHEDULE_DELAYED_DEPARTURE': {
           // EDHREC cluster 323 — or a sweep of what a source exiled (Glimpse the Impossible).
-          if (!mut.record?.cardId && !mut.record?.exiledWith) break;
+          // EDHREC cluster 334 — or an untap of lands, which names no card (Teferi, Hero of Dominaria).
+          if (!mut.record?.cardId && !mut.record?.exiledWith && mut.record?.action !== 'untapLands') break;
           updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), { ...mut.record, controller: asSeat(mut.record.controller || controller, 'ai') }] };
-          logs.push(mut.record.action === 'exiledWithToGraveyardTokens'
+          logs.push(mut.record.action === 'untapLands'
+            ? `[Delayed] "${mut.record.sourceName}": at the beginning of the next end step, up to ${mut.record.amount} lands untap.`
+            : mut.record.action === 'exiledWithToGraveyardTokens'
             ? `[Delayed] "${mut.record.sourceName || 'The spell'}": at the beginning of the next end step, the cards still exiled go to the graveyard.`
             : `[Delayed] "${mut.record.sourceName || 'The card'}" returns to its owner's hand at the beginning of the next end step.`);
           break;

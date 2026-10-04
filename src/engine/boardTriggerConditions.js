@@ -86,6 +86,9 @@ const parameterized=[
  [/^if you control no (artifacts|creatures|enchantments|lands|planeswalkers),\s*(.+)$/i,'noneControlled',m=>({type:m[1].toLowerCase().replace(/s$/,'')})],
  [/^if another ([A-Z][a-z]+) entered the battlefield under your control this turn,\s*(.+)$/,'typeEnteredThisTurn',m=>({type:m[1]})],
  [/^if that player has (\w+) or fewer cards in hand,\s*(.+)$/i,'subjectHandAtMost',m=>({max:num(m[1])})],
+ // EDHREC cluster 334 — Betor, Kin to All: "if creatures you control have
+ // total toughness 10 or greater".
+ [/^if creatures you control have total toughness (\w+) or greater,\s*(.+)$/i,'totalToughness',m=>({min:num(m[1])})],
  // …and Liliana's Contract's "four or more Demons with different names".
  [/^if you control (\w+) or more ([A-Z][a-z]+)s with different names,\s*(.+)$/,'distinctNamedType',m=>({min:num(m[1]),type:m[2]})]
 ];
@@ -126,6 +129,12 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
   return (state.entriesThisTurn?.[controller]||[]).some(e=>e.instanceId!==source?.instanceId&&new RegExp(`\\b${params.type}\\b`).test(e.typeLine||''));
  }
  if(kind==='attacked')return (state.attackedWithThisTurn?.[controller]||0)>0;
+ // EDHREC cluster 334 — the creatures' total toughness, now.
+ if(kind==='totalToughness'){
+  const statics=computeStatics(state);
+  return (state[zoneKey(controller,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics)))
+   .reduce((n,c)=>n+(Number(effectiveStats(state,c).toughness)||0),0)>=params.min;
+ }
  const life=side=>state[zoneKey(side,'Life')]??0;
  if(kind==='lifeAtLeast')return life(controller)>=params.min;
  if(kind==='lifeOverStarting'){const start=state.startingLife?.[controller];return life(controller)>=(Number.isFinite(start)?start:40)+params.over;}

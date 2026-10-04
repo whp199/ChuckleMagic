@@ -63,7 +63,7 @@ import {canChooseDraw} from './drawLimits';
 import {powerTriggerShape} from './powerTriggerShape';
 import {powerBlockRestrictionOf,powerTriggerDoublerOf} from './powerStaticShape';
 import {counterChoiceShape} from './counterChoiceShape';
-import {boardTriggerCondition} from './boardTriggerConditions';
+import {boardTriggerCondition,boardTriggerConditionHolds} from './boardTriggerConditions';
 import {playerHasMost} from './playerMetrics';
 import {selfTapDamage,selfManaTapToken} from './tappedTriggerShape';
 import {drawAfterShape,drawAfterTargetSpec} from './drawAfterShape';
@@ -5448,6 +5448,19 @@ const EFFECT_TEMPLATES = [
   // downside mode, so declining is never right and the count is capped by how
   // many are actually tapped. What the player would still choose is WHICH —
   // see the picker note in toMutations.
+  // EDHREC cluster 334 — Teferi, Hero of Dominaria's +1: "At the beginning of
+  // the next end step, untap up to two lands." (a delayed trigger,
+  // engine/delayedDepartures.js).
+  {
+    re: /^at the beginning of the next end step, untap up to (\w+) lands?\.?$/i,
+    build: (m) => { const n = toCount(m[1]); return n === null ? { kind: 'unparsed' } : { kind: 'delayedUntapLands', amount: n }; }
+  },
+  // EDHREC cluster 334 — Teferi, Hero of Dominaria's −3: "Put target nonland
+  // permanent into its owner's library third from the top." (the tuck's depth).
+  {
+    re: /^put target (nonland permanent|permanent|creature|artifact|enchantment|planeswalker) into its owner['’]s library (second|third) from the top\.?$/i,
+    build: (m) => ({ kind: 'tuckTarget', target: m[1].toLowerCase(), depth: m[2].toLowerCase() === 'second' ? 2 : 3 })
+  },
   {
     re: /^untap up to (\w+) lands?(?: you control)?$/i,
     build: (m) => {
@@ -6766,8 +6779,9 @@ function parseSearchSpec(filterPhrase, sentence) {
  * ordered correctly across the request/mutation split, so it refuses.
  */
 export const soleModalClause = (card) => {
+  // EDHREC cluster 334 — split second is how the spell is cast (Siege Smash).
   const all = compileAbilities(card).filter(a =>
-    a.kind !== 'property' && a.kind !== 'altCast' && a.kind !== 'additionalCost');
+    a.kind !== 'property' && a.kind !== 'altCast' && a.kind !== 'additionalCost' && !(a.kind === 'static' && a.keyword === 'splitSecond'));
   if (all.length !== 1) return null;
   const modal = all[0];
   if (modal.kind !== 'modal' || modal.confidence === 'unparsed') return null;
@@ -6965,8 +6979,9 @@ const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode 
   const grant=mode.effects?.length===1&&mode.effects[0].kind==='fixedTargets'&&mode.effects[0].action==='grantKeywords'&&mode.effects[0];
   if(grant)return {...grant,zone:'battlefield',hint:'creatures',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
   // EDHREC cluster 317 — a mode that taps one or two targets (Amazing Acrobatics).
-  const tapping=mode.effects?.length===1&&mode.effects[0].kind==='fixedTargets'&&mode.effects[0].action==='tap'&&!mode.effects[0].stun&&mode.effects[0];
-  if(tapping)return {...tapping,zone:'battlefield',hint:tapping.types.join(' or '),action:'tap',
+  // EDHREC cluster 334 — or untaps them (Pip-Boy 3000's Check Map).
+  const tapping=mode.effects?.length===1&&mode.effects[0].kind==='fixedTargets'&&['tap','untap'].includes(mode.effects[0].action)&&!mode.effects[0].stun&&mode.effects[0];
+  if(tapping)return {...tapping,zone:'battlefield',hint:tapping.types.join(' or '),action:tapping.action,...(tapping.action==='untap'?{beneficialTarget:true}:{}),
     legal:(card,statics)=>tapping.types.some(type=>new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(card,statics)))};
   const redirect=changeTargetSpec(mode);if(redirect)return redirect;
   // EDHREC cluster 115 — a mode that copies a target stack object (Return the Favor).
@@ -7929,6 +7944,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     const live = findPermanent(state, sourceCard.instanceId)?.card;
     return !!live && !live.phasedOut && (Number(effectiveStats(state, live).power) || 0) >= condition.min;
   }
+  // EDHREC cluster 334 — a board condition of the trigger table (Betor's total toughness).
+  if (condition.kind === 'board') return !!state && boardTriggerConditionHolds(condition.board, { state, controller: asSeat(controller, 'ai'), sourceCard }, condition.params || {});
   // EDHREC cluster 193 — compare the damaged player with every other live
   // player, including this ability's controller. Ties do not qualify.
   if (condition.kind === 'playerMost') return playerHasMost(state, condition.defender, condition.metric);
@@ -8314,6 +8331,16 @@ const parseSentence = (sentence, depth = 0) => {
       const then = parseSentence(strong[3], depth + 1);
       if (then.length && !then.some(a => a.kind === 'unparsed'))
         return [{ kind: 'conditional', live: true, condition: { kind: 'sourcePowerAtLeast', min: Number(strong[2]), on: strong[1] }, then, raw: sentence }];
+    } }
+  // EDHREC cluster 334 — "Then if creatures you control have total toughness
+  // 20 or greater, untap each creature you control." (Betor, Kin to All): a
+  // board condition the trigger table reads, as the instruction resolves.
+  { const then = sentence.match(/^[Tt]hen (if .+)$/);
+    const board = then && depth < 6 ? boardTriggerCondition(then[1].replace(/\.$/, '')) : null;
+    if (board?.params && board.kind === 'totalToughness') {
+      const effects = parseSentence(board.effect, depth + 1);
+      if (effects.length && !effects.some(a => a.kind === 'unparsed'))
+        return [{ kind: 'conditional', live: true, condition: { kind: 'board', board: board.kind, params: board.params }, then: effects, raw: sentence }];
     } }
   // "draw a card for each equipped attacking creature you control" (Cloud, Ex-SOLDIER's attack).
   if (/^draw a card for each equipped attacking creature you control\.?$/i.test(sentence))
@@ -9719,6 +9746,11 @@ export const parseEffectAtoms = (right) => {
   // counter on each of them." (Twisted Riddlekeeper): the counted-target
   // session, tapping.
   // EDHREC cluster 317 — and "one or two" (Amazing Acrobatics' mode).
+  // EDHREC cluster 334 — "Untap up to two target artifacts" (Tezzeret the
+  // Seeker), "up to four target permanents" (Teferi, Temporal Archmage).
+  { const untapMany = wholeText.match(/^untap ((?:up to )?(?:one or two|two|three|four|five|six|\d+)) target ([a-z ,/]+?)\.?$/i);
+    const types = untapMany && multiTargetTypes(untapMany[2]);
+    if (types) return [{ kind: 'fixedTargets', action: 'untap', ...multiTargetRange(untapMany[1]), types, raw: wholeText }]; }
   { const tapMany = wholeText.match(/^tap ((?:up to )?(?:one or two|two|three|four|five|six|\d+)) target ([a-z ,/]+?)(\.\s*put a stun counter on each of them)?\.?$/i);
     const types = tapMany && multiTargetTypes(tapMany[2]);
     if (types) return [{ kind: 'fixedTargets', action: 'tap', ...multiTargetRange(tapMany[1]), types, ...(tapMany[3] ? { stun: 1 } : {}), raw: wholeText }]; }
@@ -14203,6 +14235,11 @@ const classifyModal = (clause, card, index) => {
     (!decisionModes.length || (!clause.condition && (clause.choose === 1 || clause.spree) && !clause.bothIfCommander && !clause.modeBonus && !clause.repeatModes &&
       decisionModes.every(m => m.effects.length === 1)));
   if (anotherTarget) allReadable = false;
+  // EDHREC cluster 334 — a trigger's mode that untaps several targets
+  // (Pip-Boy 3000's Check Map): the resolution-time modal path aims one target
+  // per mode, so such a modal collapses to its announced mode instead, whose
+  // targets are announced with it.
+  if (clause.condition && modes.some(m => m.effects.some(e => e.kind === 'fixedTargets' && e.action === 'untap'))) allReadable = false;
   // EDHREC cluster 135 — a mode a trigger rung serves when it is the whole
   // ability: every atom emits and any target has a trigger spec, or the mode is
   // a fight, a finite self-impulse or a finite look-pick. A closed list: a
@@ -17425,6 +17462,18 @@ export const distributeCountersSpec = (ability) => {
     legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) };
 };
 
+// EDHREC cluster 334 — "Untap up to two target artifacts" (Tezzeret the
+// Seeker), "up to four target permanents" (Teferi, Temporal Archmage): the
+// ability's only effect, none to `max` targets of the printed types.
+export const untapTargetsSpec = (ability) => {
+  const e = ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets' && ability.effects[0].action === 'untap' ? ability.effects[0] : null;
+  if (!e) return null;
+  const admits = (card, statics) => { const line = effectiveTypeLine(card, statics); return e.types.some(t => t === 'permanent' ||
+    (t === 'nonland permanent' ? !/\bland\b/i.test(line) : new RegExp(`\\b${t}\\b`, 'i').test(line))); };
+  return { zone: 'battlefield', min: e.min, max: e.max, beneficialTarget: true, untapping: true,
+    hint: `${e.min === 0 ? 'up to ' : ''}${e.max} ${e.types.map(t => `${t}s`).join(' or ')}`, legal: admits };
+};
+
 // EDHREC cluster 313 — Tataru Taru offers a draw to the opponent it targets.
 export const offeredDrawPlayerSpec = ability => (ability?.effects || []).some(x => x.kind === 'offeredDraw')
   ? { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false } : null;
@@ -17453,6 +17502,7 @@ export const triggerTargetSpec = (ability, source = null) => {
   { const chosen = chosenManaPlayerSpec(ability) || offeredDrawPlayerSpec(ability) || searchPlayerSpec(ability); if (chosen) return chosen; }
   if(counterStorageShape(ability)?.kind==='moveSelfCounters')return {hint:'creature',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
   const distribute = distributeCountersSpec(ability); if (distribute) return distribute;
+  const untapping = untapTargetsSpec(ability); if (untapping) return untapping;
   const copy = targetedCopySpec(ability); if (copy) return copy;
   const drawAfter=drawAfterTargetSpec(ability);if(drawAfter)return drawAfter;
   const reveal=revealedHandTargetSpec(ability);if(reveal)return reveal;
@@ -19605,6 +19655,8 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'fixedTargets':
         if(e.action==='grantKeywords'&&targetIds.length)out.push({type:'GRANT_TEMP',cardIds:targetIds,flags:e.keywords});
+        // EDHREC cluster 334 — an untap of several targets (Tezzeret the Seeker).
+        if(e.action==='untap'&&targetIds.length)out.push(...targetIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:false})));
         // EDHREC cluster 317 — a mode's taps (Amazing Acrobatics).
         if(e.action==='tap'&&!e.stun&&targetIds.length)out.push(...targetIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:true})));
         break;
@@ -19942,6 +19994,11 @@ export const toMutations = (ability, ctx = {}) => {
           if (aimed && !aimed.isAbility && !aimed.isTrigger && spellManaValue(aimed.card || {}) <= e.proliferateIfMvAtMost)
             out.push({ type: 'PROLIFERATE', controller, sourceName: sourceCard?.name || 'Proliferate' });
         }
+        break;
+      // EDHREC cluster 334 — Teferi, Hero of Dominaria: the untap waits for
+      // the next end step.
+      case 'delayedUntapLands':
+        out.push({ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { action: 'untapLands', amount: e.amount, controller, sourceName: sourceCard?.name || 'The ability' } });
         break;
       case 'delayedUpkeepDraw':
         out.push({ type: 'SCHEDULE_UPKEEP_DRAW', controller, who: controller, amount: e.amount, sourceName: sourceCard?.name });
@@ -20720,8 +20777,9 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       // EDHREC cluster 245 — into its owner's library, on top or at the bottom.
+      // EDHREC cluster 334 — or N-th from the top (Teferi, Hero of Dominaria's −3).
       case 'tuckTarget':
-        if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'library', ...(e.position === 'bottom' ? { position: 'bottom' } : {}) });
+        if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'library', ...(e.position === 'bottom' ? { position: 'bottom' } : Number.isFinite(e.depth) ? { position: e.depth - 1 } : {}) });
         break;
       case 'returnSubjectHand': {
         const id=ctx.subject?.instanceId;

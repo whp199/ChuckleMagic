@@ -5124,6 +5124,10 @@ export const staticClauseServed = (card, sentence) => {
   // EDHREC clusters 149/153 — "This creature can only attack alone"
   // (engine/attackers.js) and the Lure requirement (engine/blockRequirements.js).
   if(ATTACK_ALONE_CLAUSE.test(s)||LURE_STATIC_CLAUSE.test(s))return true;
+  // EDHREC cluster 334 — a counter-gated untap during each other player's
+  // untap step (Quest for Renewal), which gameEngine's untap step reads with
+  // its gate; staticClauses leaves every "as long as" sentence out.
+  if(/^as long as there are \w+ or more [\w+/-]+ counters on this \w+, untap /i.test(String(s).trim())&&untapsAllOnOthersServed(s))return true;
   return ownsStaticGrant({ ...card, rulesText: s });
 };
 
