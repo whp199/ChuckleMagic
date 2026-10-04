@@ -527,6 +527,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   }
   // EDHREC cluster 240 — a permanent's gift: the cast's promise on the entering object.
   if(ability.interveningIf.kind==='giftPromised')return !!(ctx.subject||ctx.sourceCard)?.giftPromised;
+  // EDHREC cluster 332 — "if it was kicked" (Skyclave Relic): the cast's kick on the entering object.
+  if(ability.interveningIf.kind==='subjectKicked')return !!(ctx.subject||ctx.sourceCard)?.isKicked;
   // EDHREC cluster 239 — Evercoat Ursine: "if there are cards exiled with it".
   if(ability.interveningIf.kind==='hiddenCardsExist')return hiddenCardsOf(ctx.state,(sourceForCondition(ctx)||ctx.sourceCard)?.instanceId).length>0;
   if(ability.interveningIf.kind==='echo')return (ctx.sourceCard?.controlledSinceUpkeep??0)>=(ctx.state?.upkeepsBegun?.[ctx.controller]||1)-1;

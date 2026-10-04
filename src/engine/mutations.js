@@ -858,6 +858,11 @@ export const applyCloneOnto = (card, source, shape) => {
     const supertypes = (typeLine.split('—')[0].match(/\b(Legendary|Snow|World|Basic)\b/gi) || []);
     typeLine = [...supertypes, 'Artifact'].join(' ') + ' — Vehicle';
   }
+  // EDHREC cluster 332 — Machine God's Effigy: an artifact, not a creature.
+  if (shape?.artifactOnly) {
+    const supertypes = (typeLine.split('—')[0].match(/\b(Legendary|Snow|World|Basic)\b/gi) || []);
+    typeLine = [...supertypes, 'Artifact'].join(' ');
+  }
   const printedPower = source.temporaryCopy || source.originalPower === undefined ? source.power : source.originalPower;
   const printedToughness = source.temporaryCopy || source.originalToughness === undefined ? source.toughness : source.originalToughness;
   const copied = {
@@ -882,6 +887,15 @@ export const applyCloneOnto = (card, source, shape) => {
     printedName: card.printedName || card.name
   };
   if(shape?.addedAbilities?.length)copied.rulesText=[copied.rulesText,...shape.addedAbilities].filter(Boolean).join('\n');
+  // EDHREC cluster 332 — Flesh Duplicate: vanishing N when the copied
+  // creature has none, its time counters with it.
+  if (shape?.vanishingIfAbsent && !/\bvanishing\b/i.test(String(source.rulesText || ''))) {
+    const n = shape.vanishingIfAbsent, words = ['zero','one','two','three','four','five','six','seven','eight','nine','ten'];
+    const line = `Vanishing ${n} (This permanent enters with ${words[n] || n} time counters on it. At the beginning of your upkeep, remove a time counter from it. When the last is removed, sacrifice it.)`;
+    copied.rulesText = [copied.rulesText, line].filter(Boolean).join('\n');
+    copied.copyAddedAbilities = [...copied.copyAddedAbilities, line];
+    copied.counters = { ...normalizeCounters(copied), time: Math.max(Number(normalizeCounters(copied).time) || 0, n) };
+  }
   // EDHREC cluster 162 — the clone's own name (Chameleon; Sakashima the
   // Impostor), its own other abilities (Sakashima of a Thousand Faces: every
   // printed line but the copy line), and Imposter Mech's crew.
@@ -4646,7 +4660,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const self = updated[selfZone].find(c => c.instanceId === cardId);
           const source = updated[srcZone].find(c => c.instanceId === sourceId);
           const temp = !!mut.untilEndOfTurn;
-          const copied = applyCloneOnto(self, source, { untilEndOfTurn: temp });
+          // EDHREC cluster 332 — Sarkhan keeps its name and is legendary.
+          const copied = applyCloneOnto(self, source, { untilEndOfTurn: temp, ...(mut.shape || {}) });
           if (!temp) {
             // A PERMANENT copy supersedes an until-end-of-turn one that was
             // sitting on the same object (CR 613.2: the later copy effect

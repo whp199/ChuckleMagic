@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.69.0: cluster 332 — Copies (2026-10-04).**
+[The milestone](milestones/edhrec-copies-332.md): "If it was kicked" on a
+permanent's own entry trigger is an intervening if (Skyclave Relic, Nullpriest
+of Oblivion); a copy may enter tapped, keep the copier's name and be legendary
+until end of turn (Sarkhan, Soul Aflame); a clone's rider may make the copy an
+artifact with a quoted mana ability (Machine God's Effigy), give it vanishing
+with its time counters (Flesh Duplicate) or keep its own upkeep flicker
+(Estrid's Invocation). Top 3,000 2,777 → 2,779 executable, 5,477 → 5,482
+served rows; top 5,000 4,247 → 4,250 and 8,572 → 8,578. 15,509 passing tests
+plus one expected failure across 889 files; the browser drive and a four-seat
+Practice game (125 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 333.
+
 **Development checkpoint after 0.69.0: cluster 331 — Counter payoffs
 (2026-10-04).** [The milestone](milestones/edhrec-counters-331.md): Counter
 payoffs: Nadir Kraken's paid counter and Tentacle (a pay gate's payoff on

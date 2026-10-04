@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster329';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-329-333', fixtures: ['edhrec-treasure-329', 'edhrec-blocking-330', 'edhrec-counters-331'] });
+const t = await openTable({ scenario: 'keywords-329-333', fixtures: ['edhrec-treasure-329', 'edhrec-blocking-330', 'edhrec-counters-331', 'edhrec-copies-332'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 try {
@@ -98,4 +98,35 @@ try {
   await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant'&&c.counters?.['+1/+1']===4)`, 'the doubling');
   s = await t.raw(); t.noFallback(s);
   console.log("PASS 331b: Deepglow Skate — the human doubles their Hill Giant's two +1/+1 counters to four.");
+
+  // 332a — Flesh Duplicate: the human copies the AI's Hill Giant, which has no
+  // vanishing, so the copy gains vanishing 3 and three time counters.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Flesh Duplicate'], battlefield: [], mana: { U: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("cast('Flesh Duplicate')");
+  await t.progress(`p?.kind==='cardPick'`, 'the copy pick');
+  await shot('332-flesh-duplicate');
+  await t.act("pickCards('Hill Giant')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.cloneOf==='Hill Giant')`, 'the copy');
+  s = await t.raw(); t.noFallback(s);
+  const duplicate = s.playerBattlefield.find(c => c.cloneOf === 'Hill Giant');
+  assert.equal(duplicate.counters?.time, 3, 'three time counters');
+  assert.match(duplicate.rulesText, /Vanishing 3/, 'vanishing 3');
+  console.log("PASS 332a: Flesh Duplicate — the human copies the AI's Hill Giant, which gains vanishing 3 and three time counters.");
+
+  // 332b — Machine God's Effigy: the human copies the AI's Hill Giant as an
+  // artifact that taps for {U}.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Machine God's Effigy"], battlefield: [], mana: { U: 2, C: 4 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act(`cast(${JSON.stringify("Machine God's Effigy")})`);
+  await t.progress(`p?.kind==='cardPick'`, 'the copy pick');
+  await t.act("pickCards('Hill Giant')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.cloneOf==='Hill Giant')`, 'the copy');
+  s = await t.raw(); t.noFallback(s);
+  const effigy = s.playerBattlefield.find(c => c.cloneOf === 'Hill Giant');
+  assert.equal(effigy.typeLine, 'Artifact', 'an artifact, not a creature');
+  assert.match(effigy.rulesText, /\{T\}: Add \{U\}/, 'taps for {U}');
+  console.log("PASS 332b: Machine God's Effigy — the human copies the AI's Hill Giant as an artifact that taps for {U}.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

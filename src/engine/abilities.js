@@ -546,7 +546,9 @@ const targetPumpGrantX = (targetPhrase, keywordText, powerText, toughnessText, w
  * ("it has haste") is written into the copy's text for exactly that long.
  */
 export const cloneShapeOf = (card) => {
-  const text = String(card?.rulesText || '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+  // EDHREC cluster 332 — reminder text is no rider ("(It's not a creature.)",
+  // Machine God's Effigy).
+  const text = String(card?.rulesText || '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s*\([^()"]*\)/g, '');
   const short = String(card?.name || '').split(',')[0].trim();
   // EDHREC cluster 162 — and "this Equipment" / "this Vehicle" (Masterwork of
   // Ingenuity, Imposter Mech).
@@ -562,7 +564,7 @@ export const cloneShapeOf = (card) => {
   if(copyTrigger)return {tapped:true,another:false,filter:'creature',scope:'any',flyingOnly:false,
     addTypes:[],nonLegendary:false,extraCounter:null,untilEndOfTurn:false,keywords:[],addedAbilities:[copyTrigger[1]]};
   const enter = text.match(new RegExp(
-    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield| an opponent controls)?( with flying)?( with mana value less than or equal to the amount of mana spent to cast this creature)?(?:, except ((?:[^".]|"[^"]*")+?))?(?:\\.|$)`, 'i'));
+    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield| an opponent controls)?( with flying)?( with mana value less than or equal to the amount of mana spent to cast this creature)?(?:, except ((?:[^".\\n]|"[^"]*")+?))?(?:\\.|$|(?=\\n))`, 'i'));
   const temp = enter ? null : text.match(new RegExp(
     `\\bas ${subject} enters(?: the battlefield)?, you may have it become a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield)?( with flying)? until end of turn(?:, except (.+?))?(?:\\.|$)`, 'i'));
   const m = enter || temp;
@@ -615,6 +617,14 @@ export const cloneShapeOf = (card) => {
       const quoted = r.match(/^it has "([^"]+)"$/i);
       if (quoted && quotedAbilityServed(quoted[1])) { shape.addedAbilities = [...(shape.addedAbilities || []), quoted[1].trim()]; continue; }
       if (/^it isn'?t legendary(?: if that (?:permanent|creature) is legendary)?$/i.test(r)) { shape.nonLegendary = true; continue; }
+      // EDHREC cluster 332 — Machine God's Effigy: "it's an artifact" (it's
+      // not a creature) and its quoted mana ability; Flesh Duplicate's
+      // "vanishing 3 if that creature doesn't have vanishing".
+      if (/^it'?s an artifact$/i.test(r)) { shape.artifactOnly = true; continue; }
+      const manaQuote = r.match(/^it has "(\{T\}: Add \{[WUBRGC]\}\.?)"$/i);
+      if (manaQuote) { shape.addedAbilities = [...(shape.addedAbilities || []), manaQuote[1].trim()]; continue; }
+      const vanish = r.match(/^it has vanishing (\d+) if that creature doesn'?t have vanishing$/i);
+      if (vanish) { shape.vanishingIfAbsent = Number(vanish[1]); continue; }
       if (/^it enters with an additional \+1\/\+1 counter on it(?: if it'?s a creature)?$/i.test(r)) { shape.extraCounter = '+1/+1'; continue; }
       if (/^it enters with an additional loyalty counter on it(?: if it'?s a planeswalker)?$/i.test(r)) continue; // planeswalkers are not copied here
       // 0.8.4 S16 — "it has haste": a keyword list, in the grantable
@@ -4577,8 +4587,9 @@ const EFFECT_TEMPLATES = [
   // creature" / "this Equipment" (Giant Adephage, Homunculus Horde,
   // Bloodforged Battle-Axe): the live source, or as it last existed.
   {
-    re: /^create (a|two|three|\d+) tokens? that(?:'s a copy| are copies) of this (creature|equipment|artifact|enchantment|permanent|land)\.?$/i,
-    build: (m) => ({ kind: 'tokenCopyOfSelf', amount: toCount(m[1]) ?? 1, ofSource: true })
+    // EDHREC cluster 332 — and "tapped" (Skyclave Relic).
+    re: /^create (a|two|three|\d+) (tapped )?tokens? that(?:'s a copy| are copies) of this (creature|equipment|artifact|enchantment|permanent|land)\.?$/i,
+    build: (m) => ({ kind: 'tokenCopyOfSelf', amount: toCount(m[1]) ?? 1, ofSource: true, ...(m[2] ? { tapped: true } : {}) })
   },
   // EDHREC cluster 161 — Wedding Ring: "target opponent creates a token
   // that's a copy of it" — the source, minted under the target player.
@@ -8246,6 +8257,18 @@ const parseSentence = (sentence, depth = 0) => {
   // tokens, then flip a coin" (Molten Birth), "sacrifice this artifact and
   // draw three cards" (Sorcerer's Strongbox's win), "remove this creature from
   // combat and tap it" (Mijae Djinn's loss).
+  // EDHREC cluster 332 — "if it was kicked, …" on a permanent's own trigger
+  // (Skyclave Relic): the kick its cast stamped on it.
+  { const kicked = sentence.match(/^if (?:it|this (?:creature|artifact|enchantment|permanent)) was kicked, (.+?)\.?$/i);
+    if (kicked && depth < 6) {
+      const then = parseSentence(kicked[1], depth + 1);
+      if (then.length && !then.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind: 'kicked' }, then, raw: sentence }];
+    } }
+  // EDHREC cluster 332 — Sarkhan, Soul Aflame: "you may have Sarkhan become a
+  // copy of it until end of turn, except its name is Sarkhan, Soul Aflame and
+  // it's legendary in addition to its other types."
+  { const becomes = sentence.match(/^you may have ([A-Z][\w' ,-]*?|this creature) become a copy of it until end of turn, except its name is ([A-Z][\w' ,-]+?) and it['’]s legendary in addition to its other types\.?$/);
+    if (becomes) return [{ kind: 'becomeCopyOfSubject', on: becomes[1], keepName: becomes[2], legendary: true, untilEndOfTurn: true, optional: true, raw: sentence }]; }
   // EDHREC cluster 329 — the Treasure makers.
   // "you and target opponent each create a Treasure token" (Bloodroot
   // Apothecary), "that attacking player creates a Treasure token" (Jolene,
@@ -10432,6 +10455,10 @@ export const parseEffectAtoms = (right) => {
   if(summons){const token=parseTokenSpec(summons[1]);if(token&&token.amount===1)return [{kind:'millEachTokens',amount:'X',token,raw:wholeText}];}
   // EDHREC cluster 321 — X damage to a target creature with tapped Treasures
   // for the excess dealt to it (Hell to Pay).
+  // EDHREC cluster 332 — Estrid's Invocation's copy: "you may exile this
+  // enchantment. If you do, return it to the battlefield under its owner's control."
+  { const flicker=wholeText.match(/^you may exile (this (?:enchantment|creature|artifact|permanent))\. if you do, return it to the battlefield under its owner['’]s control\.?$/i);
+    if(flicker)return [{kind:'exileReturnSelf',subjectName:flicker[1],transformed:false,control:'owner',optional:true,raw:wholeText}]; }
   // EDHREC cluster 331 — Forge of Heroes: "Choose target commander that
   // entered this turn. Put a +1/+1 counter on it if it's a creature and a
   // loyalty counter on it if it's a planeswalker."
@@ -12578,6 +12605,9 @@ const classifyClause = (clause, card, index) => {
     // (High Fae Negotiator), read off the entering object's cast stamp.
     const bargainEntry = /^when (.+?) enters(?: the battlefield)?$/i.exec(split?.trigger || '');
     const bargainedIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if it was bargained,\s*(.+)$/i) : null;
+    // EDHREC cluster 332 — "When this artifact enters, if it was kicked, …"
+    // (Skyclave Relic, Nullpriest of Oblivion): the kick on the entering object.
+    const kickedIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if it was kicked,\s*(.+)$/i) : null;
     // EDHREC cluster 238 — "When this creature enters, if evidence was collected, …" (Vitu-Ghazi Inspector).
     const evidenceIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if evidence was collected,\s*(.+)$/i) : null;
     // EDHREC cluster 257 — "When this creature enters, if tribute wasn't paid, …" (engine/tribute.js).
@@ -12597,7 +12627,7 @@ const classifyClause = (clause, card, index) => {
     const giftIf = bargainEntry && (namesCard(bargainEntry[1], card) || /^this (?:equipment|aura|vehicle)$/i.test(bargainEntry[1])) && !hiddenIf
       ? effectText.match(/^if the gift was promised,\s*(.+)$/i) : null;
     let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
-      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
+      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 252 — "Whenever this creature becomes blocked by a
@@ -12772,6 +12802,7 @@ const classifyClause = (clause, card, index) => {
       ...(noneAtYou ? { interveningIf: { kind: 'attackersAtYou', max: 0 } } : {}),
       ...(subjectIf ? { interveningIf: subjectIf } : {}),
       ...(bargainedIf ? { interveningIf: { kind: 'subjectBargained' } } : {}),
+      ...(kickedIf ? { interveningIf: { kind: 'subjectKicked' } } : {}),
       ...(notSuspected ? { interveningIf: { kind: 'selfNotSuspected' } } : {}),
       ...(renownedIf ? { interveningIf: { kind: 'sourceRenowned' } } : {}),
       ...(hiddenIf ? { interveningIf: { kind: 'hiddenCardsExist' } } : {}),
@@ -21084,7 +21115,9 @@ export const toMutations = (ability, ctx = {}) => {
         // The intervening-if, checked where the subject is known. A token that
         // copies itself is how one Gruff Triplets fills a battlefield.
         if (e.notToken && subj.isToken) break;
-        const spec = tokenCopySpec(subj, { controller, amount: e.amount || 1 });
+        const baseSpec = tokenCopySpec(subj, { controller, amount: e.amount || 1 });
+        // EDHREC cluster 332 — "tapped tokens" (Skyclave Relic).
+        const spec = baseSpec && e.tapped ? { ...baseSpec, tapped: true } : baseSpec;
         if (!spec) break;
         if (e.addTypes?.length) spec.typeLine = addTypesToLine(spec.typeLine, e.addTypes);
         out.push(spec);
@@ -21619,6 +21652,15 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       // EDHREC cluster 136 — exile it, then return it transformed (a new
       // object, CR 400.7): the applier checks it is still this object first.
+      // EDHREC cluster 332 — Sarkhan, Soul Aflame: the source becomes a copy
+      // of the creature that entered until end of turn, keeping its name and
+      // legendary.
+      case 'becomeCopyOfSubject': {
+        if (!sourceCard?.instanceId || !ctx.subject?.instanceId || !namesCard(e.on, sourceCard)) break;
+        out.push({ type: 'BECOME_COPY', cardId: sourceCard.instanceId, sourceId: ctx.subject.instanceId, untilEndOfTurn: !!e.untilEndOfTurn,
+          shape: { keepName: true, legendary: !!e.legendary } });
+        break;
+      }
       case 'exileReturnSelf':
         if(sourceCard?.instanceId)out.push({type:'EXILE_RETURN_SELF',cardId:sourceCard.instanceId,enteredAt:sourceCard.enteredAt??null,
           transformed:!!e.transformed,...(e.control==='you'?{controller}:{})});
