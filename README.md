@@ -10,7 +10,20 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.70.0 — Blocks and Bounties** brings Treasure makers (Bloodroot
+Version **0.71.0 — Slivers and Emblems** brings untaps (Tezzeret the Seeker,
+Teferi, Temporal Archmage, Teferi, Hero of Dominaria, Betor, Kin to All, Quest
+for Renewal, Pip-Boy 3000, Siege Smash); Sliver lords (Crystalline Sliver,
+Gemhide Sliver, Manaweft Sliver, Sliver Legion, Quick Sliver, The First
+Sliver, Diffusion Sliver, Thrumming Hivepool, Katilda, Dawnhart Prime,
+Marrow-Gnawer); emblems for opponents and more emblem triggers (Ob Nixilis
+Reignited, Chandra, Awakened Inferno, Vraska, Golgari Queen, Teferi, Temporal
+Archmage); and grants and animations until a player's next turn (Vivien,
+Champion of the Wilds, Dihada, Binder of Wills, Emeria's Call, Venat, Heart of
+Hydaelyn, Ral, Leyline Prodigy, Wrenn and Realmbreaker, Nissa, Vital Force,
+Karn, the Great Creator) ([release
+notes](docs/milestones/slivers-and-emblems-0710.md)).
+
+Version 0.70.0 — Blocks and Bounties brought Treasure makers (Bloodroot
 Apothecary, Ancient Adamantoise, Bottle-Cap Blast, Beza, the Bounding Spring,
 Cloud, Ex-SOLDIER, Jolene, the Plunder Queen, Kheru Goldkeeper); blocking
 restrictions (K-9, Mark I, Merfolk Sovereign, Gingerbrute, Hungering Hydra,
@@ -211,9 +224,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.70.0 includes Commander rules clusters 109–333, the card menu, the
+Version 0.71.0 includes Commander rules clusters 109–338, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/blocks-and-bounties-0700.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/slivers-and-emblems-0710.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.71.0 — Slivers and Emblems (2026-10-04).** [The release
+notes](milestones/slivers-and-emblems-0710.md): clusters 334 (untaps), 335
+(Slivers), 336 (emblems), 337 (until your next turn) and 338 (animations until
+your next turn). Validation: 15,639 passing tests plus one expected failure
+across 895 files. All ten browser flows pass; every cluster's four-seat
+Practice game passed with zero stalls or validator refusals. Lint has no
+errors and one existing hook warning; build and included-precon checks pass.
+The coverage comparisons have no card or ability regressions. The top 5,000
+goes from 4,256 to 4,267 executable buckets and from 8,589 to 8,616 served
+rows. The fixed top 1,000 has 995/1,000 executable buckets and 1,822/1,822
+served rows; the top 3,000 has 2,780/3,000 and 5,491/5,906; the presets
+546/553 and 987/993; the supplied corpus 300/310 and 553/584. Publication
+status is in release/STATUS-0.71.0.md. Next: clusters 339–343 toward 0.72.0.
+
 **Development checkpoint after 0.70.0: cluster 338 — Animations until your
 next turn (2026-10-04).**
 [The milestone](milestones/edhrec-animations-338.md): Wrenn and Realmbreaker's
