@@ -1284,6 +1284,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      the stack id is the event's, not the model's
       //   STAMP_STACK_ENTRY_COUNTERS the cast spell a trigger names (Communal
       //                      Brewing, EDHREC cluster 346): the same event's id
+      //   PUT_COMMANDER_ONTO_BATTLEFIELD a commander from the command zone (Hellkite
+      //                      Courser, EDHREC cluster 353): which one is a choice
+      //                      the engine asks of the human
       //   ADD_COUNTER_OF_KIND another counter of a kind already there (Ichormoon
       //                      Gauntlet, EDHREC cluster 352): the kind may be a
       //                      choice the engine asks of the human

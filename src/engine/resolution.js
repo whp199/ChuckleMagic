@@ -2943,6 +2943,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         `[${record.putId ? 'Return' : 'Dash'}] "${target.name}" returns to its owner's hand at the beginning of the end step.`] },
         [{ type: 'MOVE_CARD', cardId: target.instanceId, to: 'hand' }], controller, ctx) };
     }
+    // EDHREC cluster 353 — Hellkite Courser's commander goes back to its
+    // owner's command zone at the beginning of the next end step.
+    if (record.action === 'commandZone') {
+      if (!target) return declineWith(`"${card.name}" has no matching permanent to return — it already left the battlefield.`);
+      return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+        `[Return] "${target.name}" returns to the command zone at the beginning of the end step.`] },
+        [{ type: 'MOVE_CARD', cardId: target.instanceId, to: 'commandZone' }], controller, ctx) };
+    }
     // EDHREC cluster 119 — warp: the same object is exiled, and its OWNER may
     // cast it from exile on a later turn for as long as it stays there.
     if (record.warpId) {

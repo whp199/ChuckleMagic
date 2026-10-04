@@ -84,6 +84,8 @@ import { CREATURE_TYPES } from './creatureTypeEffects';
 import { cardColors } from './colors';
 import { extortTriggersFor } from './extort';
 import { myriadTriggersFor } from './myriad';
+import { COMMAND_ZONE_CONDITIONS } from './boardTriggerConditions';
+import { commandersInZone } from './commandZone';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable, solePayGateShape } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler,triggerIsSuppressed } from './replacements';
 import {hasScopedTriggerDoubler} from './triggerDoublerShape';
@@ -2439,6 +2441,17 @@ export const emitDiscardBatch = (state, seat, cards, ctx = {}) => cards?.length
     payload: { count: cards.length, nonland: cards.filter(c => !/\bland\b/i.test(c?.typeLine || '')).length } }, ctx).state
   : state;
 
+// EDHREC cluster 353 — a commander's clauses that function from the command
+// zone (eminence's "if Edgar is in the command zone or on the battlefield",
+// Oloro's "if Oloro is in the command zone"): the commander in `side`'s
+// command zone as a listener carrying only those clauses, the way a
+// graveyard card listens with its graveyard-return clauses alone.
+const commandZoneListeners = (state, side) => commandersInZone(state[zoneKey(side, 'CommandZone')]).flatMap(({ commander }) => {
+  const abilities = compileAbilities(commander).filter(a => a.kind === 'triggered' && a.interveningIf?.kind === 'boardTrigger' &&
+    COMMAND_ZONE_CONDITIONS.has(a.interveningIf.condition));
+  return abilities.length ? [{ ...commander, rulesText: abilities.map(a => a.raw).join('\n') }] : [];
+});
+
 export const emitEvent = (state, event, ctx = {}) => {
   // EDHREC cluster 242 — mayhem's "if you discarded it this turn": the card,
   // wherever it was discarded to its graveyard, remembers the turn.
@@ -2720,7 +2733,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
         const abilities = compileAbilities(card).filter(a => a.kind === 'triggered' && isGraveyardReturnAbility(a));
         return abilities.length ? [{ ...card, rulesText: abilities.map(a => a.raw).join('\n') }] : [];
       });
-      [...sideField, ...graveyardListeners].forEach(listener => {
+      [...sideField, ...graveyardListeners, ...commandZoneListeners(updated, side)].forEach(listener => {
         if (subject && listener.instanceId === subject.instanceId) return;
         if (silenced(listener, side)) return;
 
@@ -2863,8 +2876,11 @@ const emitCardEvent = (state, event, ctx = {}) => {
   // field, so a departed step owner scans nothing (Phyrexian Arena on a seat
   // that has left neither draws nor drains); the Curse pass and the cross
   // pass below still walk the OTHER live seats.
+  // EDHREC cluster 353 — and the step owner's commander clauses that work
+  // from the command zone (Arahbo's combat, Oloro's upkeep).
   const scanField = departed(controller) ? []
-    : ((ctx.eventBattlefieldState || updated)[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !silenced(c));
+    : [...((ctx.eventBattlefieldState || updated)[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !silenced(c)),
+      ...commandZoneListeners(updated, asSeat(controller, 'ai'))];
   // The scan registry batches identical permanents into one effect call with
   // `copies` = n, so the trigger-count replacement multiplies THERE: a
   // replaced listener contributes 1 + extra to its entry's copies.

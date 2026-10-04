@@ -8,6 +8,7 @@ import {ownerOf} from './ownership';
 import {normalizeCounters,hasKeywordWithStatics} from '../services/rules';
 import {distinctCardTypes,cardTypeLinesOf} from './cardTypes';
 import {turnOrdinal} from './phases';
+import {commandersInZone} from './commandZone';
 
 const conditions=[
  [/^if you control four or more creatures,\s*(.+)$/i,'fourCreatures'],
@@ -33,8 +34,15 @@ const conditions=[
  // EDHREC cluster 309 — Carpet of Flowers: the turn its source last added
  // mana, stamped by the ADD_CHOSEN_MANA applier.
  [/^if you haven['’]t added mana with this ability this turn,\s*(.+)$/i,'sourceManaNotAddedThisTurn'],
- [/^(draw a card) if you control a creature with the greatest power among creatures on the battlefield\.?$/i,'greatestPower']
+ [/^(draw a card) if you control a creature with the greatest power among creatures on the battlefield\.?$/i,'greatestPower'],
+ // EDHREC cluster 353 — eminence ("if Edgar is in the command zone or on the
+ // battlefield") and Oloro's "if Oloro is in the command zone": the source's
+ // own place, which also lets the clause work from the command zone (events.js).
+ [/^if [^,]+? is in the command zone or on the battlefield,\s*(.+)$/i,'sourceCommandOrBattlefield'],
+ [/^if [^,]+? is in the command zone,\s*(.+)$/i,'sourceInCommandZone']
 ];
+/** EDHREC cluster 353 — the conditions under which a clause functions from the command zone. */
+export const COMMAND_ZONE_CONDITIONS=new Set(['sourceCommandOrBattlefield','sourceInCommandZone']);
 // EDHREC cluster 144 — the intervening "if" of a trigger, read off the
 // board and this turn's trackers (every one kept by the one applier that
 // changes it): the life gained or lost this turn, a token created, an attack
@@ -131,6 +139,11 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
   return (state.entriesThisTurn?.[controller]||[]).some(e=>e.instanceId!==source?.instanceId&&new RegExp(`\\b${params.type}\\b`).test(e.typeLine||''));
  }
  if(kind==='attacked')return (state.attackedWithThisTurn?.[controller]||0)>0;
+ if(COMMAND_ZONE_CONDITIONS.has(kind)){
+  const id=ctx.sourceCard?.instanceId;
+  const commanded=!!id&&liveSeats(state).some(seat=>commandersInZone(state[zoneKey(seat,'CommandZone')]).some(e=>e.commander.instanceId===id));
+  return commanded||kind==='sourceCommandOrBattlefield'&&!!id&&!!findPermanent(state,id);
+ }
  // EDHREC cluster 334 — the creatures' total toughness, now.
  if(kind==='totalToughness'){
   const statics=computeStatics(state);

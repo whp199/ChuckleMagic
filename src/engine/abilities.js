@@ -4290,6 +4290,9 @@ const EFFECT_TEMPLATES = [
       return except ? { kind: 'tokenCopyOfSubject', ...except } : { kind: 'unparsed' };
     }
   },
+  // EDHREC cluster 353 — "a copy of that Wizard" (Inalla, Archmage Ritualist):
+  // the subject named by its creature type.
+  { re: /^create a token that['’]s a copy of that ([A-Z][a-z]+)\.?$/, build: () => ({ kind: 'tokenCopyOfSubject' }) },
   {
     re: /^create two tokens that are copies of the exiled card\.?$/i,
     build: () => ({ kind: 'tokenCopyOfExiledCost', amount: 2 })
@@ -4379,7 +4382,8 @@ const EFFECT_TEMPLATES = [
     // it created; the emitter writes the keyword into that token's text.
     // EDHREC cluster 287 — and "Those tokens gain haste." (Mirror March).
     // EDHREC cluster 291 — and "The token created this way gains haste." (Determined Iteration's populate).
-    re: /^(?:that token gains|those tokens gain|the token created this way gains) (.+?)( until end of turn)?\.?$/i,
+    // EDHREC cluster 353 — and "The token gains haste." (Inalla).
+    re: /^(?:that token gains|those tokens gain|the token created this way gains|the token gains) (.+?)( until end of turn)?\.?$/i,
     build: (m) => {
       const parsed = parseKeywordList(m[1]);
       return parsed && parsed.keywords.length > 0 && !(parsed.protection && parsed.protection.length)
@@ -5921,6 +5925,15 @@ const EFFECT_TEMPLATES = [
         ...(m[4] ? { perCount: true } : {}) };
     }
   },
+  // EDHREC cluster 353 — "it gains trample and gets +X/+X until end of turn,
+  // where X is its power" (Arahbo's attacking Cat): "its" is that creature.
+  {
+    re: /^(?:it|that creature) gains (.+?) and gets \+x\/\+x until end of turn, where x is (.+?)\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[1]), xFrom = /^its power$/i.test(m[2].trim()) ? { kind: 'subjectPower' } : null;
+      return parsed && !parsed.protection.length && xFrom ? { kind: 'pumpIt', power: 'X', toughness: 'X', keywords: parsed.keywords, protection: [], xFrom } : { kind: 'unparsed' };
+    }
+  },
   {
     re: /^(?:it|that creature) gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))? until end of turn\.?$/i,
     build: (m) => {
@@ -6094,9 +6107,12 @@ const EFFECT_TEMPLATES = [
   // gains trample until end of turn" (Oliphaunt), "another target attacking
   // creature gets +2/+0 until end of turn" (Restless Ridgeline).
   // EDHREC cluster 333 — and "another target artifact creature you control" (Imotekh the Stormlord).
-  { re: /^another target (creature you control|artifact creature you control|attacking creature|creature) gets \+(\d+)\/\+(\d+)(?: and gains (.+?))? until end of turn\.?$/i,
+  // EDHREC cluster 353 — and one creature type, "another target Cat you
+  // control" (Arahbo, Roar of the World's eminence).
+  { re: /^another target (creature you control|artifact creature you control|attacking creature|creature|[A-Z][a-z]+ you control) gets \+(\d+)\/\+(\d+)(?: and gains (.+?))? until end of turn\.?$/i,
     build: (m) => { const parsed = m[4] ? parseKeywordList(m[4]) : { keywords: [], protection: [] };
-      return parsed ? { kind: 'pump', target: `another ${m[1].toLowerCase()}`, power: Number(m[2]), toughness: Number(m[3]), keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' }; } },
+      const typed = /^[A-Z]/.test(m[1]) && !/^(?:creature|artifact|attacking)\b/i.test(m[1]);
+      return parsed ? { kind: 'pump', target: `another ${typed ? m[1] : m[1].toLowerCase()}`, power: Number(m[2]), toughness: Number(m[3]), keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' }; } },
   // EDHREC cluster 285 — Sorcerer Class: "that spell deals damage to each
   // opponent equal to the number of instant and sorcery spells you've cast
   // this turn" — the cast spell is the source.
@@ -11219,6 +11235,12 @@ export const parseEffectAtoms = (right) => {
   if (/^they lose life equal to its mana value\.?$/i.test(wholeText)) return [{ kind: 'subjectOwnerManaLoss', raw: wholeText }];
   if (/^each opponent loses X life, where X is the number of other attacking creatures\.?$/i.test(wholeText)) return [{ kind: 'otherAttackersLifeLoss', raw: wholeText }];
   if (/^draw two cards for each opponent who controls fewer creatures than you\.?$/i.test(wholeText)) return [{ kind: 'drawPerSmallerOpponent', amount: 2, raw: wholeText }];
+  // EDHREC cluster 353 — Hellkite Courser: a commander from the command zone
+  // onto the battlefield, hasty, back to the command zone at the next end
+  // step (engine/mutations.js PUT_COMMANDER_ONTO_BATTLEFIELD).
+  if (/^you may put a commander you own from the command zone onto the battlefield\. it gains haste\. return it to the command zone at the beginning of the next end step\.?$/i.test(wholeText))
+    // The "you may" is the applier's own "leave it" answer, so no may gate asks first.
+    return [{ kind: 'commanderFromCommandZone', haste: true, returnAtEndStep: true, raw: wholeText }];
   // EDHREC cluster 352 — Ichormoon Gauntlet: one more counter of a kind the
   // target already has (engine/mutations.js ADD_COUNTER_OF_KIND).
   if (/^choose a counter on target permanent\. put an additional counter of that kind on that permanent\.?$/i.test(wholeText))
@@ -17690,7 +17712,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // EDHREC cluster 288 — and Resurrection Orb's delayed return
 // ('returnSubjectNextEndStep'): a death trigger, stacked beside the others
 // the same death raised (Fiendlash's), never resolved inside the SBA.
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','routeOtherBottom','counterKindAgain'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','routeOtherBottom','counterKindAgain','commanderFromCommandZone'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -19361,6 +19383,10 @@ export const toMutations = (ability, ctx = {}) => {
           const amount = e.perSpellCast ? e.amount * (Number(state?.spellsCastThisTurn?.[ctx.subjectController]?.all) || 0) : e.amount;
           if (amount > 0) out.push({ type: 'CHANGE_LIFE', target: ctx.subjectController, amount: -amount });
         }
+        break;
+      // EDHREC cluster 353 — Hellkite Courser: which commander (or none) is the applier's to ask.
+      case 'commanderFromCommandZone':
+        out.push({ type: 'PUT_COMMANDER_ONTO_BATTLEFIELD', controller, haste: !!e.haste, returnAtEndStep: !!e.returnAtEndStep, sourceName: sourceCard?.name || null });
         break;
       // EDHREC cluster 352 — Ichormoon Gauntlet: the kind is read (or asked) as it applies.
       case 'counterKindAgain':

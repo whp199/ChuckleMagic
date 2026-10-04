@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.73.0: cluster 353 — Command zone
+(2026-10-04).** [The milestone](milestones/edhrec-command-353.md): commander
+abilities that work from the command zone — eminence (Edgar Markov's Vampires,
+Arahbo's +3/+3 for another Cat, Inalla's hasty Wizard copies) and Oloro's
+upkeep life — and Hellkite Courser's commander onto the battlefield, hasty,
+back to the command zone at the next end step. Top 3,000 2,794 → 2,795
+executable, 5,514 → 5,515 served rows; top 5,000 4,324 → 4,325 and 8,710 →
+8,712. 15,929 passing tests plus one expected failure across 910 files; the
+browser drive and a four-seat Practice game (116 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: release
+0.74.0.
+
 **Development checkpoint after 0.73.0: cluster 352 — Spell watchers
 (2026-10-04).** [The milestone](milestones/edhrec-casts-352.md): cast triggers
 on the caster (Memory Erosion's mill, Rug of Smothering's per-spell drain,

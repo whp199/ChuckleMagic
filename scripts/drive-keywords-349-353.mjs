@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster349';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-349-353', fixtures: ['edhrec-digs-349', 'edhrec-deaths-350', 'edhrec-each-player-351', 'edhrec-casts-352'] });
+const t = await openTable({ scenario: 'keywords-349-353', fixtures: ['edhrec-digs-349', 'edhrec-deaths-350', 'edhrec-each-player-351', 'edhrec-casts-352', 'edhrec-command-353'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -134,4 +134,30 @@ try {
   assert.ok(monk, 'a Monk was made');
   assert.equal(s.playerBattlefield.find(c => c.name === 'Cori-Steel Cutter').attachedTo, monk.instanceId, 'the Cutter is on the Monk');
   console.log('PASS 352b: Cori-Steel Cutter — the human casts their second spell, makes a Monk and attaches the Cutter to it.');
+
+  // 353a — Edgar Markov, the human's commander, still in the command zone:
+  // their Vampire Nighthawk makes a 1/1 Vampire (eminence).
+  await t.act('holdAi(true)');
+  await t.load({ commander: 'Edgar Markov', hand: ['Vampire Nighthawk'], battlefield: [], mana: { B: 3 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Vampire Nighthawk')");
+  await t.progress(`!s.stack.length&&s.playerBattlefield.some(c=>c.name==='Vampire Nighthawk')&&s.playerBattlefield.some(c=>c.isToken&&/Vampire/.test(c.name))`, 'the Vampire');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerCommandZone.inZone, true, 'Edgar stays in the command zone');
+  await shot('353-edgar');
+  console.log("PASS 353a: Edgar Markov — from the human's command zone, their Vampire Nighthawk makes a 1/1 Vampire.");
+
+  // 353b — Hellkite Courser: the human puts Edgar Markov onto the battlefield
+  // from the command zone, hasty, due back there at the end step.
+  await t.act('holdAi(true)');
+  await t.load({ commander: 'Edgar Markov', hand: ['Hellkite Courser'], battlefield: [], mana: { R: 2, C: 4 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Hellkite Courser')");
+  await t.progress(`p?.kind==='resolutionChoice'&&/Hellkite Courser/.test(p.sourceCardName||'')`, 'the commander');
+  await shot('353-courser');
+  await t.cdp.evaluate('window.__chuckle.do.resolutionChoice(0);');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Edgar Markov')`, 'Edgar');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerCommandZone.inZone, false, 'Edgar left the command zone');
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Edgar Markov').putHaste, 'Edgar has haste');
+  assert.ok((s.delayedDepartures || []).some(r => r.action === 'commandZone'), 'back to the command zone at the end step');
+  console.log('PASS 353b: Hellkite Courser — the human puts Edgar Markov onto the battlefield from the command zone with haste, due back at the end step.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

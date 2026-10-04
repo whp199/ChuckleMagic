@@ -33,7 +33,7 @@ import './lookResolution';
 import './libraryDigResolution';
 import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digRequest,validDigSpec} from './libraryDig';
 import {consumeDrawEvents} from './events';
-import {updateCommander, commanderEntry} from './commandZone';
+import {updateCommander, commanderEntry, commandersInZone} from './commandZone';
 import {resolveEquipAttachment, attachEquipment, detachEquipment, canAttachEquipment} from './equipment';
 import {beginTokenCreation} from './tokenEntry';
 import {resumeEntryTransaction} from './entryTransactions';
@@ -1862,7 +1862,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   if (putId) updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), {
     controller: seat, cardId: cardToInsert.instanceId, putId, enteredAt: cardToInsert.enteredAt ?? null, action: putRiders.departure,
     sourceName: putRiders.sourceName || cardToInsert.name, after: endStepKeyOf(state, seat) }],
-    logHistory: [...updated.logHistory, `[Put] "${cardToInsert.name}" was put onto the battlefield by "${putRiders.sourceName || cardToInsert.name}" — ${putRiders.haste ? 'it has haste and ' : ''}its controller ${putRiders.departure === 'exile' ? 'exiles' : 'sacrifices'} it at the beginning of the next end step.`] };
+    logHistory: [...updated.logHistory, `[Put] "${cardToInsert.name}" was put onto the battlefield by "${putRiders.sourceName || cardToInsert.name}" — ${putRiders.haste ? 'it has haste and ' : ''}${putRiders.departure === 'commandZone' ? 'it returns to the command zone' : putRiders.departure === 'hand' ? 'it returns to its owner\'s hand' : `its controller ${putRiders.departure === 'exile' ? 'exiles' : 'sacrifices'} it`} at the beginning of the next end step.`] };
   else if (putRiders?.haste) updated = { ...updated, logHistory: [...updated.logHistory, `[Put] "${cardToInsert.name}" was put onto the battlefield by "${putRiders.sourceName || cardToInsert.name}" — it has haste.`] };
   if(instantTimingCast)updated={...updated,delayedDepartures:[...(updated.delayedDepartures||[]),{
     controller:seat,cardId:cardToInsert.instanceId,enteredAt:cardToInsert.enteredAt??null,action:'sacrifice',at:'cleanup',sourceName:cardToInsert.name}],
@@ -5773,6 +5773,36 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 353 — Hellkite Courser: "you may put a commander you
+        // own from the command zone onto the battlefield. It gains haste.
+        // Return it to the command zone at the beginning of the next end
+        // step." A human picks which (or none; the 'commanderPut' resumer);
+        // an engine seat puts its costliest. The put riders give the haste
+        // and the end-step return (resolution.js, the 'commandZone' record).
+        case 'PUT_COMMANDER_ONTO_BATTLEFIELD': {
+          const who = asSeat(mut.controller || controller, 'ai'), czKey = zoneKey(who, 'CommandZone');
+          const name = mut.sourceName || resolvingCard?.name || 'Commander';
+          const present = commandersInZone(updated[czKey]).map(e => e.commander);
+          if (!present.length) { logs.push(`"${name}": ${labelFor(who)} has no commander in the command zone.`); break; }
+          if (mut.declined) { logs.push(`"${name}": ${labelFor(who)} leaves their commander in the command zone.`); break; }
+          let pick = mut.chosenId ? present.find(c => c.instanceId === mut.chosenId) : null;
+          if (!pick && seatIsHuman(updated, who) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'options', controller: who, who, audience: who, sourceCardName: name,
+              choiceLabel: 'Commander?', choiceNote: `"${name}": you may put a commander from the command zone onto the battlefield until the next end step.`,
+              labels: [...present.map(c => `Put "${c.name}" onto the battlefield`), 'Leave it in the command zone'], min: 1, max: 1, resumeKey: 'commanderPut', remainingSeats: [], answers: [],
+              payload: { controller: who, mutation: { ...mut }, ids: present.map(c => c.instanceId), continuations: [], previousStack: state.stack || [], sourceName: name } };
+            break;
+          }
+          if (!pick) pick = present.reduce((best, c) => ((Number(c.cmc) || 0) > (Number(best.cmc) || 0) ? c : best));
+          updated[czKey] = updateCommander(updated[czKey], pick, { inZone: false });
+          logs.push(`"${name}": ${labelFor(who)} puts "${pick.name}" onto the battlefield from the command zone.`);
+          const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+          updated = enterBattlefield(withLogs, { ...pick, owner: pick.owner || who, isCommander: true }, who, ctx,
+            { summoningSickness: true, putRiders: { haste: !!mut.haste, ...(mut.returnAtEndStep ? { departure: 'commandZone' } : {}), sourceName: name } });
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
         // EDHREC cluster 352 — Ichormoon Gauntlet: "choose a counter on target
         // permanent. Put an additional counter of that kind on that permanent."
         // One kind is no choice; of several, a human picks (the 'counterKind'
@@ -8018,6 +8048,15 @@ registerResumer('librarySearchChoice', (request, ctx) => ({decide:()=>[], settle
   const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
   if (!Array.isArray(ids) || ids.length > (request.max ?? 1) || ids.length < (request.min ?? 0) || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
   const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenIds:ids}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 353 — the human's commander for Hellkite Courser, or none.
+registerResumer('commanderPut', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const index = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Number.isInteger(index) || index < 0 || index > (data.ids || []).length) return {...state,pendingResolutionChoice:request};
+  const answer = index < data.ids.length ? { chosenId: data.ids[index] } : { declined: true };
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,...answer}],seat,
     {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return finishProliferateChoice(next, request, data, ctx);
 }}));
