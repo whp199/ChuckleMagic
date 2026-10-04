@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.73.0: cluster 352 — Spell watchers
+(2026-10-04).** [The milestone](milestones/edhrec-casts-352.md): cast triggers
+on the caster (Memory Erosion's mill, Rug of Smothering's per-spell drain,
+Heartwood Storyteller's offered draws), the cast spell's mana value in
+counters (Dusty Parlor, Deekah's Fractal), Lord of the Nazgûl's nine 9/9
+Wraiths, Ichormoon Gauntlet's extra counter of a kind, Lurking Predators'
+reveal, and Cori-Steel Cutter's attach to its Monk. Top 3,000 2,793 → 2,794
+executable, 5,513 → 5,514 served rows; top 5,000 4,318 → 4,324 and 8,701 →
+8,710. 15,908 passing tests plus one expected failure across 909 files; the
+browser drive and a four-seat Practice game (137 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 353.
+
 **Development checkpoint after 0.73.0: cluster 351 — Each player
 (2026-10-04).** [The milestone](milestones/edhrec-each-player-351.md): the
 step owner as "that player" on each player's upkeep and end step (Seizan,

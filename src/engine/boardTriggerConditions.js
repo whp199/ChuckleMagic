@@ -90,7 +90,9 @@ const parameterized=[
  // total toughness 10 or greater".
  [/^if creatures you control have total toughness (\w+) or greater,\s*(.+)$/i,'totalToughness',m=>({min:num(m[1])})],
  // …and Liliana's Contract's "four or more Demons with different names".
- [/^if you control (\w+) or more ([A-Z][a-z]+)s with different names,\s*(.+)$/,'distinctNamedType',m=>({min:num(m[1]),type:m[2]})]
+ [/^if you control (\w+) or more ([A-Z][a-z]+)s with different names,\s*(.+)$/,'distinctNamedType',m=>({min:num(m[1]),type:m[2]})],
+ // EDHREC cluster 352 — Lord of the Nazgûl's "if you control nine or more Wraiths".
+ [/^if you control (\w+) or more ([A-Z][a-z]+)s,\s*(.+)$/,'typeCountAtLeast',m=>({min:num(m[1]),type:m[2]})]
 ];
 export const boardTriggerCondition=text=>{
  for(const [re,kind] of conditions){const match=re.exec(text);if(match)return {kind,effect:match[1]};}
@@ -167,6 +169,7 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='noKeywordCreatures')return !own.some(c=>isType(c,'creature')&&hasKeywordWithStatics(c,params.keyword,statics));
  if(kind==='noneControlled')return !own.some(c=>isType(c,params.type));
  if(kind==='distinctNamedType')return new Set(own.filter(c=>!c.phasedOut&&creatureTypeNames(c,statics).includes(params.type)).map(c=>c.name)).size>=params.min;
+ if(kind==='typeCountAtLeast')return own.filter(c=>!c.phasedOut&&creatureTypeNames(c,statics).includes(params.type)).length>=params.min;
  if(kind==='greatestPower'){
   const all=allOf(state,'Battlefield').filter(c=>isType(c,'creature'));
   if(!all.length)return false;

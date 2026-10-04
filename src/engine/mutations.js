@@ -3490,6 +3490,24 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             .reduce((best, c) => (!best || (c.enteredAt ?? 0) > (best.enteredAt ?? 0) ? c : best), null);
           const found = findPermanent(updated, mut.equipmentId);
           if (!token || !found || found.card.phasedOut) break;
+          // EDHREC cluster 352 — "You may attach this Equipment to it" (Cori-Steel
+          // Cutter): a human is asked (the 'acceptOffer' resumer, the rest of
+          // the batch parked behind it); an engine seat attaches an unattached
+          // Equipment, or moves it in its own first main phase, when the new
+          // token can use the haste.
+          if (mut.optional && mut.accepted === undefined) {
+            const name = mut.sourceName || found.card.name;
+            if (seatIsHuman(updated, who) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+              updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'options', controller: who, who, audience: who, sourceCardName: name,
+                choiceLabel: 'Attach?', choiceNote: `"${name}": you may attach it to the new "${token.name}".`, labels: [`Attach to ${token.name}`, 'Leave it'],
+                min: 1, max: 1, resumeKey: 'acceptOffer', remainingSeats: [], answers: [],
+                payload: { controller: who, mutation: { ...mut }, continuations: [], previousStack: state.stack || [], sourceName: name } };
+              break;
+            }
+            const host = found.card.attachedTo ? findPermanent(updated, found.card.attachedTo) : null;
+            if (host && !(updated.activePlayer === who && updated.currentPhase === 'main1')) { logs.push(`"${found.card.name}" stays on "${host.card.name}".`); break; }
+          }
+          if (mut.accepted === false) { logs.push(`"${found.card.name}" stays where it is.`); break; }
           updated = { ...updated, [zoneKey(found.seat, 'Battlefield')]: updated[zoneKey(found.seat, 'Battlefield')].map(c =>
             c.instanceId === found.card.instanceId ? attachEquipment(c, token, updated) : c) };
           logs.push(`"${found.card.name}" attaches to "${token.name}".`);
@@ -5189,6 +5207,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             break;
           }
           const top = lib[0];
+          // EDHREC cluster 352 — the answer to "may it go to the bottom?"
+          // (Lurking Predators): the card asked about, if it is still on top.
+          if (mut.accepted !== undefined) {
+            if (top.instanceId !== mut.revealedId) break;
+            if (mut.accepted) { updated[libKey] = [...lib.slice(1), top]; logs.push(`"${top.name}" goes to the bottom of ${labelFor(side)}'s library.`); }
+            else logs.push(`"${top.name}" stays on top of the library.`);
+            break;
+          }
           const tl = (top.typeLine || '').toLowerCase();
           const isMatch = mut.match === 'permanent'
             ? ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle'].some(t => tl.includes(t))
@@ -5211,6 +5237,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             updated[libKey] = lib.slice(1);
             updated[handKey] = [...(updated[handKey] || []), top];
             logs.push(`"${top.name}" goes to ${labelFor(side)}'s hand.`);
+          } else if (!isMatch && mut.otherTo === 'mayBottom') {
+            logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
+            const name = mut.sourceName || resolvingCard?.name || 'Reveal';
+            if (seatIsHuman(updated, side) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+              updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'options', controller: side, who: side, audience: side, sourceCardName: name,
+                choiceLabel: 'Bottom?', choiceNote: `"${name}": you may put "${top.name}" on the bottom of your library.`, labels: ['Put it on the bottom', 'Leave it on top'],
+                min: 1, max: 1, resumeKey: 'acceptOffer', remainingSeats: [], answers: [],
+                payload: { controller: side, mutation: { ...mut, revealedId: top.instanceId }, continuations: [], previousStack: state.stack || [], sourceName: name } };
+              break;
+            }
+            // An engine seat clears it out of the way of the next reveal.
+            updated[libKey] = [...lib.slice(1), top];
+            logs.push(`"${top.name}" goes to the bottom of ${labelFor(side)}'s library.`);
           } else {
             logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
             logs.push(`"${top.name}" stays on top of the library.`);
@@ -5734,6 +5773,35 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 352 — Ichormoon Gauntlet: "choose a counter on target
+        // permanent. Put an additional counter of that kind on that permanent."
+        // One kind is no choice; of several, a human picks (the 'counterKind'
+        // resumer) and an engine seat takes the best for whoever controls it.
+        case 'ADD_COUNTER_OF_KIND': {
+          const who = asSeat(mut.controller || controller, 'ai'), hit = findPermanent(updated, mut.cardId);
+          const name = mut.sourceName || resolvingCard?.name || 'Counter';
+          if (!hit || hit.card.phasedOut) break;
+          const counters = normalizeCounters(hit.card), kinds = Object.keys(counters);
+          if (!kinds.length) { logs.push(`"${name}": "${hit.card.name}" has no counters on it.`); break; }
+          let kind = kinds.includes(mut.chosenKind) ? mut.chosenKind : kinds.length === 1 ? kinds[0] : null;
+          if (!kind && seatIsHuman(updated, who) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'options', controller: who, who, audience: who, sourceCardName: name,
+              choiceLabel: 'Which counter?', choiceNote: `"${name}": put another counter of one kind on "${hit.card.name}".`,
+              labels: kinds.map(k => `${k} (${counters[k]})`), min: 1, max: 1, resumeKey: 'counterKind', remainingSeats: [], answers: [],
+              payload: { controller: who, mutation: { ...mut }, kinds, continuations: [], previousStack: state.stack || [], sourceName: name } };
+            break;
+          }
+          if (!kind) {
+            const own = hit.seat === who, harmful = k => /^(?:-1\/-1|stun|bounty|doom|rust)$/i.test(k);
+            kind = (own ? ['loyalty', '+1/+1'].find(k => kinds.includes(k)) || kinds.find(k => !harmful(k))
+              : ['-1/-1', 'stun'].find(k => kinds.includes(k))) || kinds[0];
+          }
+          const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+          updated = applyMutations(withLogs, [{ type: 'ADD_COUNTER', cardId: hit.card.instanceId, counterType: kind, amount: 1 }], who, { ...ctx, resolvingCard: null });
+          logs.push(...(updated.logHistory || []), `"${name}": another ${kind} counter on "${hit.card.name}".`);
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
         // EDHREC cluster 313 — Tataru Taru: "target opponent may draw a card".
         // A human is asked (the 'offeredDraw' resumer, the rest of the batch
         // parked behind it); an engine seat draws unless its library would run out.
@@ -7950,6 +8018,24 @@ registerResumer('librarySearchChoice', (request, ctx) => ({decide:()=>[], settle
   const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
   if (!Array.isArray(ids) || ids.length > (request.max ?? 1) || ids.length < (request.min ?? 0) || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
   const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenIds:ids}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 352 — the human's kind of counter (Ichormoon Gauntlet).
+registerResumer('counterKind', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const index = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Number.isInteger(index) || index < 0 || index >= (data.kinds || []).length) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenKind:data.kinds[index]}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 352 — a "you may" the human answers yes or no (Cori-Steel
+// Cutter's attach, Lurking Predators' bottom): the parked mutation again,
+// accepted or not.
+registerResumer('acceptOffer', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const index = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (index !== 0 && index !== 1) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,accepted:index===0}],seat,
     {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return finishProliferateChoice(next, request, data, ctx);
 }}));

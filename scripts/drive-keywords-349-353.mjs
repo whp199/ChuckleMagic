@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster349';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-349-353', fixtures: ['edhrec-digs-349', 'edhrec-deaths-350', 'edhrec-each-player-351'] });
+const t = await openTable({ scenario: 'keywords-349-353', fixtures: ['edhrec-digs-349', 'edhrec-deaths-350', 'edhrec-each-player-351', 'edhrec-casts-352'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -101,4 +101,37 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerBattlefield[0].name, 'Forest', 'the Forest stays');
   console.log("PASS 351b: Braids, Cabal Minion — at the human's upkeep they sacrifice Sol Ring and keep their Forest.");
+
+  // 352a — Ichormoon Gauntlet: the human casts Sol Ring, aims the trigger at
+  // their Hill Giant and picks its shield counter for the extra one.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Sol Ring'], battlefield: ['Ichormoon Gauntlet', { name: 'Hill Giant', counters: { '+1/+1': 1, shield: 1 } }], mana: { C: 1 },
+    library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Sol Ring')");
+  await t.progress(`!!window.__chuckleFlags?.targeting||p?.kind==='targeting'||p?.kind==='zoneTarget'||p?.kind==='resolutionChoice'`, 'the target');
+  if ((await t.prompt())?.kind !== 'resolutionChoice') await t.aimAt('Hill Giant', 'player');
+  await t.progress(`p?.kind==='resolutionChoice'&&/Ichormoon/.test(p.sourceCardName||'')`, 'the kind');
+  await shot('352-gauntlet');
+  await t.cdp.evaluate(`const p=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice(p.labels.findIndex(l=>/^shield/.test(l)));`);
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Hill Giant')?.counters?.shield||0)===2`, 'the shield');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Hill Giant').counters['+1/+1'], 1, 'the +1/+1 counter is unchanged');
+  console.log('PASS 352a: Ichormoon Gauntlet — the human casts Sol Ring and puts a second shield counter on their Hill Giant.');
+
+  // 352b — Cori-Steel Cutter: the human's second spell this turn makes a Monk,
+  // and they attach the Equipment to it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Sol Ring', 'Sol Ring'], battlefield: ['Cori-Steel Cutter'], mana: { C: 2 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Sol Ring')");
+  await t.progress(`!s.stack.length&&s.playerBattlefield.filter(c=>c.name==='Sol Ring').length===1`, 'the first Sol Ring');
+  await t.act("cast('Sol Ring')");
+  await t.progress(`p?.kind==='resolutionChoice'&&/Cori-Steel/.test(p.sourceCardName||'')`, 'the attach');
+  await shot('352-cutter');
+  await t.cdp.evaluate('window.__chuckle.do.resolutionChoice(0);');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.name==='Sol Ring').length===2`, 'the second Sol Ring');
+  s = await t.raw(); t.noFallback(s);
+  const monk = s.playerBattlefield.find(c => c.isToken && /Monk/.test(c.name));
+  assert.ok(monk, 'a Monk was made');
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Cori-Steel Cutter').attachedTo, monk.instanceId, 'the Cutter is on the Monk');
+  console.log('PASS 352b: Cori-Steel Cutter — the human casts their second spell, makes a Monk and attaches the Cutter to it.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
