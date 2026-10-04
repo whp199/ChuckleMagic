@@ -1811,7 +1811,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           continue;
         } else if (compiledSpellTargetSpec(card)?.zone === 'players') {
           const candidates = zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai').map(c=>c.instanceId).filter(side => side !== 'ai');
-          const target = candidates.sort((a, b) =>
+          // EDHREC cluster 347 — a hand pick (Duress, Thoughtseize) goes at the
+          // fullest opposing hand, and waits while every one is empty.
+          const handSize = side => (gameState[zoneKey(side, 'Hand')] || []).length;
+          const target = compiledSpellTargetSpec(card).preferHandSize
+            ? candidates.filter(side => handSize(side) > 0).sort((a, b) => handSize(b) - handSize(a))[0]
+            : candidates.sort((a, b) =>
             (gameState[zoneKey(b, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length -
             (gameState[zoneKey(a, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length)[0];
           if (!target) continue;

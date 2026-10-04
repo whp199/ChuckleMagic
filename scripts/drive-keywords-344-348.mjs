@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster344';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-344-348', fixtures: ['edhrec-manlands-344', 'edhrec-copies-345', 'edhrec-players-346'] });
+const t = await openTable({ scenario: 'keywords-344-348', fixtures: ['edhrec-manlands-344', 'edhrec-copies-345', 'edhrec-players-346', 'edhrec-hands-347'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const pickAbility = async (name, pattern, label) => {
   await t.cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);
@@ -97,4 +97,37 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(s.logHistory.some(l => /AI searches their library and puts a card on top/.test(l)), 'the AI found a card for its top too');
   console.log('PASS 346b: Scheming Symmetry — the human aims it at themselves and the AI, and puts their Hill Giant on top.');
+
+  // 347a — Duress: the human casts it at the AI, sees its revealed hand and
+  // takes Divination; the AI keeps its creature and land.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Duress'], battlefield: [], mana: { B: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, hand: ['Divination', 'Hill Giant', 'Swamp'] } });
+  await t.act("cast('Duress')");
+  // Only opponents are offered, so the AI is the first of them.
+  await t.aimAt('AI', 'ai', 0);
+  await t.progress(`p?.kind==='resolutionChoice'&&/Duress/.test(p.sourceCardName||'')`, 'the pick');
+  const offeredCards = await t.cdp.evaluate(`return window.__chuckle.state.pendingResolutionChoice.cards.map(c=>c.name).sort();`);
+  assert.deepEqual(offeredCards, ['Divination'], 'only a noncreature, nonland card is offered');
+  await shot('347-duress');
+  await t.cdp.evaluate(`const p=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([p.cards[0].instanceId]);`);
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Divination')`, 'the discard');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.aiHand.map(c => c.name).sort(), ['Hill Giant', 'Swamp'], 'the rest stays');
+  assert.ok(s.logHistory.some(l => /reveals their hand/.test(l)), 'the hand was revealed');
+  console.log('PASS 347a: Duress — the human casts it at the AI, sees its hand and takes Divination.');
+
+  // 347b — River's Rebuke: the human casts it at AI2, whose nonland
+  // permanents return to its hand while its land stays.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["River's Rebuke"], battlefield: [], mana: { U: 2, C: 4 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai2: { ...t.base.ai2, battlefield: ['Grizzly Bears', 'Sol Ring', 'Forest'] } });
+  await t.act(`cast(${JSON.stringify("River's Rebuke")})`);
+  await t.aimAt('AI2', 'ai2', 2);
+  await t.progress(`!s.stack.length&&!p&&s.ai2Battlefield.length===1`, 'the bounce');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.ai2Battlefield.map(c => c.name), ['Forest'], 'the land stays');
+  assert.ok(['Grizzly Bears', 'Sol Ring'].every(n => s.ai2Hand.some(c => c.name === n)), 'both returned to AI2’s hand');
+  await shot('347-rebuke');
+  console.log("PASS 347b: River's Rebuke — the human casts it at AI2, whose Grizzly Bears and Sol Ring return to its hand.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

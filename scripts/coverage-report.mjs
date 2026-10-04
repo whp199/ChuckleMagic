@@ -1443,6 +1443,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.soleDiscover?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
     // EDHREC cluster 147 — a punisher spell (Torment of Hailfire): the punisher rung.
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.punisherShape?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
+    // EDHREC cluster 347 — a hand pick (Duress, Thoughtseize): engine/handPick.js.
+    if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.soleRevealPickDiscard?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.soleSplitSearch?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
     // EDHREC — the counter-unless-pay tax.
     if (a.kind === 'spell' && A.compiledSpellEffects(card)?.[0]?.effects?.[0]?.kind === 'counterUnlessPay') return { text, served: true, by: 'decision' };

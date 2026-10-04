@@ -100,6 +100,7 @@ import {resolveOpponentSequence} from './opponentSequence';
 import {resolveRevealEntry} from './revealEntry';
 import {completeLibraryEntry, shouldDeferLibraryEntry, finishSearchSpell} from './libraryEntry';
 import {policySearchPicks, policySearchMutation, searchPlacementOf} from './searchPolicy';
+import { resolveRevealPickDiscard } from './handPick';
 import {auraEntryPlan} from './auraEntry';
 import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
@@ -238,7 +239,7 @@ import {
   // is validated against.
   soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec, soleTemptingOfferEffects,
   // EDHREC cluster 66 — Gitaxian Probe's look (engine/cardSelectionShape.js).
-  lookHandSpellShape,
+  lookHandSpellShape, soleRevealPickDiscard,
   // 0.8.5 S19 — an ability naming two targets with different specs (Oko's −5).
   sequencedTargetSpecs } from './abilities';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
@@ -4111,6 +4112,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return { handled: true, state: { ...state, pendingResolutionChoice: lookHandRequest(state, item, peek.seat) } };
       }
       return { handled: true, state: finishLookHand(state, item, peek.seat, ctx) };
+    }
+    // EDHREC cluster 347 — Duress and Thoughtseize (engine/handPick.js): the
+    // player the spell was cast at; without one (a model seat that named
+    // none), the fullest opposing hand by policy, or the human's choice.
+    const seize = spell ? soleRevealPickDiscard(spell) : null;
+    if (seize) {
+      const named = isSeatId(item.targetCardId) ? item.targetCardId : null;
+      const aim = named ? { seat: named } : chosenSeatFor(state, item, controller, {
+        purpose: 'handPeek', among: opponentsOf(state, controller), sourceCardName: card.name,
+        prompt: `"${card.name}" — choose a player whose hand is revealed`
+      });
+      if (aim.state) return { handled: true, state: aim.state };
+      if (aim.refused) return declineWith(`[Stack Resolve] "${card.name}": ${aim.refused} — no legal target, nothing happens.`);
+      return resolveRevealPickDiscard(state, item, seize, aim.seat, ctx, declineWith);
     }
   }
 

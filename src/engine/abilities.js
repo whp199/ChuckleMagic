@@ -4291,6 +4291,9 @@ const EFFECT_TEMPLATES = [
     build: m => ({ kind: 'combatShield', sourceScope: 'fromCreaturesNotOfSubtype', nonSubtype: m[1] }) },
   { re: /^prevent all damage that would be dealt to you this turn\.?$/i,
     build: () => ({ kind: 'combatShield', audience: 'you', allDamage: true }) },
+  // EDHREC cluster 347 — the plain fog as one sentence of several (Blessed
+  // Respite's, after its graveyard shuffle); alone it is read whole.
+  { re: /^prevent all combat damage that would be dealt this turn\.?$/i, build: () => ({ kind: 'combatShield' }) },
   // EDHREC cluster 258 — Encircling Fissure: the combat damage from the
   // creatures of the opponent the spell targets.
   { re: /^prevent all combat damage that would be dealt this turn by creatures target opponent controls\.?$/i,
@@ -8965,6 +8968,11 @@ const parseSentence = (sentence, depth = 0) => {
     return [{ kind: 'massBounce', filter: `${creatureHead ? 'creature' : 'nonland permanent'}${massBounce[4] || ''}`.toLowerCase(),
       ...(massBounce[1] ? { attacking: true } : {}), ...(nontoken ? { nontoken: true } : {}), ...(head === 'creature tokens' ? { tokensOnly: true } : {}), raw: sentence }];
   }
+  // EDHREC cluster 347 — one player's board: "Return all nonland permanents
+  // target player controls to their owner's hand" (River's Rebuke).
+  { const theirs = sentence.match(/^return all (nonland permanents|creatures|artifacts|enchantments) target (player|opponent) controls to (?:their|its) owners?['’]s? hands?\.?$/i);
+    if (theirs) return [{ kind: 'massBounce', filter: theirs[1].toLowerCase().replace(/s$/, ''), targetPlayer: true,
+      ...(/^opponent$/i.test(theirs[2]) ? { opponentOnly: true } : {}), raw: sentence }]; }
   // EDHREC cluster 156 — the "each … to its owner's hand" printings: "each
   // creature without a +1/+1 counter on it" (Wave Goodbye), "each nonland
   // permanent that's not historic" (Desynchronization), "each creature your
@@ -9330,6 +9338,8 @@ const parseSentence = (sentence, depth = 0) => {
   // your library".
   if (/^shuffle (?:this (?:artifact|creature|enchantment|permanent) and )?your graveyard into (?:their owner'?s|your) library\.?$/i.test(sentence))
     return [{ kind: 'shuffleGraveyardIn', withSelf: /^shuffle this/i.test(sentence), raw: sentence }];
+  // EDHREC cluster 347 — "Target player shuffles their graveyard into their library" (Blessed Respite).
+  if (/^target player shuffles their graveyard into their library\.?$/i.test(sentence)) return [{ kind: 'shuffleGraveyardIn', withSelf: false, targetPlayer: true, raw: sentence }];
   // EDHREC cluster 172 — Mishra's Bauble: "Draw a card at the beginning of
   // the next turn's upkeep", and its look at the top card (information only).
   if (/^draw a card at the beginning of the next turn'?s upkeep\.?$/i.test(sentence)) return [{ kind: 'delayedUpkeepDraw', amount: 1, nextTurn: true, raw: sentence }];
@@ -9756,6 +9766,30 @@ const reflexiveSacrificePayoff = text => {
     .replace(/\bdraw X cards\b/gi, `draw cards equal to the sacrificed creature's ${sized[1].toLowerCase()}`);
   return out;
 };
+// EDHREC cluster 347 — the card types a hand pick admits: "noncreature,
+// nonland" (Duress), "nonland" (Thoughtseize), "creature or planeswalker"
+// (Despise); null when the words say more than types.
+const HAND_TYPE_WORDS = ['artifact', 'creature', 'enchantment', 'instant', 'land', 'planeswalker', 'sorcery', 'battle'];
+export const handCardFilter = words => {
+  const w = String(words || '').trim().toLowerCase();
+  const nons = w.split(/\s*,\s*|\s+and\s+/).map(s => s.match(/^non-?(\w+)$/)?.[1]);
+  if (nons.length && nons.every(t => t && HAND_TYPE_WORDS.includes(t))) return { not: nons };
+  const anyOf = w.split(/\s+or\s+|\s*,\s*(?:or\s+)?/);
+  if (anyOf.length && anyOf.every(t => HAND_TYPE_WORDS.includes(t))) return { anyOf };
+  return null;
+};
+/**
+ * EDHREC cluster 347 — a spell's hand pick (engine/handPick.js), or null;
+ * the single pick cluster 245 reads for a trigger ("a creature or
+ * planeswalker card", Despise) is the same pick on a spell.
+ */
+export const soleRevealPickDiscard = ability => {
+  const e = ability?.effects?.length === 1 ? ability.effects[0] : null;
+  if (e?.kind === 'revealPickDiscard') return e;
+  return ability?.kind === 'spell' && e?.kind === 'revealedHandDiscard' && Array.isArray(e.types) && !e.picks
+    ? { kind: 'revealPickDiscard', opponentOnly: true, filter: { anyOf: e.types }, raw: e.raw } : null;
+};
+
 // EDHREC cluster 343 — what each of several target players does
 // (resolution.js's targetPlayersEach rung).
 // EDHREC cluster 346 — a single card milled, half a library, a graveyard's
@@ -10063,6 +10097,17 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'fixedTargets', action: 'destroy', types: [perCasualtyTokens[2] ? `${perCasualtyTokens[2].trim().toLowerCase()} permanent` : 'permanent'],
         min: 0, max: toCount(perCasualtyTokens[1]), perCasualtyToken: token, raw: wholeText }];
   }
+  // EDHREC cluster 347 — one player's graveyard exiled and counted: "Exile
+  // all creature cards from target player's graveyard. You gain 3 life for
+  // each card exiled this way." (Crypt Incursion), "exile target player's
+  // graveyard. For each artifact or land card exiled this way, create …"
+  // (Canoptek Scarab Swarm).
+  { const crypt = wholeText.match(/^exile all (creature |artifact |land )?cards from target player['’]s graveyard\. you gain (\d+) life for each card exiled this way\.?$/i);
+    if (crypt) return [{ kind: 'graveyardExileCount', ...(crypt[1] ? { filter: crypt[1].trim().toLowerCase() } : {}), perLife: Number(crypt[2]), raw: wholeText }];
+    const swarm = wholeText.match(/^exile target player['’]s graveyard\. for each ((?:artifact|creature|land|instant|sorcery|enchantment)(?: or (?:artifact|creature|land|instant|sorcery|enchantment))*) card exiled this way, (create .+?)\.?$/i);
+    const token = swarm ? parseTokenSpec(swarm[2]) : null;
+    if (swarm) return token && token.amount === 1 && !token.xFrom
+      ? [{ kind: 'graveyardExileCount', perTypes: swarm[1].toLowerCase().split(' or '), perToken: token, raw: wholeText }] : [{ kind: 'unparsed', raw: wholeText }]; }
   // EDHREC cluster 343 — several target players, each the same effect
   // (resolution.js's targetPlayersEach rung), aimed as the ability goes on the
   // stack: Court of Cunning's mill (ten cards for the monarch), Priest of
@@ -10321,6 +10366,19 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 245 — Distended Mindbender's two picks (engine/revealedHand.js).
   { const two=wholeText.match(/^target opponent reveals their hand\. You choose from it a nonland card with mana value (\d+) or less and a card with mana value (\d+) or greater\. That player discards those cards\.?$/i);
     if(two)return [{kind:'revealedHandDiscard',picks:[{nonland:true,mvMax:Number(two[1])},{mvMin:Number(two[2])}],raw:wholeText}]; }
+  // EDHREC cluster 347 — Duress, Thoughtseize, Inquisition of Kozilek (after
+  // the two picks above, which a trigger's rung serves): the
+  // hand revealed, the caster's pick among the cards a filter admits, and
+  // that player's discard (engine/handPick.js), then the rest (Thoughtseize's
+  // "You lose 2 life").
+  { const seize = wholeText.match(/^target (opponent|player) reveals their hand\. you choose an? (.+?) card from it( with mana value (\d+) or less)?\. that player discards that card\.(?:\s+(.+?))?\.?$/i);
+    if (seize) {
+      const filter = handCardFilter(seize[2]), then = seize[5] ? parseEffectAtoms(seize[5]) : [];
+      if (filter && then.every(a => a.kind !== 'unparsed' && !a.optional && !RUNG_ONLY_EFFECT_KINDS.includes(a.kind) && !(TARGETING_KINDS[a.kind] && a.target)))
+        return [{ kind: 'revealPickDiscard', ...(/^opponent$/i.test(seize[1]) ? { opponentOnly: true } : {}),
+          filter: { ...filter, ...(seize[4] ? { mvMax: Number(seize[4]) } : {}) }, ...(then.length ? { then } : {}), raw: wholeText }];
+      return [{ kind: 'unparsed', raw: wholeText }];
+    } }
   const targetedSequence=wholeText.match(/^target opponent sacrifices an? (creature(?: or planeswalker)?|artifact|enchantment|land|permanent)(?: of their choice)?, discards (a|one|two|three|\d+) cards?, and loses (\d+) life\. You draw (a|one|two|three|\d+) cards? and gain (\d+) life\.?$/i);
   if(targetedSequence)return [{kind:'opponentSequence',targeted:true,sacrificeType:targetedSequence[1].toLowerCase(),
     discard:toCount(targetedSequence[2]),lifeLoss:Number(targetedSequence[3]),draw:toCount(targetedSequence[4]),lifeGain:Number(targetedSequence[5]),raw:wholeText}];
@@ -15030,6 +15088,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  // EDHREC cluster 347 — the hand pick (engine/handPick.js).
+  'revealPickDiscard',
   // EDHREC cluster 343 — several target players, each the same effect.
   'targetPlayersEach',
   // EDHREC cluster 340 — the amount gate (engine/amountGate.js).
@@ -15326,6 +15386,8 @@ export const compiledSpellEffects = (card) => {
   // EDHREC cluster 346 — several target players (Singularity Rupture,
   // Scheming Symmetry), after any untargeted effects: the targetPlayersEach rung.
   if (abilities.length === 1 && playersEachSpellShape(abilities[0].effects)) return abilities;
+  // EDHREC cluster 347 — Duress's hand pick: engine/handPick.js.
+  if (abilities.length === 1 && soleRevealPickDiscard(abilities[0])) return abilities;
   if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
   // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
   // stamp a window whose expiry only the live turn ordinal knows.
@@ -17979,6 +18041,10 @@ const spellTargetSpecOf = (card) => {
     // EDHREC cluster 139 — Settle the Wreckage aims at the PLAYER whose
     // attackers it exiles.
     if ((ability.effects || []).some(e => e.kind === 'wipe' && e.targetPlayer)) return { zone: 'players', hint: 'player', legal: () => false, targetPlayerWipe: true };
+    // EDHREC cluster 347 — Blessed Respite's graveyard and River's Rebuke's board: one target player's.
+    if ((ability.effects || []).some(e => e.kind === 'shuffleGraveyardIn' && e.targetPlayer)) return { zone: 'players', hint: 'player', legal: () => false };
+    { const theirs = (ability.effects || []).find(e => e.kind === 'massBounce' && e.targetPlayer);
+      if (theirs) return { zone: 'players', hint: theirs.opponentOnly ? 'opponent' : 'player', ...(theirs.opponentOnly ? { opponentOnly: true } : {}), legal: () => false }; }
     // EDHREC cluster 258 — Encircling Fissure aims at the OPPONENT whose creatures it silences.
     if ((ability.effects || []).some(e => e.kind === 'combatShield' && e.targetPlayer)) return { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false };
     // EDHREC cluster 308 — Rousing Refrain counts the hand of the OPPONENT it targets.
@@ -17998,6 +18064,9 @@ const spellTargetSpecOf = (card) => {
     // EDHREC cluster 66 — "Look at target player's hand" (Gitaxian Probe)
     // aims at a player the same way.
     if (lookHandSpellShape(compiledSpellEffects(card))) return { zone: 'players', hint: 'player', legal: () => false, lookHand: true };
+    // EDHREC cluster 347 — Duress and Thoughtseize aim at the player whose hand they reveal.
+    { const seize = soleRevealPickDiscard(ability);
+      if (seize) return { zone: 'players', hint: seize.opponentOnly ? 'opponent' : 'player', ...(seize.opponentOnly ? { opponentOnly: true } : {}), preferHandSize: true, legal: () => false }; }
     const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
     // EDHREC cluster 227 — a cast-origin branch ("If this spell was bargained,
     // … instead") aims where its printed arm aims (Candy Grapple): the other
@@ -19503,7 +19572,9 @@ export const toMutations = (ability, ctx = {}) => {
           out.push({ type: 'EMIT_ATOMS_LIVE', effects: [e], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null });
           break;
         }
-        const seat = asSeat(controller, 'ai');
+        // EDHREC cluster 347 — or the target player's (Blessed Respite), the seat the spell was cast at.
+        const seat = e.targetPlayer ? (ctx.chosenSeat || (seatsOf(state).includes(targetId) ? targetId : null)) : asSeat(controller, 'ai');
+        if (!seat) break;
         (state[zoneKey(seat, 'Graveyard')] || []).forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library' }));
         if (e.withSelf && sourceCard?.instanceId) out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'library' });
         out.push({ type: 'SHUFFLE_LIBRARY', controller: seat });
@@ -19692,6 +19763,22 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'SHUFFLE_LIBRARY', controller });
         break;
 
+      case 'graveyardExileCount': {
+        // EDHREC cluster 347 — one target player's graveyard, or its creature
+        // cards, exiled (Crypt Incursion, Canoptek Scarab Swarm), then life
+        // or tokens for the cards that went, counted as they go.
+        if (!state) break;
+        const seats = seatsFor(e, { who: 'opponent', scope: 'target' }, 'exileGraveyard');
+        if (!seats) break;
+        const isType = (c, t) => new RegExp(`\\b${t}\\b`, 'i').test(c.typeLine || '');
+        const gone = (state[zoneKey(seats[0], 'Graveyard')] || []).filter(c => !e.filter || isType(c, e.filter));
+        gone.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' }));
+        const counted = e.perTypes ? gone.filter(c => e.perTypes.some(t => isType(c, t))).length : gone.length;
+        if (!gone.length) out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'This ability'}": ${labelFor(seats[0])}'s graveyard has nothing to exile.` });
+        if (e.perLife && counted) out.push({ type: 'CHANGE_LIFE', target: asSeat(controller, 'ai'), amount: e.perLife * counted });
+        if (e.perToken && counted) out.push(...toMutations({ effects: [{ ...e.perToken, amount: counted }] }, { controller, sourceCard, state }));
+        break;
+      }
       case 'exileZone': {
         // 0.7.13 — the symbolic 'opponent' is resolved HERE, so every emitted
         // mutation carries a concrete seat and neither the applier nor the
@@ -21204,7 +21291,9 @@ export const toMutations = (ability, ctx = {}) => {
         // Step 3D — "you don't control" is every live opponent: a seat list,
         // or the sole opponent as the scalar it always was at two seats.
         const others = othersOf();
-        const side = /you don'?t control|your opponents control/.test(f) ? (others.length === 1 ? others[0] : others)
+        // EDHREC cluster 347 — one target player's (River's Rebuke), the seat the spell was cast at.
+        if (e.targetPlayer && !(state && seatsOf(state).includes(targetId))) break;
+        const side = e.targetPlayer ? targetId : /you don'?t control|your opponents control/.test(f) ? (others.length === 1 ? others[0] : others)
           : /you control/.test(f) ? controller
             : 'both';
         // EDHREC cluster 156 — a toughness cap sized by a count nobody can read is no bounce.

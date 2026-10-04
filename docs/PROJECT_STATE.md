@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.72.0: cluster 347 — Hands, boards and
+graveyards (2026-10-04).** [The milestone](milestones/edhrec-hands-347.md):
+Duress, Thoughtseize, Inquisition of Kozilek and Despise's picks from a
+revealed hand, River's Rebuke's board, Crypt Incursion's and Canoptek Scarab
+Swarm's counted graveyard exiles, and Blessed Respite's shuffle with its fog.
+Top 3,000 unchanged; top 5,000 4,295 → 4,299 and 8,665 → 8,671. 15,801 passing
+tests plus one expected failure across 904 files; the browser drive and a
+four-seat Practice game (123 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 348.
+
 **Development checkpoint after 0.72.0: cluster 346 — Spells aimed at players
 (2026-10-04).** [The milestone](milestones/edhrec-players-346.md): Singularity
 Rupture's wipe and halved libraries, Call the Coppercoats' Soldiers with
