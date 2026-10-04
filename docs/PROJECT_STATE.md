@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.66.0: cluster 318 — counted damage and drains
+(2026-10-04).** [The milestone](milestones/edhrec-drains-318.md): counted
+damage and drains: one X for two atoms (Sanctum of Stone Fangs, Eriette of the
+Charmed Apple, Tezzeret, Master of the Bridge), the spells cast this turn
+(Volcanic Torrent's sweep of the opponents' creatures and planeswalkers),
+modified creatures counted after a counter lands (Thundering Raiju), damage to
+the player or planeswalker an attacker is attacking (Raid Bombardment's
+power-filtered attack trigger), and Kambal, Profiteering Mayor's drain for its
+controller's tokens only. Top 3,000 5,446 → 5,447 served rows (2,764
+executable, unchanged); top 5,000 4,192 → 4,197 and 8,461 → 8,468. 15,169
+passing tests plus one expected failure across 875 files; the browser drive
+and a four-seat Practice game (146 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.67.0.
+
 **Development checkpoint after 0.66.0: cluster 317 — modes (2026-10-04).**
 [The milestone](milestones/edhrec-modes-317.md): modes: modal cards whose last
 mode was unread — Final Act's each opponent losing all counters, Will of the

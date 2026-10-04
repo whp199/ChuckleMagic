@@ -669,6 +669,14 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (!subject || (ctx.attackerId ?? ctx.payload?.attackerId) !== card.instanceId) return false;
     return !ability.flanking || !hasKeywordWithStatics(subject, 'flanking', ctx.state && computeStatics(ctx.state));
   }
+  // EDHREC cluster 318 — a token batch's side (Kambal, Profiteering Mayor):
+  // "tokens you control" is its controller's, "tokens your opponents
+  // control" anyone else's.
+  if (eventType === 'tokenEnters') {
+    const head = String(ability.trigger || '');
+    if (/\btokens (?:you control|under your control)\b/i.test(head) && subjectController !== controller) return false;
+    if (/\btokens (?:your opponents control|an opponent controls)\b/i.test(head) && (!subjectController || subjectController === controller)) return false;
+  }
   // EDHREC cluster 256 — "Whenever you win a clash": its controller's.
   if (eventType === 'clashWon') return subjectController === controller;
   // EDHREC cluster 287 — "Whenever you win a coin flip" is its controller's;

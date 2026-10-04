@@ -419,6 +419,11 @@ export const parseXDescriptor = (definition) => {
   if (counted) return counted;
   // EDHREC cluster 285 — the seat's instants and sorceries this turn (Sorcerer Class).
   if (/^the number of instant and sorcery spells you['’]ve cast this turn$/i.test(t)) return { kind: 'instantSorceryCastThisTurn' };
+  // EDHREC cluster 318 — every spell the seat cast this turn (Volcanic
+  // Torrent), and its modified creatures (Thundering Raiju, CR 700.9).
+  if (/^the number of spells you['’]ve cast this turn$/i.test(t)) return { kind: 'spellsCastThisTurn' };
+  { const modified = t.match(/^the number of modified creatures you control( other than (?:this creature|it))?$/i);
+    if (modified) return { kind: 'modifiedCreatures', ...(modified[1] ? { excludeSelf: true } : {}) }; }
   // EDHREC cluster 285 — and "the mana value of that spell" (Ovika).
   if (/^(?:that spell['’]s mana value|the mana value of that spell)$/i.test(t)) return { kind: 'subjectMv' };
   // 0.8.0 S10 — "on The One Ring": older templating names the card itself.
@@ -774,6 +779,14 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state ? (Number(state.creaturesDiedThisTurn) || (state.creatureDiedThisTurn ? 1 : 0)) : null;
     case 'instantSorceryCastThisTurn':
       return state ? (Number(state.spellsCastThisTurn?.[asSeat(controller, 'ai')]?.instantSorcery) || 0) : null;
+    // EDHREC cluster 318 — Thundering Raiju's modified creatures (Volcanic
+    // Torrent's spells this turn are the existing 'spellsCastThisTurn').
+    case 'modifiedCreatures': {
+      if (!state) return null;
+      const seat = asSeat(controller, 'ai'), statics = computeStatics(state);
+      return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+        !(xFrom.excludeSelf && c.instanceId === sourceCard?.instanceId) && isModified(state, c, seat)).length;
+    }
     // EDHREC cluster 285 — the cast spell's colors (Ramos).
     case 'subjectColors':
       return subject ? cardColors(subject).size : null;
@@ -8591,7 +8604,11 @@ const parseSentence = (sentence, depth = 0) => {
       ...(/historic/i.test(eachBounce[3] || '') ? { notHistoric: true } : {}),
       ...(cap ? (xFrom ? { toughnessMax: 'X', xFrom } : { toughnessMax: Number(cap) }) : {}), raw: sentence }];
   }
-  const massDamage = sentence.match(/^.+? deals (X|\d+) damage to (each (?:other )?(?:non-?[a-z]+ )*creature(?: you control| you don'?t control| your opponents control)?)( without flying)?( and each planeswalker)?(?:, where X is (.+))?$/i);
+  // EDHREC cluster 318 — "each creature and planeswalker your opponents
+  // control" (Volcanic Torrent) is the sweep with its planeswalkers, the
+  // same side's.
+  const massSentence = sentence.replace(/\beach creature and planeswalker (your opponents control|you don'?t control)\b/i, 'each creature $1 and each planeswalker');
+  const massDamage = massSentence.match(/^.+? deals (X|\d+) damage to (each (?:other )?(?:non-?[a-z]+ )*creature(?: you control| you don'?t control| your opponents control)?)( without flying)?( and each planeswalker)?(?:, where X is (.+))?$/i);
   if (massDamage) {
     const amount = /^x$/i.test(massDamage[1]) ? 'X' : Number(massDamage[1]);
     const xFrom = amount === 'X' ? (massDamage[5] ? parseXDescriptor(massDamage[5]) : { kind: 'spellX' }) : null;
@@ -9882,6 +9899,19 @@ export const parseEffectAtoms = (right) => {
       {kind:'putFromHand',types:['permanent'],tapped:false,count:toCount(uginTen[3]),optional:true,raw:wholeText}];
   // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
   const splitSearch=splitSearchAtomOf(wholeText);if(splitSearch)return [splitSearch];
+  // EDHREC cluster 318 — one X for two atoms: "each opponent loses X life
+  // and you gain X life, where X is …" (Sanctum of Stone Fangs, Eriette of
+  // the Charmed Apple), and "… deals X damage to each opponent, where X is
+  // …. You gain X life." (Tezzeret, Master of the Bridge).
+  { const drain = /^each opponent loses X life and you gain X life, where X is (.+?)\.?$/i.exec(wholeText);
+    const drainX = drain ? parseXDescriptor(drain[1]) : null;
+    if (drainX) return [{ kind: 'life', who: 'opponent', scope: 'each', sign: -1, per: 1, xFrom: drainX, raw: wholeText },
+      { kind: 'life', who: 'you', sign: 1, per: 1, xFrom: drainX, raw: wholeText }];
+    const burn = /^(.+?) deals X damage to each opponent, where X is (.+?)\. You gain X life\.?$/i.exec(wholeText);
+    const burnX = burn ? parseXDescriptor(burn[2]) : null;
+    if (burnX) { const atoms = parseEffectAtoms(`${burn[1]} deals X damage to each opponent, where X is ${burn[2]}`);
+      if (atoms.length === 1 && atoms[0].kind === 'damage' && atoms[0].xFrom)
+        return [{ ...atoms[0], raw: wholeText }, { kind: 'life', who: 'you', sign: 1, per: 1, xFrom: burnX, raw: wholeText }]; } }
   // EDHREC cluster 317 — Will of the Mardu's modes: tokens counted off the
   // target player's board, and "deals damage to target creature equal to …"
   // (the count after the target), read as the printed order's twin.
@@ -16948,7 +16978,10 @@ export const triggerTargetSpec = (ability, source = null) => {
   // sentence ("two +1/+1 counters and a flying counter on target attacking
   // creature", Guide of Souls) are one target.
   const targeted = (ability?.effects || []).filter(e => TARGETING_KINDS[e.kind] && e.target && !/^(?:it|that creature|that permanent)$/i.test(String(e.target).trim()))
-    .filter((e, i, all) => e.kind !== 'counter' || all.findIndex(o => o.kind === 'counter' && o.raw === e.raw && o.target === e.target) === i);
+    .filter((e, i, all) => e.kind !== 'counter' || all.findIndex(o => o.kind === 'counter' && o.raw === e.raw && o.target === e.target) === i)
+    // EDHREC cluster 318 — damage keeps its whole phrase, and one that names
+    // no target ("each opponent", Thundering Raiju) aims at nothing.
+    .filter(e => e.kind !== 'damage' || /\btarget\b/i.test(String(e.target)));
   if (targeted.length !== 1) return null;
   // 0.6.3 H7 — a builder may DECLINE (return null) for a phrase its rung
   // cannot aim, which is how `damage` refuses "any target" and player targets.
@@ -18378,6 +18411,8 @@ export const toMutations = (ability, ctx = {}) => {
         const statics = computeStatics(state);
         const n = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bartifact\b/i.test(effectiveTypeLine(c, statics))).length;
         if (n > 0) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -n, isDamage: true, ...(sourceCard ? { sourceCard } : {}) });
+        // EDHREC cluster 318 — no artifacts, no damage, and the table is told.
+        else out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'It'}": ${labelFor(seat)} controls no artifacts — no damage.` });
         break;
       }
       // EDHREC cluster 177 — Blacksmith's Skill's pump when the target has the types.
@@ -19419,6 +19454,13 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       case 'damage': {
+        // EDHREC cluster 318 — "Then … deals X damage, where X is the number of
+        // modified creatures you control" (Thundering Raiju): counted after the
+        // counter before it lands, not as the trigger begins to resolve.
+        if (e.xFrom?.kind === 'modifiedCreatures' && idx > 0 && effects.slice(0, idx).some(a => a.kind === 'counter') && !ctx.liveAtoms) {
+          out.push({ type: 'EMIT_ATOMS_LIVE', effects: [e], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null });
+          break;
+        }
         // 0.6.2 audit — an amount the compiler could not compute is not a
         // number, and must not become a mutation. "X damage, where X is the
         // number of Dragons you control" parses `amount: 'X'`; the emitted
@@ -19536,8 +19578,20 @@ export const toMutations = (ability, ctx = {}) => {
             if (chosen && (!state || !isEliminated(state, chosen))) faceHit(chosen);
             break;
           }
-          if (/^that creature's controller$/i.test(phrase)) {
+          // EDHREC cluster 318 — and "that land's controller" (Zo-Zu the Punisher).
+          if (/^that (?:creature|land|permanent|artifact)['’]s controller$/i.test(phrase)) {
             if (ctx.subjectController && (!state || !isEliminated(state, ctx.subjectController))) faceHit(ctx.subjectController);
+            break;
+          }
+          // EDHREC cluster 318 — Raid Bombardment: "the player or planeswalker
+          // that creature is attacking" — the attacker's own declaration.
+          if (/^the player or planeswalker that creature is attacking$/i.test(phrase)) {
+            const attacker = state && ctx.subject ? findPermanent(state, ctx.subject.instanceId)?.card || ctx.subject : ctx.subject;
+            const walker = attacker?.attackingWalkerId && state ? findPermanent(state, attacker.attackingWalkerId)?.card : null;
+            if (walker) { out.push({ type: 'DAMAGE_CREATURE', cardId: walker.instanceId, amount: dmgAmount, sourceName: dmgSource?.name,
+              sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide }); break; }
+            const seat = attacker?.attackingPlayer ?? ctx.defender;
+            if (seat && (!state || !isEliminated(state, seat))) faceHit(seat);
             break;
           }
           // EDHREC cluster 257 — a spell mode's "each creature target

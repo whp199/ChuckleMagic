@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster314';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-314-318', fixtures: ['edhrec-tutors-314', 'edhrec-libraries-315', 'edhrec-hosers-316', 'edhrec-modes-317'] });
+const t = await openTable({ scenario: 'keywords-314-318', fixtures: ['edhrec-tutors-314', 'edhrec-libraries-315', 'edhrec-hosers-316', 'edhrec-modes-317', 'edhrec-drains-318'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 // Picks cards in the card-choice modal by id, then confirms.
@@ -173,4 +173,33 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('317-will-of-the-mardu');
   console.log("PASS 317b: Will of the Mardu — the human makes a Warrior for each of the AI's two creatures.");
+
+  // 318a — Volcanic Torrent: after Lightning Bolt, the human's Torrent deals
+  // 2 to each creature and planeswalker the AI controls; the Grizzly Bears
+  // die and the Hill Giant survives.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt', 'Volcanic Torrent'], battlefield: [], mana: { R: 2, C: 4 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Hill Giant'] } });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('AI', 'ai', 1);
+  await t.progress(`!s.stack.length&&!p`, 'the Bolt');
+  await t.act("cast('Volcanic Torrent')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Volcanic Torrent')`, 'the Torrent');
+  s = await t.raw(); t.noFallback(s);
+  await shot('318-volcanic-torrent');
+  assert.ok(s.aiGraveyard.some(c => c.name === 'Grizzly Bears'), 'the Bears die to 2');
+  assert.ok(s.aiBattlefield.some(c => c.name === 'Hill Giant'), 'the Hill Giant survives');
+  console.log("PASS 318a: Volcanic Torrent — the human's second spell deals 2 to each of the AI's creatures.");
+
+  // 318b — Kambal, Profiteering Mayor: the human's Raise the Alarm makes two
+  // Soldiers; each opponent loses 1 life and the human gains 1.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Raise the Alarm'], battlefield: ['Kambal, Profiteering Mayor'], mana: { W: 1, C: 1 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  s = await t.raw();
+  const before = [s.playerLife, s.aiLife];
+  await t.act("cast('Raise the Alarm')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken).length===2&&s.playerLife===${before[0] + 1}`, 'the drain');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, before[1] - 1, 'the AI loses 1');
+  console.log("PASS 318b: Kambal, Profiteering Mayor — the human's two Soldiers drain each opponent for 1.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

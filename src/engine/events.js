@@ -200,7 +200,9 @@ const observesEtb = (listener, listenerController, event, state) => {
   // makes a per-permanent delivery exact (triggerReachable says the same).
   const clauses = withoutEmblemQuotes(listener.rulesText).split('\n').flatMap(line =>
     (line.match(/whenever [^.\n]*?\benters?\b[^.\n]*/gi) || []).filter(clause =>
-      /\benters\b/i.test(clause) || (/\bone or more\b/i.test(clause) && /\btriggers only once each turn\b/i.test(line))));
+      /\benters\b/i.test(clause) || (/\bone or more\b/i.test(clause) && /\btriggers only once each turn\b/i.test(line))))
+    // EDHREC cluster 318 — a token batch is tokenEnters' (Kambal), never an entry of each.
+    .filter(clause => !/\bone or more tokens\b/i.test(clause));
   return clauses.some(clause => {
     const c = clause.toLowerCase();
     // EDHREC cluster 210 — the land word is read in the trigger's head, not in
@@ -957,9 +959,19 @@ const observesAttack = (listener, listenerController, event, state) => {
     if (/^whenever\s+(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(c)) {
       return !!listener.attachedTo && event.subject?.instanceId === listener.attachedTo;
     }
-    const m = c.match(/^whenever\s+(?:one or more\s+)?(?:another\s+|a\s+)?[\w' -]{0,25}?creatures?\s+(you control\s+)?attacks?\b(\s+you\b|\s+(?:one of\s+)?(?:your opponents?|an opponent)\b)?/i);
+    // EDHREC cluster 318 — "with power 2 or less" after "you control" (Raid
+    // Bombardment): the attacker's power as it attacks.
+    const m = c.match(/^whenever\s+(?:one or more\s+)?(?:another\s+|a\s+)?[\w' -]{0,25}?creatures?\s+(you control\s+)?(?:with power (\d+) or (less|greater)\s+)?attacks?\b(\s+you\b|\s+(?:one of\s+)?(?:your opponents?|an opponent)\b)?/i);
     if (!m) return false;
     if (m[1] && event.controller !== listenerController) return false;
+    // A batch with a power filter ("one or more creatures you control with
+    // power 4 or greater attack", The Earth King) is the declaration's event.
+    if (m[2] && /^whenever\s+one or more\b/i.test(c)) return false;
+    if (m[2] && event.subject) {
+      const power = Number((state ? effectiveStats(state, event.subject) : event.subject).power) || 0;
+      if (m[3].toLowerCase() === 'less' ? power > Number(m[2]) : power < Number(m[2])) return false;
+    }
+    const defenderTail = m[4];
     // The four-seat series, step 2B (§0.4 R10) — the DEFENDER arms. "attacks
     // you" is the listener's own seat being attacked; "attacks one of your
     // opponents" is any other seat (Hissing Miasma, Calculating Lich). Both
@@ -974,7 +986,7 @@ const observesAttack = (listener, listenerController, event, state) => {
     // controls attacks" is not observed, as before.
     const defender = attackDefenderOf(event);
     if (defender) {
-      const tail = (m[2] || '').trim().toLowerCase();
+      const tail = (defenderTail || '').trim().toLowerCase();
       if (tail === 'you' && defender !== listenerController) return false;
       if (tail && tail !== 'you' && defender === listenerController) return false;
     }
