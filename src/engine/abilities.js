@@ -647,6 +647,14 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return Number.isFinite(eventAmount) && eventAmount >= 0 ? eventAmount : null;
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
+    // EDHREC cluster 329 — the controller's attacking creatures with an
+    // Equipment attached (Cloud, Ex-SOLDIER).
+    case 'equippedAttackingCreatures': {
+      if (!state) return null;
+      const seat = asSeat(controller, 'ai'), statics = computeStatics(state);
+      const hosts = new Set(allOf(state, 'Battlefield').filter(c => !c.phasedOut && c.attachedTo && /\bequipment\b/i.test(effectiveTypeLine(c, statics))).map(c => c.attachedTo));
+      return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && c.attacking && hosts.has(c.instanceId) && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).length;
+    }
     // EDHREC cluster 328 — the controller's Ring-bearer's power (One Ring to
     // Rule Them All); no Ring-bearer, no cards.
     case 'ringBearerPower': {
@@ -7865,6 +7873,24 @@ const countScaleOf = (atom, m) => {
 
 export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (!condition) return false;
+  // EDHREC cluster 329 — "if an opponent controls more lands than you" and its
+  // siblings (Beza, the Bounding Spring): any one opponent, strictly more.
+  if (condition.kind === 'opponentHasMore') {
+    if (!state) return false;
+    const seat = asSeat(controller, 'ai'), statics = computeStatics(state);
+    const typed = (side, type) => (state[zoneKey(side, 'Battlefield')] || []).filter(c => !c.phasedOut && new RegExp(`\\b${type}\\b`, 'i').test(effectiveTypeLine(c, statics))).length;
+    const metric = side => condition.what === 'life' ? Number(state[zoneKey(side, 'Life')]) || 0 : condition.what === 'hand' ? (state[zoneKey(side, 'Hand')] || []).length
+      : typed(side, condition.what === 'lands' ? 'land' : 'creature');
+    return opponentsOf(state, seat).some(side => metric(side) > metric(seat));
+  }
+  // EDHREC cluster 329 — "if Cloud has power 7 or greater": the source as it
+  // is now (none once it has left).
+  if (condition.kind === 'sourcePowerAtLeast') {
+    if (!state || !sourceCard?.instanceId) return false;
+    if (condition.on && !/^(?:this creature|it)$/i.test(condition.on) && !namesCard(condition.on, sourceCard)) return false;
+    const live = findPermanent(state, sourceCard.instanceId)?.card;
+    return !!live && !live.phasedOut && (Number(effectiveStats(state, live).power) || 0) >= condition.min;
+  }
   // EDHREC cluster 193 — compare the damaged player with every other live
   // player, including this ability's controller. Ties do not qualify.
   if (condition.kind === 'playerMost') return playerHasMost(state, condition.defender, condition.metric);
@@ -8207,6 +8233,44 @@ const parseSentence = (sentence, depth = 0) => {
   // tokens, then flip a coin" (Molten Birth), "sacrifice this artifact and
   // draw three cards" (Sorcerer's Strongbox's win), "remove this creature from
   // combat and tap it" (Mijae Djinn's loss).
+  // EDHREC cluster 329 — the Treasure makers.
+  // "you and target opponent each create a Treasure token" (Bloodroot
+  // Apothecary), "that attacking player creates a Treasure token" (Jolene,
+  // the Plunder Queen): the token, minted for those players.
+  { const each = sentence.match(/^(you and target opponent each|that attacking player) creates? (.+?)\.?$/i);
+    if (each && depth < 6) {
+      const made = parseSentence(`create ${each[2]}`, depth + 1);
+      if (made.length === 1 && made[0].kind === 'token' && !made[0].who)
+        return [{ ...made[0], who: /^you and/i.test(each[1]) ? 'selfAndTarget' : 'subjectController', raw: sentence }];
+    } }
+  // "exile it and create ten tapped Treasure tokens" (Ancient Adamantoise's death).
+  { const exiled = sentence.match(/^exile it and (create .+?)\.?$/i);
+    if (exiled && depth < 6) {
+      const made = parseSentence(exiled[1], depth + 1);
+      if (made.length && !made.some(a => a.kind === 'unparsed')) return [{ kind: 'exileTarget', target: 'that', raw: sentence }, ...made];
+    } }
+  // "create a Treasure token if an opponent controls more lands than you"
+  // (Beza, the Bounding Spring): each sentence its own comparison.
+  { const more = sentence.match(/^(.+?) if an opponent (controls more lands|has more life|controls more creatures|has more cards in hand) than you\.?$/i);
+    if (more && depth < 6) {
+      const then = parseSentence(more[1].trim(), depth + 1);
+      if (then.length && !then.some(a => a.kind === 'unparsed'))
+        return [{ kind: 'conditional', condition: { kind: 'opponentHasMore', what: /lands/i.test(more[2]) ? 'lands' : /life/i.test(more[2]) ? 'life' : /creatures/i.test(more[2]) ? 'creatures' : 'hand' }, then, raw: sentence }];
+    } }
+  // "Then if Cloud has power 7 or greater, create two Treasure tokens." (Cloud,
+  // Ex-SOLDIER): the source's power as the instruction resolves.
+  { const strong = sentence.match(/^[Tt]hen if ([A-Z][\w' ,-]*?|this creature|it) has power (\d+) or greater, (.+?)\.?$/);
+    if (strong && depth < 6) {
+      const then = parseSentence(strong[3], depth + 1);
+      if (then.length && !then.some(a => a.kind === 'unparsed'))
+        return [{ kind: 'conditional', live: true, condition: { kind: 'sourcePowerAtLeast', min: Number(strong[2]), on: strong[1] }, then, raw: sentence }];
+    } }
+  // "draw a card for each equipped attacking creature you control" (Cloud, Ex-SOLDIER's attack).
+  if (/^draw a card for each equipped attacking creature you control\.?$/i.test(sentence))
+    return [{ kind: 'draw', who: 'you', amount: 'X', xFrom: { kind: 'equippedAttackingCreatures' }, raw: sentence }];
+  // "attach up to one target Equipment you control to it" (Cloud, Ex-SOLDIER's entry).
+  if (/^attach up to one target equipment you control to (?:it|this creature)\.?$/i.test(sentence))
+    return [{ kind: 'attachTargetToSelf', target: 'Equipment you control', targetMin: 0, raw: sentence }];
   // EDHREC cluster 328 — "the Ring tempts you, then each player mills cards
   // equal to your Ring-bearer's power" (One Ring to Rule Them All I).
   { const pair = sentence.match(/^(.+?), then (flip a coin(?: until you lose a flip)?)\.?$/i) ||
@@ -10355,6 +10419,12 @@ export const parseEffectAtoms = (right) => {
   if(summons){const token=parseTokenSpec(summons[1]);if(token&&token.amount===1)return [{kind:'millEachTokens',amount:'X',token,raw:wholeText}];}
   // EDHREC cluster 321 — X damage to a target creature with tapped Treasures
   // for the excess dealt to it (Hell to Pay).
+  // EDHREC cluster 329 — "… deals 5 damage to any target. If excess damage was
+  // dealt to a permanent this way, create that many tapped Treasure tokens."
+  // (Bottle-Cap Blast): a face takes no excess.
+  const capBlast=wholeText.match(/^(.+?) deals (\d+) damage to any target\. if excess damage was dealt to a permanent this way, create that many (tapped )?(treasure) tokens\.?$/i);
+  if(capBlast){const excessTokens=parseTokenSpec(`create a ${capBlast[3]||''}Treasure token`);
+    if(excessTokens)return [{kind:'damage',amount:Number(capBlast[2]),target:'any target',excessTokens,raw:wholeText}];}
   const hellToPay=wholeText.match(/^(.+?) deals X damage to target creature\. create a number of (tapped )?(treasure) tokens equal to the amount of excess damage dealt to that creature this way\.?$/i);
   if(hellToPay){const excessTokens=parseTokenSpec(`create a ${hellToPay[2]||''}Treasure token`);
     if(excessTokens)return [{kind:'damage',amount:'X',xFrom:{kind:'spellX'},target:'target creature',excessTokens,raw:wholeText}];}
@@ -15148,6 +15218,8 @@ const TARGETING_KINDS = {
   doublePower: e => e.who === 'target' ? specFor({ ...e, target: /you control$/i.test(String(e.target || '')) ? 'creature you control' : 'creature' }) : null,
   // EDHREC cluster 289 — Heartless Act's and Glissa's counters.
   removeCountersTarget: specFor,
+  // EDHREC cluster 329 — Cloud, Ex-SOLDIER's Equipment.
+  attachTargetToSelf: specFor,
   // 0.7.19 — Underdark Rift's tuck. Rung-only for the EFFECT (the depth is a
   // die result that does not exist at compile time) and aimable for the TARGET:
   // the two are separate questions, and the activation ask-flow must gather the
@@ -16775,7 +16847,8 @@ export const soleAnyTargetDamage = (ability) => {
   if (!/^any target$/i.test(String(atom.target || '').trim())) return null;
   const withRiders = (shape) => riders.length ? { ...shape, riders } : shape;
   const amount = Number(atom.amount);
-  if (Number.isFinite(amount) && amount > 0) return withRiders({ amount });
+  // EDHREC cluster 329 — and the Treasures for the excess (Bottle-Cap Blast).
+  if (Number.isFinite(amount) && amount > 0) return withRiders({ amount, ...(atom.excessTokens ? { excessTokens: atom.excessTokens } : {}) });
   // 0.6.4 J3b — an X the closed count vocabulary CAN evaluate is served too;
   // the rung computes it from the board at resolution.
   if (atom.xCount) return withRiders({ xCount: atom.xCount });
@@ -20284,7 +20357,7 @@ export const toMutations = (ability, ctx = {}) => {
         // spell's controller, not at whoever cast this one.
         // EDHREC cluster 137 — "each player creates X Treasure tokens"
         // (Descent into Avernus): one mint per live seat, below.
-        const tokenSide = e.who === 'eachPlayer' || e.who === 'eachOpponent' ? controller : sideFor(e);
+        const tokenSide = e.who === 'eachPlayer' || e.who === 'eachOpponent' || e.who === 'selfAndTarget' ? controller : sideFor(e);
         if (!tokenSide) break;
         // 0.7.19 — an X amount or an X/X body resolves against the live board
         // (the pre-scan already guaranteed resolvability). X=0 is a deliberate
@@ -20358,6 +20431,13 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.who === 'eachPlayer') {
           const minted = out.pop();
           if (state) liveSeats(state).forEach(seat => out.push({ ...minted, controller: seat }));
+        }
+        // EDHREC cluster 329 — Bloodroot Apothecary: its controller's and the
+        // chosen opponent's.
+        if (e.who === 'selfAndTarget') {
+          const minted = out.pop();
+          const seats = seatsFor(e, { who: 'opponent', scope: 'selfAndTarget' }, 'token');
+          if (seats) seats.forEach(seat => out.push({ ...minted, controller: seat }));
         }
         // EDHREC cluster 306 — Akroan Horse: one for each opponent, theirs.
         if (e.who === 'eachOpponent') {
@@ -21445,6 +21525,15 @@ export const toMutations = (ability, ctx = {}) => {
       case 'ringTempts':
         out.push({ type: 'RING_TEMPTS', controller, sourceName: sourceCard?.name || null });
         break;
+      // EDHREC cluster 329 — "attach up to one target Equipment you control to
+      // it" (Cloud, Ex-SOLDIER): the target onto the source, still here.
+      case 'attachTargetToSelf': {
+        // A new object by that name is not "it": the applier finds the host by id.
+        const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId) : null;
+        if (targetId && sourceCard?.instanceId && (!live || (live.card.enteredAt ?? null) === (sourceCard.enteredAt ?? null)))
+          out.push({ type: 'ATTACH_TO_TARGET', attachmentId: targetId, hostId: sourceCard.instanceId, sourceName: sourceCard.name });
+        break;
+      }
       case 'tempSpellTax':
         out.push({ type: 'TEMP_SPELL_TAX', controller, clause: e.clause, text: e.text, sourceName: sourceCard?.name || null });
         break;

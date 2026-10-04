@@ -2567,7 +2567,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // EDHREC — the amass riders (Orcish Bowmasters) follow the announced damage.
     // EDHREC cluster 294 — a reflexive payoff's riders read the sacrificed creature.
     const riders=shape?.riders?.length?toMutations({effects:shape.riders},{controller,sourceCard:source,state,costPaid:item.costPaid||null}):[];
-    return {handled:true,state:applyMutations(popStack(state),amount>0?[damage,...riders]:[],controller,{...ctx,resolvingCard:card})};
+    // EDHREC cluster 329 — Bottle-Cap Blast's Treasures for the excess dealt
+    // to a permanent: beyond lethal damage (a creature) or its loyalty (a
+    // planeswalker), read before the damage lands.
+    let excessTokens=[];
+    if(shape?.excessTokens&&hit&&amount>0){
+      const statics=computeStatics(state),creature=/\bcreature\b/i.test(effectiveTypeLine(hit.card,statics));
+      const room=creature?Math.max(0,effectiveStats(state,hit.card).toughness-(Number(hit.card.damageMarked)||0)):
+        /\bplaneswalker\b/i.test(effectiveTypeLine(hit.card,statics))?Math.max(0,Number(normalizeCounters(hit.card).loyalty)||0):amount;
+      const excess=Math.max(0,amount-room);
+      if(excess>0)excessTokens=toMutations({effects:[{...shape.excessTokens,amount:excess}]},{controller,sourceCard:source,state});
+    }
+    return {handled:true,state:applyMutations(popStack(state),amount>0?[damage,...riders,...excessTokens]:[],controller,{...ctx,resolvingCard:card})};
   }
   const entryDamage = entryDamageTargetSpec(zoneAbility,item.triggerContext?.sourceLastKnown||card.originalCard);
   if (card.isTrigger && entryDamage) {

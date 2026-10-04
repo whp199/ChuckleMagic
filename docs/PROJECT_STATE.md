@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.69.0: cluster 329 — Treasure makers
+(2026-10-04).** [The milestone](milestones/edhrec-treasure-329.md): Treasure
+makers: Bloodroot Apothecary's Treasures for its controller and a chosen
+opponent, Ancient Adamantoise's ten from exile, Bottle-Cap Blast's excess,
+Beza's four catch-ups, Cloud's Equipment and attack, Jolene's Treasure for the
+attacking player, and Kheru Goldkeeper's on its controller's turn. Top 3,000
+unchanged; top 5,000 4,236 → 4,240 and 8,548 → 8,556. 15,449 passing tests
+plus one expected failure across 886 files; the browser drive and a four-seat
+Practice game (146 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 330.
+
 **Release 0.69.0 — Chapters and Comebacks (2026-10-04).** [The release
 notes](milestones/chapters-and-comebacks-0690.md): clusters 324 (combat damage
 payoffs), 325 (Saga chapters), 326 (graveyard returns), 327 (mill, then

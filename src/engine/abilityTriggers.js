@@ -64,7 +64,8 @@ const EVENT_PATTERNS = [
   [/^whenever one or more creatures an opponent controls attack you and aren['’]?t blocked$/i, 'unblockedOnYou'],
   // EDHREC cluster 168 — "Whenever one or more [creature] cards leave your
   // graveyard" (Teval, Insidious Roots): one event per batch per graveyard.
-  [/^whenever one or more (?:creature )?cards leave your graveyard$/i, 'graveyardLeft'],
+  // EDHREC cluster 329 — "… during your turn" (Kheru Goldkeeper).
+  [/^whenever one or more (?:creature )?cards leave your graveyard(?: during your turn)?$/i, 'graveyardLeft'],
   // EDHREC cluster 131 — the Ring (CR 701.54).
   [/^when(?:ever)? the ring tempts you$/i,'ringTempts'],
   // EDHREC cluster 279 — Selfless Squire (the replacement layer reports it).
@@ -137,6 +138,9 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 297 — "Whenever a player attacks you with one or more
   // creatures" (Struggle for Project Purity's Enclave): once per attacker.
   [/^whenever (?:a player|an opponent) attacks you with one or more creatures$/i, 'playerAttack'],
+  // EDHREC cluster 329 — "Whenever a player attacks one or more of your
+  // opponents" (Jolene, the Plunder Queen): once per declaration.
+  [/^whenever a player attacks one or more of your opponents$/i, 'attackDeclared'],
   // 0.4.3 Z5 — "whenever a land YOU CONTROL enters" must match too, and this
   // is a shipped bug rather than a new wording. 0.4.2 Y1a strips the italic
   // ability word before classification, which removed the literal "Landfall"
@@ -944,7 +948,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   // EDHREC cluster 168 — your graveyard, and "creature cards" when it says so.
   if (eventType === 'graveyardLeft') return subjectController === controller &&
-    (!/\bcreature cards\b/i.test(ability.trigger || '') || (ctx.creatureCount ?? ctx.payload?.creatureCount ?? 0) > 0);
+    (!/\bcreature cards\b/i.test(ability.trigger || '') || (ctx.creatureCount ?? ctx.payload?.creatureCount ?? 0) > 0) &&
+    // EDHREC cluster 329 — Kheru Goldkeeper's "during your turn".
+    (!/\bduring your turn\b/i.test(ability.trigger || '') || !ctx.state?.activePlayer || ctx.state.activePlayer === controller);
+  // EDHREC cluster 329 — Jolene: any player's attack on one or more of the
+  // controller's opponents (their faces), its attacking player the subject.
+  if (eventType === 'attackDeclared' && /^whenever a player attacks one or more of your opponents$/i.test(ability.trigger || ''))
+    return !!controller && (ctx.payload?.defenders ?? ctx.defenders ?? []).some(d => d !== controller && liveSeats(ctx.state || {}).includes(d));
   // EDHREC cluster 166 — Akiri: a player attacked by one or more equipped creatures.
   if (eventType === 'playerAttack' && /^whenever (?:a player|an opponent) attacks you with one or more creatures$/i.test(ability.trigger || ''))
     return (ctx.defender ?? ctx.payload?.defender) === controller && !!subjectController && subjectController !== controller;
