@@ -7894,6 +7894,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'hostSubtype') return `the equipped creature is a ${condition.subtype}`;
   if (condition.kind === 'lostFlip') return 'the flip was lost';
   if (condition.kind === 'sacrificedSubtype') return `the sacrificed creature was a ${condition.subtype}`;
+  if (condition.kind === 'sacrificedCommander') return 'the sacrificed permanent was a commander';
   if (condition.kind === 'creatureDiedThisTurn') return 'another creature died this turn';
   if (condition.kind === 'yourMainPhase') return "it's your main phase";
   if (condition.kind === 'firstCombatOfYourTurn') return "it's the first combat phase of your turn";
@@ -8118,7 +8119,7 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'lostFlip') return !!state?.lastCoinFlip && !state.lastCoinFlip.won;
   // EDHREC cluster 294 — the sacrificed creature is the payment's record, which
   // only the emitter has (toMutations' costPaid): unknowable here.
-  if (condition.kind === 'sacrificedSubtype') return false;
+  if (condition.kind === 'sacrificedSubtype' || condition.kind === 'sacrificedCommander') return false;
   if (condition.kind === 'altKeywordPaid') return condition.keyword === 'prowl' ? !!sourceCard?.prowled : condition.keyword === 'freerunning' ? !!sourceCard?.freerun
     : condition.keyword === 'surge' ? !!sourceCard?.surged : !!sourceCard?.spectacled;
   if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0;
@@ -9348,6 +9349,13 @@ const parseSentence = (sentence, depth = 0) => {
   // cards." (Herigast, Erupting Nullkite's cast trigger): an empty hand can
   // still be exiled, so the gate is always payable.
   if (/^(?:then\s+)?(?:you\s+)?may\s+exile\s+your\s+hand\.?$/i.test(sentence)) return [{ kind: 'payGate', exileHand: true, raw: sentence }];
+  // EDHREC cluster 339 — "you may discard your hand. If you do, draw four
+  // cards." (Sauron, the Dark Lord): payable with an empty hand, as an exiled
+  // one is; and "you may sacrifice this land. If you do, search …" (Sanctum
+  // of Ugin): the source itself is the cost.
+  if (/^(?:then\s+)?(?:you\s+)?may\s+discard\s+your\s+hand\.?$/i.test(sentence)) return [{ kind: 'payGate', discardHand: true, raw: sentence }];
+  const sacrificeSelfGate = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+sacrifice\s+this\s+(land|creature|artifact|enchantment|permanent)\.?$/i);
+  if (sacrificeSelfGate) return [{ kind: 'payGate', sacrificeSelf: sacrificeSelfGate[1].toLowerCase(), raw: sentence }];
   const payGateLife = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+pay\s+(one|two|three|four|five|\d+)\s+life\.?$/i);
   if (payGateLife && toCount(payGateLife[1]) > 0) {
     return [{ kind: 'payGate', life: toCount(payGateLife[1]), raw: sentence }];
@@ -9976,14 +9984,23 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 306 — and "a token" (Chitterspitter).
   // EDHREC cluster 312 — and a creature type ("a Zombie", Wilhelt, the
   // Rotcleaver) or "an artifact or creature" (Midgar's Reactor Raid).
-  const sacrificeGate = wholeText.match(/^(you may )?sacrifice (another creature|an? (?:Food|Treasure|Clue|artifact or creature|artifact|creature|enchantment|token|[A-Z][a-z]+))(?: you control)?\. (if you do, )?(.+?)\.?$/i);
+  // EDHREC cluster 339 — and "another permanent" (Vraska, Golgari Queen's
+  // +2), "a permanent" (Witherbloom Charm) and "another creature or
+  // planeswalker" (Tevesh Szat, Doom of Fools' +1).
+  const sacrificeGate = wholeText.match(/^(you may )?sacrifice (another creature or planeswalker|another creature|another permanent|an? (?:Food|Treasure|Clue|artifact or creature|artifact|creature|enchantment|permanent|token|[A-Z][a-z]+))(?: you control)?\. (if you do, )?(.+?)\.?$/i);
   const gateWord = sacrificeGate ? sacrificeGate[2].replace(/^an? /i, '') : '';
-  if (sacrificeGate && !/^(?:another creature|food|treasure|clue|artifact or creature|artifact|creature|enchantment|token)$/i.test(gateWord.replace(/^an? /i, '')) &&
-      !/^another creature$/i.test(sacrificeGate[2]) && !CREATURE_TYPES.includes(gateWord)) sacrificeGate.length = 0;
+  if (sacrificeGate && !/^(?:food|treasure|clue|artifact or creature|artifact|creature|enchantment|permanent|token)$/i.test(gateWord) &&
+      !/^another (?:creature(?: or planeswalker)?|permanent)$/i.test(sacrificeGate[2]) && !CREATURE_TYPES.includes(gateWord)) sacrificeGate.length = 0;
   if (sacrificeGate?.length && !!sacrificeGate[1] === !!sacrificeGate[3]) {
-    const gateFilter = /^another creature$/i.test(sacrificeGate[2]) ? { filter: 'creature', another: true } : { filter: sacrificeGate[2].replace(/^an? /i, '').toLowerCase(), another: false };
+    const another = sacrificeGate[2].match(/^another (creature or planeswalker|creature|permanent)$/i);
+    const gateFilter = another ? { filter: another[1].toLowerCase(), another: true } : { filter: sacrificeGate[2].replace(/^an? /i, '').toLowerCase(), another: false };
     sacrificeGate.splice(2, 1);
-    const then = parseEffectAtoms(sacrificeGate[3].replace(/\bthat creature['’]s (power|toughness|mana value)\b/gi, "the sacrificed creature's $1"));
+    // "…, then draw another card if the sacrificed permanent was a commander"
+    // (Tevesh Szat): the record the gate took of it decides.
+    const commanderRider = sacrificeGate[3].match(/^(.+?), then draw another card if the sacrificed permanent was a commander$/i);
+    const then = commanderRider
+      ? [...parseEffectAtoms(commanderRider[1]), { kind: 'conditional', condition: { kind: 'sacrificedCommander' }, then: [{ kind: 'draw', amount: 1, who: 'you' }], raw: 'then draw another card if the sacrificed permanent was a commander' }]
+      : parseEffectAtoms(sacrificeGate[3].replace(/\bthat creature['’]s (power|toughness|mana value)\b/gi, "the sacrificed creature's $1"));
     // The gate asks no target: a payoff that names one is refused whole.
     if (then.length && !/\btarget\b/i.test(sacrificeGate[3]) && !then.some(a => a.kind === 'unparsed' || RUNG_ONLY_EFFECT_KINDS.includes(a.kind)))
       return [{ kind: 'sacrificeGate', optional: !!sacrificeGate[1], ...gateFilter, then, raw: wholeText }];
@@ -12810,6 +12827,15 @@ const classifyClause = (clause, card, index) => {
     if(addSelf&&namesCard(addSelf[2],card))triggeredEffects=[{kind:'addSelfCounter',counterType:addSelf[1].toLowerCase(),raw:effectText}];
     const removeSelf=effectText.match(/^you may remove (?:a|an|one) ([\w+/-]+) counter from (.+?)\.?$/i);
     if(removeSelf&&namesCard(removeSelf[2],card))triggeredEffects=[{kind:'removeSelfCounter',counterType:removeSelf[1],raw:effectText}];
+    // EDHREC cluster 339 — "you may remove a +1/+1 counter from it. If you
+    // do, draw a card." (Ingenious Prodigy): the source's counter is the
+    // pay gate's cost.
+    const removeGate=/^you may remove (a|an|one|two|three) ([\w+/-]+) counters? from (.+?)\.\s+if you do, (.+?)\.?$/i.exec(boardCondition?.effect||effectText);
+    if(removeGate&&namesCard(removeGate[3],card)){
+      const then=parseEffectAtoms(removeGate[4]);
+      if(then.length&&!then.some(a=>a.kind==='unparsed'))triggeredEffects=[{kind:'payGate',removeCounters:{counterType:removeGate[2].toLowerCase(),amount:toCount(removeGate[1])},raw:effectText},
+        {kind:'ifYouDo',then,raw:effectText}];
+    }
     const linkedPump=/^if a card is exiled with it, it gets \+X\/\+X until end of turn, where X is the power of the exiled card\.?$/i.test(effectText);
     if(linkedPump)triggeredEffects=[{kind:'linkedExilePump',raw:effectText}];
     const chosenPlayerCast=/^whenever the chosen player casts a spell$/i.test(split?.trigger||'')&&/^that player mills a card\.?$/i.test(effectText);
@@ -14259,7 +14285,10 @@ const classifyModal = (clause, card, index) => {
   // EDHREC cluster 130 — the counter-unless-pay tax and the keep-sacrifice
   // edict are decision modes too: the single-mode continuation hands them to
   // their own rungs (Izzet Charm, Sheoldred's Edict).
-  const decisionModes = modes.filter(m => m.effects.some(e => ['impulseOpponentChoice','changeTarget','counterUnlessPay','keepSacrifice'].includes(e.kind)));
+  // EDHREC cluster 339 — and the sacrifice gate (Witherbloom Charm's "You may
+  // sacrifice a permanent. If you do, draw two cards.").
+  const decisionModes = modes.filter(m => m.effects.some(e => ['impulseOpponentChoice','changeTarget','counterUnlessPay','keepSacrifice'].includes(e.kind) ||
+    (e.kind === 'sacrificeGate' && !e.reflexive)));
   // EDHREC cluster 130 — a mode must DO something when chosen. The chosen modes
   // resolve through toMutations, which has no case for an atom only a
   // dedicated rung serves (a search, a fight, an impulse) — such a mode did
@@ -14507,7 +14536,7 @@ export const spreeModalOf = card => compileAbilities(card).find(ability => abili
 export const entwineManaCost = card => compileAbilities(card)
   .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'entwine')?.costs.find(atom => atom.kind === 'mana')?.cost || null;
 const repeatManaCost = (cost, n) => { let sum = parseManaCost(''); for (let i = 0; i < n; i++) sum = addCosts(sum, cost); return sum; };
-const MODAL_DECISION_KINDS = ['impulseOpponentChoice', 'changeTarget', 'targetedStackCopy', 'counterUnlessPay', 'keepSacrifice'];
+const MODAL_DECISION_KINDS = ['impulseOpponentChoice', 'changeTarget', 'targetedStackCopy', 'counterUnlessPay', 'keepSacrifice', 'sacrificeGate'];
 
 export const additionalCastCosts = (card, state, controller, choices = null, selection = {}) => {
   const modes = selection.chosenModes ?? card?.chosenModes;
@@ -15634,8 +15663,21 @@ export const solePayGateShape = (ability) => {
     // target (Nadir Kraken's counter on itself, Emiel's on the creature).
     !!(TARGETING_KINDS[e.kind] && e.target && /\btarget\b/i.test(String(e.target)));
   if (pre.some(undeliverable)) return null;
+  // EDHREC cluster 339 — a payoff that is a search of its controller's own
+  // library (Formidable Speaker, Sanctum of Ugin): a choice for a human and a
+  // policy pick for an engine seat, made once the cost is paid.
+  const thenSearch = gateSearchPayoff(rest[0].then);
+  if (thenSearch) return { pre, gate: effects[gi], then: [], thenSearch };
   if ((rest[0].then || []).some(undeliverable)) return null;
   return { pre, gate: effects[gi], then: rest[0].then || [] };
+};
+const gateSearchPayoff = then => {
+  if (!(then || []).some(e => e.kind === 'search') || then.some(e => !['search', 'shuffle'].includes(e.kind))) return null;
+  const spec = soleSearchSpec([{ effects: then }]);
+  if (!spec || spec.riderEffects?.length || spec.lifeCost || spec.afterSearchEffects || spec.insteadIf || spec.library || spec.zones?.length ||
+    (spec.who && spec.who !== 'you') || !Number.isInteger(spec.amount) || spec.amount < 1 || ['mvExact', 'mvMax', 'mvMaxCount'].some(k => spec.filter?.[k] !== undefined && !Number.isFinite(spec.filter[k])) ||
+    !['hand', 'battlefield', 'top', 'graveyard'].includes(spec.destination)) return null;
+  return spec;
 };
 
 /**
@@ -16717,10 +16759,21 @@ export const soleDefenderExile = (ability) => {
   return ability?.kind === 'triggered' && e.length === 1 && e[0].kind === 'defenderExiles' && Number.isInteger(e[0].count) && e[0].count > 0 ? e[0] : null;
 };
 
+// EDHREC cluster 339 — probed as the rung emits it: with the source the
+// payoff names ("put a +1/+1 counter on this creature", High-Society Hunter;
+// Chitterspitter's acorn counter) and the record the gate took.
+const GATE_PROBE_SOURCE = { instanceId: 'gate-probe-source', name: 'Probe', typeLine: 'Artifact Creature', power: '2', toughness: '2', counters: {} };
+export const sacrificeGateServed = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'sacrificeGate' && !ability.effects[0].reflexive &&
+  toMutations({ effects: ability.effects[0].then }, { controller: 'player', sourceCard: GATE_PROBE_SOURCE,
+    costPaid: { sacrificed: [{ power: 2, toughness: 2, manaValue: 2, cmc: 2, legendary: false }] } }).length > 0;
+
 export const decisionServedActivated = (ability) => {
   // EDHREC cluster 294 — Grist's −2, Sorin's +1, Minsc & Boo's −2, Eden: the
   // reflexive sacrifice gate on an activation, served as on a trigger.
   if (['activated', 'loyalty'].includes(ability?.kind) && reflexiveSacrificeGate(ability)) return reflexivePayoffServed(reflexiveSacrificeGate(ability).then);
+  // EDHREC cluster 339 — and the "If you do" gate (Vraska, Golgari Queen's +2,
+  // Tevesh Szat's +1), which resolution.js serves on an activation too.
+  if (['activated', 'loyalty'].includes(ability?.kind) && sacrificeGateServed(ability)) return true;
   // EDHREC cluster 268 — Liliana of the Dark Realms' −3: the sign is the rung's question.
   if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'pumpOrShrinkX') return true;
   // EDHREC cluster 311 — an activated counter-unless-pay (engine/counterTax.js).
@@ -17302,8 +17355,7 @@ export const decisionServedTrigger = (ability) => {
   // then its payoff triggers and is served as the triggered ability it is.
   if (ability?.kind === 'triggered' && reflexiveSacrificeGate(ability)) return reflexivePayoffServed(reflexiveSacrificeGate(ability).then);
   // EDHREC cluster 140 — the sacrifice gate: the rung asks or picks, then the effect reads the record.
-  if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'sacrificeGate' &&
-    toMutations({ effects: ability.effects[0].then }, { controller: 'player', costPaid: { sacrificed: [{ power: 2, toughness: 2, manaValue: 2, cmc: 2, legendary: false }] } }).length > 0) return true;
+  if (ability?.kind === 'triggered' && sacrificeGateServed(ability)) return true;
   // EDHREC cluster 125 — the fight trigger (Kogla, Apex Altisaur): engine/fight.js.
   if (ability?.kind === 'triggered' && soleFight(ability)) return true;
   // EDHREC cluster 110 — Forgotten Ancient's counter division: the announcement collects targets and shares, the rung moves them.
@@ -18561,6 +18613,11 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.condition?.kind === 'sacrificedSubtype') {
           const record = (ctx.costPaid?.sacrificed || [])[0];
           if (record && new RegExp(`\\b${e.condition.subtype}\\b`, 'i').test(`${record.typeLine || ''} ${(record.subtypes || []).join(' ')}`)) emit(e.then || []);
+          break;
+        }
+        // EDHREC cluster 339 — "if the sacrificed permanent was a commander" (Tevesh Szat).
+        if (e.condition?.kind === 'sacrificedCommander') {
+          if ((ctx.costPaid?.sacrificed || [])[0]?.isCommander) emit(e.then || []);
           break;
         }
         if (!state) break; // condition unknowable — say nothing

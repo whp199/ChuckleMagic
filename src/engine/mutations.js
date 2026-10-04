@@ -5815,7 +5815,24 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const limit = searchLimitOf(updated, seat, seat, asSeat(controller, 'ai'));
           if (limit) logs.push(searchLimitLine(limit, labelFor(seat)));
           const legal = searchableCards(updated, seat, seat, asSeat(controller, 'ai')).filter(c => matchesSearchFilter(c, mut.filter, computeStatics(updated)));
-          const picks = policySearchPicks(updated, seat, legal, mut);
+          // EDHREC cluster 339 — a gate's search payoff (Formidable Speaker,
+          // Sanctum of Ugin): a human chooses among the legal cards, or none
+          // (the 'librarySearchChoice' resumer, the rest of the batch parked
+          // behind it); an engine seat picks by policy.
+          const amount = Math.max(1, Number(mut.amount) || 1);
+          if (mut.ask && !mut.chosenIds && !agent && legal.length && seatIsHuman(updated, seat) &&
+              !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            const name = mut.sourceName || resolvingCard?.name || 'Search';
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', cards: legal, min: 0, max: Math.min(amount, legal.length),
+              controller: seat, who: seat, audience: seat, sourceCardName: name,
+              choiceLabel: amount === 1 ? 'Find a card' : `Find up to ${amount} cards`,
+              prompt: `"${name}": search your library for ${amount === 1 ? 'a card' : `up to ${amount} cards`} ${SEARCH_DESTINATION_WORDS[mut.destination] || 'to take'}, then shuffle.`,
+              resumeKey: 'librarySearchChoice', remainingSeats: [], answers: [],
+              payload: { controller: seat, mutation: { ...mut }, candidateIds: legal.map(c => c.instanceId), continuations: [], previousStack: state.stack || [], sourceName: name } };
+            logs.push(`${labelFor(seat)} looks through their library ("${name}").`);
+            break;
+          }
+          const picks = mut.chosenIds ? legal.filter(c => mut.chosenIds.includes(c.instanceId)).slice(0, amount) : policySearchPicks(updated, seat, legal, mut);
           const pickedIds = new Set(picks.map(c => c.instanceId));
           const name = mut.sourceName ? `"${mut.sourceName}"` : 'the search';
           const searched = emitEvent({ ...updated, logHistory: [] }, { type: 'librarySearched', controller: seat }, ctx).state;
@@ -7891,6 +7908,16 @@ registerResumer('clash', (request, ctx) => ({decide:()=>[], settle:(state, answe
 // EDHREC cluster 291 — the human's populate pick: one of the offered tokens,
 // still the same object; anything else asks again.
 // EDHREC cluster 313 — the human's answer to an offered draw.
+const SEARCH_DESTINATION_WORDS = { hand: 'to put into your hand', battlefield: 'to put onto the battlefield', top: 'to put on top of your library', graveyard: 'to put into your graveyard' };
+// EDHREC cluster 339 — the human's find for a gate's search payoff: the
+// chosen legal cards (none is a legal answer); anything else asks again.
+registerResumer('librarySearchChoice', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Array.isArray(ids) || ids.length > (request.max ?? 1) || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenIds:ids}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
 registerResumer('offeredDraw', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
   const index = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
   if (index !== 0 && index !== 1) return {...state,pendingResolutionChoice:request};

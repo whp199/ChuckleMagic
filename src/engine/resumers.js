@@ -31,7 +31,7 @@ export const isDrawParkKey = (key) => key === 'firstDrawReveal' || key === 'empt
 // EDHREC cluster 131 — and the Ring-bearer choice.
 // EDHREC cluster 250 — and bolster's tie.
 // EDHREC cluster 309 — and the human's chosen mana.
-export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'lookOrder' || key === 'libraryDig' || key === 'proliferate' || key === 'phaseOutProliferated' || key === 'ringBearer' || key === 'casualtyReturn' || key === 'bolster' || key === 'clash' || key === 'populate' || key === 'chosenMana' || key === 'offeredDraw';
+export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'lookOrder' || key === 'libraryDig' || key === 'proliferate' || key === 'phaseOutProliferated' || key === 'ringBearer' || key === 'casualtyReturn' || key === 'bolster' || key === 'clash' || key === 'populate' || key === 'chosenMana' || key === 'offeredDraw' || key === 'librarySearchChoice';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

@@ -2378,6 +2378,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const walked = keepSacrificeSpellArm({ state, card, controller, ctx, popStack, ksAbility: { ...mode, effectText: mode.text } });
         if (walked) return walked;
       }
+      // EDHREC cluster 339 — a sacrifice-gate mode (Witherbloom Charm) asks
+      // or picks through the gate's own rung.
+      const modeGate = sacrificeGateOf(mode);
+      if (modeGate && !modeGate.reflexive) return resolveSacrificeGate(state, item, modeGate, ctx);
     }
   }
   if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
@@ -4244,15 +4248,31 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
 
       const gateCost = shape.gate.manaCost ? parseManaCost(shape.gate.manaCost) : null;
+      // EDHREC cluster 339 — the source itself (Sanctum of Ugin) or its own
+      // counters (Ingenious Prodigy) pay only while it is the same object.
+      const live = findPermanent(state, sourceCard.instanceId);
+      const liveSource = live && !live.card.phasedOut && (live.card.enteredAt ?? null) === (sourceCard.enteredAt ?? null) ? live.card : null;
+      const removal = shape.gate.removeCounters || null;
       const costLabel = shape.gate.manaCost
         ? `pay ${shape.gate.manaCost}`
         // EDHREC cluster 310 — energy by count (Lightning Runner).
         : shape.gate.energy ? `pay ${shape.gate.energy} {E}`
         : shape.gate.life ? `pay ${shape.gate.life} life`
         : shape.gate.exileHand ? 'exile your hand'
+        : shape.gate.discardHand ? 'discard your hand'
+        : shape.gate.sacrificeSelf ? `sacrifice this ${shape.gate.sacrificeSelf}`
+        : removal ? `remove ${removal.amount === 1 ? `a ${removal.counterType} counter` : `${removal.amount} ${removal.counterType} counters`} from it`
         : `discard ${shape.gate.discard} card(s)`;
+      // EDHREC cluster 339 — a search payoff (Formidable Speaker): the
+      // controller's own choice once the cost is paid, a policy pick for an
+      // engine seat (SEARCH_LIBRARY_POLICY's `ask`).
+      const payoffMutations = shape.thenSearch ? [{ ...policySearchMutation(controller, shape.thenSearch, sourceCard.name), ask: true }] : [];
+      const searchFinds = () => !shape.thenSearch || (state[zoneKey(controller, 'Library')] || [])
+        .some(c => matchesSearchFilter(c, shape.thenSearch.filter, computeStatics(state)));
+      // A source that has left, or lacks the counters, cannot pay: no question.
+      const unpayable = (shape.gate.sacrificeSelf && !liveSource) || (removal && !(liveSource && (Number(liveSource.counters?.[removal.counterType]) || 0) >= removal.amount));
 
-      if (seatIsHuman(state, controller)) {
+      if (seatIsHuman(state, controller) && !unpayable) {
         return {
           handled: true,
           requests: [{
@@ -4268,9 +4288,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             life: shape.gate.life || null,
             exileHand: shape.gate.exileHand || null,
             energy: shape.gate.energy || null,
+            discardHand: shape.gate.discardHand || null,
+            sacrificeSelf: shape.gate.sacrificeSelf || null,
+            removeCounters: removal,
             costLabel,
             preMutations,
             thenEffects: shape.then,
+            payoffMutations,
             subject
           }]
         };
@@ -4302,7 +4326,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // EDHREC cluster 294 — a reflexive payoff is paid for only when it
         // would find something to aim at (Inti's attacker, Eiganjo's card).
         paid = (state[zoneKey(controller, 'Hand')] || []).length >= shape.gate.discard &&
-          (!shape.reflexive || reflexivePaysOff(state, controller, shape.then[0].effects, sourceCard));
+          (!shape.reflexive || reflexivePaysOff(state, controller, shape.then[0].effects, sourceCard)) && searchFinds();
       } else if (shape.gate.life) {
         // EDHREC cluster 131 — a life payment: the seat pays while it keeps
         // a cushion of 10 life after paying.
@@ -4317,6 +4341,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const gained = shape.pre.filter(e => e.kind === 'playerCounter' && e.counterType === 'energy')
           .reduce((n, e) => n + (Number(e.amount) || 0) + energyBonusFor(state, controller), 0);
         paid = (playerCountersOf(state, controller).energy || 0) + gained >= shape.gate.energy;
+      } else if (shape.gate.discardHand) {
+        // EDHREC cluster 339 — Sauron: a hand smaller than what the payoff
+        // draws, from a library that covers the draw.
+        const draws = shape.then.filter(e => e.kind === 'draw' && (!e.who || e.who === 'you') && Number.isFinite(e.amount)).reduce((n, e) => n + e.amount, 0);
+        paid = (state[zoneKey(controller, 'Hand')] || []).length < draws && (state[zoneKey(controller, 'Library')] || []).length > draws;
+      } else if (shape.gate.sacrificeSelf) {
+        // Sanctum of Ugin: the land goes only for a find.
+        paid = !!liveSource && !!shape.thenSearch && searchFinds();
+      } else if (removal) {
+        // Ingenious Prodigy: the counters it has, never its last toughness.
+        paid = !!liveSource && (Number(liveSource.counters?.[removal.counterType]) || 0) >= removal.amount &&
+          (removal.counterType !== '+1/+1' || (Number(effectiveStats(state, liveSource).toughness) || 0) - removal.amount >= 1);
       }
       const muts = [...preMutations];
       if (paid && shape.gate.discard) {
@@ -4325,7 +4361,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (paid && shape.gate.life) muts.push({ type: 'CHANGE_LIFE', target: controller, amount: -shape.gate.life });
       if (paid && shape.gate.energy) muts.push({ type: 'PAY_ENERGY', controller, amount: shape.gate.energy });
       if (paid && shape.gate.exileHand) muts.push(...exileHandMutations(state, controller));
-      if (paid) muts.push(...toMutations({ effects: shape.then }, mctx));
+      const hand = state[zoneKey(controller, 'Hand')] || [];
+      if (paid && shape.gate.discardHand && hand.length) muts.push({ type: 'DISCARD', controller, amount: hand.length });
+      if (paid && shape.gate.sacrificeSelf) muts.push({ type: 'MOVE_CARD', cardId: liveSource.instanceId, to: 'graveyard', controller, sacrifice: true });
+      if (paid && removal) muts.push({ type: 'REMOVE_COUNTER', cardId: liveSource.instanceId, counterType: removal.counterType, amount: removal.amount });
+      if (paid) muts.push(...toMutations({ effects: shape.then }, mctx), ...payoffMutations);
       const line = paid
         ? `[Pay-gate] "${sourceCard.name}": ${labelFor(controller)} pays (${costLabel}).`
         : `[Pay-gate] "${sourceCard.name}": ${labelFor(controller)} declines (${costLabel}).`;

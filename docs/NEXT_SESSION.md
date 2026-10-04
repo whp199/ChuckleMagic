@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.71.0: cluster 339 — Optional gates
+(2026-10-04).** [The milestone](milestones/edhrec-gates-339.md): Pay gates
+whose payoff searches their controller's library (Formidable Speaker, Sanctum
+of Ugin), whose cost is the whole hand (Sauron, the Dark Lord) or the source's
+counter (Ingenious Prodigy), and sacrifice gates taking another permanent
+(Vraska, Golgari Queen's +2), another creature or planeswalker with a
+commander rider (Tevesh Szat's +1) or a modal spell's mode (Witherbloom
+Charm); High-Society Hunter's and Chitterspitter's gates are credited at last.
+Top 3,000 5,491 → 5,493 served rows (2,780 executable, unchanged); top 5,000
+4,267 → 4,269 and 8,616 → 8,625. 15,665 passing tests plus one expected
+failure across 896 files; the browser drive and a four-seat Practice game (108
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 340.
+
 **Release 0.71.0 — Slivers and Emblems (2026-10-04).** [The release
 notes](milestones/slivers-and-emblems-0710.md): clusters 334 (untaps), 335
 (Slivers), 336 (emblems), 337 (until your next turn) and 338 (animations until

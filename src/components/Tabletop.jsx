@@ -5911,6 +5911,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const pay = (selectedIndices || [])[0] === 0;
     setPayGatePrompt(null);
     recordHistory();
+    // EDHREC cluster 339 — the payoff, then what rides it (a gate's search,
+    // Formidable Speaker), once the cost is real.
+    const payoff = (updated) => applyMutations(updated, [...toMutations({ effects: req.thenEffects },
+      { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject }), ...(req.payoffMutations || [])], 'player', { tokensData });
     // Play report — as the may-gate: the answer resumes a parked queue.
     const paid = (prev) => {
       if (!pay) {
@@ -5931,9 +5935,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           playerManaPool: newPool,
           logHistory: [...prev.logHistory, `[Pay-gate] PLAYER pays ${req.manaCost} for "${req.sourceCardName}".`]
         }, payment.tapPlan, 'player', { tokensData });
-        const thenMuts = toMutations({ effects: req.thenEffects },
-          { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
-        return applyMutations(updated, thenMuts, 'player', { tokensData });
+        return payoff(updated);
       }
       // EDHREC cluster 131 — a life gate: payable only while the life total
       // covers it (CR 119.4).
@@ -5944,9 +5946,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const updated = applyMutations(
           { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER pays ${req.life} life for "${req.sourceCardName}".`] },
           [{ type: 'CHANGE_LIFE', target: 'player', amount: -req.life }], 'player', { tokensData });
-        const thenMuts = toMutations({ effects: req.thenEffects },
-          { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
-        return applyMutations(updated, thenMuts, 'player', { tokensData });
+        return payoff(updated);
       }
       // EDHREC cluster 310 — an energy gate (Lightning Runner's eight {E}).
       if (req.energy) {
@@ -5954,18 +5954,35 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot pay ${req.energy} {E} — declined.`] };
         }
         const updated = applyMutations(prev, [{ type: 'PAY_ENERGY', controller: 'player', amount: req.energy }], 'player', { tokensData });
-        const thenMuts = toMutations({ effects: req.thenEffects },
-          { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
-        return applyMutations(updated, thenMuts, 'player', { tokensData });
+        return payoff(updated);
       }
       // EDHREC cluster 245 — Herigast's "you may exile your hand".
       if (req.exileHand) {
         const updated = applyMutations(
           { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER exiles their hand for "${req.sourceCardName}".`] },
           exileHandMutations(prev, 'player'), 'player', { tokensData });
-        const thenMuts = toMutations({ effects: req.thenEffects },
-          { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
-        return applyMutations(updated, thenMuts, 'player', { tokensData });
+        return payoff(updated);
+      }
+      // EDHREC cluster 339 — Sauron's whole hand (an empty one discards
+      // nothing and still pays).
+      if (req.discardHand) {
+        const hand = prev.playerHand || [];
+        return payoff(applyMutations(
+          { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER discards their hand for "${req.sourceCardName}".`] },
+          hand.length ? [{ type: 'DISCARD', controller: 'player', amount: hand.length }] : [], 'player', { tokensData }));
+      }
+      // Sanctum of Ugin's land and Ingenious Prodigy's counter: the source
+      // pays only while it is still there with what the cost takes.
+      if (req.sacrificeSelf || req.removeCounters) {
+        const live = (prev.playerBattlefield || []).find(c => c.instanceId === req.sourceCard?.instanceId && !c.phasedOut);
+        if (!live || (req.removeCounters && (Number(live.counters?.[req.removeCounters.counterType]) || 0) < req.removeCounters.amount)) {
+          return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot ${req.costLabel} — declined.`] };
+        }
+        return payoff(applyMutations(
+          { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER pays (${req.costLabel}) for "${req.sourceCardName}".`] },
+          [req.sacrificeSelf ? { type: 'MOVE_CARD', cardId: live.instanceId, to: 'graveyard', controller: 'player', sacrifice: true }
+            : { type: 'REMOVE_COUNTER', cardId: live.instanceId, counterType: req.removeCounters.counterType, amount: req.removeCounters.amount }],
+          'player', { tokensData }));
       }
       // Discard gate. When the hand is not bigger than the cost there is no
       // choice — the DISCARD applier's whole-hand fast path skips the picker
@@ -5975,15 +5992,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const afterDiscard = applyMutations(
           { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER discards ${req.discard} for "${req.sourceCardName}".`] },
           [{ type: 'DISCARD', controller: 'player', amount: req.discard }], 'player', { tokensData });
-        const thenMuts = toMutations({ effects: req.thenEffects },
-          { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: afterDiscard, subject: req.subject });
-        return applyMutations(afterDiscard, thenMuts, 'player', { tokensData });
+        return payoff(afterDiscard);
       }
       // Otherwise the DISCARD mutation opens the picker; the payoff rides
       // the pending request into handleCompleteDiscard.
       return applyMutations(
         { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER discards ${req.discard} for "${req.sourceCardName}".`] },
-        [{ type: 'DISCARD', controller: 'player', amount: req.discard, thenEffects: req.thenEffects, thenSubject: req.subject, thenSourceCard: req.sourceCard || null }],
+        [{ type: 'DISCARD', controller: 'player', amount: req.discard, thenEffects: req.thenEffects, thenSubject: req.subject, thenSourceCard: req.sourceCard || null },
+          // EDHREC cluster 339 — a search payoff waits on the discard, parked on its request.
+          ...(req.payoffMutations || []).map(m => ({ ...m, afterDiscardOf: 'player' }))],
         'player', { tokensData });
     };
     setGameState(prev => resumeAiQueueIfIdle(paid(prev)));
@@ -8910,8 +8927,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               sourceCard: request.sourceCard || null,   // 0.7.4 review
               manaCost: request.manaCost, discard: request.discard, life: request.life || null,
               exileHand: request.exileHand || null, energy: request.energy || null,
+              discardHand: request.discardHand || null, sacrificeSelf: request.sacrificeSelf || null, removeCounters: request.removeCounters || null,
               costLabel: request.costLabel,
               thenEffects: request.thenEffects || [],
+              payoffMutations: request.payoffMutations || [],
               subject: request.subject || null,
               declineMutations: request.declineMutations || null,
               declineLabel: request.declineLabel || null

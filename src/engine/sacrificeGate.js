@@ -36,13 +36,16 @@ const candidatesFor = (state, seat, sourceId, gate = null) => {
   return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && (!another || c.instanceId !== sourceId) &&
     // EDHREC cluster 306 — "a token" (Chitterspitter) is the token flag: a copy keeps the copied type line.
     // EDHREC cluster 312 — "an artifact or creature" (Reactor Raid) is either type; a creature type a changeling has.
-    (!gate?.self || c.instanceId === sourceId) && (word === 'token' ? !!c.isToken : new RegExp(`\\b(?:${word.split(' or ').join('|')})\\b`, 'i').test(effectiveTypeLine(c, statics)) ||
+    // EDHREC cluster 339 — "another permanent" / "a permanent" (Vraska, Golgari Queen; Witherbloom Charm).
+    (!gate?.self || c.instanceId === sourceId) && (word === 'permanent' || (word === 'token' ? !!c.isToken : new RegExp(`\\b(?:${word.split(' or ').join('|')})\\b`, 'i').test(effectiveTypeLine(c, statics)) ||
       (/^[a-z]+$/.test(word) && !['artifact', 'creature', 'enchantment', 'food', 'treasure', 'clue', 'land'].includes(word) && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
-        creatureTypeNames(c, statics).some(t => t.toLowerCase() === word))));
+        creatureTypeNames(c, statics).some(t => t.toLowerCase() === word)))));
 };
-const NOUNS = { food: 'Food', treasure: 'Treasure', clue: 'Clue', artifact: 'artifact', creature: 'creature', enchantment: 'enchantment', token: 'token', 'artifact or creature': 'artifact or creature' };
+const NOUNS = { food: 'Food', treasure: 'Treasure', clue: 'Clue', artifact: 'artifact', creature: 'creature', enchantment: 'enchantment', token: 'token', 'artifact or creature': 'artifact or creature',
+  permanent: 'permanent', 'creature or planeswalker': 'creature or planeswalker' };
+// EDHREC cluster 339 — "another permanent", "another creature or planeswalker".
 const gateNoun = gate => gate?.self ? `this ${gate.filter}` : gate?.another === false
-  ? `${/^[aeiou]/i.test(gate.filter) ? 'an' : 'a'} ${NOUNS[gate.filter] || gate.filter[0].toUpperCase() + gate.filter.slice(1)}` : 'another creature';
+  ? `${/^[aeiou]/i.test(gate.filter) ? 'an' : 'a'} ${NOUNS[gate.filter] || gate.filter[0].toUpperCase() + gate.filter.slice(1)}` : `another ${NOUNS[gate?.filter] || 'creature'}`;
 
 const powerOf = (state, c) => Math.max(0, Number(effectiveStats(state, c).power) || 0);
 
@@ -67,11 +70,27 @@ export const sacrificeGatePick = (state, seat, gate, sourceId) => {
       (sizedStat(gate.then) && sacrificedSize(gate.then, state, best) < WORTH)))) return null;
     return best;
   }
-  const weight = c => powerOf(state, c) - (c.isToken ? 1 : 0);
+  const broad = /\bpermanent\b|\bplaneswalker\b/.test(String(gate.filter || ''));
+  const weights = new Map(cands.map(c => [c.instanceId, broad ? broadWeight(state, seat, c) : powerOf(state, c) - (c.isToken ? 1 : 0)]));
+  const weight = c => weights.get(c.instanceId);
   const cheapest = [...cands].sort((a, b) => Number(!!a.isCommander) - Number(!!b.isCommander) ||
     weight(a) - weight(b) || Number(!a.isToken) - Number(!b.isToken))[0];
   if (!cheapest || (gate.optional && (cheapest.isCommander || weight(cheapest) > 1))) return null;
   return cheapest;
+};
+
+// EDHREC cluster 339 — what a permanent of any type is worth giving up to a
+// broad gate ("another permanent", Vraska, Golgari Queen; "another creature
+// or planeswalker", Tevesh Szat): a creature by its power (a token one
+// less), a noncreature token least, a land only past a seventh, a
+// planeswalker by its loyalty, anything else by its mana value.
+const broadWeight = (state, seat, c) => {
+  const statics = computeStatics(state), type = effectiveTypeLine(c, statics);
+  if (/\bcreature\b/i.test(type)) return powerOf(state, c) - (c.isToken ? 1 : 0);
+  if (c.isToken) return -1;
+  if (/\bland\b/i.test(type)) return (state[zoneKey(seat, 'Battlefield')] || []).filter(x => /\bland\b/i.test(effectiveTypeLine(x, statics))).length > 7 ? 1 : 4;
+  if (/\bplaneswalker\b/i.test(type)) return 3 + (Number(c.counters?.loyalty) || 0);
+  return 2 + (Number(c.cmc) || 0);
 };
 
 // EDHREC cluster 294 — the reflexive payoff's worth to an engine seat: an
@@ -121,7 +140,7 @@ const finish = (state, item, gate, pickId, ctx) => {
   const pick = pickId ? candidatesFor(state, seat, source.instanceId, gate).find(c => c.instanceId === pickId) : null;
   if (!pick) {
     return applyMutations({ ...popped, logHistory: [...popped.logHistory,
-      `[${kindLabel(item)}] "${source.name}": ${labelFor(seat)} ${gate.optional ? 'sacrifices nothing' : `has no ${gate.another === false ? gateNoun(gate).replace(/^an? |^this /, '') : 'other creature'} to sacrifice`}.`] },
+      `[${kindLabel(item)}] "${source.name}": ${labelFor(seat)} ${gate.optional ? 'sacrifices nothing' : `has no ${gate.another === false ? gateNoun(gate).replace(/^an? |^this /, '') : gateNoun(gate).replace(/^another/, 'other')} to sacrifice`}.`] },
     [], seat, { ...ctx, resolvingCard: item.card });
   }
   const record = lastKnownRecord(state, pick, seat);

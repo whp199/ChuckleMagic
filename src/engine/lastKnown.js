@@ -31,6 +31,8 @@ export const lastKnownRecord = (state, card, seat = null, statics = null) => {
     typeLine,
     legendary: /\blegendary\b/i.test(typeLine),
     isToken: !!card.isToken,
+    // EDHREC cluster 339 — "if the sacrificed permanent was a commander" (Tevesh Szat).
+    ...(card.isCommander ? { isCommander: true } : {}),
     controller: seat ?? card.owner ?? null,
     owner: card.owner ?? seat ?? null
   };
