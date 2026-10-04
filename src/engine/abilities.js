@@ -2089,6 +2089,11 @@ const EFFECT_TEMPLATES = [
   // static clause, held on the state until its controller's next turn.
   { re: /^((?:.+? )?spells your opponents cast cost \{\d+\} more to cast) until your next turn\.?$/i,
     build: m => { const clause = spellCostClauseOf(m[1]); return clause ? { kind: 'tempSpellTax', clause, text: m[1].replace(/^\w/, c => c.toLowerCase()) } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 337 — and its controller's own discount, the duration said
+  // first: "Until your next turn, instant and sorcery spells you cast cost {1}
+  // less to cast." (Ral, Monsoon Mage's +1).
+  { re: /^until your next turn, ((?:.+? )?spells you cast cost \{\d+\} less to cast)\.?$/i,
+    build: m => { const clause = spellCostClauseOf(m[1]); return clause ? { kind: 'tempSpellTax', clause, text: m[1].replace(/^\w/, c => c.toLowerCase()) } : { kind: 'unparsed' }; } },
   // EDHREC cluster 328 — "That creature becomes an artifact in addition to
   // its other types." (Phyrexian Scriptures I): the target just named, for good.
   { re: /^that creature becomes an? (artifact|enchantment) in addition to its other types\.?$/i,
@@ -5221,6 +5226,18 @@ const EFFECT_TEMPLATES = [
   { re: /^those creatures gain (.+?) until your next turn\.?$/i,
     build: (m) => { const parsed = parseKeywordList(m[1]); return parsed && parsed.keywords.length && !parsed.protection.length
       ? { kind: 'massGrantUntilNextTurn', keywords: parsed.keywords } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 337 — "Non-Angel creatures you control gain indestructible
+  // until your next turn" (Emeria's Call): every one but the excluded type.
+  { re: /^[Nn]on-([A-Z][a-z]+) creatures you control gain (.+?) until your next turn\.?$/,
+    build: (m) => { const parsed = parseKeywordList(m[2]); return parsed && parsed.keywords.length && !parsed.protection.length
+      ? { kind: 'massGrantUntilNextTurn', keywords: parsed.keywords, exceptType: m[1] } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 337 — "Up to one target legendary creature gains vigilance,
+  // lifelink, and indestructible until your next turn" (Dihada, Binder of
+  // Wills), "up to one target creature gains reach and vigilance" (Vivien,
+  // Champion of the Wilds, said with the duration first).
+  { re: /^(up to one )?target ((?:legendary )?creature(?: you control)?) gains (.+?) until your next turn\.?$/i,
+    build: (m) => { const parsed = parseKeywordList(m[3]); return parsed && parsed.keywords.length && !parsed.protection.length
+      ? { kind: 'targetGrantUntilNextTurn', target: m[2].toLowerCase(), keywords: parsed.keywords, ...(m[1] ? { targetMin: 0 } : {}) } : { kind: 'unparsed' }; } },
   {
     re: /^exchange control of target (.+?) and target (.+?)$/i,
     build: (m) => {
@@ -8710,6 +8727,18 @@ const parseSentence = (sentence, depth = 0) => {
   // of the Hordes) is the mass pump-and-grant with its tail moved.
   const leadingEndOfTurn = sentence.match(/^until end of turn, (creatures you control get [+-]\d+\/[+-]\d+ and gain .+?)\.?$/i);
   if (leadingEndOfTurn) return parseSentence(`${leadingEndOfTurn[1]} until end of turn`, depth + 1);
+  // EDHREC cluster 337 — "If that creature is legendary, draw a card." (Venat,
+  // Heart of Hydaelyn's Hydaelyn): the ability's target, as it resolves.
+  { const legendary = sentence.match(/^if that creature is legendary, (.+?)\.?$/i);
+    if (legendary && depth < 6) {
+      const then = parseSentence(legendary[1], depth + 1);
+      if (then.length && !then.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind: 'targetLegendary' }, then, raw: sentence }];
+    } }
+  // EDHREC cluster 337 — "Until your next turn, up to one target creature gains
+  // reach and vigilance." (Vivien, Champion of the Wilds), "Until your next
+  // turn, it gains indestructible." (Venat): the duration said first.
+  const leadingNextTurn = sentence.match(/^until your next turn, ((?:up to one target|target|it|that creature)\b.*? gains [^.]+?)\.?$/i);
+  if (leadingNextTurn) return parseSentence(`${leadingNextTurn[1]} until your next turn`, depth + 1);
   const unblockableAnimation = sentence.match(/^((?:this (?:land|artifact|creature|permanent)|it) becomes .+ until end of turn) and can'?t be blocked this turn\.?$/i);
   if (unblockableAnimation) return [...parseSentence(unblockableAnimation[1],depth+1),...parseSentence("It can't be blocked this turn",depth+1)];
   if (/^tap target creature that player controls and goad it\.?$/i.test(sentence)) return [
@@ -13441,7 +13470,10 @@ const classifyClause = (clause, card, index) => {
   // actually read it, and Nighthowler's "+X/+X, where X is …" is a shape
   // STATIC_RE's printed [+-]\d+ cannot see.
   if ((powerBlockRestrictionOf(clause, card) || powerTriggerDoublerOf(clause) || typedCountAnthemOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause, card) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause) || combatLimitClause(clause, card)) &&
-      !/until end of turn/i.test(clause)) {
+      // EDHREC cluster 337 — nor "until your next turn": a one-shot's duration
+      // (Emeria's Call's "Non-Angel creatures you control gain indestructible
+      // until your next turn"), never a static's.
+      !/until end of turn|until your next turn/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
 
@@ -15352,6 +15384,8 @@ const TARGETING_KINDS = {
   // EDHREC cluster 322 — "target creature you control" (Mightform Harmonizer) is its controller's.
   // EDHREC cluster 336 — "Target opponent gets an emblem with …" (Ob Nixilis Reignited).
   quotedEmblem: e => e.who === 'targetOpponent' ? { zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false } : null,
+  // EDHREC cluster 337 — "target creature gains … until your next turn".
+  targetGrantUntilNextTurn: e => ({ ...specFor(e), beneficialTarget: true }),
   doublePower: e => e.who === 'target' ? specFor({ ...e, target: /you control$/i.test(String(e.target || '')) ? 'creature you control' : 'creature' }) : null,
   // EDHREC cluster 289 — Heartless Act's and Glissa's counters.
   removeCountersTarget: specFor,
@@ -18513,6 +18547,12 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         if (!state) break; // condition unknowable — say nothing
+        // EDHREC cluster 337 — "If that creature is legendary" (Venat): the target now.
+        if (e.condition?.kind === 'targetLegendary') {
+          const hit = targetId ? findPermanent(state, targetId) : null;
+          if (hit && /\blegendary\b/i.test(effectiveTypeLine(hit.card, computeStatics(state)))) emit(e.then || []);
+          break;
+        }
         // 0.8.4 S18 — "create a token that's a copy of enchanted artifact.
         // THEN if you control eight or more artifacts with the same name as
         // one another, you win the game" (Mechanized Production): a
@@ -20912,8 +20952,10 @@ export const toMutations = (ability, ctx = {}) => {
       case 'massGrantUntilNextTurn': {
         if (!state) break;
         const statics = computeStatics(state);
+        // EDHREC cluster 337 — but none of the excluded type (Emeria's Call's non-Angels).
         const ids = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
-          .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).map(c => c.instanceId);
+          .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+            (!e.exceptType || !creatureTypeNames(c, statics).includes(e.exceptType))).map(c => c.instanceId);
         if (!ids.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": no creatures to gain ${e.keywords.join(', ')}.` }); break; }
         out.push({ type: 'GRANT_UNTIL_NEXT_TURN', cardIds: ids, flags: e.keywords, controller, sourceName: sourceCard?.name || null });
         break;
@@ -21359,6 +21401,10 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'GRANT_TEMP', cardIds: [id], tempPower: e.power, tempToughness: e.toughness, flags: e.keywords, protection: e.protection });
         break;
       }
+      // EDHREC cluster 337 — "target creature gains … until your next turn" (Dihada, Vivien).
+      case 'targetGrantUntilNextTurn':
+        if (targetId && state && findPermanent(state, targetId)) out.push({ type: 'GRANT_UNTIL_NEXT_TURN', cardIds: [targetId], flags: e.keywords, controller, sourceName: sourceCard?.name || null });
+        break;
       // EDHREC cluster 167 — Chainer: "it gains haste until your next turn".
       case 'grantItUntilNextTurn': {
         const id = targetId || ctx.subject?.instanceId;

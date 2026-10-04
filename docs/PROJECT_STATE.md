@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.70.0: cluster 337 — Until your next turn
+(2026-10-04).** [The milestone](milestones/edhrec-next-turn-337.md): a grant
+until its controller's next turn may aim at up to one target (Vivien, Champion
+of the Wilds; Dihada, Binder of Wills), name the duration first, or spare a
+creature type (Emeria's Call); "if that creature is legendary" reads the
+target (Venat's Hydaelyn); a spell discount may last until its controller's
+next turn (Ral, Leyline Prodigy); and a one-shot sentence that read like a
+static grant is no longer filed as one. Top 3,000 2,779 → 2,780 executable,
+5,487 → 5,489 served rows; top 5,000 4,264 → 4,267 and 8,609 → 8,613. 15,628
+passing tests plus one expected failure across 894 files; the browser drive
+and a four-seat Practice game (82 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 338.
+
 **Development checkpoint after 0.70.0: cluster 336 — Emblems (2026-10-04).**
 [The milestone](milestones/edhrec-emblems-336.md): an emblem may go to a
 target opponent (Ob Nixilis Reignited) or to each opponent (Chandra, Awakened

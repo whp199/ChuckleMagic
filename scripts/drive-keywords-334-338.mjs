@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster334';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-334-338', fixtures: ['edhrec-untaps-334', 'edhrec-slivers-335', 'edhrec-emblems-336'] });
+const t = await openTable({ scenario: 'keywords-334-338', fixtures: ['edhrec-untaps-334', 'edhrec-slivers-335', 'edhrec-emblems-336', 'edhrec-next-turn-337'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 try {
@@ -101,4 +101,27 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual(s.emblems.filter(e => e.kind === 'quoted').map(e => e.controller), ['ai']);
   console.log("PASS 336b: Ob Nixilis Reignited — the human's −8 gives the AI its draw-drain emblem.");
+
+  // 337a — Vivien, Champion of the Wilds' +1: the human's Grizzly Bears gain
+  // reach and vigilance until the human's next turn.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Vivien, Champion of the Wilds', counters: { loyalty: 4 } }, 'Grizzly Bears'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await pickAbility('Vivien, Champion of the Wilds', '/reach and vigilance/i', 'the +1 target');
+  if ((await t.prompt())?.kind === 'zoneTarget') await t.act("zoneTarget('Grizzly Bears','player')");
+  else await t.act("target('Grizzly Bears','player')");
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.nextTurnGrants||[]).length===2`, 'the grant');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').nextTurnGrants.map(g => g.keyword).sort(), ['reach', 'vigilance']);
+  console.log("PASS 337a: Vivien, Champion of the Wilds — the human's Grizzly Bears gain reach and vigilance until the human's next turn.");
+
+  // 337b — Emeria's Call: two 4/4 Angels for the human, and their Grizzly
+  // Bears indestructible until the human's next turn.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Emeria's Call // Emeria, Shattered Skyclave"], battlefield: ['Grizzly Bears'], mana: { W: 3, C: 4 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act(`cast(${JSON.stringify("Emeria's Call // Emeria, Shattered Skyclave")})`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&/Angel/.test(c.name)).length===2`, 'the Angels');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').nextTurnGrants.map(g => g.keyword), ['indestructible']);
+  await shot('337-emerias-call');
+  console.log("PASS 337b: Emeria's Call — two Angels for the human, and their Grizzly Bears indestructible until the human's next turn.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
