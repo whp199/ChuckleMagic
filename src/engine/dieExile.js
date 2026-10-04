@@ -67,6 +67,9 @@ export const liveDieExileEffects = (state) => {
 export const diesIntoExile = (state, card, controller, isCreature) => {
   if (!card || card.phasedOut) return false;
   if (card.exileIfDies) return true;
+  // EDHREC cluster 326 — a finality counter (Yuna, Hope of Spira's returns):
+  // any permanent with one that would die is exiled instead.
+  if (card.counters && typeof card.counters === 'object' && Number(card.counters.finality) > 0) return true;
   if (!isCreature) return false;
   return liveDieExileEffects(state).some(e => e.scope === 'all' || (e.scope === 'opponents' && opponentsOf(state, e.controller).includes(controller)));
 };

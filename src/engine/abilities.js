@@ -3232,11 +3232,12 @@ const EFFECT_TEMPLATES = [
   },
   {
     // EDHREC cluster 294 — "… to the battlefield tapped" (The Restoration of Eiganjo).
-    re: /^return target (creature|permanent|artifact) card with mana value (\d+|X) or less from your graveyard to the battlefield( tapped)?(?:, where X is the amount of life you gained this turn)?\.?$/i,
-    build: (m, raw) => m[2].toUpperCase() === 'X' && !/where X is the amount of life you gained this turn/i.test(raw)
+    // EDHREC cluster 326 — and "up to one target …" (Moseo, Vein's New Dean).
+    re: /^return (up to one )?target (creature|permanent|artifact) card with mana value (\d+|X) or less from your graveyard to the battlefield( tapped)?(?:, where X is the amount of life you gained this turn)?\.?$/i,
+    build: (m, raw) => m[3].toUpperCase() === 'X' && !/where X is the amount of life you gained this turn/i.test(raw)
       ? { kind: 'unparsed' }
-      : { kind: 'graveyardReturn', filter: m[1].toLowerCase(),
-        maxManaValue: m[2].toUpperCase() === 'X' ? 'lifeGainedThisTurn' : Number(m[2]), ...(m[3] ? { tapped: true } : {}) }
+      : { kind: 'graveyardReturn', filter: m[2].toLowerCase(), ...(m[1] ? { targetMin: 0 } : {}),
+        maxManaValue: m[3].toUpperCase() === 'X' ? 'lifeGainedThisTurn' : Number(m[3]), ...(m[4] ? { tapped: true } : {}) }
   },
   // EDHREC cluster 183 — Alesha, Who Laughs at Fate: "… with mana value less
   // than or equal to Alesha's power …" — the source's power as the target is
@@ -3244,6 +3245,14 @@ const EFFECT_TEMPLATES = [
   {
     re: /^return target creature card with mana value less than or equal to (this creature|.+?)['’]s power from your graveyard to the battlefield\.?$/i,
     build: m => ({ kind: 'graveyardReturn', filter: 'creature', maxManaValue: 'sourcePower', subjectName: m[1] })
+  },
+  // EDHREC cluster 326 — "up to one target permanent card …" (Carmen, Cruel
+  // Skymarcher) and "… X or less …, where X is this creature's power"
+  // (Guardian Scalelord): the same cap.
+  {
+    re: /^return (up to one )?target (creature|permanent|nonland permanent) card with mana value (?:less than or equal to (this creature|.+?)['’]s power|X or less) from your graveyard to the battlefield(?:, where X is (this creature|.+?)['’]s power)?\.?$/i,
+    build: m => !m[3] === !m[4] ? { kind: 'unparsed' } : ({ kind: 'graveyardReturn', filter: m[2].toLowerCase(), maxManaValue: 'sourcePower', subjectName: m[3] || m[4],
+      ...(m[1] ? { targetMin: 0 } : {}) })
   },
   // EDHREC cluster 173 — a noncreature card back from the graveyard: "return
   // target land card …" (Titania), "… Equipment card …" (Forge Anew), "you may
@@ -3260,6 +3269,42 @@ const EFFECT_TEMPLATES = [
   {
     re: /^put target creature card from a graveyard onto the battlefield under your control\.?$/i,
     build: () => ({kind:'graveyardReturn',filter:'creature',anyGraveyard:true,optional:false})
+  },
+  // EDHREC cluster 326 — a targeted return to the battlefield, "up to one"
+  // (Salvation Engine), "another" with a mana value cap (Gixian Puppeteer),
+  // with a counter on it (Metamorphosis Fanatic's lifelink, Yuna's finality).
+  {
+    // The plain creature return stays the reanimation it always was.
+    re: /^return (?!target creature card from your graveyard to the battlefield\.?$)(another |up to one )?target (artifact|creature|enchantment|permanent|nonland permanent) card (?:with mana value (\d+) or less )?from your graveyard to the battlefield(?: with an? ([\w+/-]+) counter on it)?\.?$/i,
+    build: m => ({ kind: 'graveyardReturn', filter: m[2].toLowerCase(), destination: 'battlefield',
+      ...(/up to one/i.test(m[1] || '') ? { targetMin: 0 } : {}), ...(/another/i.test(m[1] || '') ? { another: true } : {}),
+      ...(m[3] ? { maxManaValue: Number(m[3]) } : {}), ...(m[4] ? { entryCounter: m[4].toLowerCase() } : {}) })
+  },
+  // EDHREC cluster 326 — a subtype narrows it: "you may return target Dragon
+  // permanent card …" (Bladewing the Risen), "… target Bat, Lizard, Rat, or
+  // Squirrel card … to your hand" (Mudflat Village), "… enchantment card that
+  // isn't a God …" (Heliod, the Radiant Dawn).
+  {
+    re: /^([Yy]ou may )?[Rr]eturn target ([A-Z][\w-]*) (permanent|creature|artifact|enchantment) card from your graveyard to the battlefield\.?$/,
+    build: m => ({ kind: 'graveyardReturn', filter: m[3], subtypes: [m[2]], ...(m[1] ? { optional: true } : {}) })
+  },
+  {
+    re: /^[Rr]eturn target ((?:[A-Z][\w-]*, )+or [A-Z][\w-]*) card from your graveyard to your hand\.?$/,
+    build: m => ({ kind: 'graveyardReturn', filter: 'card', destination: 'hand', subtypes: m[1].split(/,\s*(?:or\s+)?/) })
+  },
+  {
+    re: /^return target (artifact|creature|enchantment|permanent) card that isn't an? ([A-Z][\w-]*) from your graveyard to your hand\.?$/i,
+    build: m => ({ kind: 'graveyardReturn', filter: m[1].toLowerCase(), destination: 'hand', exceptSubtype: m[2] })
+  },
+  // EDHREC cluster 326 — Elspeth Conquers Death III: a creature or planeswalker
+  // card back, and the counter its type takes.
+  {
+    re: /^return target creature or planeswalker card from your graveyard to the battlefield\.?$/i,
+    build: () => ({ kind: 'graveyardReturn', filter: 'creature or planeswalker' })
+  },
+  {
+    re: /^put a \+1\/\+1 counter or a loyalty counter on it\.?$/i,
+    build: () => ({ kind: 'returnedCounterByType', byType: { creature: '+1/+1', planeswalker: 'loyalty' } })
   },
   {
     re: /^(?:you may\s+)?(?:returns?|puts?)\s+(?:target\s+|a\s+|each\s+)?((?:[\w-]+\s+){0,3})creature\s+cards?\s+from\s+(?:your|a|their)\s+graveyard\s+(?:to|onto)\s+the\s+battlefield/i,

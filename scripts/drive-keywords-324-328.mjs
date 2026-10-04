@@ -4,9 +4,14 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster324';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-324-328', fixtures: ['edhrec-combat-324', 'edhrec-sagas-325'] });
+const t = await openTable({ scenario: 'keywords-324-328', fixtures: ['edhrec-combat-324', 'edhrec-sagas-325', 'edhrec-returns-326'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
+const pickCards = async ids => {
+  for (const id of ids) await t.cdp.evaluate(`const b=document.getElementById('cost-pick-'+${JSON.stringify(id)});if(!b)throw Error('no pick for ${id}');b.click();`);
+  await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`, 5000, 'confirmable');
+  await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+};
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -63,4 +68,34 @@ try {
   assert.ok(s.playerBattlefield.some(c => c.name === 'Octoprophet'), 'the Octopus stays');
   assert.ok(s.aiHand.some(c => c.name === 'Hill Giant'), "the Giant is in the AI's hand");
   console.log("PASS 325b: Summon: Leviathan — the first chapter returns the AI's Hill Giant and spares the human's Octoprophet.");
+
+  // 326a — Metamorphosis Fanatic: the human's entry trigger targets the Hill
+  // Giant in their graveyard, which returns with a lifelink counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Metamorphosis Fanatic'], battlefield: [], graveyard: ['Grizzly Bears', 'Hill Giant'], mana: { B: 2, C: 4 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Metamorphosis Fanatic')");
+  await t.progress(`p?.kind==='zoneTarget'`, 'the graveyard target');
+  await shot('326-fanatic');
+  await t.act("zoneTarget('Hill Giant')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the return');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Hill Giant').counters?.lifelink, 1, 'the lifelink counter');
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Grizzly Bears'), 'the Bears stay');
+  console.log("PASS 326a: Metamorphosis Fanatic — the human returns their Hill Giant from the graveyard with a lifelink counter.");
+
+  // 326b — Unnatural Restoration: the human returns their Grizzly Bears to
+  // hand, then proliferates their Llanowar Elves' +1/+1 counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Unnatural Restoration'], battlefield: [{ name: 'Llanowar Elves', counters: { '+1/+1': 1 } }], graveyard: ['Grizzly Bears'], mana: { G: 1, C: 1 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Unnatural Restoration')");
+  await t.progress(`p?.kind==='zoneTarget'||s.pendingResolutionChoice?.resumeKey==='proliferate'`, 'the graveyard target');
+  if ((await t.prompt())?.kind === 'zoneTarget') await t.act("zoneTarget('Grizzly Bears')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='proliferate'`, 'the proliferate choice');
+  s = await t.raw();
+  assert.ok(s.playerHand.some(c => c.name === 'Grizzly Bears'), 'the Bears are back in hand first');
+  await pickCards([s.playerBattlefield.find(c => c.name === 'Llanowar Elves').instanceId]);
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice`, 'the proliferate');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Llanowar Elves').counters?.['+1/+1'], 2, 'the counter grew');
+  console.log("PASS 326b: Unnatural Restoration — the human returns their Grizzly Bears to hand and proliferates their Elves.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -1,4 +1,4 @@
-import {evaluateCondition} from './abilities';
+import {evaluateCondition,toMutations} from './abilities';
 import {effectiveStats} from './statics';
 import {opponentsOf} from './seats';
 import {spellManaValue} from './delayedMana';
@@ -17,9 +17,22 @@ export const graveyardReturnShape=ability=>{
  const paired=ability.effects||[];
  if(ability.kind==='spell'&&paired.length===2&&paired[0].kind==='graveyardReturn'&&paired[1].kind==='selfCopyRider')
   return {...paired[0],destination:paired[0].destination||'battlefield',selfCopy:paired[1]};
+ // EDHREC cluster 326 — a return to the hand with riders that aim at nothing
+ // after it (Unnatural Restoration's proliferate, Revive the Shire's Food,
+ // Sam's Desperate Rescue's Ring, Spawnbed Protector's Scions): served after
+ // the card is returned. A subtype may narrow it ("target Eldrazi creature card").
+ const RIDERS=['proliferate','token','ringTempts','draw'];
+ const regrown=paired[0]?.kind==='regrowth'&&/^[Rr]eturn (another |up to one )?target (?:([A-Z][\w-]*) )?(artifact|creature|enchantment|permanent|nonland permanent) card from your graveyard to your hand\.?$/.exec(paired[0].raw||'');
+ if(['spell','triggered'].includes(ability.kind)&&paired.length>1&&regrown&&paired.slice(1).every(e=>RIDERS.includes(e.kind)&&(e.kind!=='draw'||!e.who||e.who==='you')&&!e.target))
+  return {...paired[0],destination:'hand',filter:regrown[3],...(regrown[2]?{subtypes:[regrown[2]]}:{}),
+   ...(regrown[1]==='up to one '?{targetMin:0,optional:false}:{}),...(regrown[1]==='another '?{another:true,source:ability.source??null}:{}),riders:paired.slice(1)};
+ // EDHREC cluster 326 — Elspeth Conquers Death III: the counter its type takes.
+ if(paired.length===2&&paired[0].kind==='graveyardReturn'&&paired[1].kind==='returnedCounterByType'&&ability.kind!=='spell')
+  return {...paired[0],destination:paired[0].destination||'battlefield',entryCounterByType:paired[1].byType};
  if(ability.effects?.length!==1)return null;
  const atom=ability.effects[0];
- if(atom.kind==='graveyardReturn')return {...atom,destination:atom.destination||'battlefield'};
+ // EDHREC cluster 326 — "another" is never the source's own card.
+ if(atom.kind==='graveyardReturn')return {...atom,destination:atom.destination||'battlefield',...(atom.another?{source:ability.source??null}:{})};
  if(ability.kind==='spell')return null;
  if(atom.kind==='reanimate'&&/^return target creature card from your graveyard to the battlefield\.?$/i.test(atom.raw||''))
   return {...atom,filter:'creature',optional:!!atom.optional,destination:'battlefield'};
@@ -39,7 +52,13 @@ const sourcePowerOf=(state,ability)=>{
 export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
  const shape=graveyardReturnShape(ability);
  if(!shape)return null;
- return {zone:'graveyard',ownSideOnly:!shape.anyGraveyard,graveyardIdentity:true,graveyardReturn:true,hint:`${shape.filter==='card'?'':shape.filter+' '}card in ${shape.anyGraveyard?'a':'your'} graveyard`,
+ // EDHREC cluster 326 — a subtype narrows the card, or spares one (Heliod's God).
+ const words=`${shape.subtypes?shape.subtypes.join(', ')+' ':''}${shape.filter==='card'?'':shape.filter+' '}card`;
+ const subtypeOf=card=>String(card?.typeLine||'').split(/\s+[—-]\s+/)[1]||'';
+ const named=(list,card)=>list.some(s=>new RegExp(`\\b${s}\\b`,'i').test(subtypeOf(card)));
+ return {zone:'graveyard',ownSideOnly:!shape.anyGraveyard,graveyardIdentity:true,graveyardReturn:true,
+  // EDHREC cluster 326 — "up to one target": none may be chosen; a seat aims at its own card.
+  ...(shape.targetMin===0?{min:0,max:1,beneficialTarget:true}:{}),hint:`${words} in ${shape.anyGraveyard?'a':'your'} graveyard`,
   legal:(card,_statics,state,controller)=>{
    // A death event already snapshots the object as it left. A later visit
    // to the battlefield must never replace that trigger's mana-value limit.
@@ -49,9 +68,13 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
     // EDHREC cluster 183 — Alesha: the source's power now (none once it has left).
     shape.maxManaValue==='sourcePower'?sourcePowerOf(state,ability):shape.maxManaValue??Infinity;
    const type=shape.filter==='permanent'?/\b(?:creature|land|artifact|enchantment|planeswalker|battle)\b/i:
-    new RegExp(`\\b${shape.filter}\\b`,'i');
+    // EDHREC cluster 326 — "nonland permanent".
+    shape.filter==='nonland permanent'?/^(?!.*\bland\b).*\b(?:creature|artifact|enchantment|planeswalker|battle)\b/i:
+    // EDHREC cluster 326 — "creature or planeswalker card".
+    new RegExp(`\\b(?:${shape.filter.split(/\s+or\s+/).join('|')})\\b`,'i');
    const value=spellManaValue({...card,xValue:0});
    if(shape.another&&card?.instanceId&&card.instanceId===shape.source)return false;
+   if(shape.subtypes&&!named(shape.subtypes,card)||shape.exceptSubtype&&named([shape.exceptSubtype],card))return false;
    return (shape.filter==='card'||type.test(card?.typeLine||''))&&(shape.lesser?value<cap:value<=cap);
   }};
 };
@@ -118,12 +141,24 @@ const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=
   pre={...state,logHistory:[...state.logHistory,`[Copy] ${labelFor(current.controller)} does not copy "${source}".`]};
  }
  const label=destination==='hand'?'hand':destination==='library'?"the top of its owner's library":'the battlefield';
+ // EDHREC cluster 326 — "up to one" announced with none: nothing to return,
+ // nothing fizzles, and the riders still follow.
+ const none=shape.targetMin===0&&!current.targetCardId;
  const next={...pre,stack:pre.stack.filter(i=>i.instanceId!==current.instanceId),logHistory:[...pre.logHistory,
+  none?`[Resolve] "${source}" has no target and returns nothing.`:
   !target?`[Fizzle] "${source}" no longer has its targeted card in the graveyard.`:
    accept?`[Resolve] "${source}" returns "${target.name}" to ${label} if possible.`:`[Trigger] "${source}": return declined.`]};
- const returned=applyMutations(next,accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination,controller:current.controller,
-  ...(destination==='library'?{position:'top'}:{}),...(destination==='battlefield'&&shape.tapped?{tapped:true}:{})}]:[],
-  current.controller,{...ctx,resolvingCard:current.card,...(!target?{fizzled:true}:{})});
+ // EDHREC cluster 326 — a counter it returns with (Metamorphosis Fanatic's
+ // lifelink, Yuna's finality, the counter Elspeth Conquers Death's type
+ // takes), and the riders after it.
+ const riders=shape.riders?.length&&(target||none)?toMutations({effects:shape.riders},{controller:current.controller,sourceCard:current.card.originalCard||current.card,state:next}):[];
+ const byType=shape.entryCounterByType&&target?(/\bcreature\b/i.test(target.typeLine||'')?shape.entryCounterByType.creature:
+  /\bplaneswalker\b/i.test(target.typeLine||'')?shape.entryCounterByType.planeswalker:null):null;
+ const counter=destination==='battlefield'?shape.entryCounter||byType:null;
+ const returned=applyMutations(next,[...(accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination,controller:current.controller,
+  ...(destination==='library'?{position:'top'}:{}),...(destination==='battlefield'&&shape.tapped?{tapped:true}:{})},
+  ...(counter?[{type:'ADD_COUNTER',cardId:target.instanceId,counterType:counter,amount:1}]:[])]:[]),...riders],
+  current.controller,{...ctx,resolvingCard:current.card,...(!target&&!none?{fizzled:true}:{})});
  if(!accept||!target||!shape.returnedPowerDrain||!evaluateCondition(returned,shape.returnedPowerDrain,current.controller,current.card.originalCard))return returned;
  // Characteristics in the new zone; graveyard/battlefield counters and pumps
  // are not part of a card's power in hand. CDAs still apply there.

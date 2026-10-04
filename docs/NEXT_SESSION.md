@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.68.0: cluster 326 — Graveyard returns
+(2026-10-04).** [The milestone](milestones/edhrec-returns-326.md): Graveyard
+returns: "up to one" and "another" targeted returns, a counter on the returned
+card (Metamorphosis Fanatic's lifelink; Yuna's finality, which now exiles a
+dying permanent), a cap at the attacker's power (Carmen, Guardian Scalelord)
+or the life gained (Moseo), subtype filters (Bladewing, Heliod, Mudflat
+Village, Spawnbed Protector), Elspeth Conquers Death III, and returns to hand
+followed by a proliferate, a Food or the Ring. Top 3,000 2,772 → 2,775
+executable, 5,460 → 5,465 served rows; top 5,000 4,228 → 4,235 and 8,517 →
+8,532. 15,380 passing tests plus one expected failure across 883 files; the
+browser drive and a four-seat Practice game (103 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 327.
+
 **Development checkpoint after 0.68.0: cluster 325 — Saga chapters
 (2026-10-04).** [The milestone](milestones/edhrec-sagas-325.md): Saga
 chapters: One Ring to Rule Them All's drain for each opponent's own graveyard,
