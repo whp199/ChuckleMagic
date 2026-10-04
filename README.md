@@ -10,7 +10,19 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.71.0 — Slivers and Emblems** brings untaps (Tezzeret the Seeker,
+Version **0.72.0 — Gates and Gambits** brings optional gates paid as an
+ability resolves (Formidable Speaker, Sanctum of Ugin, Sauron, the Dark Lord,
+Ingenious Prodigy, Vraska, Golgari Queen, Tevesh Szat, Doom of Fools,
+Witherbloom Charm); gates paid in an amount (Mask of Griselbrand, Tymna the
+Weaver, Necrodominance, Well of Lost Dreams); any number of cards or
+permanents, then that many cards (Brass's Tunnel-Grinder, Celes, Rune Knight,
+God-Eternal Bontu, Neheb, Dreadhorde Champion, Tolarian Winds, Cathartic
+Pyre); gates that pick and aim (Temur Sabertooth, Masked Vandal, Conspiracy
+Theorist, Animation Module); and effects for several target players (Court of
+Cunning, Priest of Forgotten Gods, Gleaming Splendor, Riverchurn Monument)
+([release notes](docs/milestones/gates-and-gambits-0720.md)).
+
+Version 0.71.0 — Slivers and Emblems brought untaps (Tezzeret the Seeker,
 Teferi, Temporal Archmage, Teferi, Hero of Dominaria, Betor, Kin to All, Quest
 for Renewal, Pip-Boy 3000, Siege Smash); Sliver lords (Crystalline Sliver,
 Gemhide Sliver, Manaweft Sliver, Sliver Legion, Quick Sliver, The First
@@ -224,9 +236,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.71.0 includes Commander rules clusters 109–338, the card menu, the
+Version 0.72.0 includes Commander rules clusters 109–343, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/slivers-and-emblems-0710.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/gates-and-gambits-0720.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.72.0 — Gates and Gambits (2026-10-04).** [The release
+notes](milestones/gates-and-gambits-0720.md): clusters 339 (optional gates),
+340 (amount gates), 341 (any number, then that many), 342 (gates that pick and
+aim) and 343 (target players, each). Validation: 15,721 passing tests plus one
+expected failure across 900 files. All ten browser flows pass; every cluster's
+four-seat Practice game passed with zero stalls or validator refusals. Lint
+has no errors and one existing hook warning; build and included-precon checks
+pass. The coverage comparisons have no card or ability regressions. The top
+5,000 goes from 4,267 to 4,284 executable buckets and from 8,616 to 8,643
+served rows. The fixed top 1,000 has 995/1,000 executable buckets and
+1,822/1,822 served rows; the top 3,000 has 2,785/3,000 and 5,500/5,906; the
+presets 546/553 and 987/993; the supplied corpus 301/310 and 554/584.
+Publication status is in release/STATUS-0.72.0.md. Next: clusters 344–348
+toward 0.73.0.
+
 **Development checkpoint after 0.71.0: cluster 343 — Target players, each
 (2026-10-04).** [The milestone](milestones/edhrec-players-343.md): One effect
 for each of several target players, aimed as the ability goes on the stack:

@@ -1,11 +1,11 @@
 # EDHREC gap audit
 
-The latest [0.71.0 audit](milestones/slivers-and-emblems-0710.md) covers
-clusters 334–338: untaps, Sliver lords, emblems for opponents and more emblem
-triggers, and grants and animations until a player's next turn. The fixed top
+The latest [0.72.0 audit](milestones/gates-and-gambits-0720.md) covers
+clusters 339–343: optional gates, amount gates, any number then that many,
+gates that pick and aim, and effects for several target players. The fixed top
 1,000 still serves every row: 1,822/1,822 served rows and 995/1,000 executable
 buckets. The historical inventory below is the cluster 148 checkpoint; use a
-fresh coverage report to select the next batch, 339–343. Of the whole-pool
+fresh coverage report to select the next batch, 344–348. Of the whole-pool
 keyword survey, mutate, craft and splice remain; the other batches come from
 the top-3,000 and top-5,000 dead rows grouped by mechanism.
 
