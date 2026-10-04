@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.68.0: cluster 325 — Saga chapters
+(2026-10-04).** [The milestone](milestones/edhrec-sagas-325.md): Saga
+chapters: One Ring to Rule Them All's drain for each opponent's own graveyard,
+Phyrexian Scriptures' exile of every opponent's graveyard, The Mending of
+Dominaria's lands back with the rest shuffled in, Bahamut's counters and
+flying, and the non-Phyrexian and sea-creature bounces; a grant to "each
+(other) creature you control" now reaches them. Top 3,000 unchanged; top 5,000
+4,227 → 4,228 and 8,512 → 8,517. 15,329 passing tests plus one expected
+failure across 882 files; the browser drive and a four-seat Practice game (121
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 326.
+
 **Development checkpoint after 0.68.0: cluster 324 — combat damage payoffs
 (2026-10-04).** [The milestone](milestones/edhrec-combat-324.md): combat
 damage payoffs: a combat damage trigger may begin "When" (RMS Titanic's

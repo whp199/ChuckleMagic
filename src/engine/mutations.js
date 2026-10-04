@@ -7131,6 +7131,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const filter = mut.filter || {};
           const sides = seatsNamedBy(updated, filter.side, controller);
           const exceptStatics = filter.exceptSubtype ? computeStatics(updated) : null;
+          // EDHREC cluster 325 — a list of subtypes spared (Summon: Leviathan).
+          const exceptTypes = filter.exceptSubtype ? [].concat(filter.exceptSubtype) : [];
           const matches = (c) => {
             if(c.phasedOut)return false;
             // EDHREC — a bounce named by id (a chosen-type sweep's "all
@@ -7147,7 +7149,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (filter.withoutCounter && (normalizeCounters(c)[filter.withoutCounter] || 0) > 0) return false;
             if (filter.notHistoric && /\b(?:artifact|legendary|saga)\b/.test(tl)) return false;
             // EDHREC cluster 245 — "each non-Dinosaur creature" (a changeling is one).
-            if (filter.exceptSubtype && creatureCardHasType(c, [filter.exceptSubtype], exceptStatics)) return false;
+            if (exceptTypes.length && creatureCardHasType(c, exceptTypes, exceptStatics)) return false;
             if (filter.toughnessMax !== undefined) {
               const t = effectiveStats(updated, c).toughness;
               if (!Number.isFinite(filter.toughnessMax) || !Number.isFinite(t) || t > filter.toughnessMax) return false;

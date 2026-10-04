@@ -10159,6 +10159,31 @@ export const parseEffectAtoms = (right) => {
   const agniKai=wholeText.match(/^target creature you control fights target creature (you don'?t control|an opponent controls)\. if the creature the opponent controls is dealt excess damage this way, add that much \{([WUBRG])\}\.?$/i);
   if(agniKai)return [{kind:'fightPump',targets:['creature you control',`creature ${agniKai[1].toLowerCase().replace(/’/g,"'")}`],
     power:0,toughness:0,secondOptional:false,excessMana:agniKai[2].toUpperCase(),raw:wholeText}];
+  // EDHREC cluster 325 — Saga chapters. "Each opponent loses 1 life for each
+  // creature card in that player's graveyard." (One Ring to Rule Them All).
+  { const ring=wholeText.match(/^each opponent loses (\d+) life for each (?:(creature|land|artifact|enchantment|instant|sorcery|planeswalker) )?card in that player['’]s graveyard\.?$/i);
+    if(ring)return [{kind:'opponentsLoseByOwnGraveyard',per:Number(ring[1]),...(ring[2]?{cardType:ring[2].toLowerCase()}:{}),raw:wholeText}]; }
+  // "Exile all opponents' graveyards." (Phyrexian Scriptures) is each
+  // opponent's graveyard.
+  if(/^exile all opponents['’] graveyards\.?$/i.test(wholeText))return parseEffectAtoms("Exile each opponent's graveyard").map(a=>({...a,raw:wholeText}));
+  // "Return all land cards from your graveyard to the battlefield, then
+  // shuffle your graveyard into your library." (The Mending of Dominaria).
+  if(/^return all land cards from your graveyard to the battlefield, then shuffle your graveyard into your library\.?$/i.test(wholeText)){
+    const atoms=[...parseEffectAtoms('Return all land cards from your graveyard to the battlefield.'),...parseEffectAtoms('Shuffle your graveyard into your library.')];
+    if(atoms.length===2&&atoms.every(a=>a.kind!=='unparsed'))return atoms.map(a=>({...a,raw:wholeText})); }
+  // "Put a +1/+1 counter on each other creature you control. Those creatures
+  // gain flying until end of turn." (Dion, Bahamut's Dominant).
+  { const dion=wholeText.match(/^put a \+1\/\+1 counter on each other creature you control\. those creatures gain ([a-z ,]+?) until end of turn\.?$/i);
+    const atoms=dion?[...parseEffectAtoms('Put a +1/+1 counter on each other creature you control'),...parseEffectAtoms(`Each other creature you control gains ${dion[1]} until end of turn`)]:[];
+    if(atoms.length===2&&atoms.every(a=>a.kind!=='unparsed'))return atoms.map(a=>({...a,raw:wholeText})); }
+  // "Return all non-Phyrexian creatures to their owners' hands." (Jin-Gitaxias's
+  // Great Synthesis) and "Return each creature that isn't a Kraken, Leviathan,
+  // Merfolk, Octopus, or Serpent to its owner's hand." (Summon: Leviathan).
+  { const nonAll=wholeText.match(/^return all non-([A-Za-z]+) creatures to their owners['’] hands\.?$/i);
+    const nonList=wholeText.match(/^return each creature that isn['’]t an? ((?:[A-Za-z]+, )*[A-Za-z]+,? or [A-Za-z]+) to its owner['’]s hand\.?$/i);
+    const names=nonAll?[nonAll[1]]:nonList?nonList[1].split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean):null;
+    const subtypes=names&&names.map(n=>CREATURE_TYPES.find(t=>t.toLowerCase()===n.toLowerCase()));
+    if(subtypes&&subtypes.every(Boolean))return [{kind:'massBounce',filter:'creature',exceptSubtype:subtypes.length===1?subtypes[0]:subtypes,raw:wholeText}]; }
   // EDHREC cluster 324 — combat damage payoffs: "you gain life equal to that
   // creature's toughness" (Ikra Shidiqi), "you and that player each draw that
   // many cards" (Xyris), "sacrifice it and create that many Treasure tokens"
@@ -18749,6 +18774,12 @@ export const toMutations = (ability, ctx = {}) => {
       // card) into the library, then a shuffle.
       case 'shuffleGraveyardIn': {
         if (!state) break;
+        // EDHREC cluster 325 — after a return from that graveyard in the same
+        // ability (The Mending of Dominaria), what is left is read as it applies.
+        if (idx > 0 && effects.slice(0, idx).some(a => a.kind === 'returnAllGraveyard')) {
+          out.push({ type: 'EMIT_ATOMS_LIVE', effects: [e], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null });
+          break;
+        }
         const seat = asSeat(controller, 'ai');
         (state[zoneKey(seat, 'Graveyard')] || []).forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library' }));
         if (e.withSelf && sourceCard?.instanceId) out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'library' });
@@ -19079,7 +19110,10 @@ export const toMutations = (ability, ctx = {}) => {
           // each plural read as its singular type word.
           // EDHREC cluster 172 — "Zombies" is Zombie, not "Zomby": both singulars are tried.
           if (e.subtypes) return e.subtypes.some(t => [singularTypeWord(t), String(t).replace(/s$/, '')].some(w => new RegExp(`\\b${w}\\b`, 'i').test(tl)));
-          if (!e.filter) return true;
+          // EDHREC cluster 325 — "Each creature you control gains …" reads its
+          // filter as "each", which named no creature at all (and "each other"
+          // none either): every one, and every one but the source.
+          if (!e.filter || e.filter === 'each') return true;
           // EDHREC cluster 277 — an Aura, an Equipment, or a modified creature:
           // one with a counter, equipped, or enchanted by an Aura its controller controls.
           if (e.filter === 'modifiedGroups') {
@@ -19092,7 +19126,7 @@ export const toMutations = (ability, ctx = {}) => {
           }
           if (e.filter === 'attacking') return !!c.attacking;
           // EDHREC cluster 254 — "other creatures you control" (Reckless Bushwhacker's surge).
-          if (e.filter === 'other') return c.instanceId !== sourceCard?.instanceId;
+          if (e.filter === 'other' || e.filter === 'each other') return c.instanceId !== sourceCard?.instanceId;
           // "Non-Human creatures you control" and friends. EDHREC cluster 137 —
           // a creature type through the catalog, so a Changeling is a
           // Vampire and "each non-Vampire creature" spares it (CR 702.73a).
@@ -21361,6 +21395,16 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 314 — Archdruid's Charm's land find goes to the battlefield.
           ...(e.spec.landDestination ? { landDestination: e.spec.landDestination, landTapped: !!e.spec.landTapped } : {}) });
         break;
+      // EDHREC cluster 325 — One Ring to Rule Them All: each opponent loses
+      // life for the cards of a type in their own graveyard.
+      case 'opponentsLoseByOwnGraveyard': {
+        if (!state) break;
+        for (const seat of opponentsOf(state, asSeat(controller, 'ai'))) {
+          const n = (state[zoneKey(seat, 'Graveyard')] || []).filter(c => !e.cardType || new RegExp(`\\b${e.cardType}\\b`, 'i').test(c.typeLine || '')).length;
+          if (n > 0) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -(e.per || 1) * n });
+        }
+        break;
+      }
       // EDHREC cluster 324 — Xyris: its controller and the damaged player each
       // draw the damage it dealt.
       case 'drawSelfAndDamaged': {
