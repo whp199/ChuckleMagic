@@ -26,7 +26,7 @@ import {UNLOCK_DISCOUNT_LINE} from './rooms';
 import {onceFreeCastOf} from './onceFreeCast';
 import {extraTurnSkipClause} from './extraTurnShape';
 import {instantLoyaltyClause} from './loyaltyTiming';
-import {hasToxic} from './toxic';
+import {hasToxic, toxicLordOf} from './toxic';
 import {playerCountersOf,ENERGY_BONUS_LINE} from './playerCounters';
 import {attachedDamageAbilities} from './attachedDamageAbility';
 import {LANDWALK_KEYWORDS,conditionalCombatRestriction} from './evasion';
@@ -2277,6 +2277,18 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           });
           return;
         }
+        // EDHREC cluster 349 — "Other Rats you control have toxic 1"
+        // (Karumonix, the Rat King): engine/toxic.js adds the granted amount.
+        const toxicLord = toxicLordOf(sentence);
+        if (toxicLord) {
+          field.forEach(target => {
+            if (target.phasedOut || target.instanceId === source.instanceId || !isCreature(target)) return;
+            if (!creatureTypeNames(target, out).some(t => t.toLowerCase() === toxicLord.subtype)) return;
+            const rec = ensure(target.instanceId);
+            rec.grantedToxic = (rec.grantedToxic || 0) + toxicLord.amount;
+          });
+          return;
+        }
         // EDHREC cluster 123 — "creatures you control with toxic have
         // lifelink" (Skrelv's Hive, corrupted): a keyword-only grant gated on
         // the target having toxic (engine/toxic.js), read live.
@@ -2286,7 +2298,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           const kws = expressibleKeywords(toxicGrant[1], parseKeywords(toxicGrant[1]));
           if (kws.length === 0) return;
           field.forEach(target => {
-            if (!isCreature(target) || !hasToxic(target)) return;
+            if (!isCreature(target) || !hasToxic(target, out)) return;
             grantKeywords(ensure(target.instanceId), kws, source);
           });
           return;
@@ -5155,6 +5167,8 @@ export const staticClauseServed = (card, sentence) => {
   const pair = pairGrantSentence(s);
   if (pair) return !/"\s*(?:whenever|when|at)\b/i.test(pair) && staticClauseServed({ ...card, typeLine: 'Artifact — Equipment', rulesText: pair }, pair);
   if (targetLifeClause(card, s) !== null || skipDrawStepClause(s)) return true;
+  // EDHREC cluster 349 — a typal lord's toxic (engine/toxic.js reads it).
+  if (toxicLordOf(s)) return true;
   if(boastTwiceClause(s)||boastDiscountClause(s))return true;
   // EDHREC cluster 260 — Megatron, Tyrant's combat lock (castForbiddenBySource).
   if(cantCastDuringCombatOf(s))return true;

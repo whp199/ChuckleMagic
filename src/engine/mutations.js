@@ -1441,6 +1441,8 @@ const finishDig = (state, mut, controller, ctx) => {
   if (toField.length) {
     const entries = toField.map(({ card, slot }) => ({ card, controller: side, origin: entryOriginOf(state, card, libKey),
       overrides: { summoningSickness: true, ...(slot.tapped ? { tapped: true } : {}),
+        // EDHREC cluster 349 — Winota's Human enters attacking the player the trigger's attacker attacks.
+        ...(slot.attacking && slot.defender ? { enterAttacking: { defender: slot.defender } } : {}),
         ...(slot.entryCounters && (Number(card.cmc) || 0) <= slot.entryCounters.mvMax ? { entryCounters: { '+1/+1': slot.entryCounters.amount } } : {}) } }));
     const prep = preflightMutationEntries(state, entries, mut, controller, ctx);
     if (prep.pending) return prep.state;
@@ -1485,6 +1487,13 @@ const finishDig = (state, mut, controller, ctx) => {
   const toGraveyard = spec.rest.to === 'graveyard' ? restStays : [];
   if (toGraveyard.length) next = applyMutations(next, toGraveyard.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side })),
     controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+  // EDHREC cluster 349 — what the slot put onto the battlefield gains until
+  // end of turn (Winota's indestructible), and ", then shuffle" (Famished
+  // Worldsire: the rest stayed in the library).
+  const granted = picked.filter(p => p.slot.grant?.length && enteringIds.has(p.card.instanceId));
+  for (const p of granted) next = applyMutations(next, [{ type: 'GRANT_TEMP', cardIds: [p.card.instanceId], flags: p.slot.grant }], controller,
+    { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+  if (spec.rest.to === 'shuffle') next = say({ ...next, [libKey]: shuffle(next[libKey] || []) }, `${label} shuffles their library ("${data.sourceName}").`);
   return next;
 };
 const hasDeferredClone = state => {const rider=state?.pendingCardPick?.rider;return !!(rider?.entryDeferred||rider?.entryTransaction||rider?.batchEntry);};

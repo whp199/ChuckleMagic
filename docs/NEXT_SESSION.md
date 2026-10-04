@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.73.0: cluster 349 — Digs (2026-10-04).**
+[The milestone](milestones/edhrec-digs-349.md): Karumonix's Rats and its typal
+toxic, Lupinflower Village's four creature types, Horn of the Mark's two
+attackers, Trail of Crumbs' gated dig, Winota's Human tapped and attacking,
+Genesis Ultimatum's rest to hand and Famished Worldsire's lands by its power.
+Top 3,000 unchanged; top 5,000 4,301 → 4,306 and 8,674 → 8,682. 15,842 passing
+tests plus one expected failure across 906 files; the browser drive and a
+four-seat Practice game (110 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 350.
+
 **Release 0.73.0 — Frogs and Forgeries (2026-10-04).** [The release
 notes](milestones/frogs-and-forgeries-0730.md): clusters 344 (manlands and
 base sizes), 345 (copies), 346 (spells aimed at players), 347 (hands, boards

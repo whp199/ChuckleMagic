@@ -805,7 +805,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     if (amount <= 0) return 0;
     damageToDefender += amount;
     if (kwOf(attacker,'infect')) poisonToDefender += amount;
-    const toxic = statics?.get?.(attacker.instanceId)?.losesAbilities ? 0 : toxicTotal(attacker);
+    const toxic = statics?.get?.(attacker.instanceId)?.losesAbilities ? 0 : toxicTotal(attacker, statics);
     if (toxic > 0) { toxicToDefender += toxic; toxicBySource.push({ instanceId: attacker.instanceId, name: attacker.name, amount: toxic }); }
     damageHits.push({ source: attacker, sourceSide: attackerSide, targetSide: defenderSide, targetKind: 'player', amount, step: damageStep });
     playerDamageHits.push({ instanceId: attacker.instanceId, name: attacker.name, amount });

@@ -127,7 +127,9 @@ export const digRequest = (state, data) => {
 // seat's library, every earlier pick is one the rules allow at its slot, the
 // stage is the one those picks lead to, and the request is the one the data
 // builds.
-const DIG_SLOT_KEYS = ['filter', 'min', 'max', 'to', 'tapped', 'ifPreviousNone', 'entryCounters', 'creatureTypes', 'mvMax', 'text'];
+// EDHREC cluster 349 — `attacking` (and the player it attacks, `defender`)
+// and `grant`, keywords until end of turn (Winota).
+const DIG_SLOT_KEYS = ['filter', 'min', 'max', 'to', 'tapped', 'ifPreviousNone', 'entryCounters', 'creatureTypes', 'mvMax', 'text', 'attacking', 'defender', 'grant'];
 const count = n => Number.isSafeInteger(n) && n >= 0;
 export const validDigSpec = spec => !!spec && typeof spec === 'object' &&
   Object.keys(spec).every(k => ['amount', 'until', 'reveal', 'slots', 'rest'].includes(k)) &&
@@ -138,9 +140,11 @@ export const validDigSpec = spec => !!spec && typeof spec === 'object' &&
     ['hand', 'battlefield'].includes(s.to) && typeof s.text === 'string' &&
     (s.creatureTypes === undefined || (Array.isArray(s.creatureTypes) && s.creatureTypes.every(t => typeof t === 'string'))) &&
     (s.mvMax === undefined || count(s.mvMax)) &&
-    (s.entryCounters === undefined || (s.to === 'battlefield' && s.entryCounters.type === '+1/+1' && count(s.entryCounters.amount) && count(s.entryCounters.mvMax)))) &&
+    (s.entryCounters === undefined || (s.to === 'battlefield' && s.entryCounters.type === '+1/+1' && count(s.entryCounters.amount) && count(s.entryCounters.mvMax))) &&
+    (s.attacking === undefined || (s.attacking === true && s.to === 'battlefield')) && (s.defender === undefined || typeof s.defender === 'string') &&
+    (s.grant === undefined || (s.to === 'battlefield' && Array.isArray(s.grant) && s.grant.every(k => typeof k === 'string')))) &&
   !!spec.rest && Object.keys(spec.rest).every(k => ['to', 'order', 'nonMatchingTo'].includes(k)) &&
-  ['bottom', 'graveyard', 'top', 'hand'].includes(spec.rest.to) && ['random', 'chosen'].includes(spec.rest.order) &&
+  ['bottom', 'graveyard', 'top', 'hand', 'shuffle'].includes(spec.rest.to) && ['random', 'chosen'].includes(spec.rest.order) &&
   (spec.rest.nonMatchingTo === undefined || spec.rest.nonMatchingTo === 'hand');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const validLibraryDigRequest = (state, request, seatIsHuman) => {

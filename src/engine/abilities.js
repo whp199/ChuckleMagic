@@ -6607,7 +6607,10 @@ const TUTOR_SUBTYPES = [
   // EDHREC cluster 107 — The World Tree's "any number of God cards".
   'god',
   // EDHREC cluster 314 — From Beyond's "an Eldrazi card".
-  'eldrazi'
+  'eldrazi',
+  // EDHREC cluster 349 — Lupinflower Village's "a Bat, Bird, Mouse, or Rabbit
+  // card", and the rest of that set's creature types.
+  'bat', 'mouse', 'rabbit', 'otter', 'raccoon', 'lizard', 'frog'
 ];
 
 /**
@@ -16604,7 +16607,7 @@ export const soleLookPick = (ability) => {
   if (effects.length === 1 && effects[0].kind === 'libraryDig') {
     const dig = effects[0], slot = dig.slots?.[0];
     if (dig.slots.length !== 1 || dig.until || dig.reveal === 'all' || slot.max !== 1 || ![0, 1].includes(slot.min) ||
-      !['hand', 'battlefield'].includes(slot.to) || slot.ifPreviousNone || slot.entryCounters || slot.chosenType ||
+      !['hand', 'battlefield'].includes(slot.to) || slot.ifPreviousNone || slot.entryCounters || slot.chosenType || slot.attacking || slot.grant ||
       slot.mvMax !== undefined || dig.rest.to !== 'bottom' || dig.rest.order !== 'random' || dig.rest.nonMatchingTo) return null;
     const pick = { filter: slot.filter, to: slot.to, tapped: Boolean(slot.tapped), optional: slot.min === 0 };
     if (dig.amount === 'X') return dig.xFrom?.kind === 'costPaid.tapped' &&
@@ -23046,8 +23049,11 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.slots.some(slot => slot.mvMax === 'X') && e.amount !== 'X') break;
         const live = state && sourceCard ? allOf(state, 'Battlefield').find(c => c.instanceId === sourceCard.instanceId) : null;
         const chosen = (live || sourceCard)?.chosenType;
-        const slots = e.slots.map(({ chosenType, mvMax, ...slot }) => ({ ...slot,
+        // EDHREC cluster 349 — an attacking slot attacks whom the trigger's attacker attacks (Winota).
+        const defender = ctx.defender ?? ctx.payload?.defender ?? null;
+        const slots = e.slots.map(({ chosenType, mvMax, attacking, ...slot }) => ({ ...slot,
           ...(chosenType ? { creatureTypes: chosen ? [chosen] : [] } : {}),
+          ...(attacking ? { attacking: true, ...(isSeatId(defender) ? { defender } : {}) } : {}),
           ...(mvMax === undefined ? {} : { mvMax: mvMax === 'X' ? amount : mvMax }) }));
         out.push({ type: 'LIBRARY_DIG', controller, sourceName: sourceCard?.name,
           spec: { ...(e.until ? { until: true } : { amount }), reveal: e.reveal, slots, rest: e.rest } });

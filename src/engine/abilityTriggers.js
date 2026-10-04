@@ -94,7 +94,8 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 281 — a Room's door (engine/rooms.js).
   [/^when you unlock this door$/i,'doorUnlocked'],
   [/\bbecomes untapped\b/i, 'untapped'],
-  [/^whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)$/i,'sacrificed'],
+  // EDHREC cluster 349 — and a Food, a Treasure or a Blood (Trail of Crumbs).
+  [/^whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue|Food|Treasure|Blood)$/i,'sacrificed'],
   [/^whenever you create a token$/i,'tokenCreated'],
   [/^whenever one or more \+1\/\+1 counters are put on this creature$/i,'countersPlaced'],
   // EDHREC cluster 141 — Simic Ascendancy: anyone's counters on your creatures.
@@ -275,6 +276,9 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 166 — Akiri's "a player with one or more equipped
   // creatures", on the per-player event.
   [/^whenever you attack a player with one or more equipped creatures$/i, 'playerAttack'],
+  // EDHREC cluster 349 — Horn of the Mark: "two or more creatures you control
+  // attack a player", once for each player so attacked.
+  [/^whenever (?:two|three|four|five|\d+) or more creatures you control attack a player$/i, 'playerAttack'],
   [/^whenever enchanted player is attacked$/i, 'playerAttack'],
   [/^whenever you attack a player$|^whenever an opponent attacks another one of your opponents$/i, 'playerAttack'],
   [/\battacks\b/i, 'attack'],
@@ -811,12 +815,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // EDHREC cluster 165 — Tergrid's sacrifice half ("an opponent sacrifices
     // a nontoken permanent or discards …").
     const tergrid=eventType==='sacrificed'&&/^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i.test(ability.trigger||'');
-    const match=String(ability.trigger||'').match(/^whenever (you|a player|an opponent) (?:creates?|sacrifices?) (?:a|an) (permanent|token|Clue)$/i);
+    const match=String(ability.trigger||'').match(/^whenever (you|a player|an opponent) (?:creates?|sacrifices?) (?:a|an) (permanent|token|Clue|Food|Treasure|Blood)$/i);
     if(!compound&&!match&&!tergrid)return false;
     const who=compound?'you':tergrid?'an opponent':match[1].toLowerCase(),type=compound?'token':tergrid?'nontoken permanent':match[2].toLowerCase();
     if(!subject||!subjectController)return false;
     if(who==='you'&&controller!==subjectController||who==='an opponent'&&controller===subjectController)return false;
-    return type==='permanent'||type==='nontoken permanent'&&!subject.isToken||type==='token'&&!!subject.isToken||type==='clue'&&/\bclue\b/i.test(subject.lastKnownTypeLine||subject.typeLine||'');
+    return type==='permanent'||type==='nontoken permanent'&&!subject.isToken||type==='token'&&!!subject.isToken||
+      ['clue','food','treasure','blood'].includes(type)&&new RegExp(`\\b${type}\\b`,'i').test(subject.lastKnownTypeLine||subject.typeLine||'');
   }
   // EDHREC — the two draw qualifiers, read off the event's payload (spread
   // into ctx at emission and carried on the stacked trigger's context):
@@ -975,6 +980,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return (ctx.defender ?? ctx.payload?.defender) === controller && !!subjectController && subjectController !== controller;
   if (eventType === 'playerAttack' && /^whenever you attack a player with one or more equipped creatures$/i.test(ability.trigger || ''))
     return subjectController === controller && !!(ctx.equippedAttacker ?? ctx.payload?.equippedAttacker);
+  // EDHREC cluster 349 — Horn of the Mark: how many of its controller's creatures attack that player.
+  { const many = String(ability.trigger || '').match(/^whenever (two|three|four|five|\d+) or more creatures you control attack a player$/i);
+    if (eventType === 'playerAttack' && many) return subjectController === controller &&
+      (ctx.attackerCount ?? ctx.payload?.attackerCount ?? 0) >= ({ two: 2, three: 3, four: 4, five: 5 }[many[1].toLowerCase()] ?? Number(many[1])); }
   if (ability.playerAttack === 'enchanted') return eventType === 'playerAttack' && !!ctx.defender && card.attachedToPlayer === ctx.defender;
   if (ability.playerAttack) return eventType === 'playerAttack' && !!ctx.defender &&
     (ability.playerAttack === 'own' ? subjectController === controller :

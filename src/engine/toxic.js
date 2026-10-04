@@ -14,8 +14,16 @@ const KEYWORD_LINE = /^toxic (\d+)$/i;
 // A token described in words ("… creature token with toxic 1").
 const TOKEN_WORDS = /\bcreature tokens? with ([^.]*)/i;
 
-/** The total toxic this permanent has, 0 when none. */
-export const toxicTotal = (card) => {
+// EDHREC cluster 349 — a typal lord's grant: "Other Rats you control have
+// toxic 1" (Karumonix, the Rat King), recorded by statics as `grantedToxic`.
+export const TOXIC_LORD_LINE = /^[Oo]ther ([A-Z][a-z]+?)s? you control have toxic (\d+)\.?$/;
+export const toxicLordOf = line => {
+  const m = String(line || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim().match(TOXIC_LORD_LINE);
+  return m ? { subtype: m[1].toLowerCase(), amount: Number(m[2]) } : null;
+};
+
+/** The total toxic this permanent has, 0 when none (with `statics`, a lord's grant too). */
+export const toxicTotal = (card, statics = null) => {
   if (!card || card.phasedOut) return 0;
   let total = 0;
   for (const raw of String(card.rulesText || '').split('\n')) {
@@ -27,8 +35,8 @@ export const toxicTotal = (card) => {
     const words = line.match(TOKEN_WORDS);
     if (words) for (const m of words[1].matchAll(/\btoxic (\d+)\b/gi)) total += Number(m[1]);
   }
-  return total + (Number(card.tempToxic) || 0);
+  return total + (Number(card.tempToxic) || 0) + (Number(statics?.get?.(card.instanceId)?.grantedToxic) || 0);
 };
 
 /** Does this permanent have toxic at all? */
-export const hasToxic = (card) => toxicTotal(card) > 0;
+export const hasToxic = (card, statics = null) => toxicTotal(card, statics) > 0;

@@ -32,9 +32,15 @@ const countOf = word => {
   return WORDS[w] ?? null;
 };
 const FILTER = "((?:[\\w'-]+[,\\s]+){0,6}?[\\w'-]+)";
+// EDHREC cluster 349 — the keywords a dig's rider may grant until end of turn.
+const GRANT_WORDS = '(?:indestructible|haste|hexproof|trample|flying|vigilance|lifelink|deathtouch|menace|first strike|double strike)';
 
 // The head: how many cards, and whether they are revealed to the table.
 const readHead = (sentence, parseX) => {
+  // EDHREC cluster 349 — a gate's payoff: "If you do, look at the top two
+  // cards of your library. …" (Trail of Crumbs) folds into the gate's then.
+  const gated = sentence.match(/^if you do, (look at the top .+)$/i);
+  if (gated) { const head = readHead(gated[1], parseX); return head ? { ...head, gated: true } : null; }
   let m = sentence.match(/^look at the top (?:(\w+) cards?|card) of your library(?:, where X is (.+))?$/i);
   if (m) {
     const amount = m[1] === undefined ? 1 : countOf(m[1]);
@@ -121,15 +127,21 @@ const readPick = (sentence, { parseFilter, single, until }) => {
   // count leads the phrase ("a land card", "up to two land cards", "two
   // creature cards", "any number of Elf cards") and is read off before the
   // filter; a plural with no count is refused rather than read as one card.
-  m = sentence.match(new RegExp(`^(you may )?(reveal|put) ${FILTER} (cards?) from among them(?: and put (?:it|that card|them|those cards))? (into your hand|onto the battlefield)( tapped)?$`, 'i'));
+  // EDHREC cluster 349 — "… and put the revealed cards into your hand"
+  // (Karumonix), and "onto the battlefield tapped and attacking" (Winota).
+  m = sentence.match(new RegExp(`^(you may )?(reveal|put) ${FILTER} (cards?) from among them(?: and put (?:it|that card|them|those cards|the revealed cards))? (into your hand|onto the battlefield)( tapped and attacking| tapped)?$`, 'i'));
   if (m) {
     const counted = pickCount(m[3], m[4], !!m[1]);
     const f = counted && filter(counted.phrase);
-    return f ? { slot: { filter: f, min: counted.min, max: counted.max, to: /hand/i.test(m[5]) ? 'hand' : 'battlefield', tapped: Boolean(m[6]) },
+    return f ? { slot: { filter: f, min: counted.min, max: counted.max, to: /hand/i.test(m[5]) ? 'hand' : 'battlefield', tapped: Boolean(m[6]),
+      ...(/attacking/i.test(m[6] || '') ? { attacking: true } : {}) },
       revealsPick: /reveal/i.test(m[2]) } : { fail: true };
   }
   if (/^if you don't, put a card from among them into your hand$/i.test(sentence))
     return { slot: { filter: { any: true }, min: 1, max: 1, to: 'hand', ifPreviousNone: true } };
+  // EDHREC cluster 349 — "It gains indestructible until end of turn" (Winota): the card the slot put onto the battlefield.
+  m = sentence.match(new RegExp(`^(?:it|that creature) gains (${GRANT_WORDS}(?:(?:, | and |, and )${GRANT_WORDS})*) until end of turn$`, 'i'));
+  if (m) return { rider: { grant: m[1].toLowerCase().split(/, and |, | and /) } };
   m = sentence.match(/^if that card has mana value (\d+) or less, it enters with (\w+) additional \+1\/\+1 counters? on it$/i);
   if (m) {
     const n = countOf(m[2]);
@@ -151,6 +163,10 @@ const readRest = (sentence, { single }) => {
   if (/^(?:put )?the rest(?: of (?:those|the) cards)? on the bottom(?: of your library)? in a random order$/i.test(s)) return { to: 'bottom', order: 'random' };
   if (/^(?:put )?the rest(?: of (?:those|the) cards)? on the bottom(?: of your library)? in any order$/i.test(s)) return { to: 'bottom', order: 'chosen' };
   if (/^(?:put )?the rest into your graveyard$/i.test(s)) return { to: 'graveyard', order: 'random' };
+  // EDHREC cluster 349 — "… and the rest into your hand" (Genesis Ultimatum),
+  // and ", then shuffle" (Famished Worldsire: the rest stay, shuffled).
+  if (/^(?:put )?the rest into your hand$/i.test(s)) return { to: 'hand', order: 'random' };
+  if (/^shuffle(?: your library)?$/i.test(s)) return { to: 'shuffle', order: 'random' };
   if (/^(?:put )?the other on the bottom of your library$/i.test(s)) return { to: 'bottom', order: 'chosen' };
   if (/^put all cards revealed this way that weren't put onto the battlefield into your graveyard$/i.test(s)) return { to: 'graveyard', order: 'random' };
   if (/^(?:put )?all other cards revealed this way into your graveyard$/i.test(s)) return { to: 'graveyard', order: 'random' };
@@ -162,6 +178,8 @@ const readRest = (sentence, { single }) => {
 // "Put one of them into your hand and the rest into your graveyard." — the
 // pick and the rest printed as one sentence.
 const splitRest = sentence => {
+  const shuffled = sentence.match(/^(.+?),? then shuffle(?: your library)?$/i);
+  if (shuffled) return [shuffled[1], 'then shuffle'];
   const m = sentence.match(/^(.+?) and ((?:the (?:rest|other)|all other cards revealed this way)\b.*)$/i);
   return m ? [m[1], m[2]] : [sentence];
 };
@@ -189,7 +207,7 @@ const foldOne = (sentences, start, helpers) => {
       if (!p) break walk;
       if (p.rider) {
         const last = slots[slots.length - 1];
-        if (!last || last.to !== 'battlefield' || last.max !== 1 || last.entryCounters) return null;
+        if (!last || last.to !== 'battlefield' || last.max !== 1 || last.entryCounters || last.grant) return null;
         slots[slots.length - 1] = { ...last, ...p.rider };
       } else {
         for (const slot of p.slots || [p.slot]) slots.push({ ...slot, text: part });
@@ -220,7 +238,8 @@ const foldOne = (sentences, start, helpers) => {
     rest,
     raw
   };
-  return { atom, end };
+  // EDHREC cluster 349 — the gate's payoff, as the gate's "if you do" reads it.
+  return { atom: head.gated ? { kind: 'ifYouDo', then: [atom], raw } : atom, end };
 };
 
 export const foldLibraryDigs = (sentences, helpers) => {
