@@ -10,7 +10,19 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.66.0 — Denials and Doubles** brings mana of a chosen colour from
+Version **0.67.0 — Tutors and Torrents** brings tutors with their own
+destinations, caps and conditions (Archdruid's Charm, Flare of Cultivation,
+Demonic Counsel, Beseech the Queen, Grim Servant, Shared Summons); searches of
+another player's library and face-down finds (Bribery, Inevitable Betrayal,
+Praetor's Grasp, Hoarding Broodlord, Fertilid); the search hosers (Aven
+Mindcensor, Ashiok, Dream Render, Ob Nixilis, Unshackled); modal cards whose
+last mode was unread (Final Act, Will of the Mardu, Astarion, the Decadent,
+Retreat to Coralhelm, Glorious Sunrise, Amazing Acrobatics); and counted
+damage and drains (Sanctum of Stone Fangs, Tezzeret, Master of the Bridge,
+Volcanic Torrent, Thundering Raiju, Raid Bombardment, Kambal, Profiteering
+Mayor) ([release notes](docs/milestones/tutors-and-torrents-0670.md)).
+
+Version 0.66.0 — Denials and Doubles brought mana of a chosen colour from
 spells, triggers and loyalty abilities (Manamorphose, Burnt Offering,
 Coalition Relic, Carpet of Flowers, Chandra, Hope's Beacon); energy paid by
 symbol and counted for the turn (Aether Hub, Unstable Amulet, Aetherworks
@@ -160,9 +172,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.66.0 includes Commander rules clusters 109–313, the card menu, the
+Version 0.67.0 includes Commander rules clusters 109–318, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/denials-and-doubles-0660.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/tutors-and-torrents-0670.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

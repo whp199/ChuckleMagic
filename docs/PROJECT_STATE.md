@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Release 0.67.0 — Tutors and Torrents (2026-10-04).** [The release
+notes](milestones/tutors-and-torrents-0670.md): clusters 314 (tutors), 315
+(other libraries), 316 (search hosers), 317 (modes) and 318 (counted damage
+and drains). Validation: 15,169 passing tests plus one expected failure across
+875 files. All ten browser flows pass; every cluster's four-seat Practice game
+passed with zero stalls or validator refusals. Lint has no errors and one
+existing hook warning; build and included-precon checks pass. The coverage
+comparisons have no card or ability regressions. The top 5,000 goes from 4,169
+to 4,197 executable buckets and from 8,430 to 8,468 served rows. The fixed top
+1,000 has 994/1,000 executable buckets and 1,820/1,822 served rows; the top
+3,000 has 2,764/3,000 and 5,447/5,906; the presets 546/553 and 987/993; the
+supplied corpus 300/310 and 553/584. Publication status is in
+release/STATUS-0.67.0.md. Next: clusters 319–323 toward 0.68.0.
+
 **Development checkpoint after 0.66.0: cluster 318 — counted damage and drains
 (2026-10-04).** [The milestone](milestones/edhrec-drains-318.md): counted
 damage and drains: one X for two atoms (Sanctum of Stone Fangs, Eriette of the
