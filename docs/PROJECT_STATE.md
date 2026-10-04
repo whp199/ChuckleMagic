@@ -1,5 +1,20 @@
 # ChuckleMagic — Project State
 
+**Release 0.73.0 — Frogs and Forgeries (2026-10-04).** [The release
+notes](milestones/frogs-and-forgeries-0730.md): clusters 344 (manlands and
+base sizes), 345 (copies), 346 (spells aimed at players), 347 (hands, boards
+and graveyards) and 348 (abilities lost). Validation: 15,818 passing tests
+plus one expected failure across 905 files. All ten browser flows pass; every
+cluster's four-seat Practice game passed with zero stalls or validator
+refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. The coverage comparisons have no card or ability
+regressions. The top 5,000 goes from 4,284 to 4,301 executable buckets and
+from 8,643 to 8,674 served rows. The fixed top 1,000 has 995/1,000 executable
+buckets and 1,822/1,822 served rows; the top 3,000 has 2,792/3,000 and
+5,510/5,903; the presets 546/553 and 987/993; the supplied corpus 301/310 and
+554/584. Publication status is in release/STATUS-0.73.0.md. Next: clusters
+349–353 toward 0.74.0.
+
 **Development checkpoint after 0.72.0: cluster 348 — Abilities lost
 (2026-10-04).** [The milestone](milestones/edhrec-abilities-348.md): Turn to
 Frog's, Ovinize's and Humble's blanked creatures, Sudden Spoiling's and

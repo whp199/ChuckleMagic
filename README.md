@@ -10,7 +10,19 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.72.0 — Gates and Gambits** brings optional gates paid as an
+Version **0.73.0 — Frogs and Forgeries** brings manlands that grow as they
+attack and base sizes until end of turn (Raging Ravine, Den of the Bugbear,
+Lair of the Hydra, Cactus Preserve, Allosaurus Shepherd, Biomass Mutation);
+copies that keep their own name (Silent Hallcreeper, For the Common Good,
+Sunfrill Imitator, Irma, Part-Time Mutant); spells aimed at several players
+(Singularity Rupture, Call the Coppercoats, Scheming Symmetry, Tinybones Joins
+Up, Communal Brewing); hand disruption and one player's board or graveyard
+(Duress, Thoughtseize, Inquisition of Kozilek, River's Rebuke, Crypt
+Incursion, Canoptek Scarab Swarm); and abilities lost until end of turn (Turn
+to Frog, Sudden Spoiling, Polymorphist's Jest, Merfolk Trickster, Azure
+Beastbinder) ([release notes](docs/milestones/frogs-and-forgeries-0730.md)).
+
+Version 0.72.0 — Gates and Gambits brought optional gates paid as an
 ability resolves (Formidable Speaker, Sanctum of Ugin, Sauron, the Dark Lord,
 Ingenious Prodigy, Vraska, Golgari Queen, Tevesh Szat, Doom of Fools,
 Witherbloom Charm); gates paid in an amount (Mask of Griselbrand, Tymna the
@@ -236,9 +248,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.72.0 includes Commander rules clusters 109–343, the card menu, the
+Version 0.73.0 includes Commander rules clusters 109–348, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/gates-and-gambits-0720.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/frogs-and-forgeries-0730.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
