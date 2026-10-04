@@ -98,7 +98,7 @@ const EVENT_PATTERNS = [
   [/^whenever you create a token$/i,'tokenCreated'],
   [/^whenever one or more \+1\/\+1 counters are put on this creature$/i,'countersPlaced'],
   // EDHREC cluster 141 — Simic Ascendancy: anyone's counters on your creatures.
-  [/^whenever one or more \+1\/\+1 counters are put on a creature you control$/i,'countersPlaced'],
+  [/^whenever one or more \+1\/\+1 counters are put on a (?:creature|permanent) you control$/i,'countersPlaced'],
   // EDHREC cluster 108 — the observer form (Terrasymbiosis: "whenever you put
   // one or more +1/+1 counters on a creature you control") and the ORDINAL
   // form on the source itself (Midnight Clock: "when the twelfth hour
@@ -776,8 +776,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // controls; the listener itself is a creature too, so it counts.
     // EDHREC cluster 141 — "whenever one or more +1/+1 counters are put on a
     // creature you control" (Simic Ascendancy): whoever put them.
-    if(/^whenever one or more \+1\/\+1 counters are put on a creature you control$/i.test(ability.trigger||''))
-      return !!subject && counterType==='+1/+1' && amount>0 && subjectController===controller && /\bcreature\b/i.test(typeOf(subject,ctx.state));
+    // EDHREC cluster 342 — and "on a permanent you control" (Animation Module).
+    const anyPlacement=String(ability.trigger||'').match(/^whenever one or more \+1\/\+1 counters are put on a (creature|permanent) you control$/i);
+    if(anyPlacement)
+      return !!subject && counterType==='+1/+1' && amount>0 && subjectController===controller && (anyPlacement[1].toLowerCase()==='permanent' || /\bcreature\b/i.test(typeOf(subject,ctx.state)));
     if(/^whenever you put one or more \+1\/\+1 counters on a creature you control$/i.test(ability.trigger||'')){
       const by=ctx.by ?? ctx.payload?.by;
       return !!subject && counterType==='+1/+1' && amount>0 && subjectController===controller && (!by || by===controller) &&

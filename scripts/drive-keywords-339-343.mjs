@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster339';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-339-343', fixtures: ['edhrec-gates-339', 'edhrec-amounts-340', 'edhrec-any-number-341'] });
+const t = await openTable({ scenario: 'keywords-339-343', fixtures: ['edhrec-gates-339', 'edhrec-amounts-340', 'edhrec-any-number-341', 'edhrec-gates-342'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 const resolveGate = async () => {
@@ -120,4 +120,35 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(s.playerBattlefield.some(c => c.name === 'Grizzly Bears'), 'the Bears stay');
   console.log('PASS 341b: God-Eternal Bontu — the human sacrifices their Mind Stone as it enters and draws a card.');
+
+  // 342a — Temur Sabertooth: the human returns their Elvish Visionary to
+  // their hand, and the Sabertooth gains indestructible.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Temur Sabertooth', 'Elvish Visionary'], mana: { G: 1, C: 1 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await pickAbility('Temur Sabertooth', '/return another creature/i', 'the return');
+  await t.progress(`p?.kind==='resolutionChoice'&&/Temur Sabertooth/.test(p.sourceCardName||'')`, 'the return choice');
+  await shot('342-sabertooth');
+  await t.cdp.evaluate(`const p=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([p.cards.find(c=>c.name==='Elvish Visionary').instanceId]);`);
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Elvish Visionary')`, 'the return');
+  s = await t.raw(); t.noFallback(s);
+  assert.match(JSON.stringify(s.playerBattlefield.find(c => c.name === 'Temur Sabertooth')), /indestructible/i, 'indestructible until end of turn');
+  console.log('PASS 342a: Temur Sabertooth — the human returns their Elvish Visionary, and the Sabertooth gains indestructible.');
+
+  // 342b — Masked Vandal: the human aims its entry at the AI's Sol Ring, then
+  // exiles Grizzly Bears from their graveyard to exile the Ring.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Masked Vandal'], battlefield: [], graveyard: ['Grizzly Bears'], mana: { G: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Sol Ring'] } });
+  await t.act("cast('Masked Vandal')");
+  await t.progress(`p?.kind==='zoneTarget'||!!window.__chuckleFlags?.targeting||p?.kind==='targeting'||p?.kind==='resolutionChoice'`, 'the entry target');
+  if ((await t.prompt())?.kind === 'zoneTarget') await t.act("zoneTarget('Sol Ring','ai')");
+  else if ((await t.prompt())?.kind !== 'resolutionChoice') await t.act("target('Sol Ring','ai')");
+  await t.progress(`p?.kind==='resolutionChoice'&&/Masked Vandal/.test(p.sourceCardName||'')`, 'the graveyard choice');
+  await shot('342-vandal');
+  await t.cdp.evaluate(`const p=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([p.cards.find(c=>c.name==='Grizzly Bears').instanceId]);`);
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Sol Ring')`, 'the exile');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerExile.some(c => c.name === 'Grizzly Bears'), 'the Bears exiled from the graveyard');
+  assert.ok(s.aiExile.some(c => c.name === 'Sol Ring'), "the AI's Sol Ring exiled");
+  console.log("PASS 342b: Masked Vandal — the human exiles Grizzly Bears from their graveyard to exile the AI's Sol Ring.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

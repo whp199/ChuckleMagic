@@ -31,6 +31,8 @@ export const sacrificeGateOf = ability => ability?.effects?.length === 1 && abil
 // "another creature" keeps its source out, any other filter may name it.
 // EDHREC cluster 294 — "sacrifice this land" (Eden) offers the source alone.
 const candidatesFor = (state, seat, sourceId, gate = null) => {
+  // EDHREC cluster 342 — "exile a creature card from your graveyard" (Masked Vandal).
+  if (gate?.verb === 'exileGraveyard') return (state[zoneKey(seat, 'Graveyard')] || []).filter(c => new RegExp(`\\b${gate.filter || 'creature'}\\b`, 'i').test(c.typeLine || ''));
   const statics = computeStatics(state);
   const word = String(gate?.filter || 'creature').toLowerCase(), another = gate ? gate.another !== false : true;
   return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && (!another || c.instanceId !== sourceId) &&
@@ -46,8 +48,15 @@ const NOUNS = { food: 'Food', treasure: 'Treasure', clue: 'Clue', artifact: 'art
 // EDHREC cluster 339 — "another permanent", "another creature or planeswalker".
 const gateNoun = gate => gate?.self ? `this ${gate.filter}` : gate?.another === false
   ? `${/^[aeiou]/i.test(gate.filter) ? 'an' : 'a'} ${NOUNS[gate.filter] || gate.filter[0].toUpperCase() + gate.filter.slice(1)}` : `another ${NOUNS[gate?.filter] || 'creature'}`;
+// EDHREC cluster 342 — the gate's verb: a sacrifice, a return to its owner's
+// hand (Temur Sabertooth), or an exile from the graveyard (Masked Vandal).
+const VERBS = { sacrifice: ['sacrifice', 'sacrifices'], return: ['return', 'returns'], exileGraveyard: ['exile', 'exiles'] };
+const verbOf = (gate, third = false) => VERBS[gate?.verb || 'sacrifice'][third ? 1 : 0];
+const objectOf = gate => gate?.verb === 'return' ? `${gateNoun(gate)} you control to its owner's hand`
+  : gate?.verb === 'exileGraveyard' ? `${/^[aeiou]/i.test(gate.filter || 'creature') ? 'an' : 'a'} ${gate.filter || 'creature'} card from your graveyard` : gateNoun(gate);
 
 const powerOf = (state, c) => Math.max(0, Number(effectiveStats(state, c).power) || 0);
+const entersAgain = c => /\bwhen (?:this creature|[^,.]*?) enters\b/i.test(String(c.rulesText || '').split('\n').filter(l => /^when\b/i.test(l.trim())).join('\n'));
 
 /**
  * The engine seat's pick. An effect sized by the creature (the Disciples'
@@ -59,6 +68,12 @@ const powerOf = (state, c) => Math.max(0, Number(effectiveStats(state, c).power)
  */
 export const sacrificeGatePick = (state, seat, gate, sourceId) => {
   const cands = candidatesFor(state, seat, sourceId, gate);
+  // EDHREC cluster 342 — a graveyard card to exile: the cheapest, as the
+  // payoff's target was worth announcing; a creature to return: a nontoken
+  // one whose entry does something again, the cheapest, or none.
+  if (gate.verb === 'exileGraveyard') return [...cands].sort((a, b) => (Number(a.cmc) || 0) - (Number(b.cmc) || 0))[0] || null;
+  if (gate.verb === 'return') return [...cands].filter(c => !c.isToken && !c.isCommander && entersAgain(c))
+    .sort((a, b) => (Number(a.cmc) || 0) - (Number(b.cmc) || 0))[0] || null;
   if (gate.reflexive) return reflexivePick(state, seat, gate, sourceId, cands);
   const prefer = sacrificePreference(gate.then, state, seat);
   if (prefer) {
@@ -140,18 +155,22 @@ const finish = (state, item, gate, pickId, ctx) => {
   const pick = pickId ? candidatesFor(state, seat, source.instanceId, gate).find(c => c.instanceId === pickId) : null;
   if (!pick) {
     return applyMutations({ ...popped, logHistory: [...popped.logHistory,
-      `[${kindLabel(item)}] "${source.name}": ${labelFor(seat)} ${gate.optional ? 'sacrifices nothing' : `has no ${gate.another === false ? gateNoun(gate).replace(/^an? |^this /, '') : gateNoun(gate).replace(/^another/, 'other')} to sacrifice`}.`] },
+      `[${kindLabel(item)}] "${source.name}": ${labelFor(seat)} ${gate.optional ? `${verbOf(gate, true)} nothing` : `has no ${gate.another === false ? gateNoun(gate).replace(/^an? |^this /, '') : gateNoun(gate).replace(/^another/, 'other')} to sacrifice`}.`] },
     [], seat, { ...ctx, resolvingCard: item.card });
   }
-  const record = lastKnownRecord(state, pick, seat);
+  const record = gate.verb === 'exileGraveyard' ? { ...pick, manaValue: Number(pick.cmc) || 0 } : lastKnownRecord(state, pick, seat);
   // EDHREC cluster 294 — the reflexive payoff triggers with the record.
   const payoff = gate.reflexive ? [{ kind: 'reflexive', effects: gate.then, raw: reflexiveRaw(gate) }] : gate.then;
-  const then = toMutations({ effects: payoff }, { controller: seat, sourceCard: source, state, costPaid: { sacrificed: [record] } });
+  // EDHREC cluster 342 — a targeted payoff (Masked Vandal) aims where the trigger was aimed.
+  const then = toMutations({ effects: payoff }, { controller: seat, sourceCard: source, state, costPaid: { sacrificed: [record] },
+    ...(gate.targeted ? { targetId: item.targetCardIds?.[0] || item.targetCardId || null } : {}) });
   const stat = sizedStat(gate.then);
+  const move = gate.verb === 'return' ? { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand', controller: seat }
+    : gate.verb === 'exileGraveyard' ? { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'exile', controller: seat }
+    : { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard', controller: seat, sacrifice: true };
   return applyMutations({ ...popped, logHistory: [...popped.logHistory,
-    `[${kindLabel(item)}] "${source.name}": ${labelFor(seat)} sacrifices "${pick.name}"${stat ? ` (${stat} ${record[stat]})` : ''}.`] },
-  [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard', controller: seat, sacrifice: true }, ...then],
-  seat, { ...ctx, resolvingCard: item.card });
+    `[${kindLabel(item)}] "${source.name}": ${labelFor(seat)} ${verbOf(gate, true)} "${pick.name}"${stat ? ` (${stat} ${record[stat]})` : ''}.`] },
+  [move, ...then], seat, { ...ctx, resolvingCard: item.card });
 };
 
 registerResumer('sacrificeGate', (request, ctx) => ({ decide: () => null,
@@ -191,8 +210,8 @@ export const resolveSacrificeGate = (state, item, gate, ctx = {}) => {
   return { handled: true, state: { ...state, pendingResolutionChoice: {
     type: 'resolutionChoice', kind: 'cards', cards: cands, min: gate.optional ? 0 : 1, max: 1,
     controller: seat, who: seat, audience: seat, sourceCardName: source.name,
-    choiceLabel: gate.optional ? `you may sacrifice ${gateNoun(gate)}` : `sacrifice ${gateNoun(gate)}`,
-    prompt: `"${source.name}": ${gate.optional ? 'you may sacrifice' : 'sacrifice'} ${gateNoun(gate)}.${gate.reflexive ? ` ${reflexiveRaw(gate)}` : sizedStat(gate.then) ? ` X is its ${sizedStat(gate.then)}.` : ''}`,
+    choiceLabel: `${gate.optional ? 'you may ' : ''}${verbOf(gate)} ${objectOf(gate)}`,
+    prompt: `"${source.name}": ${gate.optional ? 'you may ' : ''}${verbOf(gate)} ${objectOf(gate)}.${gate.reflexive ? ` ${reflexiveRaw(gate)}` : sizedStat(gate.then) ? ` X is its ${sizedStat(gate.then)}.` : ''}`,
     resumeKey: 'sacrificeGate', remainingSeats: [], answers: [],
     payload: { item, gate, candidateIds: cands.map(c => c.instanceId) } } } };
 };

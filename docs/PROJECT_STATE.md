@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.71.0: cluster 342 — Gates that pick and aim
+(2026-10-04).** [The milestone](milestones/edhrec-gates-342.md): Gates that
+pick a creature to return (Temur Sabertooth) or a graveyard card to exile with
+a payoff aimed as the trigger goes on the stack (Masked Vandal), a cost that
+pays mana and discards at once (Conspiracy Theorist), and counters on any
+permanent waking Animation Module. Top 3,000 2,782 → 2,784 executable, 5,495 →
+5,497 served rows; top 5,000 4,278 → 4,282 and 8,635 → 8,639. 15,710 passing
+tests plus one expected failure across 899 files; the browser drive and a
+four-seat Practice game (118 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 343.
+
 **Development checkpoint after 0.71.0: cluster 341 — Any number, then that
 many (2026-10-04).** [The milestone](milestones/edhrec-any-number-341.md): Any
 number of cards or permanents, then that many cards: discards plus one

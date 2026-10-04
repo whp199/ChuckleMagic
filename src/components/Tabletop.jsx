@@ -5929,13 +5929,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot pay — declined.`] };
         }
         const newPool = payManaPool(prev.playerManaPool, payment);
+        // EDHREC cluster 342 — a combined cost's discard needs the cards (Conspiracy Theorist).
+        if (req.discard && (prev.playerHand || []).length < req.discard) {
+          return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot ${req.costLabel} — declined.`] };
+        }
         const updated = applyTapPlanSacrifices({
           ...prev,
           playerBattlefield: applyManaTapPlan(prev.playerBattlefield, payment.tapPlan),
           playerManaPool: newPool,
           logHistory: [...prev.logHistory, `[Pay-gate] PLAYER pays ${req.manaCost} for "${req.sourceCardName}".`]
         }, payment.tapPlan, 'player', { tokensData });
-        return payoff(updated);
+        return req.discard ? discardThenPayoff(updated) : payoff(updated);
       }
       // EDHREC cluster 131 — a life gate: payable only while the life total
       // covers it (CR 119.4).
@@ -5984,9 +5988,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             : { type: 'REMOVE_COUNTER', cardId: live.instanceId, counterType: req.removeCounters.counterType, amount: req.removeCounters.amount }],
           'player', { tokensData }));
       }
-      // Discard gate. When the hand is not bigger than the cost there is no
-      // choice — the DISCARD applier's whole-hand fast path skips the picker
-      // (and with it the pending request), so the payoff applies right here.
+      return discardThenPayoff(prev);
+    };
+    // Discard gate. When the hand is not bigger than the cost there is no
+    // choice — the DISCARD applier's whole-hand fast path skips the picker
+    // (and with it the pending request), so the payoff applies right here.
+    const discardThenPayoff = (prev) => {
       const hand = prev.playerHand || [];
       if (hand.length <= req.discard) {
         const afterDiscard = applyMutations(

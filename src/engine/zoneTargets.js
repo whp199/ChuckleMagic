@@ -259,6 +259,9 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||
       creatureTypeNames(card,statics).includes(linkedControlShape(ability).creatureType)}:null) ||
   (ability?.imprintCharacteristics?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
+  // EDHREC cluster 342 — a gate's targeted payoff (Masked Vandal), aimed as the trigger goes on the stack.
+  (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='sacrificeGate'&&ability.effects[0].targeted&&triggerTargetSpec(ability)
+    ?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
   randomDiscardSpec(ability) || playerTokenTarget(ability) || chosenManaPlayerSpec(ability) || offeredDrawPlayerSpec(ability) || searchPlayerSpec(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||

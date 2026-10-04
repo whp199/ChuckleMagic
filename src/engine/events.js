@@ -1613,7 +1613,7 @@ export const EVENT_CATALOG = {
   // total after placement and the seat whose batch placed them.
   countersPlaced: {
     mode:'observed',forceStack:true,checkSubject:true,
-    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/whenever one or more \+1\/\+1 counters are put on a creature you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i,/whenever you put one or more counters on a creature you don'?t control/i,/whenever (?:a counter is|one or more counters are) put on a creature you control/i],
+    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/whenever one or more \+1\/\+1 counters are put on a (?:creature|permanent) you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i,/whenever you put one or more counters on a creature you don'?t control/i,/whenever (?:a counter is|one or more counters are) put on a creature you control/i],
     selfMatches:(card,event,state)=>!event ? /counters? (?:are|is) put on this/i.test(card.rulesText||'')
       : matchTriggeredAbilities(card,'countersPlaced',{controller:event.controller,subjectController:event.controller,subject:card,state,...(event.payload||{})}).length>0,
     observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'countersPlaced',{controller,subjectController:event?.controller,subject:event?.subject,state,...(event?.payload||{})}).length>0,

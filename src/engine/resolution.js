@@ -4265,7 +4265,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const liveSource = live && !live.card.phasedOut && (live.card.enteredAt ?? null) === (sourceCard.enteredAt ?? null) ? live.card : null;
       const removal = shape.gate.removeCounters || null;
       const costLabel = shape.gate.manaCost
-        ? `pay ${shape.gate.manaCost}`
+        ? `pay ${shape.gate.manaCost}${shape.gate.discard ? ` and discard ${shape.gate.discard} card(s)` : ''}`
         // EDHREC cluster 310 — energy by count (Lightning Runner).
         : shape.gate.energy ? `pay ${shape.gate.energy} {E}`
         : shape.gate.life ? `pay ${shape.gate.life} life`
@@ -4323,7 +4323,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const payment = solveManaPayment(gateCost, state[poolKey], state[fieldKey] || [], 0,
           { battlefield: state[fieldKey] || [], staticsMap: computeStatics(state),
             allowTokenSelfSac: true });   // 0.7.3 S5 — second pass only
-        if (payment.ok) {
+        // EDHREC cluster 342 — and the cards a combined cost discards (Conspiracy Theorist).
+        if (payment.ok && (state[zoneKey(controller, 'Hand')] || []).length >= (shape.gate.discard || 0)) {
           paid = true;
           const newPool = payManaPool(popped[poolKey], payment);
           updated = applyTapPlanSacrifices({

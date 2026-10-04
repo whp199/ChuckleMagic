@@ -9346,6 +9346,10 @@ const parseSentence = (sentence, depth = 0) => {
   if (payGateMana) {
     return [{ kind: 'payGate', manaCost: payGateMana[1], raw: sentence }];
   }
+  // EDHREC cluster 342 — both at once: "you may pay {1} and discard a card.
+  // If you do, draw a card." (Conspiracy Theorist).
+  const payAndDiscard = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+pay\s+((?:\{[0-9WUBRGC]\})+)\s+and\s+discard\s+(a|an|one|two|three|\d+)\s+cards?\.?$/i);
+  if (payAndDiscard) return [{ kind: 'payGate', manaCost: payAndDiscard[1], discard: toCount(payAndDiscard[2]) ?? 1, raw: sentence }];
   const payGateDiscard = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+discard\s+(a|an|one|two|three|\d+)\s+cards?\.?$/i);
   if (payGateDiscard) {
     return [{ kind: 'payGate', discard: toCount(payGateDiscard[1]) ?? 1, raw: sentence }];
@@ -9960,6 +9964,19 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'fixedTargets', action: 'destroy', types: [perCasualtyTokens[2] ? `${perCasualtyTokens[2].trim().toLowerCase()} permanent` : 'permanent'],
         min: 0, max: toCount(perCasualtyTokens[1]), perCasualtyToken: token, raw: wholeText }];
   }
+  // EDHREC cluster 342 — the gate's other picks: "you may return another
+  // creature you control to its owner's hand. If you do, …" (Temur
+  // Sabertooth) and "you may exile a creature card from your graveyard. If
+  // you do, <effect>" (Masked Vandal), whose one target is chosen as the
+  // trigger goes on the stack (triggerTargetSpec reads the payoff).
+  { const pick = wholeText.match(/^you may (return another creature you control to its owner['’]s hand|exile an? (creature|artifact) card from your graveyard)\. If you do, (.+?)\.?$/i);
+    if (pick) {
+      const then = parseEffectAtoms(pick[3]), aimed = then.filter(a => TARGETING_KINDS[a.kind] && a.target);
+      if (then.length && !then.some(a => a.kind === 'unparsed' || RUNG_ONLY_EFFECT_KINDS.includes(a.kind)) && aimed.length === (/\btarget\b/i.test(pick[3]) ? 1 : 0))
+        return [{ kind: 'sacrificeGate', verb: /^return/i.test(pick[1]) ? 'return' : 'exileGraveyard', optional: true, filter: (pick[2] || 'creature').toLowerCase(),
+          another: /^return/i.test(pick[1]), ...(aimed.length ? { targeted: true } : {}), then, raw: wholeText }];
+      return [{ kind: 'unparsed', raw: wholeText }];
+    } }
   // EDHREC cluster 340 — a gate paid in an amount, then that many cards
   // drawn (engine/amountGate.js): X life set by the dying creature's power
   // (Mask of Griselbrand) or by the opponents dealt combat damage this turn
@@ -16795,7 +16812,7 @@ export const soleDefenderExile = (ability) => {
 // Chitterspitter's acorn counter) and the record the gate took.
 const GATE_PROBE_SOURCE = { instanceId: 'gate-probe-source', name: 'Probe', typeLine: 'Artifact Creature', power: '2', toughness: '2', counters: {} };
 export const sacrificeGateServed = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'sacrificeGate' && !ability.effects[0].reflexive &&
-  toMutations({ effects: ability.effects[0].then }, { controller: 'player', sourceCard: GATE_PROBE_SOURCE,
+  toMutations({ effects: ability.effects[0].then }, { controller: 'player', sourceCard: GATE_PROBE_SOURCE, ...(ability.effects[0].targeted ? { targetId: 'gate-probe-target' } : {}),
     costPaid: { sacrificed: [{ power: 2, toughness: 2, manaValue: 2, cmc: 2, legendary: false }] } }).length > 0;
 
 export const decisionServedActivated = (ability) => {
@@ -17661,6 +17678,10 @@ export const searchPlayerSpec = ability => {
 
 export const triggerTargetSpec = (ability, source = null) => {
   if (subjectBackReference(ability)) return null;
+  // EDHREC cluster 342 — a gate's targeted payoff (Masked Vandal): aimed as
+  // the trigger goes on the stack, before the gate is asked.
+  { const gate = (ability?.effects || []).length === 1 && ability.effects[0].kind === 'sacrificeGate' && ability.effects[0].targeted ? ability.effects[0] : null;
+    if (gate) return triggerTargetSpec({ ...ability, effects: gate.then }, source); }
   { const chosen = chosenManaPlayerSpec(ability) || offeredDrawPlayerSpec(ability) || searchPlayerSpec(ability); if (chosen) return chosen; }
   if(counterStorageShape(ability)?.kind==='moveSelfCounters')return {hint:'creature',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
   const distribute = distributeCountersSpec(ability); if (distribute) return distribute;
