@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.68.0: cluster 327 — Mill, then return
+(2026-10-04).** [The milestone](milestones/edhrec-mill-returns-327.md): Mill,
+then return: the pick after a mill reads a land returned tapped (Blossoming
+Tortoise, Teval), a mana value cap (Tyvar, Jubilant Brawler's −2, whose "may"
+a loyalty ability now asks), and only the cards the mill put there (Zoological
+Study, Fetch Quest); the human's graveyard picker offers exactly those cards.
+Top 3,000 5,465 → 5,468 served rows (2,775 executable, unchanged); top 5,000
+8,532 → 8,537 served rows (4,235 executable, unchanged). 15,401 passing tests
+plus one expected failure across 884 files; the browser drive and a four-seat
+Practice game (116 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 328.
+
 **Development checkpoint after 0.68.0: cluster 326 — Graveyard returns
 (2026-10-04).** [The milestone](milestones/edhrec-returns-326.md): Graveyard
 returns: "up to one" and "another" targeted returns, a counter on the returned

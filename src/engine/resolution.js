@@ -77,6 +77,7 @@ import {resolveTapAttack} from './tapAttackResolution';
 import {sharedDrawShape,sharedDrawTargetSpec} from './sharedDrawShape';
 import {discardDrawShape,resolveDiscardDraw} from './discardDraw';
 import {apnapSort} from './seats';
+import {milledIdsBetween,pickerPool,pickerMove} from './millPicks';
 import {resolveUndying} from './undying';
 import {resolveEarthbendReturn} from './earthbendReturn';
 import {resolveBlitzDraw} from './blitz';
@@ -238,7 +239,6 @@ import {
   lookHandSpellShape,
   // 0.8.5 S19 — an ability naming two targets with different specs (Oko's −5).
   sequencedTargetSpecs } from './abilities';
-import { matchesFilter } from './abilityCosts';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
 import { audienceFor } from './decisions';
 import { matchTriggeredAbilities, compiledTriggerMutations, interveningConditionHolds } from './abilityTriggers';
@@ -4065,9 +4065,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       const popped = popStack(state);
       const milled = applyMutations(popped, preMutations, controller, { ...ctx, resolvingCard: card });
-      const graveKey = zoneKey(controller, 'Graveyard');
       const filter = shape.picker.filter && shape.picker.filter !== 'card' ? shape.picker.filter : null;
-      const pool = (milled[graveKey] || []).filter(c => !filter || matchesFilter(c, filter, sourceCard));
+      // EDHREC cluster 327 — the cap, "milled this way" (engine/millPicks.js).
+      const pool = pickerPool(milled, controller, shape.picker, sourceCard,
+        milledIdsBetween(popped, milled, controller, [card.instanceId, sourceCard.instanceId]));
       if (pool.length === 0) {
         return { handled: true, state: { ...milled, logHistory: [...milled.logHistory,
           `"${sourceCard.name}": nothing in ${labelFor(controller)}'s graveyard matches ${filter || 'the clause'} — nothing to return.`] } };
@@ -4081,7 +4082,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             `"${sourceCard.name}": ${labelFor(controller)} returns "${best.name}" from its graveyard to ${toBattlefield ? 'the battlefield' : 'its hand'}.`] },
           // The spell already reached its graveyard with the pre-atoms above; a
           // second `resolvingCard` here would file it there twice.
-          [{ type: 'MOVE_CARD', cardId: best.instanceId, to: toBattlefield ? 'battlefield' : 'hand', controller }],
+          [pickerMove(best, shape.picker, controller)],
           controller, ctx)
       };
     }
@@ -4450,9 +4451,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (pickerAtom) {
         const popped = popStack(state);
         const milled = applyMutations(popped, preMutations, controller, { ...ctx, resolvingCard: card });
-        const graveKey = zoneKey(controller, 'Graveyard');
         const filter = pickerAtom.filter && pickerAtom.filter !== 'card' ? pickerAtom.filter : null;
-        const pool = (milled[graveKey] || []).filter(c => !filter || matchesFilter(c, filter, original));
+        // EDHREC cluster 327 — the cap, "milled this way" (engine/millPicks.js).
+        const pool = pickerPool(milled, controller, pickerAtom, original, milledIdsBetween(popped, milled, controller, [card.instanceId, original.instanceId]));
         if (pool.length === 0) {
           return { handled: true, state: { ...milled, logHistory: [...milled.logHistory,
             `[May] "${original.name}": ${labelFor(controller)} declines — nothing in its graveyard matches ${filter || 'the clause'}.`] } };
@@ -4464,7 +4465,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           state: applyMutations(
             { ...milled, logHistory: [...milled.logHistory,
               `[May] "${original.name}": ${labelFor(controller)} takes it — returns "${best.name}" from its graveyard to its ${toBattlefield ? 'battlefield' : 'hand'}.`] },
-            [{ type: 'MOVE_CARD', cardId: best.instanceId, to: toBattlefield ? 'battlefield' : 'hand', controller }],
+            [pickerMove(best, pickerAtom, controller)],
             controller, { ...ctx, resolvingCard: card })
         };
       }

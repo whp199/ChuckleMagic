@@ -3306,6 +3306,25 @@ const EFFECT_TEMPLATES = [
     re: /^put a \+1\/\+1 counter or a loyalty counter on it\.?$/i,
     build: () => ({ kind: 'returnedCounterByType', byType: { creature: '+1/+1', planeswalker: 'loyalty' } })
   },
+  // EDHREC cluster 327 — the pick after a mill: "return a land card from your
+  // graveyard to the battlefield tapped" (Blossoming Tortoise, Teval), "… a
+  // creature card with mana value 2 or less …" (Tyvar, Jubilant Brawler), "…
+  // a creature card milled this way to your hand" (Zoological Study), and
+  // "put a creature, enchantment, or land card from among the milled cards
+  // onto the battlefield" (Fetch Quest).
+  {
+    // The plain creature return stays the generic reanimation's.
+    re: /^return an? (?!creature card from your graveyard to the battlefield\.?$)(land|creature|artifact|enchantment|permanent) card (?:with mana value (\d+) or less )?from your graveyard to the battlefield( tapped)?\.?$/i,
+    build: m => ({ kind: 'reanimate', filter: m[1].toLowerCase(), ...(m[2] ? { maxManaValue: Number(m[2]) } : {}), ...(m[3] ? { tapped: true } : {}) })
+  },
+  {
+    re: /^return an? (land|creature|artifact|enchantment|permanent) card milled this way to your hand\.?$/i,
+    build: m => ({ kind: 'regrowth', filter: m[1].toLowerCase(), milledOnly: true })
+  },
+  {
+    re: /^put an? ((?:(?:land|creature|artifact|enchantment|planeswalker), )*(?:land|creature|artifact|enchantment|planeswalker),? or (?:land|creature|artifact|enchantment|planeswalker)|land|creature|artifact|enchantment|permanent) card from among the milled cards onto the battlefield\.?$/i,
+    build: m => ({ kind: 'reanimate', filter: m[1].toLowerCase().split(/,\s*(?:or\s+)?|\s+or\s+/).join(' or '), milledOnly: true })
+  },
   {
     re: /^(?:you may\s+)?(?:returns?|puts?)\s+(?:target\s+|a\s+|each\s+)?((?:[\w-]+\s+){0,3})creature\s+cards?\s+from\s+(?:your|a|their)\s+graveyard\s+(?:to|onto)\s+the\s+battlefield/i,
     build: (m) => ({ kind: 'reanimate', filter: `${m[1] || ''}creature`.trim() })
@@ -15335,7 +15354,9 @@ export const soleMillThenPick = (ability) => {
   const picker = effects[effects.length - 1];
   // EDHREC cluster 268 — a SPELL's "you may return" (Grapple with the Past)
   // is this rung's too; a trigger's optional pick stays the may-gate's.
-  if (!MAY_GATE_PICKER_KINDS.includes(picker.kind) || (picker.optional && ability?.kind !== 'spell')) return null;
+  // EDHREC cluster 327 — and an activated or loyalty ability's (Tyvar,
+  // Jubilant Brawler's −2), which no may-gate serves.
+  if (!MAY_GATE_PICKER_KINDS.includes(picker.kind) || (picker.optional && !['spell', 'activated', 'loyalty'].includes(ability?.kind))) return null;
   if (/\btarget\b/i.test(String(picker.raw || ''))) return null;
   const pre = effects.slice(0, -1);
   if (!pre.some(e => e.kind === 'mill')) return null;

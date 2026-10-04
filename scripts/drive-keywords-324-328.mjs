@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster324';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-324-328', fixtures: ['edhrec-combat-324', 'edhrec-sagas-325', 'edhrec-returns-326'] });
+const t = await openTable({ scenario: 'keywords-324-328', fixtures: ['edhrec-combat-324', 'edhrec-sagas-325', 'edhrec-returns-326', 'edhrec-mill-returns-327'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 const pickCards = async ids => {
@@ -12,6 +12,10 @@ const pickCards = async ids => {
   await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`, 5000, 'confirmable');
   await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
 };
+// The open graveyard picker: the cards it offers, and one clicked as the player clicks it.
+const PICKABLE = `[...document.querySelectorAll('div')].filter(d=>(d.getAttribute('style')||'').includes('2px solid rgba(167, 139, 250, 0.5)'))`;
+const offered = () => t.cdp.evaluate(`return ${PICKABLE}.map(d=>d.textContent);`);
+const pickInModal = name => t.cdp.evaluate(`const hit=${PICKABLE}.find(d=>d.textContent.startsWith(${JSON.stringify(name)}));if(!hit)throw new Error('no pickable '+${JSON.stringify(name)});hit.click();return true;`);
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -98,4 +102,37 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerBattlefield.find(c => c.name === 'Llanowar Elves').counters?.['+1/+1'], 2, 'the counter grew');
   console.log("PASS 326b: Unnatural Restoration — the human returns their Grizzly Bears to hand and proliferates their Elves.");
+
+  // 327a — Blossoming Tortoise: its entry mills the human's Grizzly Bears,
+  // Forest and Lightning Bolt; the picker offers only the Forest, which
+  // returns tapped.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Blossoming Tortoise'], battlefield: [], graveyard: [], mana: { G: 2, C: 2 }, library: ['Grizzly Bears', 'Forest', 'Lightning Bolt', ...Array(8).fill('Plains')] }, { phase: 'main1' });
+  await t.act("cast('Blossoming Tortoise')");
+  await t.progress(`p?.kind==='graveyardPick'`, 'the land pick');
+  await shot('327-tortoise');
+  const lands = await offered();
+  assert.equal(lands.length, 1, `only the Forest is offered: ${lands.join(' / ')}`);
+  await pickInModal('Forest');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Forest')`, 'the Forest returned');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Forest').tapped, true, 'the Forest enters tapped');
+  console.log('PASS 327a: Blossoming Tortoise — the human mills three and returns the milled Forest tapped, the only land offered.');
+
+  // 327b — Zoological Study: the adventure mills five; the picker offers the
+  // two creature cards milled this way, not the Hill Giant already there.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Monster Manual // Zoological Study'], battlefield: [], graveyard: ['Hill Giant'], mana: { G: 1, C: 2 },
+    library: ['Grizzly Bears', 'Forest', 'Island', 'Llanowar Elves', 'Island', ...Array(8).fill('Plains')] }, { phase: 'main1' });
+  await t.act("cast('Monster Manual // Zoological Study')");
+  await t.cdp.until(`const p=window.__chuckle.do.prompt(),s=window.__chuckle.state;if(p?.kind==='faceChoice'){window.__chuckle.do.chooseFace(1);return false;}return s.stack.some(i=>i.card.name==='Zoological Study');`, 10000, 'the adventure cast');
+  await t.progress(`p?.kind==='graveyardPick'`, 'the creature pick');
+  const creatures = (await offered()).map(text => text.replace(/[{].*$/, '').trim()).sort();
+  assert.deepEqual(creatures.map(n => n.slice(0, 13)), ['Grizzly Bears', 'Llanowar Elve'], `only the milled creatures: ${creatures.join(' / ')}`);
+  await pickInModal('Grizzly Bears');
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Grizzly Bears')`, 'the Bears returned');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Hill Giant'), 'the Giant stays');
+  assert.ok(s.playerExile.some(c => c.name === 'Monster Manual // Zoological Study' || c.name === 'Monster Manual'), 'the card is on an adventure');
+  console.log('PASS 327b: Zoological Study — the human returns the milled Grizzly Bears; the Hill Giant already there is not offered.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

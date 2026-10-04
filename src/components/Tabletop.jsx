@@ -130,6 +130,7 @@ import { searchSelectionLegal, activationSource, graveyardActivatableAbilities, 
 import { routeLandFinds } from '../engine/searchPolicy';
 import { searchLimitOf, searchableCards, searchLimitLine } from '../engine/searchHosers';
 import { activationLifePaymentContext, validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf, hasExileBoundX, exileCostX, validExileCostChoices } from '../engine/abilityCosts';
+import { milledIdsBetween, pickerPool } from '../engine/millPicks';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
 import AdditionalCastCostModal from './AdditionalCastCostModal';
@@ -5849,10 +5850,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // are served by the graveyard picker, whose pool is already correct: the
     // request's preMutations (Overlord's mill four) landed before the prompt.
     if (take && req.pickerAtom) {
+      // EDHREC cluster 327 — the pool the pick reads: the picker's own filter
+      // at either destination, its cap and "milled this way" (engine/millPicks.js).
+      const candidates = pickerPool({ playerGraveyard }, 'player', req.pickerAtom, req.sourceCard, req.milledIds || []);
+      if (candidates.length === 0) {
+        setGameState(prev => resumeAiQueueIfIdle({ ...prev, logHistory: [...prev.logHistory,
+          `[May] "${req.sourceCardName}": PLAYER takes it — nothing in PLAYER's graveyard matches the clause; nothing to return.`] }));
+        return;
+      }
       setReanimatePick({
         sourceCardName: req.sourceCardName,
         destination: req.pickerAtom.kind === 'reanimate' ? 'battlefield' : 'hand',
         filter: req.pickerAtom.filter && req.pickerAtom.filter !== 'card' ? req.pickerAtom.filter : null,
+        candidates, tapped: req.pickerAtom.kind === 'reanimate' && !!req.pickerAtom.tapped,
         lifePerMv: false, gainPerMv: false, attachSource: false,
         sourceCardId: req.sourceCard?.instanceId || null,
         controller: 'player'
@@ -8922,9 +8932,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // Deck D — a MANDATORY pick (Incarnation Technique, Tomb Fortress):
             // no yes/no; the picker opens on the pool the pre-atoms just made,
             // and an empty pool is a line rather than an empty modal.
+            // EDHREC cluster 327 — the cards this mill put in the graveyard,
+            // for "milled this way" (engine/millPicks.js).
+            const milledIds = request.pickerAtom ? milledIdsBetween(popped, base, 'player', [itemToResolve.card?.instanceId, request.sourceCard?.instanceId].filter(Boolean)) : [];
             if (request.mandatory && request.pickerAtom) {
               const want = request.pickerAtom.filter && request.pickerAtom.filter !== 'card' ? request.pickerAtom.filter : null;
-              const pool = (base.playerGraveyard || []).filter(c => !want || matchesFilter(c, want));
+              const pool = pickerPool(base, 'player', request.pickerAtom, request.sourceCard, milledIds);
               if (pool.length === 0) {
                 return { ...base, logHistory: [...base.logHistory,
                   `"${request.sourceCardName}": nothing in PLAYER's graveyard matches ${want || 'the clause'} — nothing to return.`] };
@@ -8932,7 +8945,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               setReanimatePick({
                 sourceCardName: request.sourceCardName,
                 destination: request.pickerAtom.kind === 'reanimate' ? 'battlefield' : 'hand',
-                filter: want, lifePerMv: false, gainPerMv: false, attachSource: false,
+                filter: want, candidates: pool, tapped: request.pickerAtom.kind === 'reanimate' && !!request.pickerAtom.tapped,
+                lifePerMv: false, gainPerMv: false, attachSource: false,
                 sourceCardId: request.sourceCard?.instanceId || null, controller: 'player'
               });
               return base;
@@ -8947,6 +8961,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               // it picks from must be read AFTER `base` above: Overlord of the
               // Balemurk mills four first, and those four are legal choices.
               pickerAtom: request.pickerAtom || null,
+              milledIds,
               subject: request.subject || null,
               // EDHREC cluster 141 — the event's facts ("that many": the
               // counters Terrasymbiosis saw, the damage Cold-Eyed Selkie dealt).
@@ -9939,7 +9954,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // "queue owns it" with nothing scheduled to wake it, and the game froze.
   const handleReanimatePickComplete = (pickedCard) => {
     if (!reanimatePick) return;
-    const { sourceCardName, lifePerMv, gainPerMv, attachSource, suspectIt, sourceCardId, destination = 'battlefield' } = reanimatePick;
+    const { sourceCardName, lifePerMv, gainPerMv, attachSource, suspectIt, sourceCardId, destination = 'battlefield', tapped = false } = reanimatePick;
     recordHistory();
     setReanimatePick(null);
     const pickResult = (prev) => {
@@ -9949,7 +9964,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const lifeGain = gainPerMv ? (pickedCard.cmc || 0) : 0;
       const mutations = [
         { type: 'LOG_MESSAGE', message: `"${sourceCardName}": PLAYER returns "${pickedCard.name}" from their graveyard to ${destination === 'hand' ? 'their hand' : 'the battlefield'}.` },
-        { type: 'MOVE_CARD', cardId: pickedCard.instanceId, to: destination, controller: 'player' }
+        // EDHREC cluster 327 — "… to the battlefield tapped" (Blossoming Tortoise).
+        { type: 'MOVE_CARD', cardId: pickedCard.instanceId, to: destination, controller: 'player', ...(tapped && destination === 'battlefield' ? { tapped: true } : {}) }
       ];
       if (lifeCost > 0) {
         mutations.push({ type: 'CHANGE_LIFE', target: 'Player', amount: -lifeCost });
