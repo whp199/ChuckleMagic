@@ -6054,7 +6054,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           } else {
             const muts = toMutations({ effects: modal.modes[i].effects },
               { ...modalEventCtx(item), controller, sourceCard: original, targetId: null, state });
-            if (muts.length > 0) chosen.push(i);
+            // EDHREC cluster 317 — a mode whose only change is a life total
+            // moved by zero acts on nothing (Astarion's Friends after no gain).
+            if (muts.some(m => !(m.type === 'CHANGE_LIFE' && !m.amount))) chosen.push(i);
           }
         }
         if (chosen.length === 0) {

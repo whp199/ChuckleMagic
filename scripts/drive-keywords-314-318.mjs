@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster314';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-314-318', fixtures: ['edhrec-tutors-314', 'edhrec-libraries-315', 'edhrec-hosers-316'] });
+const t = await openTable({ scenario: 'keywords-314-318', fixtures: ['edhrec-tutors-314', 'edhrec-libraries-315', 'edhrec-hosers-316', 'edhrec-modes-317'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 // Picks cards in the card-choice modal by id, then confirms.
@@ -144,4 +144,33 @@ try {
   assert.ok(s.playerBattlefield.some(c => c.name === 'Forest'), 'the Forest was found');
   assert.equal(s.playerLife, lifeBefore - 10, 'ten life');
   console.log("PASS 316b: Ob Nixilis, Unshackled — the human's fetch costs them Grizzly Bears and 10 life.");
+
+  // 317a — Retreat to Coralhelm: the human plays an Island, chooses "tap or
+  // untap target creature" and taps the AI's Grizzly Bears.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Island'], battlefield: ['Retreat to Coralhelm'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.act("playLand('Island')");
+  await t.progress(`p?.kind==='modalChoice'||p?.kind==='castModalChoice'||!!document.querySelector('[role="dialog"]')`, 'the Retreat modes');
+  await shot('317-retreat-modes');
+  await t.act('chooseModes(0)');
+  await t.progress(`p?.kind==='targeting'||p?.kind==='zoneTarget'||!!window.__chuckleFlags?.targeting`, 'the target');
+  await t.act("target('Grizzly Bears','ai')");
+  await t.progress(`!s.stack.length&&!p&&!!s.aiBattlefield.find(c=>c.name==='Grizzly Bears')?.tapped`, 'the Bears tapped');
+  s = await t.raw(); t.noFallback(s);
+  console.log("PASS 317a: Retreat to Coralhelm — the human's landfall taps the AI's Grizzly Bears.");
+
+  // 317b — Will of the Mardu: the human chooses the Warriors mode, aimed at
+  // the AI, and gets a Warrior for each of its two creatures.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Will of the Mardu'], battlefield: [], mana: { R: 1, B: 1, W: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Hill Giant'] } });
+  await t.act("cast('Will of the Mardu')");
+  await t.progress(`p?.kind==='castModalChoice'||p?.kind==='modalChoice'`, 'the modes');
+  await t.act('chooseModes(0)');
+  await t.aimAt('AI', 'ai', 1);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken).length===2`, 'two Warriors');
+  s = await t.raw(); t.noFallback(s);
+  await shot('317-will-of-the-mardu');
+  console.log("PASS 317b: Will of the Mardu — the human makes a Warrior for each of the AI's two creatures.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

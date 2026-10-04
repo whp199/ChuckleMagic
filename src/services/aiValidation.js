@@ -1286,6 +1286,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   ADD_CHOSEN_MANA    mana of a chosen colour (EDHREC cluster 309): mana
       //                      is conserved, as ADD_MANA's is, and the split is a
       //                      choice the engine asks of the human
+      //   CLEAR_PLAYER_COUNTERS  Final Act's "each opponent loses all counters" (EDHREC cluster 317)
       //   PAY_ENERGY         an energy gate's payment (EDHREC cluster 310): the
       //                      counters are the engine's, paid only as a gate is
       //   OFFER_DRAW         an offered draw (EDHREC cluster 313): the choice is

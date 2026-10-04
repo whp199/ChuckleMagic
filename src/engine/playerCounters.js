@@ -14,6 +14,16 @@ export const addPlayerCounter = (state, seat, kind, amount = 1) => {
   return {...state, playerCounters:{...(state.playerCounters || {}), [seat]:{...counters, [kind]:total}}};
 };
 
+// EDHREC cluster 317 — "Each opponent loses all counters" (Final Act): a
+// seat's player counters, all of them; energy lost counts as energy lost
+// this turn (Izzet Generatorium's tally).
+export const clearPlayerCounters = (state, seat) => {
+  const counters = playerCountersOf(state, seat);
+  if (!liveSeats(state).includes(seat) || !Object.keys(counters).length) return state;
+  return {...state, playerCounters:{...(state.playerCounters || {}), [seat]:{}},
+    ...(counters.energy ? {energySpentThisTurn:{...(state.energySpentThisTurn || {}), [seat]:(Number(state.energySpentThisTurn?.[seat]) || 0) + counters.energy}} : {})};
+};
+
 // EDHREC cluster 310 — energy paid: off the seat's counters, and onto the
 // turn's tally of energy paid or lost (Izzet Generatorium's "if you've paid
 // or lost four or more {E} this turn"; cleared as each turn begins).

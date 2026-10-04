@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.66.0: cluster 317 — modes (2026-10-04).**
+[The milestone](milestones/edhrec-modes-317.md): modes: modal cards whose last
+mode was unread — Final Act's each opponent losing all counters, Will of the
+Mardu's counts off a target player and its own board, Astarion, the Decadent's
+turn ledgers (Feed aims at the opponent who lost the most), Retreat to
+Coralhelm's tap or untap (Derevi's too), Glorious Sunrise's granted mana
+ability and conditional draw, and Amazing Acrobatics' one or two taps. Top
+3,000 2,761 → 2,764 executable, 5,443 → 5,446 served rows; top 5,000 4,184 →
+4,192 and 8,451 → 8,461. 15,149 passing tests plus one expected failure across
+874 files; the browser drive and a four-seat Practice game (245 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 318.
+
 **Development checkpoint after 0.66.0: cluster 316 — search hosers
 (2026-10-04).** [The milestone](milestones/edhrec-hosers-316.md): search
 hosers: every search path asks one question — which cards its searcher may

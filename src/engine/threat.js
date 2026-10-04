@@ -245,6 +245,12 @@ export const chooseOpponent = (state, seat, options = {}) => {
     const fullest = among.map(s => ({ s, n: (state?.[zoneKey(s, 'Graveyard')] || []).length })).sort((a, b) => b.n - a.n)[0];
     if (fullest && fullest.n > 0) return fullest.s;
   }
+  // EDHREC cluster 317 — Astarion's Feed: the opponent who lost the most life this turn.
+  if (options.purpose === 'feed') {
+    const among = Array.isArray(options.candidates) && options.candidates.length ? options.candidates : opponentsOf(state, seat);
+    const most = among.map(s => ({ s, n: Number(state?.lifeLostThisTurn?.[s]) || 0 })).sort((a, b) => b.n - a.n)[0];
+    if (most && most.n > 0) return most.s;
+  }
   const rows = threatScores(state, seat, options);
   // EDHREC cluster 107 — handing a permanent over (Wishclaw Talisman's "an
   // opponent gains control"): the opponent LEAST able to use it, the lowest

@@ -642,6 +642,22 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state ? (playerCountersOf(state, asSeat(controller, 'ai'))[xFrom.counterType] || 0) : null;
     case 'opponentsPlayerCounter':
       return state ? opponentsOf(state, asSeat(controller, 'ai')).reduce((n, seat) => n + (Number(playerCountersOf(state, seat)[xFrom.counterType]) || 0), 0) : null;
+    // EDHREC cluster 317 — a count over the TARGET player's board ("the number
+    // of creatures target player controls", Will of the Mardu): the mode's
+    // target, a live seat; anything else is not knowable.
+    case 'countOfTarget':
+      return state && liveSeats(state).includes(targetId)
+        ? evaluateCount({ ...xFrom.count, of: 'subject' }, state, controller, { subjectSide: targetId, statics: computeStatics(state) }) : null;
+    // EDHREC cluster 317 — one player's life lost or gained this turn: the
+    // player the atom addresses ("they lost", Astarion's Feed) or its controller.
+    case 'lifeLostThisTurn': {
+      const seat = xFrom.of === 'subject' ? subjectSide : asSeat(controller, 'ai');
+      return state && seat ? Math.max(0, Number(state.lifeLostThisTurn?.[seat]) || 0) : null;
+    }
+    case 'lifeGainedThisTurn': {
+      const seat = xFrom.of === 'subject' ? subjectSide : asSeat(controller, 'ai');
+      return state && seat ? Math.max(0, Number(state.lifeGainedThisTurn?.[seat]) || 0) : null;
+    }
     // EDHREC cluster 308 — the life the controller's opponents lost this turn, summed.
     case 'opponentsLifeLostThisTurn':
       return state ? opponentsOf(state, asSeat(controller, 'ai')).reduce((n, seat) => n + Math.max(0, Number(state.lifeLostThisTurn?.[seat]) || 0), 0) : null;
@@ -3257,6 +3273,18 @@ const EFFECT_TEMPLATES = [
   // INLINE on the compiled-trigger rail, which has nothing to ask a target
   // with. "Target opponent" is the only opponent in a two-player game, the
   // same resolution the plain `loses N life` template below already takes.
+  // EDHREC cluster 317 — Astarion, the Decadent's modes: "Target opponent
+  // loses life equal to the amount of life they lost this turn" and "You gain
+  // life equal to the amount of life you gained this turn" (the turn's
+  // ledgers, state.lifeLostThisTurn and state.lifeGainedThisTurn).
+  {
+    re: /^target opponent loses life equal to the amount of life they lost this turn\.?$/i,
+    build: () => ({ kind: 'life', who: 'opponent', scope: 'target', sign: -1, per: 1, xFrom: { kind: 'lifeLostThisTurn', of: 'subject' }, purpose: 'feed' })
+  },
+  {
+    re: /^you gain life equal to the amount of life you gained this turn\.?$/i,
+    build: () => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: { kind: 'lifeGainedThisTurn', of: 'you' } })
+  },
   {
     // Wellwisher, Dwynen Gilt-Leaf Daen.
     re: new RegExp(`^you gain ${COUNT_RE} life for each (.+)$`, 'i'),
@@ -4780,6 +4808,8 @@ const EFFECT_TEMPLATES = [
   // meaning the ones just tapped, so it folds into the first in toMutations —
   // the pattern Act of Treason's "Untap it." already uses. Parsed as two atoms
   // because that is how the oracle prints them; delivered as one action.
+  // EDHREC cluster 317 — Final Act's "Each opponent loses all counters."
+  { re: /^each opponent loses all counters\.?$/i, build: () => ({ kind: 'clearPlayerCounters', who: 'opponent', scope: 'each' }) },
   {
     re: /^tap all (nonland permanents|creatures|permanents|artifacts) target opponent controls\.?$/i,
     build: (m) => ({ kind: 'tapAllTargetOpponent', filter: m[1].toLowerCase(), scope: 'target' })
@@ -4810,6 +4840,10 @@ const EFFECT_TEMPLATES = [
   // 0.8.0 S11 — "Untap another target permanent" (Kiora's Follower): "another"
   // is a targeting restriction the target spec already applies; the verb is
   // the same.
+  // EDHREC cluster 317 — "tap or untap target creature" (Retreat to
+  // Coralhelm): the target's state flips; tapping a tapped creature or
+  // untapping an untapped one would change nothing, and "you may" declines.
+  { re: /^tap or untap target (.+?)\.?$/i, build: (m) => ({ kind: 'tapTarget', toggle: true, target: m[1].trim() }) },
   { re: /^(tap|untap) (?:another )?target (.+?)\.?$/i, build: (m) => ({ kind: 'tapTarget', untap: /untap/i.test(m[1]), target: m[2].trim() }) },
   // 0.8.1 — "Its activated abilities can't be activated this turn" (Koma,
   // Cosmos Serpent's first mode): aimed at the permanent the sentence before
@@ -6760,6 +6794,10 @@ const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode 
     legal:(card, statics) => multiple.types.some(type => effectiveTypeLine(card, statics).toLowerCase().includes(type)) };
   const grant=mode.effects?.length===1&&mode.effects[0].kind==='fixedTargets'&&mode.effects[0].action==='grantKeywords'&&mode.effects[0];
   if(grant)return {...grant,zone:'battlefield',hint:'creatures',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
+  // EDHREC cluster 317 — a mode that taps one or two targets (Amazing Acrobatics).
+  const tapping=mode.effects?.length===1&&mode.effects[0].kind==='fixedTargets'&&mode.effects[0].action==='tap'&&!mode.effects[0].stun&&mode.effects[0];
+  if(tapping)return {...tapping,zone:'battlefield',hint:tapping.types.join(' or '),action:'tap',
+    legal:(card,statics)=>tapping.types.some(type=>new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(card,statics)))};
   const redirect=changeTargetSpec(mode);if(redirect)return redirect;
   // EDHREC cluster 115 — a mode that copies a target stack object (Return the Favor).
   const copy=targetedCopySpec(mode);if(copy)return copy;
@@ -6784,6 +6822,10 @@ const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode 
       return { zone: 'damageTargets', hint: 'opponent or planeswalker', opponentFaces: true, planeswalkersOnly: true, legal: () => false };
     if (narrowed && /^each creature target opponent controls$/i.test(narrowed))
       return { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false };
+    // EDHREC cluster 317 — tokens counted off the target player's board (Will
+    // of the Mardu): its controller's choice of player, the most creatures first.
+    if (mode.effects?.length === 1 && mode.effects[0].kind === 'token' && mode.effects[0].xFrom?.kind === 'countOfTarget')
+      return { zone: 'players', hint: 'player', preferCreatures: true, legal: () => false };
     // EDHREC cluster 277 — "Target player gains twice X life" (Heliod's Intervention).
     if (mode.effects?.length === 1 && mode.effects[0].kind === 'life' && mode.effects[0].who === 'target')
       return { zone: 'players', hint: 'player', legal: () => false, beneficialTarget: true };
@@ -9414,7 +9456,8 @@ export const parseEffectAtoms = (right) => {
   // Deep-Fiend's cast trigger), "tap up to two target permanents. Put a stun
   // counter on each of them." (Twisted Riddlekeeper): the counted-target
   // session, tapping.
-  { const tapMany = wholeText.match(/^tap ((?:up to )?(?:two|three|four|five|six|\d+)) target ([a-z ,/]+?)(\.\s*put a stun counter on each of them)?\.?$/i);
+  // EDHREC cluster 317 — and "one or two" (Amazing Acrobatics' mode).
+  { const tapMany = wholeText.match(/^tap ((?:up to )?(?:one or two|two|three|four|five|six|\d+)) target ([a-z ,/]+?)(\.\s*put a stun counter on each of them)?\.?$/i);
     const types = tapMany && multiTargetTypes(tapMany[2]);
     if (types) return [{ kind: 'fixedTargets', action: 'tap', ...multiTargetRange(tapMany[1]), types, ...(tapMany[3] ? { stun: 1 } : {}), raw: wholeText }]; }
   // EDHREC cluster 212 — "<effect>. If this spell was cast from exile (was
@@ -9643,6 +9686,21 @@ export const parseEffectAtoms = (right) => {
   }
   if(/^its controller may draw a card if its power is greater than each other creature's power\.?$/i.test(wholeText))
     return [{kind:'entryGreatestPowerDraw',raw:wholeText}];
+  // EDHREC cluster 317 — Glorious Sunrise's modes: 'Target land gains "{T}:
+  // Add {G}{G}{G}" until end of turn' (the grant after its target, a mana
+  // ability among the granted kinds), and a condition printed after its
+  // effect ("Draw a card if you control a creature with power 3 or
+  // greater"), read as the prefixed form.
+  { const grant = wholeText.replace(/[“”]/g, '"').match(/^target (land|creature|artifact) gains "([^"]+)" until end of turn\.?$/i);
+    if (grant) {
+      const text = grant[2].trim().replace(/([^.])$/, '$1.'), host = { land: 'Land', creature: 'Creature', artifact: 'Artifact' }[grant[1].toLowerCase()];
+      const granted = compileAbilities({ name: 'Granted', typeLine: host, rulesText: text });
+      if (granted.length === 1 && ['mana', 'activated', 'triggered'].includes(granted[0].kind) && (granted[0].effects || []).length && !granted[0].effects.some(e => e.kind === 'unparsed'))
+        return [{ kind: 'grantTextUntilEOT', subject: 'target', target: grant[1].toLowerCase(), keywords: [], text, raw: wholeText }];
+    }
+    const postfix = /^((?:you )?(?:draw|gain|create|put)\b[^.]*?) if you control (a creature with power \d+ or greater)\.?$/i.exec(wholeText);
+    if (postfix) { const atoms = parseEffectAtoms(`If you control ${postfix[2]}, ${postfix[1]}.`);
+      if (atoms.length === 1 && atoms[0].kind === 'conditional') return [{ ...atoms[0], raw: wholeText }]; } }
   // EDHREC cluster 280 — a quoted ability granted until end of turn, appended
   // to the permanent's text (as backup's are) and restored at cleanup:
   // Herd Heirloom's "target creature you control with power 4 or greater gains
@@ -9824,6 +9882,16 @@ export const parseEffectAtoms = (right) => {
       {kind:'putFromHand',types:['permanent'],tapped:false,count:toCount(uginTen[3]),optional:true,raw:wholeText}];
   // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
   const splitSearch=splitSearchAtomOf(wholeText);if(splitSearch)return [splitSearch];
+  // EDHREC cluster 317 — Will of the Mardu's modes: tokens counted off the
+  // target player's board, and "deals damage to target creature equal to …"
+  // (the count after the target), read as the printed order's twin.
+  { const tokens = /^create a number of (.+? tokens?) equal to the number of (creatures|artifacts|lands|permanents) target player controls\.?$/i.exec(wholeText);
+    if (tokens) { const atoms = parseEffectAtoms(`create a number of ${tokens[1]} equal to the number of ${tokens[2]} you control`);
+      if (atoms.length === 1 && atoms[0].kind === 'token' && atoms[0].xFrom?.kind === 'count')
+        return [{ ...atoms[0], xFrom: { kind: 'countOfTarget', count: atoms[0].xFrom }, raw: wholeText }]; }
+    const damage = /^(.+?) deals damage to (target [a-z ]+?) equal to (the number of [^.]+?)\.?$/i.exec(wholeText);
+    if (damage) { const atoms = parseEffectAtoms(`${damage[1]} deals damage equal to ${damage[3]} to ${damage[2]}`);
+      if (atoms.length === 1 && atoms[0].kind === 'damage' && atoms[0].xFrom) return [{ ...atoms[0], raw: wholeText }]; } }
   // EDHREC cluster 315 — searches of and by other players: a search of the
   // target opponent's library, its find put onto the battlefield under its
   // searcher's control (Bribery, Inevitable Betrayal) or exiled face down
@@ -14691,7 +14759,8 @@ const TARGETING_KINDS = {
   // EDHREC cluster 249 — "target creature you control explores": the seat's own.
   explore: e => (e.target ? { ...specFor(e), prefersOwn: true } : null),
   // EDHREC cluster 301 — an untap is aimed at its controller's own (Fear of Missing Out).
-  tapTarget: e => ({ ...specFor(e), ...(e.untap ? { prefersOwn: true } : {}) }),
+  // EDHREC cluster 317 — a toggle is aimed like a tap: an opponent's untapped creature first.
+  tapTarget: e => ({ ...specFor(e), ...(e.untap ? { prefersOwn: true } : {}), ...(e.toggle ? { action: 'tap' } : {}) }),
   combatShield:e=>e.target?specFor(e):null,
   // EDHREC cluster 63 — Reconnaissance's "target attacking creature you control".
   removeFromCombat: specFor,
@@ -18116,11 +18185,15 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 141 — "you and that player each gain": the event's
         // defender beside the controller.
         // EDHREC cluster 277 — a targeted player, when the target is a live seat.
+        // EDHREC cluster 317 — Astarion's Feed sized by what its target lost this
+        // turn: with no opponent having lost any, every choice loses nothing.
+        if (e.xFrom?.kind === 'lifeLostThisTurn' && e.xFrom.of === 'subject' && state &&
+            opponentsOf(state, asSeat(controller, 'ai')).every(seat => !(Number(state.lifeLostThisTurn?.[seat]) > 0))) break;
         const sides = e.who === 'target' && state && liveSeats(state).includes(targetId) ? [targetId] : e.who === 'selfAndDamaged'
           ? [controller, ctx.defender ?? ctx.damaged].filter((seat, i, all) => seat && all.indexOf(seat) === i && (!state || !isEliminated(state, seat)))
           // EDHREC cluster 158 — every live seat, in APNAP order.
           : e.who === 'eachPlayer' ? (state ? apnapOrder(state).filter(seat => !isEliminated(state, seat)) : [])
-            : e.who === 'opponent' ? seatsFor(e, e, 'drain') : [sideFor(e)];
+            : e.who === 'opponent' ? seatsFor(e, e, e.purpose || 'drain') : [sideFor(e)];
         if (!sides || !sides[0]) break;
         const amountFor = (side) => {
           let amount = e.amount;
@@ -18982,6 +19055,8 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'fixedTargets':
         if(e.action==='grantKeywords'&&targetIds.length)out.push({type:'GRANT_TEMP',cardIds:targetIds,flags:e.keywords});
+        // EDHREC cluster 317 — a mode's taps (Amazing Acrobatics).
+        if(e.action==='tap'&&!e.stun&&targetIds.length)out.push(...targetIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:true})));
         break;
       case 'targetGrant':
         if (targetId) {
@@ -20717,6 +20792,9 @@ export const toMutations = (ability, ctx = {}) => {
       case 'tapTarget':
         // EDHREC cluster 167 — "It doesn't untap during its controller's next
         // untap step" rides the tap (Junk Winder), as Kiora's plural does.
+        // EDHREC cluster 317 — a toggle flips the target as it stands now.
+        if (targetId && e.toggle) { const live = state ? findPermanent(state, targetId)?.card : null;
+          if (live) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: !live.tapped }); break; }
         if (targetId) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: !e.untap,
           ...(!e.untap && effects[idx + 1]?.kind === 'skipNextUntap' ? { skipNextUntap: true } : {}) });
         if (targetId && e.goad) out.push({ type: 'GOAD', cardIds: [targetId], controller });
@@ -21484,6 +21562,12 @@ export const toMutations = (ability, ctx = {}) => {
       // stamp it on the same permanents in the same mutation. Emitting the tap
       // without the rider would be a half-resolution that logs success, which
       // is what 0.6.0 E1's whole-sentence rule exists to prevent.
+      // EDHREC cluster 317 — Final Act: every opponent's player counters.
+      case 'clearPlayerCounters': {
+        const seats = seatsFor(e, { who: 'opponent', scope: e.scope || 'each' }, 'clearCounters');
+        (seats || []).forEach(seat => out.push({ type: 'CLEAR_PLAYER_COUNTERS', target: seat }));
+        break;
+      }
       case 'tapAllTargetOpponent': {
         // Step 3D — the CHOSEN seat's field (the sole opponent's at two
         // seats; the AI's largest-board pick, or a parked choice, wider).

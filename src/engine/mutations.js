@@ -9,7 +9,7 @@ import {riotChoices,riotAnswerCount,printedUnleash,UNLEASH_CHOICES} from './riot
 import {chosenTypeEntryCounterOf} from './counterAnthemShape';
 export {chosenTypeEntryCounterOf} from './counterAnthemShape';
 import {proliferateCandidates} from './proliferate';
-import {addPlayerCounter,playerCountersOf,playerCounterChoices,spendEnergy} from './playerCounters';
+import {addPlayerCounter,playerCountersOf,playerCounterChoices,spendEnergy,clearPlayerCounters} from './playerCounters';
 import {energyBonusFor} from './energyBonus';
 import {transformPermanent,transformFace} from './transform';
 import {clearMovedDepartureLinks} from './departureReturnShape';
@@ -4368,6 +4368,17 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (next !== updated) {
             updated = next;
             logs.push(`${labelFor(side)} gets ${amount} ${kind} counter(s)${bonus ? ` (${bonus} more from "Izzet Generatorium")` : ''} (${playerCountersOf(updated, side)[kind]} total).`);
+          }
+          break;
+        }
+
+        // EDHREC cluster 317 — "Each opponent loses all counters" (Final Act).
+        case 'CLEAR_PLAYER_COUNTERS': {
+          const side = asSeat(mut.target, null), had = playerCountersOf(updated, side);
+          const next = clearPlayerCounters(updated, side);
+          if (next !== updated) {
+            updated = next;
+            logs.push(`${labelFor(side)} loses all counters (${Object.entries(had).map(([k, n]) => `${n} ${k}`).join(', ')}).`);
           }
           break;
         }
