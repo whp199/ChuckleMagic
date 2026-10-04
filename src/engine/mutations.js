@@ -5584,6 +5584,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // the Thumbless's lost flip): the spell leaves the stack for its
         // owner's hand, as a countered one leaves for the graveyard; a copy
         // ceases to exist.
+        // EDHREC cluster 346 — Communal Brewing: a creature spell still on
+        // the stack will enter with more counters (its cast entry reads them).
+        case 'STAMP_STACK_ENTRY_COUNTERS': {
+          const target=(updated.stack||[]).find(s=>s.instanceId===mut.stackItemId||s.card?.instanceId===mut.stackItemId);
+          if(!target||target.isAbility||target.isTrigger||target.card?.isAbility||target.card?.isTrigger){logs.push('The spell was no longer on the stack.');break;}
+          const amount=Math.max(0,Number(mut.amount)||0);
+          if(!amount)break;
+          updated.stack=(updated.stack||[]).map(s=>s.instanceId!==target.instanceId?s:{...s,card:{...s.card,
+            nextCastCounters:{...(s.card.nextCastCounters||{}),[mut.counterType]:(Number(s.card.nextCastCounters?.[mut.counterType])||0)+amount}}});
+          logs.push(`${mut.sourceName?`"${mut.sourceName}": `:''}"${target.card?.name}" will enter with ${amount} additional ${mut.counterType} counter${amount===1?'':'s'}.`);
+          break;
+        }
         case 'RETURN_STACK_ITEM_TO_HAND': {
           const target=(updated.stack||[]).find(s=>s.instanceId===mut.stackItemId||s.card?.instanceId===mut.stackItemId);
           if(!target){logs.push('The spell was no longer on the stack.');break;}
@@ -5828,7 +5840,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (mut.ask && !mut.chosenIds && !agent && legal.length && seatIsHuman(updated, seat) &&
               !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
             const name = mut.sourceName || resolvingCard?.name || 'Search';
-            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', cards: legal, min: 0, max: Math.min(amount, legal.length),
+            // EDHREC cluster 346 — "a card", with no quality to miss, must be found (CR 701.19b; Scheming Symmetry).
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', cards: legal, min: mut.mustFind ? Math.min(amount, legal.length) : 0, max: Math.min(amount, legal.length),
               controller: seat, who: seat, audience: seat, sourceCardName: name,
               choiceLabel: amount === 1 ? 'Find a card' : `Find up to ${amount} cards`,
               prompt: `"${name}": search your library for ${amount === 1 ? 'a card' : `up to ${amount} cards`} ${SEARCH_DESTINATION_WORDS[mut.destination] || 'to take'}, then shuffle.`,
@@ -7920,7 +7933,7 @@ const SEARCH_DESTINATION_WORDS = { hand: 'to put into your hand', battlefield: '
 // chosen legal cards (none is a legal answer); anything else asks again.
 registerResumer('librarySearchChoice', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
   const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
-  if (!Array.isArray(ids) || ids.length > (request.max ?? 1) || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
+  if (!Array.isArray(ids) || ids.length > (request.max ?? 1) || ids.length < (request.min ?? 0) || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
   const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenIds:ids}],seat,
     {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return finishProliferateChoice(next, request, data, ctx);

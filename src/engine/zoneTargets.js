@@ -261,9 +261,11 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   (ability?.imprintCharacteristics?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
   // EDHREC cluster 343 — several target players (Court of Cunning, Priest of
   // Forgotten Gods, Gleaming Splendor): a draw is a gift, anything else harm.
+  // EDHREC cluster 346 — or opponents (Tinybones Joins Up's discard, Communal Brewing's draws).
   (soleTargetPlayersEach(ability)?{zone:'players',min:soleTargetPlayersEach(ability).min,max:soleTargetPlayersEach(ability).max,sourceCard,
-    hint:soleTargetPlayersEach(ability).min===2?'two players':'players',
-    ...(soleTargetPlayersEach(ability).each.every(e=>e.kind==='draw')?{beneficialTarget:true}:{})}:null) ||
+    hint:soleTargetPlayersEach(ability).opponentOnly?'opponents':soleTargetPlayersEach(ability).min===2?'two players':'players',
+    ...(soleTargetPlayersEach(ability).opponentOnly?{opponentOnly:true}:{}),
+    ...(!soleTargetPlayersEach(ability).opponentOnly&&soleTargetPlayersEach(ability).each.every(e=>e.kind==='draw'||e.kind==='tutorTop')?{beneficialTarget:true}:{})}:null) ||
   // EDHREC cluster 342 — a gate's targeted payoff (Masked Vandal), aimed as the trigger goes on the stack.
   (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='sacrificeGate'&&ability.effects[0].targeted&&triggerTargetSpec(ability)
     ?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster344';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-344-348', fixtures: ['edhrec-manlands-344', 'edhrec-copies-345'] });
+const t = await openTable({ scenario: 'keywords-344-348', fixtures: ['edhrec-manlands-344', 'edhrec-copies-345', 'edhrec-players-346'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const pickAbility = async (name, pattern, label) => {
   await t.cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);
@@ -65,4 +65,36 @@ try {
   await shot('345-sunfrill');
   s = await t.raw(); t.noFallback(s);
   console.log('PASS 345b: Sunfrill Imitator — as it attacks, the human makes it a copy of their Colossal Dreadmaw that keeps its name.');
+
+  // 346a — Call the Coppercoats: the human aims it at the AI and AI2, pays
+  // strive's {1}{W} for the second, and makes a Soldier for each of their
+  // three creatures.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Call the Coppercoats'], battlefield: [], mana: { W: 2, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Hill Giant'] }, ai2: { ...t.base.ai2, battlefield: ['Llanowar Elves'] }, ai3: { ...t.base.ai3, battlefield: [] } });
+  await t.act("cast('Call the Coppercoats')");
+  await t.progress(`p?.kind==='zoneTarget'`, 'the opponents');
+  const offeredSeats = await t.cdp.evaluate(`return window.__chuckle.do.prompt().candidates.map(c=>c.name);`);
+  assert.ok(!offeredSeats.includes('PLAYER'), 'only opponents are offered');
+  await shot('346-coppercoats');
+  await t.act("zoneTargets('AI','AI2')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&/Soldier/.test(c.name)).length===3`, 'the Soldiers');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(Object.values(s.playerManaPool || {}).filter(v => typeof v === 'number').reduce((a, b) => a + b, 0), 0, 'strive paid the whole pool');
+  console.log('PASS 346a: Call the Coppercoats — the human aims it at the AI and AI2, pays strive, and makes three Soldiers.');
+
+  // 346b — Scheming Symmetry: the human aims it at themselves and the AI,
+  // and puts their Hill Giant on top of their library.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Scheming Symmetry'], battlefield: [], mana: { B: 1 }, library: ['Plains', 'Plains', 'Hill Giant', 'Plains', 'Plains'] }, { phase: 'main1' });
+  await t.act("cast('Scheming Symmetry')");
+  await t.progress(`p?.kind==='zoneTarget'`, 'the two players');
+  await t.act("zoneTargets('PLAYER','AI')");
+  await t.progress(`p?.kind==='resolutionChoice'&&/Scheming Symmetry/.test(p.sourceCardName||'')`, 'the search');
+  await shot('346-scheming');
+  await t.cdp.evaluate(`const p=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([p.cards.find(c=>c.name==='Hill Giant').instanceId]);`);
+  await t.progress(`!s.stack.length&&!p&&s.playerLibrary[0]?.name==='Hill Giant'`, 'the top card');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.logHistory.some(l => /AI searches their library and puts a card on top/.test(l)), 'the AI found a card for its top too');
+  console.log('PASS 346b: Scheming Symmetry — the human aims it at themselves and the AI, and puts their Hill Giant on top.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

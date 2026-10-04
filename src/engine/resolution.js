@@ -213,7 +213,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
-  toMutations, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
+  toMutations, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -2237,24 +2237,52 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // life and edict, then its controller's mana and card; Gleaming Splendor's
   // draws): the announced players still legal, in turn order. With none of
   // them left it does nothing (CR 608.2b).
-  { const many = (card.isTrigger || card.isAbility) ? soleTargetPlayersEach(card.ability) : null;
+  // EDHREC cluster 346 — a spell's as well, its untargeted effects first
+  // (Singularity Rupture's wipe), and the wider "each": half a library or a
+  // graveyard's worth milled, a discard each player chooses (a human's
+  // through the discard prompt), a card each finds for the top of their
+  // library (a human's through the card picker), each graveyard exiled;
+  // Communal Brewing's counters for the cards drawn this way, and Call the
+  // Coppercoats' tokens for the creatures those opponents control.
+  { const isSpell = !card.isTrigger && !card.isAbility;
+    const many = isSpell ? spellTargetPlayersEach(card) : soleTargetPlayersEach(card.ability);
     if (many) {
       const source = card.originalCard || card, name = source.name;
       const announced = (item.targetCardIds || []).filter(isSeatId), legal = legalPlayerTargets(state, controller, source);
-      const seats = apnapOrder(state).filter(s => announced.includes(s) && legal.includes(s));
+      const seats = apnapOrder(state).filter(s => announced.includes(s) && legal.includes(s) && (!many.opponentOnly || s !== controller));
       if (announced.length && !seats.length) return declineWith(`[Fizzle] "${name}": its target players can no longer be targeted.`);
+      const resolving = isSpell && isRealCard ? card : null;
       const mill = many.monarchMill && state.monarch === controller ? many.monarchMill : null;
-      const per = seats.flatMap(seat => many.each.flatMap(e => e.kind === 'mill' ? [{ type: 'MILL', controller: seat, amount: mill ?? e.amount }]
+      const milled = (seat, e) => mill ?? (e.half ? Math.floor((state[zoneKey(seat, 'Library')] || []).length / 2)
+        : e.ownGraveyard ? (state[zoneKey(seat, 'Graveyard')] || []).length : e.amount);
+      const pre = many.pre?.length ? toMutations({ effects: many.pre }, { controller, sourceCard: source, state }) : [];
+      const per = seats.flatMap(seat => many.each.flatMap(e => e.kind === 'mill' ? [{ type: 'MILL', controller: seat, amount: milled(seat, e) }]
         : e.kind === 'loseLife' ? [{ type: 'CHANGE_LIFE', target: seat, amount: -e.amount }]
-        : e.kind === 'draw' ? [{ type: 'DRAW_CARDS', controller: seat, amount: e.amount }] : []));
+        : e.kind === 'draw' ? [{ type: 'DRAW_CARDS', controller: seat, amount: e.amount }]
+        : e.kind === 'discard' ? [{ type: 'DISCARD', controller: seat, amount: e.amount }]
+        : e.kind === 'tutorTop' ? [{ ...policySearchMutation(seat, { filter: null, destination: 'top', amount: 1 }, name), ask: true, mustFind: true }]
+        : e.kind === 'exileGraveyard' ? [{ type: 'EXILE_ZONE', zone: 'graveyard', side: seat }] : []));
+      const statics = many.creatureTokens ? computeStatics(state) : null;
+      const creatures = many.creatureTokens ? seats.reduce((n, seat) => n + (state[zoneKey(seat, 'Battlefield')] || [])
+        .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).length, 0) : 0;
+      const tokens = creatures > 0 ? toMutations({ effects: [{ ...many.creatureTokens, amount: creatures }] }, { controller, sourceCard: source, state }) : [];
       const after = many.then?.length ? toMutations({ effects: many.then }, { controller, sourceCard: source, state }) : [];
-      const line = `[${card.isTrigger ? 'Trigger' : 'Ability'}] "${name}": ${seats.length ? seats.map(labelFor).join(', ') : 'no players'}${mill ? ` (each mills ${mill} for the monarch)` : ''}.`;
+      const line = `[${isSpell ? 'Spell' : card.isTrigger ? 'Trigger' : 'Ability'}] "${name}": ${seats.length ? seats.map(labelFor).join(', ') : 'no players'}${mill ? ` (each mills ${mill} for the monarch)` : ''}${many.creatureTokens ? ` — ${creatures} creature${creatures === 1 ? '' : 's'}` : ''}.`;
       if (seats.length && many.each.some(e => e.kind === 'sacrifice')) {
-        const struck = applyMutations({ ...state, logHistory: [...state.logHistory, line] }, per, controller, { ...ctx, resolvingCard: null });
+        const struck = applyMutations({ ...state, logHistory: [...state.logHistory, line] }, [...pre, ...per], controller, { ...ctx, resolvingCard: null });
         return walkKeepSacrifice({ state: struck, card, controller, ctx, shape: { kind: 'keepSacrifice', sacrifice: 1, filter: 'creature', after, raw: many.raw },
           sourceCardName: name, audiences: seats, popStack, label: 'Ability/Trigger' });
       }
-      return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, line] }, [...per, ...after], controller, { ...ctx, resolvingCard: null }) };
+      if (many.drawnCounters) {
+        // A counter, then one for each card those players drew this way (the turn's draw ledger).
+        const before = Object.fromEntries(seats.map(seat => [seat, Number(state.drawsThisTurn?.[seat]) || 0]));
+        const drew = applyMutations({ ...popStack(state), logHistory: [...state.logHistory, line] }, [...pre, ...per], controller, { ...ctx, resolvingCard: null });
+        const drawn = seats.reduce((n, seat) => n + Math.max(0, (Number(drew.drawsThisTurn?.[seat]) || 0) - before[seat]), 0);
+        const host = findPermanent(drew, source.instanceId);
+        return { handled: true, state: applyMutations(drew, [...(host ? [{ type: 'ADD_COUNTER', cardId: source.instanceId, amount: 1 + drawn, counterType: many.drawnCounters }] : []), ...after],
+          controller, { ...ctx, resolvingCard: resolving }) };
+      }
+      return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, line] }, [...pre, ...per, ...tokens, ...after], controller, { ...ctx, resolvingCard: resolving }) };
     } }
   if (card.isTrigger && card.ability?.nthResolution?.length) {
     const { ordinal, mutation } = nthResolutionStamp(state, item);

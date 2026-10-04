@@ -40,7 +40,7 @@ import { cloneShapeOf, compileAbilities, activatableAbilities, graveyardActivata
 import { soleCounterUnlessPay } from '../engine/counterTax';
 import { graveyardVariablePicks } from '../engine/graveyardVariable';
 import { fixedTargetLegal, fixedTargetCandidates, onePerController } from '../engine/fixedTargets';
-import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } from '../engine/abilities';
+import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec, spellTargetPlayersEach } from '../engine/abilities';
 import { permissionCastCost } from '../engine/castPermissionCost';
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
@@ -78,7 +78,7 @@ import { compiledSpellTargetSpec, compiledSpellEffects, survivorWipeShape } from
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
-import { aiPolicyTargetsFor, aiSingleTargetFor } from '../engine/sequencedTargets';
+import { aiPolicyTargetsFor, aiSingleTargetFor, playersEachPicks } from '../engine/sequencedTargets';
 // EDHREC — the fight spell and the target-power sweep policies (engine/fight.js).
 import { aiFightSpellTargets, aiPowerSweepTarget } from '../engine/fight';
 import { imprintedCards } from '../engine/imprintHand';
@@ -1463,6 +1463,20 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           break;
         }
         const fixedTargets = fixedSpellTargetSpec(card, gameState, 'ai');
+        // EDHREC cluster 346 — several target players (Singularity Rupture,
+        // Scheming Symmetry, Call the Coppercoats), by the abilities' policy;
+        // strive's extra targets only while they are paid for, and a spell
+        // that would aim at no one held unless it does something first.
+        if (fixedTargets?.playersOnly) {
+          const many = spellTargetPlayersEach(card);
+          const ids = playersEachPicks(gameState, 'ai', many, fixedTargetCandidates(gameState, card, 'ai').map(c => c.instanceId));
+          if (!ids) continue;
+          while (ids.length > Math.max(1, many.min) && !planPayment({}, ids).payment?.ok) ids.pop();
+          if (!ids.length && !many.pre?.length) continue;
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardIds: ids, ...castChoices });
+          thoughts.push(`Casting ${card.name} at ${ids.length ? ids.map(s => s.toUpperCase()).join(', ') : 'no players'}.`);
+          break;
+        }
         if (fixedTargets) {
           const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));
           const friendly = ['grantAttackToken','counter'].includes(fixedTargets.action)||(fixedTargets.action==='grantKeywords'&&!fixedTargets.keywords.includes('cantBlock'));

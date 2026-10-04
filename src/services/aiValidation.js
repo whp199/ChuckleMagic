@@ -1282,6 +1282,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      is the engine's, flipped and logged before use
       //   RETURN_STACK_ITEM_TO_HAND the cast spell a trigger names (Krark):
       //                      the stack id is the event's, not the model's
+      //   STAMP_STACK_ENTRY_COUNTERS the cast spell a trigger names (Communal
+      //                      Brewing, EDHREC cluster 346): the same event's id
       //   POPULATE           populate (EDHREC cluster 291): the token copied
       //                      is a choice the engine asks of the human
       //   ADD_CHOSEN_MANA    mana of a chosen colour (EDHREC cluster 309): mana

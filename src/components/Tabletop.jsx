@@ -7466,6 +7466,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // (all of them for a required target, Blatant Thievery's).
       const seats = fixedTargets.perOpponent ? new Set(available.map(c => findPermanent(castState,c.instanceId)?.seat)).size : null;
       const count = Math.min(fixedTargets.max,seats ?? available.length), min = fixedTargets.eachRequired ? count : fixedTargets.min;
+      // EDHREC cluster 346 — several target players (Singularity Rupture,
+      // Call the Coppercoats' opponents): the players' picker asks.
+      if (fixedTargets.playersOnly) {
+        setZoneTargetChoice({ card, spec: { zone: 'players', min: fixedTargets.min, max: count, hint: fixedTargets.hint, sourceCard: card, legal: () => false,
+          ...(fixedTargets.opponentOnly ? { opponentOnly: true } : {}) }, fixedSession: { isKicked, addlChoice, isOverloaded, skipOverload } });
+        return;
+      }
       // EDHREC cluster 321 — "each of up to three targets" (Jaya's Immolating
       // Inferno): a player may be one, so the picker asks, as the X session's does.
       if (fixedTargets.anyTarget) {

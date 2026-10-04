@@ -7667,6 +7667,12 @@ export const castCostUnderPermission = (card, state, controller, cost) => {
  */
 export const fixedSpellTargetSpec = (card, state, controller, item = null) => {
   if (!/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '')) return null;
+  // EDHREC cluster 346 — several target players, chosen as the spell is cast
+  // (Singularity Rupture, Scheming Symmetry, Call the Coppercoats); the
+  // targetPlayersEach rung resolves it.
+  { const players = spellTargetPlayersEach(card);
+    if (players) return { kind: 'fixedTargets', action: 'playersEach', playersOnly: true, types: [], min: players.min, max: players.max,
+      ...(players.opponentOnly ? { opponentOnly: true } : {}), hint: players.opponentOnly ? 'opponents' : players.min === 2 ? 'two players' : 'players' }; }
   const spells = compiledSpellEffects(card), effects = spells.flatMap(a => a.effects || []);
   // EDHREC cluster 250 — a support spell's untargeted instructions after it
   // (Shoulder to Shoulder's "Draw a card.", Unity of Purpose's untap): the
@@ -8446,6 +8452,14 @@ const parseSentence = (sentence, depth = 0) => {
   if (/^this creature phases out\.?$/i.test(sentence)) return [{ kind: 'phaseOutSelf', raw: sentence }];
   // Krark, the Thumbless: "return that spell to its owner's hand" — the cast spell.
   if (/^return that spell to its owner['’]s hand\.?$/i.test(sentence)) return [{ kind: 'returnSubjectSpellToHand', raw: sentence }];
+  // EDHREC cluster 346 — Communal Brewing: "that creature enters with X
+  // additional +1/+1 counters on it, where X is the number of ingredient
+  // counters on this enchantment" — the cast spell, stamped as it resolves.
+  { const extra = sentence.match(/^that creature enters with (an|X) additional \+1\/\+1 counters? on it(?:, where X is (.+?))?\.?$/i);
+    if (extra && /^an$/i.test(extra[1]) === !extra[2]) {
+      const xFrom = extra[2] ? parseXDescriptor(extra[2].trim()) : null;
+      if (!extra[2] || xFrom) return [{ kind: 'subjectSpellCounters', counterType: '+1/+1', amount: xFrom ? 'X' : 1, ...(xFrom ? { xFrom } : {}), raw: sentence }];
+    } }
   // EDHREC cluster 288 — Equipment payoffs, the equipped creature's:
   //   "it deals damage equal to its power to the player or planeswalker it's
   //   attacking" (Mage Slayer); "it and Zombies you control gain deathtouch
@@ -9742,6 +9756,28 @@ const reflexiveSacrificePayoff = text => {
     .replace(/\bdraw X cards\b/gi, `draw cards equal to the sacrificed creature's ${sized[1].toLowerCase()}`);
   return out;
 };
+// EDHREC cluster 343 — what each of several target players does
+// (resolution.js's targetPlayersEach rung).
+// EDHREC cluster 346 — a single card milled, half a library, a graveyard's
+// worth, a discard, and a tutor to the top.
+const PLAYERS_EACH = [
+  [/^mill (a card|two cards|three cards|four cards|\d+ cards)$/i, m => [{ kind: 'mill', amount: /^a card$/i.test(m[1]) ? 1 : toCount(m[1].split(' ')[0]) }]],
+  [/^mill half their library, rounded down$/i, () => [{ kind: 'mill', half: true }]],
+  [/^mill cards equal to the number of cards in their graveyard$/i, () => [{ kind: 'mill', ownGraveyard: true }]],
+  [/^mill a card and lose (\d+) life$/i, m => [{ kind: 'mill', amount: 1 }, { kind: 'loseLife', amount: Number(m[1]) }]],
+  [/^lose (\d+) life and sacrifice a creature of their choice$/i, m => [{ kind: 'loseLife', amount: Number(m[1]) }, { kind: 'sacrifice', filter: 'creature' }]],
+  [/^draw (a card|two cards)$/i, m => [{ kind: 'draw', amount: /two/i.test(m[1]) ? 2 : 1 }]],
+  [/^discard a card$/i, () => [{ kind: 'discard', amount: 1 }]],
+  [/^searches their library for a card, then shuffles and puts that card on top$/i, () => [{ kind: 'tutorTop' }]],
+];
+const playersEachOf = per => {
+  for (const [re, build] of PLAYERS_EACH) {
+    const m = per.match(re);
+    if (m) { const each = build(m); return each.every(e => e.kind !== 'mill' || e.half || e.ownGraveyard || Number.isFinite(e.amount)) ? each : null; }
+  }
+  return null;
+};
+
 export const parseEffectAtoms = (right) => {
   // EDHREC cluster 344 — a whole-text reading survives a trailing restriction:
   // "… It's still a land. Activate only as a sorcery." (Llanowar Loamspeaker)
@@ -10032,22 +10068,44 @@ export const parseEffectAtoms = (right) => {
   // stack: Court of Cunning's mill (ten cards for the monarch), Priest of
   // Forgotten Gods' life and edict with its controller's mana and card, and
   // Gleaming Splendor's two draws.
-  { const many = wholeText.match(/^(any number of|two) target players each (mill (?:two|three|four|\d+) cards|lose \d+ life and sacrifice a creature of their choice|draw (?:a card|two cards))\.(?:\s+(.+?))?\.?$/i);
-    if (many) {
-      const per = many[2].toLowerCase(), rest = (many[3] || '').trim();
-      const each = /^mill/.test(per) ? [{ kind: 'mill', amount: toCount(per.match(/^mill (\w+)/)[1]) }]
-        : /^lose/.test(per) ? [{ kind: 'loseLife', amount: Number(per.match(/^lose (\d+)/)[1]) }, { kind: 'sacrifice', filter: 'creature' }]
-        : [{ kind: 'draw', amount: /two cards/.test(per) ? 2 : 1 }];
+  // EDHREC cluster 346 — and target opponents, spells as well as abilities
+  // (fixedSpellTargetSpec aims a spell's): Singularity Rupture's wipe first
+  // and its halved libraries, Scheming Symmetry's "Choose two target
+  // players. Each of them …" tutor to the top, Tinybones Joins Up's discard
+  // and its mill and life, Riverchurn Monument's mill as big as each
+  // graveyard, Stonespeaker Crystal's graveyards exiled, Communal Brewing's
+  // draws counted in ingredient counters, and Call the Coppercoats' tokens
+  // for the creatures those opponents control.
+  { const many = wholeText.match(/^(?:(.+?), then )?(any number of|two) target (players|opponents) each ([^.]+?)\.(?:\s+(.+?))?\.?$/i)
+      || wholeText.match(/^()choose (two|any number of) target (players|opponents)\. each of them ([^.]+?)\.(?:\s+(.+?))?\.?$/i);
+    const graveyards = !many && wholeText.match(/^exile (any number of) target (players)['’] graveyards\.(?:\s+(.+?))?\.?$/i);
+    const tally = !many && !graveyards && wholeText.match(/^choose (any number of) target (opponents)\. create X (.+?) tokens, where X is the number of creatures those opponents control\.?$/i);
+    const lead = many || graveyards || tally;
+    if (lead) {
+      const [pre, count, who] = many ? [many[1], many[2], many[3]] : [null, lead[1], lead[2]];
+      const rest = ((many ? many[5] : graveyards ? graveyards[3] : '') || '').trim();
+      const each = many ? playersEachOf(many[4].trim()) : graveyards ? [{ kind: 'exileGraveyard' }] : [];
+      const token = tally ? parseTokenSpec(`create a ${tally[3].trim()} token`) : null;
+      const before = pre ? parseEffectAtoms(pre) : [];
       const monarch = rest.match(/^If you['’]re the monarch, each of those players mills (\w+) cards instead$/i);
       // Priest of Forgotten Gods' "You add {B}{B} and draw a card".
       const manaDraw = rest.match(/^You add ((?:\{[WUBRGC]\})+) and draw a card$/i);
+      // Communal Brewing's ingredient counters, one and one for each card drawn this way.
+      const drawnCounters = rest.match(/^Put an? ([a-z]+) counter on this (?:enchantment|artifact|creature|permanent), then put an? \1 counter on it for each card drawn this way$/i);
       const then = manaDraw ? [{ kind: 'mana', produces: manaDraw[1].toUpperCase(), raw: rest }, { kind: 'draw', amount: 1, who: 'you', raw: rest }]
-        : rest && !monarch ? parseEffectAtoms(rest) : [];
-      const readable = !rest || (monarch && Number.isFinite(toCount(monarch[1]))) ||
-        (then.length && !then.some(a => a.kind === 'unparsed' || a.optional || RUNG_ONLY_EFFECT_KINDS.includes(a.kind) || (TARGETING_KINDS[a.kind] && a.target)));
-      if (readable && each.every(e => e.kind !== 'mill' || Number.isFinite(e.amount)))
-        return [{ kind: 'targetPlayersEach', min: /^two/i.test(many[1]) ? 2 : 0, max: /^two/i.test(many[1]) ? 2 : 8, each,
-          ...(monarch ? { monarchMill: toCount(monarch[1]) } : {}), ...(then.length ? { then } : {}), raw: wholeText }];
+        : rest && !monarch && !drawnCounters ? parseEffectAtoms(rest) : [];
+      const plain = atoms => !atoms.some(a => a.kind === 'unparsed' || a.optional || RUNG_ONLY_EFFECT_KINDS.includes(a.kind) || (TARGETING_KINDS[a.kind] && a.target));
+      const readable = (!rest || (monarch && Number.isFinite(toCount(monarch[1]))) || drawnCounters || (then.length && plain(then))) &&
+        (!pre || (before.length && plain(before))) && (!tally || token) &&
+        (!drawnCounters || each?.every(e => e.kind === 'draw'));
+      if (each && readable) {
+        const two = /^two/i.test(count);
+        return [...before, { kind: 'targetPlayersEach', min: two ? 2 : 0, max: two ? 2 : 8, each,
+          ...(/^opponents$/i.test(who) ? { opponentOnly: true } : {}),
+          ...(monarch ? { monarchMill: toCount(monarch[1]) } : {}), ...(then.length ? { then } : {}),
+          ...(drawnCounters ? { drawnCounters: drawnCounters[1].toLowerCase() } : {}),
+          ...(token ? { creatureTokens: { ...token, amount: 1 } } : {}), raw: wholeText }];
+      }
       return [{ kind: 'unparsed', raw: wholeText }];
     } }
   // EDHREC cluster 342 — the gate's other picks: "you may return another
@@ -15265,6 +15323,9 @@ export const compiledSpellEffects = (card) => {
   if (soleTemptingOfferEffects(abilities)) return abilities;
   // EDHREC cluster 279 — Deflecting Palm's chosen source (engine/chosenSourceShield.js).
   if (soleChosenSourceShield(abilities)) return abilities;
+  // EDHREC cluster 346 — several target players (Singularity Rupture,
+  // Scheming Symmetry), after any untargeted effects: the targetPlayersEach rung.
+  if (abilities.length === 1 && playersEachSpellShape(abilities[0].effects)) return abilities;
   if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
   // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
   // stamp a window whose expiry only the live turn ordinal knows.
@@ -17479,6 +17540,20 @@ export const enchantedAttackReward = ability => ability?.kind === 'triggered' &&
 
 /** EDHREC cluster 343 — several target players, each the same effect, or null. */
 export const soleTargetPlayersEach = ability => ['triggered', 'activated'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'targetPlayersEach' ? ability.effects[0] : null;
+/**
+ * EDHREC cluster 346 — a spell's several target players: its last effect,
+ * after untargeted ones that resolve first (`pre`, Singularity Rupture's
+ * "Destroy all creatures"), or null.
+ */
+const playersEachSpellShape = (effects = []) => effects.at(-1)?.kind === 'targetPlayersEach' &&
+  effects.slice(0, -1).every(e => e.kind !== 'unparsed' && !RUNG_ONLY_EFFECT_KINDS.includes(e.kind) && !(TARGETING_KINDS[e.kind] && e.target));
+export const spellTargetPlayersEach = card => {
+  if (!/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '')) return null;
+  const spells = compiledSpellEffects(card);
+  if (spells.length !== 1 || !playersEachSpellShape(spells[0].effects)) return null;
+  const effects = spells[0].effects, pre = effects.slice(0, -1);
+  return { ...effects.at(-1), ...(pre.length ? { pre } : {}) };
+};
 /** EDHREC cluster 340 — the amount gate (engine/amountGate.js), or null. */
 export const soleAmountGate = ability => ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'amountGate' ? ability.effects[0] : null;
 /** EDHREC cluster 341 — "any number, then that many" (engine/numberThenDraw.js): a trigger's, a spell's or a mode's, or null. */
@@ -22022,6 +22097,13 @@ export const toMutations = (ability, ctx = {}) => {
         // The spell whose cast fired this trigger, by its stack id (as counterSubjectSpell).
         if (ctx.stackInstanceId) out.push({ type: 'RETURN_STACK_ITEM_TO_HAND', stackItemId: ctx.stackInstanceId });
         break;
+      case 'subjectSpellCounters': {
+        // EDHREC cluster 346 — the same spell, stamped with counters it enters with (X read now).
+        const n = e.amount === 'X' ? resolveXAmount(e.xFrom, { state, controller, sourceCard }) : e.amount;
+        if (ctx.stackInstanceId && Number.isFinite(n) && n >= 0)
+          out.push({ type: 'STAMP_STACK_ENTRY_COUNTERS', stackItemId: ctx.stackInstanceId, counterType: e.counterType, amount: n, sourceName: sourceCard?.name || null });
+        break;
+      }
       case 'clash':
         if (state) out.push({ type: 'CLASH', controller: asSeat(controller, 'ai'), ...(e.defending && (ctx.defender ?? ctx.payload?.defender) ? { opponent: ctx.defender ?? ctx.payload?.defender } : {}), sourceName: sourceCard?.name });
         break;

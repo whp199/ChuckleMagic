@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.72.0: cluster 346 — Spells aimed at players
+(2026-10-04).** [The milestone](milestones/edhrec-players-346.md): Singularity
+Rupture's wipe and halved libraries, Call the Coppercoats' Soldiers with
+strive, Scheming Symmetry's tutor to the top, Tinybones Joins Up's discards
+and mills, Communal Brewing's draws, counters and bigger creatures, Riverchurn
+Monument's exhaust and Stonespeaker Crystal's exiled graveyards. Top 3,000
+2,788 → 2,791 executable, 5,506 → 5,509 served rows; top 5,000 4,290 → 4,295
+and 8,656 → 8,665. 15,777 passing tests plus one expected failure across 903
+files; the browser drive and a four-seat Practice game (87 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+347.
+
 **Development checkpoint after 0.72.0: cluster 345 — Copies (2026-10-04).**
 [The milestone](milestones/edhrec-copies-345.md): Silent Hallcreeper's modes
 chosen once for as long as it stays, For the Common Good's copies with its

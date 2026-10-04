@@ -330,6 +330,26 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
  * nothing on the named side is legal — HOLD it, exactly as the Aura branch
  * holds an Aura with no legal host.
  */
+/**
+ * EDHREC cluster 343 — several target players: a gift (Gleaming Splendor's
+ * draws) to the seat itself first, then the opponent holding the fewest
+ * cards; a harm (Court of Cunning, Priest of Forgotten Gods) to every
+ * opponent it may target.
+ * EDHREC cluster 346 — a tutor is a gift too (Scheming Symmetry); Communal
+ * Brewing's draws go to every opponent (each card an ingredient counter);
+ * Call the Coppercoats aims at the opponents with creatures, the most first.
+ * The seats in `cands` it would aim at, or null when fewer than it must.
+ */
+export const playersEachPicks=(state,seat,many,cands,staticsMap=null)=>{
+  const hand=s=>(state[zoneKey(s,'Hand')]||[]).length;
+  const statics=many.creatureTokens?staticsMap||computeStatics(state):null;
+  const creatures=s=>(state[zoneKey(s,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics))).length;
+  const gift=!many.opponentOnly&&many.each.length>0&&many.each.every(e=>e.kind==='draw'||e.kind==='tutorTop');
+  const ids=gift?[...(cands.includes(seat)?[seat]:[]),...cands.filter(s=>s!==seat).sort((a,b)=>hand(a)-hand(b))].slice(0,many.max)
+    :many.creatureTokens?cands.filter(s=>s!==seat&&creatures(s)>0).sort((a,b)=>creatures(b)-creatures(a)).slice(0,many.max)
+    :cands.filter(s=>s!==seat).slice(0,many.max);
+  return ids.length<many.min?null:ids;
+};
 export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = null) => {
   if(ability.keyword==='equip' && source?.attachedTo)return null;
   // EDHREC cluster 219 — with the source, so "another target creature"
@@ -356,17 +376,11 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     const best=pool.reduce((hi,x)=>(permanentValue(x.card,statics)>permanentValue(hi.card,statics)?x:hi));
     return {targetCardIds:[best.card.instanceId],targetCardId:best.card.instanceId};
   }
-  // EDHREC cluster 343 — several target players: a gift (Gleaming Splendor's
-  // draws) to the seat itself first, then the opponent holding the fewest
-  // cards; a harm (Court of Cunning, Priest of Forgotten Gods) to every
-  // opponent it may target.
+  // EDHREC cluster 343 — several target players (playersEachPicks).
   const many=soleTargetPlayersEach(ability);
   if(many&&zoneSpec?.zone==='players'){
-    const cands=zoneTargetCandidates(state,zoneSpec,seat).map(c=>c.instanceId);
-    const ids=many.each.every(e=>e.kind==='draw')
-      ? [...(cands.includes(seat)?[seat]:[]),...cands.filter(s=>s!==seat).sort((a,b)=>(state[zoneKey(a,'Hand')]||[]).length-(state[zoneKey(b,'Hand')]||[]).length)].slice(0,many.max)
-      : cands.filter(s=>s!==seat).slice(0,many.max);
-    return ids.length<many.min?null:{targetCardIds:ids,targetCardId:ids[0]??null};
+    const ids=playersEachPicks(state,seat,many,zoneTargetCandidates(state,zoneSpec,seat).map(c=>c.instanceId),staticsMap);
+    return ids?{targetCardIds:ids,targetCardId:ids[0]??null}:null;
   }
   // EDHREC cluster 128 — Emrakul, the World Anew's "gain control of all
   // creatures target player controls": the opponent whose creatures are worth
