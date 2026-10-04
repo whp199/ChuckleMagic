@@ -10,7 +10,19 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.67.0 — Tutors and Torrents** brings tutors with their own
+Version **0.68.0 — Spies and Spellfire** brings Opposition Agent's control of
+an opponent's search, the last unserved card of the fixed top 1,000; fights
+and bites with riders (Prizefight, Smell Fear, Primal Might, Ancient Animus,
+Tail Swipe, Windswift Slice, The Last Agni Kai); X spells (Banefire, Jaya's
+Immolating Inferno, Hell to Pay, Damnable Pact, Stinging Study, Champion of
+Dusk, Dread Summons); landfall payoffs (Zo-Zu the Punisher, Ankh of Mishra, Ob
+Nixilis, the Fallen, Mightform Harmonizer, Chocobo Racetrack, The Necrobloom,
+Omnath, Locus of Creation, Valakut Exploration); and impulse draws (Chandra,
+Torch of Defiance, Blazing Crescendo, Glimpse the Impossible, Bonehoard
+Dracosaur, Stolen Strategy, Fallen Shinobi, Tablet of Discovery, Savvy Trader)
+([release notes](docs/milestones/spies-and-spellfire-0680.md)).
+
+Version 0.67.0 — Tutors and Torrents brought tutors with their own
 destinations, caps and conditions (Archdruid's Charm, Flare of Cultivation,
 Demonic Counsel, Beseech the Queen, Grim Servant, Shared Summons); searches of
 another player's library and face-down finds (Bribery, Inevitable Betrayal,
@@ -172,9 +184,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.67.0 includes Commander rules clusters 109–318, the card menu, the
+Version 0.68.0 includes Commander rules clusters 109–323, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/tutors-and-torrents-0670.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/spies-and-spellfire-0680.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

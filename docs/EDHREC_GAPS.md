@@ -1,13 +1,13 @@
 # EDHREC gap audit
 
-The latest [0.67.0 audit](milestones/tutors-and-torrents-0670.md) covers
-clusters 314–318: tutors, other players' libraries, search hosers, modes, and
-counted damage and drains. The fixed top 1,000 has 1,820/1,822 served rows and
-994/1,000 executable buckets; one card still has unserved rows (Opposition
-Agent). The historical inventory below is the cluster 148 checkpoint; use a
-fresh coverage report to select the next batch, 319–323. Of the whole-pool
-keyword survey, mutate, craft and splice remain; the other batches come from
-the top-3,000 and top-5,000 dead rows grouped by mechanism.
+The latest [0.68.0 audit](milestones/spies-and-spellfire-0680.md) covers
+clusters 319–323: Opposition Agent, fights and bites with riders, X spells,
+landfall, and impulse draws. The fixed top 1,000 now serves every row:
+1,822/1,822 served rows and 995/1,000 executable buckets. The historical
+inventory below is the cluster 148 checkpoint; use a fresh coverage report to
+select the next batch, 324–328. Of the whole-pool keyword survey, mutate,
+craft and splice remain; the other batches come from the top-3,000 and
+top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 
