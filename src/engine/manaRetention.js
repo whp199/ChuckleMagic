@@ -7,6 +7,7 @@
 // manaPool.js emptyManaAtBoundary).
 import { seatsOf, zoneKey } from './seats';
 import { computeStatics, hasLostAllAbilities } from './statics';
+import { turnOrdinal } from './phases';
 
 const COLOR_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
 
@@ -24,9 +25,16 @@ export const manaRetentionOf = (sentence) => {
 export const manaRetentionFor = (state, seat) => {
   const holders = seatsOf(state).flatMap(side => (state[zoneKey(side, 'Battlefield')] || [])
     .filter(c => !c.phasedOut && /\bunspent\b/i.test(c.rulesText || '')).map(c => [side, c]));
-  if (!holders.length) return null;
-  const statics = computeStatics(state);
+  // EDHREC cluster 320 — a spell's retention for the rest of its turn (The Last Agni Kai).
+  const granted = (state?.manaRetentionsEOT || []).filter(r => r.seat === seat && r.turn === turnOrdinal(state));
+  if (!holders.length && !granted.length) return null;
+  const statics = holders.length ? computeStatics(state) : null;
   const out = { colors: new Set(), all: false, colorless: false };
+  for (const r of granted) {
+    if (r.all) out.all = true;
+    if (r.colorless) out.colorless = true;
+    (r.colors || []).forEach(color => out.colors.add(color));
+  }
   for (const [side, c] of holders) {
     if (hasLostAllAbilities(statics, c)) continue;
     for (const line of String(c.rulesText || '').split('\n')) {

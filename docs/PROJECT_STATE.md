@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.67.0: cluster 320 — fights and bites with
+riders (2026-10-04).** [The milestone](milestones/edhrec-fights-320.md):
+fights and bites with riders: a fight spell's other paragraphs resolve around
+it in printed order (Prizefight's Treasure, Smell Fear's proliferate first,
+its fight sized after a human's choice too), the pump as the spell's X (Primal
+Might, which the practice opponent now casts), in the controller's main phase
+only (Tail Swipe) or as a legendary fighter's counter (Ancient Animus), and
+excess damage as tokens (Windswift Slice) or red mana kept for the turn (The
+Last Agni Kai). Top 3,000 2,765 → 2,766 executable, 5,449 → 5,451 served rows;
+top 5,000 4,198 → 4,205 and 8,470 → 8,478. 15,216 passing tests plus one
+expected failure across 877 files; the browser drive and a four-seat Practice
+game (411 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 321.
+
 **Development checkpoint after 0.67.0: cluster 319 — Opposition Agent
 (2026-10-04).** [The milestone](milestones/edhrec-agent-319.md): Opposition
 Agent: a player's search of their own library under an opponent's Agent is

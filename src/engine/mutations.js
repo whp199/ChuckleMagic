@@ -4385,6 +4385,42 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 320 — a fight sized as it applies, after what its
+        // spell did first (Smell Fear's proliferate, a human's choice
+        // included): each creature deals damage equal to its power to the
+        // other at once (one way for a bite); a fighter gone, phased out, a
+        // new object or no longer a creature means no damage (CR 701.12b).
+        case 'FIGHT': {
+          const statics = computeStatics(updated);
+          const live = (id, at) => {
+            const found = findPermanent(updated, id);
+            return found && !found.card.phasedOut && (at == null || (found.card.enteredAt ?? null) === at) &&
+              /\bcreature\b/i.test(effectiveTypeLine(found.card, statics)) ? found : null;
+          };
+          const a = live(mut.firstId, mut.firstEnteredAt), b = live(mut.secondId, mut.secondEnteredAt);
+          if (!a || !b) { logs.push(`"${mut.sourceName || 'The fight'}": a fighter is gone — no damage is dealt.`); break; }
+          const snapshot = c => ({ instanceId: c.instanceId, enteredAt: c.enteredAt ?? null, name: c.name, typeLine: c.typeLine || '', manaCost: c.manaCost || '', colors: c.colors || [] });
+          const hit = (from, to) => ({ type: 'DAMAGE_CREATURE', cardId: to.card.instanceId, amount: Math.max(0, effectiveStats(updated, from.card).power),
+            sourceCard: snapshot(from.card), sourceSide: from.seat, sourceName: from.card.name });
+          const hits = [hit(a, b), ...(mut.oneSided ? [] : [hit(b, a)])].filter(h => h.amount > 0);
+          if (!hits.length) break;
+          const fought = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, hits, controller,
+            { ...ctx, resolvingCard: null, simultaneousDamage: true, deferStateBasedActions: true });
+          logs.push(...fought.logHistory);
+          updated = { ...fought, logHistory: [] };
+          break;
+        }
+
+        // EDHREC cluster 320 — "Until end of turn, you don't lose unspent red
+        // mana as steps and phases end." (The Last Agni Kai): read where a
+        // pool empties, for this turn only (engine/manaRetention.js).
+        case 'GRANT_MANA_RETENTION': {
+          const seat = asSeat(mut.controller || controller, 'ai'), turn = turnOrdinal(updated);
+          updated.manaRetentionsEOT = [...(updated.manaRetentionsEOT || []).filter(r => r.turn === turn), { seat, turn, ...(mut.retention || {}) }];
+          logs.push(`${labelFor(seat)} keeps unspent ${mut.retention?.all ? '' : (mut.retention?.colors || []).map(c => `{${c}}`).join(' ') + ' '}mana this turn ("${mut.sourceName || 'the spell'}").`.replace(/\s+/g, ' '));
+          break;
+        }
+
         // EDHREC cluster 317 — "Each opponent loses all counters" (Final Act).
         case 'CLEAR_PLAYER_COUNTERS': {
           const side = asSeat(mut.target, null), had = playerCountersOf(updated, side);

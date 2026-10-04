@@ -156,10 +156,13 @@ export const aiFightPair = (state, seat, source, shape, specs, staticsMap = null
   for (const m of mine) for (const t of theirs) {
     if (m.card.instanceId === t.card.instanceId) continue;
     const walker = /\bplaneswalker\b/i.test(effectiveTypeLine(t.card, statics)) && !isCreature(t.card);
-    const power = effectiveStats(state, m.card).power + (shape.power || 0);
+    // EDHREC cluster 320 — a pump already resolved to a number (fight.js
+    // fightShapeAt), and Ancient Animus's counter on a legendary fighter.
+    const bonus = (Number(shape.power) || 0) + (shape.counterIfLegendary && /\blegendary\b/i.test(effectiveTypeLine(m.card, statics)) ? 1 : 0);
+    const power = effectiveStats(state, m.card).power + bonus;
     const r = walker ? { kills: power > 0 && power >= (Number(t.card.counters?.loyalty) || 0), survives: true }
-      : shape.oneSided ? { ...killsAndSurvives(state, statics, m.card, t.card, shape.power || 0), survives: true }
-        : killsAndSurvives(state, statics, m.card, t.card, shape.power || 0);
+      : shape.oneSided ? { ...killsAndSurvives(state, statics, m.card, t.card, bonus), survives: true }
+        : killsAndSurvives(state, statics, m.card, t.card, bonus);
     if (!r.kills || !r.survives) continue;
     const value = permanentValue(t.card, statics);
     if (!best || value > best.value) best = { value, ids: [m.card.instanceId, t.card.instanceId] };

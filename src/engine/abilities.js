@@ -10095,9 +10095,28 @@ export const parseEffectAtoms = (right) => {
   // DIFFERENT specs for the fight (the second "up to one"), one own-side
   // target whose live power sizes the sweep. Read WHOLE so the pump can never
   // land without its fight, or the fight without its pump.
-  const fightPump=wholeText.match(/^target creature you control gets \+(\d+)\/\+(\d+) until end of turn\. It fights (up to one )?target creature (you don'?t control|an opponent controls)\.?$/i);
+  // EDHREC cluster 320 — and "+X/+X … Then it fights" (Primal Might): X is the spell's.
+  const fightPump=wholeText.match(/^target creature you control gets \+(\d+|X)\/\+(\d+|X) until end of turn\. (?:Then )?It fights (up to one )?target creature (you don'?t control|an opponent controls)\.?$/i);
   if(fightPump)return [{kind:'fightPump',targets:['creature you control',`creature ${fightPump[4].toLowerCase().replace(/’/g,"'")}`],
-    power:Number(fightPump[1]),toughness:Number(fightPump[2]),secondOptional:!!fightPump[3],raw:wholeText}];
+    power:/^x$/i.test(fightPump[1])?'X':Number(fightPump[1]),toughness:/^x$/i.test(fightPump[2])?'X':Number(fightPump[2]),secondOptional:!!fightPump[3],raw:wholeText}];
+  // EDHREC cluster 320 — a counter first when the fighter is legendary
+  // (Ancient Animus), and a pump only when cast in its controller's main
+  // phase (Tail Swipe: a spell cast then resolves in that same main phase).
+  const animus=wholeText.match(/^put a \+1\/\+1 counter on target creature you control if it['’]s legendary\. then it fights target creature (you don'?t control|an opponent controls)\.?$/i);
+  if(animus)return [{kind:'fightPump',targets:['creature you control',`creature ${animus[1].toLowerCase().replace(/’/g,"'")}`],
+    power:0,toughness:0,secondOptional:false,counterIfLegendary:'+1/+1',raw:wholeText}];
+  const swipe=wholeText.match(/^choose target creature you control and target creature (you don'?t control|an opponent controls)\. if you cast this spell during your main phase, the creature you control gets \+(\d+)\/\+(\d+) until end of turn\. then those creatures fight each other\.?$/i);
+  if(swipe)return [{kind:'fightPump',targets:['creature you control',`creature ${swipe[1].toLowerCase().replace(/’/g,"'")}`],
+    power:0,toughness:0,secondOptional:false,mainPhasePump:{power:Number(swipe[2]),toughness:Number(swipe[3])},raw:wholeText}];
+  // EDHREC cluster 320 — a fight whose excess damage to the opponent's
+  // creature becomes red mana (The Last Agni Kai).
+  const agniKai=wholeText.match(/^target creature you control fights target creature (you don'?t control|an opponent controls)\. if the creature the opponent controls is dealt excess damage this way, add that much \{([WUBRG])\}\.?$/i);
+  if(agniKai)return [{kind:'fightPump',targets:['creature you control',`creature ${agniKai[1].toLowerCase().replace(/’/g,"'")}`],
+    power:0,toughness:0,secondOptional:false,excessMana:agniKai[2].toUpperCase(),raw:wholeText}];
+  // EDHREC cluster 320 — and its "Until end of turn, you don't lose unspent
+  // red mana as steps and phases end." (engine/manaRetention.js).
+  const keptUntil=wholeText.match(/^until end of turn, (.+)$/i), kept=keptUntil&&manaRetentionOf(keptUntil[1]);
+  if(kept&&kept.who==='you')return [{kind:'manaRetentionUntilEOT',retention:{...(kept.colors?{colors:kept.colors}:{}),...(kept.all?{all:true}:{}),...(kept.colorless?{colorless:true}:{})},raw:wholeText}];
   // EDHREC cluster 125 — and "fights another target creature" (Ulvenwald
   // Tracker): any other creature, the distinctness the sequenced targets keep.
   const fightSpell=wholeText.match(/^target creature you control fights (up to one )?(?:another )?target creature(?: (you don'?t control|an opponent controls))?\.?$/i);
@@ -10119,10 +10138,13 @@ export const parseEffectAtoms = (right) => {
   if(bite){
     const tail=(bite[4]||'').trim();
     const trampleExcess=/^if the creature you control has trample, excess damage is dealt to that creature'?s controller instead$/i.test(tail);
-    const after=tail&&!trampleExcess?parseEffectAtoms(tail):[];
+    // EDHREC cluster 320 — tokens for the excess damage (Windswift Slice).
+    const excess=tail.match(/^create a number of (.+?) creature tokens equal to the amount of excess damage dealt this way$/i);
+    const excessTokens=excess?parseTokenSpec(`create a ${excess[1]} creature token`):null;
+    const after=tail&&!trampleExcess&&!excessTokens?parseEffectAtoms(tail):[];
     if(!after.some(a=>a.kind==='unparsed'))return [{kind:'fightPump',oneSided:true,
       targets:['creature you control',`${bite[2].toLowerCase()} ${bite[3].toLowerCase().replace(/’/g,"'")}`],
-      power:0,toughness:0,secondOptional:!!bite[1],...(trampleExcess?{trampleExcess:true}:{}),...(after.length?{after}:{}),raw:wholeText}];
+      power:0,toughness:0,secondOptional:!!bite[1],...(trampleExcess?{trampleExcess:true}:{}),...(excessTokens?{excessTokens}:{}),...(after.length?{after}:{}),raw:wholeText}];
   }
   // EDHREC — imprint from hand (Chrome Mox, Isochron Scepter): "you may exile a
   // <filter> card from your hand" as a trigger effect, and the Scepter's copy
@@ -14646,7 +14668,7 @@ export const compiledSpellEffects = (card) => {
   // target-power sweep (Chandra's Ignition) are rung-only: engine/fight.js
   // reads the announced targets and deals the damage, so the spell passes
   // through whole for that rung — the soleAnyTargetDamage escape one line up.
-  if (abilities.length === 1 && (fightSpellShape(abilities) || targetPowerSweepShape(abilities) || predationShape(abilities))) return abilities;
+  if (fightSpellShape(abilities) || (abilities.length === 1 && (targetPowerSweepShape(abilities) || predationShape(abilities)))) return abilities;
   if (abilities.some(a => (a.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind)))) return [];
 
   // 0.6.0 E9a — putLandFromHand mirrors the pay-gate escape: a spell whose
@@ -16516,9 +16538,23 @@ export const soleFight = (ability) =>
 export const soleFightPumpAbility = (ability) =>
   ['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'fightPump'
     ? ability.effects[0] : null;
-export const fightSpellShape = (abilities) =>
-  abilities?.length === 1 && abilities[0].kind === 'spell' && abilities[0].effects?.length === 1 &&
-  abilities[0].effects[0].kind === 'fightPump' ? abilities[0].effects[0] : null;
+// EDHREC cluster 320 — and the fight beside a spell's other paragraphs when
+// they aim at nothing (Prizefight's Treasure after it, Smell Fear's
+// proliferate before it, The Last Agni Kai's kept red mana): `before` and
+// `after` resolve around it in printed order.
+const FIGHT_SPELL_RIDERS = new Set(['token', 'proliferate', 'manaRetentionUntilEOT', 'draw']);
+const fightSpellRider = e => FIGHT_SPELL_RIDERS.has(e?.kind) && (e.kind !== 'draw' || !e.who || e.who === 'you') &&
+  !/\btarget\b/i.test(JSON.stringify({ ...e, raw: undefined, rulesText: undefined }));
+export const fightSpellShape = (abilities) => {
+  if (!abilities?.length || abilities.some(a => a.kind !== 'spell')) return null;
+  const at = abilities.findIndex(a => a.effects?.length === 1 && a.effects[0].kind === 'fightPump');
+  if (at < 0) return null;
+  const shape = abilities[at].effects[0];
+  if (abilities.length === 1) return shape;
+  const before = abilities.slice(0, at).flatMap(a => a.effects || []), after = abilities.slice(at + 1).flatMap(a => a.effects || []);
+  if (![...before, ...after].every(fightSpellRider)) return null;
+  return { ...shape, ...(before.length ? { before } : {}), ...(after.length || shape.after?.length ? { after: [...(shape.after || []), ...after] } : {}) };
+};
 /** EDHREC cluster 125 — Ezuri's Predation's tokens that fight the opponents' creatures, one each. */
 export const predationShape = (abilities) =>
   abilities?.length === 1 && abilities[0].kind === 'spell' && abilities[0].effects?.length === 1 &&
@@ -21154,6 +21190,9 @@ export const toMutations = (ability, ctx = {}) => {
           tapped: !!e.spec.tapped, amount: e.spec.amount || 1, reveal: !!e.spec.reveal, sourceName: e.sourceName || sourceCard?.name || null,
           // EDHREC cluster 314 — Archdruid's Charm's land find goes to the battlefield.
           ...(e.spec.landDestination ? { landDestination: e.spec.landDestination, landTapped: !!e.spec.landTapped } : {}) });
+        break;
+      case 'manaRetentionUntilEOT':
+        out.push({ type: 'GRANT_MANA_RETENTION', controller, retention: e.retention, sourceName: sourceCard?.name || null });
         break;
       case 'proliferate':
         // EDHREC cluster 111 — Ripples of Potential's flag: the chooser's own

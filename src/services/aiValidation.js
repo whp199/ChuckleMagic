@@ -1289,6 +1289,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //   CLEAR_PLAYER_COUNTERS  Final Act's "each opponent loses all counters" (EDHREC cluster 317)
       //   AGENT_EXILE        a find Opposition Agent exiles (EDHREC cluster 319): the
       //                      search is the engine's, and so is what it found
+      //   FIGHT              a fight sized as it applies (EDHREC cluster 320): the
+      //                      fight spell's own rung emits it, after what came first
+      //   GRANT_MANA_RETENTION  a spell's kept mana for the turn (EDHREC cluster
+      //                      320): The Last Agni Kai's resolution says it
       //   PAY_ENERGY         an energy gate's payment (EDHREC cluster 310): the
       //                      counters are the engine's, paid only as a gate is
       //   OFFER_DRAW         an offered draw (EDHREC cluster 313): the choice is

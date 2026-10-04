@@ -83,7 +83,7 @@ import { aiPolicyTargetsFor, aiSingleTargetFor } from '../engine/sequencedTarget
 import { aiFightSpellTargets, aiPowerSweepTarget } from '../engine/fight';
 import { imprintedCards } from '../engine/imprintHand';
 import { aiGraveyardAuraTarget } from '../engine/reanimationAura';
-import { sequencedSpellTargetSpecs, targetPowerSweepShape } from '../engine/abilities';
+import { sequencedSpellTargetSpecs, targetPowerSweepShape, fightSpellShape } from '../engine/abilities';
 import {damagedPlayerWipeTargets} from '../engine/combatHistory';
 import {effectiveTypeLine} from '../engine/replacements';
 
@@ -1401,8 +1401,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening) is an X this seat understands.
             // EDHREC cluster 277 — and an X-count target session (Pest Infestation, Crackle, Doppelgang).
             const fixedX = fixedSpellTargetSpec(card, castState, 'ai');
+            // EDHREC cluster 320 — and a fight whose pump is the X (Primal Might).
             if (!compileAbilities(card).some(a => a.effects?.some(e => e.kind === 'token' && e.xFrom?.kind === 'entryX')) &&
-                !modalTargetSpecs(card)?.some(spec => spec?.max === 'X') && !cloneShapeOf(card)?.maxManaSpent && !graveyardVariableSpec(card) && !fixedX?.xCount) continue;
+                !modalTargetSpecs(card)?.some(spec => spec?.max === 'X') && !cloneShapeOf(card)?.maxManaSpent && !graveyardVariableSpec(card) && !fixedX?.xCount &&
+                fightSpellShape(compiledSpellEffects(card))?.power !== 'X') continue;
             proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
             // Exactly X targets (Doppelgang): no more X than there are targets worth it.
             if (fixedX?.xCount && fixedX.min === 'X') proposedX = Math.min(proposedX, fixedXPicks(castState, { ...card, xValue: proposedX }, fixedX, proposedX).length);
@@ -1482,9 +1484,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         // EDHREC — a fight spell (Bridgeworks Battle, Prey Upon): both targets by
         // policy, or hold — a pump with no kill is not worth the card.
         if (sequencedSpellTargetSpecs(card)) {
-          const fightIds = aiFightSpellTargets(gameState, 'ai', card);
+          // EDHREC cluster 320 — Primal Might's pump is the X it is cast for.
+          const fightIds = aiFightSpellTargets(gameState, 'ai', { ...card, xValue });
           if (!fightIds) continue;
-          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:fightIds,targetCardId:fightIds[0],...castChoices});
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:fightIds,targetCardId:fightIds[0],...(xValue ? { xValue } : {}),...castChoices});
           thoughts.push(`Casting ${card.name} to fight.`);
           break;
         }

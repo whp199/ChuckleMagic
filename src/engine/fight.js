@@ -39,6 +39,7 @@ import { sequencedTargetLegal, legalSequencedTargets, aiFightTarget, aiFightPair
 import { hasKeywordWithStatics } from '../services/rules';
 import { applyMutations } from './mutations';
 import { setAnnouncedModePreference } from './zoneTargets';
+import { isMainPhase } from './phases';
 
 // EDHREC cluster 135 — a collapsed modal trigger with a fight mode (Kogla and
 // Yidaro, Voracious Hydra): the engine seat takes the fight when there is a
@@ -82,6 +83,30 @@ export const fightMutations = (state, a, b, { bonusA = 0 } = {}) => {
   const hit = (from, to, amount) => ({ type: 'DAMAGE_CREATURE', cardId: to.card.instanceId, amount,
     sourceCard: sourceSnapshot(from.card), sourceSide: from.seat, sourceName: from.card.name });
   return [...(powerA > 0 ? [hit(a, b, powerA)] : []), ...(powerB > 0 ? [hit(b, a, powerB)] : [])];
+};
+
+/**
+ * EDHREC cluster 320 — a fight shape's pump as it resolves: the spell's X
+ * (Primal Might's +X/+X) and a pump only when cast in its controller's main
+ * phase (Tail Swipe — cast then, it resolves in that same main phase, the
+ * stack being empty before any phase ends).
+ */
+export const fightShapeAt = (state, shape, card, controller) => {
+  if (!shape) return shape;
+  const x = Math.max(0, Number(card?.xValue) || 0);
+  let power = shape.power === 'X' ? x : (Number(shape.power) || 0), toughness = shape.toughness === 'X' ? x : (Number(shape.toughness) || 0);
+  if (shape.mainPhasePump && state?.activePlayer === controller && isMainPhase(state?.currentPhase)) {
+    power += shape.mainPhasePump.power; toughness += shape.mainPhasePump.toughness;
+  }
+  return { ...shape, power, toughness };
+};
+
+/** Damage beyond lethal a creature would be dealt (CR 120.4a): deathtouch makes one lethal. */
+const excessOf = (state, statics, dealer, victim, amount) => {
+  const marked = Number(victim.damageMarked) || 0;
+  const lethal = hasKeywordWithStatics(dealer, 'deathtouch', statics) ? (marked > 0 ? 0 : 1)
+    : Math.max(0, effectiveStats(state, victim).toughness - marked);
+  return Math.max(0, amount - lethal);
 };
 
 const finish = (state, item, controller, ctx, card, mutations, lines) =>
@@ -159,7 +184,7 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
   // or loyalty ability (Domri, Anarch of Bolas's −2, Ulvenwald Tracker): the
   // shape and specs are the ability's, the source its permanent.
   const abilityShape = card.isAbility ? soleFightPumpAbility(card.ability) : null;
-  const shape = abilityShape || fightSpellShape(compiledSpellEffects(card));
+  const shape = fightShapeAt(state, abilityShape || fightSpellShape(compiledSpellEffects(card)), card, controller);
   const specs = (abilityShape ? sequencedTargetSpecs(card.ability) : sequencedSpellTargetSpecs(card)) || [];
   const source = card.originalCard || card;
   const label = card.isAbility ? `[Ability] "${source.name}"` : `[Spell] "${card.name}"`;
@@ -180,22 +205,37 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
   };
   const first = legalAt(0), second = legalAt(1);
   const verb = shape?.oneSided ? 'deals damage' : 'fights';
+  // Infectious Bite's "Each opponent gets a poison counter" happens whatever
+  // became of the bite's targets — and (EDHREC cluster 320) Prizefight's
+  // Treasure, The Last Agni Kai's kept red mana.
+  const after = shape?.after?.length ? toMutations({ effects: shape.after }, { controller, sourceCard: source, state }) : [];
+  // EDHREC cluster 320 — what the spell does before its fight (Smell Fear's
+  // proliferate, a human's choice included): the fight is then sized as it
+  // applies (the FIGHT mutation), after whatever that grew.
+  const before = shape?.before?.length ? toMutations({ effects: shape.before }, { controller, sourceCard: source, state }) : [];
   if (!first) {
-    return { handled: true, state: finish(state, item, controller, ctx, card, [],
+    return { handled: true, state: finish(state, item, controller, ctx, card, [...before, ...after],
       [`${label}: its creature is no longer a legal target — no ${shape?.oneSided ? 'damage' : 'pump and no fight'}.`]) };
   }
-  const pump = shape && (shape.power || shape.toughness)
-    ? [{ type: 'GRANT_TEMP', cardIds: [first.card.instanceId], tempPower: shape.power, tempToughness: shape.toughness }] : [];
-  // Infectious Bite's "Each opponent gets a poison counter" happens whatever
-  // became of the bite's second target.
-  const after = shape?.after?.length ? toMutations({ effects: shape.after }, { controller, sourceCard: source, state }) : [];
+  // EDHREC cluster 320 — Ancient Animus's +1/+1 counter, only on a legendary fighter.
+  const legendaryCounter = shape?.counterIfLegendary && /\blegendary\b/i.test(effectiveTypeLine(first.card, statics));
+  const pump = [...(shape && (shape.power || shape.toughness)
+    ? [{ type: 'GRANT_TEMP', cardIds: [first.card.instanceId], tempPower: shape.power, tempToughness: shape.toughness }] : []),
+  ...(legendaryCounter ? [{ type: 'ADD_COUNTER', cardId: first.card.instanceId, counterType: shape.counterIfLegendary, amount: 1 }] : [])];
+  const bonus = (shape?.power || 0) + (legendaryCounter ? 1 : 0);
+  if (before.length && second) {
+    const fight = { type: 'FIGHT', firstId: first.card.instanceId, secondId: second.card.instanceId,
+      firstEnteredAt: first.card.enteredAt ?? null, secondEnteredAt: second.card.enteredAt ?? null, oneSided: !!shape.oneSided, sourceName: card.name };
+    return { handled: true, state: finish(state, item, controller, ctx, card, [...before, ...pump, fight, ...after],
+      [`${label}: "${first.card.name}" ${verb} "${second.card.name}".`]) };
+  }
   if (!second) {
     const why = ids[1] ? `its second target is no longer legal — no ${shape?.oneSided ? 'damage' : 'fight'}` : `no ${shape?.oneSided ? 'target' : 'creature'} was chosen`;
-    return { handled: true, state: finish(state, item, controller, ctx, card, [...pump, ...after],
+    return { handled: true, state: finish(state, item, controller, ctx, card, [...before, ...pump, ...after],
       [`${label}: ${why}${pump.length ? `; "${first.card.name}" gets +${shape.power}/+${shape.toughness} until end of turn` : ''}.`]) };
   }
   if (shape?.oneSided) {
-    const power = Math.max(0, effectiveStats(state, first.card).power + (shape.power || 0));
+    const power = Math.max(0, effectiveStats(state, first.card).power + bonus);
     const hit = (amount) => ({ type: 'DAMAGE_CREATURE', cardId: second.card.instanceId, amount,
       sourceCard: sourceSnapshot(first.card), sourceSide: first.seat, sourceName: first.card.name });
     const hits = [];
@@ -213,11 +253,20 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
         if (excess > 0) hits.push({ type: 'CHANGE_LIFE', target: second.seat, amount: -excess, isDamage: true,
           sourceCard: sourceSnapshot(first.card), sourceSide: first.seat, sourceName: first.card.name });
       } else hits.push(hit(power));
+      // EDHREC cluster 320 — Windswift Slice's tokens for the excess damage.
+      if (shape.excessTokens && isCreatureNow(second.card, statics)) {
+        excess = excessOf(state, statics, first.card, second.card, power);
+        if (excess > 0) hits.push(...toMutations({ effects: [{ ...shape.excessTokens, amount: excess }] }, { controller, sourceCard: source, state }));
+      }
     }
     return { handled: true, state: finish(state, item, controller, ctx, card, [...pump, ...hits, ...after],
-      [`${label}: "${first.card.name}" deals ${power} damage to "${second.card.name}"${excess > 0 ? ` — ${excess} tramples over to its controller` : ''}.`]) };
+      [`${label}: "${first.card.name}" deals ${power} damage to "${second.card.name}"${excess > 0 ? (shape.excessTokens ? ` — ${excess} excess` : ` — ${excess} tramples over to its controller`) : ''}.`]) };
   }
-  const hits = fightMutations(state, first, second, { bonusA: shape?.power || 0 });
+  const hits = fightMutations(state, first, second, { bonusA: bonus });
+  // EDHREC cluster 320 — The Last Agni Kai: the excess dealt to the
+  // opponent's creature becomes that much red mana.
+  const excessMana = shape?.excessMana ? excessOf(state, statics, first.card, second.card, Math.max(0, effectiveStats(state, first.card).power + bonus)) : 0;
+  if (excessMana > 0) hits.push({ type: 'ADD_MANA', controller, mana: { [shape.excessMana]: excessMana } });
   return { handled: true, state: finish(state, item, controller, ctx, card, [...pump, ...hits, ...after],
     [`${label}: "${first.card.name}"${pump.length ? ` gets +${shape.power}/+${shape.toughness} and` : ''} ${verb} "${second.card.name}".`]) };
 };
@@ -323,7 +372,7 @@ const statsOf = (state, card) => effectiveStats(state, card);
 export const aiFightSpellTargets = (state, seat, card, ability = null) => {
   // EDHREC cluster 125 — the shared pair policy (sequencedTargets.js), the
   // bite's one-sided survival and a planeswalker's loyalty included.
-  const shape = ability ? soleFightPumpAbility(ability) : fightSpellShape(compiledSpellEffects(card));
+  const shape = fightShapeAt(state, ability ? soleFightPumpAbility(ability) : fightSpellShape(compiledSpellEffects(card)), card, seat);
   const specs = ability ? sequencedTargetSpecs(ability) : sequencedSpellTargetSpecs(card);
   return aiFightPair(state, seat, card, shape, specs);
 };
