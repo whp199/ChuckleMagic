@@ -4015,6 +4015,9 @@ const EFFECT_TEMPLATES = [
     // EDHREC cluster 302 — and the two-word keyword counters ("a double strike counter", Spectacular Showdown).
     re: new RegExp(`^put ${COUNT_RE} ((?:first|double) strike|[\\w+/-]+) counters? on (.+?)(?=${SWALLOWED_RE.source}|$)`, 'i'),
     build: (m) => {
+      // EDHREC cluster 345 — "her" and "him" are the source itself (Irma's
+      // "put a +1/+1 counter on her"), even beside a target the ability aims.
+      if (/^(?:her|him)$/i.test(String(m[3]).trim())) return { kind: 'counter', ...(/^X$/i.test(m[1]) ? { amount: 'X', xFrom: { kind: 'costX' } } : { amount: toCount(m[1]) ?? 1 }), counterType: m[2], target: 'this creature', selfRef: true };
       // EDHREC cluster 137 — "put a +1/+1 counter on target creature FOR EACH
       // Elf you control" (Immaculate Magistrate): the count is not part of the
       // recipient. A count this vocabulary cannot read ("for each permanent
@@ -4353,6 +4356,16 @@ const EFFECT_TEMPLATES = [
     // creature", "with mana value 3 or less") refuses the whole sentence.
     re: /^this (?:land|permanent|artifact|creature|enchantment) becomes a copy of (another )?target (.+?)( until end of turn)?(, except it has this ability)?$/i,
     build: (m) => (m[1] && /in your graveyard/i.test(m[2]) ? { kind: 'unparsed' } : buildBecomeCopy(`${m[1] || ''}${m[2].trim()}`, !!m[3], !!m[4]))
+  },
+  // EDHREC cluster 345 — a self-copy that keeps its own name and this
+  // ability: "you may have it become a copy of another target Dinosaur you
+  // control, except its name is Sunfrill Imitator and it has this ability"
+  // and "Irma becomes a copy of up to one other target creature you control,
+  // except her name is Irma, Part-Time Mutant and she has this ability".
+  {
+    re: /^(?:[Yy]ou may have )?(?:it|this creature|[A-Z][\w' ,-]*?) becomes? a copy of (another|up to one other) target ([A-Z][a-z]+|creature) you control, except (?:its|her|his) name is ([A-Z][\w' ,-]+?) and (?:it|she|he) has this ability\.?$/,
+    build: (m) => ({ kind: 'becomeCopyOfTarget', target: m[2] === 'creature' ? 'another creature you control' : `another ${m[2]} creature you control`, untilEndOfTurn: false, keepOwnAbility: true, keepName: true,
+      ...(/^up to one/i.test(m[1]) ? { targetMin: 0 } : {}) })
   },
   {
     // 0.8.4 S16 — an activation RESTRICTION, not an effect: "Activate only if
@@ -5235,6 +5248,11 @@ const EFFECT_TEMPLATES = [
   { re: /^those creatures gain (.+?) until your next turn\.?$/i,
     build: (m) => { const parsed = parseKeywordList(m[1]); return parsed && parsed.keywords.length && !parsed.protection.length
       ? { kind: 'massGrantUntilNextTurn', keywords: parsed.keywords } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 345 — "Then tokens you control gain indestructible until
+  // your next turn" (For the Common Good): every token, whatever its type.
+  { re: /^(?:then )?tokens you control gain (.+?) until your next turn\.?$/i,
+    build: (m) => { const parsed = parseKeywordList(m[1]); return parsed && parsed.keywords.length && !parsed.protection.length
+      ? { kind: 'massGrantUntilNextTurn', keywords: parsed.keywords, tokensOnly: true } : { kind: 'unparsed' }; } },
   // EDHREC cluster 337 — "Non-Angel creatures you control gain indestructible
   // until your next turn" (Emeria's Call): every one but the excluded type.
   { re: /^[Nn]on-([A-Z][a-z]+) creatures you control gain (.+?) until your next turn\.?$/,
@@ -8356,6 +8374,12 @@ const parseSentence = (sentence, depth = 0) => {
   // it's legendary in addition to its other types."
   { const becomes = sentence.match(/^you may have ([A-Z][\w' ,-]*?|this creature) become a copy of it until end of turn, except its name is ([A-Z][\w' ,-]+?) and it['’]s legendary in addition to its other types\.?$/);
     if (becomes) return [{ kind: 'becomeCopyOfSubject', on: becomes[1], keepName: becomes[2], legendary: true, untilEndOfTurn: true, optional: true, raw: sentence }]; }
+  // EDHREC cluster 345 — Sunfrill Imitator: "you may have it become a copy of
+  // another target Dinosaur you control, except its name is Sunfrill Imitator
+  // and it has this ability" — the "may" is the target's: none chosen, no copy.
+  { const mayCopy = sentence.match(/^you may have (?:it|this creature) become a copy of another target ([A-Z][a-z]+|creature) you control, except its name is ([A-Z][\w' ,-]+?) and it has this ability\.?$/);
+    if (mayCopy) return [{ kind: 'becomeCopyOfTarget', target: mayCopy[1] === 'creature' ? 'another creature you control' : `another ${mayCopy[1]} creature you control`,
+      untilEndOfTurn: false, keepOwnAbility: true, keepName: true, targetMin: 0, raw: sentence }]; }
   // EDHREC cluster 329 — the Treasure makers.
   // "you and target opponent each create a Treasure token" (Bloodroot
   // Apothecary), "that attacking player creates a Treasure token" (Jolene,
@@ -13807,7 +13831,9 @@ const MODAL_HEAD_RE = /^choose (one|two|three|one or more|one or both|any number
 // 0.8.1 — and the ACTIVATED form, "Sacrifice another Serpent: Choose one —"
 // (Koma, Cosmos Serpent): the separator is a colon, and the colon travels
 // on the condition so classifyModal reads a cost rather than a trigger.
-const MODAL_ABILITY_HEAD_RE = /^(.*\S)\s*([,:])\s*choose (one|two|three|one or more|one or both|any number|up to one|up to two)( that hasn't been chosen this turn)?\s*[—–-]?\s*\.?$/i;
+// EDHREC cluster 345 — and "that hasn't been chosen" with no "this turn"
+// (Silent Hallcreeper): each mode once for as long as the object stays.
+const MODAL_ABILITY_HEAD_RE = /^(.*\S)\s*([,:])\s*choose (one|two|three|one or more|one or both|any number|up to one|up to two)( that hasn't been chosen(?: this turn)?)?\s*[—–-]?\s*\.?$/i;
 // Akroma's Will and Jeska's Will: "Choose one. If you control a commander as
 // you cast this spell, you may choose both instead."
 const MODAL_HEAD_COMMANDER_RE = /^choose (one|two)\.\s*if you control (?:a|your) commander[^.]*\.?$/i;
@@ -13899,7 +13925,7 @@ const groupModalClauses = (clauses) => {
       // EDHREC cluster 135 — "choose up to one": no mode is forced.
       ...(/^up to\b/i.test(matched[asAbility ? 3 : 1] || '') ? { upTo: true } : {}),
       bothIfCommander: !!withCommander,
-      ...(asAbility?.[4]?{modeOncePerTurn:true}:{}),
+      ...(asAbility?.[4]?{modeOncePerTurn:true,...(!/this turn/i.test(asAbility[4])?{modeOnceEver:true}:{})}:{}),
       modes
     });
     i = j - 1;
@@ -14477,7 +14503,7 @@ const classifyModal = (clause, card, index) => {
     ...(clause.entwine ? { entwine: true } : {}),
     ...(clause.spree ? { spree: true, modeCosts: [...clause.modeCosts] } : {}),
     ...(clause.tiered ? { tiered: true } : {}),
-    ...(clause.modeOncePerTurn?{modeOncePerTurn:true}:{}),
+    ...(clause.modeOncePerTurn?{modeOncePerTurn:true,...(clause.modeOnceEver?{modeOnceEver:true}:{})}:{}),
     // EDHREC cluster 130 — a mode that may be chosen more than once appears
     // that many times (CR 700.2d): printed mode i, taken the k-th time, is
     // index i*copies+k, so every later reader sees distinct modes.
@@ -15650,7 +15676,8 @@ const legalForFilter = (filter) => {
   const attacking = /\battacking\b/.test(want), blocking = /\bblocking\b/.test(want);
   // EDHREC cluster 330 — a creature type before the noun, as printed ("target
   // Merfolk creature", Merfolk Sovereign).
-  const kind = String(filter || '').match(/^(?:target )?([A-Z][a-z]+) creatures?\b/);
+  // EDHREC cluster 345 — and after "another" ("another target Dinosaur", Sunfrill Imitator).
+  const kind = String(filter || '').match(/^(?:target |another )?([A-Z][a-z]+) creatures?\b/);
   const subtypeWord = kind && !['Legendary', 'Creature', 'Artifact', 'Target', 'Another', 'Other', 'Each', 'Nontoken', 'Attacking', 'Blocking', 'Tapped', 'Untapped'].includes(kind[1]) ? kind[1].toLowerCase() : null;
   return (c, staticsMap = null) => {
     if ((attacking || blocking) && !((attacking && c?.attacking) || (blocking && c?.blocking))) return false;
@@ -17798,7 +17825,7 @@ export const triggerTargetSpec = (ability, source = null) => {
   // EDHREC cluster 296 — counters of several kinds put on ONE target by one
   // sentence ("two +1/+1 counters and a flying counter on target attacking
   // creature", Guide of Souls) are one target.
-  const targeted = (ability?.effects || []).filter(e => TARGETING_KINDS[e.kind] && e.target && !/^(?:it|that creature|that permanent)$/i.test(String(e.target).trim()))
+  const targeted = (ability?.effects || []).filter(e => TARGETING_KINDS[e.kind] && e.target && !e.selfRef && !/^(?:it|that creature|that permanent)$/i.test(String(e.target).trim()))
     .filter((e, i, all) => e.kind !== 'counter' || all.findIndex(o => o.kind === 'counter' && o.raw === e.raw && o.target === e.target) === i)
     // EDHREC cluster 318 — damage keeps its whole phrase, and one that names
     // no target ("each opponent", Thundering Raiju) aims at nothing.
@@ -19103,6 +19130,14 @@ export const toMutations = (ability, ctx = {}) => {
           }
           return (typeof amount === 'number' && Number.isFinite(amount)) ? amount : null;
         };
+        // EDHREC cluster 345 — a count of the board an earlier atom of this
+        // same ability adds to ("Create X tokens … You gain 1 life for each
+        // token you control", For the Common Good) is read as it applies.
+        const effectsSoFar = (ability?.effects || []).slice(0, Math.max(0, (ability?.effects || []).indexOf(e)));
+        if (e.xFrom?.kind === 'count' && e.xFrom.zone === 'battlefield' && effectsSoFar.some(a => ['token', 'tokenCopyOfTarget'].includes(a.kind))) {
+          for (const side of sides) out.push({ type: 'CHANGE_LIFE', target: side, amount: e.sign ?? 1, liveCount: { xFrom: e.xFrom, per: e.per ?? 1, sign: e.sign ?? 1, controller } });
+          break;
+        }
         for (const side of sides) {
           const amount = amountFor(side);
           if (amount === null) break;
@@ -20718,7 +20753,7 @@ export const toMutations = (ability, ctx = {}) => {
           // on the Aura's own entry trigger, whose subject is the Aura (Kitnap).
           const host = /^(?:equipped|enchanted) creature$/i.test(e.target || '')
             ? ((state && sourceCard?.instanceId && findPermanent(state, sourceCard.instanceId)?.card?.attachedTo) || null) : null;
-          const recipient = targetId || host || (subjectRef ? ctx.subject?.instanceId || sourceCard?.attachedTo : sourceCard?.instanceId);
+          const recipient = e.selfRef ? sourceCard?.instanceId : targetId || host || (subjectRef ? ctx.subject?.instanceId || sourceCard?.attachedTo : sourceCard?.instanceId);
           // EDHREC cluster 130 — an X read from its where-tail; cluster 137 —
           // per unit of a "for each" count, and the entering creature's power
           // for "it" (the subject).
@@ -21196,8 +21231,9 @@ export const toMutations = (ability, ctx = {}) => {
         const statics = computeStatics(state);
         // EDHREC cluster 337 — but none of the excluded type (Emeria's Call's non-Angels).
         const ids = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
-          .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+          .filter(c => !c.phasedOut && (e.tokensOnly ? !!c.isToken : /\bcreature\b/i.test(effectiveTypeLine(c, statics))) &&
             (!e.exceptType || !creatureTypeNames(c, statics).includes(e.exceptType))).map(c => c.instanceId);
+        if (e.tokensOnly) { out.push({ type: 'GRANT_UNTIL_NEXT_TURN', tokensOfSeat: true, flags: e.keywords, controller, sourceName: sourceCard?.name || null }); break; }
         if (!ids.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": no creatures to gain ${e.keywords.join(', ')}.` }); break; }
         out.push({ type: 'GRANT_UNTIL_NEXT_TURN', cardIds: ids, flags: e.keywords, controller, sourceName: sourceCard?.name || null });
         break;
@@ -21343,7 +21379,9 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({
           type: 'BECOME_COPY', cardId: sourceCard.instanceId, sourceId: targetId,
           untilEndOfTurn: !!e.untilEndOfTurn,
-          keepOwnAbilityText: e.keepOwnAbility ? (ability?.raw || null) : null
+          keepOwnAbilityText: e.keepOwnAbility ? (ability?.raw || null) : null,
+          // EDHREC cluster 345 — and its own name (Sunfrill Imitator, Irma).
+          ...(e.keepName ? { shape: { keepName: true } } : {})
         });
         break;
       }

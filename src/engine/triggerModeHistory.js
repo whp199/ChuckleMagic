@@ -10,10 +10,14 @@ export const triggerModeSource=item=>{
  return {sourceId:source.instanceId,enteredAt:source.enteredAt??null,abilityId:item.card.ability.id};
 };
 const sameSource=(a,b)=>a.sourceId===b.sourceId&&a.enteredAt===b.enteredAt&&a.abilityId===b.abilityId;
+// EDHREC cluster 345 — a choice made "that hasn't been chosen" with no "this
+// turn" (Silent Hallcreeper) is kept for as long as the object stays; a new
+// visit to the battlefield has a different enteredAt and gets fresh choices.
 export const usedTriggerModes=(state,source)=>
- (state.chosenTriggerModes||[]).filter(row=>row.turn===turnKey(state)&&sameSource(row,source)).map(row=>row.mode);
+ (state.chosenTriggerModes||[]).filter(row=>(row.ever||row.turn===turnKey(state))&&sameSource(row,source)).map(row=>row.mode);
 export const rememberTriggerMode=(state,item,mode)=>{
  if(!item.card.ability.modeOncePerTurn)return state;
  const turn=turnKey(state),source=triggerModeSource(item);
- return {...state,chosenTriggerModes:[...(state.chosenTriggerModes||[]).filter(row=>row.turn===turn),{...source,turn,mode}]};
+ return {...state,chosenTriggerModes:[...(state.chosenTriggerModes||[]).filter(row=>row.ever||row.turn===turn),
+  {...source,turn,mode,...(item.card.ability.modeOnceEver?{ever:true}:{})}]};
 };

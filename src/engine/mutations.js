@@ -3038,7 +3038,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // ordinal) and by a zone change — never by the end-of-turn sweep.
         case 'GRANT_UNTIL_NEXT_TURN': {
           const seat = asSeat(mut.controller || controller, 'ai');
-          const ids = new Set(mut.cardIds || []);
+          // EDHREC cluster 345 — "tokens you control", read as it applies, so
+          // the copies the same spell just made are among them (For the Common Good).
+          const ids = new Set(mut.tokensOfSeat ? (updated[zoneKey(seat, 'Battlefield')] || []).filter(c => c.isToken && !c.phasedOut).map(c => c.instanceId) : (mut.cardIds || []));
           const flags = (mut.flags || []).map(k => String(k).toLowerCase());
           if (!ids.size || !flags.length) break;
           const expiresAtTurn = windowExpiry(updated, seat, 'endOfNextTurn');
@@ -3355,7 +3357,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         }
 
         case 'CHANGE_LIFE': {
-          const { target, amount } = mut;
+          const { target } = mut;
+          // EDHREC cluster 345 — a count read as it applies (For the Common Good).
+          const live = mut.liveCount ? resolveXAmount(mut.liveCount.xFrom, { state: updated, controller: mut.liveCount.controller }) : null;
+          const amount = mut.liveCount ? (Number.isFinite(live) ? mut.liveCount.sign * mut.liveCount.per * live + 0 : 0) : mut.amount;
           if (!target || !amount) break;
           // ANY seat id charges that seat; the legacy capitalised tokens
           // ('Player', 'AI') still read, and anything else is the player's —

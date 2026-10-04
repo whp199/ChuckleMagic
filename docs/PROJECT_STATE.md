@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.72.0: cluster 345 — Copies (2026-10-04).**
+[The milestone](milestones/edhrec-copies-345.md): Silent Hallcreeper's modes
+chosen once for as long as it stays, For the Common Good's copies with its
+token grant and life counting them, Sunfrill Imitator's may-copy that keeps
+its name and ability, and Irma's up-to-one copy with a counter on her. Top
+3,000 2,786 → 2,788 executable, 5,504 → 5,506 served rows; top 5,000 4,286 →
+4,290 and 8,652 → 8,656. 15,753 passing tests plus one expected failure across
+902 files; the browser drive and a four-seat Practice game (163 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 346.
+
 **Development checkpoint after 0.72.0: cluster 344 — Manlands and base sizes
 (2026-10-04).** [The milestone](milestones/edhrec-manlands-344.md): Manlands
 that grow with X (Lair of the Hydra, Cactus Preserve) or carry a quoted attack
