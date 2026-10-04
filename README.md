@@ -10,7 +10,20 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.69.0 — Chapters and Comebacks** brings combat damage payoffs (Ikra
+Version **0.70.0 — Blocks and Bounties** brings Treasure makers (Bloodroot
+Apothecary, Ancient Adamantoise, Bottle-Cap Blast, Beza, the Bounding Spring,
+Cloud, Ex-SOLDIER, Jolene, the Plunder Queen, Kheru Goldkeeper); blocking
+restrictions (K-9, Mark I, Merfolk Sovereign, Gingerbrute, Hungering Hydra,
+Azure Beastbinder, Locke, Treasure Hunter, Norman Osborn) and "must be blocked
+if able" with the other block requirements (Anzrag, the Quake-Mole, The
+Masamune, Khârn the Betrayer, Shifting Sliver, Serpent of Yawning Depths, The
+Black Gate, Legion Loyalist, Frontline Medic, Frontier Warmonger); counter
+payoffs (Nadir Kraken, Oakhollow Village, Forge of Heroes, Emiel the Blessed,
+Deepglow Skate); and copies (Skyclave Relic, Nullpriest of Oblivion, Sarkhan,
+Soul Aflame, Machine God's Effigy, Flesh Duplicate, Estrid's Invocation)
+([release notes](docs/milestones/blocks-and-bounties-0700.md)).
+
+Version 0.69.0 — Chapters and Comebacks brought combat damage payoffs (Ikra
 Shidiqi, the Usurper, Waterbender Ascension, Xyris, the Writhing Storm, RMS
 Titanic, Vexing Radgull, Spawning Kraken); Saga chapters (One Ring to Rule
 Them All, Phyrexian Scriptures, The Mending of Dominaria, The Eldest Reborn,
@@ -198,9 +211,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.69.0 includes Commander rules clusters 109–328, the card menu, the
+Version 0.70.0 includes Commander rules clusters 109–333, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/chapters-and-comebacks-0690.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/blocks-and-bounties-0700.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

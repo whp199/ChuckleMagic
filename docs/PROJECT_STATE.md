@@ -1,5 +1,20 @@
 # ChuckleMagic — Project State
 
+**Release 0.70.0 — Blocks and Bounties (2026-10-04).** [The release
+notes](milestones/blocks-and-bounties-0700.md): clusters 329 (Treasure
+makers), 330 (blocking restrictions), 331 (counter payoffs), 332 (copies) and
+333 (blocking restrictions II). Validation: 15,545 passing tests plus one
+expected failure across 890 files. All ten browser flows pass; every cluster's
+four-seat Practice game passed with zero stalls or validator refusals. Lint
+has no errors and one existing hook warning; build and included-precon checks
+pass. The coverage comparisons have no card or ability regressions. The top
+5,000 goes from 4,236 to 4,256 executable buckets and from 8,548 to 8,589
+served rows. The fixed top 1,000 has 995/1,000 executable buckets and
+1,822/1,822 served rows; the top 3,000 has 2,779/3,000 and 5,485/5,906; the
+presets 546/553 and 987/993; the supplied corpus 300/310 and 553/584.
+Publication status is in release/STATUS-0.70.0.md. Next: clusters 334–338
+toward 0.71.0.
+
 **Development checkpoint after 0.69.0: cluster 333 — Blocking restrictions II
 (2026-10-04).** [The milestone](milestones/edhrec-blocking-333.md): "must be
 blocked if able" (Anzrag, the Quake-Mole; The Masamune's attacking host) and
