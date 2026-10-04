@@ -52,6 +52,8 @@ export const policySearchPicks = (state, seat, legal, spec) => {
 export const policySearchMutation = (seat, spec, sourceName) => ({
   type: 'SEARCH_LIBRARY_POLICY', controller: seat, filter: spec.filter, destination: spec.destination,
   tapped: !!spec.tapped, amount: spec.amount || 1, reveal: !!spec.reveal, sourceName: sourceName || null,
+  // EDHREC cluster 319 — a "may search", which an opponent's Opposition Agent declines.
+  ...(spec.optional ? { optional: true } : {}),
   ...(spec.landDestination ? { landDestination: spec.landDestination, landTapped: !!spec.landTapped } : {})
 });
 

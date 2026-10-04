@@ -19,7 +19,7 @@ import { ownerOf } from './ownership';
 import { canTarget } from './targeting';
 import { seatsOf, zoneKey, asSeat, allOf, seatOfPermanent, opponentsOf, seatIsAi, seatIsHuman, labelFor } from './seats';
 import { chooseOpponent } from './threat';
-import { searchableCards } from './searchHosers';
+import { searchableCards, searchAgentOf } from './searchHosers';
 
 // Four-seat series, step 1D: every zone below is reached through the seat
 // vocabulary, every human/AI fork asks the seat RECORD (`seatIsHuman`, never
@@ -707,7 +707,10 @@ export const EFFECT_REGISTRY = [
       const nameLower = (item.card.name || '').toLowerCase();
       const kicked = item.card.isKicked || false;
 
-      if (seatIsHuman(state, controller)) {
+      // EDHREC cluster 319 — under an opponent's Opposition Agent the search is
+      // the policy's below, and its finds are exiled for the Agent's controller.
+      const agent = searchAgentOf(state, asSeat(controller, 'ai'));
+      if (seatIsHuman(state, controller) && !agent) {
         // The player picks via the library-search modal
         let slotConfig;
         if (nameLower.includes('grow from the ashes')) {
@@ -767,8 +770,11 @@ export const EFFECT_REGISTRY = [
       }
 
       const mutations = [{type:'LIBRARY_SEARCHED',controller},{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves. ${labelFor(controller)} searches its library...` }];
+      if (agent) [...toBattlefield, ...toHand].forEach(land => mutations.push({ type: 'AGENT_EXILE', cardId: land.instanceId, owner: asSeat(controller, 'ai'), agent }));
+      else {
       toBattlefield.forEach(land => mutations.push({ type: 'MOVE_CARD', cardId: land.instanceId, to: 'battlefield', controller, tapped: true, summoningSickness: false }));
       toHand.forEach(land => mutations.push({ type: 'MOVE_CARD', cardId: land.instanceId, to: 'hand', controller }));
+      }
       mutations.push({ type: 'SHUFFLE_LIBRARY', controller });
       return { mutations };
     }
@@ -796,7 +802,7 @@ export const EFFECT_REGISTRY = [
       const pretty = subtype[0].toUpperCase() + subtype.slice(1);
       const displayName = source.name || item.card.name;
 
-      if (seatIsHuman(state, controller)) {
+      if (seatIsHuman(state, controller) && !searchAgentOf(state, asSeat(controller, 'ai'))) {
         return {
           requests: [{
             type: 'search',
@@ -815,11 +821,14 @@ export const EFFECT_REGISTRY = [
         return { mutations: [{type:'LIBRARY_SEARCHED',controller},{ type: 'LOG_MESSAGE', message: `"${displayName}" ETB: ${labelFor(controller)} searches its library but finds no ${pretty} card (fails to find).` }, { type: 'SHUFFLE_LIBRARY', controller }] };
       }
       const pick = matches[0];
+      // EDHREC cluster 319 — an opponent's Opposition Agent exiles the find for its controller.
+      const agent = searchAgentOf(state, asSeat(controller, 'ai'));
       return {
         mutations: [
           {type:'LIBRARY_SEARCHED',controller},
+          ...(agent ? [{ type: 'AGENT_EXILE', cardId: pick.instanceId, owner: asSeat(controller, 'ai'), agent }] : [
           { type: 'LOG_MESSAGE', message: `"${displayName}" ETB: ${labelFor(controller)} searches its library for "${pick.name}" and puts it into its hand.` },
-          { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand', controller },
+          { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand', controller }]),
           { type: 'SHUFFLE_LIBRARY', controller }
         ]
       };
@@ -855,7 +864,7 @@ export const EFFECT_REGISTRY = [
         ? [{ type: 'CHANGE_LIFE', target: controller, amount: -lifeCost }]
         : [];
 
-      if (seatIsHuman(state, controller)) {
+      if (seatIsHuman(state, controller) && !searchAgentOf(state, asSeat(controller, 'ai'))) {
         return {
           requests: [{
             type: 'fetchSearch',
@@ -883,7 +892,11 @@ export const EFFECT_REGISTRY = [
         { type: 'LOG_MESSAGE', message: `${who} sacrifices "${source.name}" to search its library for a ${subtypeLabel} card.` },
         ...lifeMutation
       ];
-      if (found) {
+      // EDHREC cluster 319 — an opponent's Opposition Agent exiles the find for its controller.
+      const agent = searchAgentOf(state, asSeat(controller, 'ai'));
+      if (found && agent) {
+        mutations.push({ type: 'AGENT_EXILE', cardId: found.instanceId, owner: asSeat(controller, 'ai'), agent });
+      } else if (found) {
         mutations.push({ type: 'MOVE_CARD', cardId: found.instanceId, to: 'battlefield', controller, tapped: !isTrueFetch(source), summoningSickness: false });
         mutations.push({ type: 'LOG_MESSAGE', message: `${who} puts "${found.name}" onto the battlefield${isTrueFetch(source) ? '' : ' tapped'}.` });
       } else {
@@ -1485,7 +1498,7 @@ export const EFFECT_REGISTRY = [
         ? `To Battlefield (Basic land${spec.tapped ? ', tapped' : ''})`
         : `To Battlefield (${spec.subtype}${spec.tapped ? ', tapped' : ''})`;
 
-      if (seatIsHuman(state, controller)) {
+      if (seatIsHuman(state, controller) && !searchAgentOf(state, asSeat(controller, 'ai'))) {
         return {
           requests: [{
             type: 'search',
@@ -1525,7 +1538,9 @@ export const EFFECT_REGISTRY = [
           ? `"${source.name}": ${labelFor(controller)} searches its library and puts ${found.map(c => `"${c.name}"`).join(', ')} onto the battlefield${spec.tapped ? ' tapped' : ''}.`
           : `"${source.name}": ${labelFor(controller)} searches its library but finds no matching land.`
       }];
-      found.forEach(c => mutations.push({
+      // EDHREC cluster 319 — an opponent's Opposition Agent exiles the finds for its controller.
+      const agent = searchAgentOf(state, asSeat(controller, 'ai'));
+      found.forEach(c => mutations.push(agent ? { type: 'AGENT_EXILE', cardId: c.instanceId, owner: asSeat(controller, 'ai'), agent } : {
         type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield',
         controller, tapped: spec.tapped, summoningSickness: false
       }));

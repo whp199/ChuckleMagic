@@ -121,7 +121,7 @@ import {deathDestination,deathExileCard} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount, toMutations, GRANTABLE_KEYWORDS } from './abilities';
 import { policySearchPicks, searchPlacementOf } from './searchPolicy';
-import { searchLimitOf, searchableCards, searchLimitLine } from './searchHosers';
+import { searchLimitOf, searchableCards, searchLimitLine, searchAgentOf, agentPermission, agentExileLine, agentDeclineLine } from './searchHosers';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
 // stamp (Oko's +1) and its restore; imports only seats.js.
@@ -4372,6 +4372,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 319 — a find Opposition Agent exiles from its owner's
+        // library, playable by the Agent's controller (the registry's searches).
+        case 'AGENT_EXILE': {
+          const owner = asSeat(mut.owner, null), libKey = zoneKey(owner, 'Library');
+          const pick = (updated[libKey] || []).find(c => c.instanceId === mut.cardId);
+          if (!pick || !mut.agent) break;
+          updated[libKey] = updated[libKey].filter(c => c.instanceId !== mut.cardId);
+          const exKey = zoneKey(owner, 'Exile');
+          updated[exKey] = [...(updated[exKey] || []), { ...pick, castPermission: agentPermission(mut.agent) }];
+          logs.push(agentExileLine(mut.agent, owner, pick));
+          break;
+        }
+
         // EDHREC cluster 317 — "Each opponent loses all counters" (Final Act).
         case 'CLEAR_PLAYER_COUNTERS': {
           const side = asSeat(mut.target, null), had = playerCountersOf(updated, side);
@@ -5739,6 +5752,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const seat = asSeat(mut.controller || controller, 'ai');
           const libKey = zoneKey(seat, 'Library');
           const library = updated[libKey] || [];
+          // EDHREC cluster 319 — under an opponent's Opposition Agent every
+          // find is exiled for its controller, and a "may search" is declined.
+          const agent = searchAgentOf(updated, seat);
+          if (agent && mut.optional) { logs.push(agentDeclineLine(agent, seat)); break; }
           // EDHREC cluster 316 — Aven Mindcensor's top four, Ashiok's lock.
           const limit = searchLimitOf(updated, seat, seat, asSeat(controller, 'ai'));
           if (limit) logs.push(searchLimitLine(limit, labelFor(seat)));
@@ -5755,6 +5772,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           }
           for (const pick of picks) {
             if (mut.reveal) logs.push(`${labelFor(seat)} reveals "${pick.name}" from their library.`);
+            if (agent) {
+              const exKey = zoneKey(seat, 'Exile');
+              updated[exKey] = [...(updated[exKey] || []), { ...pick, castPermission: agentPermission(agent) }];
+              logs.push(agentExileLine(agent, seat, pick));
+              continue;
+            }
             // EDHREC cluster 314 — a land find may have a destination of its own.
             const { destination, tapped } = searchPlacementOf(mut, pick);
             if (destination === 'battlefield') {

@@ -17,7 +17,9 @@ const requestFields = ['card', 'newStack', 'mode', 'lookedIds', 'slotConfig', 's
   // EDHREC cluster 107 — the searcher's graveyard was a second pool (Finale of Devastation).
   'alsoGraveyard',
   // EDHREC cluster 315 — a find exiled face down (Praetor's Grasp).
-  'faceDownExile'];
+  'faceDownExile',
+  // EDHREC cluster 319 — the player whose search an Opposition Agent controlled.
+  'searchedBy'];
 
 /** Complete an already selected library search/look without lifting its cards
  * out of the source library until every mandatory entry choice is answered.
@@ -61,7 +63,9 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   before={...before,stack:request.newStack||state.stack};
   // EDHREC cluster 315 — searching another player's library is not that
   // player searching theirs: only a search of one's own is recorded.
-  if(request.mode!=='lookPick'&&!request.declined&&request.libraryOwner===controller)before=applyMutations(before,[{type:'LIBRARY_SEARCHED',controller}],controller,ctx);
+  // EDHREC cluster 319 — under Opposition Agent the searching player is the owner.
+  const searchedBy = request.searchedBy ? asSeat(request.searchedBy, controller) : request.libraryOwner === controller ? controller : null;
+  if(request.mode!=='lookPick'&&!request.declined&&searchedBy)before=applyMutations(before,[{type:'LIBRARY_SEARCHED',controller:searchedBy}],controller,ctx);
   const entrants = candidates.filter(card => !plan.blockedIds.includes(card.instanceId));
   const enteringIds = new Set(entrants.map(card => card.instanceId));
   const blocked = candidates.filter(card => !enteringIds.has(card.instanceId));

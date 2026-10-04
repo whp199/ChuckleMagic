@@ -127,7 +127,7 @@ import { putCandidates, putRidersOf, aiPutPick, handPutWalkShape } from './handP
 import { resolveHandPutWalk } from './handPutWalk';
 import { resolveSplitSearch } from './splitSearch';
 import { staticConditionHolds } from './staticConditions';
-import { searchLimitOf, searchableCards, searchLimitLine } from './searchHosers';
+import { searchLimitOf, searchableCards, searchLimitLine, searchAgentOf, agentSearchSpec, agentPermission, agentExileLine, agentDeclineLine } from './searchHosers';
 import { soleOpponentReanimate } from './opponentReanimationShape';
 import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
@@ -335,7 +335,8 @@ const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, pr
   // exiled face down that its searcher may play (Praetor's Grasp).
   ...(libraryOwner && libraryOwner !== seat ? { libraryOwner } : {}),
   ...(spec.destination === 'exile' ? { faceDownExile: !!spec.faceDown, hideawayOf: sourceId,
-    ...(spec.exilePlay ? { grantPermission: { by: seat, free: false, includeLands: true, sourceName } } : {}) } : {}),
+    ...(spec.agent ? { grantPermission: agentPermission(spec.agent), searchedBy: libraryOwner || seat }
+      : spec.exilePlay ? { grantPermission: { by: seat, free: false, includeLands: true, sourceName } } : {}) } : {}),
   afterSearchEffects,
   spellController:controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
   // 0.4.2 Y3 — a tutor's life rider ("You lose 2 life") rides the
@@ -351,7 +352,8 @@ const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, pr
   ...((spec.zones || []).includes('graveyard') ? { alsoGraveyard: true } : {}),
   slotConfig: [{
     id: spec.destination,
-    label: spec.landDestination ? `${SEARCH_SLOT_LABELS[spec.destination] || 'Chosen'} (a land onto the battlefield${spec.landTapped ? ' tapped' : ''})` : SEARCH_SLOT_LABELS[spec.destination] || 'Chosen',
+    label: spec.agent ? `Exile ("${spec.agent.name}": you may play it)`
+      : spec.landDestination ? `${SEARCH_SLOT_LABELS[spec.destination] || 'Chosen'} (a land onto the battlefield${spec.landTapped ? ' tapped' : ''})` : SEARCH_SLOT_LABELS[spec.destination] || 'Chosen',
     // EDHREC cluster 314 — Archdruid's Charm: a land find is moved to the
     // battlefield as the search completes (searchPolicy.js routeLandFinds).
     ...(spec.landDestination ? { landTo: spec.landDestination } : {}),
@@ -1538,7 +1540,10 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai', owner = s
     battlefield: zoneKey(searcher, 'Battlefield'), life: zoneKey(searcher, 'Life'), label: labelFor(searcher),
     exile: zoneKey(owner, 'Exile'), whose: owner === searcher ? 'their' : `${labelFor(owner)}'s`
   };
-  const searched = owner === searcher ? [{type:'LIBRARY_SEARCHED',controller:searcher}] : [];
+  // EDHREC cluster 319 — under Opposition Agent the searching player is the
+  // library's owner and its controller only chooses.
+  const searched = owner === searcher || spec.agent ? [{type:'LIBRARY_SEARCHED',controller:owner}] : [];
+  const searchingSeat = spec.agent ? owner : searcher;
   let popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
   const library = popped[Z.library] || [];
   const admits = (c) => matchesSearchFilter(c, spec.filter,computeStatics(state)) &&
@@ -1547,9 +1552,9 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai', owner = s
   // the searcher's graveyard is a second pool for the same pick.
   const fromGraveyard = (spec.zones || []).includes('graveyard') ? (popped[Z.graveyard] || []).filter(admits) : [];
   // EDHREC cluster 316 — Aven Mindcensor's top four, Ashiok's lock (engine/searchHosers.js).
-  const limit = searchLimitOf(popped, searcher, owner, item.controller);
-  const legal = [...searchableCards(popped, searcher, owner, item.controller).filter(admits), ...fromGraveyard];
-  const logs = [...popped.logHistory, ...(limit ? [searchLimitLine(limit, Z.label)] : [])];
+  const limit = searchLimitOf(popped, searchingSeat, owner, item.controller);
+  const legal = [...searchableCards(popped, searchingSeat, owner, item.controller).filter(admits), ...fromGraveyard];
+  const logs = [...popped.logHistory, ...(limit ? [searchLimitLine(limit, labelFor(searchingSeat))] : [])];
 
   // The life-loss instruction still happens when no card can be found.
   if (spec.lifeCost > 0) {
@@ -1620,9 +1625,10 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai', owner = s
       // searcher only (engine/hideaway.js), and playable by them while it
       // stays exiled; the log never names it.
       const source = card.originalCard || card, sourceName = source.name;
+      // EDHREC cluster 319 — Opposition Agent's exile: face up, playable by its controller.
       updated[Z.exile] = [...(updated[Z.exile] || []), { ...(spec.faceDown ? hiddenAwayCard(pick, source.instanceId, searcher) : pick),
-        ...(spec.exilePlay ? { castPermission: { by: searcher, free: false, includeLands: true, sourceName } } : {}) }];
-      logs.push(`${Z.label} searches ${Z.whose} library and exiles a card${spec.faceDown ? ' face down' : ''} ("${sourceName}").`);
+        ...(spec.agent ? { castPermission: agentPermission(spec.agent) } : spec.exilePlay ? { castPermission: { by: searcher, free: false, includeLands: true, sourceName } } : {}) }];
+      logs.push(spec.agent ? agentExileLine(spec.agent, owner, pick) : `${Z.label} searches ${Z.whose} library and exiles a card${spec.faceDown ? ' face down' : ''} ("${sourceName}").`);
     } else if (placed.destination === 'hand') {
       updated[Z.hand] = [...(updated[Z.hand] || []), pick];
       logs.push(`${Z.label} searches their library and puts a card into their hand.`);
@@ -7389,12 +7395,34 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // EDHREC cluster 153 — "each opponent may search" (Boldwyr
         // Heavyweights): the controller's opponents only.
         const seats = spec.scope === 'opponents' ? apnapOrder(state).filter(s => opponentsOf(state, controller).includes(s)) : apnapOrder(state);
-        const human = seats.find(s => seatIsHuman(state, s)) || null;
+        // EDHREC cluster 319 — a human whose search an engine seat's Opposition
+        // Agent controls searches by policy too (the applier exiles for it).
+        const human = seats.find(s => seatIsHuman(state, s) && !(searchAgentOf(state, s) && !seatIsHuman(state, searchAgentOf(state, s).chooser))) || null;
         const policies = seats.filter(s => s !== human).map(s => policySearchMutation(s, spec, sourceName));
         if (human) return { handled: true, requests: [humanRequest(human, [...riderMutations, ...policies])] };
         const popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
         const searchedAll = applyMutations(popped, [...riderMutations, ...policies], controller, { ...ctx });
         return { handled: true, state: finishSearchSpell(searchedAll, card, controller, afterSearchEffects, ctx) };
+      }
+
+      // EDHREC cluster 319 — Opposition Agent: an opponent's Agent makes the
+      // choices of a search of the searcher's own library (its controller
+      // through the same search window, over the searcher's library), and
+      // every find is exiled for the Agent's controller to play.
+      const agent = searchAgentOf(state, searcher, libraryOwner || searcher);
+      // A "may search" under it is declined (Path to Exile's land): every
+      // find would go to the Agent's controller.
+      if (agent && spec.optional) {
+        const popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
+        const withRiders = riderMutations.length > 0 ? applyMutations(popped, riderMutations, controller, { ...ctx }) : popped;
+        return { handled: true, state: finishSearchSpell({ ...withRiders, logHistory: [...withRiders.logHistory, agentDeclineLine(agent, searcher)] }, card, controller, afterSearchEffects, ctx) };
+      }
+      if (agent) {
+        const agentSpec = agentSearchSpec(spec, agent);
+        if (seatIsHuman(state, agent.chooser)) return { handled: true, requests: [humanSearchRequest({ spec: agentSpec, seat: agent.chooser, controller, sourceName, ctx, state,
+          preMutations: riderMutations, afterSearchEffects, libraryOwner: searcher, sourceId: (card.originalCard || card).instanceId })] };
+        const agentState = riderMutations.length > 0 ? applyMutations(state, riderMutations, controller, { ...ctx }) : state;
+        return { handled: true, state: resolveAiSearch(agentState, item, agentSpec, ctx, agent.chooser, searcher) };
       }
 
       if (seatIsHuman(state, searcher)) return { handled: true, requests: [humanRequest(searcher, riderMutations)] };

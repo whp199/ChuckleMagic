@@ -5446,8 +5446,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     recordHistory();
     // EDHREC cluster 315 — another player's library, and a face-down exile, complete through the shared entry path.
-    if (librarySearch.afterSearchEffects || (assignments?.battlefield || []).some(shouldDeferLibraryEntry) || librarySearch.libraryOwner || librarySearch.faceDownExile) {
-      const request = Object.fromEntries(['card','newStack','mode','lookedIds','lookLibraryOwner','libraryOwner','faceDownExile','slotConfig',
+    if (librarySearch.afterSearchEffects || (assignments?.battlefield || []).some(shouldDeferLibraryEntry) || librarySearch.libraryOwner || librarySearch.faceDownExile || librarySearch.grantPermission) {
+      const request = Object.fromEntries(['card','newStack','mode','lookedIds','lookLibraryOwner','libraryOwner','faceDownExile','searchedBy','slotConfig',
         'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound','alsoGraveyard'].filter(key => librarySearch[key] !== undefined)
         .map(key => [key, librarySearch[key]]));
       setLibrarySearch(CLOSED_LIBRARY_SEARCH);
@@ -9040,12 +9040,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // EDHREC cluster 316 — Aven Mindcensor's top four, Ashiok's lock.
             const searchOwner = asSeat(request.libraryOwner || 'player', 'player');
             const searchCauser = asSeat(request.spellController || itemToResolve.controller, 'player');
-            const limit = searchLimitOf(base, 'player', searchOwner, searchCauser);
+            // EDHREC cluster 319 — under the player's Opposition Agent the
+            // searching player is the library's owner, whom the limit binds.
+            const searchingSeat = asSeat(request.searchedBy || 'player', 'player');
+            const limit = searchLimitOf(base, searchingSeat, searchOwner, searchCauser);
             setLibrarySearch({
               isOpen: true,
               card,
               controller: 'player',
-              ...(limit ? { searchableIds: searchableCards(base, 'player', searchOwner, searchCauser).map(c => c.instanceId) } : {}),
+              ...(limit ? { searchableIds: searchableCards(base, searchingSeat, searchOwner, searchCauser).map(c => c.instanceId) } : {}),
               sourceCardName: request.sourceCardName || card.name,
               subtype: request.subtype || '',
               fetchSubtypes: request.fetchSubtypes || null,
@@ -9064,6 +9067,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               // find exiled face down that the player may play (Praetor's Grasp).
               ...(request.libraryOwner ? { libraryOwner: request.libraryOwner } : {}),
               ...(request.grantPermission ? { grantPermission: request.grantPermission } : {}),
+              ...(request.searchedBy ? { searchedBy: request.searchedBy } : {}),
               ...(request.faceDownExile ? { faceDownExile: true, hideawayOf: request.hideawayOf || null } : {}),
               slotConfig: request.slotConfig,
               resolveItem: itemToResolve,

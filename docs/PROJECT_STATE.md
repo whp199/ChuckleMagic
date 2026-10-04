@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.67.0: cluster 319 — Opposition Agent
+(2026-10-04).** [The milestone](milestones/edhrec-agent-319.md): Opposition
+Agent: a player's search of their own library under an opponent's Agent is
+that controller's to choose — a human through the search window over the
+searcher's library, an engine seat by policy — and every find is exiled for
+the Agent's controller to play with mana of any color; a "may search" under it
+is declined (Path to Exile's land). The fixed top 1,000 now serves every row
+(1,822/1,822). Top 3,000 2,764 → 2,765 executable, 5,447 → 5,449 served rows;
+top 5,000 4,197 → 4,198 and 8,468 → 8,470. 15,189 passing tests plus one
+expected failure across 876 files; the browser drive and a four-seat Practice
+game (145 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 320.
+
 **Release 0.67.0 — Tutors and Torrents (2026-10-04).** [The release
 notes](milestones/tutors-and-torrents-0670.md): clusters 314 (tutors), 315
 (other libraries), 316 (search hosers), 317 (modes) and 318 (counted damage

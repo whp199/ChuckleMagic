@@ -33,7 +33,7 @@ import { registerResumer } from './resumers';
 import { matchesSearchFilter } from './abilities';
 import { legalPlayerTargets } from './playerProtection';
 import { reboundsOnResolution } from './rebound';
-import { searchableCards } from './searchHosers';
+import { searchableCards, searchAgentOf } from './searchHosers';
 
 export const SPLIT_SEARCH_KEY = 'splitSearch';
 
@@ -172,6 +172,15 @@ export const resolveSplitSearch = (state, item, atom, ctx = {}) => {
     }
   }
   const legal = legalFinds(state, seat, atom), { min, max } = findBounds(atom, legal);
+  // EDHREC cluster 319 — under an opponent's Opposition Agent the finds are
+  // the policy's, and every one is exiled for the Agent's controller.
+  const agent = searchAgentOf(state, seat);
+  if (agent) {
+    const found = max > 0 ? aiFinds(legal, atom, max) : [];
+    const muts = [{ type: 'LIBRARY_SEARCHED', controller: seat }, ...found.map(c => ({ type: 'AGENT_EXILE', cardId: c.instanceId, owner: seat, agent })),
+      { type: 'SHUFFLE_LIBRARY', controller: seat }];
+    return { handled: true, state: finish(applyMutations(state, muts, seat, { ...ctx, resolvingCard: null }), item, ctx) };
+  }
   const p = { itemId: item.instanceId, atom, chooserSeat, stage: 'search', foundIds: [] };
   if (max > 0 && seatIsHuman(state, seat)) {
     return { handled: true, state: { ...state, pendingResolutionChoice: ask(item, p, seat, {
