@@ -154,6 +154,13 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // EDHREC cluster 330 — Gingerbrute's "except by creatures with haste" this turn.
   if(attacker.blockableOnlyByHaste===true&&!hasKeywordWithStatics(blocker,'haste',staticsMap))
     return `"${attacker.name}" can't be blocked this turn except by creatures with haste — "${blocker.name}" has none.`;
+  // EDHREC cluster 333 — The Black Gate: "can't be blocked by creatures that
+  // player controls this turn" — the defending player's, who blocks it.
+  if(!atDamage&&Array.isArray(attacker.unblockableBySeats)&&attacker.unblockableBySeats.includes(attacker.attackingPlayer))
+    return `"${attacker.name}" can't be blocked by creatures its defending player controls this turn.`;
+  // EDHREC cluster 333 — Legion Loyalist: "can't be blocked by creature tokens this turn".
+  if(!atDamage&&attacker.unblockableByTokens===true&&blocker.isToken)
+    return `"${attacker.name}" can't be blocked by creature tokens this turn.`;
 
   // 0.7.4 T6 — the BLOCKER's own printed restriction. Every branch below
   // reads what the ATTACKER forbids; nothing ever read the blocker's own
@@ -276,6 +283,11 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
     const list = except.keywords.map(k => k[0].toUpperCase() + k.slice(1)).join(' or ');
     return `"${attacker.name}" can't be blocked except by creatures with ${list} — "${blocker.name}" has neither.`;
   }
+  // EDHREC cluster 333 — a typed lord's "can't be blocked except by Slivers"
+  // (Shifting Sliver, Serpent of Yawning Depths): one of each list's types.
+  for (const types of rec?.blockExceptTypes || [])
+    if (!creatureTypeNames(blocker, staticsMap).some(t => types.includes(t)))
+      return `"${attacker.name}" can't be blocked except by ${types.join(', ')} creatures — "${blocker.name}" isn't one.`;
   return null;
 };
 

@@ -959,6 +959,9 @@ const observesAttack = (listener, listenerController, event, state) => {
   return clauses.some(c => {
     // The card's OWN attack belongs to the subject half (selfMatches).
     if (/^whenever\s+this\s+/i.test(c)) return false;
+    // EDHREC cluster 333 — Frontier Warmonger's is the declaration's event
+    // (abilityTriggers.js), once for the attackers it names.
+    if (/^whenever one or more creatures attack one of your opponents or a planeswalker they control\b/i.test(c)) return false;
     // A host-bound observer (Aqueous Form's scry, an equipped trigger) fires
     // only for the permanent it is attached to — never arbitrary attackers.
     if (/^whenever\s+(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(c)) {

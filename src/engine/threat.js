@@ -251,6 +251,12 @@ export const chooseOpponent = (state, seat, options = {}) => {
     const most = among.map(s => ({ s, n: Number(state?.lifeLostThisTurn?.[s]) || 0 })).sort((a, b) => b.n - a.n)[0];
     if (most && most.n > 0) return most.s;
   }
+  // EDHREC cluster 333 — The Black Gate's leader: an opponent among them when
+  // there is one, since the creature it frees attacks an opponent.
+  if (options.purpose === 'mostLife') {
+    const among = (options.candidates || []).filter(s => s !== seat);
+    return among.length ? chooseOpponent(state, seat, { ...options, purpose: 'damage', candidates: among }) : (options.candidates?.[0] ?? null);
+  }
   const rows = threatScores(state, seat, options);
   // EDHREC cluster 107 — handing a permanent over (Wishclaw Talisman's "an
   // opponent gains control"): the opponent LEAST able to use it, the lowest

@@ -61,7 +61,11 @@ export const UNTIL_EOT_FLAGS = [
   // Marked damage from combat and noncombat wears off in cleanup (CR 514.2).
   'damageMarked', 'damageDeathtouch',
   // EDHREC cluster 228 — "if it would die this turn, exile it instead" (engine/dieExile.js).
-  'exileIfDies'
+  'exileIfDies',
+  // EDHREC cluster 333 — the turn's block edges: "must be blocked if able"
+  // (Anzrag), the seats whose creatures can't block it (The Black
+  // Gate), "can't be blocked by creature tokens" (Legion Loyalist).
+  'mustBeBlockedThisTurn', 'unblockableBySeats', 'unblockableByTokens'
 ];
 
 /**

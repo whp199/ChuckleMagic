@@ -234,6 +234,13 @@ export const audiencesFor = (e, rawCtx = {}) => {
     const sole = audienceFor('opponent', ctx);
     return sole ? named(sole) : { seats: [], reason: 'there is no single opponent to address' };
   }
+  // EDHREC cluster 333 — "a player with the most life or tied for most life"
+  // (The Black Gate), chosen among the leaders.
+  if (who === 'mostLife') {
+    const lives = new Map(apnapOrder(s).filter(live).map(seat => [seat, Number(s[`${seat}Life`]) || 0]));
+    const top = Math.max(...lives.values());
+    return chosenSeat ? named(chosenSeat) : decide([...lives].filter(([, life]) => life === top).map(([seat]) => seat), 'player with the most life');
+  }
   if (who === 'target' && scope === 'player') {
     return chosenSeat ? named(chosenSeat) : decide(apnapOrder(s), 'target player');
   }

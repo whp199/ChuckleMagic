@@ -6975,6 +6975,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // Taskmaster's steals): its trigger is annihilatorGrants.js's.
               if(mut.annihilator>0)next.tempKeywordGrants=[...(next.tempKeywordGrants||[]),{keyword:'annihilator',amount:mut.annihilator,timestamp}];
               flags.forEach(flag => { next[flag] = true; });
+              // EDHREC cluster 333 — the seats whose creatures can't block it this turn (The Black Gate).
+              if (Array.isArray(mut.unblockableBySeats) && mut.unblockableBySeats.length) next.unblockableBySeats = [...new Set([...(c.unblockableBySeats || []), ...mut.unblockableBySeats])];
               if (Array.isArray(mut.colors) && mut.colors.length) next.tempColors = mut.colors.filter(c => ['W','U','B','R','G'].includes(c));
               if (next.tempLostKeywords) next.tempLostKeywords = next.tempLostKeywords.filter(k => !flags.includes(k));
               // 0.3.4 V5: protection is a LIST of colours, not a boolean —

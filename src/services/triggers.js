@@ -435,7 +435,10 @@ export const untapsDuringOthersUntap = (card) => UNTAPS_ON_OTHERS_RE.test(String
  * with this text is declared whether or not it was named. The name form and
  * the "this creature" form are both printed.
  */
-const MUST_ATTACK_RE = /\b(?:this creature|[A-Z][\w' ,-]*?) attacks each combat if able\b/;
+// EDHREC cluster 333 — and "attacks or blocks each combat if able" (Khârn the
+// Betrayer), whose block half engine/blockRequirements.js reads.
+const MUST_ATTACK_RE = /\b(?:this creature|[A-Z][\w' ,-]*?) attacks (?:or blocks )?each combat if able\b/;
+const MUST_BLOCK_RE = /\b(?:this creature|[A-Z][\w' ,-]*?) (?:attacks or )?blocks each combat if able\b/;
 // EDHREC cluster 63 — "Other Goblin creatures you control attack each combat
 // if able" (Goblin Rabblemaster): a static about the OTHER creatures of a
 // type, read by the same declaration.
@@ -453,6 +456,8 @@ export const mustAttackServed = (sentence) => {
 };
 export const othersMustAttackTypeOf = (card) => { const m = String(card?.rulesText || '').replace(/\([^()]*\)/g, '').match(OTHERS_MUST_ATTACK_RE); return m ? m[1] : null; };
 export const mustAttackEachCombat = (card) => MUST_ATTACK_RE.test(String(card?.rulesText || '').replace(/\([^()]*\)/g, ''));
+/** EDHREC cluster 333 — a printed requirement on the creature's own block. */
+export const mustBlockEachCombat = (card) => MUST_BLOCK_RE.test(String(card?.rulesText || '').replace(/\([^()]*\)/g, ''));
 
 /** Whether a card has a registry-known trigger for the given event. */
 export const hasRegisteredTrigger = (event, card) =>

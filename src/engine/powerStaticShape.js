@@ -1,4 +1,5 @@
 import { selfNamesOf } from './cardNames';
+import creatureTypeCatalog from './creatureTypes.json';
 const number = text => ({one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10})[text.toLowerCase()] ?? Number(text);
 export const counterAnthemOf = text => {
  const m = /^as long as this (?:permanent|creature|artifact|enchantment) has (one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more ([\w+/-]+) counters on it, (creatures you control get [+-]\d+\/[+-]\d+)\.?$/i.exec(text);
@@ -22,10 +23,25 @@ export const powerBlockRestrictionOf = (text, card = null) => {
  if(greater&&own(greater[1]))return {kind:'notGreater',selfOnly:true};
  const single=/^(.+?) can['’]t be blocked by more than one creature\.?$/i.exec(String(text||'').trim());
  if(single&&own(single[1]))return {kind:'maxBlockers',max:1,selfOnly:true};
+ // EDHREC cluster 333 — a typed lord's "can't be blocked except by …":
+ // every Sliver (Shifting Sliver), or its controller's (Serpent of Yawning
+ // Depths' Krakens, Leviathans, Octopuses, and Serpents).
+ const typed=/^((?:[A-Z][a-z]+, )*(?:[A-Z][a-z]+,? and )?[A-Z][a-z]+)( you control)? can['’]t be blocked except by ((?:[A-Z][a-z]+, )*(?:[A-Z][a-z]+,? and )?[A-Z][a-z]+)\.?$/.exec(String(text||'').trim());
+ if(typed){
+  const subjects=pluralTypes(typed[1]),blockers=pluralTypes(typed[3]);
+  if(subjects&&blockers)return {kind:'typedExcept',subjects,blockers,own:!!typed[2]};
+ }
  // EDHREC cluster 250 — the creature's own form (Battering Wurm, Skarrgan Pit-Skulk).
  if(/^creatures with power less than this creature['’]s power can't block it\.?$/i.test(text))return {kind:'sourcePower',selfOnly:true};
  const m=/^creatures you control with power (\d+) or less can't be blocked by creatures with power (\d+) or greater\.?$/i.exec(text);
  return m ? {kind:'powerPair',attackerMax:Number(m[1]),blockerMin:Number(m[2])} : null;
+};
+// EDHREC cluster 333 — "Krakens, Leviathans, Octopuses, and Serpents": each
+// plural a creature type of the catalog, or no list at all.
+const pluralTypes = list => {
+ const words=String(list).split(/,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean);
+ const types=words.map(w=>[w.replace(/ves$/,'f'),w.replace(/ies$/,'y'),w.replace(/es$/,''),w.replace(/s$/,''),w].find(t=>creatureTypeCatalog.types.includes(t)));
+ return words.length&&words.every(w=>/s$/.test(w))&&types.every(Boolean)?types:null;
 };
 export const powerTriggerDoublerOf = text => {
  const m=/^if a triggered ability of a creature you control with power (\d+) or less triggers, that ability triggers an additional time\.?$/i.exec(text);

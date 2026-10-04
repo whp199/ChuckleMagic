@@ -19,7 +19,8 @@ const selfNamed = (line, name) => {
   return text;
 };
 export const selfBlockingRestriction = (line, name = null) => {
-  const match=/^this (?:creature|token) can't (block and can't be blocked|block or be blocked|be blocked|block)\.?$/i.exec(selfNamed(line, name));
+  // EDHREC cluster 333 — and "This land can't be blocked." (Secret Tunnel, a creature once animated).
+  const match=/^this (?:creature|token|land) can't (block and can't be blocked|block or be blocked|be blocked|block)\.?$/i.exec(selfNamed(line, name));
   if(!match)return null;
   const text=match[1].toLowerCase();
   return {cantBlock:text!=='be blocked',unblockable:text!=='block'};

@@ -141,6 +141,11 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 329 — "Whenever a player attacks one or more of your
   // opponents" (Jolene, the Plunder Queen): once per declaration.
   [/^whenever a player attacks one or more of your opponents$/i, 'attackDeclared'],
+  // EDHREC cluster 333 — "Whenever one or more creatures attack one of your
+  // opponents or a planeswalker they control" (Frontier Warmonger).
+  [/^whenever one or more creatures attack one of your opponents or a planeswalker they control$/i, 'attackDeclared'],
+  // EDHREC cluster 333 — battalion (eventAmount.js attackDeclarationOf).
+  [/^whenever this creature and at least (?:one|two|three|four|five|\d+) other creatures? attack$/i, 'attackDeclared'],
   // 0.4.3 Z5 — "whenever a land YOU CONTROL enters" must match too, and this
   // is a shipped bug rather than a new wording. 0.4.2 Y1a strips the italic
   // ability word before classification, which removed the literal "Landfall"
@@ -955,6 +960,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     (!/\bduring your turn\b/i.test(ability.trigger || '') || !ctx.state?.activePlayer || ctx.state.activePlayer === controller);
   // EDHREC cluster 329 — Jolene: any player's attack on one or more of the
   // controller's opponents (their faces), its attacking player the subject.
+  // EDHREC cluster 333 — Frontier Warmonger: any attack on one of the
+  // controller's opponents (or a planeswalker of theirs).
+  if (eventType === 'attackDeclared' && /^whenever one or more creatures attack one of your opponents or a planeswalker they control$/i.test(ability.trigger || ''))
+    return !!controller && (ctx.payload?.defenders ?? ctx.defenders ?? []).some(d => d !== controller && liveSeats(ctx.state || {}).includes(d));
   if (eventType === 'attackDeclared' && /^whenever a player attacks one or more of your opponents$/i.test(ability.trigger || ''))
     return !!controller && (ctx.payload?.defenders ?? ctx.defenders ?? []).some(d => d !== controller && liveSeats(ctx.state || {}).includes(d));
   // EDHREC cluster 166 — Akiri: a player attacked by one or more equipped creatures.
@@ -1416,7 +1425,10 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       defender: ctx.defender ?? null,
       // EDHREC cluster 142 — the permanent a damage event hit, for "exile
       // that creature" (Kaldra Compleat).
-      ...(ctx.damagedId !== undefined ? { damagedId: ctx.damagedId, damagedEnteredAt: ctx.damagedEnteredAt ?? null } : {})
+      ...(ctx.damagedId !== undefined ? { damagedId: ctx.damagedId, damagedEnteredAt: ctx.damagedEnteredAt ?? null } : {}),
+      // EDHREC cluster 333 — the declaration's attacks, for "those creatures"
+      // (Frontier Warmonger).
+      ...(Array.isArray(ctx.attacks) ? { attacks: ctx.attacks } : {})
     });
     if (muts.length > 0) {
       out.push(

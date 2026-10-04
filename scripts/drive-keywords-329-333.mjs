@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster329';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-329-333', fixtures: ['edhrec-treasure-329', 'edhrec-blocking-330', 'edhrec-counters-331', 'edhrec-copies-332'] });
+const t = await openTable({ scenario: 'keywords-329-333', fixtures: ['edhrec-treasure-329', 'edhrec-blocking-330', 'edhrec-counters-331', 'edhrec-copies-332', 'edhrec-blocking-333'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 try {
@@ -129,4 +129,29 @@ try {
   assert.equal(effigy.typeLine, 'Artifact', 'an artifact, not a creature');
   assert.match(effigy.rulesText, /\{T\}: Add \{U\}/, 'taps for {U}');
   console.log("PASS 332b: Machine God's Effigy — the human copies the AI's Hill Giant as an artifact that taps for {U}.");
+
+  // 333a — Shifting Sliver: the AI's Muscle Sliver attacks the human, whose
+  // Grizzly Bears may not block it; their own Muscle Sliver may.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Grizzly Bears', 'Muscle Sliver'], library: Array(8).fill('Plains') },
+    { phase: 'declareBlockers', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: ['Shifting Sliver', { name: 'Muscle Sliver', attacking: 'player', tapped: true }] } });
+  assert.equal(await blocking('Grizzly Bears', 'Muscle Sliver'), false, 'a non-Sliver is refused');
+  assert.equal(await blocking('Muscle Sliver', 'Muscle Sliver'), true, 'a Sliver is accepted');
+  s = await t.raw(); t.noFallback(s);
+  console.log("PASS 333a: Shifting Sliver — the human's Grizzly Bears may not block the AI's Muscle Sliver; their own Muscle Sliver may.");
+
+  // 333b — Anzrag, the Quake-Mole must be blocked this turn: the human's
+  // empty block is refused, and their Grizzly Bears blocking it is accepted.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Grizzly Bears'], library: Array(8).fill('Plains') },
+    { phase: 'declareBlockers', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [{ name: 'Anzrag, the Quake-Mole', attacking: 'player', tapped: true, tempGrants: ['mustBeBlockedThisTurn'] }] } });
+  await t.cdp.evaluate('window.__chuckle.do.confirmBlocks();'); await t.sleep(300);
+  s = await t.raw();
+  assert.ok(!s.blocksDeclared && !s.blocksDeclaredBy?.player, 'an empty block is refused');
+  await shot('333-anzrag');
+  assert.equal(await blocking('Grizzly Bears', 'Anzrag, the Quake-Mole'), true, 'the Bears block Anzrag');
+  await t.cdp.evaluate('window.__chuckle.do.confirmBlocks();');
+  await t.cdp.until('const s=window.__chuckle.state;return !!s.blocksDeclared||!!s.blocksDeclaredBy?.player;', 5000, 'the block');
+  s = await t.raw(); t.noFallback(s);
+  console.log("PASS 333b: Anzrag, the Quake-Mole — the human's empty block is refused, and their Grizzly Bears blocking it is accepted.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

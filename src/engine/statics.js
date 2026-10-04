@@ -1402,6 +1402,8 @@ const HOST_CONDITIONS = [
     // a two-player game and consistent with how protection is already read.
     holds: (host, _state, m) => cardColorWords(host).includes(m[1].toLowerCase())
   },
+  // EDHREC cluster 333 — "As long as equipped creature is attacking" (The Masamune).
+  { re: /^is attacking$/i, holds: (host) => !!host.attacking },
   {
     re: /^is attacking alone$/i,
     holds: (host, state) => {
@@ -1479,7 +1481,10 @@ const attachGrantSentences = (source, host, state) => {
       .find(x => x.m);
     if (!entry) return;                         // unreadable condition: grant nothing
     if (!entry.c.holds(host, state, entry.m)) return;
-    out.push(`${cond[1]} creature ${cond[3]}`);
+    // EDHREC cluster 333 — The Masamune's "… and must be blocked if able" is
+    // the block requirement engine/blockRequirements.js reads off the Equipment.
+    const rest = /^equipped$/i.test(cond[1]) && /^is attacking$/i.test(cond[2].trim()) ? cond[3].replace(/\s+and must be blocked if able(?=\.?$)/i, '') : cond[3];
+    out.push(`${cond[1]} creature ${rest}`);
   });
   return out;
 };
@@ -2975,10 +2980,15 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
       for(const shape of printedLines(source).map(line=>powerBlockRestrictionOf(line,source)).filter(Boolean)){
         const sourcePower=getStats(source,staticsFor(out,source)).power;
-        for(const target of field){
+        // EDHREC cluster 333 — "Slivers can't be blocked except by Slivers"
+        // reaches every seat's Slivers.
+        const reach=shape.kind==='typedExcept'&&!shape.own?seatsOf(state).flatMap(s=>state?.[zoneKey(s,'Battlefield')]||[]):field;
+        for(const target of reach){
           if(target.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(target,out)))continue;
           if(shape.selfOnly&&target.instanceId!==source.instanceId)continue;
+          if(shape.kind==='typedExcept'&&!creatureTypeNames(target,out).some(t=>shape.subjects.includes(t)))continue;
           const rec=ensure(target.instanceId);
+          if(shape.kind==='typedExcept')rec.blockExceptTypes=[...(rec.blockExceptTypes||[]),shape.blockers];
           if(shape.kind==='sourcePower'&&Number.isFinite(sourcePower))rec.minBlockerPower=Math.max(rec.minBlockerPower??-Infinity,sourcePower);
           if(shape.kind==='powerPair')rec.powerBlockRestrictions=[...(rec.powerBlockRestrictions||[]),shape];
           if(shape.kind==='floor')rec.minBlockerPower=Math.max(rec.minBlockerPower??-Infinity,shape.min);
@@ -4841,6 +4851,8 @@ const grantsAnything = (rec) => !!rec && (
   typeof rec.basePower === 'number' || typeof rec.baseToughness === 'number' || Number.isFinite(rec.minBlockerPower) ||
   // EDHREC cluster 330 — the other block edges.
   Number.isFinite(rec.maxBlockers) || Number.isFinite(rec.maxBlockerPower) || !!rec.blockerPowerAtMostOwn ||
+  // EDHREC cluster 333 — a typed lord's "except by".
+  !!rec.blockExceptTypes?.length ||
   rec.grantedKeywords.length > 0 || rec.typeGrants?.some(grant=>grant.addCreatureSubtypes?.length) ||
   Object.keys(rec.keywordParams || {}).length > 0 || !!rec.blockExcept
 );

@@ -34,6 +34,9 @@ export const attackDeclarationOf = (trigger) => {
   let m;
   // EDHREC cluster 239 — "create that many" (Rabble Rousing): every creature declared.
   if ((m = t.match(/^whenever you attack with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'you', min: countOf(m[1]), counts: true };
+  // EDHREC cluster 333 — battalion: "Whenever this creature and at least two
+  // other creatures attack" (Legion Loyalist): it among the declared, and N more.
+  if ((m = t.match(/^whenever this creature and at least (one|two|three|four|five|\d+) other creatures? attack$/i))) return { who: 'you', min: countOf(m[1]) + 1, withSelf: true };
   if ((m = t.match(/^whenever another player attacks with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'other', min: countOf(m[1]) };
   if ((m = t.match(/^[Ww]henever you attack with one or more non-([A-Z][a-z]+) creatures$/))) return { who: 'you', min: 1, notSubtype: m[1].toLowerCase() };
   if ((m = t.match(/^[Ww]henever one or more ([A-Z][a-z]+) you control attack$/))) return { who: 'you', min: 1, subtype: singular(m[1]), counts: true };
@@ -46,6 +49,7 @@ export const attackDeclarationOf = (trigger) => {
 };
 /** The declared attacks that satisfy a declaration's qualifier (`self` is the listener). */
 export const qualifyingAttacks = (shape, payload, self = null) => (payload?.attacks || []).filter(a =>
+  (!shape.withSelf || (payload.attacks || []).some(x => x.cardId === self?.instanceId)) &&
   (!shape.notSubtype || !(a.subtypes || []).includes(shape.notSubtype)) &&
   (!shape.subtype || (a.subtypes || []).includes(shape.subtype)) &&
   (!shape.minPower || Number(a.power) >= shape.minPower) &&

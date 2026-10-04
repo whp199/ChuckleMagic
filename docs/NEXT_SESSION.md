@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.69.0: cluster 333 — Blocking restrictions II
+(2026-10-04).** [The milestone](milestones/edhrec-blocking-333.md): "must be
+blocked if able" (Anzrag, the Quake-Mole; The Masamune's attacking host) and
+"attacks or blocks each combat if able" (Khârn the Betrayer) join the block
+requirements; a typed lord's "can't be blocked except by" (Shifting Sliver,
+Serpent of Yawning Depths); The Black Gate's player with the most life;
+battalion (Legion Loyalist, Frontline Medic); Frontier Warmonger's menace for
+the attackers of its controller's opponents; Imotekh the Stormlord's pump and
+menace; Secret Tunnel; and a keyword line split by a semicolon. Top 3,000
+5,482 → 5,485 served rows (2,779 executable, unchanged); top 5,000 4,250 →
+4,256 and 8,578 → 8,589. 15,545 passing tests plus one expected failure across
+890 files; the browser drive and a four-seat Practice game (142 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+release 0.70.0.
+
 **Development checkpoint after 0.69.0: cluster 332 — Copies (2026-10-04).**
 [The milestone](milestones/edhrec-copies-332.md): "If it was kicked" on a
 permanent's own entry trigger is an intervening if (Skyclave Relic, Nullpriest

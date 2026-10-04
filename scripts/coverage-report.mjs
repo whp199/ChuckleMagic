@@ -419,7 +419,8 @@ const isKeywordLine = (text) => {
   // EDHREC cluster 184 — "Protection from white and from black" (Animar):
   // a COLOUR "and from" continuation is the same keyword (targeting.js reads
   // it); "… and from Wizards" or "… from permanents …" stays unread.
-  const parts = String(text || '').replace(/,? and from (white|blue|black|red|green)\b/gi, ' from $1').split(/,|\band\b/).map(s => s.trim().toLowerCase()).filter(Boolean);
+  // EDHREC cluster 333 — and a semicolon list ("Vigilance; menace", Abomination of Llanowar).
+  const parts = String(text || '').replace(/,? and from (white|blue|black|red|green)\b/gi, ' from $1').split(/[,;]|\band\b/).map(s => s.trim().toLowerCase()).filter(Boolean);
   if (parts.length === 0) return false;
   return parts.every(p => KEYWORDS.has(p) || [...KEYWORDS].some(k => p === k || p.startsWith(`${k} `)));
 };

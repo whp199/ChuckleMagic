@@ -5953,7 +5953,8 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 286 — "another target creature you control gets +2/+0 and
   // gains trample until end of turn" (Oliphaunt), "another target attacking
   // creature gets +2/+0 until end of turn" (Restless Ridgeline).
-  { re: /^another target (creature you control|attacking creature|creature) gets \+(\d+)\/\+(\d+)(?: and gains (.+?))? until end of turn\.?$/i,
+  // EDHREC cluster 333 — and "another target artifact creature you control" (Imotekh the Stormlord).
+  { re: /^another target (creature you control|artifact creature you control|attacking creature|creature) gets \+(\d+)\/\+(\d+)(?: and gains (.+?))? until end of turn\.?$/i,
     build: (m) => { const parsed = m[4] ? parseKeywordList(m[4]) : { keywords: [], protection: [] };
       return parsed ? { kind: 'pump', target: `another ${m[1].toLowerCase()}`, power: Number(m[2]), toughness: Number(m[3]), keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' }; } },
   // EDHREC cluster 285 — Sorcerer Class: "that spell deals damage to each
@@ -5964,12 +5965,25 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 285 — "put a +1/+1 counter on Ramos for each of that
   // spell's colors" (the cast spell's), and "Basim Ibn Ishaq can't be
   // blocked this turn" (the permanent by its name).
-  { re: /^(?!(?:It|They|That|Those|Each|Target|Up|All|Creatures)\b)([A-Z][\w'’ ,-]*?|[Tt]his creature) can['’]t be blocked this turn\.?$/,
+  // EDHREC cluster 333 — never a counted target ("Two target creatures you
+  // control that share a creature type", Secret Tunnel).
+  { re: /^(?!(?:It|They|That|Those|Each|Target|Up|All|Creatures)\b|(?:One|Two|Three|Four) target\b)([A-Z][\w'’ ,-]*?|[Tt]his creature) can['’]t be blocked this turn\.?$/,
     build: (m) => ({ kind: 'selfUnblockable', on: m[1].trim() }) },
   // EDHREC cluster 330 — "This creature can't be blocked this turn except by
   // creatures with haste." (Gingerbrute): the restriction for the turn.
   { re: /^(this creature|[A-Z][\w' ,-]*?) can't be blocked this turn except by creatures with haste\.?$/,
     build: (m) => ({ kind: 'selfUnblockable', on: m[1].trim(), flag: 'blockableOnlyByHaste' }) },
+  // EDHREC cluster 333 — "Anzrag must be blocked each combat this turn if
+  // able" (Anzrag, the Quake-Mole): the defending player's requirement for
+  // the turn (engine/blockRequirements.js).
+  { re: /^(this creature|[A-Z][\w' ,-]*?) must be blocked (?:each combat )?this turn if able\.?$/,
+    build: (m) => ({ kind: 'selfUnblockable', on: m[1].trim(), flag: 'mustBeBlockedThisTurn' }) },
+  // EDHREC cluster 333 — Legion Loyalist's battalion: "creatures you control
+  // gain first strike and trample until end of turn and can't be blocked by
+  // creature tokens this turn".
+  { re: /^creatures you control gain (.+?) until end of turn and can't be blocked by creature tokens this turn\.?$/i,
+    build: (m) => { const parsed = parseKeywordList(m[1]); return parsed && !parsed.protection.length
+      ? { kind: 'massGrant', keywords: [...parsed.keywords, 'unblockableByTokens'], protection: [], filter: null, scope: 'creature' } : { kind: 'unparsed' }; } },
   // EDHREC cluster 172 — "Untap Tergrid's Lantern." (a self untap by name).
   { re: /^[Uu]ntap ([A-Z][^.]*?)\.?$/, build: (m) => ({ kind: 'untapNamed', name: m[1].trim() }) },
   { re: /^exile each opponent'?s graveyard\.?$/i, build: () => ({ kind: 'exileZone', zone: 'graveyard', side: 'opponent', scope: 'each' }) },
@@ -9777,6 +9791,10 @@ export const parseEffectAtoms = (right) => {
   // The library reference belongs to the whole shuffle/exile instruction.
   if (/^shuffle your library, then exile the top card\. Until end of turn, you may play that card without paying its mana cost\.?$/i.test(wholeText))
     return [{kind:'shuffle'},{kind:'exileTopSelf',amount:1},{kind:'playExiledWindow',duration:'endOfTurn',verb:'play',free:true}];
+  // EDHREC cluster 333 — The Black Gate: the player is chosen as it resolves
+  // among those with the most life, and their creatures can't block the target.
+  if(/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i.test(wholeText))
+    return [{kind:'targetGrant',target:'creature',keywords:[],protection:[],unblockableBy:'mostLife',raw:wholeText}];
   const blockingTargets=wholeText.match(/^(one or two|(?:up to )?(?:two|three|four)) target creatures can't (block|be blocked) this turn\.?$/i);
   if(blockingTargets)return [{kind:'fixedTargets',action:'grantKeywords',types:['creature'],...multiTargetRange(blockingTargets[1]),
     keywords:[blockingTargets[2].toLowerCase()==='block'?'cantBlock':'unblockable'],raw:wholeText}];
@@ -12635,6 +12653,12 @@ const classifyClause = (clause, card, index) => {
     // "that creature" is the blocker, the block event's subject.
     if (/^whenever this creature becomes blocked by a creature$/i.test(split?.trigger || ''))
       triggeredEffects = triggeredEffects.map(e => e.kind === 'damage' && /^that creature$/i.test(String(e.target || '')) ? { ...e, target: 'subject' } : e);
+    // EDHREC cluster 333 — Frontier Warmonger: "those creatures" are the ones
+    // attacking the controller's opponents (and their planeswalkers).
+    if (/^whenever one or more creatures attack one of your opponents or a planeswalker they control$/i.test(split?.trigger || '')) {
+      const those = /^those creatures gain (.+?) until end of turn\.?$/i.exec(effectText), parsed = those && parseKeywordList(those[1]);
+      if (parsed && !parsed.protection.length) triggeredEffects = [{ kind: 'attackersGrant', keywords: parsed.keywords, defenders: 'opponents', raw: effectText }];
+    }
     // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
     // owner's control [with N <kind> counters on it]" on a death trigger: the
     // card that died — this one (Unstoppable Slasher) or the one an observer
@@ -19449,6 +19473,14 @@ export const toMutations = (ability, ctx = {}) => {
 
       // EDHREC — Inspiring Call's second sentence: the controller's creatures
       // carrying the counter the draw counted, granted until end of turn.
+      // EDHREC cluster 333 — the attackers aimed at the controller's opponents
+      // in the declaration that fired it (Frontier Warmonger's menace).
+      case 'attackersGrant': {
+        const attacks = ctx.attacks || [];
+        const ids = attacks.filter(a => a.defender && a.defender !== asSeat(controller, 'ai')).map(a => a.cardId).filter(Boolean);
+        if (ids.length) out.push({ type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords });
+        break;
+      }
       case 'grantCountedCreatures': {
         if (!state || !e.counterType) break;
         const statics = computeStatics(state);
@@ -19577,6 +19609,13 @@ export const toMutations = (ability, ctx = {}) => {
         if(e.action==='tap'&&!e.stun&&targetIds.length)out.push(...targetIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:true})));
         break;
       case 'targetGrant':
+        // EDHREC cluster 333 — The Black Gate: a player with the most life,
+        // chosen now; that player's creatures can't block the target this turn.
+        if (targetId && e.unblockableBy === 'mostLife') {
+          const seats = seatsFor(e, { who: 'mostLife' }, 'mostLife');
+          if (seats) out.push({ type: 'GRANT_TEMP', cardIds: [targetId], unblockableBySeats: seats });
+          break;
+        }
         if (targetId) {
           out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection, ...(e.colors ? { colors: e.colors } : {}) });
         }
