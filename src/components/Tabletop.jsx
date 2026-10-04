@@ -7432,6 +7432,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // (all of them for a required target, Blatant Thievery's).
       const seats = fixedTargets.perOpponent ? new Set(available.map(c => findPermanent(castState,c.instanceId)?.seat)).size : null;
       const count = Math.min(fixedTargets.max,seats ?? available.length), min = fixedTargets.eachRequired ? count : fixedTargets.min;
+      // EDHREC cluster 321 — "each of up to three targets" (Jaya's Immolating
+      // Inferno): a player may be one, so the picker asks, as the X session's does.
+      if (fixedTargets.anyTarget) {
+        setZoneTargetChoice({ card, spec: { zone: 'damageTargets', min, max: count, hint: `up to ${count} targets`, sourceCard: card, legal: () => false },
+          fixedSession: { isKicked, addlChoice, isOverloaded, skipOverload } });
+        return;
+      }
       setTargeting({card,isKicked,...(fixedTargets.zone ? {zone:fixedTargets.zone} : {}),multi:{count,min,collected:[],spec,
         pendingExecute:{isKicked,addlChoice}}});
       toast(`${card.name}: choose ${fixedTargets.eachRequired || fixedTargets.min === count ? count : `${fixedTargets.min}–${count}`} targets${seats !== null ? ', one for each opponent' : ''}.`, 'info', { tag: 'targeting' });
@@ -8371,6 +8378,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if(choice.fixedXSession){
       setZoneTargetChoice(null);
       castWithPayment({...choice.card,multiTargets:ids},choice.fixedXSession.pendingCast);
+      return;
+    }
+    // EDHREC cluster 321 — the any-target fixed session continues to the payment.
+    if(choice.fixedSession){
+      const {isKicked,addlChoice,isOverloaded,skipOverload}=choice.fixedSession;
+      setZoneTargetChoice(null);
+      executeCastSpell({...choice.card,multiTargets:ids},isKicked,null,addlChoice,{isOverloaded,skipOverload});
       return;
     }
     if(choice.variableSession){

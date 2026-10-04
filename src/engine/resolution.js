@@ -128,6 +128,7 @@ import { resolveHandPutWalk } from './handPutWalk';
 import { resolveSplitSearch } from './splitSearch';
 import { staticConditionHolds } from './staticConditions';
 import { searchLimitOf, searchableCards, searchLimitLine, searchAgentOf, agentSearchSpec, agentPermission, agentExileLine, agentDeclineLine } from './searchHosers';
+import { xUnpreventable } from './uncounterableShape';
 import { soleOpponentReanimate } from './opponentReanimationShape';
 import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
@@ -2552,8 +2553,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const amount=anyTargetDamageAmount(shape,state,controller,item);
     if(amount===null)return {handled:false};
     const hit=findPermanent(state,item.targetCardId);
-    const damage=hit?{type:'DAMAGE_CREATURE',cardId:item.targetCardId,amount,sourceCard:source,sourceSide,sourceName:source?.name}:
-      {type:'CHANGE_LIFE',target:item.targetCardId,amount:-amount,isDamage:true,sourceCard:source,sourceSide};
+    // EDHREC cluster 321 — Banefire's damage can't be prevented for X of 5 or more.
+    const unpreventable=!card.isAbility&&!card.isTrigger&&xUnpreventable(card)?{unpreventable:true}:{};
+    const damage=hit?{type:'DAMAGE_CREATURE',cardId:item.targetCardId,amount,sourceCard:source,sourceSide,sourceName:source?.name,...unpreventable}:
+      {type:'CHANGE_LIFE',target:item.targetCardId,amount:-amount,isDamage:true,sourceCard:source,sourceSide,...unpreventable};
     // EDHREC — the amass riders (Orcish Bowmasters) follow the announced damage.
     // EDHREC cluster 294 — a reflexive payoff's riders read the sacrificed creature.
     const riders=shape?.riders?.length?toMutations({effects:shape.riders},{controller,sourceCard:source,state,costPaid:item.costPaid||null}):[];
@@ -3911,7 +3914,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const anyShape = spell ? soleAnyTargetDamage(spell) : null;
     const anyAmount = anyShape ? anyTargetDamageAmount(anyShape, state, controller, item) : null;
     if (anyShape && anyAmount > 0) {
-      const options = anyTargetDamageOptions(state, { source: card, controller, amount: anyAmount });
+      // EDHREC cluster 321 — Banefire's damage can't be prevented for X of 5 or more.
+      const unpreventable = xUnpreventable(card);
+      const options = anyTargetDamageOptions(state, { source: card, controller, amount: anyAmount }).map(o => !unpreventable ? o
+        : { ...o, muts: o.muts.map(m => m.type === 'DAMAGE_CREATURE' || (m.type === 'CHANGE_LIFE' && m.isDamage) ? { ...m, unpreventable: true } : m) });
       if (seatIsHuman(state, controller)) {
         return {
           handled: true,
@@ -3935,7 +3941,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (drawLose) {
       // EDHREC cluster 149 — the amounts are the chosen player's own when the
       // card halves them (Peer into the Abyss), read before anything is drawn.
-      const amountsOf = (side) => drawLoseAmountsFor(state, drawLose, side);
+      const amountsOf = (side) => drawLoseAmountsFor(state, drawLose, side, card.xValue);
       const drawLoseFor = (side) => [
         { type: 'DRAW_CARDS', controller: side, amount: amountsOf(side).draw },
         { type: 'CHANGE_LIFE', target: side, amount: -amountsOf(side).lose }

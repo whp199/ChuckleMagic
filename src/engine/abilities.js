@@ -96,7 +96,7 @@ import {foretellLine} from './foretell';
 import {plotLine,PLOT_DISCOUNT_LINE} from './plot';
 import {buybackLine} from './buyback';
 import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
-import {commanderIdentity} from './commandZone';
+import {commanderIdentity, commanderEntries} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
 import {splitSecondLine} from './splitSecond';
 import {upkeepPaymentCost,echoCost,cumulativeUpkeepCost} from './upkeepPaymentShape';
@@ -422,6 +422,8 @@ export const parseXDescriptor = (definition) => {
   // EDHREC cluster 318 — every spell the seat cast this turn (Volcanic
   // Torrent), and its modified creatures (Thundering Raiju, CR 700.9).
   if (/^the number of spells you['’]ve cast this turn$/i.test(t)) return { kind: 'spellsCastThisTurn' };
+  // EDHREC cluster 321 — Stinging Study's commander.
+  if (/^the mana value of a commander you own on the battlefield or in the command zone$/i.test(t)) return { kind: 'commanderMv' };
   { const modified = t.match(/^the number of modified creatures you control( other than (?:this creature|it))?$/i);
     if (modified) return { kind: 'modifiedCreatures', ...(modified[1] ? { excludeSelf: true } : {}) }; }
   // EDHREC cluster 285 — and "the mana value of that spell" (Ovika).
@@ -820,6 +822,16 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       if (!live) return null;
       const p = effectiveStats(state, live).power;
       return Number.isFinite(p) ? Math.max(0, p) : null;
+    }
+    // EDHREC cluster 321 — "the mana value of a commander you own on the
+    // battlefield or in the command zone" (Stinging Study): the greatest such.
+    case 'commanderMv': {
+      if (!state) return null;
+      const seat = asSeat(controller, 'ai');
+      const inZone = commanderEntries(state[zoneKey(seat, 'CommandZone')]).filter(entry => entry.inZone).map(entry => entry.commander);
+      const onField = liveSeats(state).flatMap(side => state[zoneKey(side, 'Battlefield')] || []).filter(c => c.isCommander && !c.phasedOut && (c.owner || seat) === seat);
+      const all = [...inZone, ...onField];
+      return all.length ? Math.max(...all.map(c => Math.max(0, Number(c.cmc ?? c.manaValue) || 0))) : 0;
     }
     case 'spellsCastThisTurn':
       // Null without the tally (a board that never seeded it) rather than a
@@ -2043,6 +2055,11 @@ const EFFECT_TEMPLATES = [
   { re: /^.+? deals (twice|three times|four times|five times) X damage to each of up to X targets\.?$/i,
     build: m => ({ kind: 'fixedTargets', action: 'damage', anyTarget: true, types: ['creature', 'planeswalker', 'battle'], min: 0, max: 'X',
       per: { twice: 2, 'three times': 3, 'four times': 4, 'five times': 5 }[m[1].toLowerCase()] }) },
+  // EDHREC cluster 321 — "~ deals X damage to each of up to three targets"
+  // (Jaya's Immolating Inferno): a fixed count of targets, each dealt X.
+  { re: /^.+? deals X damage to each of up to (two|three|four|five) targets\.?$/i,
+    build: m => ({ kind: 'fixedTargets', action: 'damage', anyTarget: true, types: ['creature', 'planeswalker', 'battle'], min: 0,
+      max: { two: 2, three: 3, four: 4, five: 5 }[m[1].toLowerCase()], per: 1 }) },
   // EDHREC cluster 276 — and a graveyard's: "for each opponent, you may put up
   // to one target creature card from that player's graveyard onto the
   // battlefield under your control" (Sepulchral Primordial; engine/perOpponentGraveyard.js).
@@ -2486,6 +2503,8 @@ const EFFECT_TEMPLATES = [
   // 0.7.20 ZG — the count is COUNT_RE, not (a|an|one|\d+): Sign in Blood
   // prints "draws two cards", and the most-played card on this shape scored
   // refused over a number word the vocabulary already knew.
+  // EDHREC cluster 321 — and the spell's X for both (Damnable Pact).
+  { re: /^target player draws X cards and loses X life\.?$/i, build: () => ({ kind: 'targetPlayerDrawLose', draw: 'X', lose: 'X' }) },
   {
     re: new RegExp(`^target player draws ${COUNT_RE} cards? and loses (\\d+) life\\.?$`, 'i'),
     build: (m) => ({ kind: 'targetPlayerDrawLose', draw: toCount(m[1]) ?? 1, lose: parseInt(m[2], 10) })
@@ -9903,6 +9922,12 @@ export const parseEffectAtoms = (right) => {
   // and you gain X life, where X is …" (Sanctum of Stone Fangs, Eriette of
   // the Charmed Apple), and "… deals X damage to each opponent, where X is
   // …. You gain X life." (Tezzeret, Master of the Bridge).
+  // EDHREC cluster 321 — "you draw X cards and you lose X life, where X is …"
+  // (Stinging Study's commander, Champion of Dusk's Vampires).
+  { const study = /^you draw X cards and you lose X life, where X is (.+?)\.?$/i.exec(wholeText);
+    const studyX = study ? parseXDescriptor(study[1]) : null;
+    if (studyX) return [{ kind: 'draw', amount: 'X', who: 'you', xFrom: studyX, raw: wholeText },
+      { kind: 'life', who: 'you', sign: -1, per: 1, xFrom: studyX, raw: wholeText }]; }
   { const drain = /^each opponent loses X life and you gain X life, where X is (.+?)\.?$/i.exec(wholeText);
     const drainX = drain ? parseXDescriptor(drain[1]) : null;
     if (drainX) return [{ kind: 'life', who: 'opponent', scope: 'each', sign: -1, per: 1, xFrom: drainX, raw: wholeText },
@@ -10113,6 +10138,16 @@ export const parseEffectAtoms = (right) => {
   const agniKai=wholeText.match(/^target creature you control fights target creature (you don'?t control|an opponent controls)\. if the creature the opponent controls is dealt excess damage this way, add that much \{([WUBRG])\}\.?$/i);
   if(agniKai)return [{kind:'fightPump',targets:['creature you control',`creature ${agniKai[1].toLowerCase().replace(/’/g,"'")}`],
     power:0,toughness:0,secondOptional:false,excessMana:agniKai[2].toUpperCase(),raw:wholeText}];
+  // EDHREC cluster 321 — "Each player mills X cards. For each creature card
+  // put into a graveyard this way, you create a tapped 2/2 black Zombie
+  // creature token." (Dread Summons).
+  const summons=wholeText.match(/^each player mills X cards\. for each creature card put into a graveyard this way, you (create .+? creature token)\.?$/i);
+  if(summons){const token=parseTokenSpec(summons[1]);if(token&&token.amount===1)return [{kind:'millEachTokens',amount:'X',token,raw:wholeText}];}
+  // EDHREC cluster 321 — X damage to a target creature with tapped Treasures
+  // for the excess dealt to it (Hell to Pay).
+  const hellToPay=wholeText.match(/^(.+?) deals X damage to target creature\. create a number of (tapped )?(treasure) tokens equal to the amount of excess damage dealt to that creature this way\.?$/i);
+  if(hellToPay){const excessTokens=parseTokenSpec(`create a ${hellToPay[2]||''}Treasure token`);
+    if(excessTokens)return [{kind:'damage',amount:'X',xFrom:{kind:'spellX'},target:'target creature',excessTokens,raw:wholeText}];}
   // EDHREC cluster 320 — and its "Until end of turn, you don't lose unspent
   // red mana as steps and phases end." (engine/manaRetention.js).
   const keptUntil=wholeText.match(/^until end of turn, (.+)$/i), kept=keptUntil&&manaRetentionOf(keptUntil[1]);
@@ -10944,7 +10979,9 @@ const parseKeywordList = (text, { allowChosen = false } = {}) => {
 // the resolution list.
 // EDHREC cluster 227 — bargain's discount (Ice Out, Johann's Stopgap, Hamlet Glutton).
 const BARGAIN_REDUCTION_RE = /^this spell costs \{(\d+)\} less to cast if it['’]s bargained\.?$/im;
-const SPELL_PROPERTY_RE = /^(?:this spell can'?t be countered|this spell costs \{\d+\} less to cast if you control a creature with power \d+ or greater)\.?$/i;
+// EDHREC cluster 321 — and Banefire's "If X is 5 or more, this spell can't be
+// countered and the damage can't be prevented" (engine/uncounterableShape.js).
+const SPELL_PROPERTY_RE = /^(?:this spell can'?t be countered|this spell costs \{\d+\} less to cast if you control a creature with power \d+ or greater|if x is \d+ or more, this spell can'?t be countered and the damage can'?t be prevented)\.?$/i;
 
 // ---------------------------------------------------------------------------
 // Alternative casting costs — "pitch" spells (0.3.4 V2)
@@ -16466,12 +16503,14 @@ export const soleTargetPlayerDrawLose = (ability) => {
  * (Sign in Blood) or halves of that player's library and life, rounded as
  * printed (Peer into the Abyss), read before anything is drawn.
  */
-export const drawLoseAmountsFor = (state, atom, side) => {
+export const drawLoseAmountsFor = (state, atom, side, x = 0) => {
   const half = n => (atom?.round === 'up' ? Math.ceil(n / 2) : Math.floor(n / 2));
   const library = (state?.[zoneKey(asSeat(side, 'ai'), 'Library')] || []).length;
   const life = Math.max(0, Number(state?.[zoneKey(asSeat(side, 'ai'), 'Life')]) || 0);
-  return { draw: atom?.draw === 'halfLibrary' ? half(library) : atom?.draw,
-    lose: atom?.lose === 'halfLife' ? half(life) : atom?.lose };
+  // EDHREC cluster 321 — the spell's X (Damnable Pact).
+  const spellX = Math.max(0, Number(x) || 0);
+  return { draw: atom?.draw === 'halfLibrary' ? half(library) : atom?.draw === 'X' ? spellX : atom?.draw,
+    lose: atom?.lose === 'halfLife' ? half(life) : atom?.lose === 'X' ? spellX : atom?.lose };
 };
 
 export const soleAnyTargetDamage = (ability) => {
@@ -19730,6 +19769,15 @@ export const toMutations = (ability, ctx = {}) => {
           if (!targetId) break;
           out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: dmgAmount, sourceName: dmgSource?.name,
             sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide });
+          // EDHREC cluster 321 — Hell to Pay's tokens for the excess damage
+          // dealt to that creature: beyond lethal (CR 120.4a), read before
+          // the damage lands.
+          const victim = e.excessTokens && state ? findPermanent(state, targetId)?.card : null;
+          if (victim) {
+            const lethal = Math.max(0, effectiveStats(state, victim).toughness - (Number(victim.damageMarked) || 0));
+            const excess = Math.max(0, dmgAmount - lethal);
+            if (excess > 0) out.push(...toMutations({ effects: [{ ...e.excessTokens, amount: excess }] }, { ...ctx, controller, sourceCard, state }));
+          }
         }
         break;
       }
@@ -21191,6 +21239,20 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 314 — Archdruid's Charm's land find goes to the battlefield.
           ...(e.spec.landDestination ? { landDestination: e.spec.landDestination, landTapped: !!e.spec.landTapped } : {}) });
         break;
+      // EDHREC cluster 321 — Dread Summons: each player mills the spell's X,
+      // and a token for each creature card among what was milled (read off
+      // the libraries' tops as it resolves).
+      case 'millEachTokens': {
+        const x = Math.max(0, Number(sourceCard?.xValue) || 0);
+        if (!state || x <= 0) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The spell'}": X is 0 — nothing is milled.` }); break; }
+        let creatures = 0;
+        for (const seat of liveSeats(state)) {
+          creatures += (state[zoneKey(seat, 'Library')] || []).slice(0, x).filter(c => /\bcreature\b/i.test(c.typeLine || '')).length;
+          out.push({ type: 'MILL', controller: seat, amount: x });
+        }
+        if (creatures > 0) out.push(...toMutations({ effects: [{ ...e.token, amount: creatures }] }, { ...ctx, controller, sourceCard, state }));
+        break;
+      }
       case 'manaRetentionUntilEOT':
         out.push({ type: 'GRANT_MANA_RETENTION', controller, retention: e.retention, sourceName: sourceCard?.name || null });
         break;

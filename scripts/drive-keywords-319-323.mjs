@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster319';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-319-323', fixtures: ['edhrec-agent-319', 'edhrec-fights-320'] });
+const t = await openTable({ scenario: 'keywords-319-323', fixtures: ['edhrec-agent-319', 'edhrec-fights-320', 'edhrec-xspells-321'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Picks cards in the card-choice modal by id, then confirms.
 const pickCards = async ids => {
@@ -102,4 +102,48 @@ try {
   assert.equal(s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.damageMarked, 3, 'the 5/5 took 3 and lives');
   assert.equal(s.playerGraveyard.find(c => c.name === 'Primal Might')?.name, 'Primal Might');
   console.log("PASS 320b: Primal Might — the human's X=3 makes their Bears a 5/5 that kills the AI's Hill Giant.");
+
+  // 321a — Hell to Pay for X=5: the human's spell kills the AI's Grizzly
+  // Bears, and the 3 excess damage become three tapped Treasures.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Hell to Pay'], battlefield: [], mana: { R: 1, C: 5 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.act("cast('Hell to Pay')");
+  await t.progress(`p?.kind==='targeting'||p?.kind==='manaPayment'||p?.kind==='zoneTarget'`, 'the X or the target');
+  for (let i = 0; i < 4; i++) {
+    const p = await t.prompt();
+    if (p?.kind === 'manaPayment') await t.act('payX(5)');
+    else if (p?.kind === 'targeting') await t.act("target('Grizzly Bears','ai')");
+    else if (p?.kind === 'zoneTarget') await t.act("zoneTarget('Grizzly Bears')");
+    else break;
+    await t.cdp.until(`const p=window.__chuckle.do.prompt();return p?.kind!==${JSON.stringify(p?.kind)};`, 5000, 'the next step');
+  }
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears die');
+  s = await t.raw(); t.noFallback(s);
+  await shot('321-hell-to-pay');
+  const treasures = s.playerBattlefield.filter(c => c.isToken && /Treasure/.test(c.name));
+  assert.equal(treasures.length, 3, 'three Treasures for the excess');
+  assert.ok(treasures.every(c => c.tapped), 'tapped');
+  console.log("PASS 321a: Hell to Pay — the human's X=5 kills the AI's Grizzly Bears and makes three tapped Treasures.");
+
+  // 321b — Jaya's Immolating Inferno for X=3: with Isamaru, Hound of Konda in
+  // play the human aims at the AI's Hill Giant and AI2, three damage each.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Jaya's Immolating Inferno"], battlefield: ['Isamaru, Hound of Konda'], mana: { R: 2, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  s = await t.raw();
+  const ai2Life = s.ai2Life;
+  await t.act(`cast("Jaya's Immolating Inferno")`);
+  await t.progress(`p?.kind==='zoneTarget'`, 'the targets');
+  s = await t.raw();
+  for (const id of [s.aiBattlefield.find(c => c.name === 'Hill Giant').instanceId, 'ai2'])
+    await t.cdp.evaluate(`document.getElementById(${JSON.stringify('cost-pick-')}+${JSON.stringify(id)}).click();`);
+  await shot('321-jaya');
+  await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the confirm');
+  await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();");
+  await t.progress(`p?.kind==='manaPayment'`, 'the X payment');
+  await t.act('payX(3)');
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Hill Giant')&&s.ai2Life===${ai2Life - 3}`, 'three to each');
+  s = await t.raw(); t.noFallback(s);
+  console.log("PASS 321b: Jaya's Immolating Inferno — the human's X=3 kills the AI's Hill Giant and deals 3 to AI2.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

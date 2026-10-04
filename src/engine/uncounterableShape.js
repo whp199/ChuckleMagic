@@ -23,9 +23,18 @@ export const uncounterableSpellsOf = (sentence) => {
 };
 
 /** The printed property on the card itself: "This spell can't be countered." or "<Name> can't be countered." */
+// EDHREC cluster 321 — "If X is 5 or more, this spell can't be countered and
+// the damage can't be prevented." (Banefire): the threshold, or null.
+const X_SHIELD_RE = /^if x is (\d+) or more, this spell can['’]?t be countered and the damage can['’]?t be prevented\.?$/i;
+const xShieldOf = card => { const line = String(card?.rulesText || '').split('\n').map(l => l.trim()).map(l => X_SHIELD_RE.exec(l)).find(Boolean);
+  return line ? Number(line[1]) : null; };
+/** Is this spell's damage beyond prevention for the X it was cast with? */
+export const xUnpreventable = (card) => { const min = xShieldOf(card); return min != null && (Number(card?.xValue) || 0) >= min; };
+
 export const printedCantBeCountered = (card) => {
   const name = String(card?.name || '').trim();
   const lines = String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').map(l => l.trim()).filter(Boolean);
+  if (xUnpreventable(card)) return true;
   return lines.some(l => /^this spell can'?t be countered\.?$/i.test(l) ||
     (name && l.toLowerCase() === `${name.toLowerCase()} can't be countered.`) ||
     (name && l.toLowerCase() === `${name.toLowerCase()} can't be countered`));

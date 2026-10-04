@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.67.0: cluster 321 — X spells (2026-10-04).**
+[The milestone](milestones/edhrec-xspells-321.md): X spells: Banefire's "If X
+is 5 or more" read as it is countered and as its damage is dealt, Jaya's
+Immolating Inferno's three targets (a human's picked in the target picker,
+faces included), Hell to Pay's tapped Treasures for the excess, Damnable
+Pact's X draw and loss, Stinging Study's commander, Champion of Dusk's
+Vampires and Dread Summons' Zombies for the creature cards milled. Top 3,000
+2,766 → 2,768 executable, 5,451 → 5,453 served rows; top 5,000 4,205 → 4,212
+and 8,478 → 8,485. 15,239 passing tests plus one expected failure across 878
+files; the browser drive and a four-seat Practice game (173 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+322.
+
 **Development checkpoint after 0.67.0: cluster 320 — fights and bites with
 riders (2026-10-04).** [The milestone](milestones/edhrec-fights-320.md):
 fights and bites with riders: a fight spell's other paragraphs resolve around

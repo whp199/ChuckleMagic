@@ -745,7 +745,8 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
   };
   const applicable = all.filter(applies);
   if (applicable.length === 0) return { amount: before, notes: [] };
-  const cannotPrevent=applicable.some(r=>r.mode==='cannotPrevent');
+  // EDHREC cluster 321 — and a damage its source says can't be prevented (Banefire).
+  const cannotPrevent=!!event.unpreventable||applicable.some(r=>r.mode==='cannotPrevent');
 
   // EDHREC — an ADDITIVE damage replacement (Torbran's "plus 2") after the
   // multipliers: the affected player orders these (CR 616.1), and for damage
@@ -869,7 +870,7 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
       sourceSide: mut.sourceSide || controller || null,
       targetKind: 'permanent', targetSide,
       targetCard: cardById(state, mut.cardId),
-      targetAttacking: false, isCombat: false
+      targetAttacking: false, isCombat: false, ...(mut.unpreventable ? { unpreventable: true } : {})
     }, replacements);
     if (res.preventionRewards?.some(x => x.reward)) return { mutation: preventionPayoff({ ...mut, amount: res.amount }, res), notes: res.notes };
     return res.amount === mut.amount
@@ -886,7 +887,7 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
       // normalise the same way (the four-seat series, step 1B).
       targetKind: 'player',
       targetSide: asSeat(mut.target, 'player'),
-      targetCard: null, targetAttacking: false, isCombat: false
+      targetCard: null, targetAttacking: false, isCombat: false, ...(mut.unpreventable ? { unpreventable: true } : {})
     }, replacements);
     if (res.preventionRewards?.some(x => x.reward)) return { mutation: preventionPayoff({ ...mut, amount: -res.amount }, res), notes: res.notes };
     return res.amount === -mut.amount
