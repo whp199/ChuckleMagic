@@ -105,8 +105,12 @@ export const TEMPORARY_COPY_PAIRS = [
  * in a case it had not met. `null` is distinguishable from a real 0, which a
  * falsy check would not be. Caught by y1-animate, not by inspection.
  */
-export const stripUntilEndOfTurn = (card) => {
+export const stripUntilEndOfTurn = (card, { keepNextTurn = false } = {}) => {
   const clean = { ...card };
+  // EDHREC cluster 338 — the end-of-turn sweep keeps the characteristics that
+  // last until a player's next turn (the turn wrap ends them); a zone change
+  // ends them with every other residue.
+  const nextTurnCharacteristics = keepNextTurn ? (clean.tempCharacteristics || []).filter(e => Number.isFinite(e?.expiresAtTurn)) : [];
   const hadCloneStamp = clean.originalCloneOf !== undefined;
   if (clean.originalPower !== undefined) {
     if (clean.originalPower === null) delete clean.power;
@@ -160,6 +164,7 @@ export const stripUntilEndOfTurn = (card) => {
   (clean.tempGrants || []).forEach(flag => { delete clean[flag]; });
   delete clean.tempGrants;
   UNTIL_EOT_FLAGS.forEach(f => { delete clean[f]; });
+  if (nextTurnCharacteristics.length) clean.tempCharacteristics = nextTurnCharacteristics;
   return clean;
 };
 

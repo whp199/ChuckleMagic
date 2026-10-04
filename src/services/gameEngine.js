@@ -519,7 +519,8 @@ const sameFields = (a, b) => {
  * for `mapKeepingIdentity` to see an untouched pile.
  */
 const stripResidue = (card) => {
-  const clean = stripUntilEndOfTurn(card);
+  // EDHREC cluster 338 — keeping what lasts until a player's next turn.
+  const clean = stripUntilEndOfTurn(card, { keepNextTurn: true });
   return sameFields(clean, card) ? card : clean;
 };
 
@@ -848,14 +849,21 @@ export const progressPhase = (state) => {
       seats.forEach(seat => { updatedState[zoneKey(seat, 'Battlefield')] = mapKeepingIdentity(updatedState[zoneKey(seat, 'Battlefield')], card => {
         const grants = Array.isArray(card.nextTurnGrants) && card.nextTurnGrants.length ? card.nextTurnGrants : null;
         const goads = extraForSeat && Array.isArray(card.goads) && card.goads.some(g => g.controller === extraForSeat) ? card.goads : null;
-        if (!grants && !goads) return card;
+        // EDHREC cluster 338 — an animation until a player's next turn ends as that turn begins.
+        const chars = Array.isArray(card.tempCharacteristics) && card.tempCharacteristics.some(e => Number.isFinite(e?.expiresAtTurn)) ? card.tempCharacteristics : null;
+        if (!grants && !goads && !chars) return card;
         const next = { ...card };
+        if (chars) {
+          const kept = chars.filter(e => !Number.isFinite(e?.expiresAtTurn) || (Number(e.expiresAtTurn) > nextOrdinal && (!extraForSeat || e.seat !== extraForSeat)));
+          if (kept.length) next.tempCharacteristics = kept; else delete next.tempCharacteristics;
+          if (kept.length === chars.length && !grants && !goads) return card;
+        }
         if (grants) {
           const kept = grants.filter(g => Number(g.expiresAtTurn) > nextOrdinal && (!extraForSeat || g.seat !== extraForSeat));
           if (kept.length) next.nextTurnGrants = kept; else delete next.nextTurnGrants;
         }
         if (goads) next.goads = goads.filter(g => g.controller !== extraForSeat);
-        return (grants && next.nextTurnGrants === card.nextTurnGrants && !goads) ? card : next;
+        return (grants && next.nextTurnGrants === card.nextTurnGrants && !goads && (!chars || next.tempCharacteristics === chars)) ? card : next;
       }); });
     }
     // 0.4.2 Y5 — "their FIRST noncreature spell EACH TURN" (Esper Sentinel).

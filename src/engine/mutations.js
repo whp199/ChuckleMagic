@@ -6534,14 +6534,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // else. Nothing new is needed at end of turn.
         case 'SET_TEMP_CHARACTERISTICS': {
           const ids=new Set(mut.cardIds||[]),timestamp=nextEffectTimestamp(updated);
-          const effect={timestamp,...(Array.isArray(mut.addTypes)?{addTypes:mut.addTypes}:{}),
+          // EDHREC cluster 338 — until its controller's next turn: kept by the end-of-turn sweep.
+          const effect={timestamp,...(mut.untilNextTurn?{expiresAtTurn:windowExpiry(updated,asSeat(mut.controller||controller,'ai'),'endOfNextTurn'),seat:asSeat(mut.controller||controller,'ai')}:{}),
+            ...(Array.isArray(mut.addTypes)?{addTypes:mut.addTypes}:{}),
             ...(Array.isArray(mut.addCreatureSubtypes)?{addCreatureSubtypes:mut.addCreatureSubtypes}:{}),
             ...(mut.allCreatureTypes?{allCreatureTypes:true}:{}),
             ...(Number.isFinite(mut.power)&&Number.isFinite(mut.toughness)?{power:mut.power,toughness:mut.toughness}:{})};
           updated.entryOrdinal=timestamp;
           for(const key of battlefieldKeys(updated))updated[key]=(updated[key]||[]).map(c=>ids.has(c.instanceId)&&!c.phasedOut?
             {...c,tempCharacteristics:[...(c.tempCharacteristics||[]),effect]}:c);
-          logs.push(`Temporary characteristics apply to ${ids.size} permanent(s) until end of turn.`);
+          logs.push(`Temporary characteristics apply to ${ids.size} permanent(s) until ${mut.untilNextTurn?`${labelFor(asSeat(mut.controller||controller,'ai'))}'s next turn`:'end of turn'}.`);
           break;
         }
 

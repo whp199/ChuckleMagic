@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.70.0: cluster 338 — Animations until your
+next turn (2026-10-04).**
+[The milestone](milestones/edhrec-animations-338.md): Wrenn and Realmbreaker's
+and Nissa, Vital Force's lands and Karn, the Great Creator's artifacts stay
+creatures through the other players' turns and end as their controller's next
+turn begins. Top 3,000 5,489 → 5,491 served rows (2,780 executable,
+unchanged); top 5,000 8,613 → 8,616 served rows (4,267 executable, unchanged).
+15,639 passing tests plus one expected failure across 895 files; the browser
+drive and a four-seat Practice game (192 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: release 0.71.0.
+
 **Development checkpoint after 0.70.0: cluster 337 — Until your next turn
 (2026-10-04).** [The milestone](milestones/edhrec-next-turn-337.md): a grant
 until its controller's next turn may aim at up to one target (Vivien, Champion

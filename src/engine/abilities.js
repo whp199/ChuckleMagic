@@ -10662,17 +10662,34 @@ export const parseEffectAtoms = (right) => {
   if (conduitWindow) return [{kind:'chooseGraveyardCard',filterTypes:[conduitWindow[1].toLowerCase()],raw:wholeText},
     {kind:'playExiledWindow',duration:'endOfTurn',verb:'cast',free:false,onlyIfNoSpellsCastThisTurn:true,lockCastsAfter:true,raw:wholeText},
     ...(conduitWindow[2]?[{kind:'activationTiming',timing:'sorcery',raw:conduitWindow[2].trim()}]:[])];
-  const targetAnimation=wholeText.match(/^target (land(?: you control)?) becomes an? (X|\d+)\/(X|\d+) ([A-Z][\w-]*) creature with (.+?) until end of turn(?:, where X is (.+?))?\. It'?s still a land\.?$/i);
+  // EDHREC cluster 338 — and "up to one", and "until your next turn"
+  // (Wrenn and Realmbreaker's +1).
+  const targetAnimation=wholeText.match(/^(up to one )?target (land(?: you control)?) becomes an? (X|\d+)\/(X|\d+) ([A-Z][\w-]*) creature with (.+?) (until end of turn|until your next turn)(?:, where X is (.+?))?\. It'?s still a land\.?$/i);
   if(targetAnimation){
-    const grant=parseKeywordList(targetAnimation[5]),variable=/X/i.test(targetAnimation[2]+targetAnimation[3]);
-    const xFrom=variable&&targetAnimation[6]?parseXDescriptor(targetAnimation[6]):null;
-    const subtype=CREATURE_TYPES.find(type=>type.toLowerCase()===targetAnimation[4].toLowerCase());
-    if(!subtype||!grant||grant.protection.length||variable&&!xFrom||!variable&&targetAnimation[6])return [{kind:'unparsed',raw:wholeText}];
-    return [{kind:'targetAnimation',target:targetAnimation[1].toLowerCase(),
-      power:/^X$/i.test(targetAnimation[2])?'X':Number(targetAnimation[2]),
-      toughness:/^X$/i.test(targetAnimation[3])?'X':Number(targetAnimation[3]),xFrom,
-      subtypes:[subtype],keywords:grant.keywords,raw:wholeText}];
+    const grant=parseKeywordList(targetAnimation[6]),variable=/X/i.test(targetAnimation[3]+targetAnimation[4]);
+    const xFrom=variable&&targetAnimation[8]?parseXDescriptor(targetAnimation[8]):null;
+    const subtype=CREATURE_TYPES.find(type=>type.toLowerCase()===targetAnimation[5].toLowerCase());
+    if(!subtype||!grant||grant.protection.length||variable&&!xFrom||!variable&&targetAnimation[8])return [{kind:'unparsed',raw:wholeText}];
+    return [{kind:'targetAnimation',target:targetAnimation[2].toLowerCase(),
+      power:/^X$/i.test(targetAnimation[3])?'X':Number(targetAnimation[3]),
+      toughness:/^X$/i.test(targetAnimation[4])?'X':Number(targetAnimation[4]),xFrom,
+      subtypes:[subtype],keywords:grant.keywords,...(targetAnimation[1]?{targetMin:0}:{}),
+      ...(/next turn/i.test(targetAnimation[7])?{untilNextTurn:true}:{}),raw:wholeText}];
   }
+  // EDHREC cluster 338 — Nissa, Vital Force's +1: "Untap target land you
+  // control. Until your next turn, it becomes a 5/5 Elemental creature with
+  // haste. It's still a land." — one target, untapped and animated.
+  const untapAnimation=wholeText.match(/^untap target (land you control)\. until your next turn, it becomes an? (\d+)\/(\d+) ([A-Z][\w-]*) creature with (.+?)\. It'?s still a land\.?$/i);
+  if(untapAnimation){
+    const grant=parseKeywordList(untapAnimation[5]),subtype=CREATURE_TYPES.find(type=>type.toLowerCase()===untapAnimation[4].toLowerCase());
+    if(subtype&&grant&&!grant.protection.length)return [{kind:'tapTarget',untap:true,target:untapAnimation[1].toLowerCase(),raw:wholeText},
+      {kind:'targetAnimation',target:'it',power:Number(untapAnimation[2]),toughness:Number(untapAnimation[3]),subtypes:[subtype],keywords:grant.keywords,untilNextTurn:true,raw:wholeText}];
+  }
+  // EDHREC cluster 338 — Karn, the Great Creator's +1: "Until your next turn,
+  // up to one target noncreature artifact becomes an artifact creature with
+  // power and toughness each equal to its mana value."
+  if(/^until your next turn, up to one target noncreature artifact becomes an artifact creature with power and toughness each equal to its mana value\.?$/i.test(wholeText))
+    return [{kind:'targetAnimation',target:'noncreature artifact',targetMin:0,powerFromTargetMv:true,subtypes:[],keywords:[],untilNextTurn:true,raw:wholeText}];
   const typeGrant=wholeText.match(/^target (nonland permanent|permanent|creature) becomes an artifact in addition to its other types until end of turn\.?$/i);
   if(typeGrant)return [{kind:'targetTypeGrant',target:typeGrant[1].toLowerCase(),addTypes:['Artifact'],raw:wholeText}];
   const massCharacteristics=wholeText.match(/^until end of turn, creatures you control have base power and toughness (X|\d+)\/\1 and gain all creature types\.?$/i);
@@ -19897,11 +19914,17 @@ export const toMutations = (ability, ctx = {}) => {
       // animation that names no permanent is the false-claim the verb's own
       // applier refuses to log.
       case 'targetAnimation': {
-        const power=e.power==='X'?resolveXAmount(e.xFrom,xctx):e.power;
-        const toughness=e.toughness==='X'?resolveXAmount(e.xFrom,xctx):e.toughness;
-        if(!targetId||!state||power===null||toughness===null)break;
-        out.push({type:'SET_TEMP_CHARACTERISTICS',cardIds:[targetId],addTypes:['Creature'],addCreatureSubtypes:e.subtypes,power,toughness},
-          {type:'GRANT_TEMP',cardIds:[targetId],flags:e.keywords});
+        // EDHREC cluster 338 — Karn's: the target's own mana value.
+        const mv=e.powerFromTargetMv&&targetId&&state?spellManaValue({...(findPermanent(state,targetId)?.card||{}),xValue:0}):null;
+        const power=e.powerFromTargetMv?mv:e.power==='X'?resolveXAmount(e.xFrom,xctx):e.power;
+        const toughness=e.powerFromTargetMv?mv:e.toughness==='X'?resolveXAmount(e.xFrom,xctx):e.toughness;
+        if(!targetId||!state||!findPermanent(state,targetId)||power===null||toughness===null)break;
+        // EDHREC cluster 338 — until its controller's next turn: the
+        // characteristics carry their expiry, and the keywords ride nextTurnGrants.
+        out.push({type:'SET_TEMP_CHARACTERISTICS',cardIds:[targetId],addTypes:['Creature'],addCreatureSubtypes:e.subtypes,power,toughness,
+          ...(e.untilNextTurn?{untilNextTurn:true,controller}:{})});
+        if(e.keywords?.length)out.push(e.untilNextTurn?{type:'GRANT_UNTIL_NEXT_TURN',cardIds:[targetId],flags:e.keywords,controller,sourceName:sourceCard?.name||null}
+          :{type:'GRANT_TEMP',cardIds:[targetId],flags:e.keywords});
         break;
       }
       case 'targetTypeGrant':
