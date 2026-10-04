@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster324';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-324-328', fixtures: ['edhrec-combat-324', 'edhrec-sagas-325', 'edhrec-returns-326', 'edhrec-mill-returns-327'] });
+const t = await openTable({ scenario: 'keywords-324-328', fixtures: ['edhrec-combat-324', 'edhrec-sagas-325', 'edhrec-returns-326', 'edhrec-mill-returns-327', 'edhrec-sagas-328'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 const pickCards = async ids => {
@@ -135,4 +135,32 @@ try {
   assert.ok(s.playerGraveyard.some(c => c.name === 'Hill Giant'), 'the Giant stays');
   assert.ok(s.playerExile.some(c => c.name === 'Monster Manual // Zoological Study' || c.name === 'Monster Manual'), 'the card is on an adventure');
   console.log('PASS 327b: Zoological Study — the human returns the milled Grizzly Bears; the Hill Giant already there is not offered.');
+
+  // 328a — Fable of the Mirror-Breaker's second chapter: at the human's main
+  // phase they discard their Island and Lightning Bolt and draw two.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Hill Giant', 'Island', 'Lightning Bolt'], battlefield: [{ name: 'Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', counters: { lore: 1 } }],
+    library: Array(10).fill('Plains') }, { phase: 'draw' });
+  await walk(`s.pendingResolutionChoice?.resumeKey==='loyaltyCardChoice'`, 'the discard choice');
+  await shot('328-fable');
+  s = await t.raw();
+  await pickCards(s.playerHand.filter(c => c.name === 'Island' || c.name === 'Lightning Bolt').map(c => c.instanceId));
+  await walk(`!s.pendingResolutionChoice&&!s.stack.length&&s.playerGraveyard.some(c=>c.name==='Lightning Bolt')`, 'the rummage');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerGraveyard.map(c => c.name).sort(), ['Island', 'Lightning Bolt'], 'the two discards');
+  assert.ok(s.playerHand.some(c => c.name === 'Hill Giant') && s.playerHand.filter(c => c.name === 'Plains').length >= 2, 'two cards drawn, the Giant kept');
+  console.log("PASS 328a: Fable of the Mirror-Breaker — the second chapter discards the human's Island and Lightning Bolt and draws two.");
+
+  // 328b — The Eldest Reborn's third chapter: the human takes the AI's Jace
+  // Beleren from its graveyard.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'The Eldest Reborn', counters: { lore: 2 } }], library: Array(10).fill('Plains') },
+    { phase: 'draw', ai: { ...t.base.ai, graveyard: ['Jace Beleren', 'Lightning Bolt'] } });
+  await walk(`p?.kind==='zoneTarget'`, 'the graveyard target');
+  await t.act("zoneTarget('Jace Beleren')");
+  await walk(`!s.stack.length&&s.playerBattlefield.some(c=>c.name==='Jace Beleren')`, 'the return');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Jace Beleren').counters?.loyalty, 3, 'Jace enters with his loyalty');
+  assert.ok(!s.aiGraveyard.some(c => c.name === 'Jace Beleren'), "Jace left the AI's graveyard");
+  console.log("PASS 328b: The Eldest Reborn — the third chapter puts the AI's Jace Beleren onto the battlefield under the human's control.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

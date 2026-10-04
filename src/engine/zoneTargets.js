@@ -41,7 +41,16 @@ export const mentorTargetSpec = (ability, sourceCard) => {
     } };
 };
 
-export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
+// EDHREC cluster 328 — a trigger's counters on each of its targets, then
+// an untargeted rest (Summon: Ixion's "You gain 2 life."), read after them.
+const COUNTER_REST = new Set(['life', 'draw', 'ringTempts', 'scry']);
+const counterRest = ability => {
+  const [first, ...rest] = ability?.effects || [];
+  return first?.kind === 'fixedTargets' && first.action === 'counter' && Number.isFinite(first.max) && rest.length &&
+    rest.every(e => COUNTER_REST.has(e.kind) && !e.target && (e.kind !== 'life' || e.who === 'you') && (e.kind !== 'draw' || !e.who || e.who === 'you')) ? rest : null;
+};
+export const fixedAbilityTargets = ability => counterRest(ability) ? { ...ability.effects[0], zone: 'battlefield', hint: ability.effects[0].types.join(' or '), beneficialTarget: true, rest: counterRest(ability) } :
+  ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
   // EDHREC cluster 276 — a per-opponent target in a graveyard (Sepulchral Primordial).
   ? ability.effects[0].zone === 'graveyard' ? { ...ability.effects[0], zone:'graveyard', hint:`${ability.effects[0].types.join(' or ')} card in an opponent's graveyard`,
     legal:card=>graveyardTypeOk(ability.effects[0],card) }

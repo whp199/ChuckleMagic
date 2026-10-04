@@ -5884,6 +5884,17 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`"${mut.sourceName}": until ${labelFor(seat)}'s next turn, creatures can't attack ${labelFor(seat)} unless their controller pays {${mut.amount}} for each.`);
           break;
         }
+        // EDHREC cluster 328 — Elspeth Conquers Death II: "Noncreature spells
+        // your opponents cast cost {2} more to cast until your next turn."
+        // Read by statics.js costAdjustmentFor; lapses as its controller's
+        // next turn begins (services/gameEngine.js).
+        case 'TEMP_SPELL_TAX': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          if (!mut.clause) break;
+          updated.temporarySpellTaxes = [...(updated.temporarySpellTaxes || []), { seat, clause: mut.clause, sourceName: mut.sourceName }];
+          logs.push(`"${mut.sourceName}": until ${labelFor(seat)}'s next turn, ${mut.text || 'spells cost more to cast'}.`);
+          break;
+        }
         case 'NEXT_CAST_DELAYED': {
           const seat = asSeat(mut.controller || controller, 'player');
           updated.nextCastDelayed = [...(updated.nextCastDelayed || []), { controller: seat, filter: mut.filter, effect: mut.effect,

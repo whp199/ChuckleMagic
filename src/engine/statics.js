@@ -4245,10 +4245,17 @@ export const unclaimedStaticRestriction = (card) => {
 export const costAdjustmentFor = (spell, state, side) => {
   if (!spell) return 0;
   let delta = 0;
-  if (!allOf(state, 'Battlefield').some(hasCostModifier)) return 0;
+  const temporary = state?.temporarySpellTaxes || [];
+  if (!temporary.length && !allOf(state, 'Battlefield').some(hasCostModifier)) return 0;
   const map = computeStatics(state);
 
   spell={...spell,typeLine:creatureSpellTypeLine(spell,{battlefield:state[zoneKey(side,'Battlefield')],staticsMap:map})};
+  // EDHREC cluster 328 — a tax until its imposer's next turn (Elspeth
+  // Conquers Death II): its clause, read as a permanent's would be.
+  temporary.forEach(({ seat, clause }) => {
+    if (clause.who === 'opponents' ? seat === side : clause.who === 'you' ? seat !== side : false) return;
+    if (spellCostClauseMatches(clause, spell, state, side, map)) delta += clause.sign * clause.amount;
+  });
 
   seatsOf(state).forEach(owner => {
     (state?.[zoneKey(owner, 'Battlefield')] || []).forEach(source => {

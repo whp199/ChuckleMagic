@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.68.0: cluster 328 — More Saga chapters
+(2026-10-04).** [The milestone](milestones/edhrec-sagas-328.md): More Saga
+chapters: The Eldest Reborn's creature or planeswalker from any graveyard,
+Urabrask's 3 damage to one opponent and each creature they control, Fable of
+the Mirror-Breaker's rummage, Summon: Ixion's two counters and life, Phyrexian
+Scriptures' artifact type, One Ring's mill by the Ring-bearer's power and
+Elspeth Conquers Death's spell tax until its controller's next turn; the
+coverage probe now counts One Ring's third chapter. Top 3,000 5,468 → 5,471
+served rows (2,775 executable, unchanged); top 5,000 4,235 → 4,236 and 8,537 →
+8,548. 15,425 passing tests plus one expected failure across 885 files; the
+browser drive and a four-seat Practice game (145 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: release
+0.69.0.
+
 **Development checkpoint after 0.68.0: cluster 327 — Mill, then return
 (2026-10-04).** [The milestone](milestones/edhrec-mill-returns-327.md): Mill,
 then return: the pick after a mill reads a land returned tapped (Blossoming

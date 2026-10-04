@@ -44,6 +44,7 @@ import {backupGrantLines} from './backup';
 import {graveyardTriggerAbility,graveyardArrivalEffect} from './graveyardTriggerShape';
 import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape';
 import { dieExileScopeOf, applyDieExile } from './dieExile';
+import { ringBearerOf } from './theRing';
 import { bindLoyaltyX } from './loyaltyX';
 import { ROLE_TOKENS, roleTokenAtom } from './roleShape';
 import { isMaxSpeedLine } from './speed';
@@ -203,7 +204,7 @@ export { soleDiscover } from './discover';
 export { nthResolutionVariants } from './nthResolution';
 export { conditionBranchVariants } from './conditionBranches';
 import { attachedActivatedGrantsOf } from './grantedActivations';
-import { attachTransformServed } from './statics';
+import { attachTransformServed, spellCostClauseOf } from './statics';
 import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsAi, allOf, seatOfPermanent, labelFor, isSeatId, findPermanent } from './seats';
 // Step 3D — the AI controller's chooser for a "target opponent" atom (plan
 // §8.4), and the replacement layer the gain-equal-to-life-lost shape reads
@@ -441,6 +442,8 @@ export const parseXDescriptor = (definition) => {
   const eachCounter = /^(?:an? )?(?:([\w+/-]+) )?counter on (?:(this creature|this permanent|this artifact|this enchantment|this land|it)|([A-Z][\w' ,-]*?))$/.exec(t);
   if (eachCounter) return { kind: 'selfCounters', counterType: eachCounter[1] || '*', ...(eachCounter[3] ? { on: eachCounter[3].trim() } : {}) };
   if (/^its power$/i.test(t)) return { kind: 'selfPower' };
+  // EDHREC cluster 328 — One Ring to Rule Them All's first chapter.
+  if (/^your ring-bearer['’]s power$/i.test(t)) return { kind: 'ringBearerPower' };
   // "this creature's power" (Ouroboroid), "Halana and Alena's power": the
   // source's own power; a name that is not the source's refuses.
   if (/^this creature['’]s power$/i.test(t)) return { kind: 'selfPower' };
@@ -644,6 +647,13 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return Number.isFinite(eventAmount) && eventAmount >= 0 ? eventAmount : null;
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
+    // EDHREC cluster 328 — the controller's Ring-bearer's power (One Ring to
+    // Rule Them All); no Ring-bearer, no cards.
+    case 'ringBearerPower': {
+      if (!state) return null;
+      const bearer = ringBearerOf(state, asSeat(controller, 'ai'));
+      return bearer ? Math.max(0, Number(effectiveStats(state, bearer).power) || 0) : 0;
+    }
     // EDHREC cluster 175 — a player counter the controller has (Otharri's experience).
     case 'playerCounter':
       return state ? (playerCountersOf(state, asSeat(controller, 'ai'))[xFrom.counterType] || 0) : null;
@@ -2050,6 +2060,19 @@ const EFFECT_TEMPLATES = [
   // ("Exile X target creatures", Curse of the Swine, is the older X session's.)
   { re: /^(?:(destroy) (up to )?|(exile) up to )X target ([a-z/ ,]+?)\.?$/i,
     build: m => { const types = multiTargetTypes(m[4]); return types ? { kind: 'fixedTargets', action: (m[1] || m[3]).toLowerCase(), types, min: m[1] && !m[2] ? 'X' : 0, max: 'X' } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 328 — "Noncreature spells your opponents cast cost {2}
+  // more to cast until your next turn." (Elspeth Conquers Death II): the
+  // static clause, held on the state until its controller's next turn.
+  { re: /^((?:.+? )?spells your opponents cast cost \{\d+\} more to cast) until your next turn\.?$/i,
+    build: m => { const clause = spellCostClauseOf(m[1]); return clause ? { kind: 'tempSpellTax', clause, text: m[1].replace(/^\w/, c => c.toLowerCase()) } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 328 — "That creature becomes an artifact in addition to
+  // its other types." (Phyrexian Scriptures I): the target just named, for good.
+  { re: /^that creature becomes an? (artifact|enchantment) in addition to its other types\.?$/i,
+    build: m => ({ kind: 'becomeTypes', target: 'that creature', types: [m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()] }) },
+  // EDHREC cluster 328 — "… each of up to two target creatures you control"
+  // (Summon: Ixion's second and third chapters).
+  { re: /^put a \+1\/\+1 counter on each of up to (one|two|three|four|five) target creatures you control\.?$/i,
+    build: m => ({ kind: 'fixedTargets', action: 'counter', types: ['creature'], amount: 1, counterType: '+1/+1', min: 0, max: toCount(m[1]), ownSideOnly: true }) },
   // Silkguard: "Put a +1/+1 counter on each of up to X target creatures you control."
   { re: /^put a \+1\/\+1 counter on each of up to X target creatures you control\.?$/i,
     build: () => ({ kind: 'fixedTargets', action: 'counter', types: ['creature'], amount: 1, counterType: '+1/+1', min: 0, max: 'X', ownSideOnly: true }) },
@@ -3267,8 +3290,9 @@ const EFFECT_TEMPLATES = [
     build: () => ({kind:'graveyardReturn',filter:'card',anyGraveyard:true,destination:'library'})
   },
   {
-    re: /^put target creature card from a graveyard onto the battlefield under your control\.?$/i,
-    build: () => ({kind:'graveyardReturn',filter:'creature',anyGraveyard:true,optional:false})
+    // EDHREC cluster 328 — "… creature or planeswalker card …" (The Eldest Reborn III).
+    re: /^put target (creature|creature or planeswalker) card from a graveyard onto the battlefield under your control\.?$/i,
+    build: m => ({kind:'graveyardReturn',filter:m[1].toLowerCase(),anyGraveyard:true,optional:false})
   },
   // EDHREC cluster 326 — a targeted return to the battlefield, "up to one"
   // (Salvation Engine), "another" with a mana value cap (Gixian Puppeteer),
@@ -8183,8 +8207,11 @@ const parseSentence = (sentence, depth = 0) => {
   // tokens, then flip a coin" (Molten Birth), "sacrifice this artifact and
   // draw three cards" (Sorcerer's Strongbox's win), "remove this creature from
   // combat and tap it" (Mijae Djinn's loss).
+  // EDHREC cluster 328 — "the Ring tempts you, then each player mills cards
+  // equal to your Ring-bearer's power" (One Ring to Rule Them All I).
   { const pair = sentence.match(/^(.+?), then (flip a coin(?: until you lose a flip)?)\.?$/i) ||
-      sentence.match(/^(sacrifice this (?:artifact|creature|enchantment|permanent)) and (draw (?:a|one|two|three|four|five|\d+) cards?)\.?$/i);
+      sentence.match(/^(sacrifice this (?:artifact|creature|enchantment|permanent)) and (draw (?:a|one|two|three|four|five|\d+) cards?)\.?$/i) ||
+      sentence.match(/^(the ring tempts you), then (each player mills .+?)\.?$/i);
     if (pair && depth < 6) {
       const a = parseSentence(pair[1].trim(), depth + 1), b = parseSentence(pair[2].trim(), depth + 1);
       if (a.length && b.length && ![...a, ...b].some(x => x.kind === 'unparsed')) return [...a, ...b];
@@ -9990,7 +10017,10 @@ export const parseEffectAtoms = (right) => {
   const millReanimate=wholeText.match(/^each player mills (one|two|three|four|five|\d+) cards?\. Then you put a creature card from a graveyard onto the battlefield under your control\.?$/i);
   if(millReanimate)return [{kind:'millThenReanimate',amount:toCount(millReanimate[1]),raw:wholeText}];
   if (LAUNCH_LINE.test(wholeText)) return [{kind:'fixedTargets',action:'grantAttackToken',types:['creature'],min:0,max:Number.MAX_SAFE_INTEGER,raw:wholeText}];
-  const rummageUpTo=wholeText.match(/^discard up to (one|two|three|\d+) cards?, then draw that many cards\.?$/i);
+  // EDHREC cluster 328 — and "You may discard up to two cards. If you do, draw
+  // that many cards." (Fable of the Mirror-Breaker II): the same choice.
+  const rummageUpTo=wholeText.match(/^discard up to (one|two|three|\d+) cards?, then draw that many cards\.?$/i)||
+    wholeText.match(/^you may discard up to (one|two|three|\d+) cards?\. if you do, draw that many cards\.?$/i);
   if(rummageUpTo)return [{kind:'rummageUpTo',max:toCount(rummageUpTo[1]),raw:wholeText}];
   const sacrificeReanimate=wholeText.match(/^sacrifice an? (artifact|creature|enchantment)\. If you do, return target \1 card from your graveyard to the battlefield\.?$/i);
   if(sacrificeReanimate)return [{kind:'sacrificeReanimate',cardType:sacrificeReanimate[1].toLowerCase(),raw:wholeText}];
@@ -17068,6 +17098,9 @@ export const decisionServedTrigger = (ability) => {
   if (soleSacrificeUnlessPay(ability)) return true;
   // Deck D — the mandatory mill-then-choose rung opens the picker.
   if (soleMillThenPick(ability)) return true;
+  // EDHREC cluster 328 — a trigger's rummage (Fable of the Mirror-Breaker II):
+  // the loyalty choice rung asks the player or answers for the AI.
+  if (ability?.effects?.length === 1 && ability.effects[0].kind === 'rummageUpTo') return true;
   // 0.7.3 S7 — the may-gate rung asks the player or answers for the AI.
   // Taught in the SAME commit as the funnel refusal, or 22 rows flip to
   // "dead" and the baseline falsely drops (the Q2/Q4 trap).
@@ -19958,6 +19991,20 @@ export const toMutations = (ability, ctx = {}) => {
             faces.forEach(faceHit);
             break;
           }
+          // EDHREC cluster 328 — "target opponent and each creature they
+          // control" (Urabrask's first chapter): the chosen opponent's face
+          // and every creature that player controls.
+          if (/^target opponent and each creature (?:they control|that player controls)$/i.test(phrase)) {
+            if (!state) break;
+            const faces = seatsFor(e, { who: 'opponent', scope: subjectScopeOf('target opponent') }, 'damage');
+            if (!faces) break;
+            const statics = computeStatics(state);
+            faces.forEach(seat => (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
+              .forEach(c => out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: dmgAmount, sourceName: dmgSource?.name,
+                sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide })));
+            faces.forEach(faceHit);
+            break;
+          }
           if (FACE_PHRASE.test(phrase)) {
             const ownFace = /^you$/i.test(phrase) || /its controller/i.test(phrase);
             if (ownFace) { faceHit(controller); break; }
@@ -21398,6 +21445,16 @@ export const toMutations = (ability, ctx = {}) => {
       case 'ringTempts':
         out.push({ type: 'RING_TEMPTS', controller, sourceName: sourceCard?.name || null });
         break;
+      case 'tempSpellTax':
+        out.push({ type: 'TEMP_SPELL_TAX', controller, clause: e.clause, text: e.text, sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 328 — the creature the ability targeted becomes an
+      // artifact for good (Phyrexian Scriptures I); no target, nothing.
+      case 'becomeTypes': {
+        const host = state && targetId ? findPermanent(state, targetId) : null;
+        if (host) out.push({ type: 'ADD_PERMANENT_TYPES', controller: host.seat, cardIds: [host.card.instanceId], types: e.types, sourceName: sourceCard?.name || null });
+        break;
+      }
       case 'attackerDamagesController':
         if (ctx.subject && ctx.subjectController) out.push({ type: 'CHANGE_LIFE', target: ctx.subjectController,
           amount: -e.amount, isDamage: true, sourceCard: ctx.subject, sourceSide: ctx.subjectController });
@@ -21954,6 +22011,10 @@ export const toMutations = (ability, ctx = {}) => {
           ? seatsFor(e, e, 'mill')
           : seatsFor(e, { who: 'each', scope: 'all' }, 'mill');
         if (!sides) break;
+        // EDHREC cluster 328 — "the Ring tempts you, then each player mills
+        // cards equal to your Ring-bearer's power": read once the tempt has
+        // chosen the Ring-bearer.
+        if (e.xFrom?.kind === 'ringBearerPower' && !e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
         // EDHREC cluster 149 — the kicked cast's instead (Maddening Cacophony).
         const mill = e.kickedInstead && sourceCard?.isKicked ? { ...e, ...e.kickedInstead } : e;
         // EDHREC cluster 137 — an amount read off the board (The Water

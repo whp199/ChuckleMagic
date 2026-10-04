@@ -1274,8 +1274,13 @@ const throneExtraTimes = (state, listener, side, statics) => {
 const CREATURE_SUBTYPE_RE=new RegExp(`(?:^|\\s)(?:${[...creatureTypeCatalog.types].sort((a,b)=>b.length-a.length).map(type=>type.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')})(?=\\s|$)`,'ig');
 
 export const effectiveTypeLine = (card, staticsMap = null) => {
-  const base = (card?.permanentAddedTypes||[]).reduce((line,type)=>new RegExp(`\\b${type}\\b`,'i').test(line)?line:
-    `${line}${/[—–]/.test(line)?' ':' — '}${type}`,String(card?.typeLine || ''));
+  // EDHREC cluster 328 — a CARD type joins the types before the dash
+  // ("Artifact Creature — Bear", Phyrexian Scriptures I); a subtype after it.
+  const base = (card?.permanentAddedTypes||[]).reduce((line,type)=>{
+    if(new RegExp(`\\b${type}\\b`,'i').test(line))return line;
+    if(/^(artifact|enchantment|creature|land)$/i.test(type)){const [head,tail]=line.split(/\s*[—–]\s*/);return `${type} ${head}${tail?` — ${tail}`:''}`;}
+    return `${line}${/[—–]/.test(line)?' ':' — '}${type}`;
+  },String(card?.typeLine || ''));
   // 0.7.21 ZH — a transform Aura SETS the whole line (CR 613 layer 4: "is a
   // colorless land", "is a green Elk creature"). Whole, so the add/remove
   // lists and the chosen type below — all of them ADDITIONS to a printed line

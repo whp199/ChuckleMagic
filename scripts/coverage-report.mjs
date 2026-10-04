@@ -359,7 +359,11 @@ const PROBE_STATE = {
     // game always supplies.
     { instanceId: PROBE_TARGET, name: 'Probe Target', typeLine: 'Creature — Ogre', tapped: false, power: '3', toughness: '3', cmc: 3 }
   ],
-  playerGraveyard: [], aiGraveyard: [],
+  // EDHREC cluster 328 — a creature card in an opponent's graveyard, for the
+  // same reason: "each opponent loses 1 life for each creature card in that
+  // player's graveyard" (One Ring to Rule Them All) emits nothing against
+  // empty graveyards the game rarely presents.
+  playerGraveyard: [], aiGraveyard: [{ instanceId: 'probe_ag1', name: 'Fallen Ogre', typeLine: 'Creature — Ogre', power: '3', toughness: '3', cmc: 3 }],
   playerLibrary: [], aiLibrary: [],
   playerLife: 40, aiLife: 40, stack: [], logHistory: [],
   // 0.6.7 M3 — the probe supplies the turn trackers a rung may read, for the

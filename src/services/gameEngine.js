@@ -1031,6 +1031,11 @@ export const progressPhase = (state) => {
       updatedState = { ...updatedState, temporaryAttackTaxes: updatedState.temporaryAttackTaxes.filter(tax => tax.seat !== nextActivePlayer) };
       newLogs.push(`[Attack tax] ${labelFor(nextActivePlayer)}'s attack tax ends — a new turn has begun.`);
     }
+    // EDHREC cluster 328 — and a spell tax until that player's next turn (Elspeth Conquers Death II).
+    if ((updatedState.temporarySpellTaxes || []).some(tax => tax.seat === nextActivePlayer)) {
+      updatedState = { ...updatedState, temporarySpellTaxes: updatedState.temporarySpellTaxes.filter(tax => tax.seat !== nextActivePlayer) };
+      newLogs.push(`[Spell tax] ${labelFor(nextActivePlayer)}'s spell tax ends — a new turn has begun.`);
+    }
     const fieldKey = zoneKey(nextActivePlayer, 'Battlefield');
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => ({ ...card, summoningSickness: false, floatingFrom: undefined, loyaltyActivatedThisTurn: false }));
     seats.filter(seat => seat !== nextActivePlayer).forEach(seat => {
@@ -1062,6 +1067,11 @@ export const progressPhase = (state) => {
     if ((updatedState.temporaryAttackTaxes || []).some(tax => tax.seat === nextActivePlayer)) {
       updatedState = { ...updatedState, temporaryAttackTaxes: updatedState.temporaryAttackTaxes.filter(tax => tax.seat !== nextActivePlayer) };
       newLogs.push(`[Attack tax] ${labelFor(nextActivePlayer)}'s attack tax ends — a new turn has begun.`);
+    }
+    // EDHREC cluster 328 — and a spell tax until that player's next turn (Elspeth Conquers Death II).
+    if ((updatedState.temporarySpellTaxes || []).some(tax => tax.seat === nextActivePlayer)) {
+      updatedState = { ...updatedState, temporarySpellTaxes: updatedState.temporarySpellTaxes.filter(tax => tax.seat !== nextActivePlayer) };
+      newLogs.push(`[Spell tax] ${labelFor(nextActivePlayer)}'s spell tax ends — a new turn has begun.`);
     }
     {
       const before = { ...updatedState, logHistory: [] };
