@@ -10,7 +10,23 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.74.0 — Digs and Dominions** brings picks from the top of the
+Version **0.75.0 — Lords and Lieutenants** brings Equipment that doubles
+damage, gives prowess, mobilize or a type (Mjölnir, Hammer of Thor,
+Inquisitor's Flail, Wizard's Staff, Infantry Shield, Caduceus, Staff of
+Hermes, Black Mage's Rod, Nim Deathmantle); triggers on activated abilities
+and on combat damage to a player (Runic Armasaur, Harsh Mentor, Satoru
+Umezawa, The Cabbage Merchant, Gix, Yawgmoth Praetor, Vincent, Vengeful
+Atoner); lords of two types, of flyers and of every player's creatures
+(Silver-Fur Master, Empyrean Eagle, Elvish Champion, Goblin King, Lord of
+Atlantis, Lord of the Undead, On Wings of Gold); granted melee, dethrone,
+afflict, riot and skulk (Adriana, Captain of the Guard, Marchesa, the Black
+Rose, Cyberman Patrol, Spider-Punk, Behind the Scenes); and statics that hold
+while a condition does (Voice of the Blessed, Elenda, Saint of Dusk, Angelic
+Field Marshal, Dion, Bahamut's Dominant, Yuna, Hope of Spira, Ozai, the
+Phoenix King) ([release
+notes](docs/milestones/lords-and-lieutenants-0750.md)).
+
+Version 0.74.0 — Digs and Dominions brought picks from the top of the
 library (Karumonix, the Rat King, Winota, Joiner of Forces, Genesis Ultimatum,
 Trail of Crumbs, Horn of the Mark); death triggers that read the creature that
 died (the God-Eternals, Lifeblood Hydra, Essence Channeler, Death's Presence,
@@ -261,9 +277,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.74.0 includes Commander rules clusters 109–353, the card menu, the
+Version 0.75.0 includes Commander rules clusters 109–358, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/digs-and-dominions-0740.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/lords-and-lieutenants-0750.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

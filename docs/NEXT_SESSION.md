@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.75.0 — Lords and Lieutenants (2026-10-07).** [The release
+notes](milestones/lords-and-lieutenants-0750.md): clusters 354 (Equipment),
+355 (activations and blows), 356 (lords), 357 (granted keywords) and 358
+(conditions). Validation: 16,023 passing tests plus one expected failure
+across 915 files. All ten browser flows pass; every cluster's four-seat
+Practice game passed with zero stalls or validator refusals. Lint has no
+errors and one existing hook warning; build and included-precon checks pass.
+The coverage comparisons have no card or ability regressions. The top 5,000
+goes from 4,325 to 4,339 executable buckets and from 8,712 to 8,754 served
+rows. The fixed top 1,000 has 995/1,000 executable buckets and 1,822/1,822
+served rows; the top 3,000 has 2,800/3,000 and 5,524/5,903; the presets
+547/553 and 988/993; the supplied corpus 301/310 and 556/584. Publication
+status is in release/STATUS-0.75.0.md. Next: clusters 359–363 toward 0.76.0.
+
 **Development checkpoint after 0.74.0: cluster 358 — Conditions
 (2026-10-07).** [The milestone](milestones/edhrec-conditions-358.md): statics
 that hold while a condition does — counters on the creature (Voice of the

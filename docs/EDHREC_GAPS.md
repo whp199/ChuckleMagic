@@ -1,11 +1,11 @@
 # EDHREC gap audit
 
-The latest [0.74.0 audit](milestones/digs-and-dominions-0740.md) covers
-clusters 349–353: digs, last breaths, each player, spell watchers and the
-command zone. The fixed top 1,000 still serves every row: 1,822/1,822 served
+The latest [0.75.0 audit](milestones/lords-and-lieutenants-0750.md) covers
+clusters 354–358: Equipment, activations and blows, lords, granted keywords
+and conditions. The fixed top 1,000 still serves every row: 1,822/1,822 served
 rows and 995/1,000 executable buckets. The historical inventory below is the
 cluster 148 checkpoint; use a fresh coverage report to select the next batch,
-354–358. Of the whole-pool keyword survey, mutate, craft and splice remain;
+359–363. Of the whole-pool keyword survey, mutate, craft and splice remain;
 the other batches come from the top-3,000 and top-5,000 dead rows grouped by
 mechanism.
 
