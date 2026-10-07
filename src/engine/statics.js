@@ -11,6 +11,7 @@ import creatureTypeCatalog from './creatureTypes.json';
 import {equipGrantOf} from './equipGrantShape';
 import {riotGrantOf} from './riotShape';
 import {hexproofQualitiesIn} from './hexproofFrom';
+import {toughnessDamageOf, defenderAttackOf} from './toughnessDamage';
 import {everyCreatureTypeGrantOf,everyCreatureTypeSource,creatureLandGrantOf,creatureLandGrants,typeEffectText} from './continuousTypeShape';
 import {creatureSpellTypeLine} from './continuousTypes';
 import {temporaryBaseStats} from './temporaryCharacteristics';
@@ -2296,6 +2297,19 @@ const computeStaticsUncached = (state, typeBasis = state) => {
             rec.toughnessDelta += toNumber(twoLord[4]);
             grantParams(rec, params, source);
             grantKeywords(rec, kws, source);
+          });
+          return;
+        }
+        // EDHREC cluster 360 — combat damage by toughness, and attacking
+        // despite defender (toughnessDamage.js).
+        const byToughness = zone === 'Battlefield' ? toughnessDamageOf(sentence) : null;
+        if (byToughness || (zone === 'Battlefield' && defenderAttackOf(sentence))) {
+          const targets = byToughness?.scope === 'all' ? seatsOf(state).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []) : field;
+          targets.forEach(target => {
+            if (target.phasedOut || !isCreature(target)) return;
+            const rec = ensure(target.instanceId);
+            if (!byToughness) { rec.attacksDespiteDefender = true; return; }
+            if (byToughness.when === 'always' || rec.assignsByToughness !== 'always') rec.assignsByToughness = byToughness.when;
           });
           return;
         }
@@ -4952,6 +4966,8 @@ export const ownsStaticGrant = (card) => {
     if (lordXOf(sentence)) return true;
     // EDHREC cluster 180 — MIRRORS the scan's two-subject lord (Death Baron).
     { const two = sentence.match(TWO_SUBJECT_LORD_RE); if (two && !conditionalTail(two[5])) return true; }
+    // EDHREC cluster 360 — MIRRORS the scan's toughness damage and defender attack. Edit both.
+    if (toughnessDamageOf(sentence) || defenderAttackOf(sentence)) return true;
     // EDHREC cluster 356 — MIRRORS the scan's wide lords. Edit both.
     if (!conditionalTail(sentence) && wideLordOf(sentence)) return true;
     const lordText = sentence.replace(/^each (other )?(.+?) you control gets /i, '$1$2 you control get ');

@@ -5642,6 +5642,14 @@ const EFFECT_TEMPLATES = [
     re: /^creatures without (flying|reach) can'?t block this turn\.?$/i,
     build: (m) => ({ kind: 'massGrant', keywords: ['cantBlock'], protection: [], filter: null, scope: 'creature', audience: 'all', without: m[1].toLowerCase() })
   },
+  // EDHREC cluster 360 — every player's creatures: "All creatures gain trample
+  // until end of turn" (Towering Titan), "… trample and haste …" (Kenrith, the
+  // Returned King).
+  {
+    re: /^all creatures gain ([a-z ,]+?) until end of turn\.?$/i,
+    build: (m) => { const parsed = parseKeywordList(m[1]); return parsed && parsed.keywords.length && !parsed.protection.length
+      ? { kind: 'massGrant', keywords: parsed.keywords, protection: [], filter: null, scope: 'creature', audience: 'all' } : { kind: 'unparsed' }; }
+  },
   // EDHREC cluster 277 — "Auras, Equipment, and modified creatures you
   // control gain hexproof until end of turn" (Silkguard): the Auras and
   // Equipment you control and your modified creatures (CR 700.9).
@@ -8774,6 +8782,10 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 186 — Assault Formation: "Target creature with defender can
   // attack this turn as though it didn't have defender".
   if (/^target creature with defender can attack this turn as though it didn['’]t have defender\.?$/i.test(sentence)) return [{ kind: 'targetGrant', target: 'creature with defender', keywords: ['attacksDespiteDefender'], protection: [], raw: sentence }];
+  // EDHREC cluster 360 — Walking Bulwark: haste, attacking despite defender and
+  // combat damage by toughness, until end of turn.
+  if (/^until end of turn, target creature with defender gains haste, can attack as though it didn['’]t have defender, and assigns combat damage equal to its toughness rather than its power\.?$/i.test(sentence))
+    return [{ kind: 'targetGrant', target: 'creature with defender', keywords: ['haste', 'attacksDespiteDefender', 'assignsByToughness'], protection: [], raw: sentence }];
   // EDHREC cluster 186 — Roiling Vortex: "Your opponents can't gain life this turn".
   if (/^your opponents can['’]t gain life this turn\.?$/i.test(sentence)) return [{ kind: 'lockOpponentsLifeGain', raw: sentence }];
   // EDHREC cluster 186 — Ainok Strike Leader: "Creature tokens you control gain

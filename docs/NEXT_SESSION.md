@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.75.0: cluster 360 — Damage by toughness
+(2026-10-07).** [The milestone](milestones/edhrec-toughness-360.md): Assault
+Formation, Felothar and Bedrock Tortoise make their controller's creatures
+deal combat damage by toughness, Baldin every creature during its controller's
+turn; Felothar and Assault Formation let a creature with defender attack, and
+Walking Bulwark grants that, haste and toughness damage until end of turn.
+Towering Titan enters with its team's toughness as counters, and its sacrifice
+of a creature with defender finds one. Top 3,000 5,526 → 5,527 served rows
+(2,801 executable, unchanged); top 5,000 4,340 → 4,342 and 8,756 → 8,765.
+16,053 passing tests plus one expected failure across 917 files; the browser
+drive and a four-seat Practice game (168 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 361.
+
 **Development checkpoint after 0.75.0: cluster 359 — Hexproof from
 (2026-10-07).** [The milestone](milestones/edhrec-hexproof-359.md): Elenda,
 Volatile Stormdrake and Breaker of Creation lose the plain hexproof Scryfall

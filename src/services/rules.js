@@ -1781,7 +1781,8 @@ export const canDeclareAttacker = (card, staticsMap = null) => {
   // 0.7.4 T6 — Defender (CR 702.3): the attack-side sibling of "can't
   // block". Read through statics so a GRANTED defender counts too.
   // EDHREC cluster 186 — Assault Formation: "as though it didn't have defender" this turn.
-  if (hasKeywordWithStatics(card, 'defender', staticsMap) && !card.attacksDespiteDefender) {
+  // EDHREC cluster 360 — or always, from a static (Felothar the Steadfast).
+  if (hasKeywordWithStatics(card, 'defender', staticsMap) && !card.attacksDespiteDefender && !staticsMap?.get?.(card.instanceId)?.attacksDespiteDefender) {
     return { ok: false, reason: `"${card.name}" has defender and can't attack.` };
   }
   return { ok: true, reason: null };

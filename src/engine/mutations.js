@@ -518,6 +518,15 @@ export const seedEnterCountersX = (card, state, side) => {
     if (x > 0) counters[exiled[1]] = (counters[exiled[1]] || 0) + x;
     return { ...card, counters };
   }
+  // EDHREC cluster 360 — Towering Titan: "… where X is the total toughness of
+  // other creatures you control", read live as it enters.
+  const total = String(card.rulesText || '').match(/enters with x ([\w+/\-']+?) counters? on it, where x is the total toughness of other creatures you control/i);
+  if (total) {
+    const statics = computeStatics(state);
+    const x = ((state || {})[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut && c.instanceId !== card.instanceId &&
+      /\bcreature\b/i.test(effectiveTypeLine(c, statics))).reduce((n, c) => n + Math.max(0, effectiveStats(state, c).toughness), 0);
+    return x > 0 ? { ...card, counters: { ...normalizeCounters(card), [total[1]]: (normalizeCounters(card)[total[1]] || 0) + x } } : card;
+  }
   const m = String(card.rulesText || '').match(
     /enters(?:\s+the\s+battlefield)?\s+with\s+x\s+([\w+/\-']+?)\s+counters?\s+on\s+it,\s+where\s+x\s+is\s+the\s+greatest\s+power\s+among\s+other\s+creatures\s+you\s+control/i);
   if (!m) return card;

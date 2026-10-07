@@ -65,7 +65,9 @@ export const UNTIL_EOT_FLAGS = [
   // EDHREC cluster 333 — the turn's block edges: "must be blocked if able"
   // (Anzrag), the seats whose creatures can't block it (The Black
   // Gate), "can't be blocked by creature tokens" (Legion Loyalist).
-  'mustBeBlockedThisTurn', 'unblockableBySeats', 'unblockableByTokens'
+  'mustBeBlockedThisTurn', 'unblockableBySeats', 'unblockableByTokens',
+  // EDHREC cluster 360 — Walking Bulwark's grants.
+  'attacksDespiteDefender', 'assignsByToughness'
 ];
 
 /**

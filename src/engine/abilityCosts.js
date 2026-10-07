@@ -14,7 +14,7 @@ import { hasCityBlessing } from './ascend';
 // unify. validateCosts reports whether the mana is solvable; Tabletop spends
 // it with the same plumbing casting uses.
 
-import { normalizeCounters, activationSummoningSick } from '../services/rules';
+import { normalizeCounters, activationSummoningSick, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities, boastLimitFor } from './statics';
 import { attemptUntap, collectUntapTriggers } from './untap';
 import { lastKnownRecord } from './lastKnown';
@@ -141,6 +141,10 @@ export const matchesFilter = (card, filter, source, statics = null) => {
   // designation, and then the rest of the filter.
   const suspectedNoun = noun.match(/^suspected\s+(.+)$/);
   if (suspectedNoun) return !!card?.suspected && matchesFilter(card, suspectedNoun[1], source);
+  // EDHREC cluster 360 — "a creature with defender" (Towering Titan's cost): the
+  // keyword, granted ones included, and then the rest of the filter.
+  const withKeyword = noun.match(/^(.+?)\s+with\s+(flying|defender|reach|trample|haste|vigilance|deathtouch|lifelink|menace|first strike|double strike)$/);
+  if (withKeyword) return hasKeywordWithStatics(card, withKeyword[2], statics) && matchesFilter(card, withKeyword[1], source, statics);
   const negated = noun.match(/^non-?([\w-]+)(?:\s+(.*))?$/);
   if (negated) {
     // 0.7.7 review — a negation this predicate cannot EVALUATE must narrow,

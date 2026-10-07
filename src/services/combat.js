@@ -2,6 +2,7 @@
 // in attacker/defender arrays and applies the returned outcome to state.
 
 import { canRegenerate, regenerateCard } from '../engine/regeneration';
+import { assignedCombatDamage } from '../engine/toughnessDamage';
 import { getStats, toNumber } from './rules';
 import { hasKeywordWithStatics, staticsFor } from '../engine/statics';
 import { protectionFrom, protectionBlocksSource, cardColors } from '../engine/targeting';
@@ -736,6 +737,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     return {...stats,power:stats.power-lost,toughness:stats.toughness-lost};
   };
   const kwOf = (card, kw) => hasKeywordWithStatics(card,kw,statics);
+  const dealtBy = (card) => assignedCombatDamage(card, statsOf(card), statics ? statics.get(card.instanceId) : null);
 
   // damage marked this combat: instanceId -> { total, deathtouch }
   const damageHits = [];
@@ -891,7 +893,8 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
 
       // Attacker deals damage this step?
       if (strikesInStep(attacker, step)) {
-        let remaining = statsOf(attacker).power;
+        // EDHREC cluster 360 — or its toughness (Assault Formation, Bedrock Tortoise).
+        let remaining = dealtBy(attacker);
         const hasTrample = kwOf(attacker, 'trample') || attacker.hasTrampleStatus === true;
         const lethalPer = (blocker) => lethalAssignment(statsOf(blocker).toughness,
           marked.get(blocker.instanceId)?.total||0,kwOf(attacker,'deathtouch'));
@@ -976,7 +979,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
       for (const blocker of livingBlockers) {
         if (bandBlockerIds.includes(blocker.instanceId)) continue;
         if (strikesInStep(blocker, step)) {
-          const power = statsOf(blocker).power;
+          const power = dealtBy(blocker);
           if (power > 0) {
             const dealt = markDamage(attacker, power, blocker, false);
             if (dealt > 0) {
@@ -993,7 +996,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
       const blocker = defenders.find(d => d.instanceId === blockerId);
       if (!blocker || dead.has(blocker.instanceId) || regenerated.has(blocker.instanceId) || (blocker.regeneratedThisTurn && !blocker.blocking)) continue;
       if (!strikesInStep(blocker, step)) continue;
-      const power = statsOf(blocker).power;
+      const power = dealtBy(blocker);
       const band = attackers.filter(a => (a.blockedBy || []).includes(blockerId) && !dead.has(a.instanceId) && !regenerated.has(a.instanceId));
       if (power <= 0 || !band.length) continue;
       const lethalFor = (a) => lethalAssignment(statsOf(a).toughness, marked.get(a.instanceId)?.total || 0, kwOf(blocker, 'deathtouch'));
