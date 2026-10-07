@@ -10,7 +10,21 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.75.0 — Lords and Lieutenants** brings Equipment that doubles
+Version **0.76.0 — Clones and Counters** brings hexproof from a quality
+(Elenda, Saint of Dusk, Volatile Stormdrake, Breaker of Creation, Dragonfire
+Blade) with "Equip commander" and "Equip planeswalker" (Commander's Plate,
+Luxior, Giada's Gift); combat damage by toughness (Assault Formation, Felothar
+the Steadfast, Bedrock Tortoise, Baldin, Century Herdmaster, Walking Bulwark);
+counters spent as costs and counted as abilities resolve (Fain, the Broker,
+O'aka, Traveling Merchant, Dawn of a New Age, Reckoner Bankbuster's and
+Shorikai's Pilots, Treasure Map, Strixhaven Stadium, Gemstone Mine); attack
+payoffs (Hermes, Overseer of Elpis, Merry, Esquire of Rohan, Bitter Work,
+Within Range, Paladin Class, Seasoned Dungeoneer); and clones with exceptions
+(Sakashima the Impostor, Sakashima's Student, Deceptive Frostkite, Altered
+Ego, Echoing Deeps, Vizier of Many Faces) ([release
+notes](docs/milestones/clones-and-counters-0760.md)).
+
+Version 0.75.0 — Lords and Lieutenants brought Equipment that doubles
 damage, gives prowess, mobilize or a type (Mjölnir, Hammer of Thor,
 Inquisitor's Flail, Wizard's Staff, Infantry Shield, Caduceus, Staff of
 Hermes, Black Mage's Rod, Nim Deathmantle); triggers on activated abilities
@@ -277,9 +291,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.75.0 includes Commander rules clusters 109–358, the card menu, the
+Version 0.76.0 includes Commander rules clusters 109–363, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/lords-and-lieutenants-0750.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/clones-and-counters-0760.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
