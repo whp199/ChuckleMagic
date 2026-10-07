@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.75.0: cluster 362 — Attack payoffs
+(2026-10-07).** [The milestone](milestones/edhrec-attacks-362.md): Hermes
+scries when Birds attack, Merry draws beside another legendary attacker,
+Bitter Work draws for each player a power-4 creature attacks; Within Range
+drains each opponent by its attackers, Paladin Class pumps one attacker by the
+others and gives double strike, Seasoned Dungeoneer protects an attacking
+Cleric, Rogue, Warrior or Wizard from creatures and has it explore. A target
+named by a list of creature types now requires one of them. Top 3,000
+unchanged; top 5,000 4,348 → 4,350 and 8,780 → 8,786. 16,097 passing tests
+plus one expected failure across 919 files; the browser drive and a four-seat
+Practice game (130 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 363.
+
 **Development checkpoint after 0.75.0: cluster 361 — Counters spent and
 counted (2026-10-07).** [The milestone](milestones/edhrec-counters-361.md):
 Counter costs ("Remove a counter from a creature/nonland permanent/permanent

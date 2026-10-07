@@ -74,7 +74,8 @@ const PROBE_TARGET = '__probe_target__';
 const probeStateFor = (ability, baseState, source = null) => {
   // EDHREC cluster 250 — a pump of the attacking creatures (Rabble-Rouser's
   // "+X/+0") resolves in combat, where the game has an attacker.
-  if ((ability?.effects || []).some(e => e.kind === 'massPump' && e.filter === 'attacking')) baseState = {
+  // EDHREC cluster 362 — and Within Range's life loss, counted per attacked opponent.
+  if ((ability?.effects || []).some(e => (e.kind === 'massPump' && e.filter === 'attacking') || e.kind === 'opponentsLoseAttackers')) baseState = {
     ...baseState, playerBattlefield: baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, attacking: true, tapped: true } : c)
   };
   // EDHREC cluster 246 — and a trigger that returns its card from the

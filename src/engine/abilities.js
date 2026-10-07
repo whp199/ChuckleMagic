@@ -164,6 +164,7 @@ import { attachmentHost } from './attachmentMemory';
 import { spellManaValue } from './delayedMana';
 // EDHREC cluster 113 — the aftermath half of a split card (Dusk // Dawn).
 import { aftermathFaceIndex, splitFacesOf } from './splitFaces';
+import { cardTypeProtectionsIn } from './protectionTypes';
 import { candidatesFor as costCandidatesFor, activationConditionHolds, CREW_BONUS_RE } from './abilityCosts';
 import { setManaRestrictionReaders } from './manaRestrictionReaders';
 import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
@@ -785,6 +786,8 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return seatsOf(state).flatMap(seat => (state[zoneKey(seat, 'Battlefield')] || []).map(card => ({ card, seat })))
         .filter(({ card, seat }) => card.attacking && !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) &&
           (!xFrom.excludeSource || card.instanceId !== sourceCard?.instanceId) &&
+          // EDHREC cluster 362 — "each other attacking creature": other than the target (Paladin Class).
+          (!xFrom.excludeTarget || card.instanceId !== targetId) &&
           (xFrom.kind === 'attackingCreatures' || card.attackingPlayer === controller ||
             // an unstamped attacker at two seats attacks the sole opponent
             (!card.attackingPlayer && !card.attackingWalkerId && opponentsOf(state, seat).length === 1 && opponentsOf(state, seat)[0] === controller)))
@@ -2004,6 +2007,15 @@ const EFFECT_TEMPLATES = [
   // where X is the number of Gates you control." (Basilisk Gate): one sign
   // for both halves, sized by the closed X vocabulary.
   // EDHREC cluster 248 — and "target attacking creature" (Rubblehulk's bloodrush).
+  // EDHREC cluster 362 — Paladin Class: "until end of turn, target attacking
+  // creature gets +1/+1 for each other attacking creature and gains double
+  // strike" — one target, sized by the attackers other than it.
+  {re:/^until end of turn, target attacking creature gets \+1\/\+1 for each other attacking creature(?: and gains ([a-z ]+))?\.?$/i,
+    build:m=>{const grant=m[1]?parseKeywordList(m[1]):{keywords:[],protection:[]};return grant&&!grant.protection.length?
+      {kind:'pumpX',target:'attacking creature',sign:1,xFrom:{kind:'attackingCreatures',excludeTarget:true},...(grant.keywords.length?{keywords:grant.keywords}:{})}:{kind:'unparsed'};}},
+  // EDHREC cluster 362 — Within Range: "each opponent loses life equal to the
+  // number of creatures attacking them", each opponent's own count.
+  {re:/^each opponent loses life equal to the number of creatures attacking them\.?$/i, build:()=>({kind:'opponentsLoseAttackers'})},
   {re:/^target (attacking )?creature gets ([+-])X\/([+-])X until end of turn, where X is (.+?)\.?$/i,
     build:m=>{const xFrom=m[2]===m[3]?parseXDescriptor(m[4]):null;return xFrom?
       {kind:'pumpX',target:m[1]?'attacking creature':'creature',sign:m[2]==='-'?-1:1,xFrom}:{kind:'unparsed'};}},
@@ -5842,6 +5854,17 @@ const EFFECT_TEMPLATES = [
           ...(parsed.protection.includes('chosenOrColorless') ? { colorless: true } : {}) };
       }
       return { kind: 'targetGrant', target, keywords: parsed.keywords, protection: parsed.protection };
+    }
+  },
+  // EDHREC cluster 362 — "target attacking Cleric, Rogue, Warrior, or Wizard
+  // gains protection from creatures until end of turn" (Seasoned Dungeoneer):
+  // a list of creature types, read by legalForFilter.
+  {
+    re: /^target (attacking )?((?:[A-Z][a-z]+, )+(?:or )?[A-Z][a-z]+|[A-Z][a-z]+ or [A-Z][a-z]+) gains? (.+?) until end of turn\.?$/,
+    build: (m) => {
+      const parsed = parseKeywordList(m[3]);
+      return parsed && (parsed.keywords.length || parsed.protection.length)
+        ? { kind: 'targetGrant', target: `${m[1] || ''}${m[2]}`, keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' };
     }
   },
   // 0.6.0 E3 — pump AND grant in one sentence: "Target creature you control
@@ -11826,6 +11849,13 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 179 — Dark Depths: "sacrifice it. If you do, create Marit
   // Lage …" — a MANDATORY self-sacrifice; its "if you do" asks nothing and
   // follows the sacrifice when it happened.
+  // EDHREC cluster 362 — Seasoned Dungeoneer: "target attacking Cleric, …
+  // gains protection from creatures until end of turn. It explores." — the
+  // target explores.
+  const exploreIt = atoms.findIndex((a, i) => a.kind === 'explore' && a.who === 'it' && !a.target && i > 0 &&
+    atoms[i - 1].kind === 'targetGrant' && /\btarget\b/i.test(atoms[i - 1].raw || ''));
+  // "it" is no second target: triggerTargetSpec skips it, and the explore reads the one target chosen.
+  if (exploreIt !== -1) atoms = atoms.map((a, i) => i === exploreIt ? { ...a, target: 'it' } : a);
   // EDHREC cluster 361 — Dawn of a New Age: "remove a hope counter from this
   // enchantment. If you do, draw a card." — a MANDATORY removal off the
   // source; it happens, and so does its payoff, only while one is there.
@@ -11932,6 +11962,12 @@ const parseKeywordList = (text, { allowChosen = false } = {}) => {
     if (prot) {
       if (/colou?rs?$/.test(prot[1]) && /^(each|all)/.test(prot[1])) protection.push(...ALL_COLORS);
       else protection.push(prot[1]);
+      continue;
+    }
+    // EDHREC cluster 362 — "protection from creatures" (Seasoned Dungeoneer):
+    // the card-type quality targeting.js's protectionBlocksSource reads.
+    if (/^protection from (?:creatures|artifacts|enchantments|planeswalkers|instants|sorceries)$/.test(p)) {
+      protection.push(...cardTypeProtectionsIn(p));
       continue;
     }
     if (!GRANTABLE_KEYWORDS.has(p)) return null;
@@ -16105,7 +16141,12 @@ const legalForFilter = (filter) => {
   // EDHREC cluster 345 — and after "another" ("another target Dinosaur", Sunfrill Imitator).
   const kind = String(filter || '').match(/^(?:target |another )?([A-Z][a-z]+) creatures?\b/);
   const subtypeWord = kind && !['Legendary', 'Creature', 'Artifact', 'Target', 'Another', 'Other', 'Each', 'Nontoken', 'Attacking', 'Blocking', 'Tapped', 'Untapped'].includes(kind[1]) ? kind[1].toLowerCase() : null;
+  // EDHREC cluster 362 — a list of creature types alone ("target attacking
+  // Cleric, Rogue, Warrior, or Wizard", Seasoned Dungeoneer): one of them.
+  const typeList = String(filter || '').match(/^(?:target )?(?:attacking |blocking )?((?:[A-Z][a-z]+, )+(?:or )?[A-Z][a-z]+|[A-Z][a-z]+ or [A-Z][a-z]+)$/);
+  const listedTypes = typeList ? typeList[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(t => t.toLowerCase()).filter(Boolean) : null;
   return (c, staticsMap = null) => {
+    if (listedTypes && !(/\bcreature\b/i.test(effectiveTypeLine(c, staticsMap)) && creatureTypeNames(c, staticsMap).some(t => listedTypes.includes(String(t).toLowerCase())))) return false;
     if ((attacking || blocking) && !((attacking && c?.attacking) || (blocking && c?.blocking))) return false;
     const tl = effectiveTypeLine(c, staticsMap).toLowerCase();
     if(color){
@@ -20643,13 +20684,24 @@ export const toMutations = (ability, ctx = {}) => {
       // no record means the pre-scan refused the whole list already. An
       // unaimed atom emits nothing and the ability drops to the enactor, the
       // same seam every targeted emitter here uses.
+      case 'opponentsLoseAttackers': {
+        if (!state) break;
+        const statics = computeStatics(state), seat = asSeat(controller, 'ai');
+        for (const opp of opponentsOf(state, seat)) {
+          const n = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => c.attacking && !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+            !c.attackingWalkerId && (c.attackingPlayer === opp || (!c.attackingPlayer && opponentsOf(state, seat).length === 1))).length;
+          if (n > 0) out.push({ type: 'CHANGE_LIFE', target: opp, amount: -n });
+        }
+        break;
+      }
       case 'pumpX': {
         if (!targetId) break;
         const x = e.xUnit ? 1 : resolveXAmount(e.xFrom, xctx);
         if (x === null) break;
         if (x === 0) { logX0(); break; }
         const sign = e.sign ?? 1;
-        out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: (e.powerSign ?? sign) * x, tempToughness: (e.toughnessSign ?? sign) * x });
+        out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: (e.powerSign ?? sign) * x, tempToughness: (e.toughnessSign ?? sign) * x,
+          ...(e.keywords?.length ? { flags: e.keywords } : {}) });
         break;
       }
 

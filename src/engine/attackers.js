@@ -758,6 +758,8 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     return { cardId: d.card.instanceId, defender: d.defender, walker: !!d.walker,
       subtypes: creatureTypeNames(live, declaredStatics).map(t => String(t).toLowerCase()),
       power: effectiveStats(next, live).power, equipped: equippedIds.has(d.card.instanceId), isCommander: !!live.isCommander,
+      // EDHREC cluster 362 — legendary, for Merry, Esquire of Rohan.
+      legendary: /\blegendary\b/i.test(effectiveTypeLine(live, declaredStatics)),
       // EDHREC cluster 301 — modified (CR 700.9), for Akki Battle Squad.
       modified: isModified(next, live, side) };
   });
@@ -787,7 +789,8 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     const equippedAttacker = attackFacts.some(a => !a.walker && a.defender === defender && a.equipped);
     const res = emitEvent(next, { type: 'playerAttack', controller: side,
       causes: attackCauses.filter(c => !c.payload.walker && c.payload.defender === defender),
-      payload: { defender, attackerCount, equippedAttacker } }, triggerCtx);
+      // EDHREC cluster 362 — and those attacks' facts (Bitter Work's power 4 or greater).
+      payload: { defender, attackerCount, equippedAttacker, attacks: attackFacts.filter(a => !a.walker && a.defender === defender) } }, triggerCtx);
     next = res.state; fired.push(...res.fired);
   }
   return { state: stackPendingTappedTriggers(next,{},state.stack), declared: declared.map(d => d.card), refused, fired };

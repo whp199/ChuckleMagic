@@ -288,13 +288,15 @@ const EVENT_PATTERNS = [
   // attackDeclarationOf): ahead of the plural attack row, which would claim
   // "one or more Dragons you control attack" for a per-creature event its
   // scan cannot qualify. "One or more creatures attack" stays on that row.
-  [/^[Ww]henever (?:you attack with (?:one|two|three|four|five|\d+) or more (?:non-[A-Z][a-z]+ )?creatures|another player attacks with (?:one|two|three|four|five|\d+) or more creatures|one or more [A-Z][a-z]+ you control attack|one or more creatures you control with power \d+ or greater attack|one or more modified creatures you control attack|an opponent attacks with creatures|you attack with this creature and\/or your commander)$/, 'attackDeclared'],
+  [/^[Ww]henever (?:you attack with (?:one|two|three|four|five|\d+) or more (?:non-[A-Z][a-z]+ )?creatures|another player attacks with (?:one|two|three|four|five|\d+) or more creatures|one or more [A-Z][a-z]+ you control attack|one or more creatures you control with power \d+ or greater attack|one or more modified creatures you control attack|an opponent attacks with creatures|you attack with this creature and\/or your commander|you attack with one or more [A-Z][a-z]+s|you attack with [A-Z][^,]*? and another legendary creature)$/, 'attackDeclared'],
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
   // EDHREC cluster 61 — "Whenever you attack" (Karlach): once per declaration.
   [/^whenever you attack$/i, 'attackDeclared'],
   // EDHREC cluster 166 — Akiri's "a player with one or more equipped
   // creatures", on the per-player event.
   [/^whenever you attack a player with one or more equipped creatures$/i, 'playerAttack'],
+  // EDHREC cluster 362 — Bitter Work: "with one or more creatures with power 4 or greater".
+  [/^whenever you attack a player with one or more creatures with power \d+ or greater$/i, 'playerAttack'],
   // EDHREC cluster 349 — Horn of the Mark: "two or more creatures you control
   // attack a player", once for each player so attacked.
   [/^whenever (?:two|three|four|five|\d+) or more creatures you control attack a player$/i, 'playerAttack'],
@@ -1020,6 +1022,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return (ctx.defender ?? ctx.payload?.defender) === controller && !!subjectController && subjectController !== controller;
   if (eventType === 'playerAttack' && /^whenever you attack a player with one or more equipped creatures$/i.test(ability.trigger || ''))
     return subjectController === controller && !!(ctx.equippedAttacker ?? ctx.payload?.equippedAttacker);
+  { const strong = String(ability.trigger || '').match(/^whenever you attack a player with one or more creatures with power (\d+) or greater$/i);
+    if (eventType === 'playerAttack' && strong) return subjectController === controller &&
+      (ctx.payload?.attacks ?? ctx.attacks ?? []).some(a => Number(a.power) >= Number(strong[1])); }
   // EDHREC cluster 349 — Horn of the Mark: how many of its controller's creatures attack that player.
   { const many = String(ability.trigger || '').match(/^whenever (two|three|four|five|\d+) or more creatures you control attack a player$/i);
     if (eventType === 'playerAttack' && many) return subjectController === controller &&

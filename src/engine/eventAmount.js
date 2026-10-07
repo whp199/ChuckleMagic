@@ -45,6 +45,11 @@ export const attackDeclarationOf = (trigger) => {
   if (/^whenever one or more modified creatures you control attack$/i.test(t)) return { who: 'you', min: 1, modified: true, counts: true };
   if (/^whenever an opponent attacks with creatures$/i.test(t)) return { who: 'opponent', min: 1 };
   if (/^whenever you attack with this creature and\/or your commander$/i.test(t)) return { who: 'you', min: 1, selfOrCommander: true };
+  // EDHREC cluster 362 — "Whenever you attack with one or more Birds" (Hermes,
+  // Overseer of Elpis), and "with Merry and another legendary creature" (Merry,
+  // Esquire of Rohan): it among the declared, and another legendary attacker.
+  if ((m = t.match(/^[Ww]henever you attack with one or more ([A-Z][a-z]+s)$/))) return { who: 'you', min: 1, subtype: singular(m[1]), counts: true };
+  if (/^[Ww]henever you attack with [A-Z][^,]*? and another legendary creature$/.test(t)) return { who: 'you', min: 1, withSelf: true, otherLegendary: true };
   return null;
 };
 /** The declared attacks that satisfy a declaration's qualifier (`self` is the listener). */
@@ -54,7 +59,8 @@ export const qualifyingAttacks = (shape, payload, self = null) => (payload?.atta
   (!shape.subtype || (a.subtypes || []).includes(shape.subtype)) &&
   (!shape.minPower || Number(a.power) >= shape.minPower) &&
   (!shape.modified || !!a.modified) &&
-  (!shape.selfOrCommander || a.cardId === self?.instanceId || a.isCommander));
+  (!shape.selfOrCommander || a.cardId === self?.instanceId || a.isCommander) &&
+  (!shape.otherLegendary || (a.legendary && a.cardId !== self?.instanceId)));
 
 export const eventAmountOf = (eventType, payload = {}, ability = null) => {
   const p = payload || {};
