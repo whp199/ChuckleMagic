@@ -247,6 +247,15 @@ const DAMAGE_DOUBLE_FROM_OWN_COUNTERED =
 // EDHREC cluster 302 — The Sound of Drums: the Aura's host, combat damage only.
 const DAMAGE_DOUBLE_FROM_HOST_COMBAT =
   /^if enchanted creature would deal combat damage to a permanent or player, it deals double that damage instead\.?$/i;
+// EDHREC cluster 354 — an Equipment's host: all of its damage (Mjölnir,
+// Hammer of Thor), its combat damage (Inquisitor's Flail), and the combat
+// damage another creature deals TO it (the Flail's second line).
+const DAMAGE_DOUBLE_FROM_EQUIPPED =
+  /^double all damage equipped creature would deal\.?$/i;
+const DAMAGE_DOUBLE_FROM_EQUIPPED_COMBAT =
+  /^if equipped creature would deal combat damage, it deals double that damage instead\.?$/i;
+const DAMAGE_DOUBLE_TO_EQUIPPED_COMBAT =
+  /^if another creature would deal combat damage to equipped creature, it deals double that damage to equipped creature instead\.?$/i;
 const DAMAGE_RAISE_TO_POWER =
   /^if a (white|blue|black|red|green) source you control would deal an amount of noncombat damage less than [^.]+?['’]s power to an opponent, that source deals damage equal to [^.]+?['’]s power instead\.?$/i;
 const lineOf = (text, re) => String(text || '').split('\n').map(line => line.trim()).find(line => re.test(line)) || null;
@@ -315,6 +324,10 @@ export const collectReplacements = (state) => {
       const text = liveStationText(source);
       if(!source.phasedOut&&!statics.get(source.instanceId)?.losesAbilities&&/(?:^|\n)damage can['’]?t be prevented\.?$/im.test(text))
         out.push({id:source.instanceId+':noPrevention',source:source.name,sourceInstanceId:source.instanceId,side,event:'damage',mode:'cannotPrevent',scope:'all'});
+      // EDHREC cluster 354 — a host given "Prevent all damage that would be
+      // dealt to this creature." (Caduceus, Staff of Hermes, at 30 life).
+      if (statics.get(source.instanceId)?.preventAllDamage) out.push({ id: `${source.instanceId}:grantedPrevention`, source: source.name,
+        sourceInstanceId: source.instanceId, side, event: 'damage', mode: 'preventAll', scope: 'toSelf' });
       const protection = protectionFrom(source, statics);
       if (protection.length) out.push({ id: `${source.instanceId}:protection`,
         source: source.name, sourceInstanceId: source.instanceId, side,
@@ -511,6 +524,12 @@ export const collectReplacements = (state) => {
         sourceInstanceId: source.instanceId, event: 'damage', mode: 'multiply', factor: 2, scope: 'fromOwnCreaturesWithPlusCounter' });
       if (source.attachedTo && lineOf(text, DAMAGE_DOUBLE_FROM_HOST_COMBAT)) out.push({ id: `${source.instanceId}:dmgDoubleHost`, source: source.name, side,
         sourceInstanceId: source.instanceId, event: 'damage', mode: 'multiply', factor: 2, scope: 'fromHost', hostId: source.attachedTo, combatOnly: true });
+      if (source.attachedTo && lineOf(text, DAMAGE_DOUBLE_FROM_EQUIPPED)) out.push({ id: `${source.instanceId}:dmgDoubleEquipped`, source: source.name, side,
+        sourceInstanceId: source.instanceId, event: 'damage', mode: 'multiply', factor: 2, scope: 'fromHost', hostId: source.attachedTo });
+      if (source.attachedTo && lineOf(text, DAMAGE_DOUBLE_FROM_EQUIPPED_COMBAT)) out.push({ id: `${source.instanceId}:dmgDoubleEquippedCombat`, source: source.name, side,
+        sourceInstanceId: source.instanceId, event: 'damage', mode: 'multiply', factor: 2, scope: 'fromHost', hostId: source.attachedTo, combatOnly: true });
+      if (source.attachedTo && lineOf(text, DAMAGE_DOUBLE_TO_EQUIPPED_COMBAT)) out.push({ id: `${source.instanceId}:dmgDoubleToEquipped`, source: source.name, side,
+        sourceInstanceId: source.instanceId, event: 'damage', mode: 'multiply', factor: 2, scope: 'toHostFromOtherCreatures', hostId: source.attachedTo, combatOnly: true });
       const raiseLine = lineOf(text, DAMAGE_RAISE_TO_POWER);
       if (raiseLine) {
         const power = Number(getStats(source, statics.get(source.instanceId))?.power);
@@ -687,6 +706,9 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
         return event.sourceSide === r.side && event.targetKind === 'player' && !!event.targetSide && event.targetSide !== r.side;
       case 'fromHost':
         return event.sourceCard?.instanceId === r.hostId;
+      case 'toHostFromOtherCreatures':
+        return event.targetKind === 'permanent' && event.targetCard?.instanceId === r.hostId && !!event.sourceCard &&
+          event.sourceCard.instanceId !== r.hostId && /creature/i.test(effectiveTypeLine(event.sourceCard, state && computeStatics(state)));
       case 'fromOwnCreaturesWithPlusCounter': {
         if (event.sourceSide !== r.side || !event.sourceCard) return false;
         const live = state ? findPermanent(state, event.sourceCard.instanceId)?.card : null;
@@ -1231,6 +1253,9 @@ const scopedTriggerExtraTimes = (state, listener, side, event, statics) => {
           if (attached.length && permanent && (sameObject(listener, source) || attached.some(c => sameObject(c, listener)))) extra++;
           continue;
         }
+        // EDHREC cluster 354 — whoever controls the Equipment, the creature
+        // it is attached to.
+        if (scope === 'equippedCreature') { if (permanent && source.attachedTo === listener.instanceId) extra++; continue; }
         if (sourceSide !== side) continue;
         if (scope === 'legendaryCreature' && permanent && /\blegendary\b/i.test(line) && /\bcreature\b/i.test(line)) extra++;
         if (scope === 'anyPermanent' && permanent) extra++;
@@ -1394,7 +1419,8 @@ export const hasReplacementEffect = (card) => {
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) || staticPreventionLines(text).length > 0 ||
     DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text) ||
     DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP.test(text) || DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP.test(text) ||
-    [DAMAGE_DOUBLE_ANY, DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP, DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP, DAMAGE_DOUBLE_FROM_OWN_COUNTERED, DAMAGE_DOUBLE_FROM_HOST_COMBAT, DAMAGE_RAISE_TO_POWER]
+    [DAMAGE_DOUBLE_ANY, DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP, DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP, DAMAGE_DOUBLE_FROM_OWN_COUNTERED, DAMAGE_DOUBLE_FROM_HOST_COMBAT, DAMAGE_RAISE_TO_POWER,
+      DAMAGE_DOUBLE_FROM_EQUIPPED, DAMAGE_DOUBLE_FROM_EQUIPPED_COMBAT, DAMAGE_DOUBLE_TO_EQUIPPED_COMBAT]
       .some(re => !!lineOf(text, re)) ||
     text.split('\n').some(line => !!lifeLossDoublerOf(line.trim()));
 };

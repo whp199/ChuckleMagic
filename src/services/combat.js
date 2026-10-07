@@ -102,9 +102,10 @@ export const isUnblockableAttacker = (attacker, staticsMap = null) => {
 //   fear 2 (Nihilith, Guiltfeeder) · landwalk 1 (Sheoldred's swampwalk)
 //   protection 4 · intimidate 0 · horsemanship 0
 //
-// Intimidate and horsemanship are deliberately absent: no card in the corpus
-// has either, and a restriction nobody can test is a restriction that will be
-// wrong when someone finally does.
+// Horsemanship is deliberately absent: no card in the corpus has it, and a
+// restriction nobody can test is a restriction that will be wrong when someone
+// finally does. EDHREC cluster 354 added intimidate, which the top 5,000 grants
+// (Nim Deathmantle).
 
 const colorsOf = cardColors;
 
@@ -224,6 +225,14 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   if (hasKeywordWithStatics(attacker, 'fear', staticsMap) &&
       !isArtifactCreature(blocker) && !colorsOf(blocker).has('black')) {
     return `"${attacker.name}" has Fear and can be blocked only by artifact creatures and/or black creatures.`;
+  }
+
+  // INTIMIDATE (CR 702.13) — EDHREC cluster 354: artifact creatures and/or
+  // creatures that share a colour with it, colours read through the statics
+  // (Nim Deathmantle makes its host black).
+  if (hasKeywordWithStatics(attacker, 'intimidate', staticsMap) && !isArtifactCreature(blocker)) {
+    const mine = colorsOf(attacker, staticsMap), theirs = colorsOf(blocker, staticsMap);
+    if (![...mine].some(c => theirs.has(c))) return `"${attacker.name}" has Intimidate and can be blocked only by artifact creatures and/or creatures that share a color with it.`;
   }
 
   // LANDWALK (CR 702.14) — the 0.7.0 P6 follow-up, which needed exactly this

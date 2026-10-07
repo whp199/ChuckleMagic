@@ -1103,6 +1103,16 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // 0.8.2 S13 — a granted quoted trigger (Bear Umbra's "Whenever this
   // creature attacks…" on the HOST) says whose it is; the text alone would
   // read as the Aura's own.
+  // EDHREC cluster 354 — a host's quoted trigger on its controller's cast
+  // ("Equipped creature … has "Whenever you cast a noncreature spell, this
+  // creature deals 1 damage to each opponent,"", Black Mage's Rod): only while
+  // the attachment is on a permanent, and "you" is that permanent's controller;
+  // the rest reads as the printed trigger would.
+  if (ability.scope === 'host' && eventType === 'cast' && /^whenever you cast\b/i.test(ability.trigger || '')) {
+    const host = card?.attachedTo && ctx.state ? findPermanent(ctx.state, card.attachedTo) : null;
+    if (!host || host.card.phasedOut || host.seat !== subjectController) return false;
+    return triggerMatches({ ...ability, scope: undefined }, card, eventType, { ...ctx, controller: host.seat });
+  }
   const scope = ability.scope || triggerScopeOf(ability.trigger, card);
 
   // 'scan' events (upkeep, end step, landfall) have no subject card to gate on

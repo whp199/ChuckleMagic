@@ -11,6 +11,9 @@ export const temporaryTypeLine=(card,line,after=-1,cardTypeAfter=after,grants=[]
   // Land subtypes survive an effect setting only creature subtypes.
   if(effect.timestamp>=cardCutoff&&types.has('Land'))for(const type of effect.addSubtypes||[])subtypes.add(type);
   if(effect.timestamp>=cutoff&&['Creature','Kindred','Tribal'].some(type=>types.has(type))){
+   // EDHREC cluster 354 — an attachment SETS the creature types (Nim
+   // Deathmantle's Zombie); other subtypes and the card types stay.
+   if(effect.setCreatureSubtypes?.length){for(const type of [...subtypes])if(catalog.types.includes(type))subtypes.delete(type);for(const type of effect.setCreatureSubtypes)subtypes.add(type);}
    for(const type of effect.addCreatureSubtypes||[])subtypes.add(type);
    if(effect.allCreatureTypes)for(const type of catalog.types)subtypes.add(type);
   }

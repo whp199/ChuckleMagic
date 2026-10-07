@@ -377,6 +377,9 @@ const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, pr
 // is matched against its printed text again, as it always was.
 const triggerAbilitiesFor = (card, item, ctxForMatch) => {
   if (card.ability?.modeSlice) return [card.ability];
+  // EDHREC cluster 354 — a GRANTED prowess or mobilize (grantedKeywordTriggers.js)
+  // is not printed on the card: the stamped ability is the one to resolve.
+  if (card.ability?.grantedKeyword) return [card.ability];
   const matched = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, ctxForMatch);
   // EDHREC cluster 179 — a wrapper stamped with ONE of several abilities the
   // event matched resolves that one: Uro's "sacrifice it unless it escaped"
@@ -7893,7 +7896,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // serves inline events, preserving the triggering source and recipient.
   // EDHREC cluster 135 — a collapsed modal mode is already on the stack as
   // the ability it names (card.ability?.modeSlice), so it resolves here too.
-  if (card.isTrigger && card.originalCard && (card.deferredByResolution || card.originalCard.copyAddedAbilities?.length || EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability) || card.ability?.modeSlice)) {
+  if (card.isTrigger && card.originalCard && (card.deferredByResolution || card.originalCard.copyAddedAbilities?.length || EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability) || card.ability?.modeSlice ||
+      // EDHREC cluster 354 — a granted prowess or mobilize.
+      card.ability?.grantedKeyword)) {
     const trigger = item.triggerContext;
     const mutations = compiledTriggerMutations(card.originalCard, trigger.eventType, {
       stackedAbility:card.ability,

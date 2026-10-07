@@ -21,6 +21,7 @@ import { hasProtectionFromSource, canTarget } from './targeting';
 import { computeStatics } from './statics';
 import {nextEffectTimestamp} from './effectTimestamps';
 import {effectiveTypeLine} from './replacements';
+import {equipHostAllowed} from './equipFilter';
 import {activationRestrictionError} from './namedActivations';
 import {stampReconfigured,restoreReconfigured} from './reconfigure';
 
@@ -71,7 +72,7 @@ export const equipActivationError = (state, source, controller, targetId, {ignor
   const target = findPermanent(state, targetId);
   if (!target || target.seat !== controller || target.card.phasedOut ||
       !/\bcreature\b/i.test(effectiveTypeLine(target.card, statics)) ||
-      ability?.effects?.some(e=>e.kind==='equip'&&e.legendary)&&!/\blegendary\b/i.test(effectiveTypeLine(target.card,statics)) ||
+      ability?.effects?.some(e=>e.kind==='equip'&&!equipHostAllowed(e,target.card,statics)) ||
       !canTarget(found.card, controller, target.card, target.seat, statics)) return 'Choose a legal creature you control.';
   return null;
 };

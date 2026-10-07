@@ -76,7 +76,7 @@ import { PLAYER_HEXPROOF_STATIC_RE } from './playerProtection';
 import { manaRetentionOf } from './manaRetention';
 import { refuelClause } from './exhaust';
 import { isMaxSpeedLine, MAX_SPEED_PREFIX, hasMaxSpeed, speedGatedLines, speedGatedText, speedOf } from './speed';
-import { staticConditionOf, staticConditionHolds, selfStaticOf, splitSelfAndOthers } from './staticConditions';
+import { staticConditionOf, staticConditionHolds, selfStaticOf, splitSelfAndOthers, readStaticCondition } from './staticConditions';
 import { goadersOf, POWER_GOAD_RE } from './goad';
 import { searchHoserLine } from './searchHosers';
 // EDHREC cluster 302 — the goad statics: Bothersome Quasit's block lock, The
@@ -237,7 +237,10 @@ const KEYWORD_WORDS = [
   // reads a static grant of it off the map.
   'undying', 'myriad',
   // EDHREC cluster 180 — Cover of Darkness; combat.js enforces fear.
-  'fear'
+  'fear',
+  // EDHREC cluster 354 — combat.js enforces intimidate; a granted prowess is
+  // stacked by engine/grantedKeywordTriggers.js (Wizard's Staff, Nim Deathmantle).
+  'intimidate', 'prowess'
 ];
 
 // Combat reads these grants against the actual defending battlefield, including
@@ -631,6 +634,10 @@ const keywordParamsFrom = (tail) => {
   if (w) out.ward = parseInt(w[1], 10);
   const annihilator = [...readable.matchAll(/\bannihilator (\d+)\b/gi)].map(m => Number(m[1]));
   if (annihilator.length && annihilator.every(Number.isSafeInteger)) out.annihilator = annihilator;
+  // EDHREC cluster 354 — a granted mobilize, a number or "X, where X is its
+  // power" (Infantry Shield), stacked by engine/grantedKeywordTriggers.js.
+  const mobilize = [...readable.matchAll(/\bmobilize (\d+|X, where X is its power)\b/gi)].map(m => /^\d+$/.test(m[1]) ? Number(m[1]) : 'power');
+  if (mobilize.length) out.mobilize = mobilize;
   // 0.8.2 S13 — "protection from black and from green" (the Swords): the
   // colours are carried as a parameter; targeting.js's `protectionFrom`
   // reads them off the statics map beside the printed keyword.
@@ -679,6 +686,7 @@ const attachParams = (tail, state, side) => {
 const mergeKeywordParams = (rec, params) => {
   Object.entries(params).forEach(([kw, n]) => {
     if (kw === 'annihilator') rec.annihilatorValues = [...(rec.annihilatorValues || []), ...n];
+    if (kw === 'mobilize') { rec.mobilizeValues = [...(rec.mobilizeValues || []), ...n]; return; }
     if(kw==='lifeWard'){rec.lifeWardCosts=[...(rec.lifeWardCosts||[]),n];return;}
     if (kw === 'ward' && Number.isFinite(n)) rec.wardCosts = [...(rec.wardCosts || []), n];
     // 0.8.2 S13 — a colour LIST (protection) unions; a number (ward) maxes.
@@ -1437,6 +1445,36 @@ const cardColorWords = (card) => {
 const COND_ATTACH =
   /^as long as (equipped|enchanted) creature ([^,]+),\s*(?:it|they)\s+(.+)$/i;
 
+// EDHREC cluster 354 — a condition on the attachment's CONTROLLER ahead of the
+// grant: "As long as you have 30 or more life, equipped creature gets +5/+5
+// and has indestructible and …" (Caduceus, Staff of Hermes), read through the
+// static-condition vocabulary (staticConditions.js). A condition about the
+// permanent itself is not this shape. {condition, sentence} or null.
+export const attachControllerConditionOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/[‘’]/g, "'").match(/^as long as (.+?), ((?:equipped|enchanted) creature\b.+)$/i);
+  if (!m || /^(?:equipped|enchanted) creature\b/i.test(m[1])) return null;
+  const condition = readStaticCondition(m[1]);
+  return condition && !/^self/.test(condition.kind) ? { condition, sentence: m[2] } : null;
+};
+
+// EDHREC cluster 354 — the quoted prevention a host is given ("has
+// indestructible and "Prevent all damage that would be dealt to this
+// creature."", Caduceus): a damage replacement on the host (replacements.js).
+const HOST_PREVENT_ALL_QUOTE = /"prevent all damage that would be dealt to this creature\.?"?/i;
+export const hostPreventionQuote = (quote) => /^prevent all damage that would be dealt to this creature\.?$/i.test(String(quote || '').trim());
+
+// EDHREC cluster 354 — "…, and is a black Zombie" (Nim Deathmantle): the
+// host's colour and creature type SET, its card types kept (no "in addition
+// to its other types", no ability loss). {colors, subtypes} or null.
+const SET_COLOR_WORDS = '(?:white|blue|black|red|green)';
+export const attachSetOf = (sentence) => {
+  const s = String(sentence || '').trim().replace(/\.$/, '');
+  if (!/^(?:equipped|enchanted) creature\b/i.test(s) || /\bloses\b|in addition to/i.test(s)) return null;
+  const m = s.match(new RegExp(`(?:^|,? and |, )is an? ((?:${SET_COLOR_WORDS}(?: and ${SET_COLOR_WORDS})? )?)([A-Z][a-z]+)$`));
+  if (!m || !creatureTypeCatalog.types.includes(m[2])) return null;
+  return { colors: (m[1].match(new RegExp(SET_COLOR_WORDS, 'gi')) || []).map(w => w.toLowerCase()), subtypes: [m[2]] };
+};
+
 /**
  * 0.7.0 P6 — the sentences the attach scan should act on for `source`, which is
  * `attachClauses` plus one synthetic sentence per CONDITIONAL clause whose
@@ -1477,6 +1515,8 @@ const attachGrantSentences = (source, host, state) => {
     // EDHREC cluster 305 — a trailing condition: "Equipped creature gets +3/+0 as long as it's legendary." (Toralf's Hammer).
     const trailing = sentence.match(/^(equipped|enchanted) creature (.+?) as long as it['’]s (legendary)$/i);
     if (trailing) { if (/\blegendary\b/i.test(effectiveTypeLine(host))) out.push(`${trailing[1]} creature ${trailing[2]}`); return; }
+    const controlled = /^as long as /i.test(sentence) && !COND_ATTACH.test(sentence) ? attachControllerConditionOf(sentence) : null;
+    if (controlled) { if (staticConditionHolds(controlled.condition, state, seatOfPermanent(state, source.instanceId), source)) out.push(controlled.sentence); return; }
     const cond = sentence.match(COND_ATTACH);
     if (!cond) { out.push(sentence); return; }
     const entry = HOST_CONDITIONS
@@ -1787,6 +1827,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   const grantKeywords=(rec,keywords,source,fromAbilityLoss=false)=>{
     keywordGrants.push({rec,keywords,timestamp:effectTimestamp(source),fromAbilityLoss});
     keywords.forEach(kw=>{if(!rec.grantedKeywords.includes(kw))rec.grantedKeywords.push(kw);});
+    // EDHREC cluster 354 — each grant of prowess is its own instance (CR 702.108b).
+    if(keywords.includes('prowess'))rec.prowessInstances=(rec.prowessInstances||0)+1;
   };
   const grantParams=(rec,params,source)=>{
     // EDHREC cluster 271 — "protection from the chosen card type": the
@@ -1967,6 +2009,13 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     if(!host||host.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(host,out)))continue;
     for(const sentence of attachGrantSentences({...source,rulesText:typeEffectText(source)},host,layerFourState)){
       if(!/^(equipped|enchanted) creature\b/i.test(sentence))continue;
+      const set=attachSetOf(sentence);
+      if(set){
+        const rec=ensure(host.instanceId);
+        rec.typeGrants=[...(rec.typeGrants||[]),{timestamp:effectTimestamp(source),setCreatureSubtypes:set.subtypes}];
+        if(set.colors.length)rec.colorOverride=set.colors;
+        continue;
+      }
       const types=addedTypesFrom(sentence);if(!types.length)continue;
       const rec=ensure(host.instanceId);
       rec.typeGrants=[...(rec.typeGrants||[]),{timestamp:effectTimestamp(source),addCreatureSubtypes:types}];
@@ -2630,6 +2679,11 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         grantParams(rec,params,source);
         grantKeywords(rec,kws,source);
       });
+      // EDHREC cluster 354 — the quoted prevention (Caduceus): a damage
+      // replacement on the host, collected by replacements.js.
+      grantSentences.forEach(sentence => {
+        if (/^(equipped|enchanted) creature\b/i.test(sentence) && HOST_PREVENT_ALL_QUOTE.test(sentence)) ensure(host.instanceId).preventAllDamage = true;
+      });
       // 0.6.0 E6 — "Equipped/Enchanted creature … can't be blocked", the
       // PLAIN form only (Aqueous Form, Aether Tunnel). A sentence carrying
       // "except" or a condition is not expressible and stays a partial
@@ -2781,6 +2835,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     rec.grantedKeywords=rec.grantedKeywords.filter(kw=>!supplied.has(kw)||surviving.some(g=>g.keywords.includes(kw)));
     rec.keywordParams={};rec.wardCosts=[];rec.lifeWardCosts=[];
     if (rec.annihilatorValues) rec.annihilatorValues = [];
+    if (rec.mobilizeValues) rec.mobilizeValues = [];
+    if (rec.prowessInstances) rec.prowessInstances = surviving.filter(g => g.keywords.includes('prowess')).length;
     for(const g of surviving)if(g.params)mergeKeywordParams(rec,g.params);
   }
   for(const card of allPermanents){
@@ -3611,6 +3667,10 @@ export const attachSentenceRest = (sentence) => {
     .replace(/\b(?:protection|hexproof) from [^,]+?(?=,|$|\s+and\s+(?!from\b))/gi, ' ')
     .replace(/\bward (?:\{[^}]*\}|[—-][^,]+)/gi, ' ')
     .replace(/\bannihilator \d+\b/gi, ' ')
+    // EDHREC cluster 354 — a granted mobilize (Infantry Shield) and a colour
+    // and creature-type set (Nim Deathmantle's "is a black Zombie").
+    .replace(/\bmobilize (?:\d+|X, where X is its power)\b/gi, ' ')
+    .replace(attachSetOf(whole) ? /\bis an? (?:(?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))? )?[A-Z][a-z]+$/ : /^\b$/, ' ')
     .replace(/\b(?:is )?goaded\b/gi, ' ')
     .replace(/\b(?:is )?an? [\w' -]+? in addition to its other types\b/gi, ' ')
     // EDHREC cluster 330 — and "by more than one creature" (Alpha Authority).
@@ -4293,7 +4353,9 @@ export const unclaimedStaticRestriction = (card) => {
   // sentence the card does not have.
   {
     for (const raw of attachClauses(card)) {
-      const s = raw.trim();
+      // EDHREC cluster 354 — a read controller condition governs the grant
+      // behind it; what is asked is the grant.
+      const s = attachControllerConditionOf(raw.trim())?.sentence || raw.trim();
       if (!s || !/\b(equipped|enchanted) creature\b/i.test(s)) continue;
       // 0.7.21 ZH — a transform sentence is claimed WHOLE by the transform
       // record; its "loses all abilities" is the effect, not a dropped rider.
@@ -4318,6 +4380,8 @@ export const unclaimedStaticRestriction = (card) => {
           // EDHREC cluster 142 — a quoted trigger the bus delivers for the
           // host (Combat Research, Sticky Fingers, Kaldra Compleat).
           !hostQuotesServed(s)&&
+          // EDHREC cluster 354 — the host's quoted prevention (Caduceus).
+          ![...s.replace(/[“”]/g,'"').matchAll(/"([^"]+)"?/g)].every(q=>hostPreventionQuote(q[1]))&&
           // EDHREC cluster 143 — a quoted mana ability (Paradise Mantle).
           !attachedManaGrantOf(`${s}."`)&&!attachedManaGrantOf(s)) return s;
       // 0.8.2 S13 / EDHREC — a protection the parameter reader carries (the
@@ -4767,6 +4831,8 @@ export const ownsStaticGrant = (card) => {
   if (attachClauses(card).some(s => attachForEachOf(s) && attachClauseServed(s))) return true;
   // EDHREC cluster 305 — the +X pumps and the "During your turn" grants, asked the same way.
   if (attachClauses(card).some(s => (attachXPumpOf(s) || /^during your turn, (?:equipped|enchanted) creature /i.test(s)) && attachClauseServed(s))) return true;
+  // EDHREC cluster 354 — a controller's condition ahead of the grant (Caduceus's 30 life), asked the same way.
+  if (attachClauses(card).some(s => attachControllerConditionOf(s) && attachClauseServed(s))) return true;
   // EDHREC cluster 247 — MIRRORS the scan's own-counter attach pump (Opaline Bracers).
   if (attachClauses(card).some(s => attachOwnCounterPumpOf(s))) return true;
 
@@ -4935,8 +5001,10 @@ const grantsAnything = (rec) => !!rec && (
   !!rec.instantLoyalty ||
   // EDHREC cluster 333 — a typed lord's "except by".
   !!rec.blockExceptTypes?.length ||
-  rec.grantedKeywords.length > 0 || rec.typeGrants?.some(grant=>grant.addCreatureSubtypes?.length) ||
-  Object.keys(rec.keywordParams || {}).length > 0 || !!rec.blockExcept
+  rec.grantedKeywords.length > 0 || rec.typeGrants?.some(grant=>grant.addCreatureSubtypes?.length||grant.setCreatureSubtypes?.length) ||
+  Object.keys(rec.keywordParams || {}).length > 0 || !!rec.blockExcept ||
+  // EDHREC cluster 354 — a granted mobilize, a set colour, a host prevention.
+  !!rec.mobilizeValues?.length || !!rec.colorOverride || !!rec.preventAllDamage
 );
 
 // 0.8.2 S13 — the mana-bonus Aura sentence. The COLOUR may be printed or

@@ -152,11 +152,16 @@ describe('Q6 — PROTECTION (CR 702.16e)', () => {
 });
 
 describe('Q6 — what is deliberately NOT implemented', () => {
-  it('intimidate and horsemanship are absent, and no corpus card has either', () => {
+  it('horsemanship is absent, and no corpus card has it', () => {
     // A restriction nobody can test is a restriction that will be wrong when
-    // someone finally does. Measured: 0 cards each across all 710 cached.
+    // someone finally does. Measured: 0 cards across all 710 cached.
+    const rider = creature('Probe', 'Creature — Probe', { keywords: ['Horsemanship'] });
+    expect(blockPairError(rider, BEAR)).toBeNull();
+  });
+
+  it('EDHREC cluster 354 — intimidate is enforced: a colorless intimidator is blocked only by artifact creatures', () => {
     const intimidator = creature('Probe', 'Creature — Probe', { keywords: ['Intimidate'] });
-    expect(blockPairError(intimidator, BEAR)).toBeNull();
+    expect(blockPairError(intimidator, BEAR)).toMatch(/Intimidate/);
   });
 
   it('a vanilla pair is still a legal block', () => {

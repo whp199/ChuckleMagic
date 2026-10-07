@@ -213,6 +213,7 @@ import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsA
 // at load.
 import { chooseOpponent } from './threat';
 import { replaceMutation, effectiveTypeLine } from './replacements';
+import { equipHostAllowed } from './equipFilter';
 
 // EDHREC cluster 248 — a cleave card's square brackets are print, not words:
 // read as printed, its bracketed words stay and the brackets go (a cleaved
@@ -1346,8 +1347,11 @@ const HOST_DELIVERED = [
 // One quote: delivered for the host, its effect parses, and the effect does
 // not name the creature itself — the derived trigger resolves as the Aura or
 // Equipment ("it connives", Security Bypass, is not served).
+// EDHREC cluster 354 — its controller's cast, the damage the host's (Black Mage's Rod).
+const HOST_CAST_DAMAGE = /^whenever you cast (?:a|an) (?:non)?(?:creature|artifact|enchantment|instant|sorcery|planeswalker)? ?spell, this creature deals \d+ damage to each opponent$/i;
 export const hostQuoteDeliverable = (quote) => {
   const q = String(quote || '').trim();
+  if (HOST_CAST_DAMAGE.test(q.replace(/[.,]$/, ''))) return quotedAbilityServed(q.replace(/[.,]$/, ''));
   return HOST_DELIVERED.some(re => re.test(q)) && quotedAbilityServed(q) &&
     !/\b(?:it|its|itself|this creature)\b/i.test(q.split(/,\s*/).slice(1).join(', '));
 };
@@ -13454,6 +13458,13 @@ const classifyClause = (clause, card, index) => {
     costs:[{kind:'mana',cost:parseManaCost(legendaryEquip[1].replace(/\s+/g,''))}],
     effects:[{kind:'equip',raw:clause,target:'target legendary creature you control',legendary:true}],
     timing:'sorcery',targetSpec:{scope:'ownCreature'},confidence:'exact'};
+  // EDHREC cluster 354 — a creature type ("Equip Wizard {1}", Wizard's Staff)
+  // and Mjölnir's "Equip worthy {1}" (the reminder is the filter).
+  const typedEquip=clause.replace(/\s*\([^)]*\)\s*$/,'').match(/^[Ee]quip ([A-Z][a-z]+|worthy)\s*((?:\{[^}]+\}\s*)+)\.?$/);
+  if(typedEquip&&(typedEquip[1]==='worthy'||isCreatureTypeWord(typedEquip[1])))return {...base,kind:'activated',keyword:'equip',activationZone:'battlefield',
+    costs:[{kind:'mana',cost:parseManaCost(typedEquip[2].replace(/\s+/g,''))}],
+    effects:[{kind:'equip',raw:clause,...(typedEquip[1]==='worthy'?{target:'target worthy creature you control',worthy:true}:{target:`target ${typedEquip[1]} you control`,subtype:typedEquip[1]})}],
+    timing:'sorcery',targetSpec:{scope:'ownCreature'},confidence:'exact'};
   // EDHREC cluster 219 — reconfigure's second ability, split off its keyword
   // line by compileAbilities: "[Cost]: Unattach this permanent. Activate only
   // if it's attached to a creature and only as a sorcery."
@@ -14634,13 +14645,18 @@ const withQuotedGrants = (abilities, card) => {
     const re = new RegExp(String.raw`(?:has|have|gains?)\s+${QUOTE_AFTER_KEYWORDS}"((?:When|Whenever|At the beginning)[^"]*)"`, 'gi');
     let m;
     while ((m = re.exec(String(a.raw || ''))) !== null) {
-      const quote = m[1].trim().replace(/\.$/, '');
+      // EDHREC cluster 354 — a quote closed mid-sentence keeps its comma
+      // ("…to each opponent," and is a Wizard…, Black Mage's Rod).
+      const quote = m[1].trim().replace(/[.,]$/, '');
       const split = splitTriggerClause(quote, card);
       if (!split) continue;
       // EDHREC cluster 230 — Young Hero Role's "if its toughness is 3 or
       // less, …": the host's toughness, checked on trigger and resolution.
       const toughIf = split.effect.match(/^if its toughness is (\d+) or less,\s*(.+)$/i);
-      const effects = parseEffectAtoms(toughIf ? toughIf[2] : split.effect);
+      // EDHREC cluster 354 — "this creature deals …" in the quote is the HOST
+      // dealing it (its lifelink, its doublers), not the attachment.
+      const effects = parseEffectAtoms(toughIf ? toughIf[2] : split.effect)
+        .map(e => e.kind === 'damage' && /^this creature deals\b/i.test(e.raw || '') ? { ...e, sourceIsHost: true } : e);
       out.push({
         id: `${card?.instanceId || name(card)}#${i}q${out.length}`,
         source: card?.instanceId ?? null,
@@ -15767,7 +15783,7 @@ const TARGETING_KINDS = {
   addTypeToTarget: specFor,
   regenerateTarget: e => e.subtypes ? { ...specFor(e), hint: e.subtypes.join(', '),
     legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) && creatureTypeNames(card, statics).some(t => e.subtypes.includes(t)) } : specFor(e),
-  equip: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) && (!e.legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}),
+  equip: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) && equipHostAllowed(e, card, statics)}),
   destroyOrExileType: specFor,
   destroyAndLoseStats:e=>({...specFor(e),battlefieldIdentity:true}),
   damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
@@ -20823,9 +20839,15 @@ export const toMutations = (ability, ctx = {}) => {
           ? findPermanent(state, ctx.subject.instanceId) : null;
         // The same object only: a subject that left and came back is new.
         const subjectLive = subjectFound && (ctx.subject.enteredAt === undefined || (subjectFound.card.enteredAt ?? null) === (ctx.subject.enteredAt ?? null)) ? subjectFound : null;
-        const dmgSource = e.sourceIsSubject && ctx.subject?.instanceId && ctx.subject.instanceId !== sourceCard?.instanceId
+        // EDHREC cluster 354 — a host's quoted trigger: the permanent the
+        // attachment is on deals it (Black Mage's Rod), while it is on one.
+        const hostFound = e.sourceIsHost && state && sourceCard?.instanceId ? (() => {
+          const attachment = findPermanent(state, sourceCard.instanceId)?.card;
+          return attachment?.attachedTo ? findPermanent(state, attachment.attachedTo) : null;
+        })() : null;
+        const dmgSource = hostFound ? hostFound.card : e.sourceIsSubject && ctx.subject?.instanceId && ctx.subject.instanceId !== sourceCard?.instanceId
           ? (subjectLive?.card || ctx.subjectLastKnown || ctx.subject) : sourceCard;
-        const dmgSide = dmgSource === sourceCard ? controller : (subjectLive?.seat || ctx.subjectController || controller);
+        const dmgSide = hostFound ? hostFound.seat : dmgSource === sourceCard ? controller : (subjectLive?.seat || ctx.subjectController || controller);
         // 0.6.2 G3 — "deal N damage to ITSELF" (Vrondiss) is damage to the
         // SOURCE PERMANENT, not to its controller. The old line read every
         // target that was not an opponent or a player as "the controller", so

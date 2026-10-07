@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.74.0: cluster 354 — Equipment (2026-10-07).**
+[The milestone](milestones/edhrec-equipment-354.md): Equipment that doubles
+damage (Mjölnir, Hammer of Thor; Inquisitor's Flail), gives prowess its own
+Staff doubles (Wizard's Staff), mobilize X (Infantry Shield), +5/+5,
+indestructible and damage prevention at 30 life (Caduceus), a host's quoted
+cast trigger (Black Mage's Rod) and a black Zombie with intimidate (Nim
+Deathmantle); typed and worthy equips. Top 3,000 2,795 → 2,796 executable,
+5,515 → 5,518 served rows; top 5,000 4,325 → 4,326 and 8,712 → 8,723. 15,956
+passing tests plus one expected failure across 911 files; the browser drive
+and a four-seat Practice game (120 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 355.
+
 **Release 0.74.0 — Digs and Dominions (2026-10-04).** [The release
 notes](milestones/digs-and-dominions-0740.md): clusters 349 (digs), 350 (last
 breaths), 351 (each player), 352 (spell watchers) and 353 (the command zone).

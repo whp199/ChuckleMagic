@@ -11,6 +11,10 @@ export const scopedTriggerDoublerOf = text => {
     return 'colorless';
   if (/^as long as (.+?) is equipped, if a (?:triggered )?ability of \1 or an equipment attached to it triggers, that ability triggers an additional time\.?$/i.test(line))
     return 'equippedSource';
+  // EDHREC cluster 354 — Wizard's Staff: the triggered abilities of the
+  // creature it is attached to.
+  if (/^if a triggered ability of equipped creature triggers, that ability triggers an additional time\.?$/i.test(line))
+    return 'equippedCreature';
   if (/^if a legendary permanent or an artifact entering or leaving the battlefield causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/i.test(line))
     return 'legendaryOrArtifactArrivalDeparture';
   return null;
