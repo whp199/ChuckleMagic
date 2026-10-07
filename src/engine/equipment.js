@@ -71,7 +71,7 @@ export const equipActivationError = (state, source, controller, targetId, {ignor
   }
   const target = findPermanent(state, targetId);
   if (!target || target.seat !== controller || target.card.phasedOut ||
-      !/\bcreature\b/i.test(effectiveTypeLine(target.card, statics)) ||
+      !(ability?.effects?.some(e=>e.kind==='equip'&&e.planeswalker) ? /\bplaneswalker\b/i : /\bcreature\b/i).test(effectiveTypeLine(target.card, statics)) ||
       ability?.effects?.some(e=>e.kind==='equip'&&!equipHostAllowed(e,target.card,statics)) ||
       !canTarget(found.card, controller, target.card, target.seat, statics)) return 'Choose a legal creature you control.';
   return null;
@@ -81,7 +81,8 @@ export const equipActivationError = (state, source, controller, targetId, {ignor
 export const canAttachEquipment = (equipment, host, statics = null) => !!equipment && !!host &&
   !equipment.phasedOut && !host.phasedOut && equipment.instanceId !== host.instanceId &&
   /\bequipment\b/i.test(effectiveTypeLine(equipment, statics)) &&
-  /\bcreature\b/i.test(effectiveTypeLine(host, statics)) &&
+  // EDHREC cluster 359 — "Equip planeswalker" (Luxior, Giada's Gift) attaches to one.
+  (/\bcreature\b/i.test(effectiveTypeLine(host, statics)) || /^equip planeswalker\b/im.test(String(equipment.rulesText || '')) && /\bplaneswalker\b/i.test(String(host.typeLine || ''))) &&
   (!/\bcreature\b/i.test(effectiveTypeLine(equipment, statics)) || hasKeywordWithStatics(equipment, 'reconfigure', statics)) &&
   !hasProtectionFromSource(host, equipment, statics);
 

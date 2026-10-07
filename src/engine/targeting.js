@@ -10,6 +10,7 @@ import { colorHexproofBlocks } from './colorHexproof';
 
 import { hasKeyword, hasKeywordWithStatics, toNumber } from '../services/rules';
 import { cardColors } from './colors';
+import { printedHexproofFrom, hexproofFromBlocks } from './hexproofFrom';
 import { staticsFor } from './statics';
 import { spellManaValue } from './delayedMana';
 import {CREATURE_TYPES,creatureTypeNames,typeLineOf} from './creatureTypeEffects';
@@ -176,7 +177,9 @@ export const protectionClauseServed = (card) => {
  * Hexproof blocks opponent-targeting; shroud blocks ALL targeting;
  * protection from <color> blocks sources of that color.
  */
-export const canTarget = (source, sourceController, target, targetController, staticsMap = null) => {
+// EDHREC cluster 359 — `kind` names the aiming source when the card alone
+// can't say ('spell' for an Aura being cast; see hexproofFrom.js).
+export const canTarget = (source, sourceController, target, targetController, staticsMap = null, kind = null) => {
   if (!target) return false;
   const sameSide = sourceController === targetController;
   if (hasShroud(target, staticsMap)) return false;
@@ -185,7 +188,9 @@ export const canTarget = (source, sourceController, target, targetController, st
   const rec = staticsMap?.get?.(target.instanceId);
   const colored = (rec?.lostKeywords?.includes('hexproof') ? [] : target.tempHexproofColors || []).filter(g => (!rec?.losesAbilities || g.timestamp > rec.abilityLossAt || rec.controlLock && grantedAfterControlLock(target,'hexproof:'+g.color)) &&
     !(target.tempKeywordLosses || []).some(loss => loss.keyword === 'hexproof' && loss.timestamp >= g.timestamp)).map(g => g.color);
-  if (!sameSide && (hasHexproof(target, staticsMap) || colorHexproofBlocks(colored, source, staticsMap)) &&
+  // EDHREC cluster 359 — "hexproof from <quality>", printed or granted.
+  const fromQualities = [...(rec?.losesAbilities || rec?.lostKeywords?.includes('hexproof') ? [] : printedHexproofFrom(target)), ...(rec?.keywordParams?.hexproofFrom || [])];
+  if (!sameSide && (hasHexproof(target, staticsMap) || colorHexproofBlocks(colored, source, staticsMap) || hexproofFromBlocks(fromQualities, source, staticsMap, kind)) &&
       !(staticsMap && typeof staticsMap.get === 'function' && staticsMap.get(target.instanceId)?.hexproofIgnored)) return false;
   if (hasProtectionFromSource(target, source, staticsMap, { onStack: !source?.wasCast })) return false;
   return true;

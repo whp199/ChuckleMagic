@@ -13479,12 +13479,23 @@ const classifyClause = (clause, card, index) => {
     costs:[{kind:'mana',cost:parseManaCost(legendaryEquip[1].replace(/\s+/g,''))}],
     effects:[{kind:'equip',raw:clause,target:'target legendary creature you control',legendary:true}],
     timing:'sorcery',targetSpec:{scope:'ownCreature'},confidence:'exact'};
+  // EDHREC cluster 359 — Dragonfire Blade: "Equip {4}. This ability costs {1}
+  // less to activate for each color of the creature it targets." The target
+  // is chosen before the cost is (manaCostOf's `target`).
+  const colorEquip=clause.match(/^equip ((?:\{[^}]+\})+)\. this ability costs \{(\d+)\} less to activate for each color of the creature it targets\.?$/i);
+  if(colorEquip)return {...base,kind:'activated',keyword:'equip',activationZone:'battlefield',
+    costs:[{kind:'mana',cost:parseManaCost(colorEquip[1])}],activationReduction:{amount:Number(colorEquip[2]),per:'targetColors'},
+    effects:[{kind:'equip',raw:clause,target:'target creature you control'}],timing:'sorcery',targetSpec:{scope:'ownCreature'},confidence:'exact'};
   // EDHREC cluster 354 — a creature type ("Equip Wizard {1}", Wizard's Staff)
   // and Mjölnir's "Equip worthy {1}" (the reminder is the filter).
-  const typedEquip=clause.replace(/\s*\([^)]*\)\s*$/,'').match(/^[Ee]quip ([A-Z][a-z]+|worthy)\s*((?:\{[^}]+\}\s*)+)\.?$/);
-  if(typedEquip&&(typedEquip[1]==='worthy'||isCreatureTypeWord(typedEquip[1])))return {...base,kind:'activated',keyword:'equip',activationZone:'battlefield',
+  // EDHREC cluster 359 — "Equip commander {3}" (Commander's Plate) and
+  // Luxior, Giada's Gift's "Equip planeswalker {1}".
+  const typedEquip=clause.replace(/\s*\([^)]*\)\s*$/,'').match(/^[Ee]quip ([A-Z][a-z]+|worthy|commander|planeswalker)\s*((?:\{[^}]+\}\s*)+)\.?$/);
+  const typedEffect=w=>w==='worthy'?{target:'target worthy creature you control',worthy:true}:w==='commander'?{target:'target commander creature you control',commander:true}
+    :w==='planeswalker'?{target:'target planeswalker you control',planeswalker:true}:{target:`target ${w} you control`,subtype:w};
+  if(typedEquip&&(['worthy','commander','planeswalker'].includes(typedEquip[1])||isCreatureTypeWord(typedEquip[1])))return {...base,kind:'activated',keyword:'equip',activationZone:'battlefield',
     costs:[{kind:'mana',cost:parseManaCost(typedEquip[2].replace(/\s+/g,''))}],
-    effects:[{kind:'equip',raw:clause,...(typedEquip[1]==='worthy'?{target:'target worthy creature you control',worthy:true}:{target:`target ${typedEquip[1]} you control`,subtype:typedEquip[1]})}],
+    effects:[{kind:'equip',raw:clause,...typedEffect(typedEquip[1])}],
     timing:'sorcery',targetSpec:{scope:'ownCreature'},confidence:'exact'};
   // EDHREC cluster 219 — reconfigure's second ability, split off its keyword
   // line by compileAbilities: "[Cost]: Unattach this permanent. Activate only
@@ -15804,7 +15815,7 @@ const TARGETING_KINDS = {
   addTypeToTarget: specFor,
   regenerateTarget: e => e.subtypes ? { ...specFor(e), hint: e.subtypes.join(', '),
     legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) && creatureTypeNames(card, statics).some(t => e.subtypes.includes(t)) } : specFor(e),
-  equip: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) && equipHostAllowed(e, card, statics)}),
+  equip: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && (e.planeswalker ? /\bplaneswalker\b/i : /\bcreature\b/i).test(effectiveTypeLine(card, statics)) && equipHostAllowed(e, card, statics)}),
   destroyOrExileType: specFor,
   destroyAndLoseStats:e=>({...specFor(e),battlefieldIdentity:true}),
   damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
@@ -18665,7 +18676,9 @@ export const manaAbilityRiderMutations = (ability, sourceCard, controller, state
  * Closed to that one count; a legendary creature is one by its type line.
  */
 export const NINJUTSU_DISCOUNT_LINE = /^ninjutsu abilities you activate cost \{1\} less to activate\.?$/i;
-export const activationReductionCount = (reduction, state, side) => {
+export const activationReductionCount = (reduction, state, side, target = null) => {
+  // EDHREC cluster 359 — the colours of the creature it targets (Dragonfire Blade); none chosen yet, none counted.
+  if (reduction?.per === 'targetColors') return target ? cardColors(target, state ? computeStatics(state) : null).size : 0;
   // EDHREC cluster 124 — each permanent of yours that makes ninjutsu cheaper.
   if (reduction?.per === 'ninjutsuDiscount' && state && side) return (state[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [])
     .filter(c => !c.phasedOut && String(c.rulesText || '').split('\n').some(line => NINJUTSU_DISCOUNT_LINE.test(line.trim()))).length;
@@ -18680,7 +18693,7 @@ export const activationReductionCount = (reduction, state, side) => {
  * The ability's mana cost. With a board and a side, an `activationReduction`
  * (Channel) takes its generic off — never below zero, never a coloured pip.
  */
-export const manaCostOf = (ability, state = null, side = null) => {
+export const manaCostOf = (ability, state = null, side = null, target = null) => {
   const atom = (ability?.costs || []).find(c => c.kind === 'mana');
   if (!atom) return null;
   if (!state || !side) return atom.cost;
@@ -18689,7 +18702,7 @@ export const manaCostOf = (ability, state = null, side = null) => {
   let cost = atom.cost;
   const reduction = ability?.activationReduction;
   if (reduction) {
-    const off = Math.min(cost.generic || 0, (reduction.amount || 0) * activationReductionCount(reduction, state, side));
+    const off = Math.min(cost.generic || 0, (reduction.amount || 0) * activationReductionCount(reduction, state, side, target));
     if (off > 0) cost = { ...cost, generic: cost.generic - off };
   }
   // EDHREC cluster 157 — the board's discounts on this source's abilities

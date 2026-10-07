@@ -6852,7 +6852,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (!zoneTargetLegal(prev, graveyardAuraTargetSpec(card), 'player', stackItem.targetCardId)) return prev;
       } else if (isAura(card) && enchantScope(card) !== 'player') {
         const host = findPermanent(prev, stackItem.targetCardId), statics = computeStatics(prev);
-        if (!host || host.card.phasedOut || !canEnchant(card, host.card, statics, { state: prev, auraController: 'player', hostController: host.seat }) || !canTarget(card, 'player', host.card, host.seat, statics)) return prev;
+        if (!host || host.card.phasedOut || !canEnchant(card, host.card, statics, { state: prev, auraController: 'player', hostController: host.seat }) || !canTarget(card, 'player', host.card, host.seat, statics, 'spell')) return prev;
       }
 
       const convokeProblem=convokePaymentProblem(card,prev.playerBattlefield,payment,playerSolveCtx(prev,card,null,addlChoice));
@@ -7351,7 +7351,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         !(castableFromExile(card, castState, 'player') && card.castPermission?.free)) {
       const aura = bestowCard(card), statics = computeStatics(castState), cost = bestowCostOf(card);
       const hasHost = liveSeats(castState).some(seat => (castState[zoneKey(seat, 'Battlefield')] || []).some(host =>
-        !host.phasedOut && canEnchant(aura, host, statics, { state: castState, auraController: 'player', hostController: seat }) && canTarget(aura, 'player', host, seat, statics)));
+        !host.phasedOut && canEnchant(aura, host, statics, { state: castState, auraController: 'player', hostController: seat }) && canTarget(aura, 'player', host, seat, statics, 'spell')));
       if (hasHost && (sandboxMode || solveManaPayment(effectiveCost(aura, cost, castState, 'player'),
         castState.playerManaPool, castState.playerBattlefield, 0, playerSolveCtx(castState, aura)).ok)) {
         setEvokeChoice({ keyword: 'bestow', card, isKicked, explicitTargetId, addlChoice, cost });
@@ -7360,7 +7360,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     if (isAura(card) && enchantScope(card) !== 'player' && enchantScope(card) !== 'graveyard' && explicitTargetId) {
       const host = findPermanent(castState, explicitTargetId), statics = computeStatics(castState);
-      if (!host || host.card.phasedOut || !canEnchant(card, host.card, statics, { state: castState, auraController: 'player', hostController: host.seat }) || !canTarget(card, 'player', host.card, host.seat, statics)) {
+      if (!host || host.card.phasedOut || !canEnchant(card, host.card, statics, { state: castState, auraController: 'player', hostController: host.seat }) || !canTarget(card, 'player', host.card, host.seat, statics, 'spell')) {
         toast(`${card.name}: choose a legal ${enchantScope(card)} to enchant.`, 'warning');
         return;
       }
@@ -8221,7 +8221,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Mana: solved with the same engine casting uses; unsolvable costs fall
     // back to the manual payment modal rather than silently failing.
     // EDHREC — with the board and the side, Channel's legendary discount applies.
-    const cost = manaCostOf(ability, state, 'player');
+    // EDHREC cluster 359 — a cost that reads its target (Dragonfire Blade's
+    // equip, {1} less per colour of the creature): the target is asked first,
+    // below, and the cost read once it is known.
+    const costFromTarget = ability.activationReduction?.per === 'targetColors';
+    const cost = manaCostOf(ability, state, 'player', costFromTarget && targetCardId ? findPermanent(state, targetCardId)?.card : null);
     // 0.8.4 S16 — an {X} BOUND to the target's mana value ("… target nontoken
     // artifact you control with mana value X", The Mycosynth Gardens). The
     // printed sentence allows exactly one X per target, so the target is
@@ -8235,6 +8239,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (loyaltyXAtom(ability)) xValue = chosen.loyaltyX;
     if(cost?.x>0 && !xFromTarget && !xFromExile && xValue===null){
       setManaPayment({card,cost,ability,chosen,needIndex});return;
+    }
+    if (costFromTarget && !targetCardId) {
+      const spec = triggerTargetSpec(ability, card);
+      const legal = spec ? legalTargetsForSpec(state, spec, card, 'player') : [];
+      if (legal.length === 0) {
+        notifyRule(`"${card.name}": there is no legal target for that ability.`);
+        return;
+      }
+      setTargeting({ card, ability, abilityActivation: { payment: null, cost, chosen, xFromTarget: true }, spec });
+      toast(`${card.name}: choose a target — ${spec.hint} (it costs less for each of its colors).`, 'info', { tag: 'targeting' });
+      return;
     }
     if (xFromTarget) {
       if (!targetCardId) {

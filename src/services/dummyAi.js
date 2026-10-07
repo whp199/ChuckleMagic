@@ -395,7 +395,7 @@ const bestAuraHost = (gameState, aura) => {
   for (const side of order) {
     const legal = side.filter(({ card, seat }) =>
       !card.phasedOut && canEnchant(aura, card, statics, { state: gameState, auraController: 'ai', hostController: seat }) &&
-      canTarget(aura, 'ai', card, seat, statics));
+      canTarget(aura, 'ai', card, seat, statics, 'spell'));
     if (legal.length === 0) continue;
     // Biggest first, whichever direction: the best thing to buff and the best
     // thing to neutralise are the same creature.
@@ -1509,7 +1509,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const aura = bestowCard(card), statics = computeStatics(gameState);
           const host = virtualBattlefield.find(c => !c.summoningSickness && !c.phasedOut &&
             canEnchant(aura, c, statics, { state: gameState, auraController: 'ai', hostController: 'ai' }) &&
-            canTarget(aura, 'ai', c, 'ai', statics));
+            canTarget(aura, 'ai', c, 'ai', statics, 'spell'));
           const bestowCost = castCostUnderPermission(aura, gameState, 'ai', effectiveCost(aura, bestowCostOf(card), gameState, 'ai'));
           if (host && solveManaPayment(bestowCost, aiManaPool, availableSources, 0, {
             battlefield: virtualBattlefield, staticsMap: statics, allowTokenSelfSac: true, spell: aura,

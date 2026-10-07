@@ -425,7 +425,13 @@ const KEYWORDS = new Set([
   'start your engines!'
 ]);
 
+// EDHREC cluster 359 — "hexproof from <quality>" is the keyword only for a
+// quality targeting.js enforces (MIRRORS engine/hexproofFrom.js QUALITY; edit
+// both); any other "hexproof from" stays unread.
+const HEXPROOF_FROM_READ = /\bhexproof from (?:activated and triggered abilities|each color|activated abilities|triggered abilities|monocolored|multicolored|colorless|white|blue|black|red|green|instants|sorceries|artifacts|creatures|enchantments|planeswalkers)\b/gi;
 const isKeywordLine = (text) => {
+  text = String(text || '').replace(HEXPROOF_FROM_READ, 'hexproof');
+  if (/\bhexproof from\b/i.test(text)) return false;
   // EDHREC cluster 184 — "Protection from white and from black" (Animar):
   // a COLOUR "and from" continuation is the same keyword (targeting.js reads
   // it); "… and from Wizards" or "… from permanents …" stays unread.
@@ -1387,7 +1393,11 @@ const classifyFaceAbilities = (card, engine) => {
       engine.handSize?.maxHandSizeFor?.({ playerBattlefield: [card], aiBattlefield: [], playerHand: [], aiHand: [] }, 'player') !== 7 ||
       engine.handSize?.maxHandSizeFor?.({ playerBattlefield: [], aiBattlefield: [card], playerHand: [], aiHand: [] }, 'player') !== 7))
       return { text, served: true, by: 'handSize' };
-    if (engine.equipment?.isEquipment?.(card) && /^equip\b/i.test((a.raw || '').trim())) {
+    // EDHREC cluster 359 — only an equip line that compiles to an equip
+    // ability: Dragonfire Blade's discounted equip was credited here while it
+    // compiled to nothing and the Blade could never be attached.
+    if (engine.equipment?.isEquipment?.(card) && /^equip\b/i.test((a.raw || '').trim()) &&
+        engine.abilities.compileAbilities({ ...card, rulesText: (a.raw || '').trim(), keywords: [] }).some(x => x.keyword === 'equip')) {
       return { text, served: true, by: 'equipment' };
     }
     // AUDIT FIX 2 — "Enchant creature" is a casting restriction, and auras.js

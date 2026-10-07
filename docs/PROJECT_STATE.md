@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.75.0: cluster 359 — Hexproof from
+(2026-10-07).** [The milestone](milestones/edhrec-hexproof-359.md): Elenda,
+Volatile Stormdrake and Breaker of Creation lose the plain hexproof Scryfall
+lists beside their hexproof-from line, and the quality now decides what an
+opponent can't target: instants, activated and triggered abilities, each
+colour, monocolored. Dragonfire Blade compiles its colour-discounted equip and
+grants hexproof from monocolored; Commander's Plate equips only a commander;
+Luxior equips a planeswalker and makes it a creature. The coverage report now
+credits an Equip line only when it compiles. Top 3,000 2,800 → 2,801
+executable, 5,524 → 5,526 served rows; top 5,000 4,339 → 4,340 and 8,754 →
+8,756. 16,040 passing tests plus one expected failure across 916 files; the
+browser drive and a four-seat Practice game (136 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 360.
+
 **Release 0.75.0 — Lords and Lieutenants (2026-10-07).** [The release
 notes](milestones/lords-and-lieutenants-0750.md): clusters 354 (Equipment),
 355 (activations and blows), 356 (lords), 357 (granted keywords) and 358

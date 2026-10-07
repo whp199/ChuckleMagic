@@ -631,7 +631,7 @@ export const validateAiAction = (state, action) => {
         if (host.card.phasedOut || !canEnchant(card, host.card, computeStatics(state),{state,auraController:'ai',hostController:host.side})) {
           return { ok: false, reason: `CAST_SPELL: "${host.card.name}" is not a legal host for "${card.name}".`, action };
         }
-        if (!canTarget(card, 'ai', host.card, host.side, computeStatics(state))) {
+        if (!canTarget(card, 'ai', host.card, host.side, computeStatics(state), 'spell')) {
           return { ok: false, reason: `CAST_SPELL: "${host.card.name}" can't be targeted by the AI's "${card.name}".`, action };
         }
       }

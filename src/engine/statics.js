@@ -10,6 +10,7 @@ import {counterKeywordsOf} from './counterKeywords';
 import creatureTypeCatalog from './creatureTypes.json';
 import {equipGrantOf} from './equipGrantShape';
 import {riotGrantOf} from './riotShape';
+import {hexproofQualitiesIn} from './hexproofFrom';
 import {everyCreatureTypeGrantOf,everyCreatureTypeSource,creatureLandGrantOf,creatureLandGrants,typeEffectText} from './continuousTypeShape';
 import {creatureSpellTypeLine} from './continuousTypes';
 import {temporaryBaseStats} from './temporaryCharacteristics';
@@ -487,6 +488,7 @@ export const opponentsLoseKeywordOf = (sentence) => {
 // EDHREC cluster 180 — Death Baron: "Skeletons you control and other Zombies
 // you control get +1/+1 and have deathtouch" — one effect over the UNION (a
 // Skeleton Zombie gets it once; the source only as a Skeleton).
+export const EQUIPPED_PERMANENT_CREATURE = /^equipped permanent isn['’]t a planeswalker and is a creature in addition to its other types\.?(?:\s*\([^)]*\))?$/i;
 const TWO_SUBJECT_LORD_RE = /^([A-Z][a-z]+) you control and other ([A-Z][a-z]+) you control get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?\.?$/;
 
 // EDHREC cluster 356 — the lords LORD_RE does not read, one shape each:
@@ -696,6 +698,9 @@ const keywordParamsFrom = (tail) => {
   if (typed.length) out.protection = [...new Set([...(out.protection || []), ...typed])];
   if (CHOSEN_CARD_TYPE_PROTECTION.test(readable)) out.protectionChosenCardType = true;
   if (/\bprotection from everything\b/i.test(readable)) out.protection = ['everything'];
+  // EDHREC cluster 359 — "hexproof from monocolored" (Dragonfire Blade), read by targeting.js.
+  const hexFrom = hexproofQualitiesIn(readable);
+  if (hexFrom.length) out.hexproofFrom = hexFrom;
   // EDHREC — Commander's Plate: "protection from each color that's not in
   // your commander's color identity". The colours are the CONTROLLER's, so
   // the flag is resolved by `attachParams` at the scan, where the seat is known.
@@ -2046,6 +2051,17 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     });
   });
 
+  // EDHREC cluster 359 — Luxior, Giada's Gift: "Equipped permanent isn't a
+  // planeswalker and is a creature in addition to its other types."
+  for(const source of allOf(layerFourState,'Battlefield')){
+    if(!source.attachedTo||source.phasedOut||!String(source.rulesText||'').split('\n').some(line=>EQUIPPED_PERMANENT_CREATURE.test(line.trim())))continue;
+    const host=allPermanents.find(card=>card.instanceId===source.attachedTo);
+    if(!host||host.phasedOut)continue;
+    const rec=ensure(host.instanceId);
+    if(!rec.addedTypes.includes('Creature'))rec.addedTypes.push('Creature');
+    if(!rec.removedTypes.includes('Planeswalker'))rec.removedTypes.push('Planeswalker');
+  }
+
   // Attachment type effects start in layer four, before ability removal and
   // tribal counts. Reattachment supplies a new timestamp; later subtype-setting
   // effects can replace this addition without modifying the printed card.
@@ -2625,7 +2641,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if (lock.activations) rec.activationProhibitedBy = [...(rec.activationProhibitedBy || []),
           { instanceId: source.instanceId, name: source.name, controller: side, scope: lock.activations, text: `${sentence.replace(/\.$/, '')}.` }];
       }
-      if (!host || host.phasedOut || !isCreature(host)) return;
+      // EDHREC cluster 359 — or made one by an attachment (Luxior's planeswalker).
+      if (!host || host.phasedOut || !isCreature(host) && !/\bcreature\b/i.test(effectiveTypeLine(host, out))) return;
       if(!source.phasedOut&&!host.phasedOut){
         const rec=ensure(host.instanceId),timestamp=effectTimestamp(source);
         if(!rec.losesAbilities||timestamp>rec.abilityLossAt){
@@ -4465,8 +4482,9 @@ export const unclaimedStaticRestriction = (card) => {
       // "from" nobody reads (hexproof from monocolored) is still dropped.
       if (/\b(?:hexproof|protection|shroud)\s+from\b/i.test(s)) {
         const params = keywordParamsFrom(s);
-        if (!params.protection && !params.protectionOutsideCommanderIdentity && !params.protectionChosenCardType) return s;
-        if (/\b(?:hexproof|shroud)\s+from\b/i.test(s)) return s;
+        if (!params.protection && !params.protectionOutsideCommanderIdentity && !params.protectionChosenCardType && !params.hexproofFrom) return s;
+        // EDHREC cluster 359 — a hexproof quality targeting.js reads is served.
+        if (/\bshroud\s+from\b/i.test(s) || /\bhexproof\s+from\b/i.test(s) && !params.hexproofFrom) return s;
       }
       // EDHREC cluster 138 — anything else the arms do not read.
       if (attachSentenceRest(s)) return s;

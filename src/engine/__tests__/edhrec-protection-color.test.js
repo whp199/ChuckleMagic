@@ -136,8 +136,11 @@ describe("Commander's Plate and the Swords", () => {
   it('the report no longer names a carried protection as a dropped restriction, and still names one nobody reads', () => {
     expect(unclaimedStaticRestriction(feast('player'))).toBeNull();
     expect(unclaimedStaticRestriction(plate('player'))).toBeNull();
-    expect(unclaimedStaticRestriction(perm('player', 'x', 'Test Blade', 'Artifact — Equipment', { rulesText: 'Equipped creature gets +2/+2 and has hexproof from monocolored.\nEquip {2}' })))
-      .toBe('Equipped creature gets +2/+2 and has hexproof from monocolored');
+    // EDHREC cluster 359 — "hexproof from monocolored" is read now; a quality
+    // targeting.js does not read is still named.
+    expect(unclaimedStaticRestriction(perm('player', 'x', 'Test Blade', 'Artifact — Equipment', { rulesText: 'Equipped creature gets +2/+2 and has hexproof from monocolored.\nEquip {2}' }))).toBeNull();
+    expect(unclaimedStaticRestriction(perm('player', 'x', 'Test Blade', 'Artifact — Equipment', { rulesText: 'Equipped creature gets +2/+2 and has hexproof from Dragons.\nEquip {2}' })))
+      .toBe('Equipped creature gets +2/+2 and has hexproof from Dragons');
     const s = twoSeatState({ playerBattlefield: [bear('player', 'b'), feast('player', { attachedTo: 'player_b' })] });
     expect(computeStatics(s).get('player_b').keywordParams.protection).toEqual(['black', 'green']);
   });

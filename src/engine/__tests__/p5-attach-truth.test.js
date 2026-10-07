@@ -112,11 +112,13 @@ describe('P5 — a keyword nobody can serve is dropped, not the whole sentence',
 
 describe('P5 — what lands is still not what the CARD is scored on', () => {
   it('names the quoted ability and the parameterised keyword as unclaimed', () => {
+    // EDHREC cluster 359 — Dragonfire Blade's "hexproof from monocolored" is
+    // read now; an unread quality keeps this check.
     const dragonfire = attached('Dragonfire Blade', 'Artifact — Equipment',
-      'Equipped creature gets +2/+2 and has hexproof from monocolored.\nEquip {4}');
+      'Equipped creature gets +2/+2 and has hexproof from Dragons.\nEquip {4}');
     const powerFist = attached('Power Fist', 'Artifact — Equipment',
       'Equipped creature has trample and "Whenever this creature deals combat damage to a player, put that many +1/+1 counters on it."\nEquip {2}');
-    expect(unclaimedStaticRestriction(dragonfire)).toMatch(/hexproof from monocolored/);
+    expect(unclaimedStaticRestriction(dragonfire)).toMatch(/hexproof from Dragons/);
     // EDHREC cluster 141 — Power Fist's quoted trigger is served now (the
     // granted combat-damage trigger, damageTokenShape.js): nothing unclaimed.
     expect(unclaimedStaticRestriction(powerFist)).toBeFalsy();

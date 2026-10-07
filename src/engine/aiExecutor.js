@@ -518,7 +518,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const host = findPermanent(updated, action.targetCardId);
           const aura = bestowCard(card), statics = computeStatics(updated);
           if (!bestowCostOf(card) || (fromZone.endsWith('Exile') && card.castPermission?.free) ||
-              !host || host.card.phasedOut || !canEnchant(aura, host.card, statics,{state:updated,auraController:'ai',hostController:host.seat}) || !canTarget(aura, 'ai', host.card, host.seat, statics)) {
+              !host || host.card.phasedOut || !canEnchant(aura, host.card, statics,{state:updated,auraController:'ai',hostController:host.seat}) || !canTarget(aura, 'ai', host.card, host.seat, statics, 'spell')) {
             logs.push(`[Validator] Blocked bestow for "${card.name}": its cost or target is unavailable.`);
             break;
           }
@@ -529,7 +529,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         } else if(isAura(card)&&enchantScope(card)!=='player'){
           const host=findPermanent(updated,action.targetCardId),statics=computeStatics(updated);
           if(!host||host.card.phasedOut||!canEnchant(card,host.card,statics,{state:updated,auraController:'ai',hostController:host.seat})||
-            !canTarget(card,'ai',host.card,host.seat,statics)){
+            !canTarget(card,'ai',host.card,host.seat,statics,'spell')){
             logs.push(`[Validator] Blocked AI casting "${card.name}": choose a legal creature or permanent to enchant.`);break;
           }
         }
@@ -1170,7 +1170,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // claim is ignored), exactly as CAST_SPELL does.
       const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability)||playerBoardPumpSpec(ability)||drawAfterTargetSpec(ability);
       if(zoneSpec&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
-      const abilityCost = manaCostOf(ability, updated, 'ai');
+      // EDHREC cluster 359 — a cost that reads the target (Dragonfire Blade's equip).
+      const abilityCost = manaCostOf(ability, updated, 'ai', ability.activationReduction?.per === 'targetColors' ? findPermanent(updated, action.targetCardId)?.card : null);
       let abilityPayment;
       const abilityChoices = autoCostChoices(updated, ability, source, 'ai', action.costChoices || {});
       if (!validExileCostChoices(updated, ability, source, 'ai', abilityChoices)) {

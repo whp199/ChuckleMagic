@@ -1,6 +1,7 @@
 import {counterKeywordsOf} from '../engine/counterKeywords';
 import { splitSpentRider, restrictedUncounterableRider } from '../engine/spentMana';
 import {conditionalPrintedKeyword} from '../engine/selfStaticShape';
+import {hexproofOnlyFrom} from '../engine/hexproofFrom';
 import {stationBandKeyword,liveStationText} from '../engine/station';
 import {isMaxSpeedLine,MAX_SPEED_PREFIX} from '../engine/speed';
 import {creatureSpellTypeLine} from '../engine/continuousTypes';
@@ -144,7 +145,8 @@ export const hasKeyword = (card, keyword) => {
   // there even if Scryfall's array lists it.
   const banded=stationBandKeyword(card,kw);
   if(banded===true)return true;
-  const conditional=conditionalPrintedKeyword(card,kw)||banded===false;
+  // EDHREC cluster 359 — "hexproof from instants" is not hexproof (Scryfall lists both).
+  const conditional=conditionalPrintedKeyword(card,kw)||banded===false||(kw==='hexproof'&&hexproofOnlyFrom(card));
   if (!conditional && Array.isArray(card.keywords) && card.keywords.some(k => String(k).toLowerCase() === kw)) {
     return true;
   }
