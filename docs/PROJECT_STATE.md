@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.76.0: cluster 367 — Deaths and sacrifices
+(2026-10-07).** [The milestone](milestones/edhrec-deaths-367.md): Garna draws
+for an attacking creature and pings otherwise (Zurgo Stormrender's line too),
+Vincent Valentine grows by a dying creature's power, Blowfly Infestation
+passes on a -1/-1 counter, Marchesa returns only creatures that had a +1/+1
+counter and under its controller's control, and Baloth Prime fires when its
+controller sacrifices a land. Top 3,000 5,536 → 5,537 served rows (2,807
+executable, unchanged); top 5,000 4,368 → 4,370 and 8,818 → 8,824. 16,192
+passing tests plus one expected failure across 924 files; the browser drive
+and a four-seat Practice game (130 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 368.
+
 **Development checkpoint after 0.76.0: cluster 366 — Attack payoffs, part two
 (2026-10-07).** [The milestone](milestones/edhrec-attacks-366.md): Valley
 Rotcaller drains by a list of creature types, Big Mother Mouser and Level Up

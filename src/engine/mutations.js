@@ -3211,7 +3211,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // EDHREC cluster 240 — Parting Gust's +1/+1 counter on the return.
             ...(mut.entryCounters ? { entryCounters: { ...mut.entryCounters } } : {}),
             // EDHREC cluster 312 — Gift of Immortality's Aura, attached to its creature.
-            ...(mut.attachedTo ? { attachedTo: mut.attachedTo } : {}) }];
+            ...(mut.attachedTo ? { attachedTo: mut.attachedTo } : {}),
+            // EDHREC cluster 367 — Marchesa's "under your control".
+            ...(mut.underYourControl ? { underYourControl: true } : {}) }];
           logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'It'} returns at the beginning of the next end step.`);
           break;
         }

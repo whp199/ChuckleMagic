@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster364';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-364-368', fixtures: ['edhrec-damage-364', 'edhrec-backgrounds-365', 'edhrec-attacks-366'] });
+const t = await openTable({ scenario: 'keywords-364-368', fixtures: ['edhrec-damage-364', 'edhrec-backgrounds-365', 'edhrec-attacks-366', 'edhrec-deaths-367'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -86,4 +86,34 @@ try {
   assert.equal(s.aiLibrary.length, 4, 'four cards left');
   await shot('366-mindbreaker');
   console.log("PASS 366b: Terisian Mindbreaker — the human's attack mills the AI five of its nine cards, half rounded up.");
+
+  // 367a — Vincent Valentine: the human's Lightning Bolt kills the AI's Hill
+  // Giant, and Vincent gets three +1/+1 counters.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Vincent Valentine'], mana: { R: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>/^Vincent Valentine/.test(c.name))?.counters?.['+1/+1']||0)===3`, 'the counters');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiGraveyard.some(c => c.name === 'Hill Giant'), 'the Giant died');
+  await shot('367-vincent');
+  console.log("PASS 367a: Vincent Valentine — the human's Lightning Bolt kills the AI's Hill Giant and Vincent gets three +1/+1 counters.");
+
+  // 367b — Baloth Prime: the human sacrifices a Forest to its own ability,
+  // gaining 2 life, and it makes a tapped 4/4 Beast and untaps.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Baloth Prime', tapped: true }, 'Forest'], mana: { C: 4 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const balothLife = s.playerLife;
+  await t.cdp.evaluate(`window.__chuckle.do.activate('Baloth Prime');`);
+  await t.progress(`p?.kind==='abilityCost'||s.playerGraveyard.some(c=>c.name==='Forest')`, 'the land to sacrifice');
+  if ((await t.prompt())?.kind === 'abilityCost') await t.act("payCost('Forest')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Beast/.test(c.name))&&s.playerLife===${balothLife + 2}`, 'the Beast');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.find(c => c.name === 'Baloth Prime').tapped, 'Baloth Prime untapped');
+  assert.ok(s.playerBattlefield.find(c => c.isToken && /Beast/.test(c.name)).tapped, 'the Beast is tapped');
+  await shot('367-baloth');
+  console.log("PASS 367b: Baloth Prime — the human sacrifices a Forest for 2 life, and Baloth makes a tapped 4/4 Beast and untaps.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

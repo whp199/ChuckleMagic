@@ -2915,7 +2915,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const seat=seatsOf(state).find(s=>(state[zoneKey(s,'Graveyard')]||[]).some(c=>c.instanceId===record.cardId&&(record.graveyardObjectId==null||c.graveyardObjectId===record.graveyardObjectId)));
       if(!seat)return declineWith(`"${card.name}" cannot find that card in a graveyard — it already left.`);
       const target=(state[zoneKey(seat,'Graveyard')]||[]).find(c=>c.instanceId===record.cardId);
-      const owner=record.owner||ownerOf(target,seat);
+      // EDHREC cluster 367 — "under your control" (Marchesa): the record's controller.
+      const owner=record.underYourControl?record.controller:record.owner||ownerOf(target,seat);
       return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
         `[Delayed] "${target.name}" returns to the battlefield under ${labelFor(owner)}'s control at the beginning of the end step ("${record.sourceName}").`]},
         // EDHREC cluster 312 — an Aura returned attached to the creature it names, while that creature is still there.

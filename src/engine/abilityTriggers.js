@@ -113,6 +113,8 @@ const EVENT_PATTERNS = [
   [/\bbecomes untapped\b/i, 'untapped'],
   // EDHREC cluster 349 — and a Food, a Treasure or a Blood (Trail of Crumbs).
   [/^whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue|Food|Treasure|Blood)$/i,'sacrificed'],
+  // EDHREC cluster 367 — a card type (Baloth Prime's land, Riveteers Ascendancy's creature).
+  [/^whenever you sacrifice (?:a|an) (?:land|creature|artifact|enchantment)$/i,'sacrificed'],
   [/^whenever you create a token$/i,'tokenCreated'],
   [/^whenever one or more \+1\/\+1 counters are put on this creature$/i,'countersPlaced'],
   // EDHREC cluster 141 — Simic Ascendancy: anyone's counters on your creatures.
@@ -568,6 +570,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   if(ability.interveningIf.kind==='hiddenCardsExist')return hiddenCardsOf(ctx.state,(sourceForCondition(ctx)||ctx.sourceCard)?.instanceId).length>0;
   if(ability.interveningIf.kind==='echo')return (ctx.sourceCard?.controlledSinceUpkeep??0)>=(ctx.state?.upkeepsBegun?.[ctx.controller]||1)-1;
   if(ability.interveningIf.kind==='departedCounters')return Object.keys(normalizeCounters(ctx.subjectLastKnown||ctx.subject)).length>0;
+  // EDHREC cluster 367 — "if it had a -1/-1 counter on it" (Blowfly Infestation).
+  if(ability.interveningIf.kind==='departedCounterType')return (Number(normalizeCounters(ctx.subjectLastKnown||ctx.subject)[ability.interveningIf.counterType])||0)>0;
   // EDHREC cluster 167 — the creature the event named, as it was: Unstoppable
   // Slasher's "if it had no counters on it", Wilhelt's "if it didn't have
   // decayed", Massacre Girl's "if its toughness was less than 1", and
@@ -864,13 +868,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // EDHREC cluster 165 — Tergrid's sacrifice half ("an opponent sacrifices
     // a nontoken permanent or discards …").
     const tergrid=eventType==='sacrificed'&&/^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i.test(ability.trigger||'');
-    const match=String(ability.trigger||'').match(/^whenever (you|a player|an opponent) (?:creates?|sacrifices?) (?:a|an) (permanent|token|Clue|Food|Treasure|Blood)$/i);
+    const match=String(ability.trigger||'').match(/^whenever (you|a player|an opponent) (?:creates?|sacrifices?) (?:a|an) (permanent|token|Clue|Food|Treasure|Blood|land|creature|artifact|enchantment)$/i);
     if(!compound&&!match&&!tergrid)return false;
     const who=compound?'you':tergrid?'an opponent':match[1].toLowerCase(),type=compound?'token':tergrid?'nontoken permanent':match[2].toLowerCase();
     if(!subject||!subjectController)return false;
     if(who==='you'&&controller!==subjectController||who==='an opponent'&&controller===subjectController)return false;
     return type==='permanent'||type==='nontoken permanent'&&!subject.isToken||type==='token'&&!!subject.isToken||
-      ['clue','food','treasure','blood'].includes(type)&&new RegExp(`\\b${type}\\b`,'i').test(subject.lastKnownTypeLine||subject.typeLine||'');
+      ['clue','food','treasure','blood','land','creature','artifact','enchantment'].includes(type)&&new RegExp(`\\b${type}\\b`,'i').test(subject.lastKnownTypeLine||subject.typeLine||'');
   }
   // EDHREC — the two draw qualifiers, read off the event's payload (spread
   // into ctx at emission and carried on the stacked trigger's context):
@@ -1101,6 +1105,12 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     const t = String(ability.trigger || '');
     if (/\bduring your turn\b/i.test(t) && ctx.state.activePlayer !== controller) return false;
     if (/\bduring (?:an|each) opponent['’]s turn\b/i.test(t) && ctx.state.activePlayer === controller) return false;
+  }
+  // EDHREC cluster 367 — "a creature you control with a +1/+1 counter on it
+  // dies" (Marchesa, the Black Rose): the counter as the creature last existed.
+  if (eventType === 'dies' && subject) {
+    const counterQ = String(ability.trigger || '').match(/\bwith an? ([\w+/-]+) counter on it dies$/i);
+    if (counterQ && !((Number(normalizeCounters(ctx.subjectLastKnown || subject)[counterQ[1].toLowerCase()]) || 0) > 0)) return false;
   }
   // EDHREC — an ENTRY qualifier ("a creature you control with flying
   // enters" — Dragon Tempest; "with power 3 or greater"): the event

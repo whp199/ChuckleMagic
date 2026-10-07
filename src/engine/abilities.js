@@ -4159,6 +4159,14 @@ const EFFECT_TEMPLATES = [
       return { kind: 'counter', amount: toCount(m[1]) ?? 1, counterType: m[2], target: m[3].trim() };
     }
   },
+  // EDHREC cluster 367 — Vincent Valentine: "put a number of +1/+1 counters on
+  // Vincent Valentine equal to that creature's power" — the dying creature's,
+  // on the source itself.
+  {
+    re: /^put a number of \+1\/\+1 counters on (this creature|[A-Z][^.]*?) equal to that creature['’]s power\.?$/,
+    build: m => ({ kind: 'counter', amount: 'X', xFrom: { kind: 'subjectPower' }, counterType: '+1/+1', target: 'this creature', selfRef: true,
+      ...(/^this creature$/i.test(m[1]) ? {} : { selfName: m[1] }) })
+  },
   // EDHREC cluster 352 — "put a number of +1/+1 counters equal to that
   // spell's mana value on up to one target creature" (Secret Arcade's Dusty
   // Parlor): the count is X's definition, the recipient a target.
@@ -8782,6 +8790,9 @@ const parseSentence = (sentence, depth = 0) => {
   if (/^untap each attacking creature\.?$/i.test(sentence)) return [{ kind: 'untapAll', filter: 'attacking', raw: sentence }];
   if (/^return that card to the battlefield under its owner['’]s control at the beginning of the next end step\.?$/i.test(sentence))
     return [{ kind: 'returnSubjectNextEndStep', raw: sentence }];
+  // EDHREC cluster 367 — Marchesa, the Black Rose: "under your control".
+  if (/^return that card to the battlefield under your control at the beginning of the next end step\.?$/i.test(sentence))
+    return [{ kind: 'returnSubjectNextEndStep', underYourControl: true, raw: sentence }];
   if (/^tap target creature defending player controls and put a stun counter on it\.?$/i.test(sentence))
     return [{ kind: 'tapTarget', target: 'creature defending player controls', raw: sentence }, { kind: 'counter', counterType: 'stun', amount: 1, target: 'it', raw: sentence }];
   if (/^[Tt]hen (?:it|this [Ee]quipment|[A-Z][^.,]*?) deals damage to each opponent equal to the number of tapped creatures that opponent controls\.?$/.test(sentence))
@@ -9177,6 +9188,13 @@ const parseSentence = (sentence, depth = 0) => {
   // whose mana value is at most the combat damage (the event's amount).
   if (/^draw a card, then you may cast a spell from your hand with mana value less than or equal to that damage without paying its mana cost\.?$/i.test(sentence))
     return [{ kind: 'draw', who: 'you', amount: 1, raw: sentence }, { kind: 'castFromHandFree', maxManaValue: 'eventAmount', raw: sentence }];
+  // EDHREC cluster 367 — Baloth Prime: "create a tapped 4/4 green Beast
+  // creature token and untap this creature".
+  { const mintUntap = sentence.match(/^(create .+? tokens?(?: with [a-z, ]+?)?) and untap (?:this creature|it)\.?$/i);
+    if (mintUntap && depth < 6) {
+      const mint = parseSentence(mintUntap[1], depth + 1);
+      if (mint.length === 1 && mint[0].kind === 'token') return [...mint, { kind: 'untapSelf', raw: 'untap this creature' }];
+    } }
   // EDHREC cluster 361 — Edgar Markov's Coffin: "create a 1/1 white and black
   // Vampire creature token with lifelink and put a bloodline counter on Edgar
   // Markov's Coffin" — the token, then the counter.
@@ -9358,6 +9376,11 @@ const parseSentence = (sentence, depth = 0) => {
     return [{ kind: 'conditional', condition: { kind: 'yourMainPhase' }, then: [{ kind: 'extraCombat', after: 'mainPhase', main: !!mainPhaseCombat[1] }], raw: sentence }];
   if (/^if it['’]s the first combat phase of your turn, there is an additional combat phase after this phase\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'firstCombatOfYourTurn' }, then: [{ kind: 'extraCombat', after: 'phase', main: false }], raw: sentence }];
+  // EDHREC cluster 367 — Garna, Bloodfist of Keld: "draw a card if it was
+  // attacking. Otherwise, Garna deals 1 damage to each opponent." — the dying
+  // creature as it last existed.
+  if (/^draw a card if it was attacking\.?$/i.test(sentence))
+    return [{ kind: 'conditional', condition: { kind: 'subjectWasAttacking' }, then: [{ kind: 'draw', amount: 1, who: 'you', raw: 'draw a card' }], raw: sentence }];
   // EDHREC cluster 366 — Kellan, Inquisitive Prodigy: "If you controlled that
   // permanent, draw a card." — the target's controller as the ability resolves.
   { const mine = sentence.match(/^if you controlled that (?:permanent|artifact|creature),\s*(.+?)\.?$/i);
@@ -11906,6 +11929,15 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 179 — Dark Depths: "sacrifice it. If you do, create Marit
   // Lage …" — a MANDATORY self-sacrifice; its "if you do" asks nothing and
   // follows the sacrifice when it happened.
+  // EDHREC cluster 367 — Garna's "Otherwise, Garna deals 1 damage to each
+  // opponent." is the else of the condition before it.
+  const elseAt = atoms.findIndex((a, i) => i > 0 && /^otherwise,\s*/i.test(a.raw || '') && atoms[i - 1].kind === 'conditional' &&
+    atoms[i - 1].condition?.kind === 'subjectWasAttacking' && !atoms[i - 1].otherwise);
+  if (elseAt !== -1) {
+    const rest = parseSentence(String(atoms[elseAt].raw).replace(/^otherwise,\s*/i, ''), 1);
+    if (rest.length && !rest.some(x => x.kind === 'unparsed'))
+      atoms = [...atoms.slice(0, elseAt - 1), { ...atoms[elseAt - 1], otherwise: rest }, ...atoms.slice(elseAt + 1)];
+  }
   // EDHREC cluster 362 — Seasoned Dungeoneer: "target attacking Cleric, …
   // gains protection from creatures until end of turn. It explores." — the
   // target explores.
@@ -13345,8 +13377,10 @@ const classifyClause = (clause, card, index) => {
     const manaAbovePower = effectText.match(/^if the amount of mana spent to cast (?:that spell|it) is greater than (.+?)['’]s power,\s*(.+)$/i);
     const manaAbove = manaAbovePower && namesCard(manaAbovePower[1], card) ? manaAbovePower : null;
     // EDHREC cluster 350 — and "if it had counters on it" (Reluctant Role Model, Felisa).
-    const subjectCondition = effectText.match(/^if (it had no counters on it|it had counters on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand|it has (madness)|it wasn['’]t cast),\s*(.+)$/i);
+    // EDHREC cluster 366 — and "if it had a -1/-1 counter on it" (Blowfly Infestation).
+    const subjectCondition = effectText.match(/^if (it had no counters on it|it had counters on it|it had an? (?:[\w+/-]+) counter on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand|it has (madness)|it wasn['’]t cast),\s*(.+)$/i);
     const subjectIf = subjectCondition ? (/^it had no/i.test(subjectCondition[1]) ? { kind: 'departedNoCounters' }
+      : /^it had an? /i.test(subjectCondition[1]) ? { kind: 'departedCounterType', counterType: subjectCondition[1].match(/^it had an? ([\w+/-]+) counter/i)[1].toLowerCase() }
       : /^it had counters/i.test(subjectCondition[1]) ? { kind: 'departedCounters' }
       // EDHREC cluster 300 — Preston, the Vanisher: "if it wasn't cast" (the entering creature).
       : /^it wasn/i.test(subjectCondition[1]) ? { kind: 'subjectNotCast' }
@@ -19409,6 +19443,12 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         if (!state) break; // condition unknowable — say nothing
+        // EDHREC cluster 367 — "if it was attacking" (Garna): the dying creature as it last existed.
+        if (e.condition?.kind === 'subjectWasAttacking') {
+          const was = !!(ctx.subjectLastKnown?.attacking ?? ctx.subject?.attacking);
+          emit((was ? e.then : e.otherwise) || []);
+          break;
+        }
         // EDHREC cluster 366 — "If you controlled that permanent" (Kellan): the target now, before the destroy lands.
         if (e.condition?.kind === 'targetControlledByYou') {
           const hit = targetId ? findPermanent(state, targetId) : null;
@@ -22741,7 +22781,7 @@ export const toMutations = (ability, ctx = {}) => {
         const inYard = id && state ? seatsOf(state).map(s => (state[zoneKey(s, 'Graveyard')] || []).find(c => c.instanceId === id)).find(Boolean) : null;
         if (!inYard) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The trigger'}: that card is no longer in a graveyard.` }); break; }
         out.push({ type: 'SCHEDULE_DELAYED_RETURN', cardId: id, from: 'graveyard', ...(inYard.graveyardObjectId != null ? { graveyardObjectId: inYard.graveyardObjectId } : {}),
-          ...(inYard.owner ? { owner: inYard.owner } : {}), controller, sourceName: sourceCard?.name || null });
+          ...(inYard.owner ? { owner: inYard.owner } : {}), controller, sourceName: sourceCard?.name || null, ...(e.underYourControl ? { underYourControl: true } : {}) });
         break;
       }
       // Mjölnir, Storm Hammer: each opponent, by the tapped creatures they control.
