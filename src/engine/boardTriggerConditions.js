@@ -97,6 +97,8 @@ const parameterized=[
  // EDHREC cluster 334 — Betor, Kin to All: "if creatures you control have
  // total toughness 10 or greater".
  [/^if creatures you control have total toughness (\w+) or greater,\s*(.+)$/i,'totalToughness',m=>({min:num(m[1])})],
+ // EDHREC cluster 366 — and total power (Finneas, Ace Archer).
+ [/^if creatures you control have total power (\w+) or greater,\s*(.+)$/i,'totalPower',m=>({min:num(m[1])})],
  // …and Liliana's Contract's "four or more Demons with different names".
  [/^if you control (\w+) or more ([A-Z][a-z]+)s with different names,\s*(.+)$/,'distinctNamedType',m=>({min:num(m[1]),type:m[2]})],
  // EDHREC cluster 352 — Lord of the Nazgûl's "if you control nine or more Wraiths".
@@ -145,10 +147,10 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
   return commanded||kind==='sourceCommandOrBattlefield'&&!!id&&!!findPermanent(state,id);
  }
  // EDHREC cluster 334 — the creatures' total toughness, now.
- if(kind==='totalToughness'){
-  const statics=computeStatics(state);
+ if(kind==='totalToughness'||kind==='totalPower'){
+  const statics=computeStatics(state),stat=kind==='totalPower'?'power':'toughness';
   return (state[zoneKey(controller,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics)))
-   .reduce((n,c)=>n+(Number(effectiveStats(state,c).toughness)||0),0)>=params.min;
+   .reduce((n,c)=>n+(Number(effectiveStats(state,c)[stat])||0),0)>=params.min;
  }
  const life=side=>state[zoneKey(side,'Life')]??0;
  if(kind==='lifeAtLeast')return life(controller)>=params.min;

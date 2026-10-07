@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster364';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-364-368', fixtures: ['edhrec-damage-364', 'edhrec-backgrounds-365'] });
+const t = await openTable({ scenario: 'keywords-364-368', fixtures: ['edhrec-damage-364', 'edhrec-backgrounds-365', 'edhrec-attacks-366'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -63,4 +63,27 @@ try {
   assert.ok(s.playerHand.some(c => c.name === 'Plains'), 'the drawn Plains');
   await shot('365-folk-hero');
   console.log("PASS 365b: Folk Hero — the human casts Elvish Mystic, sharing Elf with their commander Llanowar Elves, and draws a card.");
+
+  // 366a — Big Mother Mouser: the human attacks with it carrying two +1/+1
+  // counters, and it has four.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Big Mother Mouser', counters: { '+1/+1': 2 } }], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("attack('Big Mother Mouser','ai')");
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>c.name==='Big Mother Mouser')?.counters?.['+1/+1']||0)===4`, 'the doubled counters');
+  s = await t.raw(); t.noFallback(s);
+  await shot('366-mouser');
+  console.log("PASS 366a: Big Mother Mouser — the human's attacker doubles its two +1/+1 counters to four.");
+
+  // 366b — Terisian Mindbreaker: the human attacks the AI, whose library of
+  // nine cards loses five, half rounded up.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Terisian Mindbreaker'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [], library: Array(9).fill('Island'), graveyard: [] } });
+  await t.act("attack('Terisian Mindbreaker','ai')");
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.length===5`, 'the milled cards');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLibrary.length, 4, 'four cards left');
+  await shot('366-mindbreaker');
+  console.log("PASS 366b: Terisian Mindbreaker — the human's attack mills the AI five of its nine cards, half rounded up.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

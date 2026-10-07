@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.76.0: cluster 366 — Attack payoffs, part two
+(2026-10-07).** [The milestone](milestones/edhrec-attacks-366.md): Valley
+Rotcaller drains by a list of creature types, Big Mother Mouser and Level Up
+double counters, Terisian Mindbreaker mills half a library, Kellan draws for
+its controller's own artifact, Finneas grows tokens and Rabbits, Blossoming
+Bogbeast pumps by the life gained, MacCready grants skulk, Aclazotz draws for
+empty-handed opponents, and Paladin Class's tax holds during its controller's
+turn. Top 3,000 2,806 → 2,807 executable, 5,534 → 5,536 served rows; top 5,000
+4,363 → 4,368 and 8,807 → 8,818. 16,177 passing tests plus one expected
+failure across 923 files; the browser drive and a four-seat Practice game (175
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 367.
+
 **Development checkpoint after 0.76.0: cluster 365 — Backgrounds
 (2026-10-07).** [The milestone](milestones/edhrec-backgrounds-365.md): Five
 Backgrounds' "Commander creatures you own have …": Inspiring Leader's token

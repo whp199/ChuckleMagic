@@ -105,7 +105,9 @@ describe('Uchuulon’s creature-type union and self-copy trigger',()=>{
  it('does not fire on another player’s end step',()=>{expect(end(setup(),'ai3').stack).toEqual([]);});
  it('counts a union, rejects a bare conjunction, and keeps copied characteristics independent of the original definition',()=>{
   const s=setup();const count=parseCountPhrase('Crabs, Oozes, and/or Horrors you control');expect(evaluateCount(count,s,'ai2')).toBe(1);
-  expect(parseCountPhrase('Crabs, Oozes, and Horrors you control')).toBeNull();
+  // EDHREC cluster 366 — a list of creature types joined by ", and" is the same
+  // union (Valley Rotcaller prints "Squirrels, Bats, Lizards, and Rats").
+  expect(evaluateCount(parseCountPhrase('Crabs, Oozes, and Horrors you control'),s,'ai2')).toBe(1);
   const copy=applyCloneOnto(card('Steel Hellkite'),card(name),{});expect(copy.power).toBe('*');expect(copy.rulesText).toContain('power is equal');
  });
 });

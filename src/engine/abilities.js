@@ -400,6 +400,8 @@ export const parseXDescriptor = (definition) => {
     return of ? { kind: 'half', of, round: halved[2].toLowerCase() } : null;
   }
   if (/^(?:the number of )?opponents(?: you have)?$/i.test(t)) return { kind: 'opponents' };
+  // EDHREC cluster 366 — "the amount of life you gained this turn" (Blossoming Bogbeast).
+  if (/^the amount of life you(?:['’]ve)? gained this turn$/i.test(t)) return { kind: 'lifeGainedThisTurn', of: 'you' };
   // EDHREC cluster 255 — converge: "the number of colors of mana spent to cast
   // this spell" (and "for each color of mana spent to cast this spell").
   if (/^(?:the number of colors|colors?) of mana spent to cast (?:this spell|this creature|it)$/i.test(t)) return { kind: 'colorsSpent' };
@@ -1377,11 +1379,22 @@ const HOST_DELIVERED = [
 // Equipment ("it connives", Security Bypass, is not served).
 // EDHREC cluster 354 — its controller's cast, the damage the host's (Black Mage's Rod).
 const HOST_CAST_DAMAGE = /^whenever you cast (?:a|an) (?:non)?(?:creature|artifact|enchantment|instant|sorcery|planeswalker)? ?spell, this creature deals \d+ damage to each opponent$/i;
+// EDHREC cluster 366 — a quote whose "it" is only where the derived host
+// trigger reads the host (withQuotedGrants): Level Up's doubled counters and
+// its power check.
+const SELF_WORD = /\b(?:it|its|itself|this creature)\b/i;
+const hostSelfReadable = (quote) => {
+  const split = splitTriggerClause(String(quote || '').trim().replace(/\.$/, ''), {});
+  if (!split) return false;
+  return parseEffectAtoms(split.effect).every(e => !SELF_WORD.test(e.raw || '') || (e.kind === 'doubleCounters' && e.scope === 'self') ||
+    (e.kind === 'conditional' && e.live && e.condition?.kind === 'sourcePowerAtLeast' && /^(?:it|this creature)$/i.test(e.condition.on || '') &&
+      (e.then || []).every(x => !SELF_WORD.test(x.raw || ''))));
+};
 export const hostQuoteDeliverable = (quote) => {
   const q = String(quote || '').trim();
   if (HOST_CAST_DAMAGE.test(q.replace(/[.,]$/, ''))) return quotedAbilityServed(q.replace(/[.,]$/, ''));
   return HOST_DELIVERED.some(re => re.test(q)) && quotedAbilityServed(q) &&
-    !/\b(?:it|its|itself|this creature)\b/i.test(q.split(/,\s*/).slice(1).join(', '));
+    (!SELF_WORD.test(q.split(/,\s*/).slice(1).join(', ')) || hostSelfReadable(q));
 };
 // A sentence: an Aura's or Equipment's grant ("Enchanted creature … has
 // "…"") whose every quote is deliverable. A soulbond or class grant is not
@@ -3663,6 +3676,12 @@ const EFFECT_TEMPLATES = [
     build: m => ({ kind: 'millPlayer', target: /opponent/i.test(m[1]) ? 'opponent' : 'any player', amount: 'X',
       xFrom: { kind: 'half', of: { kind: 'librarySize' }, round: m[2].toLowerCase() } })
   },
+  // EDHREC cluster 366 — the defending player's (Terisian Mindbreaker).
+  {
+    re: /^defending player mills half (?:their|his or her) library, rounded (up|down)\.?$/i,
+    build: m => ({ kind: 'millPlayers', who: 'opponent', scope: 'defending', amount: 'X',
+      xFrom: { kind: 'half', of: { kind: 'librarySize' }, round: m[1].toLowerCase() } })
+  },
   {
     re: /^each (opponent|player) mills half (?:their|his or her) library, rounded (up|down)\.?$/i,
     build: m => ({ kind: 'millPlayers', who: m[1].toLowerCase(), scope: /opponent/i.test(m[1]) ? 'each' : 'all', amount: 'X',
@@ -4062,7 +4081,8 @@ const EFFECT_TEMPLATES = [
     build: m => /^x$/i.test(m[1]) ? { kind: 'monstrosity', amount: 'X', xFrom: { kind: 'activationX' } } : { kind: 'monstrosity', amount: Number(m[1]) }
   },
   {
-    re: /^double the number of \+1\/\+1 counters on (this creature|each creature you control|that creature|enchanted creature|target creature)\.?$/i,
+    // EDHREC cluster 366 — and "on it", the creature itself (Big Mother Mouser).
+    re: /^double the number of \+1\/\+1 counters on (this creature|it|each creature you control|that creature|enchanted creature|target creature)\.?$/i,
     // EDHREC cluster 146 — "on that creature": the ability's own target (Scythecat Cub's branch).
     // EDHREC cluster 185 — "on enchanted creature": the Aura's host (Hydra's Growth).
     // EDHREC cluster 236 — "on target creature": its own target (Ornery Tumblewagg).
@@ -8182,7 +8202,9 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'sourcePowerAtLeast') {
     if (!state || !sourceCard?.instanceId) return false;
     if (condition.on && !/^(?:this creature|it)$/i.test(condition.on) && !namesCard(condition.on, sourceCard)) return false;
-    const live = findPermanent(state, sourceCard.instanceId)?.card;
+    // EDHREC cluster 366 — a host quote's "it": the creature the Aura is on (Level Up).
+    const holder = condition.host ? findPermanent(state, sourceCard.instanceId)?.card : null;
+    const live = condition.host ? (holder?.attachedTo ? findPermanent(state, holder.attachedTo)?.card : null) : findPermanent(state, sourceCard.instanceId)?.card;
     return !!live && !live.phasedOut && (Number(effectiveStats(state, live).power) || 0) >= condition.min;
   }
   // EDHREC cluster 361 — no counters of a kind on the source, as it is now.
@@ -8604,7 +8626,7 @@ const parseSentence = (sentence, depth = 0) => {
     const board = then && depth < 6 ? boardTriggerCondition(then[1].replace(/\.$/, '')) : null;
     // EDHREC cluster 352 — and a count of one creature type, the token the
     // ability just made included (Lord of the Nazgûl's nine Wraiths).
-    if (board?.params && ['totalToughness', 'typeCountAtLeast'].includes(board.kind)) {
+    if (board?.params && ['totalToughness', 'totalPower', 'typeCountAtLeast'].includes(board.kind)) {
       const effects = parseSentence(board.effect, depth + 1);
       if (effects.length && !effects.some(a => a.kind === 'unparsed'))
         return [{ kind: 'conditional', live: true, condition: { kind: 'board', board: board.kind, params: board.params }, then: effects, raw: sentence }];
@@ -9336,6 +9358,14 @@ const parseSentence = (sentence, depth = 0) => {
     return [{ kind: 'conditional', condition: { kind: 'yourMainPhase' }, then: [{ kind: 'extraCombat', after: 'mainPhase', main: !!mainPhaseCombat[1] }], raw: sentence }];
   if (/^if it['’]s the first combat phase of your turn, there is an additional combat phase after this phase\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'firstCombatOfYourTurn' }, then: [{ kind: 'extraCombat', after: 'phase', main: false }], raw: sentence }];
+  // EDHREC cluster 366 — Kellan, Inquisitive Prodigy: "If you controlled that
+  // permanent, draw a card." — the target's controller as the ability resolves.
+  { const mine = sentence.match(/^if you controlled that (?:permanent|artifact|creature),\s*(.+?)\.?$/i);
+    if (mine) { const then = parseSentence(mine[1], depth + 1);
+      return then.length && !then.some(a => a.kind === 'unparsed') ? [{ kind: 'conditional', condition: { kind: 'targetControlledByYou' }, then, raw: sentence }] : [{ kind: 'unparsed', raw: sentence }]; } }
+  // Aclazotz, Deepest Betrayal: "For each opponent who can't, you draw a card."
+  // after "each opponent discards a card" — those with no card to discard.
+  if (/^for each opponent who can['’]t, you draw a card\.?$/i.test(sentence)) return [{ kind: 'drawPerEmptyHandedOpponent', raw: sentence }];
   // EDHREC cluster 364 — and a named character's pronoun ("if he was cast", Anti-Venom).
   const castSelf = sentence.match(/^if (?:you cast (?:it|him|her|them)|(?:it|he|she) was cast|they were cast),\s*(.+)$/i);
   if (castSelf) {
@@ -11945,7 +11975,9 @@ export const GRANTABLE_KEYWORDS = new Set([
   // since clusters 47–48 (combat.js, the DAMAGE_CREATURE applier): granted
   // until end of turn by Tainted Strike, Triumph of the Hordes, Inkmoth
   // Nexus's animation, and torn down with the turn's other grants.
-  'infect', 'wither'
+  'infect', 'wither',
+  // EDHREC cluster 366 — skulk, read by services/combat.js's block check (MacCready).
+  'skulk'
 ]);
 
 const ALL_COLORS = ['white', 'blue', 'black', 'red', 'green'];
@@ -14869,7 +14901,11 @@ const withQuotedGrants = (abilities, card) => {
       // EDHREC cluster 354 — "this creature deals …" in the quote is the HOST
       // dealing it (its lifelink, its doublers), not the attachment.
       const effects = parseEffectAtoms(toughIf ? toughIf[2] : split.effect)
-        .map(e => e.kind === 'damage' && /^this creature deals\b/i.test(e.raw || '') ? { ...e, sourceIsHost: true } : e);
+        .map(e => e.kind === 'damage' && /^this creature deals\b/i.test(e.raw || '') ? { ...e, sourceIsHost: true } : e)
+        // EDHREC cluster 366 — the quote's "it" is the host (Level Up): its
+        // counters doubled, its power read.
+        .map(e => e.kind === 'doubleCounters' && e.scope === 'self' ? { ...e, scope: 'host' }
+          : e.kind === 'conditional' && e.live && e.condition?.kind === 'sourcePowerAtLeast' && /^(?:it|this creature)$/i.test(e.condition.on || '') ? { ...e, condition: { ...e.condition, host: true } } : e);
       out.push({
         id: `${card?.instanceId || name(card)}#${i}q${out.length}`,
         source: card?.instanceId ?? null,
@@ -16453,7 +16489,17 @@ const COLOUR_WORDS = new Set(['white', 'blue', 'black', 'red', 'green', 'colorle
 // don't control" (Toxrill), "each creature your opponents control" (Archfiend
 // of Ifnir), every other live seat's field.
 const counterSweepOf = target => {
-  const raw=String(target||'').trim().replace(/\.$/,'').replace(/[‘’]/g,"'");
+  const whole=String(target||'').trim().replace(/\.$/,'').replace(/[‘’]/g,"'");
+  // EDHREC cluster 366 — "… you control that's a token or a Rabbit" (Finneas,
+  // Ace Archer): either quality.
+  const either=whole.match(/^(.+? you control) that's (a token|an? [A-Z][a-z]+) or (a token|an? [A-Z][a-z]+)$/);
+  if(either){
+    const base=counterSweepOf(either[1]);
+    const quals=[either[2],either[3]].map(q=>/token/i.test(q)?'token':q.replace(/^an? /,'').toLowerCase());
+    if(!base||quals.some(q=>q!=='token'&&!CREATURE_TYPES.some(t=>t.toLowerCase()===q)))return null;
+    return {...base,eitherOf:quals};
+  }
+  const raw=whole;
   // EDHREC cluster 331 — "… you control that entered the battlefield this
   // turn" (Oakhollow Village): the same qualifier, printed after the scope.
   const late=raw.match(/^(.+?)( you control| you don't control| your opponents control) that entered (?:the battlefield )?this turn$/i);
@@ -19363,6 +19409,12 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         if (!state) break; // condition unknowable — say nothing
+        // EDHREC cluster 366 — "If you controlled that permanent" (Kellan): the target now, before the destroy lands.
+        if (e.condition?.kind === 'targetControlledByYou') {
+          const hit = targetId ? findPermanent(state, targetId) : null;
+          if (hit && hit.seat === asSeat(controller, 'ai')) emit(e.then || []);
+          break;
+        }
         // EDHREC cluster 337 — "If that creature is legendary" (Venat): the target now.
         if (e.condition?.kind === 'targetLegendary') {
           const hit = targetId ? findPermanent(state, targetId) : null;
@@ -20379,7 +20431,10 @@ export const toMutations = (ability, ctx = {}) => {
         // the same ability has placed its counters (Sunbringer's Touch).
         // EDHREC cluster 291 — and after a populate, whose copy is one of them
         // (Rootborn Defenses: "Populate. Creatures you control gain indestructible").
-        if ((e.withCounter || (effects || []).slice(0, idx).some(a => a.kind === 'populate')) && !e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
+        // EDHREC cluster 366 — and "the amount of life you gained this turn" after
+        // a gain in the same ability (Blossoming Bogbeast's 2), counted with it.
+        if ((e.withCounter || (effects || []).slice(0, idx).some(a => a.kind === 'populate' ||
+          (e.xFrom?.kind === 'lifeGainedThisTurn' && a.kind === 'life' && (a.sign ?? Math.sign(Number(a.amount) || 0)) > 0))) && !e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
         if (e.targetPlayer && !seatsOf(state).includes(targetId)) break;
         const fieldKey = zoneKey(e.targetPlayer ? targetId : asSeat(controller, 'ai'), 'Battlefield');
         const wantCreature = e.kind === 'massPump' || e.scope !== 'permanent';
@@ -20755,6 +20810,13 @@ export const toMutations = (ability, ctx = {}) => {
       // no record means the pre-scan refused the whole list already. An
       // unaimed atom emits nothing and the ability drops to the enactor, the
       // same seam every targeted emitter here uses.
+      // EDHREC cluster 366 — Aclazotz: a card for each opponent with no card to discard.
+      case 'drawPerEmptyHandedOpponent': {
+        if (!state) break;
+        const n = opponentsOf(state, asSeat(controller, 'ai')).filter(seat => !(state[zoneKey(seat, 'Hand')] || []).length).length;
+        if (n > 0) out.push({ type: 'DRAW_CARDS', controller: asSeat(controller, 'ai'), amount: n });
+        break;
+      }
       case 'opponentsLoseAttackers': {
         if (!state) break;
         const statics = computeStatics(state), seat = asSeat(controller, 'ai');
@@ -21418,6 +21480,7 @@ export const toMutations = (ability, ctx = {}) => {
               if(sweep.attacking && !c.attacking)return;
               if(sweep.color && !cardColors(c,statics).has(sweep.color))return;
               if(sweep.notColor && cardColors(c,statics).has(sweep.notColor))return;
+              if(sweep.eitherOf && !sweep.eitherOf.some(q=>q==='token'?!!c.isToken:creatureTypeNames(c,statics).some(t=>t.toLowerCase()===q)))return;
               const tl = effectiveTypeLine(c,statics).toLowerCase().split(/[\s—–]+/),subtypes=creatureTypeNames(c,statics).map(t=>t.toLowerCase());
               if (sweep.anyOf ? sweep.anyOf.some(w => subtypes.includes(w)) : sweep.words.every(w => w==='permanent' || tl.includes(w) || subtypes.includes(w))) {
                 out.push({ type: 'ADD_COUNTER', cardId: c.instanceId, counterType: e.counterType, amount: sweepAmount });

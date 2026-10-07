@@ -3667,8 +3667,12 @@ export const parseCountPhrase = (phrase) => {
   // is both).
   const cardsAnd = z.zone !== 'battlefield' ? noun.match(/^([\w']+) and ([\w']+) cards?$/) : null;
   const union = cardsAnd || noun.match(/^([\w']+) and\/or ([\w']+)$/) || noun.match(/^([\w']+) or ([\w']+)$/);
-  const listUnion=/^[\w']+(?:, [\w']+)+,? (?:and\/or|or) [\w']+$/.test(noun)
-    ? noun.replace(/,? (?:and\/or|or) /,', ').split(/,\s*/) : null;
+  // EDHREC cluster 366 — and a list of creature types joined by ", and"
+  // ("Squirrels, Bats, Lizards, and Rats", Valley Rotcaller): any of them.
+  const typeAnd=/^[\w']+(?:, [\w']+)+, and [\w']+$/.test(noun)&&noun.replace(/, and /,', ').split(/,\s*/)
+    .every(w=>singularCandidates(w).some(c=>CREATURE_TYPES_LOWER.has(c)));
+  const listUnion=/^[\w']+(?:, [\w']+)+,? (?:and\/or|or) [\w']+$/.test(noun)||typeAnd
+    ? noun.replace(/,? (?:and\/or|or|and) /,', ').split(/,\s*/) : null;
   const words = union ? null : noun.split(/\s+/);
   // ONE noun, with an optional "card(s)" head: "lands", "Swamps", "creature
   // cards", bare "cards". Anything longer is a count this vocabulary cannot
@@ -4276,6 +4280,10 @@ const levelGatedLines = (card) => {
 // cannot read refuses the clause: a discount nobody can check is refused.
 const COST_CLAUSE_WORDS = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'colorless', 'legendary', ...COLOR_WORDS];
 export const spellCostClauseOf = (line) => {
+  // EDHREC cluster 366 — "… cast during your turn cost {1} more" (Paladin
+  // Class): the clause, only while it is its controller's turn.
+  const turnGated = String(line || '').trim().replace(/\.$/, '').match(/^(.+? cast) during your turn( cost \{\d+\} (?:less|more) to cast)$/i);
+  if (turnGated) { const inner = spellCostClauseOf(`${turnGated[1]}${turnGated[2]}`); return inner ? { ...inner, ownTurn: true } : null; }
   const t = String(line || '').trim().replace(/\.$/, '');
   const m = t.match(/^(?:(.+?) )?spells (you|your opponents) cast( from (?:your graveyard|graveyards)(?: or from exile)?| from exile)?( with mana value (\d+) or (greater|less))? cost \{(\d+)\} (less|more) to cast$/i);
   if (m) {
@@ -4548,6 +4556,7 @@ export const costAdjustmentFor = (spell, state, side) => {
         const clause = spellCostClauseOf(line);
         if (!clause) continue;
         if (clause.who === 'all' ? (clause.offTurn && state?.activePlayer === side) : clause.who === 'you' ? owner !== side : owner === side) continue;
+        if (clause.ownTurn && state?.activePlayer !== owner) continue;
         if (!spellCostClauseMatches(clause, spell, state, side, map)) continue;
         delta += clause.sign * (clause.amount === 'speed' ? speedOf(state, owner) : clause.amount);
       }
