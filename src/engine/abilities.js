@@ -116,6 +116,7 @@ import {namedActivationProhibitionServed, activationProhibitionOf} from './named
 import { castLimitClause } from './castLimitShape';
 import { blockLimitThisCombatOf, combatLimitClause } from './combatLimitShape';
 import {hasHauntedOneGrant} from './grantedTriggers';
+import { commanderGrantQuotes, isTriggerQuote, ownCommanderCreatures } from './commanderGrants';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
 // cost -> effect IR so the game can execute card text instead of card names.
@@ -13002,6 +13003,10 @@ const classifyClause = (clause, card, index) => {
   if (extortProperty({rulesText:clause}).own) return {...base,...extortAbility(base.id)};
   if (extortProperty({rulesText:clause}).grants) return {...base,kind:'static',grantsExtort:true,costs:[],effects:[],confidence:'exact'};
   if(hasHauntedOneGrant(clause))return {...base,kind:'static',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 365 — a Background's grant: a static line; its quoted
+  // triggers are derived abilities (withCommanderGrants), its other quotes
+  // the commanders' own lines in the statics view (commanderGrants.js).
+  if(commanderGrantQuotes(clause).length)return {...base,kind:'static',costs:[],effects:[],confidence:'exact'};
   if (/^undaunted\.?$/i.test(clause)) return {...base,kind:'property',property:'undaunted',costs:[],effects:[],confidence:'exact'};
   const bestow = clause.match(/^bestow\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i);
   if (bestow) return { ...base, kind: 'altCast', costs: [], effects: [], timing: null,
@@ -13288,7 +13293,10 @@ const classifyClause = (clause, card, index) => {
     // life or tied for most life" (abilityTriggers.js interveningConditionHolds).
     const mainPhaseCondition = effectText.match(/^if it['’]s your main phase,\s*(.+)$/i);
     const firstCombatCondition = effectText.match(/^if it['’]s the first combat phase of the turn,\s*(.+)$/i);
-    const mostLifeCondition = effectText.match(/^if it['’]s attacking the player with the most life or tied for most life,\s*(.+)$/i);
+    // EDHREC cluster 365 — and Guild Artisan's "if no opponent has more life
+    // than that player" (the opponents only: the attacker's own life aside).
+    const mostLifeCondition = effectText.match(/^if it['’]s attacking the player with the most life or tied for most life,\s*(.+)$/i) ||
+      effectText.match(/^if no opponent has more life than that player,\s*(.+)$/i);
     // EDHREC cluster 131 — "if you chose a creature other than Gandalf as your
     // Ring-bearer" (Gandalf, Galadriel, Faramir), read off the event.
     const ringOtherMatch = effectText.match(/^if you chose a creature other than (.+?) as your ring-bearer,\s*(.+)$/i);
@@ -13530,7 +13538,7 @@ const classifyClause = (clause, card, index) => {
       ...(noManaSpent ? { interveningIf: { kind: 'noManaSpent' } } : {}),
       ...(mainPhaseCondition ? { interveningIf: { kind: 'yourMainPhase' } } : {}),
       ...(firstCombatCondition ? { interveningIf: { kind: 'firstCombatOfTurn' } } : {}),
-      ...(mostLifeCondition ? { interveningIf: { kind: 'attackingMostLife' } } : {}),
+      ...(mostLifeCondition ? { interveningIf: { kind: 'attackingMostLife', ...(/^if no opponent/i.test(effectText) ? { opponentsOnly: true } : {}) } } : {}),
       ...(attackersAtYou ? { interveningIf: { kind: 'attackersAtYou', min: toCount(attackersAtYou[1]) } } : {}),
       ...(noneAtYou ? { interveningIf: { kind: 'attackersAtYou', max: 0 } } : {}),
       ...(subjectIf ? { interveningIf: subjectIf } : {}),
@@ -14682,7 +14690,7 @@ const compilePrintedAbilities = (card) => {
     });
     return {...a,...(effects?{effects}:{}),...(a.modes?{modes:a.modes.map(ownGrants)}:{})};
   };
-  return withQuotedGrants(linkExilePermission(foldSpellRiders(refuseSecondRoleTargets(abilities.map(ownGrants).map(a => bindItsStat(a, card))), card)), card);
+  return withCommanderGrants(withQuotedGrants(linkExilePermission(foldSpellRiders(refuseSecondRoleTargets(abilities.map(ownGrants).map(a => bindItsStat(a, card))), card)), card), card);
 };
 
 // EDHREC cluster 65 — a rider printed as its own clause of an instant or
@@ -14799,10 +14807,43 @@ const refuseSecondRoleTargets = (abilities) => {
   });
 };
 
+/**
+ * EDHREC cluster 365 — a Background's quoted trigger ("Commander creatures you
+ * own have "Whenever this creature attacks a player, …"", Guild Artisan) as a
+ * DERIVED ability of the Background, scoped to its controller's commander
+ * creatures (abilityTriggers.js `ownCommander`): "this creature" is the
+ * commander, as a host quote's is the attached creature's.
+ */
+const commanderTriggerAbility = (quote, card, id) => {
+  const compiled = compilePrintedAbilities({ instanceId: card?.instanceId || 'commander_grant', name: card?.name || 'Background',
+    typeLine: 'Legendary Creature', rulesText: String(quote || '').trim(), keywords: [] });
+  const a = compiled.length === 1 && compiled[0].kind === 'triggered' ? compiled[0] : null;
+  if (!a) return null;
+  const effects = (a.effects || []).map(e => e.kind === 'damage' && /^this creature deals\b/i.test(e.raw || '') ? { ...e, sourceIsHost: true } : e);
+  return { ...a, id, source: card?.instanceId ?? null, raw: quote, effects, scope: 'ownCommander', derived: true, commanderGrant: true };
+};
+export const commanderTriggerQuoteServed = (quote) => {
+  const a = commanderTriggerAbility(quote, { name: 'Background', instanceId: 'commander_grant_probe' }, 'probe');
+  return !!a && a.effects.length > 0 && a.effects.every(e => e.kind !== 'unparsed');
+};
+const withCommanderGrants = (abilities, card) => {
+  const out = [...abilities];
+  abilities.forEach((a, i) => {
+    if (a.kind !== 'static') return;
+    commanderGrantQuotes(a.raw).filter(isTriggerQuote).forEach((quote, q) => {
+      const derived = commanderTriggerAbility(quote, card, `${card?.instanceId || name(card)}#${i}c${q}`);
+      if (derived) out.push(derived);
+    });
+  });
+  return out;
+};
+
 const withQuotedGrants = (abilities, card) => {
   const out = [...abilities];
   abilities.forEach((a, i) => {
     if (a.kind !== 'static') return;
+    // EDHREC cluster 365 — a Background's quotes are its commanders' (withCommanderGrants).
+    if (commanderGrantQuotes(a.raw).length) return;
     // Copy exceptions apply only after choosing the copy replacement. They
     // are not abilities granted to an attachment's host on the printed card.
     if(cloneShapeOf({...card,rulesText:a.raw}))return;
@@ -21045,7 +21086,10 @@ export const toMutations = (ability, ctx = {}) => {
         // attachment is on deals it (Black Mage's Rod), while it is on one.
         const hostFound = e.sourceIsHost && state && sourceCard?.instanceId ? (() => {
           const attachment = findPermanent(state, sourceCard.instanceId)?.card;
-          return attachment?.attachedTo ? findPermanent(state, attachment.attachedTo) : null;
+          if (attachment?.attachedTo) return findPermanent(state, attachment.attachedTo);
+          // EDHREC cluster 365 — a Background's grant: its controller's commander creature.
+          const commander = attachment ? ownCommanderCreatures(state, asSeat(controller, 'ai'))[0] : null;
+          return commander ? findPermanent(state, commander.instanceId) : null;
         })() : null;
         const dmgSource = hostFound ? hostFound.card : e.sourceIsSubject && ctx.subject?.instanceId && ctx.subject.instanceId !== sourceCard?.instanceId
           ? (subjectLive?.card || ctx.subjectLastKnown || ctx.subject) : sourceCard;

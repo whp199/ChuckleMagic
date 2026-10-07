@@ -27,6 +27,7 @@ import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evalua
 import { zoneKey, asSeat, opponentsOf, findPermanent, liveSeats } from './seats';
 import { goadersOf } from './goad';
 import { ownerOf } from './ownership';
+import { ownCommanderCreatures } from './commanderGrants';
 import { computeStatics, effectiveStats } from './statics';
 import { hasMaxSpeed } from './speed';
 import { isSaddled } from './saddle';
@@ -655,7 +656,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   if (ability.interveningIf.kind === 'attackingMostLife') {
     const defender = ctx.defender ?? ctx.payload?.defender;
     if (!ctx.state || !defender) return false;
-    const most = Math.max(...liveSeats(ctx.state).map(s => ctx.state[zoneKey(s, 'Life')] ?? 0));
+    const seats = ability.interveningIf.opponentsOnly && ctx.controller ? opponentsOf(ctx.state, ctx.controller) : liveSeats(ctx.state);
+    const most = Math.max(...seats.map(s => ctx.state[zoneKey(s, 'Life')] ?? 0));
     return (ctx.state[zoneKey(defender, 'Life')] ?? 0) >= most;
   }
   // EDHREC cluster 166 — Mangara: "if two or more of those creatures are
@@ -689,6 +691,14 @@ const trainingPartnerAttacks = (card, ctx) => {
 export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if(ability?.keyword==='exalted'&&!(ctx.attackingAlone??ctx.payload?.attackingAlone))return false;
   if (!ability || ability.kind !== 'triggered') return false;
+  // EDHREC cluster 365 — a Background's quoted trigger: each commander creature
+  // its controller owns and controls has it, and "this creature" is that
+  // commander (a self trigger listens for the commander as its subject).
+  if (ability.scope === 'ownCommander') {
+    const hosts = ctx.state && ctx.controller ? ownCommanderCreatures(ctx.state, ctx.controller) : [];
+    const own = /^(?:when|whenever) this creature\b/i.test(ability.trigger || '');
+    return hosts.some(host => triggerMatches({ ...ability, scope: own ? 'self' : undefined }, host, eventType, ctx));
+  }
   if (!(ability.grantedDamageTokens?eventType==='damageDealt':triggerEventsOf(ability.trigger).includes(eventType))) return false;
   if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
   // EDHREC cluster 233 — training: another attacker of this controller with greater power.
@@ -1120,6 +1130,14 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 272 — where the spell was cast from ("Whenever you cast a
   // spell from exile", Nalfeshnee), off the cast event's payload. A cast that
   // never said where (an older fixture) reads as cast from the hand.
+  // EDHREC cluster 365 — "a spell that shares a creature type with this
+  // creature" (Folk Hero's commander): one creature type in common.
+  if (eventType === 'cast' && /\bspell that shares a creature type with (?:this creature|it)\b/i.test(ability.trigger || '')) {
+    const statics = ctx.state ? computeStatics(ctx.state) : null;
+    const mine = creatureTypeNames(card, statics).map(t => String(t).toLowerCase());
+    const theirs = creatureTypeNames(ctx.subject, statics).map(t => String(t).toLowerCase());
+    if (!mine.some(t => theirs.includes(t))) return false;
+  }
   if (eventType === 'cast') {
     const origin = String(ability.trigger || '').match(/\bspells? from (exile|your graveyard|a graveyard|anywhere other than (?:your|their) hand)\b/i);
     if (origin) {

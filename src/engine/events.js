@@ -2279,6 +2279,12 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
 // creature it sacrificed (costPaid), read as a paid cost's record is.
 // EDHREC cluster 296 — and what it paid (`payload.paid`: Electro's {X}, read
 // as the event's number, "that much").
+// EDHREC cluster 365 — a Background observes what its controller's commander
+// creatures' granted triggers watch (Guild Artisan's attack): the matcher's
+// `ownCommander` scope decides.
+const observesCommanderGrant = (listener, side, event, state) => /\bcommander creatures you own have\b/i.test(String(listener?.rulesText || '')) &&
+  matchTriggeredAbilities(listener, event.type, { state, controller: side, subjectController: event.controller, subject: event.subject, ...event.payload })
+    .some(a => a.scope === 'ownCommander');
 export const reflexiveStackItem = (source, controller, ability, extra = {}, payload = null) => ({
   ...buildStackItem({stackName:card=>`${card.name} Reflexive Trigger`,idSuffix:'_reflexive'},
     source,controller,{type:'reflexive',controller,subject:source,...(payload?{payload}:{})},ability),
@@ -2862,7 +2868,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
             updated = applyTriggerTimes(updated, listener, side, mutations, ctx, event);
             fired.push(listener.name);
           }
-        } else if (entry.observes(listener, side, event, updated) && !conditionedOut(listener, side, event, updated)) {
+        } else if ((entry.observes(listener, side, event, updated) || observesCommanderGrant(listener, side, event, updated)) && !conditionedOut(listener, side, event, updated)) {
           const compiled = applyCompiledTriggers(updated, listener, side, event, ctx);
           if (compiled) {
             updated = compiled;

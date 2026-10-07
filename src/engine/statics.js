@@ -66,7 +66,8 @@ import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
 import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
-import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed } from './abilities';
+import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, commanderTriggerQuoteServed } from './abilities';
+import { commanderGrantQuotes, isTriggerQuote, commanderGrantView } from './commanderGrants';
 import {classLevelOf,isClass} from './classLevels';
 import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature,levelBasePT} from './station';
 import { lifeGainProhibitionOf } from './lifeGainShape';
@@ -3401,6 +3402,9 @@ export const computeStatics = (state) => {
   const sig = staticsSignature(state);
   const hit = STATICS_MEMO.get(state);
   if (hit && sameSignature(hit.sig, sig)) return hit.map;
+  const memoKey = state;
+  // EDHREC cluster 365 — the Backgrounds' granted lines, read as each commander's own.
+  state = commanderGrantView(state);
   let map = computeStaticsUncached(state);
   if ([...map.values()].some(rec=>rec.typeGrants?.length)||allOf(state, 'Battlefield').some(c=>stationIsCreature(c)||grantsArtifactTypeWithCounters(c)||imprintCharacteristics(c)||everyCreatureTypeSource(c)||creatureLandGrants(c).length||c.tempCharacteristics?.some(e=>e.addTypes?.length||e.addCreatureSubtypes?.length||e.allCreatureTypes))) {
     const typed = { ...state };
@@ -3418,7 +3422,7 @@ export const computeStatics = (state) => {
     // The projection is local to this read; printed card data never changes.
     if (changed) map = computeStaticsUncached(typed,state);
   }
-  STATICS_MEMO.set(state, { sig, map });
+  STATICS_MEMO.set(memoKey, { sig, map });
   return map;
 };
 
@@ -4861,6 +4865,9 @@ export const ownsStaticGrant = (card) => {
   if(printedLines(card).some(line=>OWN_CANT_ATTACK_RE.test(line.trim())||CAGE_ENTRY_RE.test(line.trim())||cantCastFromZonesOf(line)||freeCastStaticOf(line)||freeFirstEquipOf(line)))return true;
   if(printedLines(card).some(line=>powerBlockRestrictionOf(line,card)||sharedCreatureTypeAnthemOf(line)||typedCountAnthemOf(line)||typedWardTriggerOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
+  // EDHREC cluster 365 — a Background's grant, when every quote is read.
+  if(printedLines(card).some(line=>{const quotes=commanderGrantQuotes(line);
+    return quotes.length>0&&quotes.every(q=>isTriggerQuote(q)?commanderTriggerQuoteServed(q):staticClauseServed({...card,rulesText:q},q));}))return true;
   // EDHREC cluster 241 — a control Aura's "You control enchanted …" (the SBA sweep, engine/controlAuras.js).
   if(printedLines(card).some(isControlAuraLine))return true;
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;

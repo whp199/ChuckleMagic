@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.76.0: cluster 365 — Backgrounds
+(2026-10-07).** [The milestone](milestones/edhrec-backgrounds-365.md): Five
+Backgrounds' "Commander creatures you own have …": Inspiring Leader's token
+anthem, Agent of the Iron Throne's drain, Guild Artisan's Treasures, Folk
+Hero's draw and Passionate Archaeologist's damage, through each commander
+creature their controller owns and controls. A spell that shares a creature
+type with this creature now needs one in common. Top 3,000 2,803 → 2,806
+executable, 5,531 → 5,534 served rows; top 5,000 4,358 → 4,363 and 8,802 →
+8,807. 16,150 passing tests plus one expected failure across 922 files; the
+browser drive and a four-seat Practice game (88 seconds) pass with zero stalls
+or validator refusals; coverage has no regressions. Next: cluster 366.
+
 **Development checkpoint after 0.76.0: cluster 364 — Damage redirected and
 prevented (2026-10-07).** [The milestone](milestones/edhrec-damage-364.md):
 Pariah, With Great Power . . . and Pariah's Shield send damage meant for their
