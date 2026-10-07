@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.74.0: cluster 356 — Lords (2026-10-07).**
+[The milestone](milestones/edhrec-lords-356.md): lords that read either of two
+types (Silver-Fur Master), flying (Empyrean Eagle, Favorable Winds), a type or
+a token (On Wings of Gold), and every player's creatures of a type with
+landwalk (Elvish Champion, Goblin King, Lord of Atlantis, Lord of the Undead);
+and a changeling is now every creature type to every lord. Top 3,000 5,522 →
+5,523 served rows (2,799 executable, unchanged); top 5,000 4,330 → 4,335 and
+8,729 → 8,737. 15,991 passing tests plus one expected failure across 913
+files; the browser drive and a four-seat Practice game (192 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+357.
+
 **Development checkpoint after 0.74.0: cluster 355 — Activations and blows
 (2026-10-07).** [The milestone](milestones/edhrec-activations-355.md): an
 activated ability that isn't a mana ability is now an event (Runic Armasaur's

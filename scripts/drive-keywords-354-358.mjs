@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster354';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-354-358', fixtures: ['edhrec-equipment-354', 'edhrec-activations-355'] });
+const t = await openTable({ scenario: 'keywords-354-358', fixtures: ['edhrec-equipment-354', 'edhrec-activations-355', 'edhrec-lords-356'] });
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
@@ -62,4 +62,34 @@ try {
   assert.equal(s.playerLife, 39, 'paid 1 life');
   assert.equal(s.aiLife, 38, 'the Bears connected');
   console.log('PASS 355b: Gix, Yawgmoth Praetor — the human\'s Grizzly Bears connects, and the human pays 1 life to draw a card.');
+
+  // 356a — Elvish Champion: the human's Llanowar Elves is a 2/2 with
+  // forestwalk; the AI controls a Forest and connects for 2.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Elvish Champion', 'Llanowar Elves'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: ['Forest', 'Grizzly Bears'] } });
+  s = await t.raw();
+  const elfLife = s.aiLife;
+  await t.act("attack('Llanowar Elves','ai')");
+  await t.act('holdAi(false)');
+  await walk(`s.aiLife===${elfLife - 2}&&!s.stack.length`, 'the Elves');
+  await t.act('holdAi(true)');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!(s.aiBattlefield.find(c => c.name === 'Grizzly Bears')?.blocking), 'nothing blocked the forestwalker');
+  await shot('356-champion');
+  console.log("PASS 356a: Elvish Champion — the human's Llanowar Elves, 2/2 with forestwalk, connects with the AI for 2.");
+
+  // 356b — Silver-Fur Master: the human's Changeling Outcast is every
+  // creature type, a Ninja and a Rogue, and connects for 2.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Silver-Fur Master', 'Changeling Outcast'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const outcastLife = s.aiLife;
+  await t.act("attack('Changeling Outcast','ai')");
+  await t.act('holdAi(false)');
+  await walk(`s.aiLife===${outcastLife - 2}&&!s.stack.length`, 'the Outcast');
+  await t.act('holdAi(true)');
+  s = await t.raw(); t.noFallback(s);
+  console.log("PASS 356b: Silver-Fur Master — the human's Changeling Outcast gets +1/+1 as a Ninja and Rogue and connects for 2.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

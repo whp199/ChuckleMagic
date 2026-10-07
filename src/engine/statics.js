@@ -303,10 +303,14 @@ const qualifierMatches = (card, w) => {
     default: return colors.has(w);
   }
 };
-const subjectWordMatches = (card, w, tl) => {
+// EDHREC cluster 356 — a changeling is every creature type (CR 702.73a):
+// "Other Elves you control get +1/+1" pumps Changeling Outcast.
+const CREATURE_TYPES_LOWER = new Set(creatureTypeCatalog.types.map(t => t.toLowerCase()));
+const subjectWordMatches = (card, w, tl, changeling = false) => {
   const neg = /^non-?(.+)$/.exec(w);
-  if (neg) return !subjectWordMatches(card, neg[1], tl);
+  if (neg) return !subjectWordMatches(card, neg[1], tl, changeling);
   if (SUBJECT_QUALIFIERS.has(w)) return qualifierMatches(card, w);
+  if (changeling && singularCandidates(w).some(cand => CREATURE_TYPES_LOWER.has(cand))) return true;
   return singularCandidates(w).some(cand => new RegExp(`\\b${escapeRe(cand)}\\b`).test(tl));
 };
 // EDHREC — "of the chosen type|color": null when the sentence names no
@@ -341,12 +345,13 @@ const matchesSubtype = (card, words, statics = null) => {
     return matchesSubtype(card, rest, statics);
   }
   const tl = effectiveTypeLine(card, statics).toLowerCase();
+  const changeling = /\bcreature\b/.test(tl) && (card.lastKnownChangeling ?? hasKeywordWithStatics(card, 'changeling', statics));
   // 0.6.3 H3 — a WORD boundary, not a substring. `tl.includes('rat')` is true
   // of "Creature — Human Pirate", and Planar Portal ships Ogre Slumlord ("Rats
   // you control have deathtouch"), Piper of the Swarm ("Rats you control have
   // menace") and Dire Fleet Daredevil in the same 100 cards — so that deck's
   // Pirates quietly had deathtouch and menace.
-  return words.every(w => subjectWordMatches(card, w, tl));
+  return words.every(w => subjectWordMatches(card, w, tl, changeling));
 };
 
 const isCreature = (card) => effectiveTypeLine(card).toLowerCase().includes('creature');
@@ -475,6 +480,32 @@ export const opponentsLoseKeywordOf = (sentence) => {
 // you control get +1/+1 and have deathtouch" — one effect over the UNION (a
 // Skeleton Zombie gets it once; the source only as a Skeleton).
 const TWO_SUBJECT_LORD_RE = /^([A-Z][a-z]+) you control and other ([A-Z][a-z]+) you control get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?\.?$/;
+
+// EDHREC cluster 356 — the lords LORD_RE does not read, one shape each:
+//   "Other Ninja and Rogue creatures you control get +1/+1"    either type
+//   "Other creatures you control with flying get +1/+1"        a keyword
+//   "Creatures you control that are Zombies and/or tokens get"  a type or a token
+//   "Other Elf creatures get +1/+1 and have forestwalk",
+//   "Other Goblins get …", "Other Merfolk get …"                every player's
+// {other, scope: 'own'|'all', types, keyword, tokens, p, t, tail} or null.
+export const wideLordOf = (sentence) => {
+  const s = String(sentence || '').trim().replace(/\.$/, '');
+  const tailOf = m => m || null;
+  let m = s.match(/^(Other )?([A-Z][a-z]+) and ([A-Z][a-z]+) creatures you control get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?$/);
+  if (m && [m[2], m[3]].every(t => creatureTypeCatalog.types.includes(t)))
+    return { other: !!m[1], scope: 'own', types: [m[2], m[3]], p: toNumber(m[4]), t: toNumber(m[5]), tail: tailOf(m[6]) };
+  m = s.match(/^(other )?creatures you control with ([a-z]+(?: [a-z]+)?) get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?$/i);
+  if (m && KEYWORD_WORDS.includes(m[2].toLowerCase()))
+    return { other: !!m[1], scope: 'own', keyword: m[2].toLowerCase(), p: toNumber(m[3]), t: toNumber(m[4]), tail: tailOf(m[5]) };
+  m = s.match(/^[Cc]reatures you control that are ([A-Z][a-z]+?)s? and\/or tokens get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?$/);
+  if (m && creatureTypeCatalog.types.includes(m[1]))
+    return { other: false, scope: 'own', types: [m[1]], tokens: true, p: toNumber(m[2]), t: toNumber(m[3]), tail: tailOf(m[4]) };
+  m = s.match(/^(Other )?([A-Z][a-z]+?)(?: creatures|s)? get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?$/);
+  const type = m && [m[2], m[2].replace(/(?:es)?$/, ''), `${m[2]}s`].find(t => creatureTypeCatalog.types.includes(t));
+  if (m && type && !/\byou control\b/i.test(s))
+    return { other: !!m[1], scope: 'all', types: [type], p: toNumber(m[3]), t: toNumber(m[4]), tail: tailOf(m[5]) };
+  return null;
+};
 const ALL_COLORS_STATIC_RE = /^each nonland permanent you control is all colou?rs\.?$/i;
 const QUALIFIED_GRANT_RE = /^(other )?(?:each creature|creatures) you control with (a \+1\/\+1 counter on it|\+1\/\+1 counters on them|flying|power or toughness (\d+) or less) (?:(?:has|have) (.+?)|can['’]?t be blocked)\.?$/i;
 const ALL_CREATURES_GRANT_RE = /^all creatures have (.+?)\.?$/i;
@@ -2227,6 +2258,26 @@ const computeStaticsUncached = (state, typeBasis = state) => {
             const rec = ensure(target.instanceId);
             rec.powerDelta += toNumber(twoLord[3]);
             rec.toughnessDelta += toNumber(twoLord[4]);
+            grantParams(rec, params, source);
+            grantKeywords(rec, kws, source);
+          });
+          return;
+        }
+        // EDHREC cluster 356 — the wide lords (wideLordOf).
+        const wide = zone === 'Battlefield' && !conditionalTail(sentence) ? wideLordOf(sentence) : null;
+        if (wide) {
+          const kws = expressibleKeywords(wide.tail, parseKeywords(wide.tail)), params = keywordParamsFrom(wide.tail);
+          const targets = wide.scope === 'own' ? field : seatsOf(state).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []);
+          targets.forEach(target => {
+            if (target.phasedOut || !isCreature(target)) return;
+            if (wide.other && target.instanceId === source.instanceId) return;
+            // A changeling is every creature type (creatureTypeNames).
+            const typed = wide.types && creatureTypeNames(target, out).some(type => wide.types.includes(type));
+            if (wide.types && !typed && !(wide.tokens && target.isToken)) return;
+            if (wide.keyword && !hasKeywordWithStatics(target, wide.keyword, out)) return;
+            const rec = ensure(target.instanceId);
+            rec.powerDelta += wide.p;
+            rec.toughnessDelta += wide.t;
             grantParams(rec, params, source);
             grantKeywords(rec, kws, source);
           });
@@ -4859,6 +4910,8 @@ export const ownsStaticGrant = (card) => {
     if (lordXOf(sentence)) return true;
     // EDHREC cluster 180 — MIRRORS the scan's two-subject lord (Death Baron).
     { const two = sentence.match(TWO_SUBJECT_LORD_RE); if (two && !conditionalTail(two[5])) return true; }
+    // EDHREC cluster 356 — MIRRORS the scan's wide lords. Edit both.
+    if (!conditionalTail(sentence) && wideLordOf(sentence)) return true;
     const lordText = sentence.replace(/^each (other )?(.+?) you control gets /i, '$1$2 you control get ');
     const m = lordText.match(LORD_RE) || lordText.match(ALL_CHOSEN_LORD_RE) || lordText.match(OPP_LORD_RE);
     if (m) {
