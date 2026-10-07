@@ -41,7 +41,7 @@ const draftToken=(recipe,tokensData,key)=>{
  return {instanceId:key,owner,name,typeLine:typeLine||'Token Creature',power:recipe.power??null,toughness:recipe.toughness??null,
   color:recipe.color||'',manaCost:recipe.manaCost||'',cmc:recipe.cmc??0,imageUrl:recipe.imageUrl||'',
   rulesText:rulesText||`${recipe.power||1}/${recipe.toughness||1} token creature.`,
-  ...Object.fromEntries(['colors','keywords','copyAddedAbilities','cardFaces','layout','transformingToken','transformFaceIndex','transformFront','loyalty','bestowed','bestowOriginal']
+  ...Object.fromEntries(['colors','keywords','copyAddedAbilities','cardFaces','layout','transformingToken','transformFaceIndex','transformFront','loyalty','bestowed','bestowOriginal','embalmed']
    .filter(field=>recipe[field]!==undefined).map(field=>[field,recipe[field]])),
   ...Object.fromEntries((recipe.grantedKeywords||[]).map(k=>[k,true])),
   ...(recipe.temporaryKeywords?.length?{tempGrants:[...recipe.temporaryKeywords]}:{}),

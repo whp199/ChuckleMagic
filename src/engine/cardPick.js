@@ -65,8 +65,9 @@ export const CHOICE_ACTIONS = {
   },
   // 0.8.3 S15 — a clone's entry choice; the completion builds ENTER_AS_COPY
   // from the request's rider (the entering card waits there).
+  // EDHREC cluster 363 — or a land card in a graveyard (Echoing Deeps).
   enterAsCopy: {
-    from: ['Battlefield'],
+    from: ['Battlefield', 'Graveyard'],
     verb: 'copied by the entering permanent'
   }
 };

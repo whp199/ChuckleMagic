@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster359';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-359-363', fixtures: ['edhrec-hexproof-359', 'edhrec-toughness-360', 'edhrec-counters-361', 'edhrec-attacks-362'] });
+const t = await openTable({ scenario: 'keywords-359-363', fixtures: ['edhrec-hexproof-359', 'edhrec-toughness-360', 'edhrec-counters-361', 'edhrec-attacks-362', 'edhrec-clones-363'] });
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 // Click the ability picker's button for the ability whose text matches `re` (a regex source).
 const pickAbility = (re, label) => t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>${re}.test(b.textContent));if(!b)throw Error('ability button missing');b.click();return true;}return false;`, 5000, label);
@@ -164,4 +164,40 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('362-paladin');
   console.log("PASS 362b: Paladin Class — the human's Hill Giant gets +1/+1 for the other attacker and double strike, and the AI takes 13.");
+
+  // 363a — Echoing Deeps: the human plays it with a Forest and a Grizzly
+  // Bears in the AI's graveyard; only the Forest is offered, and the Deeps
+  // enters tapped as a Forest that's a Cave too.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Echoing Deeps'], battlefield: [], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [], graveyard: ['Forest', 'Grizzly Bears'] } });
+  await t.act("playLand('Echoing Deeps')");
+  await t.progress(`p?.kind==='cardPick'`, 'the copy pick');
+  const deepsPick = await t.prompt();
+  assert.deepEqual(deepsPick.candidates, ['Forest'], 'only the land card is offered');
+  await t.act("pickCards('Forest')");
+  await t.progress(`!p&&s.playerBattlefield.some(c=>/Cave/.test(c.typeLine||''))`, 'the copied land');
+  s = await t.raw(); t.noFallback(s);
+  const deeps = s.playerBattlefield.find(c => /Cave/.test(c.typeLine || ''));
+  assert.equal(deeps.name, 'Forest', 'a copy of the Forest');
+  assert.ok(deeps.tapped, 'enters tapped');
+  assert.ok(s.aiGraveyard.some(c => c.name === 'Forest'), 'the Forest stays in the graveyard');
+  await shot('363-deeps');
+  console.log("PASS 363a: Echoing Deeps — the human copies the Forest in the AI's graveyard (not its Grizzly Bears) and the Deeps enters tapped as a Forest Cave.");
+
+  // 363b — Sakashima's Student: the human casts it copying the AI's Serra
+  // Angel, and it's a Ninja too.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Sakashima's Student"], battlefield: [], mana: { U: 2, C: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel', 'Grizzly Bears'] } });
+  await t.act(`cast("Sakashima's Student")`);
+  await t.progress(`p?.kind==='cardPick'`, 'the copy pick');
+  await t.act("pickCards('Serra Angel')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>/Ninja/.test(c.typeLine||''))`, 'the copy');
+  s = await t.raw(); t.noFallback(s);
+  const student = s.playerBattlefield.find(c => /Ninja/.test(c.typeLine || ''));
+  assert.equal(student.name, 'Serra Angel', 'a copy of the Angel');
+  assert.match(student.typeLine, /Angel Ninja$/, 'a Ninja too');
+  await shot('363-student');
+  console.log("PASS 363b: Sakashima's Student — the human's Student enters as a copy of the AI's Serra Angel that's a Ninja too.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

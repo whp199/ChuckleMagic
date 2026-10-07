@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.75.0: cluster 363 — Clones with exceptions
+(2026-10-07).** [The milestone](milestones/edhrec-clones-363.md): Sakashima
+the Impostor keeps its name, is legendary and can return itself to hand;
+Sakashima's Student is a Ninja too; Deceptive Frostkite copies its
+controller's creature with power 4 or greater as a flying Dragon; Altered Ego
+enters with X more +1/+1 counters; Echoing Deeps copies a land card in any
+graveyard, which the human's pick now shows; Vizier of Many Faces' embalm
+token stays a white Zombie with no mana cost. Top 3,000 2,801 → 2,802
+executable, 5,528 → 5,530 served rows; top 5,000 4,350 → 4,353 and 8,786 →
+8,792. 16,114 passing tests plus one expected failure across 920 files; the
+browser drive and a four-seat Practice game (95 seconds) pass with zero stalls
+or validator refusals; coverage has no regressions. Next: release 0.76.0.
+
 **Development checkpoint after 0.75.0: cluster 362 — Attack payoffs
 (2026-10-07).** [The milestone](milestones/edhrec-attacks-362.md): Hermes
 scries when Birds attack, Merry draws beside another legendary attacker,

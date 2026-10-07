@@ -567,29 +567,41 @@ export const cloneShapeOf = (card) => {
   // EDHREC cluster 117 — "any nonland permanent" (Clever Impersonator).
   // EDHREC cluster 162 — "artifact or enchantment" (Mirrormade), "Equipment"
   // (Masterwork of Ingenuity), and "a creature an opponent controls" (Imposter Mech).
-  const FILTER = '((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact or enchantment|artifact|creature|enchantment|equipment|land|nonland permanent)';
+  // EDHREC cluster 363 — and "any land card in a graveyard" (Echoing Deeps).
+  const FILTER = '((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact or enchantment|artifact|creature|enchantment|equipment|land card|land|nonland permanent)';
   const copyTrigger = text.match(new RegExp(`\\byou may have ${subject} enter(?: the battlefield)? tapped as a copy of any creature on the battlefield, except it has "(When this creature enters(?: the battlefield)?, destroy up to one other target creature with the same name as this creature\\.)"\\.?$`, 'i'));
   if(copyTrigger)return {tapped:true,another:false,filter:'creature',scope:'any',flyingOnly:false,
     addTypes:[],nonLegendary:false,extraCounter:null,untilEndOfTurn:false,keywords:[],addedAbilities:[copyTrigger[1]]};
   const enter = text.match(new RegExp(
-    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield| an opponent controls)?( with flying)?( with mana value less than or equal to the amount of mana spent to cast this creature)?(?:, except ((?:[^".\\n]|"[^"]*")+?))?(?:\\.|$|(?=\\n))`, 'i'));
+    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield| an opponent controls| in a graveyard)?( with flying)?( with mana value less than or equal to the amount of mana spent to cast this creature)?( with power \\d+ or greater)?(?:, except ((?:[^".\\n]|"[^"]*")+?))?(?:\\.|$|(?=\\n))`, 'i'));
   const temp = enter ? null : text.match(new RegExp(
     `\\bas ${subject} enters(?: the battlefield)?, you may have it become a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield)?( with flying)? until end of turn(?:, except (.+?))?(?:\\.|$)`, 'i'));
   const m = enter || temp;
   if (!m) return null;
-  const [tapped, article, filter, scope, flying, riderText, maxManaSpent] = enter
-    ? [m[1], m[2], m[3], m[4], m[5], m[7], m[6]]
+  const [tapped, article, filter, scope, flying, riderText, maxManaSpent, minPower] = enter
+    ? [m[1], m[2], m[3], m[4], m[5], m[8], m[6], m[7]]
     : [null, m[1], m[2], m[3], m[4], m[5]];
   const shape = {
     tapped: !!tapped,
     another: /^another$/i.test(article),
     filter: filter.toLowerCase(),
-    scope: /you control/i.test(scope || '') ? 'own' : /an opponent controls/i.test(scope || '') ? 'opponent' : 'any',
+    scope: /you control/i.test(scope || '') ? 'own' : /an opponent controls/i.test(scope || '') ? 'opponent' : /in a graveyard/i.test(scope || '') ? 'graveyard' : 'any',
     flyingOnly: !!flying,
     ...(maxManaSpent ? {maxManaSpent:true} : {}),
+    // EDHREC cluster 363 — "a creature you control with power 4 or greater" (Deceptive Frostkite).
+    ...(minPower ? { minPower: Number(minPower.match(/\d+/)[0]) } : {}),
     addTypes: [], nonLegendary: false, extraCounter: null,
     untilEndOfTurn: !!temp, keywords: []
   };
+  if ((shape.scope === 'graveyard') !== (shape.filter === 'land card')) return null;
+  // EDHREC cluster 363 — Vizier of Many Faces: "except if this creature was
+  // embalmed, the token has no mana cost, it's white, and it's a Zombie in
+  // addition to its other types" — the embalm token's own exceptions, kept
+  // over the copy.
+  if (riderText && /^if this creature was embalmed, the token has no mana cost, it'?s white, and it'?s a Zombie in addition to its other types$/i.test(riderText.trim())) {
+    shape.embalmedRider = true;
+    return shape;
+  }
   if (riderText) {
     // EDHREC cluster 117 — a quoted ability keeps its own commas and "and"s
     // (Phantasmal Image: `it has "When this creature becomes the target of a
@@ -620,10 +632,14 @@ export const cloneShapeOf = (card) => {
       if (others && selfNames.some(n => n.toLowerCase() === others[1].trim().toLowerCase())) { shape.keepOtherAbilities = true; continue; }
       // "it's a Shapeshifter Rogue in addition to its other types" (Glasspool
       // Mimic): each capitalised word is a type the copy adds.
-      const added = r.match(/^it'?s an? ([A-Z][\w-]*(?: [A-Z][\w-]*)*) in addition to its other types$/i);
+      const added = r.match(/^it'?s an? ([A-Z][\w-]*(?: [A-Z][\w-]*)*) in addition to its other (?:creature )?types$/i);
       if (added) { shape.addTypes.push(...added[1].split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1))); continue; }
       const quoted = r.match(/^it has "([^"]+)"$/i);
       if (quoted && quotedAbilityServed(quoted[1])) { shape.addedAbilities = [...(shape.addedAbilities || []), quoted[1].trim()]; continue; }
+      // EDHREC cluster 363 — an activated ability the copy has, read under the
+      // name it keeps (Sakashima the Impostor's "{2}{U}{U}: Return Sakashima
+      // the Impostor to its owner's hand at the beginning of the next end step.").
+      if (quoted && activatedQuoteServed(quoted[1], shape.keepName ? card.name : 'Probe')) { shape.addedAbilities = [...(shape.addedAbilities || []), quoted[1].trim()]; continue; }
       if (/^it isn'?t legendary(?: if that (?:permanent|creature) is legendary)?$/i.test(r)) { shape.nonLegendary = true; continue; }
       // EDHREC cluster 332 — Machine God's Effigy: "it's an artifact" (it's
       // not a creature) and its quoted mana ability; Flesh Duplicate's
@@ -634,6 +650,8 @@ export const cloneShapeOf = (card) => {
       const vanish = r.match(/^it has vanishing (\d+) if that creature doesn'?t have vanishing$/i);
       if (vanish) { shape.vanishingIfAbsent = Number(vanish[1]); continue; }
       if (/^it enters with an additional \+1\/\+1 counter on it(?: if it'?s a creature)?$/i.test(r)) { shape.extraCounter = '+1/+1'; continue; }
+      // EDHREC cluster 363 — Altered Ego: "it enters with X additional +1/+1 counters on it", the X paid.
+      if (/^it enters with X additional \+1\/\+1 counters on it$/i.test(r)) { shape.extraCounter = '+1/+1'; shape.extraCounterX = true; continue; }
       if (/^it enters with an additional loyalty counter on it(?: if it'?s a planeswalker)?$/i.test(r)) continue; // planeswalkers are not copied here
       // 0.8.4 S16 — "it has haste": a keyword list, in the grantable
       // vocabulary or the whole sentence refuses (protection is a colour
@@ -1369,11 +1387,11 @@ export const hostQuoteDeliverable = (quote) => {
 // delivered for anyone (Tandem Lookout, Stormsurge Kraken).
 // EDHREC cluster 143 — a quoted ACTIVATED ability (cost: effect, never mana)
 // served when it compiles whole as the permanent that is given it.
-export const activatedQuoteServed = (quote) => {
+export const activatedQuoteServed = (quote, name = 'Probe') => {
   const q = String(quote || '').trim().replace(/\.?$/, '.');
   // EDHREC cluster 223 — a symbol run ("{1}{U}: …") as well as a comma list.
   if (!/^\{[^}]+\}(?:,?\s*\{[^}]+\})*: (?!add\b)/i.test(q)) return false;
-  const abilities = compilePrintedAbilities({ instanceId: 'grant_quote_probe', name: 'Probe', typeLine: 'Creature', rulesText: q, keywords: [] });
+  const abilities = compilePrintedAbilities({ instanceId: 'grant_quote_probe', name, typeLine: 'Creature', rulesText: q, keywords: [] });
   return abilities.length === 1 && abilities[0].kind === 'activated' && (abilities[0].effects || []).length > 0 &&
     abilities[0].effects.every(e => e.kind !== 'unparsed') && (abilities[0].costs || []).every(c => c.kind !== 'unparsed');
 };
@@ -4704,6 +4722,13 @@ const EFFECT_TEMPLATES = [
   {
     re: /^return (?:it|this card) to its owner'?s hand at the beginning of the next end step\.?$/i,
     build: () => ({ kind: 'delayedReturnSelfToHand' })
+  },
+  // EDHREC cluster 363 — Sakashima the Impostor's granted "{2}{U}{U}: Return
+  // Sakashima the Impostor to its owner's hand at the beginning of the next
+  // end step.": the permanent, by its own name, the same object only.
+  {
+    re: /^[Rr]eturn ([A-Z][^.]*?) to its owner'?s hand at the beginning of the next end step\.?$/,
+    build: (m) => ({ kind: 'delayedBounceSelf', subjectName: m[1] })
   },
   // EDHREC cluster 167 — Liesa, Forgotten Archangel: "return that card to its
   // owner's hand at the beginning of the next end step" — the creature whose
@@ -14642,7 +14667,7 @@ const compilePrintedAbilities = (card) => {
         /\bequipment\b/i.test(card?.typeLine||''))||
         // EDHREC cluster 292 — the Incubator's "Transform this token".
         (kind==='transformSelf'&&/^this token$/i.test(String(phrase||'').trim())&&(!!card?.isToken||/\btoken\b/i.test(card?.typeLine||'')));
-      const invalidSelf=['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
+      const invalidSelf=['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf','delayedBounceSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
         // EDHREC cluster 182 — "Exile Nezahal": only the card's own name.
         e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
         // EDHREC cluster 183 — Alesha's power: its own.
@@ -19835,6 +19860,10 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       // EDHREC cluster 183 — Replicating Ring: every counter of that kind off the source.
+      case 'delayedBounceSelf':
+        if (sourceCard?.instanceId && namesCard(e.subjectName, sourceCard)) out.push({ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { controller, cardId: sourceCard.instanceId,
+          enteredAt: sourceCard.enteredAt ?? null, action: 'hand', sourceName: sourceCard.name } });
+        break;
       case 'removeAllOwnCounters':
         if (sourceCard?.instanceId) out.push({ type: 'REMOVE_COUNTER', cardId: sourceCard.instanceId, counterType: e.counterType, amount: 'all' });
         break;

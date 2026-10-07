@@ -141,7 +141,8 @@ export const graveyardTokenCopySpec = (source,controller,{eternalize}) => {
   const copy=tokenCopySpec(source,{controller});
   if(!copy)return null;
   const hasZombie=/\bZombie\b/i.test(copy.typeLine.split('—')[1]||'');
-  return {...copy,manaCost:'',cmc:0,colors:[eternalize?'B':'W'],color:eternalize?'black':'white',
+  // EDHREC cluster 363 — marked embalmed, for Vizier of Many Faces' rider.
+  return {...copy,manaCost:'',cmc:0,colors:[eternalize?'B':'W'],color:eternalize?'black':'white',...(eternalize?{}:{embalmed:true}),
     typeLine:hasZombie?copy.typeLine:copy.typeLine.includes('—')?`${copy.typeLine} Zombie`:`${copy.typeLine} — Zombie`,
     ...(eternalize?{power:4,toughness:4}:{})};
 };

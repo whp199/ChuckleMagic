@@ -184,6 +184,8 @@ export const isPermanentCard = (card) => {
 
 /** Every seat's battlefield key, in seat order — the loops that used to spell out the two. */
 const battlefieldKeys = (state) => seatsOf(state).map(s => zoneKey(s, 'Battlefield'));
+// EDHREC cluster 363 — the piles a clone's pick shows: the graveyards for Echoing Deeps.
+const cloneZonesFor = (state, shape) => shape?.scope === 'graveyard' ? seatsOf(state).map(s => zoneKey(s, 'Graveyard')) : battlefieldKeys(state);
 /** Every seat's graveyard key, in seat order. */
 const graveyardKeys = (state) => seatsOf(state).map(s => zoneKey(s, 'Graveyard'));
 /**
@@ -808,7 +810,8 @@ export const cloneCandidates = (state, card, controller, shape, ctx={}) => {
   const statics=computeStatics(state);
   const own = state?.[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
   // EDHREC cluster 162 — "a creature an opponent controls" (Imposter Mech).
-  const pool = shape.scope === 'own' ? own : shape.scope === 'opponent'
+  // EDHREC cluster 363 — "any land card in a graveyard" (Echoing Deeps).
+  const pool = shape.scope === 'graveyard' ? allOf(state, 'Graveyard') : shape.scope === 'own' ? own : shape.scope === 'opponent'
     ? opponentsOf(state, asSeat(controller, 'ai')).flatMap(seat => state?.[zoneKey(seat, 'Battlefield')] || []) : allOf(state, 'Battlefield');
   const typeOk = (c) => {
     const tl = effectiveTypeLine(c,statics).toLowerCase();
@@ -817,7 +820,7 @@ export const cloneCandidates = (state, card, controller, shape, ctx={}) => {
     if (shape.filter === 'equipment') return /\bequipment\b/.test(tl);
     if (shape.filter.includes('creature or planeswalker')) return /\bcreature\b/.test(tl);
     if (/^artifact$/.test(shape.filter)) return /\bartifact\b/.test(tl);
-    if (shape.filter==='land') return /\bland\b/.test(tl);
+    if (shape.filter==='land' || shape.filter==='land card') return /\bland\b/.test(tl);
     // EDHREC cluster 117 — Clever Impersonator: any nonland permanent.
     if (shape.filter==='nonland permanent') return !/\bland\b/.test(tl);
     if (shape.filter==='enchantment') return /\benchantment\b/.test(tl);
@@ -827,6 +830,7 @@ export const cloneCandidates = (state, card, controller, shape, ctx={}) => {
   };
   return pool.filter(c => !c.phasedOut && c.instanceId !== card.instanceId && typeOk(c) &&
     (!shape.flyingOnly || hasKeywordWithStatics(c,'flying',statics)) &&
+    (!shape.minPower || (Number(effectiveStats(state, c).power) || 0) >= shape.minPower) &&
     (!shape.maxManaSpent || spellManaValue({...c,xValue:0}) <= (ctx.castEntry&&!card.isCopy ? Math.max(0,Number(card.castManaSpent)||0) : 0)));
 };
 
@@ -916,6 +920,12 @@ export const applyCloneOnto = (card, source, shape) => {
     copied.copyAddedAbilities = [...copied.copyAddedAbilities, ...own];
   }
   if (shape?.vehicleCrew) copied.rulesText = [String(copied.rulesText || '').trim(), `Crew ${shape.vehicleCrew}`].filter(Boolean).join('\n');
+  // EDHREC cluster 363 — Vizier of Many Faces' embalmed token keeps the embalm
+  // exceptions over the copy: no mana cost, white, a Zombie.
+  if (shape?.embalmedRider && card.embalmed) {
+    Object.assign(copied, { manaCost: '', cmc: 0, colors: ['W'], color: 'white' });
+    if (!/\bZombie\b/.test(copied.typeLine.split('—')[1] || '')) copied.typeLine = copied.typeLine.includes('—') ? `${copied.typeLine} Zombie` : `${copied.typeLine} — Zombie`;
+  }
   // 0.8.4 S16 — "except it has haste": written into the copy's text, and into
   // its keyword array when the source carries one (hasKeyword reads the array
   // FIRST and an array's presence ends the search — a fixture source with no
@@ -1367,11 +1377,11 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
     let own=entry.overrides||{},arriving=entry.card;
     const shape=!own.copyResolved&&cloneShapeOf(entry.card);
     if(shape){
-      const candidates=cloneCandidates(state,entry.card,side,shape,ctx).filter(candidate=>eligibleHosts.some(ref=>
+      const candidates=cloneCandidates(state,entry.card,side,shape,ctx).filter(candidate=>shape.scope==='graveyard'||eligibleHosts.some(ref=>
         ref.kind==='permanent'&&ref.cardId===candidate.instanceId&&(ref.enteredAt??null)===(candidate.enteredAt??null)));
       const chosen=preparedMutation.cloneChoices?.[key];
       if(chosen===undefined&&candidates.length&&seatIsHuman(state,side))return {
-        state:{...state,pendingCardPick:{type:'cardPick',zone:zoneKey(side,'Battlefield'),zones:battlefieldKeys(state),
+        state:{...state,pendingCardPick:{type:'cardPick',zone:zoneKey(side,'Battlefield'),zones:cloneZonesFor(state,shape),
           candidateIds:candidates.map(candidate=>candidate.instanceId),count:1,min:0,action:'enterAsCopy',
           pickId:generateInstanceId('entry_clone'),sourceCardName:entry.card.name,
           label:`choose what "${entry.card.name}" enters as (Cancel enters it as itself)`,
@@ -1382,7 +1392,7 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
       const temp=!!(source&&shape.untilEndOfTurn);
       if(source&&!temp)arriving=applyCloneOnto(entry.card,source,shape);
       own={...own,copyResolved:true,tapped:!!(source&&shape.tapped)||own.tapped,
-        ...(source&&shape.extraCounter?{extraCopyCounter:shape.extraCounter}:{}),
+        ...(source&&shape.extraCounter?{extraCopyCounter:shape.extraCounter,...(shape.extraCounterX?{extraCopyCounterX:true}:{})}:{}),
         ...(temp?{copyUntilEndOfTurn:{source,shape}}:{})};
     }
     const card=entry.preparedCard||(own.copyUntilEndOfTurn?
@@ -1634,14 +1644,14 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
             { ...state, logHistory: [...(state.logHistory || []), `"${card.name}" enters as a copy of "${best.name}"${untilNote}.`] },
             temp ? card : applyCloneOnto(card, best, shape), controller, ctx,
             { ...overrides, copyResolved: true, tapped: shape.tapped || overrides.tapped,
-              extraCopyCounter:shape.extraCounter,
+              extraCopyCounter:shape.extraCounter,...(shape.extraCounterX?{extraCopyCounterX:true}:{}),
               ...(temp ? { copyUntilEndOfTurn: { source: best, shape } } : {}) });
           return entered;
         }
         return {
           ...state,
           pendingCardPick: {
-            type: 'cardPick', zone: fieldKey, zones: battlefieldKeys(state),
+            type: 'cardPick', zone: fieldKey, zones: cloneZonesFor(state, shape),
             candidateIds: candidates.map(c => c.instanceId), count: 1, min: 0,
             action: 'enterAsCopy', pickId: generateInstanceId('clone'),
             label: temp
@@ -1804,7 +1814,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // EDHREC cluster 270 — Summon: Fenrir's "that creature enters with an
   // additional +1/+1 counter on it": the stamp its cast took (engine/nextCast.js).
   if(ctx.castEntry)for(const [name,count] of Object.entries(card.nextCastCounters||{}))entryCounters[name]=(entryCounters[name]||0)+(Number(count)||0);
-  if(overrides.extraCopyCounter)entryCounters[overrides.extraCopyCounter]=(entryCounters[overrides.extraCopyCounter]||0)+1;
+  // EDHREC cluster 363 — Altered Ego's X additional counters: the X its cast paid.
+  if(overrides.extraCopyCounter)entryCounters[overrides.extraCopyCounter]=(entryCounters[overrides.extraCopyCounter]||0)+
+    (overrides.extraCopyCounterX?(ctx.castEntry?Math.max(0,Number(card.xValue)||0):0):1);
   // EDHREC cluster 221 — devour's counters, before the CR 614.1c pass.
   if (devouredCount > 0) entryCounters['+1/+1'] = (entryCounters['+1/+1'] || 0) + devour.amount * devouredCount;
   const stamped = stampEntering(ctx.entryReplacementState || state, {
@@ -2061,7 +2073,7 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
       if(choice===undefined&&candidates.length){
         if(seatIsAi(state,controller)||ctx.autoClone)choice=bestCloneTarget(candidates).instanceId;
         else return {entries,blockedIds,choice:null,cloneChoice:{
-          type:'cardPick',zone:zoneKey(controller,'Battlefield'),zones:battlefieldKeys(state),
+          type:'cardPick',zone:zoneKey(controller,'Battlefield'),zones:cloneZonesFor(state,shape),
           candidateIds:candidates.map(c=>c.instanceId),count:1,min:0,action:'enterAsCopy',
           pickId:generateInstanceId('batch_clone'),label:`choose what "${original.name}" enters as a copy of`,
           sourceCardName:original.name,rider:{card:original,controller,shape,
@@ -2072,7 +2084,7 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
       const temporary=!!(source&&shape.untilEndOfTurn);
       if(source&&!temporary)card=applyCloneOnto(original,source,shape);
       own={...own,copyResolved:true,tapped:source&&shape.tapped?true:own.tapped,
-        ...(source&&shape.extraCounter?{extraCopyCounter:shape.extraCounter}:{}),
+        ...(source&&shape.extraCounter?{extraCopyCounter:shape.extraCounter,...(shape.extraCounterX?{extraCopyCounterX:true}:{})}:{}),
         ...(temporary?{copyUntilEndOfTurn:{source,shape}}:{})};
     }
     const prepared=own.copyUntilEndOfTurn
@@ -4631,7 +4643,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const origin=mut.entryOrigin||entryOverrides?.entryOrigin||entryOriginOf(updated,entering);
           if(origin&&!entryOriginStillPresent(updated,origin))break;
           const overrides={...(entryOverrides||{}),copyResolved:true,tapped:(source&&shape?.tapped)||entryOverrides?.tapped,
-            ...(source&&shape?.extraCounter?{extraCopyCounter:shape.extraCounter}:{}),
+            ...(source&&shape?.extraCounter?{extraCopyCounter:shape.extraCounter,...(shape.extraCounterX?{extraCopyCounterX:true}:{})}:{}),
             ...(temp?{copyUntilEndOfTurn:{source,shape}}:{})};
           const prepared=temp?applyCloneOnto(freshOnEntry(entering),source,shape):freshOnEntry(arriving);
           const prep=preflightMutationEntries(updated,[{card:entering,preparedCard:prepared,controller:who,origin,overrides}],
