@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.76.0: cluster 368 — Auras (2026-10-07).**
+[The milestone](milestones/edhrec-auras-368.md): Pemmin's Aura grants flying
+and shroud to its creature, Light of Promise grows its creature as its
+controller gains life, Well Rested rewards its creature's untap once each
+turn, Idolized pumps its creature attacking alone, and Martial Impetus pumps
+the other attackers. "Attacks alone" no longer fires beside another attacker.
+Top 3,000 5,537 → 5,539 served rows (2,807 executable, unchanged); top 5,000
+4,370 → 4,372 and 8,824 → 8,829. 16,207 passing tests plus one expected
+failure across 925 files; the browser drive and a four-seat Practice game (150
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: release 0.77.0.
+
 **Development checkpoint after 0.76.0: cluster 367 — Deaths and sacrifices
 (2026-10-07).** [The milestone](milestones/edhrec-deaths-367.md): Garna draws
 for an attacking creature and pings otherwise (Zurgo Stormrender's line too),

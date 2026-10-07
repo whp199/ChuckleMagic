@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster364';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-364-368', fixtures: ['edhrec-damage-364', 'edhrec-backgrounds-365', 'edhrec-attacks-366', 'edhrec-deaths-367'] });
+const t = await openTable({ scenario: 'keywords-364-368', fixtures: ['edhrec-damage-364', 'edhrec-backgrounds-365', 'edhrec-attacks-366', 'edhrec-deaths-367', 'edhrec-auras-368'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -116,4 +116,26 @@ try {
   assert.ok(s.playerBattlefield.find(c => c.isToken && /Beast/.test(c.name)).tapped, 'the Beast is tapped');
   await shot('367-baloth');
   console.log("PASS 367b: Baloth Prime — the human sacrifices a Forest for 2 life, and Baloth makes a tapped 4/4 Beast and untaps.");
+
+  // 368a — Pemmin's Aura: the human gives their enchanted Grizzly Bears flying.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Grizzly Bears', { name: "Pemmin's Aura", attachedToName: 'Grizzly Bears' }], mana: { U: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate(`window.__chuckle.do.activate("Pemmin's Aura");`);
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/gains flying/i.test(b.textContent));if(!b)throw Error('ability button missing');b.click();return true;}return false;`, 5000, 'the flying ability');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.tempGrants||[]).includes('flying')`, 'the flying Bears');
+  s = await t.raw(); t.noFallback(s);
+  await shot('368-pemmin');
+  console.log("PASS 368a: Pemmin's Aura — the human gives their enchanted Grizzly Bears flying until end of turn.");
+
+  // 368b — Idolized: the human's enchanted Grizzly Bears attacks alone and
+  // gets +3/+3 (Bears, Idolized, Sol Ring).
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Grizzly Bears', { name: 'Idolized', attachedToName: 'Grizzly Bears' }, 'Sol Ring', 'Forest'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("attack('Grizzly Bears','ai')");
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.tempPower||0)===3`, 'the pump');
+  s = await t.raw(); t.noFallback(s);
+  await shot('368-idolized');
+  console.log("PASS 368b: Idolized — the human's Grizzly Bears attacks alone and gets +3/+3 for three nonland permanents.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

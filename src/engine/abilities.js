@@ -1372,7 +1372,11 @@ const HOST_DELIVERED = [
   /^whenever this creature attacks\b/i,
   /^whenever this creature deals (?:combat )?damage\b/i,
   /^whenever this creature is dealt damage\b/i,
-  /^whenever this creature becomes (?:the target of|blocked)\b/i
+  /^whenever this creature becomes (?:the target of|blocked)\b/i,
+  // EDHREC cluster 368 — its untap (Well Rested) and its controller's life
+  // gain (Light of Promise; abilityTriggers.js reads whose).
+  /^whenever this creature becomes untapped\b/i,
+  /^whenever you gain life\b/i
 ];
 // One quote: delivered for the host, its effect parses, and the effect does
 // not name the creature itself — the derived trigger resolves as the Aura or
@@ -1386,7 +1390,12 @@ const SELF_WORD = /\b(?:it|its|itself|this creature)\b/i;
 const hostSelfReadable = (quote) => {
   const split = splitTriggerClause(String(quote || '').trim().replace(/\.$/, ''), {});
   if (!split) return false;
-  return parseEffectAtoms(split.effect).every(e => !SELF_WORD.test(e.raw || '') || (e.kind === 'doubleCounters' && e.scope === 'self') ||
+  // EDHREC cluster 368 — the host as the event's subject ("it gets +X/+X",
+  // Idolized; "put two +1/+1 counters on it", Well Rested) or as "this
+  // creature" (Light of Promise's counters), and the once-each-turn rider.
+  const subjectIsHost = /^whenever this creature\b/i.test(split.trigger);
+  return parseEffectAtoms(split.effect).every(e => !SELF_WORD.test(e.raw || '') || e.kind === 'oncePerTurn' || (e.kind === 'doubleCounters' && e.scope === 'self') ||
+    (e.kind === 'counter' && /^this creature$/i.test(e.target || '')) || (subjectIsHost && ((e.kind === 'counter' && /^it$/i.test(e.target || '')) || e.kind === 'pumpIt')) ||
     (e.kind === 'conditional' && e.live && e.condition?.kind === 'sourcePowerAtLeast' && /^(?:it|this creature)$/i.test(e.condition.on || '') &&
       (e.then || []).every(x => !SELF_WORD.test(x.raw || ''))));
 };
@@ -9376,6 +9385,16 @@ const parseSentence = (sentence, depth = 0) => {
     return [{ kind: 'conditional', condition: { kind: 'yourMainPhase' }, then: [{ kind: 'extraCombat', after: 'mainPhase', main: !!mainPhaseCombat[1] }], raw: sentence }];
   if (/^if it['’]s the first combat phase of your turn, there is an additional combat phase after this phase\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'firstCombatOfYourTurn' }, then: [{ kind: 'extraCombat', after: 'phase', main: false }], raw: sentence }];
+  // EDHREC cluster 368 — Martial Impetus: "each other creature that's attacking
+  // one of your opponents gets +1/+1 until end of turn" — the enchanted
+  // attacker's fellows.
+  { const others = sentence.match(/^each other creature that['’]s attacking one of your opponents gets \+(\d+)\/\+(\d+) until end of turn\.?$/i);
+    if (others) return [{ kind: 'massPump', filter: 'attackingOthers', power: Number(others[1]), toughness: Number(others[2]), raw: sentence }]; }
+  // EDHREC cluster 368 — Pemmin's Aura: "Enchanted creature gains flying until
+  // end of turn." and "… gets +1/+1 until end of turn.": the Aura's host.
+  { const host = sentence.match(/^enchanted creature (?:gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))?|gains (.+?)) until end of turn\.?$/i);
+    if (host) { const kws = host[3] || host[4] ? parseKeywordList(host[3] || host[4]) : { keywords: [], protection: [] };
+      if (kws && !(kws.protection || []).length) return [{ kind: 'hostPumpGrant', power: Number(host[1] || 0), toughness: Number(host[2] || 0), keywords: kws.keywords, raw: sentence }]; } }
   // EDHREC cluster 367 — Garna, Bloodfist of Keld: "draw a card if it was
   // attacking. Otherwise, Garna deals 1 damage to each opponent." — the dying
   // creature as it last existed.
@@ -14202,7 +14221,9 @@ const classifyClause = (clause, card, index) => {
       // EDHREC cluster 337 — nor "until your next turn": a one-shot's duration
       // (Emeria's Call's "Non-Angel creatures you control gain indestructible
       // until your next turn"), never a static's.
-      !/until end of turn|until your next turn/i.test(clause)) {
+      // EDHREC cluster 368 — a granted quote's own duration is its own
+      // (Idolized's "it gets +X/+X until end of turn"), not the grant's.
+      !/until end of turn|until your next turn/i.test(String(clause).replace(/[“”]/g, '"').replace(/"[^"]*"?/g, ''))) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
 
@@ -14938,13 +14959,18 @@ const withQuotedGrants = (abilities, card) => {
         .map(e => e.kind === 'damage' && /^this creature deals\b/i.test(e.raw || '') ? { ...e, sourceIsHost: true } : e)
         // EDHREC cluster 366 — the quote's "it" is the host (Level Up): its
         // counters doubled, its power read.
+        // EDHREC cluster 368 — "this creature" is the host (Light of Promise's counters).
+        .map(e => e.kind === 'counter' && /^this creature$/i.test(e.target || '') && !e.selfRef ? { ...e, target: 'enchanted creature' } : e)
         .map(e => e.kind === 'doubleCounters' && e.scope === 'self' ? { ...e, scope: 'host' }
           : e.kind === 'conditional' && e.live && e.condition?.kind === 'sourcePowerAtLeast' && /^(?:it|this creature)$/i.test(e.condition.on || '') ? { ...e, condition: { ...e.condition, host: true } } : e);
+      // EDHREC cluster 368 — "This ability triggers only once each turn" (Well Rested): the flag, not an effect.
+      const once = effects.some(e => e.kind === 'oncePerTurn');
       out.push({
         id: `${card?.instanceId || name(card)}#${i}q${out.length}`,
         source: card?.instanceId ?? null,
         raw: quote, kind: 'triggered', costs: [], timing: 'triggered',
-        trigger: split.trigger, effectText: split.effect, effects, targetSpec: null,
+        trigger: split.trigger, effectText: split.effect, effects: effects.filter(e => e.kind !== 'oncePerTurn'), targetSpec: null,
+        ...(once ? { oncePerTurn: true } : {}),
         ...(toughIf ? { interveningIf: { kind: 'subjectToughnessAtMost', max: Number(toughIf[1]) } } : {}),
         scope: 'host', derived: true,
         confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'unparsed'
@@ -20515,6 +20541,9 @@ export const toMutations = (ability, ctx = {}) => {
               attached.some(({ p }) => /\bequipment\b/i.test(effectiveTypeLine(p, statics))) ||
               attached.some(({ p, s }) => s === asSeat(controller, 'ai') && /\baura\b/i.test(effectiveTypeLine(p, statics)));
           }
+          // EDHREC cluster 368 — Martial Impetus: "each other creature that's
+          // attacking one of your opponents", other than the enchanted attacker.
+          if (e.filter === 'attackingOthers') return !!c.attacking && c.instanceId !== ctx.subject?.instanceId && !c.attackingWalkerId;
           if (e.filter === 'attacking') return !!c.attacking;
           // EDHREC cluster 254 — "other creatures you control" (Reckless Bushwhacker's surge).
           if (e.filter === 'other' || e.filter === 'each other') return c.instanceId !== sourceCard?.instanceId;
@@ -20850,6 +20879,15 @@ export const toMutations = (ability, ctx = {}) => {
       // no record means the pre-scan refused the whole list already. An
       // unaimed atom emits nothing and the ability drops to the enactor, the
       // same seam every targeted emitter here uses.
+      // EDHREC cluster 368 — Pemmin's Aura: the creature the Aura is on, now.
+      case 'hostPumpGrant': {
+        const home = sourceCard?.originalCard || sourceCard;
+        const aura = state && home?.instanceId ? findPermanent(state, home.instanceId)?.card : null;
+        const host = aura?.attachedTo ? findPermanent(state, aura.attachedTo)?.card : null;
+        if (!host || host.phasedOut) break;
+        out.push({ type: 'GRANT_TEMP', cardIds: [host.instanceId], tempPower: e.power || 0, tempToughness: e.toughness || 0, flags: e.keywords || [] });
+        break;
+      }
       // EDHREC cluster 366 — Aclazotz: a card for each opponent with no card to discard.
       case 'drawPerEmptyHandedOpponent': {
         if (!state) break;

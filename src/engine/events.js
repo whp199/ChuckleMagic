@@ -2299,6 +2299,8 @@ export const stackReflexiveAbility = (state, source, controller, ability, extra 
 export const stackPendingUntapTriggers = state => {
   if (!state.pendingUntapTriggers?.length) return state;
   const records=state.pendingUntapTriggers;
+  // EDHREC cluster 368 — the once-each-turn stamps of what triggered (Well Rested).
+  const stamps=[];
   const items=records.flatMap(r=>{
     const event={type:'untapped',controller:r.controller,subject:r.subject};
     const eventState={...state,...r.eventState};
@@ -2307,11 +2309,13 @@ export const stackPendingUntapTriggers = state => {
       (eventState[zoneKey(side,'Battlefield')]||[]).flatMap(source=>{
         if(source.phasedOut||hasLostAllAbilities(statics,source))return [];
         const abilities=matchTriggeredAbilities(source,'untapped',{state:eventState,controller:side,subjectController:r.controller,subject:r.subject});
+        if(abilities.length)stamps.push({source,side,abilities});
         const copies=1+extraTriggerTimes(eventState,source,side,event);
         return abilities.flatMap(ability=>Array.from({length:copies},()=>buildStackItem(EVENT_CATALOG.untapped,source,side,event,ability)));
       }));
   });
-  const next={...state,pendingUntapTriggers:[],stack:[...(state.stack||[]),...items],
+  const stamped=stamps.reduce((st,{source,side,abilities})=>stampOncePerTurn(st,source,side,abilities),state);
+  const next={...stamped,pendingUntapTriggers:[],stack:[...(state.stack||[]),...items],
     logHistory:[...(state.logHistory||[]),...items.map(i=>`[Trigger] "${i.triggerContext.subjectName}" became untapped — "${i.card.originalCard.name}" ability goes on the stack.`)]};
   return items.length?afterStackPush(orderSimultaneousTriggers(next,state.stack)):next;
 };

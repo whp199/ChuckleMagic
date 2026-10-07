@@ -103,7 +103,8 @@ const probeStateFor = (ability, baseState, source = null) => {
       { instanceId: 'player_probe_linked', owner: 'player', name: 'Probe Linked', typeLine: 'Creature — Bear', linkedExile: `${source.instanceId}:${source.enteredAt ?? 'initial'}` }]
   };
   // EDHREC cluster 307 — and Robe of Stars phases out what it is attached to.
-  if (source && (ability?.effects || []).some(e => ['untapHost', 'phaseOutHost'].includes(e.kind))) baseState = {
+  // EDHREC cluster 368 — and Pemmin's Aura's grants to its host.
+  if (source && (ability?.effects || []).some(e => ['untapHost', 'phaseOutHost', 'hostPumpGrant'].includes(e.kind))) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, tapped: true } : c), { ...source, attachedTo: 'probe_c1' }]
   };
   // EDHREC cluster 173 — Sunspine Lynx's damage counts nonbasic lands: a

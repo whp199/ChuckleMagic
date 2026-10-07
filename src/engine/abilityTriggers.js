@@ -1106,6 +1106,12 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (/\bduring your turn\b/i.test(t) && ctx.state.activePlayer !== controller) return false;
     if (/\bduring (?:an|each) opponent['’]s turn\b/i.test(t) && ctx.state.activePlayer === controller) return false;
   }
+  // EDHREC cluster 368 — "attacks alone" (Idolized's creature, and every
+  // printed "Whenever ~ attacks alone"): not when the declaration had another
+  // attacker (events.js stamps every attack; an older fixture that says
+  // nothing is not refused). Exalted keeps its own gate above.
+  if (eventType === 'attack' && ability.keyword !== 'exalted' && /\battacks alone\b/i.test(ability.trigger || '') &&
+      (ctx.attackingAlone ?? ctx.payload?.attackingAlone) === false) return false;
   // EDHREC cluster 367 — "a creature you control with a +1/+1 counter on it
   // dies" (Marchesa, the Black Rose): the counter as the creature last existed.
   if (eventType === 'dies' && subject) {
@@ -1176,6 +1182,12 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // creature deals 1 damage to each opponent,"", Black Mage's Rod): only while
   // the attachment is on a permanent, and "you" is that permanent's controller;
   // the rest reads as the printed trigger would.
+  // EDHREC cluster 368 — and its controller's life gain (Light of Promise).
+  if (ability.scope === 'host' && eventType === 'lifeGained' && /^whenever you gain life\b/i.test(ability.trigger || '')) {
+    const host = card?.attachedTo && ctx.state ? findPermanent(ctx.state, card.attachedTo) : null;
+    if (!host || host.card.phasedOut || host.seat !== subjectController) return false;
+    return triggerMatches({ ...ability, scope: undefined }, card, eventType, { ...ctx, controller: host.seat });
+  }
   if (ability.scope === 'host' && eventType === 'cast' && /^whenever you cast\b/i.test(ability.trigger || '')) {
     const host = card?.attachedTo && ctx.state ? findPermanent(ctx.state, card.attachedTo) : null;
     if (!host || host.card.phasedOut || host.seat !== subjectController) return false;
