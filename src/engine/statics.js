@@ -229,6 +229,8 @@ const INEXPRESSIBLE_GRANT_CLAUSE =
 const GRANT_RE = /^(other\s+)?((?:face-down|[\w']+)(?:\s+[\w']+)?\s+)?(creatures?|artifacts?|enchantments?|permanents?|lands?|[\w']+)\s+you control (?:have|has|gain)\s+([^\n.]+)/i;
 
 // Keyword words we recognize in a grant clause
+// The granted keywords whose every instance triggers (grantedKeywordTriggers.js).
+const INSTANCED_KEYWORDS = ['prowess', 'melee', 'dethrone'];
 const KEYWORD_WORDS = [
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
   'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
@@ -240,7 +242,10 @@ const KEYWORD_WORDS = [
   'fear',
   // EDHREC cluster 354 — combat.js enforces intimidate; a granted prowess is
   // stacked by engine/grantedKeywordTriggers.js (Wizard's Staff, Nim Deathmantle).
-  'intimidate', 'prowess'
+  'intimidate', 'prowess',
+  // EDHREC cluster 357 — granted melee and dethrone are stacked by
+  // engine/grantedKeywordTriggers.js; combat.js enforces skulk.
+  'melee', 'dethrone', 'skulk'
 ];
 
 // Combat reads these grants against the actual defending battlefield, including
@@ -669,6 +674,9 @@ const keywordParamsFrom = (tail) => {
   // power" (Infantry Shield), stacked by engine/grantedKeywordTriggers.js.
   const mobilize = [...readable.matchAll(/\bmobilize (\d+|X, where X is its power)\b/gi)].map(m => /^\d+$/.test(m[1]) ? Number(m[1]) : 'power');
   if (mobilize.length) out.mobilize = mobilize;
+  // EDHREC cluster 357 — a granted afflict (Cyberman Patrol, Lost Monarch of Ifnir).
+  const afflict = [...readable.matchAll(/\bafflict (\d+)\b/gi)].map(m => Number(m[1]));
+  if (afflict.length) out.afflict = afflict;
   // 0.8.2 S13 — "protection from black and from green" (the Swords): the
   // colours are carried as a parameter; targeting.js's `protectionFrom`
   // reads them off the statics map beside the printed keyword.
@@ -718,6 +726,7 @@ const mergeKeywordParams = (rec, params) => {
   Object.entries(params).forEach(([kw, n]) => {
     if (kw === 'annihilator') rec.annihilatorValues = [...(rec.annihilatorValues || []), ...n];
     if (kw === 'mobilize') { rec.mobilizeValues = [...(rec.mobilizeValues || []), ...n]; return; }
+    if (kw === 'afflict') { rec.afflictValues = [...(rec.afflictValues || []), ...n]; return; }
     if(kw==='lifeWard'){rec.lifeWardCosts=[...(rec.lifeWardCosts||[]),n];return;}
     if (kw === 'ward' && Number.isFinite(n)) rec.wardCosts = [...(rec.wardCosts || []), n];
     // 0.8.2 S13 — a colour LIST (protection) unions; a number (ward) maxes.
@@ -1858,8 +1867,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   const grantKeywords=(rec,keywords,source,fromAbilityLoss=false)=>{
     keywordGrants.push({rec,keywords,timestamp:effectTimestamp(source),fromAbilityLoss});
     keywords.forEach(kw=>{if(!rec.grantedKeywords.includes(kw))rec.grantedKeywords.push(kw);});
-    // EDHREC cluster 354 — each grant of prowess is its own instance (CR 702.108b).
-    if(keywords.includes('prowess'))rec.prowessInstances=(rec.prowessInstances||0)+1;
+    // EDHREC cluster 354 — each grant of prowess is its own instance (CR
+    // 702.108b); EDHREC cluster 357 — and of melee and dethrone.
+    for(const kw of INSTANCED_KEYWORDS)if(keywords.includes(kw))rec.keywordInstances={...rec.keywordInstances,[kw]:(rec.keywordInstances?.[kw]||0)+1};
   };
   const grantParams=(rec,params,source)=>{
     // EDHREC cluster 271 — "protection from the chosen card type": the
@@ -2471,7 +2481,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         }
         // Keyword-only grants ("Other artifacts you control have ward {2}").
         // No P/T, and the target need not be a creature.
-        const g = sentence.match(GRANT_RE);
+        // EDHREC cluster 357 — and "Each artifact creature you control has
+        // melee, trample, and haste" (Depthshaker Titan), said per creature.
+        const g = sentence.replace(/^each (other )?/i, '$1').match(GRANT_RE);
         if (!g) return;
         // 0.7.19 — this path now splits the question the way the ATTACH path
         // has since 0.7.0 P5, and for the same reason. `overclaimsKeyword` is a
@@ -2887,7 +2899,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     rec.keywordParams={};rec.wardCosts=[];rec.lifeWardCosts=[];
     if (rec.annihilatorValues) rec.annihilatorValues = [];
     if (rec.mobilizeValues) rec.mobilizeValues = [];
-    if (rec.prowessInstances) rec.prowessInstances = surviving.filter(g => g.keywords.includes('prowess')).length;
+    if (rec.afflictValues) rec.afflictValues = [];
+    if (rec.keywordInstances) rec.keywordInstances = Object.fromEntries(Object.keys(rec.keywordInstances).map(kw => [kw, surviving.filter(g => g.keywords.includes(kw)).length]));
     for(const g of surviving)if(g.params)mergeKeywordParams(rec,g.params);
   }
   for(const card of allPermanents){
@@ -3721,6 +3734,7 @@ export const attachSentenceRest = (sentence) => {
     // EDHREC cluster 354 — a granted mobilize (Infantry Shield) and a colour
     // and creature-type set (Nim Deathmantle's "is a black Zombie").
     .replace(/\bmobilize (?:\d+|X, where X is its power)\b/gi, ' ')
+    .replace(/\bafflict \d+\b/gi, ' ')
     .replace(attachSetOf(whole) ? /\bis an? (?:(?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))? )?[A-Z][a-z]+$/ : /^\b$/, ' ')
     .replace(/\b(?:is )?goaded\b/gi, ' ')
     .replace(/\b(?:is )?an? [\w' -]+? in addition to its other types\b/gi, ' ')
@@ -4946,7 +4960,7 @@ export const ownsStaticGrant = (card) => {
       if (conditionalTail(countered[2])) return false;
       return expressibleKeywords(countered[2], parseKeywords(countered[2])).length > 0 || Object.keys(keywordParamsFrom(countered[2])).length > 0;
     }
-    const g = sentence.match(GRANT_RE);
+    const g = sentence.replace(/^each (other )?/i, '$1').match(GRANT_RE);
     if (!g) return false;
     // 0.7.19 — MIRRORS the scan's keyword-or-params test exactly. This block
     // re-derives what the GRANT_RE path does, and the two drifting is how the
@@ -5057,7 +5071,7 @@ const grantsAnything = (rec) => !!rec && (
   rec.grantedKeywords.length > 0 || rec.typeGrants?.some(grant=>grant.addCreatureSubtypes?.length||grant.setCreatureSubtypes?.length) ||
   Object.keys(rec.keywordParams || {}).length > 0 || !!rec.blockExcept ||
   // EDHREC cluster 354 — a granted mobilize, a set colour, a host prevention.
-  !!rec.mobilizeValues?.length || !!rec.colorOverride || !!rec.preventAllDamage
+  !!rec.mobilizeValues?.length || !!rec.colorOverride || !!rec.preventAllDamage || !!rec.afflictValues?.length
 );
 
 // 0.8.2 S13 — the mana-bonus Aura sentence. The COLOUR may be printed or

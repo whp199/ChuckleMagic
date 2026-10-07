@@ -2,7 +2,11 @@ const withoutReminder=text=>String(text||'').replace(/\([^)]*\)/g,'').trim();
 export const printedRiotCount=card=>withoutReminder(card?.rulesText).split(/[\n,]/).filter(line=>/^riot\.?$/i.test(line.trim())).length;
 export const riotGrantOf=text=>{
  const m=withoutReminder(text).match(/^(nontoken )?creatures you control have riot\.?$/i);
- return m?{nontoken:!!m[1]}:null;
+ if(m)return {nontoken:!!m[1]};
+ // EDHREC cluster 357 — "Other Spiders you control have riot." (Spider-Punk):
+ // the entering creature must be of that type.
+ const typed=withoutReminder(text).match(/^[Oo]ther ([A-Z][a-z]+?)s? you control have riot\.?$/);
+ return typed?{nontoken:false,subtype:typed[1]}:null;
 };
 export const riotChoices=count=>Array.from({length:count+1},(_,i)=>{
  const counters=count-i,haste=i;

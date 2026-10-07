@@ -3,6 +3,7 @@ import {computeStatics,hasLostAllAbilities} from './statics';
 import {zoneKey,seatIsHuman} from './seats';
 import {tributeChoiceOf} from './tribute';
 import {enteringCreatureTypeLine} from './continuousTypes';
+import {creatureTypeNames} from './creatureTypeEffects';
 // CR 614.12: evaluate the entering object's own abilities plus continuous
 // effects already on the battlefield. Simultaneous entrants do not grant riot
 // to each other. A token can have printed riot but Rhythm's grant excludes it.
@@ -17,7 +18,7 @@ export const entryRiotCount=(state,card,controller)=>{
  for(const source of sources){
   if(source.phasedOut||hasLostAllAbilities(statics,source))continue;
   for(const line of String(source.rulesText||'').split('\n')){
-   const grant=riotGrantOf(line);if(grant&&(!grant.nontoken||!card.isToken))count++;
+   const grant=riotGrantOf(line);if(grant&&(!grant.nontoken||!card.isToken)&&(!grant.subtype||creatureTypeNames({...card,typeLine:enteringCreatureTypeLine(card,field,statics)},statics).includes(grant.subtype)))count++;
   }
  }
  return count;

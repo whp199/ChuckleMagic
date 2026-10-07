@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.74.0: cluster 357 — Granted keywords
+(2026-10-07).** [The milestone](milestones/edhrec-grants-357.md): granted
+melee (Adriana, Captain of the Guard, Depthshaker Titan, Skyhunter Strike
+Force), dethrone (Marchesa, the Black Rose) and afflict (Cyberman Patrol, Lost
+Monarch of Ifnir) trigger for the creature that has them; Spider-Punk gives
+entering Spiders riot and Behind the Scenes gives skulk. Top 3,000 2,799 →
+2,800 executable, 5,523 → 5,524 served rows; top 5,000 4,335 → 4,336 and 8,737
+→ 8,745. 16,007 passing tests plus one expected failure across 914 files; the
+browser drive and a four-seat Practice game (96 seconds) pass with zero stalls
+or validator refusals; coverage has no regressions. Next: cluster 358.
+
 **Development checkpoint after 0.74.0: cluster 356 — Lords (2026-10-07).**
 [The milestone](milestones/edhrec-lords-356.md): lords that read either of two
 types (Silver-Fur Master), flying (Empyrean Eagle, Favorable Winds), a type or

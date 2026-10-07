@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster354';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-354-358', fixtures: ['edhrec-equipment-354', 'edhrec-activations-355', 'edhrec-lords-356'] });
+const t = await openTable({ scenario: 'keywords-354-358', fixtures: ['edhrec-equipment-354', 'edhrec-activations-355', 'edhrec-lords-356', 'edhrec-grants-357'] });
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
@@ -92,4 +92,34 @@ try {
   await t.act('holdAi(true)');
   s = await t.raw(); t.noFallback(s);
   console.log("PASS 356b: Silver-Fur Master — the human's Changeling Outcast gets +1/+1 as a Ninja and Rogue and connects for 2.");
+
+  // 357a — Adriana, Captain of the Guard: the human's Grizzly Bears has
+  // melee and connects with the AI for 3.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Adriana, Captain of the Guard', 'Grizzly Bears'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const meleeLife = s.aiLife;
+  await t.act("attack('Grizzly Bears','ai')");
+  await t.act('holdAi(false)');
+  await walk(`s.aiLife===${meleeLife - 3}&&!s.stack.length`, 'the melee hit');
+  await t.act('holdAi(true)');
+  s = await t.raw(); t.noFallback(s);
+  await shot('357-adriana');
+  console.log("PASS 357a: Adriana, Captain of the Guard — the human's Grizzly Bears has melee and connects with the AI for 3.");
+
+  // 357b — Spider-Punk: the human casts Giant Spider, which has riot from
+  // Spider-Punk; they take the +1/+1 counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Giant Spider'], battlefield: ['Spider-Punk'], mana: { G: 1, C: 3 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Giant Spider')");
+  await t.progress(`s.pendingAsEntersChoice?.kind==='riot'`, 'the riot choice');
+  await shot('357-spider-punk');
+  await t.cdp.evaluate(`const b=[...document.querySelectorAll('button[aria-pressed]')].find(b=>b.textContent.includes('Add 1 +1/+1 counter'));if(!b)throw Error('Missing riot choice');b.click();`);
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/^Resolve/.test(b.textContent)&&!b.disabled);`, 10000, 'the riot answer');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>/^Resolve/.test(b.textContent)).click();`);
+  await t.progress(`!s.pendingAsEntersChoice&&!s.stack.length&&s.playerBattlefield.some(c=>c.name==='Giant Spider')`, 'the Spider');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Giant Spider').counters['+1/+1'], 1, 'a +1/+1 counter');
+  console.log("PASS 357b: Spider-Punk — the human's Giant Spider enters with riot and takes a +1/+1 counter.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
