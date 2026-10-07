@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.75.0: cluster 361 — Counters spent and
+counted (2026-10-07).** [The milestone](milestones/edhrec-counters-361.md):
+Counter costs ("Remove a counter from a creature/nonland permanent/permanent
+you control") for Fain, O'aka and Power Conduit; Invigorating Hot Spring's
+once-each-turn sorcery limit; Dawn of a New Age and Reckoner Bankbuster read
+their counters as they resolve; the Pilot token crews as though its power were
+2 greater (Shorikai, Bankbuster); Treasure Map, Edgar Markov's Coffin and
+Strixhaven Stadium act on their Nth counter; Gemstone Mine's sacrifice rides
+its mana ability. Top 3,000 5,527 → 5,528 served rows (2,801 executable,
+unchanged); top 5,000 4,342 → 4,348 and 8,765 → 8,780. 16,078 passing tests
+plus one expected failure across 918 files; the browser drive and a four-seat
+Practice game (97 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 362.
+
 **Development checkpoint after 0.75.0: cluster 360 — Damage by toughness
 (2026-10-07).** [The milestone](milestones/edhrec-toughness-360.md): Assault
 Formation, Felothar and Bedrock Tortoise make their controller's creatures

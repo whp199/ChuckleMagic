@@ -4,8 +4,11 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster359';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-359-363', fixtures: ['edhrec-hexproof-359', 'edhrec-toughness-360'] });
+const t = await openTable({ scenario: 'keywords-359-363', fixtures: ['edhrec-hexproof-359', 'edhrec-toughness-360', 'edhrec-counters-361'] });
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+// Click the ability picker's button for the ability whose text matches `re` (a regex source).
+const pickAbility = (re, label) => t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>${re}.test(b.textContent));if(!b)throw Error('ability button missing');b.click();return true;}return false;`, 5000, label);
+const plusCounters = c => typeof c?.counters === 'number' ? c.counters : Number(c?.counters?.['+1/+1'] || 0);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -79,4 +82,52 @@ try {
   await t.act('holdAi(true)');
   s = await t.raw(); t.noFallback(s);
   console.log("PASS 360b: Walking Bulwark — the human's summoning-sick Wall of Omens attacks with haste and deals the AI 4, its toughness.");
+
+  // 361a — Fain, the Broker: the human removes the +1/+1 counter from their
+  // Grizzly Bears, the only creature with one, for a Treasure.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Fain, the Broker', { name: 'Grizzly Bears', counters: { '+1/+1': 1 } }], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate(`window.__chuckle.do.activate('Fain, the Broker');`);
+  await pickAbility('/Remove a counter from a creature/i', 'the Treasure ability');
+  await t.progress(`p?.kind==='abilityCost'||s.playerBattlefield.some(c=>/Treasure/.test(c.name))`, 'the counter pick');
+  const counterPick = await t.prompt();
+  if (counterPick?.kind === 'abilityCost') {
+    assert.deepEqual(counterPick.candidates, ['Grizzly Bears'], 'only the Bears carry a counter');
+    await t.act("payCost('Grizzly Bears')");
+  }
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>/Treasure/.test(c.name))`, 'the Treasure');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(plusCounters(s.playerBattlefield.find(c => c.name === 'Grizzly Bears')), 0, 'the counter is gone');
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Fain, the Broker').tapped, 'Fain tapped');
+  await shot('361-fain');
+  console.log("PASS 361a: Fain, the Broker — the human removes their Grizzly Bears' +1/+1 counter and makes a Treasure.");
+
+  // 361b — Reckoner Bankbuster with its last charge counter: the human draws,
+  // gets a Treasure and a 1/1 Pilot, and the Pilot alone crews the Bankbuster (crew 3).
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Reckoner Bankbuster', counters: { charge: 1 } }], mana: { C: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const bankHand = s.playerHand.length;
+  await t.cdp.evaluate(`window.__chuckle.do.activate('Reckoner Bankbuster');`);
+  await pickAbility('/Draw a card/i', 'the draw ability');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>/Pilot/.test(c.name))`, 'the Pilot');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerHand.length, bankHand + 1, 'drew a card');
+  assert.ok(s.playerBattlefield.some(c => /Treasure/.test(c.name)), 'a Treasure');
+  const pilot = s.playerBattlefield.find(c => /Pilot/.test(c.name));
+  await t.cdp.evaluate(`window.__chuckle.do.activate('Reckoner Bankbuster');`);
+  await pickAbility('/Crew 3/i', 'the crew ability');
+  await t.progress(`p?.kind==='abilityCost'||!!s.playerBattlefield.find(c=>c.name==='Reckoner Bankbuster')?.crewedThisTurn`, 'the crew pick');
+  const crewPick = await t.prompt();
+  if (crewPick?.kind === 'abilityCost') {
+    assert.deepEqual(crewPick.candidates, [pilot.name], 'the Pilot is the only creature');
+    await t.act(`payCost(${JSON.stringify(pilot.name)})`);
+  }
+  await t.progress(`!s.stack.length&&!p&&/creature/i.test(s.playerBattlefield.find(c=>c.name==='Reckoner Bankbuster')?.typeLine||'')`, 'the crewed Bankbuster');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.find(c => c.instanceId === pilot.instanceId).tapped, 'the Pilot tapped to crew');
+  await shot('361-bankbuster');
+  console.log("PASS 361b: Reckoner Bankbuster — its last charge counter draws, makes a Treasure and a Pilot, and the 1/1 Pilot alone crews it (crew 3).");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

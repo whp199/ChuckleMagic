@@ -67,7 +67,20 @@ const statPower = (card, state) => {
  * creature ticked. Two answers to "how much does this creature crew for", and
  * the one the player saw was wrong. Exported so the modal reads this one.
  */
-export const crewPowerOf = (state, card) => statPower(card, state);
+export const crewPowerOf = (state, card, atom = null) => statPower(card, state) + (atom?.kind === 'crew' ? crewBonusOf(card, !!atom.saddle) : 0);
+
+// EDHREC cluster 361 — the Pilot token's "This token crews Vehicles as though
+// its power were 2 greater." (Shorikai, Reckoner Bankbuster), and Defend the
+// Rider's "saddles Mounts and crews Vehicles": a bonus to the power it taps
+// for, counted only where it says.
+export const CREW_BONUS_RE = /^this (?:token|creature) (saddles mounts and crews vehicles|crews vehicles|saddles mounts) as though its power were (\d+) greater\.?$/i;
+export const crewBonusOf = (card, saddle = false) => {
+  for (const line of String(card?.rulesText || '').split('\n')) {
+    const m = line.trim().match(CREW_BONUS_RE);
+    if (m && (saddle ? /saddles/i : /crews/i).test(m[1])) return Number(m[2]) || 0;
+  }
+  return 0;
+};
 
 // Any seat's keys (four-seat series, step 1D); an unknown side reads the
 // AI's, the bias these helpers have always had.
@@ -191,6 +204,16 @@ const returnedAttackerDefender = (state, card, side) => {
 };
 
 /** Permanents on `side`'s battlefield that could pay a filtered cost atom. */
+// EDHREC cluster 361 — which counter to remove for "remove a counter from …":
+// a -1/-1 counter first (losing it helps), then any other kind, then +1/+1,
+// lore and loyalty last.
+const COUNTER_KEEP = ['+1/+1', 'lore', 'loyalty'];
+export const counterToRemove = (card) => {
+  const kinds = Object.entries(normalizeCounters(card)).filter(([, n]) => Number(n) > 0).map(([k]) => k);
+  return kinds.find(k => k === '-1/-1') || kinds.find(k => !COUNTER_KEEP.includes(k)) || COUNTER_KEEP.find(k => kinds.includes(k)) || null;
+};
+const COUNTER_LOSS_RANK = (card) => { const k = counterToRemove(card); return k === '-1/-1' ? 0 : !COUNTER_KEEP.includes(k) ? 1 : 2 + COUNTER_KEEP.indexOf(k); };
+
 export const candidatesFor = (state, side, atom, source) => {
   const field = (state[fieldKey(side)] || []).filter(c => !c.phasedOut);
   const statics = computeStatics(state);
@@ -209,6 +232,9 @@ export const candidatesFor = (state, side, atom, source) => {
       return field.filter(c => !c.tapped && matchesFilter(c, atom.filter, source, statics) &&
         c.instanceId !== source?.instanceId &&
         (!atom.sharesColorWith || [...cardColors(c, statics)].some(color => cardColors(source, statics).has(color))));
+    // EDHREC cluster 361 — a permanent of the filter with a counter on it.
+    case 'removeCounterFrom':
+      return field.filter(c => matchesFilter(c, atom.filter, source, statics) && Object.values(normalizeCounters(c)).some(n => Number(n) > 0));
     case 'returnToHand':
       // EDHREC cluster 124 — ninjutsu's "an unblocked attacking creature you
       // control": attacking, and no blocker named it once blocks were made.
@@ -254,7 +280,8 @@ export const costNeeds = (ability, source) =>
     atom.kind === 'exile' ||
     atom.kind === 'returnToHand' ||
     atom.kind === 'crew' ||
-    atom.kind === 'collectEvidence'
+    atom.kind === 'collectEvidence' ||
+    atom.kind === 'removeCounterFrom'
   ).map(atom => ({
     atom,
     // 0.7.0 P7 — crew is the first cost whose requirement is a THRESHOLD rather
@@ -337,7 +364,7 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
     // creatures possible to crew — legal, and a terrible choice nobody would
     // make by hand.
     if (need.metric === 'power' || need.metric === 'manaValue') {
-      const valueOf = c => (need.metric === 'manaValue' ? evidenceValue(c) : statPower(c, state));
+      const valueOf = c => (need.metric === 'manaValue' ? evidenceValue(c) : crewPowerOf(state, c, need.atom));
       const legalIds = (claimed[index] || [])
         .filter(id => candidates.some(c => c.instanceId === id));
       // EDHREC cluster 236 — saddling taps creatures that could have attacked
@@ -386,6 +413,8 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
       .filter(c => !legal.includes(c.instanceId))
       .sort((a, b) => need.atom.kind === 'discard'
         ? (b.cmc || 0) - (a.cmc || 0)
+        // EDHREC cluster 361 — the counter that costs least to lose (counterToRemove).
+        : need.atom.kind === 'removeCounterFrom' ? COUNTER_LOSS_RANK(a) - COUNTER_LOSS_RANK(b)
         : ability?.keyword === 'station' ? statPower(b, state) - statPower(a, state)
         : prefer ? prefer(a, b)
         : (givesUpPermanent ? Number(!!a.isCommander) - Number(!!b.isCommander) : 0) ||
@@ -744,6 +773,11 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         break;
       }
 
+      // EDHREC cluster 361 — a permanent with a counter to remove.
+      case 'removeCounterFrom':
+        if (candidatesFor(state, side, atom, source).length < (atom.amount || 1)) return { ok: false, reason: `You control no ${atom.filter} with a counter on it.` };
+        break;
+
       case 'removeCounter': {
         const counters = normalizeCounters(source);
         const have = counters[atom.counterType] || 0;
@@ -775,7 +809,7 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
       // play that could not do anything.
       case 'crew': {
         const usable = candidatesFor(state, side, atom, source);
-        const total = usable.reduce((n, c) => n + statPower(c, state), 0);
+        const total = usable.reduce((n, c) => n + crewPowerOf(state, c, atom), 0);
         if (total < atom.power) {
           return {
             ok: false,
@@ -1009,6 +1043,20 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         if (going.length > 0) {
           logs.push(`[Cost] ${who} returns ${going.map(c => `"${c.name}"`).join(', ')} to hand.`);
         }
+        break;
+      }
+
+      // EDHREC cluster 361 — one counter off the chosen permanent, the kind
+      // that costs least to lose (counterToRemove).
+      case 'removeCounterFrom': {
+        const { picked } = takeChoice(atom);
+        const target = (next[fKey] || []).find(c => picked.has(c.instanceId));
+        const kind = target ? counterToRemove(target) : null;
+        if (!kind) break;
+        next[fKey] = next[fKey].map(c => c.instanceId === target.instanceId
+          ? { ...c, counters: { ...normalizeCounters(c), [kind]: Math.max(0, (normalizeCounters(c)[kind] || 0) - 1) } } : c);
+        paid.counterRemoved = { cardId: target.instanceId, kind };
+        logs.push(`[Cost] ${who} removes a ${kind} counter from "${target.name}".`);
         break;
       }
 

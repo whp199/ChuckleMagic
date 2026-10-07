@@ -164,7 +164,7 @@ import { attachmentHost } from './attachmentMemory';
 import { spellManaValue } from './delayedMana';
 // EDHREC cluster 113 — the aftermath half of a split card (Dusk // Dawn).
 import { aftermathFaceIndex, splitFacesOf } from './splitFaces';
-import { candidatesFor as costCandidatesFor, activationConditionHolds } from './abilityCosts';
+import { candidatesFor as costCandidatesFor, activationConditionHolds, CREW_BONUS_RE } from './abilityCosts';
 import { setManaRestrictionReaders } from './manaRestrictionReaders';
 import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
 import { GIFT_RE, resolveGiftGates, isPermanentGiftCard, permanentGiftMutations } from './gift';
@@ -1159,6 +1159,12 @@ const parseCostSegment = (segment, card) => {
   m = lower.match(/^discard an? (creature|land|artifact|enchantment|instant|sorcery|planeswalker) card$/i);
   if (m) return [{ kind: 'discard', amount: 1, filter: m[1].toLowerCase() }];
 
+  // EDHREC cluster 361 — "Remove a counter from a creature you control" (Fain,
+  // the Broker), "… a nonland permanent …" (O'aka), "… a permanent …" (Power
+  // Conduit): any kind, from a permanent of that kind (abilityCosts.js).
+  m = lower.match(/^remove an? counter from an? (creature|nonland permanent|permanent|artifact|land) you control$/i);
+  if (m) return [{ kind: 'removeCounterFrom', filter: m[1].toLowerCase(), amount: 1 }];
+
   // Remove N <type> counter(s) from ~
   m = seg.match(new RegExp(`^remove ${COUNT_RE} ([\\w+/-]+) counters? from (.+)$`, 'i'));
   if (m) {
@@ -1523,6 +1529,8 @@ const tokenQuoteServed = (quote) => {
   // A quote that grants keywords would read as the TOKEN's keywords (a token
   // carries its keywords in its rules text): refused.
   if (new RegExp(String.raw`\b(?:gains?|has|have)\s+${GRANT_KEYWORD}`, 'i').test(text)) return false;
+  // EDHREC cluster 361 — the Pilot's crew bonus, read where it crews (abilityCosts.crewBonusOf).
+  if (CREW_BONUS_RE.test(text)) return true;
   const abilities = compilePrintedAbilities({ instanceId: 'token_quote_probe', name: 'Token', typeLine: 'Token Creature', rulesText: text, keywords: [] });
   return abilities.length === 1 && abilities.every(a => {
     const parsed = (a.effects || []).length > 0 && a.effects.every(e => e.kind !== 'unparsed') && (a.costs || []).every(c => c.kind !== 'unparsed');
@@ -8038,6 +8046,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'selfCountersTotal') return `it has ${condition.min} or more counters`;
   if (condition.kind === 'handAtLeast') return `you have ${condition.min} or more cards in hand`;
   if (condition.kind === 'selfCountersAtLeast') return `it has ${condition.min} or more ${condition.counterType} counters`;
+  if (condition.kind === 'sourceNoCounters') return `it has no ${condition.counter} counters`;
   if (condition.kind === 'exiledCardType') return `the exiled card was a ${condition.type} card`;
   if (condition.kind === 'countAtLeast') return condition.phrase;
   if (condition.kind === 'selfTapped') return 'it is tapped';
@@ -8126,6 +8135,11 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     if (condition.on && !/^(?:this creature|it)$/i.test(condition.on) && !namesCard(condition.on, sourceCard)) return false;
     const live = findPermanent(state, sourceCard.instanceId)?.card;
     return !!live && !live.phasedOut && (Number(effectiveStats(state, live).power) || 0) >= condition.min;
+  }
+  // EDHREC cluster 361 — no counters of a kind on the source, as it is now.
+  if (condition.kind === 'sourceNoCounters') {
+    const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
+    return !!live && !((normalizeCounters(live)[condition.counter] || 0) > 0);
   }
   // EDHREC cluster 334 — a board condition of the trigger table (Betor's total toughness).
   if (condition.kind === 'board') return !!state && boardTriggerConditionHolds(condition.board, { state, controller: asSeat(controller, 'ai'), sourceCard }, condition.params || {});
@@ -8521,6 +8535,19 @@ const parseSentence = (sentence, depth = 0) => {
       if (then.length && !then.some(a => a.kind === 'unparsed'))
         return [{ kind: 'conditional', live: true, condition: { kind: 'sourcePowerAtLeast', min: Number(strong[2]), on: strong[1] }, then, raw: sentence }];
     } }
+  // EDHREC cluster 361 — "Then if this enchantment has no hope counters on it,
+  // sacrifice it and you gain 4 life" (Dawn of a New Age), "Then if there are
+  // no charge counters on this Vehicle, …" (Reckoner Bankbuster): the source's
+  // counters as the instruction resolves.
+  { const none = sentence.match(/^[Tt]hen if (?:this (?:enchantment|artifact|vehicle|creature|land|permanent)|it) has no ([\w+/-]+) counters on it, (.+?)\.?$/i) ||
+      sentence.match(/^(?:[Tt]hen )?if there are no ([\w+/-]+) counters on this (?:enchantment|artifact|vehicle|creature|land|permanent), (.+?)\.?$/i);
+    if (none && depth < 6) {
+      // A token with a quoted ability is read whole by parseEffectAtoms (Bankbuster's Pilot).
+      let then = parseSentence(none[2], depth + 1);
+      if (then.some(a => a.kind === 'unparsed') && /"/.test(none[2])) then = parseEffectAtoms(none[2]);
+      if (then.length && !then.some(a => a.kind === 'unparsed'))
+        return [{ kind: 'conditional', live: true, condition: { kind: 'sourceNoCounters', counter: none[1].toLowerCase() }, then, raw: sentence }];
+    } }
   // EDHREC cluster 334 — "Then if creatures you control have total toughness
   // 20 or greater, untap each creature you control." (Betor, Kin to All): a
   // board condition the trigger table reads, as the instruction resolves.
@@ -8553,6 +8580,10 @@ const parseSentence = (sentence, depth = 0) => {
   // Okaun: "double Okaun's power and toughness until end of turn".
   { const doubled = sentence.match(/^[Dd]ouble ([A-Z][\w'’ ,-]*?|this creature)['’]s power and toughness until end of turn\.?$/);
     if (doubled) return [{ kind: 'doublePower', who: 'self', toughness: true, ...(/^this creature$/i.test(doubled[1]) ? {} : { on: doubled[1].trim() }), raw: sentence }]; }
+  // EDHREC cluster 361 — "Activate only as a sorcery and only once each turn."
+  // (Invigorating Hot Spring): both riders, hoisted by the activated builder.
+  if (/^activate only as a sorcery and only once each turn\.?$/i.test(sentence))
+    return [{ kind: 'activationTiming', timing: 'sorcery', raw: sentence }, { kind: 'activationLimit', limit: 1, raw: sentence }];
   // Frenetic Efreet: "this creature phases out" (its own).
   if (/^this creature phases out\.?$/i.test(sentence)) return [{ kind: 'phaseOutSelf', raw: sentence }];
   // EDHREC cluster 352 — "You may attach this Equipment to it." after a
@@ -8809,6 +8840,20 @@ const parseSentence = (sentence, depth = 0) => {
         then: [{ kind: 'removeAllOwnCounters', counterType: ring[2].toLowerCase() },
           { kind: 'token', amount: toCount(ring[3]), name: ring[5], subtype: null, typeLine: `Token ${ring[4] ? 'Snow ' : ''}Artifact`, color: null, power: null, toughness: null, rulesText: ring[6] }],
         raw: sentence }]; }
+  // EDHREC cluster 361 — "Then if there are three or more landmark counters on
+  // it, remove those counters, transform this artifact, and create three
+  // Treasure tokens." (Treasure Map), "… remove those counters and transform
+  // it." (Edgar Markov's Coffin), "Then if it has ten or more point counters on
+  // it, remove them all and that player loses the game." (Strixhaven Stadium):
+  // read live, after the counter this ability just put on it.
+  { const tally = sentence.match(/^[Tt]hen if (?:there are|it has) (\w+) or more ([\w+/-]+) counters on it, remove (?:those counters|them all|all of them)(?:,| and) (.+?)\.?$/);
+    if (tally && Number.isFinite(toCount(tally[1])) && depth < 6) {
+      const then = tally[3].split(/,? and (?=transform|create|that player|you )|, (?=transform|create|that player|you )/i).flatMap(piece =>
+        /^transform (?:it|this (?:artifact|creature|enchantment|land|permanent))$/i.test(piece.trim()) ? [{ kind: 'transformSelf', subjectName: 'it', raw: piece.trim() }] : parseSentence(piece.trim(), depth + 1));
+      if (then.length && !then.some(a => a.kind === 'unparsed' || (TARGETING_KINDS[a.kind] && a.target)))
+        return [{ kind: 'conditional', live: true, condition: { kind: 'selfCountersAtLeast', counterType: tally[2].toLowerCase(), min: toCount(tally[1]) },
+          then: [{ kind: 'removeAllOwnCounters', counterType: tally[2].toLowerCase(), raw: 'remove those counters' }, ...then], raw: sentence }];
+    } }
   // EDHREC cluster 324 — "Then if it has four or more quest counters on it,
   // draw a card." (Waterbender Ascension): read live, after its counter.
   { const threshold = sentence.match(/^[Tt]hen if it has (\w+) or more ([\w+/-]+) counters on it, (.+?)\.?$/);
@@ -9061,6 +9106,14 @@ const parseSentence = (sentence, depth = 0) => {
   // whose mana value is at most the combat damage (the event's amount).
   if (/^draw a card, then you may cast a spell from your hand with mana value less than or equal to that damage without paying its mana cost\.?$/i.test(sentence))
     return [{ kind: 'draw', who: 'you', amount: 1, raw: sentence }, { kind: 'castFromHandFree', maxManaValue: 'eventAmount', raw: sentence }];
+  // EDHREC cluster 361 — Edgar Markov's Coffin: "create a 1/1 white and black
+  // Vampire creature token with lifelink and put a bloodline counter on Edgar
+  // Markov's Coffin" — the token, then the counter.
+  { const mintThenCounter = sentence.match(/^(create .+? tokens?(?: with [a-z, ]+?)?) and (put (?:a|an|one|two|three) [\w+/-]+ counters? on .+?)\.?$/i);
+    if (mintThenCounter && depth < 6) {
+      const mint = parseSentence(mintThenCounter[1], depth + 1), counter = parseSentence(mintThenCounter[2], depth + 1);
+      if (mint.length === 1 && mint[0].kind === 'token' && counter.length === 1 && counter[0].kind === 'counter') return [...mint, ...counter];
+    } }
   // EDHREC cluster 260 — the Transformers' "… and convert it" (Flamewar's
   // counter) and "Convert Jetfire, then adapt 3": the instruction, then the
   // convert, or the convert, then the instruction.
@@ -11773,6 +11826,16 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 179 — Dark Depths: "sacrifice it. If you do, create Marit
   // Lage …" — a MANDATORY self-sacrifice; its "if you do" asks nothing and
   // follows the sacrifice when it happened.
+  // EDHREC cluster 361 — Dawn of a New Age: "remove a hope counter from this
+  // enchantment. If you do, draw a card." — a MANDATORY removal off the
+  // source; it happens, and so does its payoff, only while one is there.
+  const offSelf = atoms.findIndex((a, i) => a.kind === 'removeOwnCounter' && !a.optional && /^this /i.test(a.on || '') && atoms[i + 1]?.kind === 'ifYouDo' &&
+    (atoms[i + 1].then || []).length && !atoms[i + 1].then.some(x => x.kind === 'unparsed'));
+  if (offSelf !== -1) {
+    const gate = atoms[offSelf + 1];
+    return [...atoms.slice(0, offSelf), { kind: 'conditional', live: true, condition: { kind: 'selfCountersAtLeast', counterType: atoms[offSelf].counterType, min: 1 },
+      then: [atoms[offSelf], ...gate.then], raw: `${atoms[offSelf].raw}. ${gate.raw}` }, ...atoms.slice(offSelf + 2)];
+  }
   const selfSac = atoms.findIndex((a, i) => a.kind === 'sacrificeSelf' && !a.optional && atoms[i + 1]?.kind === 'ifYouDo');
   if (selfSac !== -1) return atoms.map((a, i) => i === selfSac + 1 ? { kind: 'afterSelfSacrifice', then: a.then, raw: a.raw } : a);
   // EDHREC cluster 294 — a reflexive ability (CR 603.12) is all the text after
@@ -12135,7 +12198,10 @@ const TIERED_MODE_RE = /^•\s*(.+?)\s+[—–]\s+((?:\{[^}]+\})+)\s+[—–]\s+
 // resolving immediately (CR 605.1a). Keep other effects on their own routes.
 const isMana = (effects) => effects.some(e => e.kind === 'mana') && effects.every(e =>
   e.kind === 'mana' || (e.kind === 'damage' && /^you$/i.test(e.target || '') &&
-    Number.isFinite(e.amount) && e.amount >= 0));
+    Number.isFinite(e.amount) && e.amount >= 0) ||
+  // EDHREC cluster 361 — Gemstone Mine's "If there are no mining counters on
+  // this land, sacrifice it.": a rider of the mana ability (manaAbilityRiderMutations).
+  (e.kind === 'conditional' && e.live && e.condition?.kind === 'sourceNoCounters' && (e.then || []).length > 0 && e.then.every(x => x.kind === 'sacrificeSelf')));
 
 // A bare token count X needs an explicit producer. Keep the standalone token
 // parser conservative; bind only a complete single effect on a paid-X ability
@@ -18748,6 +18814,7 @@ export const describeCost = (ability) =>
       case 'sacrifice': return c.self ? 'Sacrifice this' : Number(c.count) > 1 ? `Sacrifice ${c.count} ${c.filter}` : `Sacrifice ${c.filter}`;
       case 'discard': return c.self ? 'Discard this card' : c.amount === 'hand' ? 'Discard your hand' : `Discard ${c.amount} card(s)`;
       case 'removeCounter': return `Remove ${c.amount} ${c.counterType} counter(s)`;
+      case 'removeCounterFrom': return `Remove a counter from a ${c.filter} you control`;
       case 'tapOther': return `Tap ${c.amount} untapped ${c.filter}`;
       case 'returnToHand': return `Return ${c.filter} to hand`;
       case 'exile': return `Exile ${c.filter} from your graveyard`;

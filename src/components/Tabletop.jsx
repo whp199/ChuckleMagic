@@ -14530,7 +14530,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           need={abilityCostChoice.need}
           candidates={abilityCostChoice.candidates}
           sourceName={abilityCostChoice.card.name}
-          powerOf={(c) => crewPowerOf(gameState, c)}
+          powerOf={(c) => crewPowerOf(gameState, c, abilityCostChoice.need?.atom)}
           onConfirm={handleAbilityCostChosen}
           onCancel={() => setAbilityCostChoice(null)}
         />
