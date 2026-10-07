@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.74.0: cluster 355 — Activations and blows
+(2026-10-07).** [The milestone](milestones/edhrec-activations-355.md): an
+activated ability that isn't a mana ability is now an event (Runic Armasaur's
+draw, Harsh Mentor's 2 damage to the activator, Satoru Umezawa's ninjutsu
+dig), and combat damage to a player pays off: The Cabbage Merchant's Food
+sacrifice, Gix's card for 1 life to the damaging creature's controller, and
+Vincent's Chaos damage at power 7. Top 3,000 2,796 → 2,799 executable, 5,518 →
+5,522 served rows; top 5,000 4,326 → 4,330 and 8,723 → 8,729. 15,975 passing
+tests plus one expected failure across 912 files; the browser drive and a
+four-seat Practice game (105 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 356.
+
 **Development checkpoint after 0.74.0: cluster 354 — Equipment (2026-10-07).**
 [The milestone](milestones/edhrec-equipment-354.md): Equipment that doubles
 damage (Mjölnir, Hammer of Thor; Inquisitor's Flail), gives prowess its own

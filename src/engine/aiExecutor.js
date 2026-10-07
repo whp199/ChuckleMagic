@@ -1409,6 +1409,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // The cycle event, AFTER the discard has been applied — the card is in
       // the graveyard when its own trigger reads it, exactly as on the player's
       // path in Tabletop.
+      // EDHREC cluster 355 — a hand activation is an activation too (Satoru
+      // Umezawa's ninjutsu watch; Rings of Brighthearth), as on the player's path.
+      {
+        const item=updated.stack.findLast(i=>i.card?.originalCard?.instanceId===source.instanceId&&i.card.ability?.id===ability.id&&!i.isCopy);
+        updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData,deferTriggerAnnouncement:true});
+        updated=orderSimultaneousTriggers(updated,state.stack);
+        logs.push(...updated.logHistory);updated.logHistory=[];
+      }
       if(['cycling','landcycling'].includes(ability.keyword)){
         const ev = emitEvent({ ...updated, logHistory: [] },
           { type: 'cycle', controller: 'ai', subject: source }, { tokensData });

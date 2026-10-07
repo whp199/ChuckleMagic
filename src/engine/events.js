@@ -1602,6 +1602,17 @@ export const EVENT_CATALOG = {
     idSuffix: '_boast_trigger', stackName: card => `${card.name} Boast Trigger`,
     fallbackRules: card => card.rulesText, stackLog: names => `[Boast] ${names.join(', ')} trigger(s) pushed onto the Stack.`
   },
+  // EDHREC cluster 355 — an activated ability that isn't a mana ability
+  // (emitActivatedAbility): whose, of what, and which keyword, read by the
+  // matcher (abilityTriggers.js activationTriggerOf).
+  abilityActivated: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => !!event && matchTriggeredAbilities(card, 'abilityActivated', { controller: side, subjectController: event.controller, subject: event.subject, state, ...event.payload }).length > 0,
+    patterns: [/whenever (?:you|an opponent|a player) activates? (?:an ability of|a [a-z]+ ability)/i],
+    idSuffix: '_activation_trigger', stackName: card => `${card.name} Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" has an ability activated — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   cycle: {
     mode: 'subject',
     patterns: [/when(?:ever)? you cycle this card/i],
@@ -3106,6 +3117,12 @@ const emitCardEvent = (state, event, ctx = {}) => {
 export const emitActivatedAbility = (state,stackItem) => {
   if(!stackItem||stackItem.card?.ability?.kind==='mana')return state;
   if (stackItem.card?.ability?.keyword === 'boast') state = emitEvent(state, { type: 'boasted', controller: stackItem.controller, subject: stackItem.card.originalCard }, { forceStackTriggers: true, deferTriggerAnnouncement: true }).state;
+  // EDHREC cluster 355 — every activation that isn't a mana ability, for the
+  // watchers (Runic Armasaur, Harsh Mentor, Satoru Umezawa): the source as it
+  // was activated (a sacrificed source too) and the zone it was activated from.
+  if (stackItem.card?.originalCard) state = emitEvent(state, { type: 'abilityActivated', controller: stackItem.controller, subject: stackItem.card.originalCard,
+    payload: { keyword: stackItem.card.ability?.keyword || null, sourceZone: stackItem.card.ability?.activationZone || 'battlefield' } },
+    { forceStackTriggers: true, deferTriggerAnnouncement: true }).state;
   const statics=computeStatics(state),sourceId=stackItem.card.originalCard?.instanceId;
   const source=allOf(state,'Battlefield').find(c=>c.instanceId===sourceId&&!c.phasedOut);
   const creatureSource=!!source&&/\bcreature\b/i.test(effectiveTypeLine(source,statics));

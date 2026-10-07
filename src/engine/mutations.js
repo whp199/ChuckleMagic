@@ -5839,17 +5839,24 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const seat = mut.seat, name = mut.sourceName || resolvingCard?.name || 'Draw';
           if (!liveSeats(updated).includes(seat)) break;
           const amount = Math.max(1, Number(mut.amount) || 1);
+          // EDHREC cluster 355 — Gix, Yawgmoth Praetor: "may pay N life. If
+          // they do, they draw" — a life total below the cost cannot pay it.
+          const lifeCost = Math.max(0, Number(mut.lifeCost) || 0), life = Number(updated[zoneKey(seat, 'Life')]) || 0;
+          if (lifeCost > life) { logs.push(`"${name}": ${labelFor(seat)} can't pay ${lifeCost} life.`); break; }
+          const pay = lifeCost ? `pay ${lifeCost} life and ` : '';
           if (mut.accepted === undefined && seatIsHuman(updated, seat) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
             updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'options', controller: seat, who: seat, audience: seat, sourceCardName: name,
-              choiceLabel: 'Draw?', choiceNote: `"${name}": you may draw ${amount === 1 ? 'a card' : `${amount} cards`}.`, labels: [amount === 1 ? 'Draw a card' : `Draw ${amount} cards`, 'Decline'],
+              choiceLabel: 'Draw?', choiceNote: `"${name}": you may ${pay}draw ${amount === 1 ? 'a card' : `${amount} cards`}.`, labels: [lifeCost ? `Pay ${lifeCost} life and draw` : amount === 1 ? 'Draw a card' : `Draw ${amount} cards`, 'Decline'],
               min: 1, max: 1, resumeKey: 'offeredDraw', remainingSeats: [], answers: [],
               payload: { controller: seat, mutation: { ...mut }, continuations: [], previousStack: state.stack || [], sourceName: name } };
             logs.push(`"${name}": ${labelFor(seat)} may draw ${amount === 1 ? 'a card' : `${amount} cards`}.`);
             break;
           }
-          const take = mut.accepted ?? ((updated[zoneKey(seat, 'Library')] || []).length > amount);
+          // An engine seat pays life for a card while it keeps 10 or more.
+          const take = mut.accepted ?? ((updated[zoneKey(seat, 'Library')] || []).length > amount && (!lifeCost || life - lifeCost >= 10));
           if (!take) { logs.push(`"${name}": ${labelFor(seat)} declines to draw.`); break; }
-          updated = applyMutations({ ...updated, logHistory: logs.splice(0) }, [{ type: 'DRAW_CARDS', controller: seat, amount }], seat, { ...ctx, resolvingCard: null });
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0) }, [...(lifeCost ? [{ type: 'CHANGE_LIFE', target: seat, amount: -lifeCost }] : []),
+            { type: 'DRAW_CARDS', controller: seat, amount }], seat, { ...ctx, resolvingCard: null });
           logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
           break;
         }

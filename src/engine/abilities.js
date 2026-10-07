@@ -3809,6 +3809,12 @@ const EFFECT_TEMPLATES = [
   // Doll), "that creature's controller" (Repercussion), "each creature that
   // player controls" (Balefire Dragon). "It" is the trigger's subject — the
   // commander, the enchanted creature — which deals the damage.
+  // EDHREC cluster 355 — and a power floor on the source (Vincent, Vengeful
+  // Atoner's Chaos: "… to each other opponent if Vincent's power is 7 or greater").
+  {
+    re: /^(it|this creature) deals that much damage to (each other opponent|each opponent) if (?:its|this creature['’]s|[A-Z][\w'’ ,-]*?['’]s) power is (\d+) or greater\.?$/,
+    build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: m[2].toLowerCase(), minSourcePower: Number(m[3]), ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
+  },
   {
     re: /^(it|this creature|this permanent|this enchantment|this artifact) deals that much damage to (target opponent|target player|each opponent|each player|you|each other opponent|the chosen player|that creature['\u2019]s controller|each creature that player controls)\.?$/i,
     build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: m[2].toLowerCase().replace('\u2019', "'"), ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
@@ -4263,6 +4269,12 @@ const EFFECT_TEMPLATES = [
       ...(m[5] ? { poison: toCount(m[5]) ?? 1 } : {}),
       ...(m[6] ? { lifeLoss: Number(m[6]) } : {})
     })
+  },
+  // EDHREC cluster 355 — a token of an artifact type (The Cabbage Merchant's
+  // "sacrifice a Food token"): one of its controller's own.
+  {
+    re: /^sacrifice an? (Food|Treasure|Clue|Blood|Map|Powerstone) token\.?$/i,
+    build:m=>({kind:'keepSacrifice',sacrifice:1,filter:`${m[1].toLowerCase()} token`,scope:'own'})
   },
   {
     re: /^sacrifice (one|two|three|\d+) (land|creature|artifact|enchantment|permanent)s?\.?$/i,
@@ -12274,6 +12286,11 @@ const splitTriggerClause = (clause, card) => {
   // EDHREC cluster 324 — Spawning Kraken: "a Kraken, Leviathan, Octopus, or
   // Serpent you control" — the subtype list's commas are not the boundary.
   masked = masked.replace(/^[Ww]henever an? (?:[A-Z][\w-]+, )+or [A-Z][\w-]+ you control\b/, (m) => m.replace(/,/g, '\u0001'));
+  // EDHREC cluster 355 — Harsh Mentor: "Whenever an opponent activates an
+  // ability of an artifact, creature, or land on the battlefield, if it isn't
+  // a mana ability, …" — the type list and the mana-ability qualifier are the
+  // trigger's own (activationTriggerOf reads both).
+  masked = masked.replace(/^whenever (?:you|an opponent|a player) activates? an ability of an? (?:[a-z]+, )+or [a-z]+(?: on the battlefield)?, if it isn['’]t a mana ability\b/i, (m) => m.replace(/,/g, '\u0001'));
   const idx = masked.indexOf(',');
   if (idx === -1) return null;
   return {
@@ -13236,6 +13253,10 @@ const classifyClause = (clause, card, index) => {
     if (selfEntry && namesCard(selfEntry[1],card) && /\{X\}/i.test(card?.manaCost||'')) {
       triggeredEffects = bindCostXTokens(triggeredEffects,'entryX').map(e => rebindCostX(e, 'entryX'));
     }
+    // EDHREC cluster 355 — Gix, Yawgmoth Praetor: the damaging creature's
+    // controller is offered a card for life (OFFER_DRAW with a life cost).
+    const lifeForDraw=/^its controller may pay (\d+) life\. If they do, they draw (a|one|two) cards?\.?$/i.exec(effectText);
+    if(lifeForDraw)triggeredEffects=[{kind:'offeredLifeDraw',life:Number(lifeForDraw[1]),amount:toCount(lifeForDraw[2])??1,raw:effectText}];
     const powerBranch=/^draw a card if its power is (\d+) or greater\. Otherwise, put (one|two|three|\d+) \+1\/\+1 counters? on it\.?$/i.exec(effectText);
     if(powerBranch)triggeredEffects=[{kind:'entryPowerBranch',minPower:Number(powerBranch[1]),draw:1,counters:toCount(powerBranch[2]),raw:effectText}];
     const powerTokens=/^put a \+1\/\+1 counter on it, then create a number of (.+?) tokens equal to (.+?)['’]s power\.?$/i.exec(effectText);
@@ -17728,7 +17749,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // EDHREC cluster 288 — and Resurrection Orb's delayed return
 // ('returnSubjectNextEndStep'): a death trigger, stacked beside the others
 // the same death raised (Fiendlash's), never resolved inside the SBA.
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','routeOtherBottom','counterKindAgain','commanderFromCommandZone'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -19410,6 +19431,11 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       // EDHREC cluster 352 — Heartwood Storyteller: each opponent of the
       // caster is offered the card (OFFER_DRAW asks a human, in turn order).
+      // EDHREC cluster 355 — Gix: the subject's controller may pay life for a card.
+      case 'offeredLifeDraw':
+        if (state && ctx.subjectController && !isEliminated(state, ctx.subjectController))
+          out.push({ type: 'OFFER_DRAW', seat: ctx.subjectController, amount: e.amount, lifeCost: e.life, sourceName: sourceCard?.name || null });
+        break;
       case 'offeredDrawEach':
         if (state && ctx.subjectController) apnapOrder(state).filter(seat => seat !== ctx.subjectController && !isEliminated(state, seat))
           .forEach(seat => out.push({ type: 'OFFER_DRAW', seat, amount: e.amount, sourceName: sourceCard?.name || null }));
@@ -20830,6 +20856,8 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.amount === 'X' && dmgXFrom && countedX === 0) { logX0(); break; }
         const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : e.amount === 'sourcePower' ? livePower() : e.amount === 'X' && dmgXFrom ? countedX : Number(e.amount);
         if (!Number.isFinite(dmgAmount) || (e.amount === 'thatMuch' && !(dmgAmount > 0))) break;
+        // EDHREC cluster 355 — Vincent's Chaos: only at or above the power floor.
+        if (Number.isFinite(e.minSourcePower) && livePower() < e.minSourcePower) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The source'}" has power below ${e.minSourcePower} — no damage is dealt.` }); break; }
         if (e.amount === 'sourcePower' && dmgAmount <= 0) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The source'}" has no power — no damage is dealt.` }); break; }
         // EDHREC cluster 141 — "IT deals that much damage": the trigger's
         // subject (Kediss's commander, Super State's and Pain for All's

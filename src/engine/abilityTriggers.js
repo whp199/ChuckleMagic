@@ -52,6 +52,22 @@ const typeOf = (card,state=null) => lower(state?effectiveTypeLine(card,computeSt
  * is a land ETB seen by an observer, so it must be tested before the generic
  * "enters" case, and combat damage before the bare "deals damage".
  */
+// EDHREC cluster 355 — "Whenever an opponent activates an ability of a
+// creature or land that isn't a mana ability" (Runic Armasaur), "… of an
+// artifact, creature, or land on the battlefield, if it isn't a mana
+// ability" (Harsh Mentor), "Whenever you activate a ninjutsu ability"
+// (Satoru Umezawa). Mana abilities never raise the event (events.js
+// emitActivatedAbility). Rings of Brighthearth's bare "an ability" is its
+// copy module's (activationCopyOf) and not read here. {who, types, keyword}
+// or null.
+export const ACTIVATION_TRIGGER_RE = /^whenever (you|an opponent|a player) activates? (?:an ability of (?:an? )?((?:artifact|creature|land|planeswalker|enchantment)(?:,? (?:or )?(?:artifact|creature|land|planeswalker|enchantment))*)(?: on the battlefield)?(?:,? (?:that|if it) isn['’]t a mana ability)?|a ([a-z]+) ability)$/i;
+export const activationTriggerOf = (trigger) => {
+  const m = String(trigger || '').trim().match(ACTIVATION_TRIGGER_RE);
+  if (!m) return null;
+  return { who: m[1].toLowerCase() === 'you' ? 'you' : m[1].toLowerCase() === 'an opponent' ? 'opponent' : 'any',
+    types: m[2] ? m[2].toLowerCase().split(/,? (?:or )?|, /).map(t => t.trim()).filter(Boolean) : null, keyword: m[3] ? m[3].toLowerCase() : null };
+};
+
 const EVENT_PATTERNS = [
   // EDHREC cluster 152 — Bronze Bombshell's state trigger (CR 603.8), checked
   // with the state-based actions (engine/sba.js), and Coveted Jewel's once-a-
@@ -179,6 +195,9 @@ const EVENT_PATTERNS = [
   // discard/draw rules below cannot claim this ahead of it either way.
   [/when(?:ever)? you cycle this card/i, 'cycle'],
   [/whenever you activate a boast ability/i, 'boasted'],
+  // EDHREC cluster 355 — an activated ability that isn't a mana ability
+  // (Runic Armasaur, Harsh Mentor) or one keyword's (Satoru Umezawa's ninjutsu).
+  [ACTIVATION_TRIGGER_RE, 'abilityActivated'],
   // EDHREC cluster 238 — "Whenever you collect evidence".
   [/^whenever you collect evidence$/i, 'collectEvidence'],
   // EDHREC cluster 239 — Wiretapping: the first draw of the controller's own draw step.
@@ -702,6 +721,22 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   // EDHREC cluster 256 — "Whenever you win a clash": its controller's.
   if (eventType === 'clashWon') return subjectController === controller;
+  // EDHREC cluster 355 — an activation: whose it is, what it is an ability of
+  // (a permanent on the battlefield), and its keyword.
+  if (eventType === 'abilityActivated') {
+    const shape = activationTriggerOf(ability.trigger);
+    if (!shape) return false;
+    if (shape.who === 'you' && subjectController !== controller) return false;
+    if (shape.who === 'opponent' && (!subjectController || subjectController === controller)) return false;
+    const payload = ctx.payload || ctx;
+    if (shape.keyword && String(payload.keyword || '').toLowerCase() !== shape.keyword) return false;
+    if (shape.types) {
+      if (payload.sourceZone !== 'battlefield' || !subject) return false;
+      const line = effectiveTypeLine(subject, ctx.state && computeStatics(ctx.state)).toLowerCase();
+      if (!shape.types.some(t => new RegExp(`\\b${t}\\b`).test(line))) return false;
+    }
+    return true;
+  }
   // EDHREC cluster 287 — "Whenever you win a coin flip" is its controller's;
   // "Whenever a player wins a coin flip" (Okaun, Zndrsplt) is anyone's.
   if (eventType === 'coinFlipWon') return /^whenever a player wins\b/i.test(ability.trigger || '') || subjectController === controller;

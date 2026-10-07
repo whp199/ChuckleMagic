@@ -4,7 +4,8 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster354';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-354-358', fixtures: ['edhrec-equipment-354'] });
+const t = await openTable({ scenario: 'keywords-354-358', fixtures: ['edhrec-equipment-354', 'edhrec-activations-355'] });
+const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -33,4 +34,32 @@ try {
   assert.equal(s.playerLife, 40, 'the human took none');
   await shot('354-rod');
   console.log("PASS 354b: Black Mage's Rod and Mjölnir — the human's Hill Giant deals 1 damage to each opponent for their Sol Ring, doubled to 2.");
+
+  // 355a — Harsh Mentor (the AI's): the human activates Mind Stone's draw and
+  // takes 2 damage; its mana ability would not have triggered it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Mind Stone'], mana: { C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Harsh Mentor'] } });
+  await t.cdp.evaluate(`window.__chuckle.do.activate('Mind Stone');`);
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind!=='abilityPicker')return !!window.__chuckle.state.stack.length;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/Draw a card/i.test(b.textContent));if(!b)return false;b.click();return true;`, 8000, 'the draw ability');
+  await walk(`!s.stack.length&&s.playerLife===38&&s.playerHand.length===1`, 'the damage');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Mind Stone'), 'Mind Stone was sacrificed');
+  await shot('355-mentor');
+  console.log("PASS 355a: Harsh Mentor — the human activates Mind Stone's draw ability and takes 2 damage from the AI's Harsh Mentor.");
+
+  // 355b — Gix, Yawgmoth Praetor: the human's Grizzly Bears connects with the
+  // AI, and the human pays 1 life to draw a card.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Gix, Yawgmoth Praetor', 'Grizzly Bears'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("attack('Grizzly Bears','ai')");
+  await walk(`p?.kind==='resolutionChoice'&&/Gix/.test(p.sourceCardName||'')`, 'the offer');
+  await shot('355-gix');
+  await t.cdp.evaluate('window.__chuckle.do.resolutionChoice(0);');
+  await walk(`!s.stack.length&&!p&&s.playerHand.length===1`, 'the draw');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerLife, 39, 'paid 1 life');
+  assert.equal(s.aiLife, 38, 'the Bears connected');
+  console.log('PASS 355b: Gix, Yawgmoth Praetor — the human\'s Grizzly Bears connects, and the human pays 1 life to draw a card.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
