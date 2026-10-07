@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.77.0 — Backgrounds and Bodyguards (2026-10-07).** [The release
+notes](milestones/backgrounds-and-bodyguards-0770.md): clusters 364 (damage
+redirected and prevented), 365 (Backgrounds), 366 (attack payoffs, part two),
+367 (deaths and sacrifices) and 368 (Auras). Validation: 16,207 passing tests
+plus one expected failure across 925 files. All ten browser flows pass; every
+cluster's four-seat Practice game passed with zero stalls or validator
+refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. The coverage comparisons have no card or ability
+regressions. The top 5,000 goes from 4,353 to 4,372 executable buckets and
+from 8,792 to 8,829 served rows. The fixed top 1,000 has 995/1,000 executable
+buckets and 1,822/1,822 served rows; the top 3,000 has 2,807/3,000 and
+5,539/5,903; the presets 547/553 and 988/993; the supplied corpus 302/310 and
+557/584. Publication status is in release/STATUS-0.77.0.md. Next: clusters
+369–373 toward 0.78.0.
+
 **Development checkpoint after 0.76.0: cluster 368 — Auras (2026-10-07).**
 [The milestone](milestones/edhrec-auras-368.md): Pemmin's Aura grants flying
 and shroud to its creature, Light of Promise grows its creature as its

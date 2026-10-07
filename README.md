@@ -10,7 +10,22 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.76.0 — Clones and Counters** brings hexproof from a quality
+Version **0.77.0 — Backgrounds and Bodyguards** brings damage dealt to a
+creature instead and damage prevented with a payoff (Pariah, With Great Power
+. . ., Pariah's Shield, Ancient Adamantoise, Fiendish Duo, Temple Altisaur,
+Anti-Venom, Horrifying Healer, Angel of Suffering); Backgrounds that grant
+their abilities to their controller's commanders (Inspiring Leader, Agent of
+the Iron Throne, Guild Artisan, Folk Hero, Passionate Archaeologist); more
+attack payoffs (Valley Rotcaller, Big Mother Mouser, Level Up, Terisian
+Mindbreaker, Kellan, Inquisitive Prodigy, Finneas, Ace Archer, Blossoming
+Bogbeast, MacCready, Lamplight Mayor, Aclazotz, Deepest Betrayal, Paladin
+Class); death and sacrifice payoffs (Garna, Bloodfist of Keld, Vincent
+Valentine, Blowfly Infestation, Marchesa, the Black Rose, Baloth Prime); and
+Auras that grant abilities (Pemmin's Aura, Light of Promise, Well Rested,
+Idolized, Martial Impetus) ([release
+notes](docs/milestones/backgrounds-and-bodyguards-0770.md)).
+
+Version 0.76.0 — Clones and Counters brought hexproof from a quality
 (Elenda, Saint of Dusk, Volatile Stormdrake, Breaker of Creation, Dragonfire
 Blade) with "Equip commander" and "Equip planeswalker" (Commander's Plate,
 Luxior, Giada's Gift); combat damage by toughness (Assault Formation, Felothar
@@ -291,9 +306,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.76.0 includes Commander rules clusters 109–363, the card menu, the
+Version 0.77.0 includes Commander rules clusters 109–368, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/clones-and-counters-0760.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/backgrounds-and-bodyguards-0770.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

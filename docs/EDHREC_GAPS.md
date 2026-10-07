@@ -1,13 +1,13 @@
 # EDHREC gap audit
 
-The latest [0.76.0 audit](milestones/clones-and-counters-0760.md) covers
-clusters 359–363: hexproof from, damage by toughness, counters spent and
-counted, attack payoffs and clones with exceptions. The fixed top 1,000 still
-serves every row: 1,822/1,822 served rows and 995/1,000 executable buckets.
-The historical inventory below is the cluster 148 checkpoint; use a fresh
-coverage report to select the next batch, 364–368. Of the whole-pool keyword
-survey, mutate, craft and splice remain; the other batches come from the
-top-3,000 and top-5,000 dead rows grouped by mechanism.
+The latest [0.77.0 audit](milestones/backgrounds-and-bodyguards-0770.md)
+covers clusters 364–368: damage redirected and prevented, Backgrounds, attack
+payoffs, deaths and sacrifices, and Auras. The fixed top 1,000 still serves
+every row: 1,822/1,822 served rows and 995/1,000 executable buckets. The
+historical inventory below is the cluster 148 checkpoint; use a fresh coverage
+report to select the next batch, 369–373. Of the whole-pool keyword survey,
+mutate, craft and splice remain; the other batches come from the top-3,000 and
+top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 
