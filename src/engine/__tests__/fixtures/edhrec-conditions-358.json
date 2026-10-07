@@ -1,0 +1,416 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Voice of the Blessed",
+      "typeLine": "Creature — Spirit Cleric",
+      "rulesText": "Whenever you gain life, put a +1/+1 counter on this creature.\nAs long as this creature has four or more +1/+1 counters on it, it has flying and vigilance.\nAs long as this creature has ten or more +1/+1 counters on it, it has indestructible.",
+      "manaCost": "{W}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Essence Channeler",
+      "typeLine": "Creature — Bat Cleric",
+      "rulesText": "As long as you've lost life this turn, this creature has flying and vigilance.\nWhenever you gain life, put a +1/+1 counter on this creature.\nWhen this creature dies, put its counters on target creature you control.",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Elenda, Saint of Dusk",
+      "typeLine": "Legendary Creature — Vampire Knight",
+      "rulesText": "Lifelink, hexproof from instants\nAs long as your life total is greater than your starting life total, Elenda gets +1/+1 and has menace. Elenda gets an additional +5/+5 as long as your life total is at least 10 greater than your starting life total.",
+      "manaCost": "{2}{W}{B}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Lifelink",
+        "Hexproof from",
+        "Hexproof"
+      ],
+      "colors": [
+        "B",
+        "W"
+      ],
+      "colorIdentity": [
+        "B",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Angelic Field Marshal",
+      "typeLine": "Creature — Angel",
+      "rulesText": "Flying\nLieutenant — As long as you control your commander, this creature gets +2/+2 and creatures you control have vigilance.",
+      "manaCost": "{2}{W}{W}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Lieutenant"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Dion, Bahamut's Dominant // Bahamut, Warden of Light",
+      "typeLine": "Legendary Creature — Human Noble Knight",
+      "rulesText": "Dragonfire Dive — During your turn, Dion and other Knights you control have flying.\nWhen Dion enters, create a 2/2 white Knight creature token.\n{4}{W}{W}, {T}: Exile Dion, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.",
+      "manaCost": "{3}{W}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Dragonfire Dive",
+        "Flying",
+        "Transform"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "(As this Saga enters and after your draw step, add a lore counter.)\nI, II — Wings of Light — Put a +1/+1 counter on each other creature you control. Those creatures gain flying until end of turn.\nIII — Gigaflare — Destroy target permanent. Exile Bahamut, then return it to the battlefield (front face up).\nFlying",
+      "cardFaces": [
+        {
+          "name": "Dion, Bahamut's Dominant",
+          "keywords": [
+            "Dragonfire Dive",
+            "Flying",
+            "Transform"
+          ],
+          "typeLine": "Legendary Creature — Human Noble Knight",
+          "rulesText": "Dragonfire Dive — During your turn, Dion and other Knights you control have flying.\nWhen Dion enters, create a 2/2 white Knight creature token.\n{4}{W}{W}, {T}: Exile Dion, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.",
+          "manaCost": "{3}{W}",
+          "colors": [
+            "W"
+          ],
+          "power": "3",
+          "toughness": "3"
+        },
+        {
+          "name": "Bahamut, Warden of Light",
+          "keywords": [
+            "Flying",
+            "Transform"
+          ],
+          "typeLine": "Legendary Enchantment Creature — Saga Dragon",
+          "rulesText": "(As this Saga enters and after your draw step, add a lore counter.)\nI, II — Wings of Light — Put a +1/+1 counter on each other creature you control. Those creatures gain flying until end of turn.\nIII — Gigaflare — Destroy target permanent. Exile Bahamut, then return it to the battlefield (front face up).\nFlying",
+          "manaCost": "",
+          "colors": [
+            "W"
+          ],
+          "power": "5",
+          "toughness": "5"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Yuna, Hope of Spira",
+      "typeLine": "Legendary Creature — Human Cleric",
+      "rulesText": "During your turn, Yuna and enchantment creatures you control have trample, lifelink, and ward {2}.\nAt the beginning of your end step, return up to one target enchantment card from your graveyard to the battlefield with a finality counter on it. (If a permanent with a finality counter on it would be put into a graveyard from the battlefield, exile it instead.)",
+      "manaCost": "{3}{G}{W}",
+      "cmc": 5,
+      "power": "3",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G",
+        "W"
+      ],
+      "colorIdentity": [
+        "G",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Toby, Beastie Befriender",
+      "typeLine": "Legendary Creature — Human Wizard",
+      "rulesText": "When Toby enters, create a 4/4 white Beast creature token with \"This token can't attack or block alone.\"\nAs long as you control four or more creature tokens, creature tokens you control have flying.",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Ozai, the Phoenix King",
+      "typeLine": "Legendary Creature — Human Noble",
+      "rulesText": "Trample, firebending 4, haste\nIf you would lose unspent mana, that mana becomes red instead.\nOzai has flying and indestructible as long as you have six or more unspent mana.",
+      "manaCost": "{2}{B}{B}{R}{R}",
+      "cmc": 6,
+      "power": "7",
+      "toughness": "7",
+      "loyalty": null,
+      "keywords": [
+        "Haste",
+        "Trample",
+        "Firebending"
+      ],
+      "colors": [
+        "B",
+        "R"
+      ],
+      "colorIdentity": [
+        "B",
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Knight of the White Orchid",
+      "typeLine": "Creature — Human Knight",
+      "rulesText": "First strike\nWhen this creature enters, if an opponent controls more lands than you, you may search your library for a Plains card, put it onto the battlefield, then shuffle.",
+      "manaCost": "{W}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "First strike"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Courser of Kruphix",
+      "typeLine": "Enchantment Creature — Centaur",
+      "rulesText": "Play with the top card of your library revealed.\nYou may play lands from the top of your library.\nLandfall — Whenever a land you control enters, you gain 1 life.",
+      "manaCost": "{1}{G}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Landfall"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Hill Giant",
+      "typeLine": "Creature — Giant",
+      "rulesText": "",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Serra Angel",
+      "typeLine": "Creature — Angel",
+      "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.74.0: cluster 358 — Conditions
+(2026-10-07).** [The milestone](milestones/edhrec-conditions-358.md): statics
+that hold while a condition does — counters on the creature (Voice of the
+Blessed), life lost this turn (Essence Channeler), life above the starting
+total (Elenda, Saint of Dusk), the commander out (Angelic Field Marshal),
+creature tokens (Toby, Beastie Befriender) and unspent mana (Ozai, the Phoenix
+King) — and, during their controller's turn, Dion, Bahamut's Dominant's and
+Yuna, Hope of Spira's grants to themselves and others. Top 3,000 unchanged;
+top 5,000 4,336 → 4,339 and 8,745 → 8,754. 16,023 passing tests plus one
+expected failure across 915 files; the browser drive and a four-seat Practice
+game (159 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: release 0.75.0.
+
 **Development checkpoint after 0.74.0: cluster 357 — Granted keywords
 (2026-10-07).** [The milestone](milestones/edhrec-grants-357.md): granted
 melee (Adriana, Captain of the Guard, Depthshaker Titan, Skyhunter Strike

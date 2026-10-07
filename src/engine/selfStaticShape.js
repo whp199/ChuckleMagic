@@ -10,9 +10,15 @@ export const devotionTypeOf=(card,line)=>{
  return m&&self(m[4],card)?{colors:[COLORS[m[1].toLowerCase()],...(m[2]?[COLORS[m[2].toLowerCase()]]:[])],min:COUNTS[m[3].toLowerCase()]??Number(m[3])}:null;
 };
 export const ownTurnKeywordsOf=(card,line)=>{
- const m=clean(line).match(/^(.+?) has (.+?) during your turn$/i);if(!m||!self(m[1],card))return null;
- const keywords=m[2].toLowerCase().split(/,\s*(?:and\s+)?|\s+and\s+/);
- return keywords.length&&keywords.every(k=>KEYWORDS.has(k))?keywords:null;
+ const text=clean(line).replace(/^[A-Z][A-Za-z'!,\- ]{0,44}—\s*/,'');
+ // EDHREC cluster 358 — and the leading form with the others beside it:
+ // "During your turn, Dion and other Knights you control have flying",
+ // "… Yuna and enchantment creatures you control have trample, lifelink, and
+ // ward {2}" (a ward cost reads as ward).
+ const m=text.match(/^(.+?) has (.+?) during your turn$/i)||text.match(/^during your turn, (.+?) and [^,]+? you control have (.+)$/i);
+ if(!m||!self(m[1],card))return null;
+ const keywords=m[2].toLowerCase().split(/,\s*(?:and\s+)?|\s+and\s+/).map(k=>k.replace(/^ward \{\d+\}$/,'ward'));
+ return keywords.length&&keywords.every(k=>KEYWORDS.has(k)||k==='ward')?keywords:null;
 };
 export const conditionalPrintedKeyword=(card,keyword)=>{
  if(!/during your turn/i.test(card?.rulesText||''))return false;

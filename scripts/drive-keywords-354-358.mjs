@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster354';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-354-358', fixtures: ['edhrec-equipment-354', 'edhrec-activations-355', 'edhrec-lords-356', 'edhrec-grants-357'] });
+const t = await openTable({ scenario: 'keywords-354-358', fixtures: ['edhrec-equipment-354', 'edhrec-activations-355', 'edhrec-lords-356', 'edhrec-grants-357', 'edhrec-conditions-358'] });
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
@@ -122,4 +122,35 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerBattlefield.find(c => c.name === 'Giant Spider').counters['+1/+1'], 1, 'a +1/+1 counter');
   console.log("PASS 357b: Spider-Punk — the human's Giant Spider enters with riot and takes a +1/+1 counter.");
+
+  // 358a — Elenda, Saint of Dusk: at 41 life the human's Elenda is a 5/5 with
+  // menace and lifelink; it connects with the AI for 5.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Elenda, Saint of Dusk'], life: 41, library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const elendaLife = s.aiLife;
+  await t.act("attack('Elenda, Saint of Dusk','ai')");
+  await t.act('holdAi(false)');
+  await walk(`s.aiLife===${elendaLife - 5}&&!s.stack.length`, 'the 5/5');
+  await t.act('holdAi(true)');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerLife, 46, 'lifelink');
+  await shot('358-elenda');
+  console.log("PASS 358a: Elenda, Saint of Dusk — above its starting life, the human's Elenda is a 5/5 and connects with the AI for 5, gaining 5.");
+
+  // 358b — Yuna, Hope of Spira: on the human's turn their Courser of Kruphix
+  // (an enchantment creature) has lifelink and trample; it connects for 2.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Yuna, Hope of Spira', 'Courser of Kruphix'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const yunaLife = [s.aiLife, s.playerLife];
+  await t.act("attack('Courser of Kruphix','ai')");
+  await t.act('holdAi(false)');
+  await walk(`s.aiLife===${yunaLife[0] - 2}&&!s.stack.length`, 'the Courser');
+  await t.act('holdAi(true)');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerLife, yunaLife[1] + 2, 'lifelink from Yuna');
+  console.log("PASS 358b: Yuna, Hope of Spira — on the human's turn their Courser of Kruphix has lifelink and connects with the AI for 2, gaining 2.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

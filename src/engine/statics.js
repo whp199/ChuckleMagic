@@ -315,6 +315,9 @@ const subjectWordMatches = (card, w, tl, changeling = false) => {
   const neg = /^non-?(.+)$/.exec(w);
   if (neg) return !subjectWordMatches(card, neg[1], tl, changeling);
   if (SUBJECT_QUALIFIERS.has(w)) return qualifierMatches(card, w);
+  // EDHREC cluster 358 — "creature tokens you control have flying" (Toby,
+  // Beastie Befriender): the plural qualifier.
+  if (w === 'tokens') return qualifierMatches(card, 'token');
   if (changeling && singularCandidates(w).some(cand => CREATURE_TYPES_LOWER.has(cand))) return true;
   return singularCandidates(w).some(cand => new RegExp(`\\b${escapeRe(cand)}\\b`).test(tl));
 };
@@ -1308,8 +1311,10 @@ const readConditionalGrants = (liveText) => {
     // its two parts. Not an Aura's or an Equipment's "enchanted/equipped
     // creature …": the attach path reads those, and "it" there would be the
     // attachment rather than the creature.
-    if (!count && !lead) {
-      const conditional = staticConditionOf(text);
+    // EDHREC cluster 358 — sentence by sentence: Elenda, Saint of Dusk prints
+    // two conditions on one line.
+    if (!count && !lead) for (const one of text.split(/\.\s+(?=[A-Z])/)) {
+      const conditional = staticConditionOf(one);
       if (conditional && !/^(?:enchanted|equipped|fortified)\b/i.test(conditional.sentence))
         (splitSelfAndOthers(conditional.sentence) || [conditional.sentence])
           .forEach(sentence => out.push({ zone: 'Battlefield', text: sentence, condition: conditional.condition }));
@@ -2180,10 +2185,15 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // Dragon's Rage Channeler's "… and attacks each combat if able".
         const self = zone === 'Battlefield' ? selfStaticOf(sentence, source) : null;
         if (self) {
+          // EDHREC cluster 358 — a ward cost among them ("Yuna has trample,
+          // lifelink, and ward {2}") is the keyword's parameter.
+          const ward = self.keywordText?.match(/,?\s*(?:and\s+)?\bward \{(\d+)\}/i);
+          const keywordText = ward ? self.keywordText.replace(ward[0], '').trim() : self.keywordText;
           // All of it or none of it: a keyword this map cannot express refuses the sentence.
-          if (self.keywordText && !wholeKeywordTail(self.keywordText)) return;
-          const kws = self.keywordText ? expressibleKeywords(self.keywordText, parseKeywords(self.keywordText)) : [];
+          if (keywordText && !wholeKeywordTail(keywordText)) return;
+          const kws = keywordText ? expressibleKeywords(keywordText, parseKeywords(keywordText)) : [];
           const rec = ensure(source.instanceId);
+          if (ward) grantParams(rec, { ward: Number(ward[1]) }, source);
           rec.powerDelta += self.power;
           rec.toughnessDelta += self.toughness;
           grantKeywords(rec, kws, source);

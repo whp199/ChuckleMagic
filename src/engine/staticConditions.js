@@ -38,11 +38,19 @@ const CONDITIONS = [
   [/^(?:this creature|it) entered this turn$/i, () => ({ kind: 'selfEnteredThisTurn' })],
   // EDHREC cluster 252 — "As long as this creature is renowned, it has menace."
   [/^(?:this creature|it) is renowned$/i, () => ({ kind: 'selfRenowned' })],
-  [new RegExp(`^it has ${N} or more \\+1\\/\\+1 counters on it$`, 'i'), m => ({ kind: 'selfCounters', counterType: '+1/+1', min: num(m[1]) })],
+  // EDHREC cluster 358 — and "this creature has four or more …" (Voice of the Blessed).
+  [new RegExp(`^(?:it|this creature) has ${N} or more \\+1\\/\\+1 counters on it$`, 'i'), m => ({ kind: 'selfCounters', counterType: '+1/+1', min: num(m[1]) })],
   // EDHREC cluster 253 — "as long as it has a +1/+1 counter on it" (Chaos Imps).
   [/^it has an? \+1\/\+1 counter on it$/i, () => ({ kind: 'selfCounters', counterType: '+1/+1', min: 1 })],
   [new RegExp(`^you control ${N} or more (artifacts|creatures|enchantments|lands)$`, 'i'), m => ({ kind: 'controlCount', min: num(m[1]), type: m[2].toLowerCase().slice(0, -1) })],
   [/^you control your commander$/i, () => ({ kind: 'controlsCommander' })],
+  // EDHREC cluster 358 — Essence Channeler, Elenda, Saint of Dusk, Toby, Beastie
+  // Befriender, Ozai, the Phoenix King.
+  [/^you['’]ve lost life this turn$/i, () => ({ kind: 'lostLifeThisTurn' })],
+  [/^your life total is greater than your starting life total$/i, () => ({ kind: 'lifeOverStarting', n: 1 })],
+  [new RegExp(`^your life total is at least ${N} greater than your starting life total$`, 'i'), m => ({ kind: 'lifeOverStarting', n: num(m[1]) })],
+  [new RegExp(`^you control ${N} or more creature tokens$`, 'i'), m => ({ kind: 'creatureTokensAtLeast', min: num(m[1]) })],
+  [new RegExp(`^you have ${N} or more unspent mana$`, 'i'), m => ({ kind: 'unspentManaAtLeast', n: num(m[1]) })],
   [/^an opponent controls an? (planeswalker|creature|artifact|enchantment)$/i, m => ({ kind: 'opponentControls', type: m[1].toLowerCase() })],
   // EDHREC cluster 282 — "As long as it's your turn, …" (and "During your turn, …", staticConditionOf).
   [/^it['’]s your turn$/i, () => ({ kind: 'yourTurn' })],
@@ -115,6 +123,9 @@ export const staticConditionHolds = (condition, state, side, source) => {
     case 'selfCounters': return (normalizeCounters(source || {})[condition.counterType] || 0) >= condition.min;
     case 'controlCount': return fieldOf(state, side).filter(c => typeRe(condition.type).test(c.typeLine || '')).length >= condition.min;
     case 'controlsCommander': return fieldOf(state, side).some(c => c.isCommander && (c.owner ?? side) === side);
+    case 'lostLifeThisTurn': return (Number(state.lifeLostThisTurn?.[side]) || 0) > 0;
+    case 'creatureTokensAtLeast': return fieldOf(state, side).filter(c => c.isToken && /\bcreature\b/i.test(c.typeLine || '')).length >= condition.min;
+    case 'unspentManaAtLeast': return ['W', 'U', 'B', 'R', 'G', 'C'].reduce((n, k) => n + (Number(state[zoneKey(side, 'ManaPool')]?.[k]) || 0), 0) >= condition.n;
     case 'opponentControls': return seatsOf(state).some(s => s !== side && !isEliminated(state, s) &&
       fieldOf(state, s).some(c => typeRe(condition.type).test(c.typeLine || '')));
     default: return false;
@@ -152,7 +163,8 @@ const readSelfStatic = (sentence, source) => {
   // requirement's own wording, not a condition.
   if (/\b(?:unless|while|except|during)\b|\bif\b(?! able\b)/i.test(subject[1])) return null;
   let rest = subject[1], power = 0, toughness = 0, mustAttack = false, keywordText = '';
-  const pt = rest.match(/^gets ([+-]\d+)\/([+-]\d+)(.*)$/i);
+  // EDHREC cluster 358 — "Elenda gets an additional +5/+5" adds to the line above it.
+  const pt = rest.match(/^gets (?:an additional )?([+-]\d+)\/([+-]\d+)(.*)$/i);
   if (pt) { power = Number(pt[1]); toughness = Number(pt[2]); rest = pt[3]; }
   rest = rest.replace(/^,?\s*(?:and\s+)?/i, '');
   const attack = /,?\s*(?:and\s+)?attacks each combat if able$/i;
@@ -168,6 +180,15 @@ const readSelfStatic = (sentence, source) => {
 /** "this creature gets +2/+2 and other creatures you control get +2/+2 and
  * have trample" (Thunderfoot Baloth): the self part and the lord part. */
 export const splitSelfAndOthers = (sentence) => {
-  const m = String(sentence || '').trim().replace(/\.$/, '').match(/^(this creature gets [+-]\d+\/[+-]\d+) and (other creatures you control get .+)$/i);
-  return m ? [m[1], m[2]] : null;
+  const t = String(sentence || '').trim().replace(/\.$/, '');
+  const m = t.match(/^(this creature gets [+-]\d+\/[+-]\d+) and (other creatures you control get .+)$/i);
+  if (m) return [m[1], m[2]];
+  // EDHREC cluster 358 — "this creature gets +2/+2 and creatures you control
+  // have vigilance" (Angelic Field Marshal); "Dion and other Knights you
+  // control have flying", "Yuna and enchantment creatures you control have
+  // trample, …": the named card's own grant and the others'.
+  const have = t.match(/^(this creature gets [+-]\d+\/[+-]\d+) and ((?:other )?creatures you control have .+)$/i);
+  if (have) return [have[1], have[2]];
+  const both = t.match(/^(this creature|[A-Z][\w'’-]*(?: [A-Z][\w'’-]*)*) and ((?:other )?[\w ]+? you control) have (.+)$/);
+  return both ? [`${both[1]} has ${both[3]}`, `${both[2]} have ${both[3]}`] : null;
 };
