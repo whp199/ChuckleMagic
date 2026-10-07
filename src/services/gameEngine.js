@@ -28,7 +28,7 @@ import { stripUntilEndOfTurn } from '../engine/temporary';
 import { clearPlayerProtection, clearPlayerHexproof } from '../engine/playerProtection';
 import { phaseInFor } from '../engine/phasing';
 import { computeStatics, hasLostAllAbilities, skipsDrawStep, expireCastLocks, effectiveStats } from '../engine/statics';
-import { effectiveTypeLine } from '../engine/replacements';
+import { effectiveTypeLine, KEEPS_DAMAGE_LINE } from '../engine/replacements';
 import { cardColors } from '../engine/colors';
 import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapsAllColorsOf, untapLockClassOf } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
@@ -518,9 +518,15 @@ const sameFields = (a, b) => {
  * residue — the teardown always clones, so identity has to be restored here
  * for `mapKeepingIdentity` to see an untouched pile.
  */
+// EDHREC cluster 364 — Ancient Adamantoise: "Damage isn't removed from this
+// creature during cleanup steps." (CR 514.2's exception), read at the sweep.
 const stripResidue = (card) => {
   // EDHREC cluster 338 — keeping what lasts until a player's next turn.
   const clean = stripUntilEndOfTurn(card, { keepNextTurn: true });
+  if (card.damageMarked > 0 && String(card.rulesText || '').split('\n').some(line => KEEPS_DAMAGE_LINE.test(line.trim()))) {
+    clean.damageMarked = card.damageMarked;
+    if (card.damageDeathtouch) clean.damageDeathtouch = true;
+  }
   return sameFields(clean, card) ? card : clean;
 };
 

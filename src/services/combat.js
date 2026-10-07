@@ -681,10 +681,13 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     // correctly keeps applying.
     const live = damageReplacements.filter(r => !dead.has(r.sourceInstanceId));
     if (live.length === 0) return { amount: event.amount, notes: [] };
-    const res = replaceDamageAmount(null, { ...event, isCombat: true }, live,{...replacementChoiceContext,step:stepFilter||'normal'});
+    const res = replaceDamageAmount(null, { ...event, isCombat: true, sourceDeathtouch: !!event.sourceCard && kwOf(event.sourceCard, 'deathtouch') }, live,{...replacementChoiceContext,step:stepFilter||'normal'});
     if(res.choice)replacementChoices.push(res.choice);
     if(res.preventionRewards)preventionRewards.push(...res.preventionRewards);
     res.notes.forEach(n => events.push(n));
+    // EDHREC cluster 364 — damage dealt to a creature instead (Pariah) is
+    // dealt by the redirect payoff's DAMAGE_CREATURE, whose hit carries the
+    // source's lifelink (mutations.js) — nothing to credit here.
     return res;
   };
   let damageToDefender = 0;

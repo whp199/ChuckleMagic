@@ -9,7 +9,11 @@
 //                     or to a noncreature source's controller; Deflecting
 //                     Palm (`toController`): to the source's controller;
 //   preventedEvent    damage to a player was prevented: the event Selfless
-//                     Squire's trigger reads.
+//                     Squire's trigger reads;
+//   selfMill          EDHREC cluster 364 — Angel of Suffering: its controller
+//                     mills `factor` times that many cards;
+//   redirect          Pariah, Ancient Adamantoise: the damage dealt to the
+//                     creature instead, from the same source.
 // A one-shot shield (Deflecting Palm's "the next time") is used up by its
 // payoff (`consume`). A LEAF but for seats.js.
 import { findPermanent, opponentsOf, isEliminated, seatsOf } from './seats';
@@ -24,6 +28,15 @@ export const preventionRewardMutations = (state, reward) => {
     return e.targetCardId && findPermanent(state, e.targetCardId) ? [{ type: 'ADD_COUNTER', cardId: e.targetCardId, counterType: r.counterType || '+1/+1', amount: n }] : [];
   if (r.kind === 'opponentsMill')
     return opponentsOf(state, reward.controller).filter(live).map(seat => ({ type: 'MILL', controller: seat, amount: n }));
+  if (r.kind === 'selfMill')
+    return live(reward.controller) ? [{ type: 'MILL', controller: reward.controller, amount: n * (Number(r.factor) || 1) }] : [];
+  if (r.kind === 'redirect') {
+    const host = findPermanent(state, r.cardId)?.card;
+    if (!host || host.phasedOut || (r.enteredAt != null && (host.enteredAt ?? null) !== r.enteredAt)) return [];
+    return [{ type: 'DAMAGE_CREATURE', cardId: host.instanceId, amount: n, sourceName: e.sourceName || reward.source,
+      ...(e.sourceCard ? { sourceCard: e.sourceCard } : {}), sourceSide: e.sourceSide, ...(e.sourceDeathtouch ? { deathtouch: true } : {}),
+      ...(e.isCombat ? { combat: true } : {}) }];
+  }
   if (r.kind === 'reflect') {
     const back = { sourceCard: { ...source }, sourceSide: reward.controller };
     if (!r.toController && e.sourceIsCreature && e.sourceCardId && findPermanent(state, e.sourceCardId))

@@ -19,6 +19,7 @@ import {powerTriggerDoublerOf} from './powerStaticShape';
 import {scopedTriggerDoublers,hasScopedTriggerDoubler} from './triggerDoublerShape';
 import {getStats} from '../services/rules';
 import { zoneKey, asSeat, seatsOf, liveSeats, findPermanent, seatOfPermanent } from './seats';
+import { selfNamesOf } from './cardNames';
 // Replacement effects (CR 614). 0.5.0 B1.
 //
 // Deferred from 0.4.0, 0.4.2 and 0.4.3, each time as "structural work that
@@ -295,13 +296,41 @@ const STATIC_PREVENTION = [
   { re: /^if damage would be dealt to another creature you control, prevent that damage\. put a \+1\/\+1 counter on that creature for each 1 damage prevented this way\.?$/i,
     build: () => ({ mode: 'preventAll', scope: 'toOwnOtherCreatures', reward: { kind: 'countersOnTarget', counterType: '+1/+1' } }) },
   { re: /^if a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards\.?$/i,
-    build: () => ({ mode: 'preventAll', scope: 'fromOwnSourcesToOpponentPlayers', reward: { kind: 'opponentsMill' } }) }
+    build: () => ({ mode: 'preventAll', scope: 'fromOwnSourcesToOpponentPlayers', reward: { kind: 'opponentsMill' } }) },
+  // EDHREC cluster 364 — Anti-Venom's counters on itself and Angel of
+  // Suffering's mill of twice the damage (the creature's own name is read as
+  // "this creature").
+  { re: /^if damage would be dealt to this creature, prevent that damage and put that many \+1\/\+1 counters on (?:it|him|her|them)\.?$/i,
+    build: () => ({ mode: 'preventAll', scope: 'toSelf', reward: { kind: 'countersOnTarget', counterType: '+1/+1' } }) },
+  { re: /^if damage would be dealt to you, prevent that damage and mill twice that many cards\.?$/i,
+    build: () => ({ mode: 'preventAll', scope: 'playerOnly', reward: { kind: 'selfMill', factor: 2 } }) },
+  // EDHREC cluster 364 — Temple Altisaur: "prevent all but 1 of that damage"
+  // to another creature of a type its controller controls.
+  { re: /^if a source would deal damage to another ([a-z]+) you control, prevent all but (\d+) of that damage\.?$/i,
+    build: m => ({ mode: 'preventAllBut', keep: Number(m[2]), scope: 'toOwnOtherSubtype', subtype: m[1] }) },
+  // EDHREC cluster 364 — Fiendish Duo: double damage to an opponent (the player only).
+  { re: /^if a source would deal damage to an opponent, it deals double that damage to that player instead\.?$/i,
+    build: () => ({ mode: 'multiply', factor: 2, scope: 'toOpponentPlayers' }) }
 ];
+// EDHREC cluster 364 — damage dealt to a creature instead (CR 614.9):
+// Pariah, With Great Power . . . and Pariah's Shield send damage that would be
+// dealt to their controller to the creature they're attached to; Ancient
+// Adamantoise takes the damage that would be dealt to its controller and their
+// other permanents.
+const REDIRECT_TO_HOST = /^all damage that would be dealt to you is dealt to (?:enchanted|equipped) creature instead\.?$/i;
+// Ancient Adamantoise's other line, read by the cleanup sweep (services/gameEngine.js).
+export const KEEPS_DAMAGE_LINE = /^damage isn['’]?t removed from this creature during cleanup steps\.?$/i;
+const REDIRECT_TO_SELF = /^all damage that would be dealt to you and other permanents you control is dealt to this creature instead\.?$/i;
+// The card's own name in a line is "this creature" (Anti-Venom).
+const selfWords = (text, card) => {
+  const names = card ? selfNamesOf(card).filter(Boolean).sort((a, b) => b.length - a.length) : [];
+  return names.reduce((t, n) => t.split(n).join('this creature'), String(text || ''));
+};
 // EDHREC cluster 279 — "Whenever damage that would be dealt to you is
 // prevented" (Selfless Squire): a watcher, not a replacement; the layer
 // reports each prevention to its player as an event the trigger reads.
 const PREVENTION_WATCH = /(?:^|\n)whenever damage that would be dealt to you is prevented,/i;
-const staticPreventionLines = (text) => String(text || '').split('\n').map(line => line.trim())
+const staticPreventionLines = (text, card = null) => selfWords(text, card).split('\n').map(line => line.trim())
   .flatMap(line => STATIC_PREVENTION.map(entry => ({ entry, m: line.match(entry.re) })).filter(({ m }) => m).slice(0, 1));
 
 /**
@@ -544,11 +573,23 @@ export const collectReplacements = (state) => {
           event: 'damage', mode: 'preventAll', scope: 'toOwnAttackingArtifacts', combatOnly: true
         });
       }
-      staticPreventionLines(text).forEach(({ entry, m }, i) => {
+      staticPreventionLines(text, source).forEach(({ entry, m }, i) => {
         if (!entry.build) return;
         out.push({ id: `${source.instanceId}:staticPrevention${i}`, source: source.name, side,
           sourceInstanceId: source.instanceId, event: 'damage', ...entry.build(m) });
       });
+      // EDHREC cluster 364 — the redirections, to a host that is a creature on the battlefield.
+      for (const line of selfWords(text, source).split('\n').map(l => l.trim())) {
+        if (REDIRECT_TO_HOST.test(line) && source.attachedTo) {
+          const host = findPermanent(state, source.attachedTo)?.card;
+          if (host && !host.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(host, statics)))
+            out.push({ id: `${source.instanceId}:redirect`, source: source.name, side, sourceInstanceId: source.instanceId, event: 'damage',
+              mode: 'redirect', scope: 'playerOnly', reward: { kind: 'redirect', cardId: host.instanceId, enteredAt: host.enteredAt ?? null } });
+        }
+        if (REDIRECT_TO_SELF.test(line) && /\bcreature\b/i.test(effectiveTypeLine(source, statics)))
+          out.push({ id: `${source.instanceId}:redirectSelf`, source: source.name, side, sourceInstanceId: source.instanceId, event: 'damage',
+            mode: 'redirect', scope: 'toYouAndOtherPermanents', reward: { kind: 'redirect', cardId: source.instanceId, enteredAt: source.enteredAt ?? null } });
+      }
       if (PREVENTION_WATCH.test(text)) out.push({ id: `${source.instanceId}:preventionWatch`, source: source.name, side,
         sourceInstanceId: source.instanceId, event: 'damage', mode: 'preventionWatch' });
     });
@@ -689,6 +730,18 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
           });
       case 'toOpponents':
         return !!event.targetSide && event.targetSide !== r.side;
+      // EDHREC cluster 364 — the player only (Fiendish Duo).
+      case 'toOpponentPlayers':
+        return event.targetKind === 'player' && !!event.targetSide && event.targetSide !== r.side;
+      // Ancient Adamantoise: its controller and their other permanents.
+      case 'toYouAndOtherPermanents':
+        return event.targetSide === r.side && (event.targetKind === 'player' ||
+          (event.targetKind === 'permanent' && !!event.targetCard && event.targetCard.instanceId !== r.sourceInstanceId));
+      // Temple Altisaur: another creature of the type its controller controls.
+      case 'toOwnOtherSubtype':
+        return event.targetSide === r.side && event.targetKind === 'permanent' && !!event.targetCard &&
+          event.targetCard.instanceId !== r.sourceInstanceId &&
+          creatureTypeNames(event.targetCard, state && computeStatics(state)).some(t => String(t).toLowerCase() === String(r.subtype).toLowerCase());
       case 'toYou':
         return event.targetSide === r.side;
       case 'fromOwnCreatures':
@@ -777,9 +830,14 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
   // the counter family's additive-first, where more is what favours them.
   // EDHREC cluster 160 — Ojer Axonil's "equal to its power" last: raising a
   // total already raised by the others is the order that favours them.
+  // EDHREC cluster 364 — a redirection is not a prevention ("can't be
+  // prevented" leaves it), and comes after the preventions: no damage at all
+  // favours the affected player over damage dealt elsewhere.
   let ordered = [
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventAll'),
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventHalf'),
+    ...applicable.filter(r => !cannotPrevent && r.mode === 'preventAllBut'),
+    ...applicable.filter(r => r.mode === 'redirect').slice(0, 1),
     ...applicable.filter(r => r.mode === 'multiply'),
     ...applicable.filter(r => r.mode === 'add'),
     ...applicable.filter(r => r.mode === 'raiseTo')
@@ -798,7 +856,9 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
   // EDHREC cluster 279 — what a payoff reads of the damage it prevented.
   const rewardEvent = { sourceCardId: event.sourceCard?.instanceId ?? null, sourceName: event.sourceCard?.name ?? null, sourceSide: event.sourceSide ?? null,
     sourceIsCreature: !!event.sourceCard && /\bcreature\b/i.test(effectiveTypeLine(event.sourceCard, state && computeStatics(state))),
-    targetCardId: event.targetCard?.instanceId ?? null, targetSide: event.targetSide ?? null, targetKind: event.targetKind ?? null };
+    targetCardId: event.targetCard?.instanceId ?? null, targetSide: event.targetSide ?? null, targetKind: event.targetKind ?? null,
+    // EDHREC cluster 364 — a redirection deals the damage again, from the same source.
+    sourceCard: event.sourceCard || null, sourceDeathtouch: !!event.sourceDeathtouch, isCombat: !!event.isCombat };
   while(ordered.length&&amount>0){
     let r=ordered.find(r=>r.id===chosen[applied.length]);
     if(!r&&ask&&ordered.length>1)return {amount:before,notes:[],choice:{eventKey,controller:event.targetSide,order:applied,
@@ -810,15 +870,18 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
     const was = amount;
     if (r.mode === 'preventAll') amount = 0;
     else if (r.mode === 'preventHalf') amount = Math.floor(amount / 2);
+    else if (r.mode === 'preventAllBut') amount = Math.min(amount, r.keep ?? 1);
+    else if (r.mode === 'redirect') amount = 0;
     else if (r.mode === 'add') amount = amount + (r.amount || 0);
     else if (r.mode === 'raiseTo') amount = Math.max(amount, r.amount || 0);
     else amount = amount * (r.factor || 2);
     if (amount !== was) {
       if(r.rewardToken&&amount<was)preventionRewards.push({controller:r.side,source:r.source,token:r.rewardToken,amount:was-amount});
-      if(r.reward&&amount<was)preventionRewards.push({controller:r.side,source:r.source,reward:r.reward,effectId:r.id,amount:was-amount,event:rewardEvent});
-      if(['preventAll','preventHalf'].includes(r.mode)&&amount<was)prevented+=was-amount;
-      notes.push(`[Replacement] "${r.source}": ${was} damage becomes ${amount}${
-        r.mode === 'preventHalf' ? ` (${was - amount} prevented)` :
+      if(r.reward&&amount<was)preventionRewards.push({controller:r.side,source:r.source,sourceInstanceId:r.sourceInstanceId,reward:r.reward,effectId:r.id,amount:was-amount,event:rewardEvent});
+      if(['preventAll','preventHalf','preventAllBut'].includes(r.mode)&&amount<was)prevented+=was-amount;
+      notes.push(r.mode === 'redirect' ? `[Replacement] "${r.source}": ${was} damage is dealt to ${r.reward?.cardId === r.sourceInstanceId ? `"${r.source}"` : 'its creature'} instead.`
+        : `[Replacement] "${r.source}": ${was} damage becomes ${amount}${
+        r.mode === 'preventHalf' || r.mode === 'preventAllBut' ? ` (${was - amount} prevented)` :
         r.mode === 'preventAll' ? ' (all prevented)' : ''}.`);
     }
   }
@@ -892,7 +955,7 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
       sourceSide: mut.sourceSide || controller || null,
       targetKind: 'permanent', targetSide,
       targetCard: cardById(state, mut.cardId),
-      targetAttacking: false, isCombat: false, ...(mut.unpreventable ? { unpreventable: true } : {})
+      targetAttacking: false, isCombat: false, sourceDeathtouch: !!mut.deathtouch, ...(mut.unpreventable ? { unpreventable: true } : {})
     }, replacements);
     if (res.preventionRewards?.some(x => x.reward)) return { mutation: preventionPayoff({ ...mut, amount: res.amount }, res), notes: res.notes };
     return res.amount === mut.amount
@@ -909,7 +972,7 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
       // normalise the same way (the four-seat series, step 1B).
       targetKind: 'player',
       targetSide: asSeat(mut.target, 'player'),
-      targetCard: null, targetAttacking: false, isCombat: false, ...(mut.unpreventable ? { unpreventable: true } : {})
+      targetCard: null, targetAttacking: false, isCombat: false, sourceDeathtouch: !!mut.deathtouch, ...(mut.unpreventable ? { unpreventable: true } : {})
     }, replacements);
     if (res.preventionRewards?.some(x => x.reward)) return { mutation: preventionPayoff({ ...mut, amount: -res.amount }, res), notes: res.notes };
     return res.amount === -mut.amount
@@ -1416,7 +1479,8 @@ export const hasReplacementEffect = (card) => {
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
     text.split('\n').some(line=>powerTriggerDoublerOf(line.trim())) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
-    DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) || staticPreventionLines(text).length > 0 ||
+    DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) || staticPreventionLines(text, card).length > 0 ||
+    selfWords(text, card).split('\n').some(line => REDIRECT_TO_HOST.test(line.trim()) || REDIRECT_TO_SELF.test(line.trim()) || KEEPS_DAMAGE_LINE.test(line.trim())) ||
     DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text) ||
     DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP.test(text) || DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP.test(text) ||
     [DAMAGE_DOUBLE_ANY, DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP, DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP, DAMAGE_DOUBLE_FROM_OWN_COUNTERED, DAMAGE_DOUBLE_FROM_HOST_COMBAT, DAMAGE_RAISE_TO_POWER,

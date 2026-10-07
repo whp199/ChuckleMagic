@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.76.0: cluster 364 — Damage redirected and
+prevented (2026-10-07).** [The milestone](milestones/edhrec-damage-364.md):
+Pariah, With Great Power . . . and Pariah's Shield send damage meant for their
+controller to the creature they're on, and Ancient Adamantoise takes its
+controller's and their other permanents' damage and keeps it through cleanup;
+Fiendish Duo doubles damage to opponents, Temple Altisaur lets 1 through to
+other Dinosaurs, Anti-Venom turns damage into counters and Angel of Suffering
+into a double mill. Top 3,000 2,802 → 2,803 executable, 5,530 → 5,531 served
+rows; top 5,000 4,353 → 4,358 and 8,792 → 8,802. 16,134 passing tests plus one
+expected failure across 921 files; the browser drive and a four-seat Practice
+game (156 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 365.
+
 **Release 0.76.0 — Clones and Counters (2026-10-07).** [The release
 notes](milestones/clones-and-counters-0760.md): clusters 359 (hexproof from),
 360 (damage by toughness), 361 (counters spent and counted), 362 (attack

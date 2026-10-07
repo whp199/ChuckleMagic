@@ -9335,7 +9335,8 @@ const parseSentence = (sentence, depth = 0) => {
     return [{ kind: 'conditional', condition: { kind: 'yourMainPhase' }, then: [{ kind: 'extraCombat', after: 'mainPhase', main: !!mainPhaseCombat[1] }], raw: sentence }];
   if (/^if it['’]s the first combat phase of your turn, there is an additional combat phase after this phase\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'firstCombatOfYourTurn' }, then: [{ kind: 'extraCombat', after: 'phase', main: false }], raw: sentence }];
-  const castSelf = sentence.match(/^if (?:you cast it|it was cast),\s*(.+)$/i);
+  // EDHREC cluster 364 — and a named character's pronoun ("if he was cast", Anti-Venom).
+  const castSelf = sentence.match(/^if (?:you cast (?:it|him|her|them)|(?:it|he|she) was cast|they were cast),\s*(.+)$/i);
   if (castSelf) {
     const then = parseSentence(deconjugate(castSelf[1].trim()), depth + 1);
     if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
