@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster379';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383', 'edhrec-oneliners-384', 'edhrec-amounts-385'] });
+const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383', 'edhrec-oneliners-384', 'edhrec-amounts-385', 'edhrec-keyword-actions-386'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -206,4 +206,30 @@ try {
   assert.equal(s.playerGraveyard.length + s.aiGraveyard.length, 0, 'both graveyards exiled');
   await shot('385-kaya');
   console.log("PASS 385b: Kaya, Geist Hunter — the human's −6 exiles both graveyards' five cards and makes five Spirits.");
+
+  // 386a — Warden of the Grove: the human's Grizzly Bears enter and endure 2
+  // (the Warden's two counters), and the human puts the counters on them.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Grizzly Bears'], battlefield: [{ name: 'Warden of the Grove', counters: { '+1/+1': 2 } }], mana: { G: 1, C: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Grizzly Bears')");
+  await t.progress(`p?.kind==='chooseOne'&&/Warden of the Grove/.test(p.source||'')`, 'the endure choice');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.findIndex(l=>/counters on it/.test(l));if(i<0)throw Error('no counters option');window.__chuckle.do.choose(i);`);
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.counters?.['+1/+1']||0)===2`, 'the endured Bears');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.isToken), 'no Spirit');
+  await shot('386-warden');
+  console.log("PASS 386a: Warden of the Grove — the human's Grizzly Bears enter and endure 2, and the human puts both counters on them.");
+
+  // 386b — Maester Seymour: the human's monstrosity counts the three counters
+  // among their creatures (two +1/+1 counters and a shield counter).
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Maester Seymour', { name: 'Grizzly Bears', counters: { '+1/+1': 2 } }, { name: 'Hill Giant', counters: { shield: 1 } }], mana: { G: 2, C: 3 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Maester Seymour");');
+  await t.progress(`!s.stack.length&&!p&&!!s.playerBattlefield.find(c=>c.name==='Maester Seymour')?.monstrous`, 'the monstrous Seymour');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Maester Seymour')?.counters?.['+1/+1'] || 0), 3, 'three counters');
+  await shot('386-seymour');
+  console.log("PASS 386b: Maester Seymour — the human's monstrosity counts the three counters among their creatures.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

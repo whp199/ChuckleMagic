@@ -214,7 +214,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
-  toMutations, evaluateCondition, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
+  toMutations, evaluateCondition, resolveXAmount, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -2689,7 +2689,26 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(loot&&!canChooseDraw(state,controller,loot.draw))return declineWith(`[Draw limit] "${card.originalCard?.name}": the optional draw cannot be chosen.`);
   if (loot) return resolveHandRenewal(state, item, loot, ctx);
   // EDHREC — connive (Ledger Shredder): draw, the discard pick, the counter.
-  if (card.isTrigger && soleConnive(zoneAbility)) return resolveConnive(state, item, ctx);
+  // EDHREC cluster 386 — and an activated ability's connive N on a target.
+  // A trigger's conniving target with none announced (Raffine) is picked as
+  // it resolves: an engine seat takes its own most powerful legal creature
+  // (the draw and the counter are its own); a human is asked through the
+  // click flow, as the targeted-trigger rung below asks.
+  if ((card.isTrigger || card.isAbility) && soleConnive(zoneAbility)) {
+    const atom = soleConnive(zoneAbility);
+    if (atom.target && card.isTrigger && !item.targetCardId) {
+      const spec = triggerTargetSpec(zoneAbility, card.originalCard);
+      const legal = spec ? legalTargetsForSpec(state, spec, card.originalCard, controller) : [];
+      if (!legal.length) return declineWith(`[Trigger] "${card.originalCard?.name || card.name}": no legal target remains.`);
+      if (seatIsHuman(state, controller) && !ctx.skipTargeting) return { handled: false };
+      if (seatIsAi(state, controller)) {
+        const own = legal.filter(c => findPermanent(state, c.instanceId)?.seat === controller);
+        const pick = [...(own.length ? own : legal)].sort((a, b) => (Number(effectiveStats(state, b).power) || 0) - (Number(effectiveStats(state, a).power) || 0))[0];
+        return resolveConnive(state, { ...item, targetCardId: pick.instanceId }, ctx, atom);
+      }
+    }
+    return resolveConnive(state, item, ctx, atom);
+  }
   // EDHREC cluster 153 — and an activated ability's (Magus of the Wheel).
   if ((card.isTrigger || card.isAbility) && zoneAbility?.effects?.length === 1 && zoneAbility.effects[0].kind === 'handRenewal') {
     return resolveHandRenewal(state, item, zoneAbility.effects[0], ctx);
@@ -7754,8 +7773,25 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
     if (withChoice) {
       const { ability, choice } = withChoice;
-      const ctxFor = { controller, sourceCard: source, targetId: null, state };
+      // EDHREC cluster 386 — endure's "it" is the trigger's subject.
+      const ctxFor = { controller, sourceCard: source, targetId: null, state, ...(choice.endure?.subject ? { subject: item.triggerContext?.subject || null } : {}) };
       const labels = choice.labels || choice.options.map((_, i) => `Option ${i + 1}`);
+      // EDHREC cluster 386 — endure N (CR 701.63): N = 0 does nothing, and a
+      // permanent no longer on the battlefield takes no counters, so its
+      // controller creates the Spirit.
+      if (choice.endure) {
+        const n = choice.endure.amount === 'X' ? Math.max(0, Number(resolveXAmount(choice.endure.xFrom, { state, controller, sourceCard: source })) || 0) : choice.endure.amount;
+        const who = choice.endure.subject ? item.triggerContext?.subject : source;
+        const live = who?.instanceId ? findPermanent(state, who.instanceId)?.card : null;
+        const there = !!live && !live.phasedOut && (live.enteredAt ?? null) === (who.enteredAt ?? null);
+        if (!(n > 0) || !there) {
+          const popped = popStack(state);
+          const next = n > 0 ? applyMutations(popped, choiceOptionMutations(choice, 1, ctxFor), controller, { ...ctx, resolvingCard: null }) : popped;
+          return { handled: true, state: { ...next, logHistory: [...next.logHistory, n > 0
+            ? `[Endure] "${source.name}": ${who?.name ? `"${who.name}"` : 'the permanent'} is gone — ${labelFor(controller)} creates the ${n}/${n} Spirit.`
+            : `[Endure] "${source.name}": endure 0 — nothing happens.`] } };
+        }
+      }
 
       if (seatIsHuman(state, controller)) {
         return {

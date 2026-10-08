@@ -199,6 +199,18 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     next = res.state;
     res.fired.forEach(n => ctx.onTrigger?.(`Combat damage: "${n}" trigger resolves.`));
   });
+  // EDHREC cluster 386 — "… deal combat damage to one or more players"
+  // (Contaminant Grafter): once per attacking seat, however many players its
+  // creatures connected with.
+  [...new Set(batch.batches.map(b => b.attackerSeat))].forEach(attackerSeat => {
+    const powerState = batch.beforeBattlefieldState || batch.state;
+    const hits = batch.playerDamageByAttacker.filter(p => p.attackerSeat === attackerSeat);
+    const attackers = hits.map(p => ({ ...p.attacker, combatPower: effectiveStats(powerState, p.attacker).power }));
+    const res = emitEvent(next, { type: 'combatDamageBatchAll', controller: attackerSeat, payload: { defenders: [...new Set(hits.map(p => p.defenderSeat))], attackers } },
+      { ...ctx, tokensData, eventBattlefieldState: batch.beforeBattlefieldState });
+    next = res.state;
+    res.fired.forEach(n => ctx.onTrigger?.(`Combat damage: "${n}" trigger resolves.`));
+  });
 
   // 'dies' events for every combat casualty (Blood Artist-class observers,
   // "when ~ dies" self-triggers) — after the post-combat board settles.

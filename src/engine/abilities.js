@@ -448,8 +448,16 @@ export const parseXDescriptor = (definition) => {
   // The name is carried on the descriptor and checked against the SOURCE at
   // resolution; a name that is not the source's refuses (it would be some
   // other permanent's tally, which this descriptor cannot read).
-  const selfCounters = /^the number of ([\w+/-]+) counters on (?:(this creature|this permanent|this artifact|this enchantment|this land|it)|([A-Z][\w' ,-]*?))$/.exec(t);
-  if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1], ...(selfCounters[3] ? { on: selfCounters[3].trim() } : {}) };
+  // EDHREC cluster 386 — and every kind at once ("the number of counters on
+  // this creature", Warden of the Grove).
+  const selfCounters = /^the number of (?:([\w+/-]+) )?counters on (?:(this creature|this permanent|this artifact|this enchantment|this land|it)|([A-Z][\w' ,-]*?))$/.exec(t);
+  if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1] || '*', ...(selfCounters[3] ? { on: selfCounters[3].trim() } : {}) };
+  // EDHREC cluster 386 — every counter of every kind on the seat's creatures
+  // (Maester Seymour), and the seat's creatures that entered this turn
+  // (Tromell, Seymour's Butler).
+  if (/^the number of counters among creatures you control$/i.test(t)) return { kind: 'countersAmongCreatures' };
+  { const entered = t.match(/^the number of (nontoken )?creatures you control that entered (?:the battlefield )?this turn$/i);
+    if (entered) return { kind: 'controlledEnteredThisTurn', ...(entered[1] ? { nontoken: true } : {}) }; }
   // EDHREC cluster 137 — the "for each" forms of the same tally: "for each
   // +1/+1 counter on this creature" (Mycoloth), "for each muster counter on
   // this enchantment" (Assemble the Legion), and "for each counter on it" of
@@ -868,6 +876,21 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state ? (Number(state.nontokenCreaturesDiedThisTurn) || 0) : null;
     case 'nontokenCreaturesEnteredThisTurn':
       return state ? (state.entriesThisTurn?.[controller] || []).filter(e => !e.isToken && /\bcreature\b/i.test(e.typeLine || '')).length : null;
+    // EDHREC cluster 386 — the seat's creatures on the battlefield now that
+    // entered this turn (Tromell), and every counter among its creatures
+    // (Maester Seymour).
+    case 'controlledEnteredThisTurn': {
+      if (!state) return null;
+      const seat = asSeat(controller, 'ai'), statics = computeStatics(state);
+      return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+        (!xFrom.nontoken || !c.isToken) && c.enteredTurn === turnOrdinal(state)).length;
+    }
+    case 'countersAmongCreatures': {
+      if (!state) return null;
+      const seat = asSeat(controller, 'ai'), statics = computeStatics(state);
+      return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
+        .reduce((n, c) => n + Object.values(normalizeCounters(c)).reduce((m, v) => m + (Number(v) > 0 ? Number(v) : 0), 0), 0);
+    }
     // Template-local sizes (never from parseXDescriptor): the power of the
     // atom's own subject ("counters equal to its power" on the entering
     // creature) and of its target ("+X/+X, where X is that creature's
@@ -4207,8 +4230,12 @@ const EFFECT_TEMPLATES = [
       ...(m[1] ? { targetMin: 0 } : {}), castWindow: { airbend: true } })
   },
   {
-    re: /^monstrosity (\d+|X)\.?$/i,
-    build: m => /^x$/i.test(m[1]) ? { kind: 'monstrosity', amount: 'X', xFrom: { kind: 'activationX' } } : { kind: 'monstrosity', amount: Number(m[1]) }
+    // EDHREC cluster 386 — and an X sized by a count ("Monstrosity X, where X
+    // is the number of counters among creatures you control", Maester Seymour).
+    re: /^monstrosity (\d+|X)(?:, where X is (.+?))?\.?$/i,
+    build: m => { const xFrom = m[2] ? parseXDescriptor(m[2]) : null;
+      if (m[2] && (!xFrom || !/^x$/i.test(m[1]))) return { kind: 'unparsed' };
+      return /^x$/i.test(m[1]) ? { kind: 'monstrosity', amount: 'X', xFrom: xFrom || { kind: 'activationX' } } : { kind: 'monstrosity', amount: Number(m[1]) }; }
   },
   {
     // EDHREC cluster 366 — and "on it", the creature itself (Big Mother Mouser).
@@ -5616,7 +5643,37 @@ const EFFECT_TEMPLATES = [
   // EDHREC — connive (Ledger Shredder): draw, then discard, then a +1/+1
   // counter if the shed card was nonland. A decision the connive rung owns
   // (engine/connive.js); it never applies inline.
-  { re: /^(?:this creature|it) connives\.?$/i, build: () => ({ kind: 'connive' }) },
+  // EDHREC cluster 386 — endure N (CR 701.63): its controller puts N +1/+1
+  // counters on the permanent or creates an N/N white Spirit creature token.
+  // "It" is the trigger's subject (Warden of the Grove's entering creature).
+  // The choice rung reads `endure`: nothing at N = 0, the Spirit when the
+  // permanent is gone, otherwise its controller's choice.
+  { re: /^(it|this creature) endures (X|\d+|one|two|three|four|five)(?:, where X is (.+?))?\.?$/i,
+    build: m => {
+      const xFrom = m[3] ? parseXDescriptor(m[3]) : null;
+      if (/^x$/i.test(m[2]) !== !!xFrom) return { kind: 'unparsed' };
+      const n = xFrom ? 'X' : toCount(m[2]), size = xFrom ? 'X' : n, onIt = /^it$/i.test(m[1]);
+      return { kind: 'chooseOne', endure: { amount: n, ...(xFrom ? { xFrom } : {}), subject: onIt },
+        options: [
+          [{ kind: 'counter', amount: n, ...(xFrom ? { xFrom } : {}), counterType: '+1/+1', target: onIt ? 'it' : 'this creature' }],
+          [{ kind: 'token', amount: 1, subtype: 'Spirit', color: 'white', power: size, toughness: size, keywords: '', ...(xFrom ? { xFrom } : {}) }]
+        ],
+        labels: [`Put ${size} +1/+1 counter${size === 1 ? '' : 's'} on ${onIt ? 'it' : 'this creature'}`, `Create a${size === 'X' ? 'n' : ''} ${size}/${size} white Spirit creature token`] };
+    } },
+  // EDHREC cluster 386 — and by its pronoun ("he connives", Norman Osborn).
+  { re: /^(?:this creature|it|he|she) connives\.?$/i, build: () => ({ kind: 'connive' }) },
+  // EDHREC cluster 386 — connive N on a target (CR 701.50e: draw N, discard
+  // N, a +1/+1 counter for each nonland card discarded): "Target creature you
+  // control connives X, where X is the number of creatures that died this
+  // turn" (Spymaster's Vault), "target attacking creature connives X, where X
+  // is the number of attacking creatures" (Raffine, Scheming Seer).
+  { re: /^(target (?:creature you control|attacking creature you control|attacking creature|creature)) connives(?: (X|one|two|three|\d+))?(?:, where X is (.+?))?\.?$/i,
+    build: m => {
+      if (/^x$/i.test(m[2] || '') !== !!m[3]) return { kind: 'unparsed' };
+      const xFrom = m[3] ? parseXDescriptor(m[3]) : null;
+      if (m[3] && !xFrom) return { kind: 'unparsed' };
+      return { kind: 'connive', target: m[1].replace(/^T/, 't'), amount: xFrom ? 'X' : m[2] ? toCount(m[2]) : 1, ...(xFrom ? { xFrom } : {}) };
+    } },
   // 0.8.2 S13 — "untap all lands you control" (Bear Umbra's quoted trigger,
   // Sword of Feast and Famine's "you untap all lands you control").
   { re: /^(?:you )?untap all lands you control\.?$/i, build: () => ({ kind: 'untapLands', amount: 'all' }) },
@@ -9714,6 +9771,11 @@ const parseSentence = (sentence, depth = 0) => {
   // creature as it last existed.
   if (/^draw a card if it was attacking\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'subjectWasAttacking' }, then: [{ kind: 'draw', amount: 1, who: 'you', raw: 'draw a card' }], raw: sentence }];
+  // EDHREC cluster 386 — Serum Snare: "If that permanent had mana value 3 or
+  // less, proliferate." — the target's mana value before the bounce lands.
+  { const mv = sentence.match(/^if that (?:permanent|creature|artifact|spell) had mana value (\d+) or (less|greater),\s*(.+?)\.?$/i);
+    if (mv) { const then = parseSentence(mv[3], depth + 1);
+      return then.length && !then.some(a => a.kind === 'unparsed') ? [{ kind: 'conditional', condition: { kind: 'targetManaValue', [/less/i.test(mv[2]) ? 'max' : 'min']: Number(mv[1]) }, then, raw: sentence }] : [{ kind: 'unparsed', raw: sentence }]; } }
   // EDHREC cluster 366 — Kellan, Inquisitive Prodigy: "If you controlled that
   // permanent, draw a card." — the target's controller as the ability resolves.
   { const mine = sentence.match(/^if you controlled that (?:permanent|artifact|creature),\s*(.+?)\.?$/i);
@@ -9977,6 +10039,11 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 386 — "Proliferate X times, where X is …" (Tromell,
+  // Seymour's Butler): that many proliferates, X read as it resolves.
+  { const times = sentence.match(/^proliferate X times, where X is (.+?)\.?$/i);
+    const xFrom = times && parseXDescriptor(times[1]);
+    if (xFrom) return [{ kind: 'proliferate', times: 'X', xFrom, raw: sentence }]; }
   // EDHREC cluster 172 — "Shuffle this artifact and your graveyard into their
   // owner's library" (Elixir of Immortality) and "Shuffle your graveyard into
   // your library".
@@ -13098,9 +13165,12 @@ const classifyClause = (clause, card, index) => {
   if(/^(?:umbra|totem) armor\.?$/i.test(clause))return {...base,kind:'property',property:'umbraArmor',costs:[],effects:[],confidence:'exact'};
   if(/^battle cry\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'battle cry',trigger:'Whenever this creature attacks',
     effectText:'Each other attacking creature gets +1/+0 until end of turn.',costs:[],effects:[{kind:'battleCryPump'}],confidence:'exact'};
-  const mobilize=/^mobilize (\d+)\.?$/i.exec(clause);
-  if(mobilize)return {...base,kind:'triggered',keyword:'mobilize',trigger:'Whenever this creature attacks',costs:[],
-    effects:[{kind:'token',amount:Number(mobilize[1]),power:1,toughness:1,color:'red',colors:['R'],subtype:'Warrior',
+  // EDHREC cluster 386 — and Mobilize X sized by a count, read as the attack
+  // trigger resolves (Avenger of the Fallen's creature cards in its graveyard).
+  const mobilize=/^mobilize (\d+|X)(?:, where X is (.+?))?\.?$/i.exec(clause);
+  const mobilizeX=mobilize&&mobilize[2]&&/^x$/i.test(mobilize[1])?parseXDescriptor(mobilize[2]):null;
+  if(mobilize&&(/^\d+$/.test(mobilize[1])&&!mobilize[2]||mobilizeX))return {...base,kind:'triggered',keyword:'mobilize',trigger:'Whenever this creature attacks',costs:[],
+    effects:[{kind:'token',amount:mobilizeX?'X':Number(mobilize[1]),...(mobilizeX?{xFrom:mobilizeX}:{}),power:1,toughness:1,color:'red',colors:['R'],subtype:'Warrior',
       tapped:true,attacking:true,delayedDeparture:{action:'sacrifice',group:true}}],confidence:'exact'};
   if(/^mentor\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'mentor',trigger:'Whenever this creature attacks',
     effectText:'Put a +1/+1 counter on target attacking creature with lesser power.',costs:[],mentor:true,
@@ -16493,6 +16563,8 @@ const targetedSpecFor = (e) =>
 const HELPFUL_COUNTER_RE = /^(?:\+1\/\+1|shield|flying|first strike|double strike|deathtouch|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)$/i;
 
 const TARGETING_KINDS = {
+  // EDHREC cluster 386 — the conniving target (Spymaster's Vault, Raffine).
+  connive: e => targetedSpecFor(e),
   // EDHREC cluster 352 — a permanent with a counter on it, the seat's own first.
   counterKindAgain: e => ({ ...specFor(e), prefersOwn: true, hint: 'permanent with a counter on it',
     legal: (card, statics) => legalForFilter(e.target)(card, statics) && Object.keys(normalizeCounters(card)).length > 0 }),
@@ -18062,6 +18134,8 @@ export const decisionServedActivated = (ability) => {
   if (['activated', 'loyalty'].includes(ability?.kind) && survivorWipeShape(ability)) return true;
   // EDHREC cluster 153 — Magus of the Wheel: the hand renewal resolves through its rung.
   if (ability?.kind === 'activated' && ability.effects?.length === 1 && ability.effects[0].kind === 'handRenewal') return true;
+  // EDHREC cluster 386 — Spymaster's Vault's connive N on a target (engine/connive.js).
+  if (ability?.kind === 'activated' && soleConnive(ability)) return true;
   // EDHREC cluster 136 — Kefka's edict, then its transform.
   if (keepSacrificeRiderShape(ability)) return true;
   if(counterMovementShape(ability))return true;
@@ -18534,7 +18608,8 @@ export const optionalLootShape = ability => {
 };
 
 /** EDHREC — the connive trigger (Ledger Shredder), served by engine/connive.js. */
-export const soleConnive = ability => ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'connive'
+// EDHREC cluster 386 — and an activated ability's connive N on a target (Spymaster's Vault).
+export const soleConnive = ability => ['triggered', 'activated'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'connive'
   ? ability.effects[0] : null;
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
@@ -19979,6 +20054,14 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.condition?.kind === 'targetControlledByYou') {
           const hit = targetId ? findPermanent(state, targetId) : null;
           if (hit && hit.seat === asSeat(controller, 'ai')) emit(e.then || []);
+          break;
+        }
+        // EDHREC cluster 386 — "If that permanent had mana value 3 or less"
+        // (Serum Snare): the target as the spell begins to resolve.
+        if (e.condition?.kind === 'targetManaValue') {
+          const hit = targetId ? findPermanent(state, targetId) : null;
+          const mv = hit ? spellManaValue({ ...hit.card, xValue: 0 }) : null;
+          if (Number.isFinite(mv) && (e.condition.max == null || mv <= e.condition.max) && (e.condition.min == null || mv >= e.condition.min)) emit(e.then || []);
           break;
         }
         // EDHREC cluster 337 — "If that creature is legendary" (Venat): the target now.
@@ -21995,7 +22078,8 @@ export const toMutations = (ability, ctx = {}) => {
         const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId) : null;
         const same = live && !live.card.phasedOut && (live.card.enteredAt ?? null) === (sourceCard.enteredAt ?? null) ? live.card : null;
         if (!same || same.monstrous) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'This creature'} is already monstrous (or gone) — monstrosity does nothing.` }); break; }
-        const n = e.amount === 'X' ? Math.max(0, Number(ctx.xValue ?? ctx.costPaid?.xValue) || 0) : e.amount;
+        // EDHREC cluster 386 — a counted X is read as the ability resolves.
+        const n = e.amount === 'X' ? Math.max(0, Number(e.xFrom && e.xFrom.kind !== 'activationX' ? resolveXAmount(e.xFrom, xctxFor(e)) : (ctx.xValue ?? ctx.costPaid?.xValue)) || 0) : e.amount;
         if (n > 0) out.push({ type: 'ADD_COUNTER', cardId: same.instanceId, counterType: '+1/+1', amount: n });
         out.push({ type: 'BECOME_MONSTROUS', cardId: same.instanceId, amount: n });
         break;
@@ -23650,11 +23734,15 @@ export const toMutations = (ability, ctx = {}) => {
       case 'manaRetentionUntilEOT':
         out.push({ type: 'GRANT_MANA_RETENTION', controller, retention: e.retention, sourceName: sourceCard?.name || null });
         break;
-      case 'proliferate':
+      case 'proliferate': {
+        // EDHREC cluster 386 — X times, read as it resolves (Tromell).
+        const times = e.times === 'X' ? Math.max(0, Number(resolveXAmount(e.xFrom, xctxFor(e))) || 0) : 1;
+        if (times === 0) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'This ability'}: X is 0 — no proliferate.` }); break; }
         // EDHREC cluster 111 — Ripples of Potential's flag: the chooser's own
         // permanents the proliferate grew may then phase out.
-        out.push({ type: 'PROLIFERATE', controller, sourceName: sourceCard?.name || null, ...(e.phaseOutProliferated ? { phaseOutProliferated: true } : {}) });
+        for (let i = 0; i < times; i++) out.push({ type: 'PROLIFERATE', controller, sourceName: sourceCard?.name || null, ...(e.phaseOutProliferated ? { phaseOutProliferated: true } : {}) });
         break;
+      }
       case 'exileTargets':
         targetIds.forEach(id => out.push({ type: 'MOVE_CARD', cardId: id, to: 'exile' }));
         break;

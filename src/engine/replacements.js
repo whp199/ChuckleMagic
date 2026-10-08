@@ -1471,14 +1471,19 @@ export const ENTRY_COUNTER_GRANT_RE = /^each other creature you control of the c
 const ENTRY_COUNTER_FAMILY = /^each (other )?(non-)?([a-z]+)( creature)? you control( of the chosen type)? enters with (an additional \+1\/\+1 counter|a number of additional \+1\/\+1 counters) on it(?: for each ([a-z]+) you already control| equal to (.+?)['’]s (power|toughness))?\.?$/i;
 const CREATURE_TYPE_WORDS = new Set(creatureTypeCatalog.types.map(type => type.toLowerCase()));
 export const entryCounterGrantOf = (line) => {
-  const m = String(line || '').trim().match(ENTRY_COUNTER_FAMILY);
+  // EDHREC cluster 386 — "Each other nontoken creature you control enters with
+  // an additional +1/+1 counter on it" (Tromell, Seymour's Butler): tokens
+  // take none.
+  const raw = String(line || '').trim();
+  const nontoken = /^each (?:other )?nontoken creature you control enters with an additional/i.test(raw);
+  const m = (nontoken ? raw.replace(/nontoken /i, '') : raw).match(ENTRY_COUNTER_FAMILY);
   if (!m) return null;
   const word = m[3].toLowerCase(), numbered = /^a number/i.test(m[6]);
   if (numbered !== !!m[9]) return null;
   if (word === 'creature' ? !!(m[2] || m[4]) : (!CREATURE_TYPE_WORDS.has(word) || (!!m[2] && !m[4]))) return null;
   if (m[7] && !CREATURE_TYPE_WORDS.has(m[7].toLowerCase())) return null;
   return { other: !!m[1], chosenType: !!m[5], type: word === 'creature' ? null : word, nonType: !!m[2],
-    perType: m[7] ? m[7].toLowerCase() : null, stat: m[9] ? m[9].toLowerCase() : null };
+    perType: m[7] ? m[7].toLowerCase() : null, stat: m[9] ? m[9].toLowerCase() : null, ...(nontoken ? { nontoken: true } : {}) };
 };
 
 export const hasReplacementEffect = (card) => {

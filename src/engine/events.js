@@ -1690,6 +1690,16 @@ export const EVENT_CATALOG = {
   // 'scan': the attacking player's own permanents listen. No printed card in
   // this corpus watches an opponent's batch, and inventing that scope would
   // guess.
+  // EDHREC cluster 386 — "… to one or more players" (Contaminant Grafter):
+  // one trigger for the attacking seat's whole combat damage step.
+  combatDamageBatchAll: {
+    mode: 'scan',
+    patterns: [/whenever one or more[^,]*\bdeal combat damage to one or more players/i],
+    idSuffix: '_combatBatchAll',
+    stackName: (card) => `${card.name} Combat Trigger`,
+    fallbackRules: (card) => card.rulesText || `combat-damage trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} combat-damage trigger(s) pushed onto the Stack.`
+  },
   combatDamageBatch: {
     mode: 'scan',
     patterns: [/whenever one or more[^,]*\bdeal combat damage to a player/i],
@@ -2986,7 +2996,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
       const relevant = compileAbilities(c).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(event.type));
       // EDHREC cluster 210 — a qualified batch whose connected attackers do
       // not qualify is nothing, not an enactor trigger (Yarus).
-      if (event.type === 'combatDamageBatch' && relevant.length && relevant.every(a => !combatBatchQualifierHolds(a.trigger, event.payload?.attackers))) return;
+      if ((event.type === 'combatDamageBatch' || event.type === 'combatDamageBatchAll') && relevant.length && relevant.every(a => !combatBatchQualifierHolds(a.trigger, event.payload?.attackers))) return;
       if (relevant.length && relevant.every(a => a.stage != null || a.interveningIf) && !matchTriggeredAbilities(c, event.type, {
         state: updated, controller, subjectController: controller, subject: c
       }).length) return;

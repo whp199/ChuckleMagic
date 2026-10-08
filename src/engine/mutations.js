@@ -580,6 +580,7 @@ export const seedEnterCountersFromBoard = (card, state, side) => {
   const extra = others.reduce((sum, source) => {
     if (hasLostAllAbilities(statics, source)) return sum;
     return String(source.rulesText || '').split('\n').map(entryCounterGrantOf).filter(Boolean).reduce((n, grant) => {
+      if (grant.nontoken && card.isToken) return n;
       if (grant.chosenType) { if (!source.chosenType || !names.includes(String(source.chosenType).toLowerCase())) return n; }
       else if (grant.type && names.includes(grant.type) === grant.nonType) return n;
       if (grant.perType) return n + others.filter(c => /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&

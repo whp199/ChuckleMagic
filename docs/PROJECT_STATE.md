@@ -1,5 +1,20 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.78.0: cluster 386 — Keyword actions by the
+count (2026-10-08).**
+[The milestone](milestones/edhrec-keyword-actions-386.md): Connive N on a
+target (Spymaster's Vault, Raffine, Scheming Seer) and by pronoun (Norman
+Osborn), monstrosity X and mobilize X by a count (Maester Seymour, Avenger of
+the Fallen), proliferate X times and a nontoken entry counter (Tromell,
+Seymour's Butler), endure — new to the engine (Warden of the Grove), a
+proliferate that waits on the returned permanent's mana value (Serum Snare),
+and a proliferate once per combat with a corrupted end step (Contaminant
+Grafter). Top 3,000 5,547 → 5,549 served rows (2,809 executable, unchanged);
+top 5,000 4,429 → 4,434 and 8,956 → 8,967. 16,599 passing tests plus one
+expected failure across 943 files; the browser drive and a four-seat Practice
+game (243 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 387.
+
 **Development checkpoint after 0.78.0: cluster 385 — Counted and conditional
 amounts (2026-10-08).** [The milestone](milestones/edhrec-amounts-385.md):
 Damage counted by Goblins to a player or planeswalker chosen at cast (Goblin

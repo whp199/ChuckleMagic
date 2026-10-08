@@ -254,6 +254,9 @@ const EVENT_PATTERNS = [
   // control deal combat damage to a player" is one trigger for the whole
   // combat, not one per attacker, and the per-creature rule below would have
   // claimed it and fired it once per connecting creature.
+  // EDHREC cluster 386 — "… to one or more players" (Contaminant Grafter):
+  // once per combat damage step, however many players were hit.
+  [/whenever one or more[^,]*\bdeal combat damage to one or more players/i, 'combatDamageBatchAll'],
   [/whenever one or more[^,]*\bdeal combat damage to a player/i, 'combatDamageBatch'],
   [/deals combat damage to a player or planeswalker/i, 'damageDealt'],
   [/deals combat damage to a player/i, 'combatDamageToPlayer'],
@@ -815,7 +818,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return (ctx.departureZone??ctx.payload?.departureZone)==='exile'&&!!subject&&/\bcreature\b/i.test(subject.lastKnownTypeLine||typeOf(subject,ctx.state));
   // EDHREC cluster 179 — Dark Depths: its own counters ran out.
   if(eventType==='noCounters')return subject?.instanceId===card.instanceId;
-  if(eventType==='combatDamageBatch'&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;
+  if((eventType==='combatDamageBatch'||eventType==='combatDamageBatchAll')&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;
   // EDHREC cluster 215 — only the creature that became monstrous.
   if(eventType==='becameMonstrous')return !!subject&&subject.instanceId===card.instanceId;
   // EDHREC cluster 209 — its own turning face up, or (Secret Plans, Trail of
