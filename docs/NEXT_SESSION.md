@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.77.0: cluster 376 — Card draw variants
+(2026-10-08).** [The milestone](milestones/edhrec-draws-376.md): Visions of
+Beyond and Tezzeret's 0 draw more when their condition holds, Flow of
+Knowledge draws per Island then discards two, Keep Watch draws per attacking
+creature, Soul's Majesty draws its target's power, and Kaito's 0 draws per
+opponent who lost life. Top 3,000 unchanged; top 5,000 4,391 → 4,395 and 8,878
+→ 8,884. 16,375 passing tests plus one expected failure across 933 files; the
+browser drive and a four-seat Practice game (175 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 377.
+
 **Development checkpoint after 0.77.0: cluster 375 — Enter and leave triggers
 (2026-10-08).** [The milestone](milestones/edhrec-entries-375.md): Whitemane
 Lion, Shrieking Drake and Kor Skyfisher return a permanent their controller

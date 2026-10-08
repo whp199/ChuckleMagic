@@ -686,6 +686,9 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return Number.isFinite(eventAmount) && eventAmount >= 0 ? eventAmount : null;
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
+    // EDHREC cluster 376 — Kaito, Bane of Nightmares: "each opponent who lost life this turn".
+    case 'opponentsLostLife':
+      return state ? opponentsOf(state, controller).filter(seat => (Number(state.lifeLostThisTurn?.[seat]) || 0) > 0).length : null;
     // EDHREC cluster 329 — the controller's attacking creatures with an
     // Equipment attached (Cloud, Ex-SOLDIER).
     case 'equippedAttackingCreatures': {
@@ -2569,6 +2572,16 @@ const EFFECT_TEMPLATES = [
     re: new RegExp(`^draw ${COUNT_RE} cards? for each ([\\w+/-]+) counters? on (.+?)\\.?$`, 'i'),
     build: (m) => ({ kind: 'drawPerSelfCounter', per: toCount(m[1]) ?? 1, counterType: m[2], on: m[3].trim() })
   },
+  // EDHREC cluster 376 — Keep Watch: "Draw a card for each attacking
+  // creature" (anyone's); Kaito, Bane of Nightmares: "Then draw a card for
+  // each opponent who lost life this turn"; Soul's Majesty: "Draw cards equal
+  // to the power of target creature you control" (its power as it resolves).
+  { re: /^draw a card for each attacking creature\.?$/i,
+    build: () => ({ kind: 'draw', who: 'you', amount: 'X', xFrom: { kind: 'count', zone: 'battlefield', of: 'all', filter: 'creature', tapped: null, attacking: true } }) },
+  { re: /^(?:then )?draw a card for each opponent who lost life this turn\.?$/i,
+    build: () => ({ kind: 'draw', who: 'you', amount: 'X', xFrom: { kind: 'opponentsLostLife' } }) },
+  { re: /^draw cards equal to the power of target (creature you control|creature)\.?$/i,
+    build: m => ({ kind: 'drawByTargetPower', target: m[1].toLowerCase() }) },
   {
     re: /^draw a card for each (.+)$/i,
     build: (m) => {
@@ -8430,6 +8443,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     if (condition.who === 'opponent') {
       return opponentsOf(state || {}, asSeat(controller, 'ai')).some(seat => counted(seat) >= min);
     }
+    // EDHREC cluster 376 — "if a graveyard has twenty or more cards in it": any seat's.
+    if (condition.who === 'any') return liveSeats(state || {}).some(seat => counted(seat) >= min);
     return counted(asSeat(controller, 'ai')) >= min;
   }
   // 0.7.12 Z5 — "if an opponent lost 3 or more life this turn" (Davros, Dalek
@@ -8995,6 +9010,11 @@ const parseSentence = (sentence, depth = 0) => {
   { const tokens = sentence.match(/^creature tokens you control gain (.+?) until end of turn\.?$/i);
     const parsed = tokens && parseKeywordList(tokens[1]);
     if (parsed && !parsed.protection.length) return [{ kind: 'tokenGrant', keywords: parsed.keywords, raw: sentence }]; }
+  // EDHREC cluster 376 — "Draw a card for each Island you control, then
+  // discard two cards" (Flow of Knowledge): the draw, then the discard.
+  { const drawThen = sentence.match(/^(draw [^,]+?), then (discard (?:a card|\w+ cards))\.?$/i);
+    if (drawThen && depth < 6) { const parts = [...parseSentence(drawThen[1], depth + 1), ...parseSentence(drawThen[2], depth + 1)];
+      if (parts.length === 2 && parts[0].kind === 'draw' && parts[1].kind === 'discard') return parts.map(p => ({ ...p })); } }
   // EDHREC cluster 375 — "deals damage to <recipients> equal to <a count>"
   // (Fanatic of Mogis's devotion to red, Omnath, Locus of the Roil's
   // Elementals): the "deals X damage …, where X is …" form, read as such.
@@ -10938,6 +10958,20 @@ export const parseEffectAtoms = (right) => {
     if (burnX) { const atoms = parseEffectAtoms(`${burn[1]} deals X damage to each opponent, where X is ${burn[2]}`);
       if (atoms.length === 1 && atoms[0].kind === 'damage' && atoms[0].xFrom)
         return [{ ...atoms[0], raw: wholeText }, { kind: 'life', who: 'you', sign: 1, per: 1, xFrom: burnX, raw: wholeText }]; } }
+  // EDHREC cluster 376 — "Draw a card. If <condition>, draw N cards instead."
+  // (Visions of Beyond's twenty cards in a graveyard, Tezzeret, Artifice
+  // Master's three artifacts): one draw or the other, the condition read as
+  // it resolves.
+  { const instead = wholeText.match(/^draw (a card|\w+ cards)\. if (.+?), draw (\w+) cards instead\.?$/i);
+    if (instead) {
+      const base = /^a card$/i.test(instead[1]) ? 1 : toCount(instead[1].split(/\s+/)[0]), more = toCount(instead[3]);
+      const anyGrave = instead[2].trim().match(new RegExp(`^a graveyard has ${COUNT_RE} or more cards in it$`, 'i'));
+      const condition = anyGrave && Number.isFinite(toCount(anyGrave[1])) ? { kind: 'graveyardCount', min: toCount(anyGrave[1]), who: 'any' }
+        : parseCastCondition(instead[2]);
+      if (condition && Number.isFinite(base) && Number.isFinite(more))
+        return [{ kind: 'conditional', condition, then: [{ kind: 'draw', amount: more, who: 'you', raw: wholeText }],
+          otherwise: [{ kind: 'draw', amount: base, who: 'you', raw: wholeText }], raw: wholeText }];
+    } }
   // EDHREC cluster 317 — Will of the Mardu's modes: tokens counted off the
   // target player's board, and "deals damage to target creature equal to …"
   // (the count after the target), read as the printed order's twin.
@@ -16347,6 +16381,8 @@ const TARGETING_KINDS = {
   removeCountersTarget: specFor,
   // EDHREC cluster 371 — Diamond City's shield counter goes where it helps.
   moveSourceCounterTo: e => ({ ...specFor(e), prefersOwn: true }),
+  // EDHREC cluster 376 — Soul's Majesty: the biggest of its controller's creatures.
+  drawByTargetPower: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 329 — Cloud, Ex-SOLDIER's Equipment.
   attachTargetToSelf: specFor,
   // EDHREC cluster 331 — Forge of Heroes' commander that entered this turn.
@@ -22922,6 +22958,12 @@ export const toMutations = (ability, ctx = {}) => {
       // controller's choice, made by policy: from its own permanent only the
       // counters that hurt it, from anyone else's the ones that help them
       // (shields and loyalty first), never more than N.
+      case 'drawByTargetPower': {
+        const hit = state && targetId ? findPermanent(state, targetId) : null;
+        const n = hit && !hit.card.phasedOut ? effectiveStats(state, hit.card).power : NaN;
+        if (Number.isFinite(n) && n > 0) out.push({ type: 'DRAW_CARDS', controller, amount: n });
+        break;
+      }
       case 'moveSourceCounterTo': {
         const src = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
         const hit = state && targetId ? findPermanent(state, targetId) : null;

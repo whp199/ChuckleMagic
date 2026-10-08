@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster369';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372', 'edhrec-mana-373', 'edhrec-wipes-374', 'edhrec-entries-375'] });
+const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372', 'edhrec-mana-373', 'edhrec-wipes-374', 'edhrec-entries-375', 'edhrec-draws-376'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
@@ -218,4 +218,28 @@ try {
   assert.equal(s.ai3Life, fanaticLife - 2, 'every opponent');
   await shot('375-fanatic');
   console.log("PASS 375b: Fanatic of Mogis — beside the human's Hill Giant, each opponent takes 2 for their devotion to red.");
+
+  // 376a — Visions of Beyond: with twenty cards in the AI's graveyard the
+  // human's Visions of Beyond draws three.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Visions of Beyond'], battlefield: [], mana: { U: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [], graveyard: Array(20).fill('Mountain') } });
+  await t.act("cast('Visions of Beyond')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Visions of Beyond')`, 'the Visions');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerHand.length, 3, 'three cards');
+  await shot('376-visions');
+  console.log("PASS 376a: Visions of Beyond — with twenty cards in the AI's graveyard the human draws three.");
+
+  // 376b — Soul's Majesty: the human targets their Craw Wurm and draws six.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Soul's Majesty"], battlefield: ['Craw Wurm', 'Grizzly Bears'], mana: { G: 1, C: 4 }, library: Array(10).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Soul's Majesty")`);
+  await t.aimAt('Craw Wurm', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==="Soul's Majesty")`, 'the Majesty');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerHand.length, 6, "the Wurm's power in cards");
+  await shot('376-majesty');
+  console.log("PASS 376b: Soul's Majesty — the human targets their Craw Wurm and draws six.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
