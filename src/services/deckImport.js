@@ -50,7 +50,8 @@ export const buildCompleteCard = (cardName, scryfallData = {}) => {
     ...(data.oracleId ? { oracleId: data.oracleId } : {}),
     // An adventurer outside the stack is its main face alone (CR 715.4) — a
     // record cached before that was read carries the Adventure's cost.
-    ...(data.layout === 'adventure' ? { manaCost: completeFaces(data.cardFaces) ? data.cardFaces[0].manaCost : String(data.manaCost || '').split(' // ')[0] } : {}),
+    // EDHREC cluster 380 — and so is a prepare card (engine/prepare.js).
+    ...(['adventure', 'prepare'].includes(data.layout) ? { manaCost: completeFaces(data.cardFaces) ? data.cardFaces[0].manaCost : String(data.manaCost || '').split(' // ')[0] } : {}),
     tapped: false,
     counters: 0
   };

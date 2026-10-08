@@ -153,6 +153,7 @@ export { discardEntryShape } from './discardEntry';
 import { cardNameChoicesForCard, normalizeCardName } from './cardNames';
 import { goadStamp } from './goad';
 import {nextEffectTimestamp} from './effectTimestamps';
+import {entersPrepared,isPrepareCard} from './prepare';
 import { becomeMonarch } from './monarch';
 import { leaveGraveyard } from './graveyardObject';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
@@ -661,6 +662,8 @@ const freshOnEntry = (card) => {
   ['attacksThisTurn', 'attackedSeatsThisTurn', 'attackedPlayersThisTurn', 'discoveredTurn', 'nthResolutions', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'mustAttackSeat', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
     // EDHREC cluster 110 — a grant that lasts until its controller's next turn ends with the zone change too (CR 400.7).
     'nextTurnGrants',
+    // EDHREC cluster 380 — a new object is not prepared (engine/prepare.js).
+    'prepared', 'preparedSerial',
     // EDHREC cluster 111 — a lock that lasts as long as a counter goes with the counters (Promise of Loyalty).
     'counterAttackLocks',
     // Combat. `attackingWalkerId` travels with `attacking` — without it a
@@ -1055,6 +1058,9 @@ export const stampEntering = (state, card, controller, {
   let cardToInsert = withFirstLoreCounter(withStartingLoyalty(
     seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedEnterCounters(card), state, controller), state, controller), state, controller)),first);
   if(isSaga(cardToInsert))cardToInsert={...cardToInsert,sagaEnteredTurn:sagaTurn(state)};
+  // EDHREC cluster 380 — "This creature enters prepared." (engine/prepare.js).
+  if(entersPrepared(cardToInsert)){cardToInsert={...cardToInsert,prepared:true,preparedSerial:1};
+    logs.push(`"${cardToInsert.name}" enters prepared: its controller may cast a copy of "${cardToInsert.cardFaces[1].name}".`);}
   // The seeder has spent it; the permanent that stays on the battlefield must
   // not carry it, or the next entry would seed a second helping.
   if (cardToInsert.timesKicked !== undefined) {
@@ -5485,6 +5491,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             {...c,permanentActivatedAbilities:[...(c.permanentActivatedAbilities||[]),...mut.abilities.map((ability,index)=>({ability,index,timestamp,
               donorName:c.name,controller:hit.seat,afterAbilityLossIds:statics.get(c.instanceId)?.abilityLossSources||[]}))]})};
           logs.push(`"${source.name}" gains ${mut.abilities.length} activated ability(s).`);
+          break;
+        }
+        // EDHREC cluster 380 — "this creature becomes prepared" (engine/prepare.js):
+        // the same object only, once until its copy is cast.
+        case 'BECOME_PREPARED': {
+          const hit=findPermanent(updated,mut.cardId);
+          if(!hit||hit.card.phasedOut||('sourceEnteredAt' in mut&&(hit.card.enteredAt??null)!==mut.sourceEnteredAt))break;
+          if(!isPrepareCard(hit.card)){logs.push(`"${hit.card.name}" has no spell to prepare.`);break;}
+          if(hit.card.prepared){logs.push(`"${hit.card.name}" is already prepared.`);break;}
+          const key=zoneKey(hit.seat,'Battlefield');
+          updated={...updated,[key]:updated[key].map(c=>c.instanceId!==hit.card.instanceId?c:{...c,prepared:true,preparedSerial:(c.preparedSerial||0)+1})};
+          logs.push(`"${hit.card.name}" becomes prepared: ${labelFor(hit.seat)} may cast a copy of "${hit.card.cardFaces[1].name}".`);
           break;
         }
         case 'LEVEL_UP': {

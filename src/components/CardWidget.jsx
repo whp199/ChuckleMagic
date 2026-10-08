@@ -373,6 +373,14 @@ export default function CardWidget({
             SADDLED
           </div>
         )}
+        {/* EDHREC cluster 380 — a prepared creature (engine/prepare.js): its spell's copy waits in its controller's exile. */}
+        {zone==='battlefield'&&card.prepared&&(
+          <div data-prepared="1" title={`Prepared: its controller may cast a copy of ${card.cardFaces?.[1]?.name||'its spell'}. Doing so unprepares it.`}
+            style={{position:'absolute',left:4,bottom:(card.monstrous?16:0)+(card.earthbentOf?16:0)+(card.saddledTurn!=null?16:0)+24,padding:'1px 5px',borderRadius:6,background:'rgba(12,24,48,.95)',
+              border:'1px solid #60a5fa',color:'#dbeafe',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
+            PREPARED
+          </div>
+        )}
         {/* EDHREC cluster 237 — a suspected creature: menace, and it can't block.
             0.51.0 (fix pass) — on a tapped creature the live P/T chip stands up
             the right edge (KeywordBadges.jsx), so this label and PAIRED sit

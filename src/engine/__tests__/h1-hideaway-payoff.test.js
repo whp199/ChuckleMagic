@@ -65,13 +65,15 @@ describe('H1 — the graveyard threshold is readable', () => {
     expect(evaluateCondition(stateWith(20), cond, 'ai', tampering)).toBe(false);
   });
 
-  it('refuses a FILTERED count rather than answering the wrong question', () => {
+  it('reads a FILTERED count as the count it names, never as the plain size', () => {
     // "twenty or more creature cards in your graveyard" is not a plain size,
     // and answering it as if the filter were absent fires a payoff that should
-    // not happen — the failure mode with nothing in the log to notice.
+    // not happen — the failure mode with nothing in the log to notice. EDHREC
+    // cluster 380 reads it as the creature cards it names, after the mill.
     const filtered = { ...tampering, rulesText: 'At the beginning of your upkeep, you may mill three cards. Then if there are twenty or more creature cards in your graveyard, you may play the exiled card without paying its mana cost.' };
     const ab = compileAbilities(filtered).find(a => /upkeep/i.test(a.trigger || ''));
-    expect(ab.effects.some(e => e.kind === 'unparsed')).toBe(true);
+    expect(ab.effects.some(e => e.kind === 'unparsed')).toBe(false);
+    expect(ab.effects.find(e => e.kind === 'conditional')).toMatchObject({ live: true, condition: { kind: 'board', board: 'graveyardCreatures', params: { min: 20 } } });
   });
 });
 

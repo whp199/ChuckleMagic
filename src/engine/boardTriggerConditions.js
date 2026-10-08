@@ -68,6 +68,11 @@ const parameterized=[
  [/^if that player has no cards in hand,\s*(.+)$/i,'subjectEmptyHand',()=>({})],
  [/^if an opponent controls (\w+) or more creatures,\s*(.+)$/i,'opponentCreatures',m=>({min:num(m[1])})],
  [/^if you have (\w+) or more creature cards in your graveyard,\s*(.+)$/i,'graveyardCreatures',m=>({min:num(m[1])})],
+ // EDHREC cluster 380 — the prepare conditions: Grave Researcher's "there are
+ // three or more creature cards in your graveyard", Emeritus of Woe's "two or
+ // more creatures died this turn".
+ [/^if there are (\w+) or more creature cards in your graveyard,\s*(.+)$/i,'graveyardCreatures',m=>({min:num(m[1])})],
+ [/^if (\w+) or more creatures died this turn,\s*(.+)$/i,'creaturesDiedAtLeast',m=>({min:num(m[1])})],
  [/^if you control (\w+) or more permanents you don['’]t own,\s*(.+)$/i,'permanentsNotOwned',m=>({min:num(m[1])})],
  [/^if no creatures are on the battlefield,\s*(.+)$/i,'noCreatures',()=>({})],
  // EDHREC cluster 183 — Proft's Eidetic Memory: "if you've drawn more than one card this turn".
@@ -141,6 +146,7 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
   return (state.entriesThisTurn?.[controller]||[]).some(e=>e.instanceId!==source?.instanceId&&new RegExp(`\\b${params.type}\\b`).test(e.typeLine||''));
  }
  if(kind==='attacked')return (state.attackedWithThisTurn?.[controller]||0)>0;
+ if(kind==='creaturesDiedAtLeast')return (Number(state.creaturesDiedThisTurn)||(state.creatureDiedThisTurn?1:0))>=params.min;
  if(COMMAND_ZONE_CONDITIONS.has(kind)){
   const id=ctx.sourceCard?.instanceId;
   const commanded=!!id&&liveSeats(state).some(seat=>commandersInZone(state[zoneKey(seat,'CommandZone')]).some(e=>e.commander.instanceId===id));

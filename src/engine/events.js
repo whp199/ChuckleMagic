@@ -14,6 +14,7 @@ import {rememberGraveyardTarget} from './zoneTargets';
 import {replicateTapCost} from './replicate';
 import { payManaPool } from './manaPool';
 import {damageGrantAbility} from './grantedTriggers';
+import {unprepareOnCast} from './prepare';
 import {orderLifeLossTriggers,orderCopyEntryTriggers,orderNewControllerTriggers} from './triggerOrder';
 import {opposingEntryCopyListeners,opposingEntryCopyTriggers} from './opposingEntryCopies';
 import {undyingTriggersFor} from './undying';
@@ -3224,6 +3225,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     const remembered=rememberGraveyardTarget(state,stackItem.targetCardId,stackItem.instanceId);state=remembered.state;
     stackItem={...stackItem,targetGraveyardObjectId:remembered.objectId??null};
   }
+  // EDHREC cluster 380 — a prepared creature's copy: casting it unprepares the creature.
+  if(stackItem.card?.preparedFrom&&!stackItem.isTrigger)state=unprepareOnCast(state,stackItem.card);
   let withSpell = { ...state, stack: [...(state.stack || []), stackItem] };
   if(isCast)withSpell=stackSharedExilePlay(withSpell,stackItem.card.instanceId);
   // EDHREC cluster 270 — "When you next cast …" records this cast consumes.

@@ -27,6 +27,7 @@
 import { ringLevel, isRingBearer } from './theRing';
 import { isInstructionParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
+import { syncPrepared } from './prepare';
 import {settleLinkedControl} from './linkedControl';
 import { sweepControlAuras, controlAuraLost } from './controlAuras';
 import {observeGraveyardArrivals} from './graveyardArrivals';
@@ -533,6 +534,8 @@ export const runStateBasedActions = (state,ctx={}) => {
   for (let i = 0; i < 8; i++) {
     updated = settleLinkedControl(updated);
     updated = updateCityBlessing(updated);
+    // EDHREC cluster 380 — prepared permanents and their castable copies (engine/prepare.js).
+    updated = syncPrepared(updated);
     const pass = sbaPass(updated,ctx);
     updated = pass.state;
     // 0.3.2 T3: control granted by a permanent ends when that permanent leaves

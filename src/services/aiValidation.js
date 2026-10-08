@@ -1320,6 +1320,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //   GRANT_PERMANENT_ABILITIES carries parsed, timestamped abilities supplied by a resolving engine effect
       //   REVEAL_TOP_ROUTE   same
       //   LEVEL_UP           needs card-specific state the model cannot see
+      //   BECOME_PREPARED    a prepare card's own ability (EDHREC cluster 380):
+      //                      the compiled rung names the creature it prepares
       //   BECOME_CREATURE    crew: the Vehicle prints the P/T, and which
       //                      Vehicle was crewed is a fact about a COST that was
       //                      paid, which no resolution snapshot records

@@ -607,6 +607,9 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
         if(c.castPermission.sharedSource)desc += ' Playing this card uses your one land-or-spell allowance from this shared pool for this turn. Lands use PLAY_LAND, not CAST_SPELL.';
         desc += c.castPermission.resolutionOnly ? ' Use its current resolution casting window.' : ' Normal spell timing still applies.';
       }
+      // EDHREC cluster 380 — a prepared creature's copy of its spell.
+      if (c.preparedFrom && castableFromExile(c, gameState, 'ai'))
+        desc += ` | Prepared: a copy of "${c.preparedFrom.name}"'s spell. Cast it with CAST_SPELL (this ID) for its mana cost, with normal timing; doing so unprepares that creature, and the copy ceases to exist as it resolves.`;
       // EDHREC cluster 216 — an airbended card its owner may cast for {2}.
       if (c.castPermission?.airbend && castableFromExile(c, gameState, 'ai'))
         desc += ` | Airbended: cast it with CAST_SPELL (this ID) for ${c.castPermission.altCost} rather than its mana cost, with normal timing.`;

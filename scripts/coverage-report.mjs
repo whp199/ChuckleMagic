@@ -1648,10 +1648,14 @@ export const classifyPerAbility = (card, engine) => {
     const castable=engine.castFaces?.castableFaces?.(card,'hand')||[];
     const adventure=card.layout==='adventure'&&engine.castFaces.adventureFaceIndex(card)===i&&castable.includes(i)?engine.castFaces.faceForCast(card,i):null;
     const modalFace=card.layout==='modal_dfc'&&!land&&castable.includes(i)?engine.castFaces.faceForCast(card,i):null;
-    const access=!!(land||transformed||aftermath||half||adventure||modalFace);
-    rows.push({text:`[${face.name}] Play or reach this face`,served:access,by:land?'modalLand':transformed?'transform':aftermath?'aftermath':half?'splitHalf':adventure?'adventure':modalFace?'modalFace':null,face:face.name});
+    // EDHREC cluster 380 — a prepare card's spell, cast as a copy while the
+    // creature is prepared: reached when a served front row prepares it.
+    const prepared=i===1&&engine.prepare?.isPrepareCard?.(card)&&fronts.some((a,k)=>front.rows[k]?.served&&(a.entersPrepared||
+      [...(a.effects||[]),...(a.effects||[]).flatMap(e=>e.then||[])].some(e=>e?.kind==='becomePrepared')))?engine.prepare.preparedSpellCopy(card,'player'):null;
+    const access=!!(land||transformed||aftermath||half||adventure||modalFace||prepared);
+    rows.push({text:`[${face.name}] Play or reach this face`,served:access,by:land?'modalLand':transformed?'transform':aftermath?'aftermath':half?'splitHalf':adventure?'adventure':modalFace?'modalFace':prepared?'prepared':null,face:face.name});
     const other={...card,...face,name:face.name,cardFaces:undefined,layout:undefined};
-    const measured=classifyFaceAbilities(land||transformed||aftermath||half||adventure||modalFace||other,engine);
+    const measured=classifyFaceAbilities(land||transformed||aftermath||half||adventure||modalFace||prepared||other,engine);
     rows.push(...measured.rows.map(row=>({...row,text:`[${face.name}] ${row.text}`,face:face.name,
       served:access&&row.served,by:access?row.by:null})));
   }

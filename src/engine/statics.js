@@ -68,6 +68,7 @@ import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShap
 import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, commanderTriggerQuoteServed } from './abilities';
 import { commanderGrantQuotes, isTriggerQuote, commanderGrantView } from './commanderGrants';
+import { ENTERS_PREPARED_RE, isPrepareCard } from './prepare';
 import {classLevelOf,isClass} from './classLevels';
 import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature,levelBasePT} from './station';
 import { lifeGainProhibitionOf } from './lifeGainShape';
@@ -4906,6 +4907,8 @@ export const ownsStaticGrant = (card) => {
   if(printedLines(card).some(line=>OWN_CANT_ATTACK_RE.test(line.trim())||CAGE_ENTRY_RE.test(line.trim())||cantCastFromZonesOf(line)||freeCastStaticOf(line)||freeFirstEquipOf(line)))return true;
   if(printedLines(card).some(line=>powerBlockRestrictionOf(line,card)||sharedCreatureTypeAnthemOf(line)||typedCountAnthemOf(line)||typedWardTriggerOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
+  // EDHREC cluster 380 — "This creature enters prepared." (engine/prepare.js).
+  if(isPrepareCard(card)&&printedLines(card).some(line=>ENTERS_PREPARED_RE.test(line.replace(/\s*\([^)]*\)/g,'').trim())))return true;
   // EDHREC cluster 365 — a Background's grant, when every quote is read.
   if(printedLines(card).some(line=>{const quotes=commanderGrantQuotes(line);
     return quotes.length>0&&quotes.every(q=>isTriggerQuote(q)?commanderTriggerQuoteServed(q):staticClauseServed({...card,rulesText:q},q));}))return true;
@@ -5413,6 +5416,8 @@ export const staticClauseServed = (card, sentence) => {
   if(extraVillainousChoice(s))return true;
   // EDHREC cluster 231 — Elvish Refueler's exhaust permission (engine/exhaust.js, read by validateCosts).
   if(refuelClause(s))return true;
+  // EDHREC cluster 380 — "This creature enters prepared." (engine/prepare.js).
+  if(ENTERS_PREPARED_RE.test(s.replace(/\s*\([^)]*\)/g,'').trim())&&isPrepareCard(card))return true;
   // EDHREC cluster 302 — the goad statics.
   if([GOADED_CANT_BLOCK_RE,ENCHANTED_GOADED_RE,POWER_GOAD_RE].some(re=>re.test(s.replace(/\([^)]*\)/g,'').trim())))return true;
   // EDHREC cluster 249 — the explore replacements, read by the explore emitter (engine/explore.js).

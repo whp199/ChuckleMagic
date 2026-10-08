@@ -158,6 +158,7 @@ import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {classLevelOf,isClass,migrateClassCard} from '../engine/classLevels';
 import {abilityLossKey} from '../engine/grantedTriggers';
 import {combatHitFacts} from '../engine/prowl';
+import {syncPrepared} from '../engine/prepare';
 
 const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities', 'cardFaces', 'layout'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
@@ -199,6 +200,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (isSeatId(mods.suspendHaste?.controller)) card.suspendHaste={controller:mods.suspendHaste.controller};
   // EDHREC cluster 269 — a harnessed Infinity Stone keeps its ∞ abilities.
   if (mods.harnessed === true) card.harnessed = true;
+  // EDHREC cluster 380 — a prepared creature; its copy is the state-based pass's (engine/prepare.js).
+  if (mods.prepared === true) { card.prepared = true; card.preparedSerial = Number.isSafeInteger(mods.preparedSerial) && mods.preparedSerial > 0 ? mods.preparedSerial : 1; }
   // EDHREC cluster 131 — the Ring-bearer stamp.
   if (isSeatId(mods.ringBearer?.controller)) card.ringBearer={controller:mods.ringBearer.controller};
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
@@ -825,7 +828,8 @@ export const loadScenario = async (spec) => {
   sides.forEach(side=>{state[zoneKey(side,'Battlefield')]=state[zoneKey(side,'Battlefield')].map(card=>{
     if(!card.scenarioCombatDamage)return card;const next={...card};delete next.scenarioCombatDamage;return next;
   });});
-  return { state, warnings };
+  // EDHREC cluster 380 — a prepared creature's copy waits in exile from the start.
+  return { state: syncPrepared(state), warnings };
 };
 
 /**
@@ -901,6 +905,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (Number.isSafeInteger(card.graveyardFromBattlefieldTurn)) mods.graveyardFromBattlefieldTurn=card.graveyardFromBattlefieldTurn;
     if (card.suspendHaste) mods.suspendHaste={...card.suspendHaste};
     if (card.harnessed) mods.harnessed = true;
+    if (card.prepared) { mods.prepared = true; mods.preparedSerial = card.preparedSerial || 1; }
     if (card.ringBearer) mods.ringBearer={...card.ringBearer};
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
     if (card.modalFaceIndex!==undefined)mods.modalFaceIndex=card.modalFaceIndex;
@@ -1012,7 +1017,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     hand: (state[zoneKey(key, 'Hand')] || []).map(card=>describe(card,key)),
     battlefield: (state[zoneKey(key, 'Battlefield')] || []).map(card=>describe(card,key)),
     graveyard: (state[zoneKey(key, 'Graveyard')] || []).map(card=>describe(card,key)),
-    exile: (state[zoneKey(key, 'Exile')] || []).map(card=>describe(card,key)),
+    // EDHREC cluster 380 — a prepared creature's copy is not a card; it is re-made on load.
+    exile: (state[zoneKey(key, 'Exile')] || []).filter(card=>!card.preparedFrom).map(card=>describe(card,key)),
     // Libraries are long and rarely the point; the first few are enough to
     // make draws deterministic, which is what a scenario actually needs.
     library: (state[zoneKey(key, 'Library')] || []).slice(0, 10).map(card=>describe(card,key))

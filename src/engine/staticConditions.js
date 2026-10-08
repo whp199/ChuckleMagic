@@ -31,6 +31,10 @@ const CONDITIONS = [
   [new RegExp(`^there are ${N} or more card types among cards in your graveyard$`, 'i'), m => ({ kind: 'graveyardCardTypes', min: num(m[1]) })],
   [new RegExp(`^there are ${N} or more (land|creature|instant|sorcery|artifact|enchantment) cards in your graveyard$`, 'i'),
     m => ({ kind: 'graveyardTypeCount', min: num(m[1]), type: m[2].toLowerCase() })],
+  // EDHREC cluster 380 — threshold: "there are seven or more cards in your
+  // graveyard" (Theorix Metamage, Void Extrapolator; Werebear), and the older
+  // "seven or more cards are in your graveyard".
+  [new RegExp(`^(?:there are ${N} or more cards in your graveyard|${N} or more cards are in your graveyard)$`, 'i'), m => ({ kind: 'graveyardCount', min: num(m[1] || m[2]) })],
   [new RegExp(`^you have at least ${N} life more than your starting life total$`, 'i'), m => ({ kind: 'lifeOverStarting', n: num(m[1]) })],
   [/^it['’]s untapped$/i, () => ({ kind: 'selfUntapped' })],
   // EDHREC cluster 215 — "As long as this creature is monstrous, it has trample".
@@ -117,6 +121,7 @@ export const staticConditionHolds = (condition, state, side, source) => {
       (fieldOf(state, side).length >= 10 && fieldOf(state, side).some(c => /(?:^|\n)ascend\b/i.test(c.rulesText || '')));
     // A split card counts both halves' types (CR 709.4).
     case 'graveyardCardTypes': return distinctCardTypes((state[zoneKey(side, 'Graveyard')] || []).flatMap(cardTypeLinesOf)).length >= condition.min;
+    case 'graveyardCount': return (state[zoneKey(side, 'Graveyard')] || []).length >= condition.min;
     case 'graveyardTypeCount': return (state[zoneKey(side, 'Graveyard')] || [])
       .filter(c => cardTypeLinesOf(c).some(line => typeRe(condition.type).test(line))).length >= condition.min;
     case 'lifeOverStarting': {

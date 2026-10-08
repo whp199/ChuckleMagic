@@ -117,6 +117,7 @@ import { castLimitClause } from './castLimitShape';
 import { blockLimitThisCombatOf, combatLimitClause } from './combatLimitShape';
 import {hasHauntedOneGrant} from './grantedTriggers';
 import { commanderGrantQuotes, isTriggerQuote, ownCommanderCreatures } from './commanderGrants';
+import { ENTERS_PREPARED_RE, isPrepareCard, preparedSourceLive } from './prepare';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
 // cost -> effect IR so the game can execute card text instead of card names.
@@ -2032,6 +2033,8 @@ const EFFECT_TEMPLATES = [
   // (foldSpellRiders); the wipe's mana rider folds onto the sweep the way
   // Deadly Tempest's life loss does; "destroy each …" is the wipe reader's
   // other verb; All Is Dust is a sacrifice sweep by colour.
+  // EDHREC cluster 380 — "this creature becomes prepared" (engine/prepare.js).
+  { re: /^(?:this creature|~) becomes prepared\.?$/i, build: () => ({ kind: 'becomePrepared' }) },
   { re: /^addendum — if you cast this spell during your main phase, put a \+1\/\+1 counter on each of those creatures and they gain vigilance until end of turn\.?$/i,
     build: () => ({ kind: 'addendumRider', counters: 1, keywords: ['vigilance'] }) },
   { re: /^morbid — that creature gets ([+-]\d+)\/([+-]\d+) until end of turn instead if a creature died this turn\.?$/i,
@@ -7909,6 +7912,8 @@ export const castableFromExile = (card, state, controller) => {
   // that card" (Conduit of Worlds): the window is live only while its holder
   // has cast nothing this turn.
   if (p.onlyIfNoSpellsCastThisTurn && (state?.spellsCastThisTurn?.[asSeat(p.by, 'ai')]?.all || 0) > 0) return false;
+  // EDHREC cluster 380 — a prepared permanent's copy: only while that permanent is still prepared.
+  if (p.preparedFrom && !preparedSourceLive(state, card, asSeat(p.by, 'ai'))) return false;
   // EDHREC cluster 119 — warp's "on a later turn": not the turn it was exiled.
   if (Number.isFinite(p.notBeforeTurn) && turnOrdinal(state) < p.notBeforeTurn) return false;
   // EDHREC cluster 213 — a plotted card is cast as a sorcery, whatever its type.
@@ -8781,7 +8786,8 @@ const parseSentence = (sentence, depth = 0) => {
     const board = then && depth < 6 ? boardTriggerCondition(then[1].replace(/\.$/, '')) : null;
     // EDHREC cluster 352 — and a count of one creature type, the token the
     // ability just made included (Lord of the Nazgûl's nine Wraiths).
-    if (board?.params && ['totalToughness', 'totalPower', 'typeCountAtLeast'].includes(board.kind)) {
+    // EDHREC cluster 380 — and the creature cards in a graveyard after a surveil (Grave Researcher).
+    if (board?.params && ['totalToughness', 'totalPower', 'typeCountAtLeast', 'graveyardCreatures'].includes(board.kind)) {
       const effects = parseSentence(board.effect, depth + 1);
       if (effects.length && !effects.some(a => a.kind === 'unparsed'))
         return [{ kind: 'conditional', live: true, condition: { kind: 'board', board: board.kind, params: board.params }, then: effects, raw: sentence }];
@@ -13321,6 +13327,8 @@ const classifyClause = (clause, card, index) => {
   // triggers are derived abilities (withCommanderGrants), its other quotes
   // the commanders' own lines in the statics view (commanderGrants.js).
   if(commanderGrantQuotes(clause).length)return {...base,kind:'static',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 380 — "This creature enters prepared." (engine/prepare.js; stampEntering reads it).
+  if(ENTERS_PREPARED_RE.test(clause)&&isPrepareCard(card))return {...base,kind:'static',entersPrepared:true,costs:[],effects:[],confidence:'exact'};
   if (/^undaunted\.?$/i.test(clause)) return {...base,kind:'property',property:'undaunted',costs:[],effects:[],confidence:'exact'};
   const bestow = clause.match(/^bestow\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i);
   if (bestow) return { ...base, kind: 'altCast', costs: [], effects: [], timing: null,
@@ -24014,6 +24022,9 @@ export const toMutations = (ability, ctx = {}) => {
           : { type: 'GRANT_TEMP', cardIds: ids, activatedAbilities: [grant] });
         break;
       }
+      case 'becomePrepared':
+        if (sourceCard?.instanceId) out.push({ type: 'BECOME_PREPARED', cardId: sourceCard.instanceId, sourceEnteredAt: sourceCard.enteredAt ?? null });
+        break;
       case 'targetQuotedGrant':
         if (targetId && state && findPermanent(state, targetId)) out.push({ type: 'GRANT_TEMP', cardIds: [targetId],
           activatedAbilities: [{ ability: e.ability, donorName: sourceCard?.name || 'Granted ability', controller: asSeat(controller, 'ai'), blueAsAnyColor: false }] });

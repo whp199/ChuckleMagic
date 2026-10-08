@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.78.0: cluster 380 — Prepare (2026-10-08).**
+[The milestone](milestones/edhrec-prepare-380.md): Secrets of Strixhaven's
+prepare cards: a prepared creature's controller may cast a copy of its spell,
+which waits in their exile until it is cast (unpreparing the creature) or the
+creature leaves; Studious First-Year, Void Extrapolator, Theorix Metamage and
+Emeritus of Woe enter prepared, and Emeritus of Woe, Grave Researcher,
+Scheming Silvertongue and Harmonized Trio become prepared; threshold's
+graveyard count; a prepare card costs its front face and is never its spell by
+name. Top 3,000 2,808 → 2,809 executable, 5,542 → 5,545 served rows; top 5,000
+4,404 → 4,407 and 8,904 → 8,918. 16,449 passing tests plus one expected
+failure across 937 files; the browser drive and a four-seat Practice game (121
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 381.
+
 **Development checkpoint after 0.78.0: cluster 379 — Granted activated
 abilities (2026-10-08).** [The milestone](milestones/edhrec-grants-379.md):
 quoted activated and mana abilities granted to other permanents: a creature

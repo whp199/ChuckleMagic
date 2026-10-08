@@ -334,7 +334,8 @@ export const toEngineCard = (c, index) => {
     typeLine: face?.type_line || c.type_line || '',
     rulesText: c.oracle_text ?? face?.oracle_text ?? '',
     // EDHREC cluster 129 — an adventurer is its main face outside the stack (CR 715.4).
-    manaCost: c.layout === 'adventure' ? (face?.mana_cost ?? '') : (c.mana_cost ?? face?.mana_cost ?? ''),
+    // EDHREC cluster 380 — and so is a prepare card: its spell is cast only as a copy.
+    manaCost: ['adventure', 'prepare'].includes(c.layout) ? (face?.mana_cost ?? '') : (c.mana_cost ?? face?.mana_cost ?? ''),
     cmc: c.cmc ?? 0,
     power: c.power ?? face?.power ?? null,
     toughness: c.toughness ?? face?.toughness ?? null,
@@ -367,6 +368,8 @@ export const loadEngine = async () => {
     triggers: await server.ssrLoadModule('/src/services/triggers.js'),
     landEntry: await server.ssrLoadModule('/src/engine/landEntry.js'),
     modalFaces: await server.ssrLoadModule('/src/engine/modalFaces.js'),
+    // EDHREC cluster 380 — a prepare card's spell face, reached while it is prepared.
+    prepare: await server.ssrLoadModule('/src/engine/prepare.js'),
     // EDHREC cluster 113 — the aftermath half of a split card is a face the graveyard reaches.
     splitFaces: await server.ssrLoadModule('/src/engine/splitFaces.js'),
     // EDHREC cluster 129 — adventure faces and modal back faces.

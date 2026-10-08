@@ -35,7 +35,11 @@ import { searchableCards, searchAgentOf } from './searchHosers';
 
 const BRAINSURGE_RE = /^draw four cards, then put two cards from your hand on top of your library in any order\.?$/im;
 const nameIncludes = (...needles) => (card) => {
-  const nameLower = (card?.name || '').toLowerCase();
+  // EDHREC cluster 380 — a prepare card is its creature: "Harmonized Trio //
+  // Brainstorm" is not Brainstorm (its prepared copy, named for the spell, is).
+  // Its abilities on the stack too, whose card names it whole.
+  const prepare = card?.layout === 'prepare' || card?.originalCard?.layout === 'prepare';
+  const nameLower = (prepare ? String(card?.name || '').replace(/ \/\/ .*?( Ability| Trigger)?$/, '$1') : (card?.name || '')).toLowerCase();
   return needles.some(needle => nameLower.includes(needle));
 };
 
