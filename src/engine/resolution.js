@@ -2871,6 +2871,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         `[Delayed] ${labelFor(controller)} ${record.action==='exile'?'exiles':'sacrifices'} ${targets.length} token(s) created by "${record.sourceName}".`]},
         targets.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:record.action==='exile'?'exile':'graveyard',...(record.action==='sacrifice'?{sacrifice:true}:{})})),controller,ctx)};
     }
+    // EDHREC cluster 382 — Berserk: the same creature, destroyed if it attacked this turn.
+    if(record.action==='destroyIfAttacked'){
+      const hit=findPermanent(state,record.cardId),live=hit&&(hit.card.enteredAt??null)===(record.enteredAt??null)&&!hit.card.phasedOut?hit.card:null;
+      if(!live)return declineWith(`"${card.name}": that creature is no longer on the battlefield.`);
+      if(!((live.attacksThisTurn||0)>0))return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+        `[Delayed] "${live.name}" did not attack this turn, so "${record.sourceName}" does not destroy it.`]},[],controller,ctx)};
+      return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+        `[Delayed] "${record.sourceName}" destroys "${live.name}", which attacked this turn.`]},[{type:'DESTROY_ALL',filter:{cardIds:[live.instanceId]}}],controller,ctx)};
+    }
     // EDHREC cluster 334 — Teferi, Hero of Dominaria: up to N of its controller's lands.
     if(record.action==='untapLands'){
       const muts=toMutations({effects:[{kind:'untapLands',amount:record.amount}]},{controller,state,sourceCard:{name:record.sourceName}});

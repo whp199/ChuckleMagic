@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.78.0: cluster 382 — Sized by a creature
+(2026-10-08).** [The milestone](milestones/edhrec-power-382.md): A pump by the
+target's own power with an end-step destruction if it attacked (Berserk), a
+pump counting its own name in the graveyard (Ancestral Anger), counters equal
+to the target's power (Thickest in the Thicket), cards equal to a sacrificed
+creature's power (Shadowheart, Dark Justiciar), a lone creature type's keyword
+grant (Otepec Huntmaster, Brallin, Skyshark Rider) and an and/or counter sweep
+(Iron Spider, Stark Upgrade). Top 3,000 unchanged; top 5,000 4,411 → 4,414 and
+8,925 → 8,932. 16,491 passing tests plus one expected failure across 939
+files; the browser drive and a four-seat Practice game (127 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+383.
+
 **Development checkpoint after 0.78.0: cluster 381 — Doubles and twice
 (2026-10-08).** [The milestone](milestones/edhrec-doubles-381.md): Counter
 doublers on a target, on a player and on the source by name (Vorel of the Hull

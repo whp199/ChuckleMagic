@@ -19,7 +19,9 @@ export const departureTriggersFor = (state, event, makeId) => {
         ...(r.action === 'exiledWithToGraveyardTokens' ? { name: `${r.sourceName} Delayed Sweep` } : {}),
         // EDHREC cluster 334 — Teferi, Hero of Dominaria's untap.
         ...(r.action === 'untapLands' ? { name: `${r.sourceName} Delayed Untap` } : {}),
-        rulesText: r.action==='untapLands'?`Untap up to ${r.amount} lands.`:r.action==='exiledWithToGraveyardTokens'?'Put the cards still exiled into their owners\' graveyards, then create a token for each.':r.action==='return'?'Return that card to the battlefield.':r.action==='returnFromExile'||r.action==='returnFromGraveyard'?"Return that card to the battlefield under its owner's control.":r.action==='hand'||r.action==='handFromGraveyard'||r.action==='handFromExile'?"Return it to its owner's hand.":r.warpId?'Exile it. Its owner may cast it from exile on a later turn.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId||r.putId?'that permanent':'the token'}.` } }))
+        // EDHREC cluster 382 — Berserk's end step.
+        ...(r.action === 'destroyIfAttacked' ? { name: `${r.sourceName} Delayed Destroy` } : {}),
+        rulesText: r.action==='untapLands'?`Untap up to ${r.amount} lands.`:r.action==='destroyIfAttacked'?'Destroy that creature if it attacked this turn.':r.action==='exiledWithToGraveyardTokens'?'Put the cards still exiled into their owners\' graveyards, then create a token for each.':r.action==='return'?'Return that card to the battlefield.':r.action==='returnFromExile'||r.action==='returnFromGraveyard'?"Return that card to the battlefield under its owner's control.":r.action==='hand'||r.action==='handFromGraveyard'||r.action==='handFromExile'?"Return it to its owner's hand.":r.warpId?'Exile it. Its owner may cast it from exile on a later turn.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId||r.putId?'that permanent':'the token'}.` } }))
   };
 };
 

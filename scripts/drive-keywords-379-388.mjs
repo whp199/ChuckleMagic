@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster379';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381'] });
+const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -98,4 +98,31 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('381-surgehacker');
   console.log("PASS 381b: Surgehacker Mech — the human's Mech deals 4 damage, twice their two Vehicles, to the AI's Hill Giant.");
+  // 382a — Berserk: the human's Hill Giant gets +3/+0, its own power, and
+  // trample; the end step's destruction waits on whether it attacked.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Berserk'], battlefield: ['Hill Giant'], mana: { G: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Berserk')");
+  await t.aimAt('Hill Giant', 'player');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Hill Giant')?.tempGrants||[]).includes('trample')`, 'the berserk Giant');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Hill Giant')?.tempPower || 0), 3, 'the +3/+0');
+  assert.ok((s.delayedDepartures || []).some(r => r.action === 'destroyIfAttacked'), 'the end step waits');
+  await shot('382-berserk');
+  console.log("PASS 382a: Berserk — the human's Hill Giant gets +3/+0 and trample, and its end-step destruction is scheduled.");
+
+  // 382b — Iron Spider: the human's Iron Spider puts a +1/+1 counter on
+  // itself, their Ornithopter and their Smuggler's Copter, not their Sol Ring.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Iron Spider, Stark Upgrade', 'Ornithopter', "Smuggler's Copter", 'Sol Ring'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Iron Spider, Stark Upgrade");');
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/each artifact creature/i.test(b.textContent));if(!b)throw Error('counter ability button missing');b.click();return false;}return !!window.__chuckle.state.stack.length||Number(window.__chuckle.state.playerBattlefield.find(c=>c.name==='Ornithopter')?.counters?.['+1/+1']||0)>0;`, 8000, 'the Iron Spider counters');
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>c.name==="Smuggler's Copter")?.counters?.['+1/+1']||0)===1`, 'the counters');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Ornithopter')?.counters?.['+1/+1'] || 0), 1, "the Ornithopter's counter");
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Sol Ring')?.counters?.['+1/+1'] || 0), 0, 'no counter on Sol Ring');
+  await shot('382-iron-spider');
+  console.log("PASS 382b: Iron Spider — the human's activation counts their Ornithopter and Smuggler's Copter, not their Sol Ring.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

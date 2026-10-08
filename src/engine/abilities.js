@@ -87,7 +87,7 @@ import {hasConvoke} from './convoke';
 import {hasImprovise} from './improvise';
 import {hasDelve} from './delve';
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
-import {FRENZY_TIMING,COMBAT_CAST_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
+import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
 import {sharedExilePlayable} from './sharedExile';
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
 import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
@@ -516,7 +516,7 @@ export const parseXDescriptor = (definition) => {
 const targetPumpGrantX = (targetPhrase, keywordText, powerText, toughnessText, where, forEach) => {
   const parsed = parseKeywordList(keywordText);
   if (!parsed || parsed.protection?.includes('chosen')) return { kind: 'unparsed' };
-  const xFrom = where ? (/^that creature['’]s power$/i.test(where) ? { kind: 'targetPower' } : parseXDescriptor(where))
+  const xFrom = where ? (/^(?:that creature['’]s|its) power$/i.test(where) ? { kind: 'targetPower' } : parseXDescriptor(where))
     : forEach ? parseXDescriptor(forEach) : null;
   const half = text => /X/i.test(text) ? { value: 'X', sign: text[0] === '-' ? -1 : 1 } : forEach && Number(text) ? { value: 'X', sign: Number(text) } : { value: Number(text) };
   const power = half(powerText), toughness = half(toughnessText);
@@ -882,6 +882,11 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // EDHREC cluster 350 — the counters the creature whose death fired it had (Felisa).
     case 'subjectCounterTotal':
       return subject ? Object.values(normalizeCounters(subject)).reduce((n, v) => n + (Number(v) || 0), 0) : null;
+    // EDHREC cluster 382 — "that creature's power": the sacrificed creature's
+    // when a cost sacrificed one, else the subject's.
+    case 'thatCreaturePower':
+      return resolveXAmount({ kind: costPaid?.sacrificed?.length ? 'costPaid.sacrificedPower' : 'subjectPower' },
+        { state, controller, sourceCard, targetId, subject, costPaid, subjectSide, xValue, casualties, eventAmount });
     case 'subjectPower':
     case 'targetPower': {
       const id = xFrom.kind === 'targetPower' ? targetId : subject?.instanceId;
@@ -2687,6 +2692,16 @@ const EFFECT_TEMPLATES = [
       return xFrom ? { kind: 'draw', who: 'you', amount: 'X', xFrom } : { kind: 'unparsed' };
     }
   },
+  // EDHREC cluster 382 — "Draw X cards, where X is <def>": the X vocabulary,
+  // and "that creature's power" — the creature its cost sacrificed, else the
+  // one that fired it (Shadowheart, Dark Justiciar).
+  {
+    re: /^(?:you )?draw X cards, where X is (.+?)\.?$/i,
+    build: (m) => {
+      const xFrom = /^that creature['’]s power$/i.test(m[1]) ? { kind: 'thatCreaturePower' } : parseXDescriptor(m[1]) || casualtyCountOf(m[1]);
+      return xFrom ? { kind: 'draw', who: 'you', amount: 'X', xFrom } : { kind: 'unparsed' };
+    }
+  },
   {
     re: new RegExp(`^(?:you )?draw ${COUNT_RE} cards?`, 'i'),
     build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'you' })
@@ -4186,6 +4201,13 @@ const EFFECT_TEMPLATES = [
     build: m => /^target/i.test(m[1]) ? {kind:'doubleCounters',scope:'thatTarget',target:'target creature'}
       : ({kind:'doubleCounters',scope:/^each/i.test(m[1])?'ownCreatures':/^that/i.test(m[1])?'thatTarget':/^enchanted/i.test(m[1])?'host':'self'})
   },
+  // EDHREC cluster 382 — the target's own power, in counters (Thickest in the Thicket).
+  {
+    re: /^put X ([+-]\d+\/[+-]\d+|[a-z]+) counters on target creature, where X is (?:that creature['’]s|its) power\.?$/i,
+    build: m => ({ kind: 'counter', amount: 'X', xFrom: { kind: 'targetPower' }, counterType: m[1].toLowerCase(), target: 'target creature' })
+  },
+  // EDHREC cluster 382 — Berserk's end step: the target, if it attacked this turn.
+  { re: /^at the beginning of the next end step, destroy that creature if it attacked this turn\.?$/i, build: () => ({ kind: 'delayedDestroyIfAttacked' }) },
   // EDHREC cluster 381 — every kind of counter doubled: on a target (Vorel of
   // the Hull Clade, Aetheric Amplifier) and a player's own (Aetheric
   // Amplifier's second mode); and one kind on the permanent itself (The
@@ -5958,8 +5980,9 @@ const EFFECT_TEMPLATES = [
   // creature you control gains haste and gets +X/+X until end of turn, where
   // X is that creature's power" (Xenagos: the TARGET's power, template-local).
   {
-    re: /^((?:another )?target creature(?: you control)?) gains (.+?) and gets \+X\/\+X until end of turn, where X is (.+?)\.?$/i,
-    build: m => targetPumpGrantX(m[1], m[2], '+X', '+X', m[3], null)
+    // EDHREC cluster 382 — and a fixed half: "gets +X/+0 …, where X is its power" (Berserk, Ancestral Anger).
+    re: /^((?:another )?target creature(?: you control)?) gains (.+?) and gets ([+-](?:X|\d+))\/([+-](?:X|\d+)) until end of turn, where X is (.+?)\.?$/i,
+    build: m => targetPumpGrantX(m[1], m[2], m[3], m[4], m[5], null)
   },
   {
     re: /^(?!target\b)(?:(.+?)\s+)?creatures? you control gets? ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
@@ -6055,6 +6078,17 @@ const EFFECT_TEMPLATES = [
       const parsed = parseKeywordList(m[3]);
       return parsed && (parsed.keywords.length || parsed.protection.length)
         ? { kind: 'targetGrant', target: `${m[1] || ''}${m[2]}`, keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 382 — one creature type's keyword grant: "Target Dinosaur
+  // gains haste until end of turn" (Otepec Huntmaster), "Target Shark gains
+  // trample" (Brallin, Skyshark Rider); aimed by legalForFilter's lone subtype.
+  {
+    re: /^[Tt]arget ([A-Z][a-z]+)( creature)? gains (.+?) until end of turn\.?$/,
+    build: (m) => {
+      const parsed = parseKeywordList(m[3]);
+      return parsed && !parsed.protection.includes('chosen') && (parsed.keywords.length || parsed.protection.length)
+        ? { kind: 'targetGrant', target: `${m[1]}${m[2] || ''}`, keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' };
     }
   },
   // EDHREC cluster 379 — one creature type's pump and grant: "Target Squirrel
@@ -13178,7 +13212,7 @@ const classifyClause = (clause, card, index) => {
   // layer-2 static applied by the SBA sweep (engine/controlAuras.js).
   if(isControlAuraLine(clause))return {...base,kind:'static',property:'controlAura',costs:[],effects:[],confidence:'exact'};
   if(selfCostClauseServed(clause))return {...base,kind:'property',property:'selfCostReduction',costs:[],effects:[],confidence:'exact'};
-  if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
+  if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause)||BEFORE_COMBAT_DAMAGE_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
   const shared=sharedExileAbility({rulesText:clause})||sharedPlayAbility({rulesText:clause});if(shared)return {...base,...shared};
   const archive=sacrificeArchiveAbility({rulesText:clause});if(archive)return {...base,...archive};
@@ -16854,6 +16888,13 @@ const COLOUR_WORDS = new Set(['white', 'blue', 'black', 'red', 'green', 'colorle
 // of Ifnir), every other live seat's field.
 const counterSweepOf = target => {
   const whole=String(target||'').trim().replace(/\.$/,'').replace(/[‘’]/g,"'");
+  // EDHREC cluster 382 — "each artifact creature and/or Vehicle you control"
+  // (Iron Spider): either phrase, each read as its own sweep.
+  const andOr=whole.match(/^each (.+?) and\/or (.+?)( you control| you don't control| your opponents control)?$/i);
+  if(andOr){
+    const a=counterSweepOf(`each ${andOr[1]}${andOr[3]||''}`),b=counterSweepOf(`each ${andOr[2]}${andOr[3]||''}`);
+    return a&&b&&!a.anyOf&&!b.anyOf&&!a.eitherOf&&!b.eitherOf?{...a,words:[],phrases:[a.words,b.words]}:null;
+  }
   // EDHREC cluster 366 — "… you control that's a token or a Rabbit" (Finneas,
   // Ace Archer): either quality.
   const either=whole.match(/^(.+? you control) that's (a token|an? [A-Z][a-z]+) or (a token|an? [A-Z][a-z]+)$/);
@@ -16880,7 +16921,8 @@ const counterSweepOf = target => {
   }
   // EDHREC cluster 185 — and "legendary" (Aerith Gainsborough's "each
   // legendary creature you control"), a type-line word the emitter matches.
-  const cardTypes=['permanent','artifact','creature','enchantment','planeswalker','land','battle','legendary'];
+  // EDHREC cluster 382 — and the artifact subtypes a sweep names (Iron Spider's Vehicles).
+  const cardTypes=['permanent','artifact','creature','enchantment','planeswalker','land','battle','legendary','vehicle','equipment'];
   // EDHREC cluster 175 — "each attacking creature you control" (Drana).
   const attackingQ=/^attacking /i.test(m[2]);
   const bare=attackingQ?m[2].replace(/^attacking /i,''):m[2];
@@ -21871,7 +21913,8 @@ export const toMutations = (ability, ctx = {}) => {
               if(sweep.notColor && cardColors(c,statics).has(sweep.notColor))return;
               if(sweep.eitherOf && !sweep.eitherOf.some(q=>q==='token'?!!c.isToken:creatureTypeNames(c,statics).some(t=>t.toLowerCase()===q)))return;
               const tl = effectiveTypeLine(c,statics).toLowerCase().split(/[\s—–]+/),subtypes=creatureTypeNames(c,statics).map(t=>t.toLowerCase());
-              if (sweep.anyOf ? sweep.anyOf.some(w => subtypes.includes(w)) : sweep.words.every(w => w==='permanent' || tl.includes(w) || subtypes.includes(w))) {
+              const phraseHolds = words => words.every(w => w==='permanent' || tl.includes(w) || subtypes.includes(w));
+              if (sweep.anyOf ? sweep.anyOf.some(w => subtypes.includes(w)) : sweep.phrases ? sweep.phrases.some(phraseHolds) : phraseHolds(sweep.words)) {
                 out.push({ type: 'ADD_COUNTER', cardId: c.instanceId, counterType: e.counterType, amount: sweepAmount });
               }
             });
@@ -24075,6 +24118,12 @@ export const toMutations = (ability, ctx = {}) => {
         const mana = Object.fromEntries(MANA_COLORS.map(color => [color, Math.max(0, Number(pool[color]) || 0)]).filter(([, n]) => n > 0));
         if (Object.keys(mana).length) out.push({ type: 'ADD_MANA', controller: seat, mana });
         else out.push({ type: 'LOG_MESSAGE', message: `${labelFor(seat)} has no unspent mana to double.` });
+        break;
+      }
+      case 'delayedDestroyIfAttacked': {
+        const hit = targetId && state ? findPermanent(state, targetId) : null;
+        if (hit) out.push({ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { controller, cardId: hit.card.instanceId, enteredAt: hit.card.enteredAt ?? null,
+          action: 'destroyIfAttacked', sourceName: sourceCard?.name || 'The spell' } });
         break;
       }
       case 'becomePrepared':
