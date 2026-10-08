@@ -189,7 +189,11 @@ export const graveyardExileRiderShape = (ability) => {
   const riderOk = (e) => e.kind === 'life' || e.kind === 'tokenCopyOfSubject' || (e.kind === 'mana' && (e.anyColor || e.produces) && !e.variable && !e.choice) ||
     (e.kind === 'token' && Number.isFinite(e.amount) && e.amount > 0 && !e.xFrom && !e.who && !e.target) ||
     (e.kind === 'conditional' && e.condition?.kind === 'exiledCardType' && (e.then || []).length > 0 &&
-      (e.then || []).every(t => (t.kind === 'counter' && /^this (?:creature|permanent|artifact)$/i.test(String(t.target || ''))) || t.kind === 'life'));
+      (e.then || []).every(t => (t.kind === 'counter' && /^this (?:creature|permanent|artifact)$/i.test(String(t.target || ''))) || t.kind === 'life')) ||
+    // EDHREC cluster 416 — the reflexive counter on a creature its controller
+    // controls (Agatha's Soul Cauldron), stacked by the rung with its target.
+    (e.kind === 'conditional' && e.reflexive && e.condition?.kind === 'exiledCardType' && (e.then || []).length === 1 &&
+      e.then[0].kind === 'counter' && /^target creature you control$/i.test(String(e.then[0].target || '')));
   return riders.every(riderOk) ? { exile, riders } : null;
 };
 

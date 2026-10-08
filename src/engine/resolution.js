@@ -255,7 +255,8 @@ import { resolveImprintFromHand, beginImprintCopyCast } from './imprintHand';
 // EDHREC — the reanimation Auras (Animate Dead, Necromancy; engine/reanimationAura.js).
 import { resolveGraveyardAuraSpell, resolveGraveyardAuraReturn, graveyardCardOf } from './reanimationAura';
 import { soleGraveyardAuraReturn } from './abilities';
-import { emitEvent, EVENT_CATALOG, orderSimultaneousTriggers } from './events';
+import { emitEvent, EVENT_CATALOG, orderSimultaneousTriggers, stackReflexiveAbility } from './events';
+import { linksExile } from './borrowedActivations';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
 // 0.7.19 — EVERY roll site in this file goes through performRoll, the table
@@ -2770,7 +2771,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const live = (card.isAbility || card.isTrigger) ? findPermanent(state, snapshot?.instanceId)?.card : null;
     const sameObject = !!live && (live.enteredAt ?? null) === (snapshot?.enteredAt ?? null);
     const mctx = { controller, sourceCard: sameObject ? live : snapshot, state, targetId: null };
-    const muts = [{ type: 'MOVE_CARD', cardId: victim.instanceId, to: 'exile' },
+    // EDHREC cluster 416 — a source that reads the cards "exiled with" it links
+    // this exile to itself (Hazel's Brewmaster, Agatha's Soul Cauldron).
+    const linked = sameObject && linksExile(live) ? { exiledBy: exiledByStamp(live) } : {};
+    const reflexives = [];
+    const muts = [{ type: 'MOVE_CARD', cardId: victim.instanceId, to: 'exile', ...linked },
       // EDHREC cluster 323 — "You may play that card for as long as it remains exiled" (Savvy Trader).
       ...(graveyardExile.exile.castWindow ? [{ type: 'GRANT_EXILED_CAST', cardId: victim.instanceId, controller, sourceName: original.name, ...graveyardExile.exile.castWindow }] : [])];
     const lines = [`[Resolve] "${original.name}": ${labelFor(controller)} exiles "${victim.name}" from ${possessive(victimSeat)} graveyard.`];
@@ -2780,6 +2785,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (rider.kind === 'conditional') {
         const holds = new RegExp(`\\b${rider.condition.type}\\b`, 'i').test(victim.typeLine || '');
         if (!holds) { lines.push(`[Resolve] "${original.name}": "${victim.name}" was not a ${rider.condition.type} card — nothing more happens.`); continue; }
+        // EDHREC cluster 416 — a reflexive trigger: on the stack after the exile, its target announced.
+        if (rider.reflexive) { reflexives.push(rider); continue; }
         const thenEffects = sameObject || !(card.isAbility || card.isTrigger) ? rider.then : rider.then.filter(t => t.kind !== 'counter');
         muts.push(...toMutations({ effects: thenEffects }, mctx));
         continue;
@@ -2806,8 +2813,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       lines.push(`[Resolve] "${original.name}": ${labelFor(controller)} adds ${anyColor}×{${pick}}.`);
     }
     const popped = popStack(state);
-    return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory, ...lines] }, muts, controller,
-      { ...ctx, resolvingCard: isRealCard ? card : null }) };
+    let resolved = applyMutations({ ...popped, logHistory: [...popped.logHistory, ...lines] }, muts, controller,
+      { ...ctx, resolvingCard: isRealCard ? card : null });
+    for (const rider of reflexives) resolved = stackReflexiveAbility(resolved, mctx.sourceCard, controller, {
+      kind: 'triggered', timing: 'triggered', trigger: rider.raw.split(',')[0], effects: rider.then, raw: rider.raw, effectText: rider.raw,
+      id: `${mctx.sourceCard?.instanceId}#reflexive.exiled`, costs: [], confidence: 'parsed' });
+    return { handled: true, state: resolved };
   }
   // EDHREC cluster 395 — the plain trigger "exile (up to one) target card from
   // a graveyard" (Veteran Survivor; Soul-Guide Lantern's entry): the announced

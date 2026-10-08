@@ -1,6 +1,7 @@
 import { necropotenceExileClause } from './necropotenceShape';
 import { entryBatchShapeOf } from './battlefieldBatch';
 import { lifeForManaCost } from './lifeForMana';
+import { anyColorCreatureActivationLine } from './borrowedActivations';
 import { sharedSacrificeText, sharedSacrificeShape } from './sharedSacrificeShape';
 import { sylvanLibraryText, sylvanLibraryShape } from './sylvanLibraryShape';
 import { eventSized, eventSizedWithoutEvent } from './eventAmount';
@@ -9929,6 +9930,15 @@ const parseSentence = (sentence, depth = 0) => {
   // this creature and you gain 1 life" (Scavenging Ooze): a condition on the
   // card the sentence before it exiled. Only the graveyard-exile rung knows
   // that card, so the rung answers it; evaluateCondition says no.
+  // EDHREC cluster 416 — Agatha's Soul Cauldron: "When a creature card is
+  // exiled this way, put a +1/+1 counter on target creature you control." A
+  // reflexive trigger on the exiled card's type: the rung stacks it.
+  const exiledReflexive = sentence.match(/^when an? ([\w-]+) card is exiled this way,\s*(.+)$/i);
+  if (exiledReflexive) {
+    const then = parseSentence(exiledReflexive[2].trim(), depth + 1);
+    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'conditional', condition: { kind: 'exiledCardType', type: exiledReflexive[1].toLowerCase() }, then, reflexive: true, raw: sentence }];
+  }
   const exiledWas = sentence.match(/^if it was an? ([\w-]+) card,\s*(.+)$/i);
   if (exiledWas) {
     const then = parseSentence(deconjugate(exiledWas[2].trim()), depth + 1);
@@ -20261,7 +20271,11 @@ export const manaCostOf = (ability, state = null, side = null, target = null) =>
   cost = lifeForManaCost(cost, state, side, computeStatics(state));
   // EDHREC cluster 415 — Drana and Linvala's borrowed abilities: mana spent
   // as though it were any color, so a coloured pip takes any mana.
-  if (ability.activationGrant?.anyColor) {
+  // EDHREC cluster 416 — and any ability of a creature its controller
+  // controls under Agatha's Soul Cauldron.
+  const anyColorCreature = !!source && /\bcreature\b/i.test(effectiveTypeLine(source, computeStatics(state))) &&
+    (state[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && String(c.rulesText || '').split('\n').some(anyColorCreatureActivationLine));
+  if (ability.activationGrant?.anyColor || anyColorCreature) {
     const pips = cost.pips || {}, colored = ['W', 'U', 'B', 'R', 'G'].reduce((n, c) => n + (Number(pips[c]) || 0), 0) + (cost.hybrid || []).length;
     if (colored) cost = { ...cost, generic: (cost.generic || 0) + colored, pips: { ...pips, W: 0, U: 0, B: 0, R: 0, G: 0 }, hybrid: [] };
   }

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster409';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411', 'edhrec-offers-412', 'edhrec-divided-413', 'edhrec-top-routes-414', 'edhrec-borrowed-415'] });
+const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411', 'edhrec-offers-412', 'edhrec-divided-413', 'edhrec-top-routes-414', 'edhrec-borrowed-415', 'edhrec-exiled-abilities-416'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -211,5 +211,43 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('415-necrotic-ooze');
   console.log("PASS 415b: Necrotic Ooze — with Royal Assassin in AI's graveyard, the human's Ooze destroys AI's tapped Hill Giant.");
+
+  // The ability picker's button for an ability of `name` whose text matches `re`.
+  const pickAbilityOf = async (name, re, label) => t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>${re}.test(b.textContent));if(!b)throw Error('no such ability');b.click();return true;}if(p?.kind==='targeting'||p?.kind==='zoneTarget'||!!window.__chuckleFlags?.targeting)return true;window.__chuckle.do.activate(${JSON.stringify(name)});return false;`, 8000, label);
+
+  // 416a — Agatha's Soul Cauldron: the human exiles AI's Prodigal Sorcerer
+  // from AI's graveyard, puts the +1/+1 counter on their Grizzly Bears, and
+  // the Bears ping AI with the Sorcerer's ability.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ["Agatha's Soul Cauldron", 'Grizzly Bears'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [], graveyard: ['Prodigal Sorcerer'] } });
+  await t.act(`activate("Agatha's Soul Cauldron")`);
+  await t.aimAt('Prodigal Sorcerer', 'ai');
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.counters?.['+1/+1']||0)===1`, 'the counter');
+  await pickAbilityOf('Grizzly Bears', '/deals 1 damage/', "the Bears' borrowed ping");
+  await t.aimAt('AI', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiLife===39`, 'the ping');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiExile.some(c => c.name === 'Prodigal Sorcerer'), 'the Sorcerer exiled');
+  await shot('416-agathas-soul-cauldron');
+  console.log("PASS 416a: Agatha's Soul Cauldron — the human exiles AI's Prodigal Sorcerer, counters their Grizzly Bears, and the Bears ping AI with it.");
+
+  // 416b — Hazel's Brewmaster: attacking, it exiles AI's Prodigal Sorcerer
+  // and makes a Food, and the Food pings AI.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ["Hazel's Brewmaster"], library: Array(8).fill('Island') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [], graveyard: ['Prodigal Sorcerer'] } });
+  await t.act(`attack("Hazel's Brewmaster","ai")`);
+  await t.progress(`p?.kind==='zoneTarget'&&/Hazel/.test(p.card||'')`, "the Brewmaster's target");
+  await t.act('zoneTarget("Prodigal Sorcerer")');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Food/.test(c.name+' '+c.typeLine))`, 'the Food');
+  { const food = (await t.raw()).playerBattlefield.find(c => c.isToken && /Food/.test(`${c.name} ${c.typeLine}`));
+    await pickAbilityOf(food.name, '/deals 1 damage/', "the Food's borrowed ping"); }
+  await t.aimAt('AI', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiLife===39`, 'the ping');
+  s = await t.raw(); t.noFallback(s);
+  await shot('416-hazels-brewmaster');
+  console.log("PASS 416b: Hazel's Brewmaster — attacking, it exiles AI's Prodigal Sorcerer, and its Food pings AI with the Sorcerer's ability.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

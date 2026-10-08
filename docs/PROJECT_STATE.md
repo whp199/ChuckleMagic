@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.81.0: cluster 416 — Abilities of exiled cards
+(2026-10-08).** [The milestone](milestones/edhrec-exiled-abilities-416.md):
+Agatha's Soul Cauldron and Hazel's Brewmaster give their creatures and Foods
+the activated abilities of the creature cards they exiled. Top 3,000 2,830 →
+2,831 executable, 5,586 → 5,590 served rows; top 5,000 4,502 → 4,503 and 9,096
+→ 9,100. 17,053 passing tests plus one expected failure across 973 files; the
+browser drive and a four-seat Practice game (101 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 417.
+
 **Development checkpoint after 0.81.0: cluster 415 — Borrowed activated
 abilities (2026-10-08).** [The milestone](milestones/edhrec-borrowed-415.md):
 Marvin, Murderous Mimic, Necrotic Ooze and Drana and Linvala have the
