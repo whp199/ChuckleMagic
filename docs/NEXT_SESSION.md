@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.82.0: cluster 425 — Ugin, the Ineffable
+(2026-10-08).** [The milestone](milestones/edhrec-ugin-425.md): Ugin, the
+Ineffable's +1 exiles the top card and returns it with its Spirit. Top 3,000
+5,607 → 5,608 served rows (2,840 executable, unchanged); top 5,000 9,119 →
+9,120 served rows (4,513 executable, unchanged). 17,122 passing tests plus one
+expected failure across 982 files; the browser drive and a four-seat Practice
+game (175 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 426.
+
 **Development checkpoint after 0.82.0: cluster 424 — Graveyard returns
 (2026-10-08).** [The milestone](milestones/edhrec-returns-424.md): Meren of
 Clan Nel Toth and Faith & Grief return cards from the graveyard. Top 3,000

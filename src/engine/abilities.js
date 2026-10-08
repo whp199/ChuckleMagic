@@ -11200,6 +11200,13 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 425 — Ugin, the Ineffable's +1: the top card exiled face
+  // down, and a Spirit that carries the link — "When this token leaves the
+  // battlefield, put the card exiled with it into its owner's hand."
+  { const ugin = wholeText.match(/^exile the top card of your library face down and look at it\. (create a 2\/2 colorless Spirit creature token)\. When that token leaves the battlefield, put the exiled card into your hand\.?$/i);
+    const token = ugin ? parseEffectAtoms(ugin[1]) : null;
+    if (token?.length === 1 && token[0].kind === 'token') return [{ kind: 'exileTopForToken', token: token[0], raw: wholeText }]; }
+  if (/^put the card exiled with it into its owner['’]s hand\.?$/i.test(wholeText)) return [{ kind: 'tokenLinkedExileToHand', raw: wholeText }];
   // EDHREC cluster 424 — Meren of Clan Nel Toth: the targeted creature card
   // to the battlefield if its mana value is at most its controller's
   // experience counters, otherwise to the hand (engine/graveyardReturns.js).
@@ -25139,6 +25146,30 @@ export const toMutations = (ability, ctx = {}) => {
         }
         if (amount === 0) { logX0(); break; }
         out.push({type:'MILL',controller:targetId,amount});
+        break;
+      }
+      // EDHREC cluster 425 — Ugin, the Ineffable's +1: the top card exiled
+      // face down, then the Spirit, stamped with the card it returns.
+      case 'exileTopForToken': {
+        if (!state) break;
+        const seat = asSeat(controller, 'ai');
+        const top = (state[zoneKey(seat, 'Library')] || [])[0];
+        if (top) out.push({ type: 'EXILE_TOP', from: seat, amount: 1, faceDown: true, sourceName: sourceCard?.name || null });
+        out.push(...toMutations({ effects: [e.token] }, ctx).map(m => m.type === 'CREATE_TOKEN' && top
+          ? { ...m, rulesText: "When this token leaves the battlefield, put the card exiled with it into its owner's hand.", exileToHandOnLeave: { cardId: top.instanceId, sourceName: sourceCard?.name || null } }
+          : m));
+        break;
+      }
+      // EDHREC cluster 425 — and that Spirit leaving: the card it carries, out
+      // of exile into its owner's hand (if it is still exiled).
+      case 'tokenLinkedExileToHand': {
+        const link = sourceCard?.exileToHandOnLeave;
+        if (!state || !link?.cardId) break;
+        if (!seatsOf(state).some(s => (state[zoneKey(s, 'Exile')] || []).some(c => c.instanceId === link.cardId))) {
+          out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard.name}": the card exiled with it is no longer in exile.` });
+          break;
+        }
+        out.push({ type: 'MOVE_CARD', cardId: link.cardId, to: 'hand' });
         break;
       }
       // EDHREC cluster 422 — Kambal, Profiteering Mayor: a copy of each token

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster419';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423', 'edhrec-returns-424'] });
+const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423', 'edhrec-returns-424', 'edhrec-ugin-425'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -192,5 +192,25 @@ try {
   assert.deepEqual([s.playerHand.map(c => c.name).sort(), s.playerGraveyard.map(c => c.name)], [['Pacifism', 'Sol Ring'], ['Grizzly Bears']], 'both returned');
   await shot('424-faith-and-grief');
   console.log('PASS 424b: Faith & Grief — the human returns Sol Ring and Pacifism to their hand.');
+
+  // 425a — Ugin, the Ineffable: the human's +1 exiles Hill Giant face down
+  // and makes a Spirit; their Lightning Bolt kills the Spirit, and Hill
+  // Giant goes to their hand.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Ugin, the Ineffable'], mana: { R: 1 }, library: ['Hill Giant', ...Array(7).fill('Plains')] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/Exile the top card of your library face down/i.test(b.textContent));if(!b)throw Error('no +1 ability');b.click();return true;}if(!window.__chuckle.state.stack.length)window.__chuckle.do.activate("Ugin, the Ineffable");return !!window.__chuckle.state.stack.length;`, 8000, "Ugin's +1");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Spirit/.test(c.typeLine||''))`, 'the Spirit');
+  s = await t.raw();
+  assert.ok(s.playerExile.some(c => c.name === 'Hill Giant' && c.faceDown), 'Hill Giant exiled face down');
+  await shot('425-ugin-spirit');
+  await t.act(`cast("Lightning Bolt")`);
+  await t.progress(`p?.kind==='targeting'||p?.kind==='zoneTarget'`, "the Bolt's target");
+  if ((await t.prompt())?.kind === 'zoneTarget') await t.act(`zoneTarget('Spirit Token')`);
+  else await t.aimAt('Spirit Token', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Hill Giant')`, 'Hill Giant to hand');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.isToken), 'the Spirit is gone');
+  console.log('PASS 425a: Ugin, the Ineffable — the +1 exiles Hill Giant face down and makes a Spirit; when it dies, Hill Giant goes to hand.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
