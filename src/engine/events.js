@@ -1692,6 +1692,16 @@ export const EVENT_CATALOG = {
     idSuffix:'_counters_placed',stackName:card=>`${card.name} Counter Trigger`,fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} trigger(s) after counters are placed.`
   },
+  // EDHREC cluster 429 — counters put on a player (All Will Be One): every
+  // seat's permanents hear it; the matcher reads who put them.
+  playerCountersPlaced: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'playerCountersPlaced', {
+      state, controller: side, subjectController: event.controller, ...(event.payload || {})
+    }).length > 0,
+    idSuffix: '_player_counters', stackName: card => `${card.name} Counter Trigger`, fallbackRules: card => card.rulesText,
+    stackLog: names => `[Trigger] ${names.join(', ')} trigger(s) after counters are put on a player.`
+  },
   // EDHREC cluster 378 — a scry or a surveil (not an explore's look) and a
   // proliferate, by the seat that did it: its own permanents listen.
   lookedTop: {

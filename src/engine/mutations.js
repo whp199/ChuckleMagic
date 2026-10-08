@@ -4596,6 +4596,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (next !== updated) {
             updated = next;
             logs.push(`${labelFor(side)} gets ${amount} ${kind} counter(s)${bonus ? ` (${bonus} more from "Izzet Generatorium")` : ''} (${playerCountersOf(updated, side)[kind]} total).`);
+            // EDHREC cluster 429 — counters put on a player are an event (All Will Be One).
+            if (amount > 0) {
+              updated = emitEvent({ ...updated, logHistory: logs.splice(0) }, { type: 'playerCountersPlaced', controller: side,
+                payload: { counterType: kind, amount, by: asSeat(controller, null) } }, { ...ctx, deferTriggerAnnouncement: true }).state;
+              logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+            }
           }
           break;
         }

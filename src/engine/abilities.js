@@ -4154,6 +4154,12 @@ const EFFECT_TEMPLATES = [
     re: /^(it|this creature) deals that much damage to any target\.?$/i,
     build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: 'any target', ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
   },
+  // EDHREC cluster 429 — All Will Be One: an opponent, or a creature or
+  // planeswalker an opponent controls.
+  {
+    re: /^(this enchantment|this artifact|this creature|this permanent) deals that much damage to target opponent, creature an opponent controls, or planeswalker an opponent controls\.?$/i,
+    build: () => ({ kind: 'damage', amount: 'thatMuch', target: 'any target', opponentsOnly: true })
+  },
   {
     re: /^(it|this creature) deals that much damage to any target that isn['\u2019]t an? ([\w-]+)\.?$/i,
     build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: 'any target', excludeType: m[2], ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
@@ -19253,7 +19259,8 @@ export const soleAnyTargetDamage = (ability) => {
   // EDHREC cluster 266 — a spell's own X (Blaze): read off the cast.
   if (atom.amount === 'X' && !atom.xFrom && ability?.kind === 'spell') return withRiders({ spellX: true });
   if (atom.amount === 'thatMuch') return withRiders({ eventAmount: true,
-    ...(atom.excludeType ? { excludeType: atom.excludeType } : {}), ...(atom.sourceIsSubject ? { sourceIsSubject: true } : {}) });
+    ...(atom.excludeType ? { excludeType: atom.excludeType } : {}), ...(atom.sourceIsSubject ? { sourceIsSubject: true } : {}),
+    ...(atom.opponentsOnly ? { opponentsOnly: true } : {}) });
   return null;
 };
 

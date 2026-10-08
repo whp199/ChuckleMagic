@@ -1877,7 +1877,7 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
   return null;
 };
 
-const anyTargetDamageOptions = (state, { source, controller, amount, targetingSource = source, playersAndWalkers = false, sourceSide = controller, excludeType = null }) => {
+const anyTargetDamageOptions = (state, { source, controller, amount, targetingSource = source, playersAndWalkers = false, sourceSide = controller, excludeType = null, opponentsOnly = false }) => {
   // 3E — every LIVE opponent's face leads the menu, in turn order after the
   // controller; in a pod each face is labelled by its persona short and its
   // log name is the seat's token. At one opponent the label, the `who` and
@@ -1908,6 +1908,8 @@ const anyTargetDamageOptions = (state, { source, controller, amount, targetingSo
     if (!type.includes('creature') && !type.includes('planeswalker')) return false;
     // EDHREC cluster 141 — "any target that isn't a Dragon".
     if (excludeType && creatureTypeNames(c, statics).some(t => t.toLowerCase() === String(excludeType).toLowerCase())) return false;
+    // EDHREC cluster 429 — "a creature an opponent controls, or planeswalker an opponent controls" (All Will Be One).
+    if (opponentsOnly && sideOf(c) === controller) return false;
     return canTarget(targetingSource, controller, c, sideOf(c), statics);
   });
   // All three options are DAMAGE (the clause says "deals N damage"), so each
@@ -1932,7 +1934,7 @@ const anyTargetDamageOptions = (state, { source, controller, amount, targetingSo
       muts: [{ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount, sourceName: source?.name,
         sourceCard: srcSnap, sourceSide }]
     })),
-    ...(faceOk(controller) ? [{
+    ...(faceOk(controller) && !opponentsOnly ? [{
       label: `Deal ${amount} to yourself`,
       face: 'self', who: 'itself',
       muts: [{ type: 'CHANGE_LIFE', target: controller, amount: -amount,
@@ -5159,7 +5161,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const dealer = flatAny.sourceIsSubject ? (dealerLive?.card || item.triggerContext.subjectLastKnown || item.triggerContext.subject || original) : original;
         const options = anyTargetDamageOptions(state, {
           source: dealer, targetingSource: original, sourceSide: dealerLive?.seat || (flatAny.sourceIsSubject ? item.triggerContext.subjectController : null) || controller,
-          controller, amount: anyAmount, excludeType: flatAny.excludeType || null
+          controller, amount: anyAmount, excludeType: flatAny.excludeType || null, opponentsOnly: !!flatAny.opponentsOnly
         }).map(o => riderMuts.length ? { ...o, muts: [...o.muts, ...riderMuts] } : o);
         // EDHREC cluster 144 — "you may have this land deal 3 damage to any
         // target" (Valakut): a may offers the human a way out, and the

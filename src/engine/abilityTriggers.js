@@ -408,6 +408,9 @@ export const triggerEventsOf = (condition) => {
   // EDHREC cluster 396 — "Whenever you copy an instant spell" (Kalamax).
   if(/^whenever you copy an? (?:instant|sorcery|instant or sorcery) spell$/i.test(text))return ['spellCopied'];
   if(/^whenever you create or sacrifice a token$/i.test(text))return ['tokenCreated','sacrificed'];
+  // EDHREC cluster 429 — All Will Be One: counters its controller puts on a
+  // permanent, or on a player (playerCountersPlaced, mutations.js).
+  if (/^whenever you put one or more counters on a permanent or player$/i.test(text)) return ['countersPlaced', 'playerCountersPlaced'];
   // EDHREC cluster 165 — Tergrid: an opponent's sacrifice or discard.
   if (/^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i.test(text)) return ['sacrificed', 'discard'];
   if (/^when (?:this creature|.+?) enters(?: the battlefield)? and at the beginning of your upkeep$/i.test(text)) return ['etb', 'upkeep'];
@@ -905,8 +908,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     const land=ctx.land??ctx.payload?.land;
     return !m[2]||(m[2].toLowerCase()==='land'?land===true:land===false);
   }
+  // EDHREC cluster 429 — any counters its controller put on a player.
+  if(eventType==='playerCountersPlaced')return (Number(ctx.amount ?? ctx.payload?.amount)||0)>0 && (ctx.by ?? ctx.payload?.by)===controller;
   if(eventType==='countersPlaced'){
     const counterType=ctx.counterType ?? ctx.payload?.counterType, amount=ctx.amount ?? ctx.payload?.amount;
+    // EDHREC cluster 429 — All Will Be One: any counters its controller put on a permanent.
+    if(/^whenever you put one or more counters on a permanent or player$/i.test(ability.trigger||''))
+      return !!subject && amount>0 && (ctx.by ?? ctx.payload?.by)===controller;
     if(/^whenever you put one or more \+1\/\+1 counters on this creature$/i.test(ability.trigger||'')){
       const by=ctx.by ?? ctx.payload?.by;
       return subject?.instanceId===card.instanceId && counterType==='+1/+1' && amount>0 && (!by || by===controller);

@@ -1,0 +1,31 @@
+// The top-5,000 dead rows through the table (EDHREC clusters 429–438).
+import assert from 'node:assert/strict';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { openTable } from './lib/table-drive.mjs';
+const OUT = process.env.DRIVE_OUT || 'output/cluster429';
+await mkdir(OUT, { recursive: true });
+const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429'] });
+const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+try {
+  await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  let s;
+
+  // 429a — All Will Be One: the human's Battlegrowth puts a +1/+1 counter on
+  // their Grizzly Bears, and All Will Be One deals 1 damage to AI's Hill
+  // Giant; their own creatures and face are not offered.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Battlegrowth'], battlefield: ['All Will Be One', 'Grizzly Bears'], mana: { G: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act(`cast("Battlegrowth")`);
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`p?.kind==='chooseOne'&&/All Will Be One/.test(p.source||'')`, 'the damage target');
+  const options = (await t.prompt()).labels;
+  assert.ok(!options.some(l => /Grizzly Bears|yourself/.test(l)), 'only the opposition is offered');
+  await shot('429-all-will-be-one');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.findIndex(l=>/Hill Giant/.test(l));if(i<0)throw Error('no Giant: '+p.labels.join('|'));window.__chuckle.do.choose(i);`);
+  await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.name==='Hill Giant'&&c.damageMarked===1)`, 'the damage');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.counters?.['+1/+1'], 1, 'the counter on the Bears');
+  console.log('PASS 429a: All Will Be One — the human\'s Battlegrowth counter deals 1 damage to AI\'s Hill Giant; only the opposition is offered.');
+
+} catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
