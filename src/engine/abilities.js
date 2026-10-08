@@ -5660,6 +5660,11 @@ const EFFECT_TEMPLATES = [
   // dealt, read off the event by the keep-sacrifice rung (0 anywhere else).
   { re: /^sacrifice that many (permanents|creatures|artifacts|lands)\.?$/i,
     build: (m) => ({ kind: 'keepSacrifice', sacrifice: 0, sacrificeFrom: 'eventAmount', filter: m[1].toLowerCase().replace(/s$/, ''), scope: 'own' }) },
+  // EDHREC cluster 430 — Phyrexian Obliterator: "that source's controller
+  // sacrifices that many permanents of their choice" — the damage dealt to
+  // it, by the seat that controls the source (the event's sourceSide).
+  { re: /^that source['’]s controller sacrifices that many (permanents|creatures|artifacts|lands) of their choice\.?$/i,
+    build: (m) => ({ kind: 'keepSacrifice', sacrifice: 0, sacrificeFrom: 'eventAmount', filter: m[1].toLowerCase().replace(/s$/, ''), audience: 'damageSourceController' }) },
   // Mindslicer: "each player discards their hand".
   { re: /^each player discards their hand\.?$/i, build: () => ({ kind: 'discardHands', audience: 'all' }) },
   { re: /^discard your hand\.?$/i, build: () => ({ kind: 'discardHands', audience: 'own' }) },

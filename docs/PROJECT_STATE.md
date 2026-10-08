@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.83.0: cluster 430 — Damage that costs its
+source (2026-10-08).** [The milestone](milestones/edhrec-obliterator-430.md):
+Phyrexian Obliterator makes the damage source's controller sacrifice that many
+permanents. Top 3,000 2,844 → 2,845 executable, 5,612 → 5,613 served rows; top
+5,000 4,518 → 4,519 and 9,125 → 9,126. 17,150 passing tests plus one expected
+failure across 987 files; the browser drive and a four-seat Practice game (122
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 431.
+
 **Development checkpoint after 0.83.0: cluster 429 — Counters put, damage
 dealt (2026-10-08).** [The milestone](milestones/edhrec-counters-429.md): All
 Will Be One turns counters put into damage to the opposition. Top 3,000 2,843

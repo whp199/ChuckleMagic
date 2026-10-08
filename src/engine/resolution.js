@@ -4887,7 +4887,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // parser learns the printing — 3D's `who`/`scope` pair is read first for
       // the same reason, so a tagged atom needs no edit here.
       // EDHREC cluster 155 — a targeted edict's player is the trigger's target.
-      const printedAudience = ks.targetPlayer ? (asSeat(item.targetCardId, null) ? [asSeat(item.targetCardId, null)] : [])
+      // EDHREC cluster 430 — the damage source's controller (Phyrexian
+      // Obliterator): a damage event's subject is the source, its controller
+      // the event's; a received-damage event names the source's side.
+      const sourceSeat = asSeat(item.triggerContext.payload?.sourceSide, null) ||
+        (item.triggerContext.eventType === 'damageDealt' ? asSeat(item.triggerContext.subjectController, null) : null);
+      const printedAudience = ks.audience === 'damageSourceController' ? (sourceSeat && liveSeats(state).includes(sourceSeat) ? [sourceSeat] : [])
+        : ks.targetPlayer ? (asSeat(item.targetCardId, null) ? [asSeat(item.targetCardId, null)] : [])
         : ks.scope==='own' ? [controller] : (ks.who === 'each' || ks.scope === 'all' || /^each player\b/.test(printed))
         ? apnapOrder(state)
         // "each OPPONENT sacrifices …" — every live opponent answers.

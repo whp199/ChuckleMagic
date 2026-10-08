@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster429';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429'] });
+const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -27,5 +27,21 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.counters?.['+1/+1'], 1, 'the counter on the Bears');
   console.log('PASS 429a: All Will Be One — the human\'s Battlegrowth counter deals 1 damage to AI\'s Hill Giant; only the opposition is offered.');
+
+  // 430a — Phyrexian Obliterator (AI's): the human's Lightning Bolt deals 3
+  // damage to it, and the human sacrifices three permanents of their choice.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Grizzly Bears', 'Hill Giant', 'Island', 'Mountain', 'Plains'], mana: { R: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Phyrexian Obliterator'] } });
+  await t.act(`cast("Lightning Bolt")`);
+  await t.aimAt('Phyrexian Obliterator', 'ai');
+  await t.progress(`p?.kind==='keepSacrifice'||p?.kind==='resolutionChoice'||!!s.pendingKeepSacrifice`, 'the sacrifice');
+  await shot('430-phyrexian-obliterator');
+  if ((await t.prompt())?.kind === 'resolutionChoice') await t.cdp.evaluate(`const p=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice(p.cards.filter(c=>['Island','Mountain','Plains'].includes(c.name)).map(c=>c.instanceId));`);
+  else await t.act("keepCreatures('Island','Mountain','Plains')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.length===2`, 'the sacrifices');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.map(c => c.name).sort(), ['Grizzly Bears', 'Hill Giant'], 'three lands sacrificed');
+  console.log("PASS 430a: Phyrexian Obliterator — the human's Lightning Bolt deals it 3, and the human sacrifices three permanents.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
