@@ -465,9 +465,10 @@ describe('the sweep: gains beyond the plan, and two refusals made honest', () =>
     const siege = compileAbilities(card('Invasion of Ikoria // Zilortha, Apex of Ikoria')).find(a => a.kind === 'triggered');
     expect(siege.effects[0].kind).toBe('unparsed');
   });
-  it("Fecund Greenshell's qualifier cannot be checked, so its trigger is not reachable (the matcher's own vocabulary)", () => {
+  // EDHREC cluster 414 — the matcher reads "with toughness greater than its power" now.
+  it("Fecund Greenshell's qualifier is read, so its trigger is reachable (the matcher's own vocabulary)", () => {
     const shell = card('Fecund Greenshell'), ability = trigger('Fecund Greenshell');
-    expect(triggerReachable(shell, ability)).toBe(false);
+    expect(triggerReachable(shell, ability)).toBe(true);
     expect(triggerReachable(card('Risen Reef'), trigger('Risen Reef'))).toBe(true);
   });
   it('Risen Reef triggers for itself and for another Elemental entering', () => {

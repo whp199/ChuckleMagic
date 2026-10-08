@@ -3015,6 +3015,12 @@ const EFFECT_TEMPLATES = [
   // battlefield, otherwise the card may go to the bottom.
   { re: /^if it['’]s a creature card, put it onto the battlefield\.?$/i, build: () => ({ kind: 'routeLandBattlefield', match: 'creature' }) },
   { re: /^otherwise, you may put (?:that card|it) on the bottom of your library\.?$/i, build: () => ({ kind: 'routeOtherBottom' }) },
+  // EDHREC cluster 414 — Thrasios, Triton Hero's land "onto the battlefield
+  // tapped"; Nylea, Keen-Eyed's creature into the hand, otherwise the card
+  // may go to the graveyard.
+  { re: /^if it['’]s a land card, put it onto the battlefield tapped\.?$/i, build: () => ({ kind: 'routeLandBattlefield', tapped: true }) },
+  { re: /^if it['’]s a creature card, put it into your hand\.?$/i, build: () => ({ kind: 'routeLandBattlefield', match: 'creature', matchTo: 'hand' }) },
+  { re: /^otherwise, you may put (?:that card|it) into your graveyard\.?$/i, build: () => ({ kind: 'routeOtherGraveyard' }) },
   {
     re:new RegExp(`^(?:have )?target (opponent|player) discards? ${COUNT_RE} cards? at random\\.?$`,'i'),
     build:m=>({kind:'randomDiscard',amount:toCount(m[2]),opponentOnly:m[1].toLowerCase()==='opponent'})
@@ -11167,6 +11173,11 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 414 — Thrasios, Triton Hero: a scry, then the reveal-and-
+  // route trio whose "Otherwise, draw a card" draws the revealed card.
+  const scryRoute = wholeText.match(/^scry (\d+), then reveal the top card of your library\. If it['’]s a land card, put it onto the battlefield tapped\. Otherwise, draw a card\.?$/i);
+  if (scryRoute) return [{ kind: 'scry', amount: Number(scryRoute[1]), raw: wholeText }, { kind: 'revealTop', raw: wholeText },
+    { kind: 'routeLandBattlefield', tapped: true, raw: wholeText }, { kind: 'routeOtherDraw', raw: wholeText }];
   // EDHREC cluster 413 — Shatterskull Smashing: X divided among up to two
   // creatures and/or planeswalkers, twice X when X is 6 or more.
   const doubledDivision = wholeText.match(/^([A-Z][^.]*?) deals X damage divided as you choose among up to two target creatures and\/or planeswalkers\. If X is (\d+) or more, \1 deals twice X damage divided as you choose among them instead\.?$/);
@@ -12863,7 +12874,7 @@ export const parseEffectAtoms = (right) => {
   // one cause). A partial or optional trio re-reads as unparsed HERE, so
   // every existing 'unparsed' refusal closes them without carrying its
   // own route list — one answer, no drift (rule 10).
-  const ROUTE_KINDS = ['revealTop', 'routeLandBattlefield', 'routeOtherHand', 'routeOtherBottom'];
+  const ROUTE_KINDS = ['revealTop', 'routeLandBattlefield', 'routeOtherHand', 'routeOtherBottom', 'routeOtherGraveyard', 'routeOtherDraw'];
   if (atoms.some(a => ROUTE_KINDS.includes(a.kind)) && !revealRouteShape(atoms)) {
     return atoms.map(a => ROUTE_KINDS.includes(a.kind) ? { kind: 'unparsed', raw: a.raw } : a);
   }
@@ -14666,6 +14677,8 @@ const classifyClause = (clause, card, index) => {
       ...(entrySelfOrTypeOf(split?.trigger, card) ? {entrySelfOrType:entrySelfOrTypeOf(split?.trigger, card)} : {}),
       ...(entrySelfOrTypeAnyOf(split?.trigger, card) ? {entrySelfOrTypeAny:entrySelfOrTypeAnyOf(split?.trigger, card)} : {}),
       ...(/^whenever this creature or another artifact you control enters$/i.test(split?.trigger || '') ? {entrySelfOrCardType:'artifact'} : {}),
+      // EDHREC cluster 414 — Fecund Greenshell: "or another creature you control with toughness greater than its power".
+      ...(/^whenever this creature or another creature you control with toughness greater than its power enters$/i.test(split?.trigger || '') ? {entrySelfOrCardType:'creature',entryToughnessOverPower:true} : {}),
       ...(/^whenever this creature or another creature enters from your graveyard$/i.test(split?.trigger || '') ? { entersFromGraveyard: 'selfOrAnother' } : {}),
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
       ...(/^whenever one or more artifact creatures you control enter$/i.test(split?.trigger || '') ? { artifactCreatureEntry: true } : {}),
@@ -18892,15 +18905,22 @@ export const soleVillainous = (ability) => {
  * no rung. A PARTIAL trio refuses whole everywhere.
  */
 export const revealRouteShape = (effects) => {
-  const e = effects || [];
+  // EDHREC cluster 414 — a scry before the reveal (Thrasios, Triton Hero's
+  // "Scry 1, then reveal the top card of your library").
+  const scry = effects?.[0]?.kind === 'scry' && Number.isInteger(effects[0].amount) && effects.length === 4 ? effects[0] : null;
+  const e = scry ? effects.slice(1) : (effects || []);
   if (e.length !== 3) return null;
-  if (e[0].kind !== 'revealTop' || e[1].kind !== 'routeLandBattlefield' || !['routeOtherHand', 'routeOtherBottom'].includes(e[2].kind)) return null;
+  if (e[0].kind !== 'revealTop' || e[1].kind !== 'routeLandBattlefield' || !['routeOtherHand', 'routeOtherBottom', 'routeOtherGraveyard', 'routeOtherDraw'].includes(e[2].kind)) return null;
   // An OPTIONAL reveal ("you may reveal …") is a decision this emitter
   // would wrongly auto-take — not the trio; refused (→ unparsed upstream).
   if (e.some(a => a.optional)) return null;
   // EDHREC cluster 352 — Lurking Predators' "you may put that card on the
   // bottom" is the controller's yes or no, asked by the applier.
-  return { match: e[1].match || 'land', matchTo: 'battlefield', otherTo: e[2].kind === 'routeOtherBottom' ? 'mayBottom' : 'hand' };
+  // EDHREC cluster 414 — and Nylea, Keen-Eyed's "you may put it into your
+  // graveyard"; Thrasios's "Otherwise, draw a card" draws that card.
+  return { match: e[1].match || 'land', matchTo: e[1].matchTo || 'battlefield', ...(e[1].tapped ? { tapped: true } : {}),
+    otherTo: ({ routeOtherBottom: 'mayBottom', routeOtherGraveyard: 'mayGraveyard', routeOtherDraw: 'draw' })[e[2].kind] || 'hand',
+    ...(scry ? { scry: scry.amount } : {}) };
 };
 
 /**
@@ -20603,7 +20623,9 @@ export const toMutations = (ability, ctx = {}) => {
   // whole here so it can emit INLINE — no decision, no rung needed.
   const route = revealRouteShape(ability?.effects);
   if (route) {
-    return [{ type: 'REVEAL_TOP_ROUTE', controller, ...route, ...(route.otherTo === 'mayBottom' ? { sourceName: ctx.sourceCard?.name || null } : {}) }];
+    const { scry, ...shape } = route;
+    return [...(scry ? toMutations({ effects: [ability.effects[0]] }, ctx) : []),
+      { type: 'REVEAL_TOP_ROUTE', controller, ...shape, ...(['mayBottom', 'mayGraveyard'].includes(shape.otherTo) ? { sourceName: ctx.sourceCard?.name || null } : {}) }];
   }
 
   /**

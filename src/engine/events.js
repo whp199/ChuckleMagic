@@ -2214,7 +2214,8 @@ const entryQualifierReadable = text => {
   const m = String(text || '').match(ENTRY_QUALIFIER);
   if (!m) return true;
   const q = m[1].trim();
-  return /^(power|toughness|mana value)\s+(\d+)\s+or\s+(greater|less)$/i.test(q) || /^[a-z]+$/i.test(q);
+  // EDHREC cluster 414 — "with toughness greater than its power" (Fecund Greenshell).
+  return /^(power|toughness|mana value)\s+(\d+)\s+or\s+(greater|less)$/i.test(q) || /^[a-z]+$/i.test(q) || /^toughness greater than its power$/i.test(q);
 };
 export const triggerReachable = (card, ability) => {
   if (ability?.keyword === 'myriad') return true;

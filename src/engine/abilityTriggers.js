@@ -1101,7 +1101,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (ability.entrySelfOrTypeAny) return eventType === 'etb' &&
     (subject?.instanceId === card.instanceId || (subject && creatureTypeNames(subject, ctx.state && computeStatics(ctx.state)).includes(ability.entrySelfOrTypeAny)));
   if (ability.entrySelfOrCardType) return eventType === 'etb' && controller === subjectController &&
-    (subject?.instanceId === card.instanceId || new RegExp(`\\b${ability.entrySelfOrCardType}\\b`,'i').test(effectiveTypeLine(subject,ctx.state&&computeStatics(ctx.state))));
+    (subject?.instanceId === card.instanceId || new RegExp(`\\b${ability.entrySelfOrCardType}\\b`,'i').test(effectiveTypeLine(subject,ctx.state&&computeStatics(ctx.state))) &&
+      // EDHREC cluster 414 — and its toughness greater than its power (Fecund Greenshell).
+      (!ability.entryToughnessOverPower || (ctx.state ? effectiveStats(ctx.state, subject).toughness > effectiveStats(ctx.state, subject).power : Number(subject.toughness) > Number(subject.power))));
   if (ability.dragonTargeted) return eventType === 'becameTarget' && controller === subjectController &&
     !!ctx.sourceSide && ctx.sourceSide !== controller && creatureTypeNames(subject,ctx.state && computeStatics(ctx.state)).includes('Dragon');
   // EDHREC cluster 125 — Giggling Skitterspike: its own attack, its own
@@ -1246,7 +1248,11 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (withM) {
       const q = withM[1].trim();
       const cmp = q.match(/^(power|toughness|mana value)\s+(\d+)\s+or\s+(greater|less)$/i);
-      if (cmp) {
+      // EDHREC cluster 414 — "with toughness greater than its power" (Fecund Greenshell).
+      if (/^toughness greater than its power$/i.test(q)) {
+        const stats = ctx.state ? effectiveStats(ctx.state, subject) : { power: Number(subject.power) || 0, toughness: Number(subject.toughness) || 0 };
+        if (!(stats.toughness > stats.power)) return false;
+      } else if (cmp) {
         const stats = ctx.state ? effectiveStats(ctx.state, subject) : { power: Number(subject.power) || 0, toughness: Number(subject.toughness) || 0 };
         const have = cmp[1].toLowerCase() === 'power' ? stats.power : cmp[1].toLowerCase() === 'toughness' ? stats.toughness : (subject.cmc ?? subject.manaValue ?? 0);
         if (!(cmp[3].toLowerCase() === 'greater' ? have >= Number(cmp[2]) : have <= Number(cmp[2]))) return false;

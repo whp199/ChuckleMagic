@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.81.0: cluster 414 — The top card, revealed
+and routed (2026-10-08).**
+[The milestone](milestones/edhrec-top-routes-414.md): Thrasios, Triton Hero
+and Nylea, Keen-Eyed route the revealed top card, and Fecund Greenshell hears
+a creature with toughness greater than its power. Top 3,000 2,828 → 2,829
+executable, 5,582 → 5,584 served rows; top 5,000 4,499 → 4,500 and 9,090 →
+9,093. 17,035 passing tests plus one expected failure across 971 files; the
+browser drive and a four-seat Practice game (188 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 415.
+
 **Development checkpoint after 0.81.0: cluster 413 — Divided damage spells
 (2026-10-08).** [The milestone](milestones/edhrec-divided-413.md): Forked
 Bolt, Arc Lightning, Electrolyze, Rolling Thunder, Pyrokinesis, Fire Covenant

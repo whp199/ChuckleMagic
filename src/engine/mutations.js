@@ -5420,7 +5420,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // (Lurking Predators): the card asked about, if it is still on top.
           if (mut.accepted !== undefined) {
             if (top.instanceId !== mut.revealedId) break;
-            if (mut.accepted) { updated[libKey] = [...lib.slice(1), top]; logs.push(`"${top.name}" goes to the bottom of ${labelFor(side)}'s library.`); }
+            // EDHREC cluster 414 — or into the graveyard (Nylea, Keen-Eyed).
+            if (mut.accepted && mut.otherTo === 'mayGraveyard') { updated[libKey] = lib.slice(1); updated[zoneKey(side, 'Graveyard')] = [...(updated[zoneKey(side, 'Graveyard')] || []), top]; logs.push(`"${top.name}" goes to ${labelFor(side)}'s graveyard.`); }
+            else if (mut.accepted) { updated[libKey] = [...lib.slice(1), top]; logs.push(`"${top.name}" goes to the bottom of ${labelFor(side)}'s library.`); }
             else logs.push(`"${top.name}" stays on top of the library.`);
             break;
           }
@@ -5436,29 +5438,44 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             updated[libKey] = lib.slice(1);
             const currentLogs = logs.splice(0, logs.length);
             updated = enterBattlefield({ ...updated, logHistory: currentLogs }, prep.ready[0].card, side, ctx,
-              {...prep.ready[0].overrides,summoningSickness: true});
+              {...prep.ready[0].overrides,summoningSickness: true,...(mut.tapped?{tapped:true}:{})});
             logs.push(...updated.logHistory);
             updated.logHistory = [];
             logs.push(`"${top.name}" enters the Battlefield under ${labelFor(side)}'s control.`);
+          } else if (isMatch && mut.matchTo === 'hand') {
+            // EDHREC cluster 414 — Nylea, Keen-Eyed's creature card into the hand.
+            logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
+            updated[libKey] = lib.slice(1);
+            updated[zoneKey(side, 'Hand')] = [...(updated[zoneKey(side, 'Hand')] || []), top];
+            logs.push(`"${top.name}" goes to ${labelFor(side)}'s hand.`);
+          } else if (!isMatch && mut.otherTo === 'draw') {
+            // EDHREC cluster 414 — Thrasios, Triton Hero: "Otherwise, draw a card" draws the revealed card.
+            logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
+            const currentLogs = logs.splice(0, logs.length);
+            updated = applyMutations({ ...updated, logHistory: currentLogs }, [{ type: 'DRAW_CARDS', controller: side, amount: 1 }], side, ctx);
+            logs.push(...updated.logHistory);
+            updated.logHistory = [];
           } else if (!isMatch && mut.otherTo === 'hand') {
             logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
             const handKey = zoneKey(side, 'Hand');
             updated[libKey] = lib.slice(1);
             updated[handKey] = [...(updated[handKey] || []), top];
             logs.push(`"${top.name}" goes to ${labelFor(side)}'s hand.`);
-          } else if (!isMatch && mut.otherTo === 'mayBottom') {
+          } else if (!isMatch && (mut.otherTo === 'mayBottom' || mut.otherTo === 'mayGraveyard')) {
             logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
             const name = mut.sourceName || resolvingCard?.name || 'Reveal';
+            const toYard = mut.otherTo === 'mayGraveyard';
             if (seatIsHuman(updated, side) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
               updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'options', controller: side, who: side, audience: side, sourceCardName: name,
-                choiceLabel: 'Bottom?', choiceNote: `"${name}": you may put "${top.name}" on the bottom of your library.`, labels: ['Put it on the bottom', 'Leave it on top'],
+                choiceLabel: toYard ? 'Graveyard?' : 'Bottom?', choiceNote: toYard ? `"${name}": you may put "${top.name}" into your graveyard.` : `"${name}": you may put "${top.name}" on the bottom of your library.`,
+                labels: toYard ? ['Put it into your graveyard', 'Leave it on top'] : ['Put it on the bottom', 'Leave it on top'],
                 min: 1, max: 1, resumeKey: 'acceptOffer', remainingSeats: [], answers: [],
                 payload: { controller: side, mutation: { ...mut, revealedId: top.instanceId }, continuations: [], previousStack: state.stack || [], sourceName: name } };
               break;
             }
             // An engine seat clears it out of the way of the next reveal.
-            updated[libKey] = [...lib.slice(1), top];
-            logs.push(`"${top.name}" goes to the bottom of ${labelFor(side)}'s library.`);
+            if (toYard) { updated[libKey] = lib.slice(1); updated[zoneKey(side, 'Graveyard')] = [...(updated[zoneKey(side, 'Graveyard')] || []), top]; logs.push(`"${top.name}" goes to ${labelFor(side)}'s graveyard.`); }
+            else { updated[libKey] = [...lib.slice(1), top]; logs.push(`"${top.name}" goes to the bottom of ${labelFor(side)}'s library.`); }
           } else {
             logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
             logs.push(`"${top.name}" stays on top of the library.`);

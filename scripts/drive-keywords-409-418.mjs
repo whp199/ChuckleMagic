@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster409';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411', 'edhrec-offers-412', 'edhrec-divided-413'] });
+const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411', 'edhrec-offers-412', 'edhrec-divided-413', 'edhrec-top-routes-414'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -159,5 +159,32 @@ try {
   assert.equal(s.playerHand.length, 1, 'a card drawn');
   await shot('413-electrolyze');
   console.log("PASS 413b: Electrolyze — the human deals both damage to AI's Grizzly Bears and draws a card.");
+
+  // 414a — Thrasios, Triton Hero: the human scries 1 (keeping the Forest on
+  // top), reveals it and puts it onto the battlefield tapped.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Thrasios, Triton Hero'], mana: { C: 4 }, library: Array(8).fill('Forest') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act('activate("Thrasios, Triton Hero")');
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='lookOrder'`, "Thrasios's scry");
+  await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the scry confirm');
+  await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Forest')`, 'the Forest');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Forest').tapped, true, 'tapped');
+  await shot('414-thrasios');
+  console.log('PASS 414a: Thrasios, Triton Hero — the human scries 1, then reveals a Forest and puts it onto the battlefield tapped.');
+
+  // 414b — Nylea, Keen-Eyed: the human reveals Grizzly Bears and puts it
+  // into their hand.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Nylea, Keen-Eyed'], mana: { G: 1, C: 2 }, library: Array(8).fill('Grizzly Bears') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act('activate("Nylea, Keen-Eyed")');
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Grizzly Bears')`, 'the Bears');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerLibrary.length, 7, 'one card from the top');
+  await shot('414-nylea');
+  console.log('PASS 414b: Nylea, Keen-Eyed — the human reveals Grizzly Bears and puts it into their hand.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
