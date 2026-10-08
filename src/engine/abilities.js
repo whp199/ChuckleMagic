@@ -7893,7 +7893,7 @@ export const soleSearchSpec = (abilities) => {
   // and Wishclaw Talisman's hand-over happens once the card is in hand.
   // EDHREC cluster 309 — and Dark Petition's spell mastery mana, its
   // condition read once the card is in hand.
-  const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell','scheduleUpkeepPayment','massPump','passControlToOpponent'].includes(e.kind) ||
+  const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell','scheduleUpkeepPayment','massPump','passControlToOpponent','randomDiscardDamage'].includes(e.kind) ||
     (e.kind === 'conditional' && e.condition?.kind === 'graveyardCount' && (e.then || []).length > 0 && e.then.every(x => x.kind === 'mana' && x.produces && !x.variable)));
   if (afterSearchEffects.some(e => all.indexOf(e) < all.indexOf(searches[0]))) return null;
   // EDHREC cluster 314 — a search that replaces this one when its condition
@@ -9939,6 +9939,14 @@ const parseSentence = (sentence, depth = 0) => {
     if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
     return [{ kind: 'conditional', condition: { kind: 'exiledCardType', type: exiledReflexive[1].toLowerCase() }, then, reflexive: true, raw: sentence }];
   }
+  // EDHREC cluster 419 — Grab the Prize: "If the discarded card wasn't a land
+  // card, Grab the Prize deals 2 damage to each opponent."
+  const costDiscarded = sentence.match(/^if the discarded card (was|wasn['’]t) an? ([\w-]+) card,\s*(.+)$/i);
+  if (costDiscarded) {
+    const then = parseSentence(costDiscarded[3].trim(), depth + 1);
+    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'conditional', condition: { kind: 'costDiscardedType', type: costDiscarded[2].toLowerCase(), ...(/n['’]t$/i.test(costDiscarded[1]) ? { negate: true } : {}) }, then, raw: sentence }];
+  }
   const exiledWas = sentence.match(/^if it was an? ([\w-]+) card,\s*(.+)$/i);
   if (exiledWas) {
     const then = parseSentence(deconjugate(exiledWas[2].trim()), depth + 1);
@@ -11183,6 +11191,14 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 419 — Reckless Handling: the search to the hand, then a
+  // card discarded at random, and damage if it was of the searched type.
+  const recklessHandling = wholeText.match(/^search your library for an? ([a-z]+) card, reveal it, put it into your hand, shuffle, then discard a card at random\. If an? \1 card was discarded this way, [A-Z][^.]*? deals (\d+) damage to each opponent\.?$/i);
+  if (recklessHandling) {
+    const search = parseEffectAtoms(`Search your library for an ${recklessHandling[1]} card, reveal it, put it into your hand, then shuffle.`);
+    if (search.length && search.every(a => a.kind !== 'unparsed'))
+      return [...search.map(a => ({ ...a, raw: wholeText })), { kind: 'randomDiscardDamage', type: recklessHandling[1].toLowerCase(), amount: Number(recklessHandling[2]), raw: wholeText }];
+  }
   // EDHREC cluster 417 — Expel the Interlopers: a number chosen as it
   // resolves, then every creature at or above it destroyed (engine/numberChoice.js).
   const numberWipe = wholeText.match(/^choose a number between (\d+) and (\d+)\. Destroy all creatures with power greater than or equal to the chosen number\.?$/i);
@@ -20746,6 +20762,14 @@ export const toMutations = (ability, ctx = {}) => {
           if (record && new RegExp(`\\b${e.condition.subtype}\\b`, 'i').test(`${record.typeLine || ''} ${(record.subtypes || []).join(' ')}`)) emit(e.then || []);
           break;
         }
+        // EDHREC cluster 419 — "If the discarded card wasn't a land card" (Grab
+        // the Prize): the card its additional cost discarded, as it was.
+        if (e.condition?.kind === 'costDiscardedType') {
+          const cards = ctx.costPaid?.discarded || [];
+          const typed = cards.some(c => new RegExp(`\\b${e.condition.type}\\b`, 'i').test(c.typeLine || ''));
+          if (cards.length && typed !== !!e.condition.negate) emit(e.then || []);
+          break;
+        }
         // EDHREC cluster 339 — "if the sacrificed permanent was a commander" (Tevesh Szat).
         if (e.condition?.kind === 'sacrificedCommander') {
           if ((ctx.costPaid?.sacrificed || [])[0]?.isCommander) emit(e.then || []);
@@ -21644,6 +21668,19 @@ export const toMutations = (ability, ctx = {}) => {
 
       // EDHREC cluster 351 — each player discards at random, read as it
       // applies (after Burning Inquiry's draws).
+      // EDHREC cluster 419 — Reckless Handling: a card of its controller's hand
+      // discarded at random as this applies, then damage to each opponent if
+      // it was of the type.
+      case 'randomDiscardDamage': {
+        if (!state) break;
+        if (!e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name, typeLine: sourceCard.typeLine } : null }); break; }
+        const hand = state[zoneKey(asSeat(controller, 'ai'), 'Hand')] || [];
+        if (!hand.length) break;
+        const pick = hand[Math.floor(Math.random() * hand.length)];
+        out.push({ type: 'DISCARD', controller: asSeat(controller, 'ai'), amount: 1, cardIds: [pick.instanceId] });
+        if (new RegExp(`\\b${e.type}\\b`, 'i').test(pick.typeLine || '')) out.push(...toMutations({ effects: [{ kind: 'damage', amount: e.amount, target: 'each opponent' }] }, ctx));
+        break;
+      }
       case 'randomDiscardEach': {
         if (!state) break;
         if (!e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }

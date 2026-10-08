@@ -272,6 +272,8 @@ describe('144: conditions the damage template used to drop', () => {
   });
   it('Grab the Prize\'s damage waits on the discarded card, so it is not read as unconditional', () => {
     const spell = compileAbilities({ ...card('Grab the Prize'), instanceId: 'x' }).find(a => a.kind === 'spell');
-    expect(spell.effects.map(e => e.kind)).toEqual(['draw', 'unparsed']);
+    // EDHREC cluster 419 — read now as the condition it is, on the cost's discard.
+    expect(spell.effects.map(e => e.kind)).toEqual(['draw', 'conditional']);
+    expect(spell.effects[1].condition).toEqual({ kind: 'costDiscardedType', type: 'land', negate: true });
   });
 });

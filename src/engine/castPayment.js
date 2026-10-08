@@ -4,7 +4,7 @@ import { applyMutations, applyTapPlanSacrifices } from './mutations';
 import { pushSpellToStack, orderSimultaneousTriggers } from './events';
 import { orderNewControllerTriggers } from './triggerOrder';
 import { additionalCostSpellTargetSpec, fixedSpellTargetSpec, sequencedSpellTargetSpecs } from './abilities';
-import { findPermanent } from './seats';
+import { findPermanent, zoneKey } from './seats';
 import { perOpponentRefs } from './fixedTargets';
 import { lastKnownRecord } from './lastKnown';
 import { emergeSacrificedRecord } from './emerge';
@@ -40,6 +40,12 @@ export const pushPaidSpellToStack = (state, stackItem, {
     .map(id => findPermanent(state,id)).filter(Boolean)
     .map(({card,seat}) => lastKnownRecord(state,card,seat));
   if (sacrificed.length) stackItem = {...stackItem, costPaid:{...(stackItem.costPaid || {}),sacrificed}};
+  // EDHREC cluster 419 — and the cards an additional cost discarded (Grab the
+  // Prize's "If the discarded card wasn't a land card"), as they were.
+  const hand = state[zoneKey(stackItem.controller, 'Hand')] || [];
+  const discarded = [...new Set(costMutations.filter(m => m.type === 'DISCARD').flatMap(m => m.cardIds || []))]
+    .map(id => hand.find(c => c.instanceId === id)).filter(Boolean).map(c => ({ instanceId: c.instanceId, name: c.name, typeLine: c.typeLine || '' }));
+  if (discarded.length) stackItem = {...stackItem, costPaid:{...(stackItem.costPaid || {}),discarded}};
   // EDHREC cluster 245 — an emerged spell carries its sacrifice's record to
   // the permanent it becomes (Adipose Offspring's "the sacrificed creature's
   // toughness"); the emerge sacrifice is the cast's last.

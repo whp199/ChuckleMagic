@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.82.0: cluster 419 — What a discarded card was
+(2026-10-08).** [The milestone](milestones/edhrec-discards-419.md): Grab the
+Prize and Reckless Handling read the card they discarded. Top 3,000 2,833 →
+2,835 executable, 5,595 → 5,597 served rows; top 5,000 4,505 → 4,507 and 9,105
+→ 9,107. 17,075 passing tests plus one expected failure across 976 files; the
+browser drive and a four-seat Practice game (134 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 420.
+
 **Release 0.82.0 — Borrowers and Batches (2026-10-08).** [The release
 notes](milestones/borrowers-and-batches-0820.md): clusters 409 (batches
 entering and leaving), 410 (life for mana), 411 (copies from graveyards and
