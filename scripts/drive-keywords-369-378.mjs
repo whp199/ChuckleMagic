@@ -4,8 +4,14 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster369';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369'] });
+const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+// A cards question answered as the player clicks it: each card, then Confirm.
+const pickCards = async ids => {
+  for (const id of ids) await t.cdp.evaluate(`const b=document.getElementById('cost-pick-'+${JSON.stringify(id)});if(!b)throw Error('no pick for ${id}');b.click();`);
+  await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`, 5000, 'confirmable');
+  await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+};
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   let s;
@@ -39,4 +45,32 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('369-rikku');
   console.log("PASS 369b: Rikku — the human's Battlegrowth on their Grizzly Bears makes them unblockable this turn.");
+
+  // 370a — Sidisi: the human attacks with Sidisi, mills Grizzly Bears, Hill
+  // Giant and a Forest, and creates one 2/2 Zombie.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Sidisi, Brood Tyrant'], library: ['Grizzly Bears', 'Hill Giant', 'Forest', ...Array(6).fill('Plains')] },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("attack('Sidisi, Brood Tyrant','ai')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&/Zombie/.test(c.typeLine||c.name)).length===1`, 'the Zombie');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerGraveyard.map(c => c.name).sort(), ['Forest', 'Grizzly Bears', 'Hill Giant'], 'the milled cards');
+  await shot('370-sidisi');
+  console.log('PASS 370a: Sidisi — the human attacks, mills two creature cards and a Forest, and creates one 2/2 Zombie.');
+
+  // 370b — Colossal Grave-Reaver: the human attacks, mills Grizzly Bears,
+  // Hill Giant and a Forest, and puts the Hill Giant they choose onto the
+  // battlefield.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Colossal Grave-Reaver'], library: ['Grizzly Bears', 'Hill Giant', 'Forest', ...Array(6).fill('Plains')] },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("attack('Colossal Grave-Reaver','ai')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='graveyardArrivalPick'`, 'the creature card question');
+  s = await t.raw();
+  await pickCards([s.pendingResolutionChoice.cards.find(c => c.name === 'Hill Giant').instanceId]);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the Hill Giant');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerGraveyard.map(c => c.name).sort(), ['Forest', 'Grizzly Bears'], 'the rest stay milled');
+  await shot('370-grave-reaver');
+  console.log("PASS 370b: Colossal Grave-Reaver — the human attacks, mills Grizzly Bears, Hill Giant and a Forest, and puts the Hill Giant they pick onto the battlefield.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

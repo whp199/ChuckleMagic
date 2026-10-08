@@ -33,7 +33,7 @@ import {splitLandSearchShape,splitLandSearchLimit,splitLandSearchCandidates} fro
 import {landReturnShape,landReturnCandidates} from '../engine/landReturnShape';
 import {landEntryLifeCost} from '../engine/landEntry';
 import {commanderHandShape,commanderHandCandidates} from '../engine/commanderHandShape';
-import {graveyardArrivalEffect} from '../engine/graveyardTriggerShape';
+import {graveyardArrivalEffect,graveyardArrivalsLeft} from '../engine/graveyardTriggerShape';
 import {upkeepSacrificeShape,upkeepSacrificeCandidates} from '../engine/sacrificeUpkeepShape';
 import {entryAttachmentShape} from '../engine/entryAttachmentShape';
 import {cleanupDiscardCount} from '../engine/handSize';
@@ -929,6 +929,15 @@ const knownRequest = (state, key, request) => {
         request.kind==='cards'&&choiceCards(request)&&request.min===(shape.mandatory?1:0)&&request.max===1&&cards.length>0&&request.cards.length===cards.length&&
         request.cards.every(c=>cards.some(live=>live.instanceId===c.instanceId&&(live.enteredAt??null)===(c.enteredAt??null)))&&
         request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    // EDHREC cluster 370 — Colossal Grave-Reaver's "put one of them": the
+    // arrived creature cards still in their owner's graveyard.
+    if(request.resumeKey==='graveyardArrivalPick'){
+      const item=stackItem(data?.itemId),shape=graveyardArrivalEffect(item?.card?.ability),cards=shape?graveyardArrivalsLeft(state,item):[];
+      return shape?.kind==='graveyardArrivalReturn'&&shape.which==='one'&&item.controller===request.controller&&item.card.isTrigger&&
+        human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&
+        request.kind==='cards'&&choiceCards(request)&&request.min===1&&request.max===1&&cards.length>1&&request.cards.length===cards.length&&
+        request.cards.every(c=>cards.some(live=>live.instanceId===c.instanceId))&&request.remainingSeats?.length===0&&request.answers?.length===0;
     }
     if(request.resumeKey==='graveyardDrain'){
       const item=stackItem(data?.itemId),shape=graveyardArrivalEffect(item?.card?.ability);

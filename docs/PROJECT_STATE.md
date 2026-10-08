@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.77.0: cluster 370 — Mill payoffs
+(2026-10-08).** [The milestone](milestones/edhrec-mill-370.md): Hedge Shredder
+puts its controller's milled lands onto the battlefield tapped, Colossal
+Grave-Reaver one of the milled creature cards, Sidisi makes a Zombie for
+milled creature cards, Glowing One gains 1 life for each nonland card milled,
+and Crawling Infestation makes an Insect once each turn for creature cards
+reaching its controller's graveyard on their turn. Top 3,000 5,539 → 5,541
+served rows (2,807 executable, unchanged); top 5,000 8,837 → 8,842 served rows
+(4,377 executable, unchanged). 16,245 passing tests plus one expected failure
+across 927 files; the browser drive and a four-seat Practice game (111
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 371.
+
 **Development checkpoint after 0.77.0: cluster 369 — Counter payoffs
 (2026-10-08).** [The milestone](milestones/edhrec-counterpayoffs-369.md):
 Shalai and Hallar deals that much damage for counters on its controller's

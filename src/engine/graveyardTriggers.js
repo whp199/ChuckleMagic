@@ -3,7 +3,8 @@ import {computeStatics,hasLostAllAbilities} from './statics';
 import {extraTriggerTimes,effectiveTypeLine} from './replacements';
 import {normalizeCounters} from '../services/rules';
 import {graveyardCharacteristics} from './graveyardCollectors';
-import {graveyardTriggerAbilities,graveyardArrivalEffect} from './graveyardTriggerShape';
+import {graveyardTriggerAbilities,graveyardArrivalEffect,ownGraveyardArrival,arrivalOnceSpent} from './graveyardTriggerShape';
+import {turnOrdinal} from './phases';
 
 export const hasGraveyardTrigger=state=>liveSeats(state).some(side=>(state[zoneKey(side,'Battlefield')]||[]).some(c=>graveyardTriggerAbilities(c).length));
 export const graveyardTriggersForBatch=(before,state,owner,arriving,makeId)=>{
@@ -11,9 +12,15 @@ export const graveyardTriggersForBatch=(before,state,owner,arriving,makeId)=>{
  for(const controller of liveSeats(state))for(const source of state[zoneKey(controller,'Battlefield')]||[]){
   if(source.phasedOut||hasLostAllAbilities(statics,source))continue;
   for(const ability of graveyardTriggerAbilities(source)){
-   const shape=graveyardArrivalEffect(ability),draw=shape.kind==='graveyardArrivalDraw';
+   const shape=graveyardArrivalEffect(ability),draw=ownGraveyardArrival(shape);
    if(draw?controller!==owner:!opponentsOf(state,controller).includes(owner)||(normalizeCounters(source)[shape.counterType]||0)<shape.minCounters)continue;
-   const matching=cards.filter(card=>!draw||new RegExp(`\\b${shape.cardType}\\b`,'i').test(card.typeLine||''));
+   // EDHREC cluster 370 — "during your turn", and "from your library": a
+   // card stamped as put there from a library this turn.
+   if(shape.ownTurn&&state.activePlayer!==controller)continue;
+   if(arrivalOnceSpent(source,ability,state))continue;
+   const now=shape.fromLibrary?turnOrdinal(state):null;
+   const matching=cards.filter((card,i)=>(!draw||new RegExp(`\\b${shape.cardType}\\b`,'i').test(card.typeLine||''))&&
+    (!shape.fromLibrary||arriving[i].milledTurn===now));
    if(!matching.length)continue;
    const batches=draw?[matching]:matching.map(card=>[card]);
    for(const batch of batches){

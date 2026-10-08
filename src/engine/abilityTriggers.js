@@ -163,6 +163,9 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 297 — "Whenever one or more nonland cards are milled" (The
   // Wise Mothman, Mirelurk Queen, Screeching Scorchbeast): any player's mill.
   [/^whenever one or more nonland cards are milled$/i, 'milled'],
+  // EDHREC cluster 370 — Glowing One: "Whenever a player mills a nonland
+  // card" — once for each nonland card milled (stackTriggerCopies).
+  [/^whenever a player mills a nonland card$/i, 'milled'],
   // EDHREC cluster 297 — "Whenever a player attacks you with one or more
   // creatures" (Struggle for Project Purity's Enclave): once per attacker.
   [/^whenever (?:a player|an opponent) attacks you with one or more creatures$/i, 'playerAttack'],

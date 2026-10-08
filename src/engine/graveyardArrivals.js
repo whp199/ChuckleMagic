@@ -6,6 +6,7 @@ import {afterStackPush} from './priorityCore';
 import {hasGraveyardCollector,collectGraveyardCollectors} from './graveyardCollectors';
 import {hasGraveyardTrigger,graveyardTriggersForBatch} from './graveyardTriggers';
 import {applyGraveyardReplacements,selfArrivalAbility,selfArrivalItem} from './graveyardReplacement';
+import {stampArrivalOnce} from './graveyardTriggerShape';
 
 // Observe each arrival after its destination is committed, including spells,
 // mill, discard, and death. An arrival stamp prevents an enclosing mutation
@@ -39,6 +40,8 @@ export const observeGraveyardArrivals = (before,state,ctx={}) => {
   const items=graveyardTriggersForBatch(before,next,side,stamped,generateInstanceId);
   if(items.length)next=afterStackPush({...next,stack:[...(next.stack||[]),...items],logHistory:[...(next.logHistory||[]),
    ...items.map(item=>`[Trigger] "${item.card.originalCard.name}" observes ${item.triggerContext.subjects.length} card(s) entering ${side.toUpperCase()}'s graveyard.`)]});
+  // EDHREC cluster 370 — a once-each-turn arrival trigger is spent for the turn.
+  for(const item of items)if(item.card.ability?.oncePerTurn)next=stampArrivalOnce(next,item.card.originalCard,item.controller,item.card.ability);
  }
  return orderSimultaneousTriggers(next,before.stack||[]);
 };

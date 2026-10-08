@@ -2390,8 +2390,16 @@ const conditionedOut = (listener, side, event, state) => {
 // EDHREC cluster 369 — "whenever a -1/-1 counter is put on a creature"
 // (Flourishing Defenses) triggers once for each counter placed together; a
 // once-each-turn ability still fires once.
-const perCounterTimes = (ability, event) => event.type === 'countersPlaced' && !ability?.oncePerTurn &&
-  /^whenever an? (?:[\w+/-]+ )?counter is put on\b/i.test(ability?.trigger || '') ? Math.max(1, Math.floor(event.payload?.amount || 1)) : 1;
+// EDHREC cluster 370 — and "whenever a player mills a nonland card" (Glowing
+// One) once for each nonland card in the mill.
+const perCounterTimes = (ability, event) => {
+  if (ability?.oncePerTurn) return 1;
+  if (event.type === 'countersPlaced' && /^whenever an? (?:[\w+/-]+ )?counter is put on\b/i.test(ability?.trigger || ''))
+    return Math.max(1, Math.floor(event.payload?.amount || 1));
+  if (event.type === 'milled' && /^whenever a player mills a nonland card$/i.test(ability?.trigger || ''))
+    return Math.max(1, (event.payload?.milledCards || []).filter(c => !/\bland\b/i.test(c.typeLine || '')).length);
+  return 1;
+};
 
 const stackTriggerCopies = (state, entry, listener, side, event, triggerState=state) => {
   const copies = 1 + extraTriggerTimes(triggerState, listener, side, event);
