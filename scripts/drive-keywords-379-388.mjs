@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster379';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383', 'edhrec-oneliners-384', 'edhrec-amounts-385', 'edhrec-keyword-actions-386'] });
+const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383', 'edhrec-oneliners-384', 'edhrec-amounts-385', 'edhrec-keyword-actions-386', 'edhrec-named-tokens-387'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -232,4 +232,35 @@ try {
   assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Maester Seymour')?.counters?.['+1/+1'] || 0), 3, 'three counters');
   await shot('386-seymour');
   console.log("PASS 386b: Maester Seymour — the human's monstrosity counts the three counters among their creatures.");
+
+  // 387a — Michelangelo, Weirdness to 11: the human's Michelangelo makes a
+  // Mutagen token, and its counter on their Grizzly Bears comes in plus one.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Michelangelo, Weirdness to 11'], battlefield: ['Grizzly Bears'], mana: { G: 1, C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Michelangelo, Weirdness to 11')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Mutagen/.test(c.typeLine||''))`, 'the Mutagen token');
+  s = await t.raw();
+  const mutagen = s.playerBattlefield.find(c => c.isToken && /Mutagen/.test(c.typeLine || ''));
+  await t.cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(mutagen.name)});`);
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.counters?.['+1/+1']||0)===2`, 'the grown Bears');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.isToken && /Mutagen/.test(c.typeLine || '')), 'the Mutagen is sacrificed');
+  await shot('387-michelangelo');
+  console.log("PASS 387a: Michelangelo, Weirdness to 11 — the human's Mutagen token puts a counter on their Grizzly Bears, and Michelangelo makes it two.");
+
+  // 387b — Transmutation Font: the human taps it and chooses a Food token.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Transmutation Font'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Transmutation Font");');
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/your choice of a Blood token/i.test(b.textContent));if(!b)throw Error('the choice ability is missing');b.click();return false;}return p?.kind==='chooseOne'||!!window.__chuckle.state.stack.length;`, 8000, 'the token ability');
+  await t.progress(`p?.kind==='chooseOne'&&/Transmutation Font/.test(p.source||'')`, 'the token choice');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.findIndex(l=>/Food/.test(l));if(i<0)throw Error('no Food option');window.__chuckle.do.choose(i);`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Food/.test(c.typeLine||''))`, 'the Food token');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.isToken && /Blood|Clue/.test(c.typeLine || '')), 'only the Food');
+  await shot('387-transmutation-font');
+  console.log('PASS 387b: Transmutation Font — the human taps it and chooses a Food token.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

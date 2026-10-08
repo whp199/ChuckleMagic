@@ -176,7 +176,9 @@ export const graveyardExileRiderShape = (ability) => {
   if (ability.kind === 'spell' && riders.some(e => e.kind === 'mana' && e.anyColor)) return null;
   // EDHREC cluster 161 — The Scarab God's "Create a token that's a copy of
   // it": the rung hands the rider the exiled card as its subject.
+  // EDHREC cluster 387 — and a plain token mint after it (The Ooze's Mutagen).
   const riderOk = (e) => e.kind === 'life' || e.kind === 'tokenCopyOfSubject' || (e.kind === 'mana' && (e.anyColor || e.produces) && !e.variable && !e.choice) ||
+    (e.kind === 'token' && Number.isFinite(e.amount) && e.amount > 0 && !e.xFrom && !e.who && !e.target) ||
     (e.kind === 'conditional' && e.condition?.kind === 'exiledCardType' && (e.then || []).length > 0 &&
       (e.then || []).every(t => (t.kind === 'counter' && /^this (?:creature|permanent|artifact)$/i.test(String(t.target || ''))) || t.kind === 'life'));
   return riders.every(riderOk) ? { exile, riders } : null;

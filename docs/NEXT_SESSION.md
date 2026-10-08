@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.78.0: cluster 387 — Named and chosen tokens
+(2026-10-08).** [The milestone](milestones/edhrec-named-tokens-387.md):
+Mutagen tokens (Michelangelo, Weirdness to 11; The Ooze, whose graveyard exile
+no longer fizzles), a Mutavault token (Mutable Explorer), the Everywhere land
+(Overlord of the Hauntwoods), a choice of predefined tokens (Transmutation
+Font), ten Humans by flashback (Increasing Devotion), a Bear for each player
+with an artifact or enchantment (Fade from History) and a copy for every other
+player (Fractured Identity). Top 3,000 2,809 → 2,810 executable, 5,549 → 5,550
+served rows; top 5,000 4,434 → 4,441 and 8,967 → 8,976. 16,623 passing tests
+plus one expected failure across 944 files; the browser drive and a four-seat
+Practice game (106 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 388.
+
 **Development checkpoint after 0.78.0: cluster 386 — Keyword actions by the
 count (2026-10-08).**
 [The milestone](milestones/edhrec-keyword-actions-386.md): Connive N on a

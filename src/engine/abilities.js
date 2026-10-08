@@ -451,7 +451,7 @@ export const parseXDescriptor = (definition) => {
   // EDHREC cluster 386 — and every kind at once ("the number of counters on
   // this creature", Warden of the Grove).
   const selfCounters = /^the number of (?:([\w+/-]+) )?counters on (?:(this creature|this permanent|this artifact|this enchantment|this land|it)|([A-Z][\w' ,-]*?))$/.exec(t);
-  if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1] || '*', ...(selfCounters[3] ? { on: selfCounters[3].trim() } : {}) };
+  if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1] || '*', ...(selfCounters[3] ? { on: selfCounters[3].trim() } : {}), ...(/^it$/i.test(selfCounters[2] || '') ? { pronoun: true } : {}) };
   // EDHREC cluster 386 — every counter of every kind on the seat's creatures
   // (Maester Seymour), and the seat's creatures that entered this turn
   // (Tromell, Seymour's Butler).
@@ -463,7 +463,7 @@ export const parseXDescriptor = (definition) => {
   // this enchantment" (Assemble the Legion), and "for each counter on it" of
   // any kind.
   const eachCounter = /^(?:an? )?(?:([\w+/-]+) )?counter on (?:(this creature|this permanent|this artifact|this enchantment|this land|it)|([A-Z][\w' ,-]*?))$/.exec(t);
-  if (eachCounter) return { kind: 'selfCounters', counterType: eachCounter[1] || '*', ...(eachCounter[3] ? { on: eachCounter[3].trim() } : {}) };
+  if (eachCounter) return { kind: 'selfCounters', counterType: eachCounter[1] || '*', ...(eachCounter[3] ? { on: eachCounter[3].trim() } : {}), ...(/^it$/i.test(eachCounter[2] || '') ? { pronoun: true } : {}) };
   if (/^its power$/i.test(t)) return { kind: 'selfPower' };
   // EDHREC cluster 328 — One Ring to Rule Them All's first chapter.
   if (/^your ring-bearer['’]s power$/i.test(t)) return { kind: 'ringBearerPower' };
@@ -793,6 +793,14 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       const tally = card => xFrom.counterType === '*'
         ? Object.values(normalizeCounters(card)).reduce((n, v) => n + (Number(v) > 0 ? Number(v) : 0), 0)
         : normalizeCounters(card)[xFrom.counterType] || 0;
+      // EDHREC cluster 387 — "it" in an observer trigger is its subject (The
+      // Ooze's departing creature, as it last existed), as the counter
+      // emitter's "it" is; never a spell on the stack.
+      if (xFrom.pronoun && subject?.instanceId && subject.instanceId !== sourceCard?.instanceId &&
+          !(state?.stack || []).some(i => i.card?.instanceId === subject.instanceId)) {
+        const liveSubject = state ? allOf(state, 'Battlefield').find(c => c.instanceId === subject.instanceId) : null;
+        return tally(liveSubject || subject);
+      }
       if (live) return tally(live);
       // The departing copy keeps its counters by design (the freshOnEntry
       // comment in mutations.js): Chasm Skulker counts what it died with.
@@ -1389,6 +1397,20 @@ export const PREDEFINED_TOKENS = {
     subtype: 'Lander', typeLine: 'Token Artifact — Lander', color: null,
     power: null, toughness: null,
     rulesText: '{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.'
+  },
+  // EDHREC cluster 387 — the Mutavault token (Mutable Explorer): a land named
+  // Mutavault with the card's two abilities.
+  mutavault: {
+    name: 'Mutavault', subtype: null, typeLine: 'Token Land', color: null,
+    power: null, toughness: null,
+    rulesText: "{T}: Add {C}.\n{1}: This token becomes a 2/2 creature with all creature types until end of turn. It's still a land."
+  },
+  // EDHREC cluster 387 — the Mutagen token (Michelangelo, Weirdness to 11;
+  // The Ooze), its game-defined text as the cards' reminder gives it.
+  mutagen: {
+    subtype: 'Mutagen', typeLine: 'Token Artifact — Mutagen', color: null,
+    power: null, toughness: null,
+    rulesText: '{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.'
   },
   // EDHREC cluster 230 — the seven Role tokens (engine/roleShape.js).
   ...ROLE_TOKENS
@@ -6410,7 +6432,8 @@ const EFFECT_TEMPLATES = [
   // the land has while it is a creature (Raging Ravine's +1/+1 counter, Den of
   // the Bugbear's tapped and attacking Goblin).
   {
-    re: /^(?:until end of turn,\s*)?(?:this (?:land|artifact|creature|permanent)|it) becomes an? (\d+|X)\/(\d+|X)\s+([^.]*?)creature(?:\s+with\s+((?:["“][^"”]+["”])|[^"“]+?))?(?:,\s+where X is ([^.]+?))?(?:\s+until end of turn)?\.?$/i,
+    // EDHREC cluster 387 — and "this token" (the Mutavault token's own line).
+    re: /^(?:until end of turn,\s*)?(?:this (?:land|artifact|creature|permanent|token)|it) becomes an? (\d+|X)\/(\d+|X)\s+([^.]*?)creature(?:\s+with\s+((?:["“][^"”]+["”])|[^"“]+?))?(?:,\s+where X is ([^.]+?))?(?:\s+until end of turn)?\.?$/i,
     build: (m) => {
       const COLOR_WORDS = new Set([...ALL_COLORS, 'colorless', 'and', 'or', '']);
       if ((m[1] === 'X') !== (m[2] === 'X')) return { kind: 'unparsed' };
@@ -10039,6 +10062,36 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 387 — "create a tapped colorless land token named
+  // Everywhere that is every basic land type" (Overlord of the Hauntwoods): a
+  // land with all five basic land types, so it taps for any of them.
+  { const everywhere = sentence.match(/^create a (tapped )?colorless land token named ([A-Z][\w' ]+?) that is every basic land type\.?$/i);
+    if (everywhere) return [{ kind: 'token', amount: 1, name: everywhere[2].trim(), subtype: 'Plains Island Swamp Mountain Forest',
+      typeLine: 'Token Land — Plains Island Swamp Mountain Forest', color: 'colorless', power: null, toughness: null, rulesText: '',
+      ...(everywhere[1] ? { tapped: true } : {}), raw: sentence }]; }
+  // EDHREC cluster 387 — "Create your choice of a Blood token, a Clue token,
+  // or a Food token." (Transmutation Font): one of the predefined tokens.
+  { const choice = sentence.match(/^create your choice of (an? [a-z]+ token(?:, an? [a-z]+ token)*,? or an? [a-z]+ token)\.?$/i);
+    const names = choice ? choice[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(x => x.trim().replace(/^an?\s+/i, '').replace(/\s+token$/i, '')).filter(Boolean) : [];
+    if (names.length >= 2 && names.every(n => PREDEFINED_TOKENS[n.toLowerCase()]))
+      return [{ kind: 'chooseOne', options: names.map(n => [{ kind: 'token', amount: 1, ...PREDEFINED_TOKENS[n.toLowerCase()] }]),
+        labels: names.map(n => `Create a${/^[aeiou]/i.test(n) ? 'n' : ''} ${n} token`), raw: sentence }]; }
+  // EDHREC cluster 387 — "If this spell was cast from a graveyard, create ten
+  // of those tokens instead." (Increasing Devotion): folded onto the token
+  // before it by parseEffectAtoms.
+  { const more = sentence.match(/^if this spell was cast from a graveyard, create (\w+) of those tokens instead\.?$/i);
+    if (more && Number.isFinite(toCount(more[1]))) return [{ kind: 'graveyardCastTokens', amount: toCount(more[1]), raw: sentence }]; }
+  // EDHREC cluster 387 — "Each player who controls an artifact or enchantment
+  // creates a 2/2 green Bear creature token." (Fade from History): read off the
+  // board before the destruction that follows.
+  { const who = sentence.match(/^each player who controls an? ([a-z]+(?: or (?:an? )?[a-z]+)*) (creates .+)$/i);
+    const made = who && parseTokenSpec(who[2].replace(/^creates /i, 'create ').replace(/\.$/, ''));
+    if (made?.kind === 'token' && made.amount === 1) return [{ ...made, who: 'eachPlayerWho', controlsTypes: who[1].toLowerCase().split(/ or (?:an? )?/), raw: sentence }]; }
+  // EDHREC cluster 387 — "Each player other than its controller creates a
+  // token that's a copy of it." (Fractured Identity): the target as it was,
+  // copied for every other seat.
+  if (/^each player other than its controller creates a token that['’]s a copy of it\.?$/i.test(sentence))
+    return [{ kind: 'tokenCopyForOthers', raw: sentence }];
   // EDHREC cluster 386 — "Proliferate X times, where X is …" (Tromell,
   // Seymour's Butler): that many proliferates, X read as it resolves.
   { const times = sentence.match(/^proliferate X times, where X is (.+?)\.?$/i);
@@ -12384,6 +12437,16 @@ export const parseEffectAtoms = (right) => {
     folded.splice(riderIdx, 1);
   }
   if (folded !== atoms) return folded;
+  // EDHREC cluster 387 — Increasing Devotion's larger mint when cast from a graveyard.
+  { const moreIdx = atoms.findIndex(a => a.kind === 'graveyardCastTokens');
+    if (moreIdx !== -1) {
+      const tokenIdx = moreIdx > 0 && atoms[moreIdx - 1].kind === 'token' && Number.isFinite(atoms[moreIdx - 1].amount) ? moreIdx - 1 : -1;
+      if (tokenIdx === -1) return atoms.map(a => a.kind === 'graveyardCastTokens' ? { kind: 'unparsed', raw: a.raw } : a);
+      const folded = atoms.slice();
+      folded[tokenIdx] = { ...folded[tokenIdx], graveyardCastAmount: atoms[moreIdx].amount };
+      folded.splice(moreIdx, 1);
+      return folded;
+    } }
   const kickIdx = atoms.findIndex(a => a.kind === 'kickedInstead');
   if (kickIdx !== -1 && atoms[kickIdx].target) {
     // EDHREC cluster 105 — the target form (Tear Asunder) folds onto the
@@ -22304,13 +22367,24 @@ export const toMutations = (ability, ctx = {}) => {
         // spell's controller, not at whoever cast this one.
         // EDHREC cluster 137 — "each player creates X Treasure tokens"
         // (Descent into Avernus): one mint per live seat, below.
+        // EDHREC cluster 387 — each seat that controls one of the named types
+        // makes its own (Fade from History), read before what follows lands.
+        if (e.who === 'eachPlayerWho') {
+          if (!state) break;
+          const statics = computeStatics(state);
+          liveSeats(state).filter(seat => (state[zoneKey(seat, 'Battlefield')] || []).some(c => !c.phasedOut &&
+            e.controlsTypes.some(t => new RegExp(`\\b${t}\\b`, 'i').test(effectiveTypeLine(c, statics)))))
+            .forEach(seat => out.push(...toMutations({ effects: [{ ...e, who: undefined, controlsTypes: undefined }] }, { ...ctx, controller: seat, state })));
+          break;
+        }
         const tokenSide = e.who === 'eachPlayer' || e.who === 'eachOpponent' || e.who === 'selfAndTarget' ? controller : sideFor(e);
         if (!tokenSide) break;
         // 0.7.19 — an X amount or an X/X body resolves against the live board
         // (the pre-scan already guaranteed resolvability). X=0 is a deliberate
         // nothing and says so: a 0/0 or a zero-count mint would read as
         // executable while changing nothing.
-        let amount = e.amount;
+        // EDHREC cluster 387 — cast from a graveyard, the larger mint (Increasing Devotion).
+        let amount = e.graveyardCastAmount && ctx.castFrom === 'graveyard' ? e.graveyardCastAmount : e.amount;
         let power = e.power;
         let toughness = e.toughness;
         if (amount === 'X' || power === 'X' || toughness === 'X') {
@@ -22791,6 +22865,16 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 299 — Flamerush Rider's copy "that's tapped and attacking".
         if (e.tappedAttacking) { spec.tapped = true; spec.attacking = true; }
         out.push(applyCopyExceptions(spec, e, target));
+        break;
+      }
+      // EDHREC cluster 387 — Fractured Identity: the target as it was before
+      // the exile beside it, copied for every seat but its controller.
+      case 'tokenCopyForOthers': {
+        if (!state || !targetId) break;
+        const hit = findPermanent(state, targetId);
+        if (!hit) break;
+        const tokens = liveSeats(state).filter(seat => seat !== hit.seat).map(seat => tokenCopySpec(hit.card, { controller: seat, amount: 1 })).filter(Boolean);
+        if (tokens.length) out.push({ type: 'CREATE_TOKEN_BATCH', tokens });
         break;
       }
       // EDHREC cluster 299 — Clone Legion: a copy of each creature the target player controls.
