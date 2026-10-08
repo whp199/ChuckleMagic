@@ -6806,6 +6806,12 @@ const EFFECT_TEMPLATES = [
     re: /^this ability triggers only once each turn\.?$/i,
     build: () => ({ kind: 'oncePerTurn' })
   },
+  // EDHREC cluster 395 — "This ability triggers only once." (Acrobatic
+  // Cheerleader): once for this object, ever — the same stamp, keyed 'ever'.
+  {
+    re: /^this ability triggers only once\.?$/i,
+    build: () => ({ kind: 'oncePerTurn', ever: true })
+  },
   // EDHREC cluster 145 — discover (engine/discover.js): a fixed number, or X
   // read off the event's subject (Monstrous Vortex, Pantlaza).
   {
@@ -10077,6 +10083,14 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 395 — "put a flying, lifelink, or +1/+1 counter on it"
+  // (Reluctant Role Model): one counter of the controller's choice on the
+  // source (the chooseOne rung).
+  { const pick = sentence.match(/^put an? ([a-z+/1 ]+?), ([a-z+/1 ]+?),? or ([a-z+/1 ]+?) counter on (?:it|this creature)\.?$/i);
+    const kinds = pick ? [pick[1], pick[2], pick[3]].map(k => k.trim().toLowerCase()) : [];
+    if (pick && kinds.every(k => k === '+1/+1' || new RegExp(`^${GRANT_KEYWORD}$`, 'i').test(k)))
+      return [{ kind: 'chooseOne', options: kinds.map(k => [{ kind: 'counter', amount: 1, counterType: k, target: 'this creature', raw: sentence }]),
+        labels: kinds.map(k => `A ${k} counter`), raw: sentence }]; }
   // EDHREC cluster 394 — "Up to X target creatures phase out." (March of
   // Swirling Mist): the fixed-target session, the spell's X chosen first.
   if (/^up to X target creatures phase out\.?$/i.test(sentence)) return [{ kind: 'fixedTargets', action: 'phaseOut', types: ['creature'], min: 0, max: 'X', raw: sentence }];
@@ -12261,6 +12275,14 @@ export const parseEffectAtoms = (right) => {
   // token gains haste. Exile it at the beginning of the next end step.",
   // Flameshadow Conjuring): the token is the payoff's, and the rider happens
   // only if the payoff does.
+  // EDHREC cluster 395 — "discard a card. If you do, draw a card." (Shadow of
+  // the Goblin's Unreliable Visions): a mandatory discard and its payoff read
+  // as the rummage — the draw waits for the discard being chosen, and happens
+  // only when the hand had a card to discard.
+  if (atoms.length === 2 && atoms[0].kind === 'discard' && !atoms[0].optional && (!atoms[0].who || atoms[0].who === 'you') && atoms[0].amount === 1 &&
+      atoms[1].kind === 'ifYouDo' && atoms[1].then?.length === 1 && atoms[1].then[0].kind === 'draw' && (!atoms[1].then[0].who || atoms[1].then[0].who === 'you') &&
+      Number.isFinite(atoms[1].then[0].amount))
+    atoms = [{ ...atoms[0], rummage: true }, { ...atoms[1].then[0], ifDiscarded: true, raw: atoms[1].raw }];
   if (atoms.some(a => a.kind === 'ifYouDo')) {
     const MINTS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken', 'tokenCopyOfLinkedExile', 'populate'];
     const RIDERS = ['lastTokenKeywords', 'lastTokenAtNextEndStep'];
@@ -14123,6 +14145,15 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 252 — "if it's renowned" / "if this creature is renowned"
     // (Consul's Lieutenant, Scab-Clan Berserker): the source's stamp.
     const renownedIf = effectText.match(/^if (?:it['’]s|it is|this creature is) renowned,\s*(.+)$/i);
+    // EDHREC cluster 395 — survival: "At the beginning of your second main
+    // phase, if this creature is tapped, …" (Reluctant Role Model; by name,
+    // "if Kona is tapped", Kona, Rescue Beastie): the source as it is now.
+    // (Mana Vault's "if this artifact is tapped" keeps the effect's conditional.)
+    const tappedIf = (() => { const m = effectText.match(/^[Ii]f (it['’]s|it is|this creature is|([A-Z][^,]*?) is) tapped,\s*(.+)$/);
+      return m && (!m[2] || namesCard(m[2], card)) ? m : null; })();
+    // EDHREC cluster 395 — Lost Monarch of Ifnir: "if a player was dealt combat
+    // damage by a Zombie this turn" — the turn's combat-damage ledger.
+    const typedHitIf = effectText.match(/^if a player was dealt combat damage by an? ([A-Z][a-z]+) this turn,\s*(.+)$/);
     // EDHREC cluster 239 — Evercoat Ursine: "…, if there are cards exiled
     // with it, you may play one of them without paying its mana cost."
     const hiddenIf = effectText.match(/^if there are cards exiled with (?:it|this creature),\s*(you may play one of them without paying its mana cost\.?)$/i);
@@ -14132,7 +14163,7 @@ const classifyClause = (clause, card, index) => {
     const giftIf = bargainEntry && (namesCard(bargainEntry[1], card) || /^this (?:equipment|aura|vehicle)$/i.test(bargainEntry[1])) && !hiddenIf
       ? effectText.match(/^if the gift was promised,\s*(.+)$/i) : null;
     let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
-      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
+      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : tappedIf ? tappedIf[3].replace(/\b(on|from) it\b/gi, '$1 this creature') : typedHitIf ? typedHitIf[2] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 252 — "Whenever this creature becomes blocked by a
@@ -14283,6 +14314,7 @@ const classifyClause = (clause, card, index) => {
         : triggeredEffects.map(e => e.kind === 'onceEachTurnAction' ? { kind: 'oncePerTurn' } : e);
     }
     // EDHREC cluster 383 — valiant's "… for the first time each turn" (Heartfire Hero): once each turn.
+    const onceEver = triggeredEffects.some(e => e.kind === 'oncePerTurn' && e.ever);
     const oncePerTurn = triggeredEffects.some(e => e.kind === 'oncePerTurn') ||
       /\bbecomes the target of .+ for the first time each turn$/i.test(split?.trigger || '');
     if (oncePerTurn) triggeredEffects = triggeredEffects.filter(e => e.kind !== 'oncePerTurn');
@@ -14351,6 +14383,8 @@ const classifyClause = (clause, card, index) => {
       ...(kickedIf ? { interveningIf: { kind: 'subjectKicked' } } : {}),
       ...(notSuspected ? { interveningIf: { kind: 'selfNotSuspected' } } : {}),
       ...(renownedIf ? { interveningIf: { kind: 'sourceRenowned' } } : {}),
+      ...(tappedIf ? { interveningIf: { kind: 'sourceTapped' } } : {}),
+      ...(typedHitIf ? { interveningIf: { kind: 'combatHitBySubtype', subtype: typedHitIf[1] } } : {}),
       ...(hiddenIf ? { interveningIf: { kind: 'hiddenCardsExist' } } : {}),
       ...(giftIf ? { interveningIf: { kind: 'giftPromised' } } : {}),
       ...(evidenceIf ? { interveningIf: { kind: 'subjectEvidenceCollected' } } : {}),
@@ -14381,7 +14415,7 @@ const classifyClause = (clause, card, index) => {
       ...(triggeredEffects.length===1&&triggeredEffects[0].boardCondition?{interveningIf:{kind:'boardCondition',condition:triggeredEffects[0].boardCondition}}:{}),
       ...(imprintCharacteristics(card) && triggeredEffects.length===1 && triggeredEffects[0].kind==='exileTarget' &&
         triggeredEffects[0].target==='nontoken creature' ? {imprintCharacteristics:true} : {}),
-      ...(oncePerTurn ? { oncePerTurn: true } : {}),
+      ...(oncePerTurn ? { oncePerTurn: onceEver ? 'ever' : true } : {}),
       targetSpec: null,
       confidence: split ? 'parsed' : 'unparsed'
     };
@@ -20371,6 +20405,8 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'draw': {
         if(e.optional&&Number.isFinite(e.amount)&&!canChooseDraw(state,controller,e.amount))break;
+        // EDHREC cluster 395 — "If you do, draw" after a discard from an empty hand: nothing was discarded.
+        if(e.ifDiscarded&&state&&!(state[zoneKey(asSeat(controller,'ai'),'Hand')]||[]).length){out.push({type:'LOG_MESSAGE',message:`${sourceCard?.name||'The ability'}: no card was discarded — no draw.`});break;}
         // EDHREC cluster 140 — Nasty End: "If the sacrificed creature was
         // legendary, draw three cards instead", read off the paid record.
         if (Number.isFinite(e.legendaryInstead) && (ctx.costPaid?.sacrificed || []).some(r => r.legendary)) {

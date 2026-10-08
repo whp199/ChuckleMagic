@@ -2796,6 +2796,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory, ...lines] }, muts, controller,
       { ...ctx, resolvingCard: isRealCard ? card : null }) };
   }
+  // EDHREC cluster 395 — the plain trigger "exile (up to one) target card from
+  // a graveyard" (Veteran Survivor; Soul-Guide Lantern's entry): the announced
+  // card, re-checked (CR 608.2b), leaves for exile; "up to one" with no card
+  // chosen does nothing.
+  { const plain = card.isTrigger && zoneAbility?.effects?.length === 1 ? zoneAbility.effects[0] : null;
+    if (plain?.kind === 'exileTarget' && plain.zone === 'graveyard' && !plain.cardTypes?.length && !plain.audience) {
+      const spec = graveyardTargetSpec(zoneAbility), original = card.originalCard || card;
+      if (!item.targetCardId) return declineWith(`[Trigger] "${original.name}": no card chosen — nothing is exiled.`);
+      if (!zoneTargetLegal(state, spec, controller, item.targetCardId)) return declineWith(`[Fizzle] "${original.name}" no longer has its targeted card in a graveyard.${graveNote}`);
+      const victim = zoneTargetCandidates(state, spec, controller).find(c => c.instanceId === item.targetCardId);
+      const victimSeat = seatsOf(state).find(side => (state[zoneKey(side, 'Graveyard')] || []).some(c => c.instanceId === victim.instanceId)) || controller;
+      const popped = popStack(state);
+      return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+        `[Resolve] "${original.name}": ${labelFor(controller)} exiles "${victim.name}" from ${possessive(victimSeat)} graveyard.`] },
+        [{ type: 'MOVE_CARD', cardId: victim.instanceId, to: 'exile' }], controller, ctx) };
+    } }
   // EDHREC cluster 59 — the hand-to-battlefield put (Sneak Attack, Elvish
   // Piper, Quicksilver Amulet; Through the Breach as a spell). WHICH card is
   // the decision: the human picks through the hand pick (declining is an

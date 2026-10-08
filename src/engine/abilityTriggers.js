@@ -633,6 +633,16 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.sourceCard;
     return !!live&&(ability.interveningIf.kind==='sourceRenowned')===!!live.renowned;
   }
+  // EDHREC cluster 395 — survival's "if this creature is tapped": the source as it is now.
+  if(ability.interveningIf.kind==='sourceTapped'){
+    const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.sourceCard;
+    return !!live&&!!live.tapped;
+  }
+  // EDHREC cluster 395 — Lost Monarch of Ifnir: a hit of the turn's ledger by a creature of the type.
+  if(ability.interveningIf.kind==='combatHitBySubtype'){
+    const want=String(ability.interveningIf.subtype||'').toLowerCase();
+    return (ctx.state?.combatPlayerDamageThisTurn||[]).some(hit=>hit.amount>0&&(hit.everyType||(hit.types||[]).some(t=>String(t).toLowerCase()===want)));
+  }
   if(ability.interveningIf.kind==='selfNotSuspected'){
     const live=ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null;
     return !!live&&!live.suspected;
@@ -1396,9 +1406,12 @@ export const turnKeyOf = (state) => {
   return hasSeating(state) ? String(turnOrdinal(state)) : `${state.turnNumber}:${state.activePlayer || ''}${extraTurnTag(state)}`;
 };
 
+// EDHREC cluster 395 — "This ability triggers only once." keys its stamp 'ever':
+// spent for as long as this object stays (freshOnEntry scrubs the stamp).
+const onceKeyOf = (ability, state) => ability?.oncePerTurn === 'ever' ? (state ? 'ever' : null) : turnKeyOf(state);
 export const oncePerTurnSpent = (card, ability, state) => {
   if (!ability?.oncePerTurn) return false;
-  const key = turnKeyOf(state);
+  const key = onceKeyOf(ability, state);
   return !!key && card?.oncePerTurnFired?.[ability.id] === key;
 };
 
@@ -1410,9 +1423,8 @@ export const oncePerTurnSpent = (card, ability, state) => {
  * (CR 400.7), and the turn key makes it expire on its own.
  */
 export const stampOncePerTurn = (state, listener, side, abilities) => {
-  const key = turnKeyOf(state);
-  const once = (abilities || []).filter(a => a?.oncePerTurn);
-  if (!key || once.length === 0 || !listener) return state;
+  const once = (abilities || []).filter(a => a?.oncePerTurn && onceKeyOf(a, state));
+  if (once.length === 0 || !listener) return state;
   // Any seat's field; an unknown side reads the AI's, as this site always did.
   const fieldKey = zoneKey(asSeat(side, 'ai'), 'Battlefield');
   const field = state[fieldKey] || [];
@@ -1420,7 +1432,7 @@ export const stampOncePerTurn = (state, listener, side, abilities) => {
   return {
     ...state,
     [fieldKey]: field.map(c => c.instanceId === listener.instanceId
-      ? { ...c, oncePerTurnFired: { ...(c.oncePerTurnFired || {}), ...Object.fromEntries(once.map(a => [a.id, key])) } }
+      ? { ...c, oncePerTurnFired: { ...(c.oncePerTurnFired || {}), ...Object.fromEntries(once.map(a => [a.id, onceKeyOf(a, state)])) } }
       : c)
   };
 };

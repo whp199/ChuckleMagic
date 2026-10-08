@@ -3039,6 +3039,8 @@ const emitCardEvent = (state, event, ctx = {}) => {
       const copy = stackTriggerCopies(updated, entry, c, controller, event);
       items.push(...copy.items);
       extraLogs.push(...copy.extraLog);
+      // EDHREC cluster 395 — a once-only step trigger (Acrobatic Cheerleader) is spent as it stacks.
+      updated = stampOncePerTurn(updated, c, controller, copy.matched);
     });
     updated = {
       ...updated,
@@ -3138,6 +3140,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
         const copy = stackTriggerCopies(updated, entry, scoped, other, event);
         items.push(...copy.items);
         extraLogs.push(...copy.extraLog);
+        updated = stampOncePerTurn(updated, c, other, copy.matched);
       });
       updated = {
         ...updated,

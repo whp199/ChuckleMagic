@@ -200,6 +200,13 @@ export const graveyardTargetSpec = (ability,triggerContext=null) => {
       legal:card=>!cardTypes.length||cardTypes.some(type=>type==='permanent'?/\b(?:artifact|creature|enchantment|land|planeswalker|battle)\b/i.test(card?.typeLine||'')
         :new RegExp(`\\b${type}\\b`,'i').test(card?.typeLine||''))};
   }
+  // EDHREC cluster 395 — the plain trigger "exile (up to one) target card from
+  // a graveyard" (Veteran Survivor; Soul-Guide Lantern's entry): announced as
+  // the typed forms are, so an engine seat aims it at an opponent's card
+  // rather than declining it at resolution for want of a target.
+  { const plain=ability?.kind==='triggered'&&ability.effects?.length===1?ability.effects[0]:null;
+    if(plain?.kind==='exileTarget'&&plain.zone==='graveyard'&&!plain.cardTypes?.length&&!plain.audience)
+      return {zone:'graveyard',...(plain.targetMin===0?{min:0,max:1}:{}),hint:'card in a graveyard',legal:()=>true}; }
   if(ability?.effects?.length===1&&ability.effects[0].kind==='exileGraveyardCopySelf')return {
     zone:'graveyard',opponentOnly:true,min:0,max:1,graveyardIdentity:true,
     hint:"creature card in an opponent's graveyard",legal:card=>/\bcreature\b/i.test(card?.typeLine||'')};

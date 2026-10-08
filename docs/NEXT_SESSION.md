@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.79.0: cluster 395 — Survival and main-phase
+triggers (2026-10-08).** [The milestone](milestones/edhrec-survival-395.md):
+survival's "if this creature is tapped" reads as an intervening if, so Kona,
+Reluctant Role Model and eight more Duskmourn survivors trigger at their
+controller's second main phase; Acrobatic Cheerleader triggers only once, Lost
+Monarch of Ifnir asks the turn's Zombie combat damage, Shadow of the Goblin's
+discard-then-draw needs a discard, and engine seats aim a plain graveyard
+exile at an opponent's card. Top 3,000 2,812 → 2,813 executable, 5,556 → 5,557
+served rows; top 5,000 4,460 → 4,461 and 9,014 → 9,018. 16,765 passing tests
+plus one expected failure across 952 files; the browser drive and a four-seat
+Practice game (101 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 396.
+
 **Development checkpoint after 0.79.0: cluster 394 — Phasing and the Marches
 (2026-10-08).** [The milestone](milestones/edhrec-phasing-394.md): the Marches
 offer to exile cards of their colour from the hand for {2} less each, March of

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster389';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393', 'edhrec-phasing-394'] });
+const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393', 'edhrec-phasing-394', 'edhrec-survival-395'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -167,4 +167,30 @@ try {
   assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Out of Time')?.counters?.time || 0), 2, 'two time counters');
   await shot('394-out-of-time');
   console.log("PASS 394b: Out of Time — the human's Grizzly Bears and the AI's Hill Giant are held out, two time counters on it.");
+
+  // 395a — Kona, Rescue Beastie: tapped at the human's second main phase, it
+  // puts the Hill Giant from their hand onto the battlefield.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Hill Giant'], battlefield: [{ name: 'Kona, Rescue Beastie', tapped: true }], library: Array(8).fill('Island') },
+    { phase: 'endCombat', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act('nextStep()');
+  await t.progress(`p&&p.kind==='cardPick'&&/Kona/.test(p.source||'')`, "Kona's hand pick");
+  await t.act('pickCards("Hill Giant")');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the Giant put');
+  s = await t.raw(); t.noFallback(s);
+  await shot('395-kona');
+  console.log("PASS 395a: Kona, Rescue Beastie — tapped at the second main phase, it puts the human's Hill Giant onto the battlefield.");
+
+  // 395b — Reluctant Role Model: tapped at the human's second main phase, it
+  // gets the +1/+1 counter they choose.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Reluctant Role Model', tapped: true }], library: Array(8).fill('Island') },
+    { phase: 'endCombat', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act('nextStep()');
+  await t.progress(`p?.kind==='chooseOne'&&/Reluctant Role Model/.test(p.source||'')`, 'the counter choice');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.findIndex(l=>l.includes('+1/+1'));if(i<0)throw Error('no +1/+1 option');window.__chuckle.do.choose(i);`);
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>c.name==='Reluctant Role Model')?.counters?.['+1/+1']||0)===1`, 'the counter');
+  s = await t.raw(); t.noFallback(s);
+  await shot('395-reluctant-role-model');
+  console.log("PASS 395b: Reluctant Role Model — tapped at the second main phase, it gets the +1/+1 counter the human chooses.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
