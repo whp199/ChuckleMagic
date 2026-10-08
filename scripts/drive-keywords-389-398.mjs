@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster389';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390'] });
+const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -58,4 +58,31 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('390-moonmist');
   console.log("PASS 390b: Moonmist — the human's Gatstaf Shepherd transforms into Gatstaf Howler.");
+
+  // 391a — Culling Mark: the AI's Grizzly Bears must block this turn.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Culling Mark'], battlefield: [], mana: { G: 1, C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.act("cast('Culling Mark')");
+  await t.aimAt('Grizzly Bears', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Culling Mark')`, 'the Mark resolved');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiBattlefield.find(c => c.name === 'Grizzly Bears')?.mustBlockThisTurn, 1, 'the Bears must block');
+  await shot('391-culling-mark');
+  console.log("PASS 391a: Culling Mark — the AI's Grizzly Bears must block this turn.");
+
+  // 391b — Oviya, Automech Artisan: the human puts Ornithopter from their
+  // hand, and the artifact gets two +1/+1 counters.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Ornithopter'], battlefield: ['Oviya, Automech Artisan'], mana: { G: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Oviya, Automech Artisan");');
+  await t.progress(`p&&p.kind==='cardPick'&&p.source==='Oviya, Automech Artisan'`, 'the hand pick');
+  assert.match((await t.prompt()).label, /an artifact gets 2 \+1\/\+1 counters/, 'the pick names the counters');
+  await t.act('pickCards("Ornithopter")');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Ornithopter')`, 'the Ornithopter put');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Ornithopter')?.counters?.['+1/+1'] || 0), 2, 'two +1/+1 counters');
+  await shot('391-oviya');
+  console.log("PASS 391b: Oviya, Automech Artisan — the human's Ornithopter enters from their hand with two +1/+1 counters.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

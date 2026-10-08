@@ -16,7 +16,7 @@ import {everyCreatureTypeGrantOf,everyCreatureTypeSource,creatureLandGrantOf,cre
 import {creatureSpellTypeLine} from './continuousTypes';
 import {temporaryBaseStats} from './temporaryCharacteristics';
 import {liveEmblems} from './artifactEmblem';
-import {attackTaxShape} from './attackTaxShape';
+import {attackTaxShape,blockTaxShape} from './attackTaxShape';
 import {libraryCastingOf} from './libraryCastingShape';
 import {devotionTypeOf,ownTurnKeywordsOf} from './selfStaticShape';
 import {lifeWardGrantOf} from './wardShape';
@@ -520,6 +520,7 @@ export const wideLordOf = (sentence) => {
     return { other: !!m[1], scope: 'all', types: [type], p: toNumber(m[3]), t: toNumber(m[4]), tail: tailOf(m[5]) };
   return null;
 };
+const FOE_ATTACKER_GRANT_RE = /^each creature that['’]s attacking one of your opponents has ([a-z ,]+?)\.?$/i;
 const ALL_COLORS_STATIC_RE = /^each nonland permanent you control is all colou?rs\.?$/i;
 const QUALIFIED_GRANT_RE = /^(other )?(?:each creature|creatures) you control with (a \+1\/\+1 counter on it|\+1\/\+1 counters on them|flying|power or toughness (\d+) or less) (?:(?:has|have) (.+?)|can['’]?t be blocked)\.?$/i;
 const ALL_CREATURES_GRANT_RE = /^all creatures have (.+?)\.?$/i;
@@ -2444,6 +2445,20 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           });
           return;
         }
+        // EDHREC cluster 391 — "Each creature that's attacking one of your
+        // opponents has trample." (Oviya, Automech Artisan): every creature
+        // attacking a player other than the source's controller, whoever
+        // controls it — not one attacking a planeswalker.
+        const foeAttackerGrant = sentence.match(FOE_ATTACKER_GRANT_RE);
+        if (foeAttackerGrant) {
+          const kws = expressibleKeywords(foeAttackerGrant[1], parseKeywords(foeAttackerGrant[1]));
+          if (kws.length === 0) return;
+          seatsOf(state).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []).forEach(target => {
+            if (target.phasedOut || !isCreature(target) || !target.attacking || target.attackingWalkerId || !target.attackingPlayer || target.attackingPlayer === side) return;
+            grantKeywords(ensure(target.instanceId), kws, source);
+          });
+          return;
+        }
         // EDHREC cluster 349 — "Other Rats you control have toxic 1"
         // (Karumonix, the Rat King): engine/toxic.js adds the granted amount.
         const toxicLord = toxicLordOf(sentence);
@@ -3301,9 +3316,14 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     for(const shape of printedLines(source).map(keywordAttackRestrictionOf).filter(Boolean)){
       for(const other of seatsOf(state))for(const c of state?.[zoneKey(other,'Battlefield')]||[]){
         if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
-        const has=shape.keywords.some(k=>hasKeywordWithStatics(c,k,out));
+        // EDHREC cluster 391 — or its creature type, its name, an Aura of the
+        // restriction's controller on it.
+        const has=shape.keywords?shape.keywords.some(k=>hasKeywordWithStatics(c,k,out))
+          :shape.kind==='subtype'?creatureTypeNames(c,out).some(t=>String(t).toLowerCase()===shape.subtype.toLowerCase())
+          :shape.kind==='named'?String(c.name||'').toLowerCase()===shape.name.toLowerCase()
+          :shape.kind==='enchantedByYourAura'?(state?.[zoneKey(side,'Battlefield')]||[]).some(a=>!a.phasedOut&&a.attachedTo===c.instanceId&&/\baura\b/i.test(effectiveTypeLine(a,out))):false;
         if(shape.kind==='without'&&!has){const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||source.name;}
-        if(shape.kind==='with'&&has&&other!==side){const rec=ensure(c.instanceId);rec.cantAttackSeats=[...new Set([...(rec.cantAttackSeats||[]),side])];}
+        if(shape.kind!=='without'&&has&&other!==side){const rec=ensure(c.instanceId);rec.cantAttackSeats=[...new Set([...(rec.cantAttackSeats||[]),side])];}
       }
     }
   }
@@ -4957,7 +4977,7 @@ export const ownsStaticGrant = (card) => {
   // Cost modifiers and attack taxes are statics with their own hooks; neither
   // shows up in computeStatics' per-card deltas.
   if (hasCostModifier(card)) return true;
-  if (printedLines(card).some(attackTaxShape)) return true;
+  if (printedLines(card).some(attackTaxShape) || printedLines(card).some(blockTaxShape)) return true;
   // 0.7.20 ZD — the extra land drop is a static with its own hook too: the
   // land-play gates on both sides read getExtraLandAllowance, never a delta.
   if (extraLandsPerTurnOf(card) > 0) return true;
@@ -5051,6 +5071,9 @@ export const ownsStaticGrant = (card) => {
     const legendaryGrant = sentence.match(/^each legendary (permanent|creature) you control has (.+)$/i);
     if (legendaryGrant) return !conditionalTail(legendaryGrant[2]) &&
       (expressibleKeywords(legendaryGrant[2], parseKeywords(legendaryGrant[2])).length > 0 || Object.keys(keywordParamsFrom(legendaryGrant[2])).length > 0);
+    // EDHREC cluster 391 — MIRRORS the scan's grant to creatures attacking an opponent. Edit both.
+    const foeAttackerGrant = sentence.match(FOE_ATTACKER_GRANT_RE);
+    if (foeAttackerGrant) return expressibleKeywords(foeAttackerGrant[1], parseKeywords(foeAttackerGrant[1])).length > 0;
     // EDHREC cluster 123 — MIRRORS the scan's toxic-gated grant. Edit both.
     const toxicGrant = sentence.match(/^creatures you control with toxic have (.+)$/i);
     if (toxicGrant) return !conditionalTail(toxicGrant[1]) && expressibleKeywords(toxicGrant[1], parseKeywords(toxicGrant[1])).length > 0;

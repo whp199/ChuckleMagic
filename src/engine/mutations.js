@@ -1828,6 +1828,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // only) and, above it, freshOnEntry's CR 400.7 scrub.
   const entryCounters={...normalizeCounters(arriving)};
   for(const [name,count] of Object.entries(overrides.entryCounters||{}))entryCounters[name]=(entryCounters[name]||0)+count;
+  // EDHREC cluster 391 — a put's counters on an artifact (Oviya, Automech Artisan).
+  if(overrides.putRiders?.artifactCounters&&/\bartifact\b/i.test(String(arriving.typeLine||'')))entryCounters['+1/+1']=(entryCounters['+1/+1']||0)+overrides.putRiders.artifactCounters;
   // EDHREC cluster 270 — Summon: Fenrir's "that creature enters with an
   // additional +1/+1 counter on it": the stamp its cast took (engine/nextCast.js).
   if(ctx.castEntry)for(const [name,count] of Object.entries(card.nextCastCounters||{}))entryCounters[name]=(entryCounters[name]||0)+(Number(count)||0);
@@ -4489,6 +4491,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 391 — "blocks this turn if able" (Culling Mark): one
+        // more requirement on the creature, cleared with the turn's other flags.
+        case 'MUST_BLOCK_THIS_TURN': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || hit.card.phasedOut) break;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, mustBlockThisTurn: (Number(c.mustBlockThisTurn) || 0) + 1 } : c);
+          logs.push(`"${hit.card.name}" blocks this turn if able${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         // EDHREC cluster 389 — the Trees' exchange (CR 701.10): the player's
         // life becomes the creature's toughness, and the creature's toughness
         // becomes the old life total for as long as it stays on the battlefield

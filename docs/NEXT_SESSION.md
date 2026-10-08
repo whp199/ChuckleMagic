@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.79.0: cluster 391 — Attack and block
+restrictions (2026-10-08).**
+[The milestone](milestones/edhrec-combat-limits-391.md): Combat Calligrapher
+keeps Inklings off its controller and gives an attacking Inkling to a player
+who attacks another of its controller's opponents, Rite of the Raging Storm
+gives each upkeep player a Lightning Rager that can't attack its controller,
+Eriette keeps creatures enchanted by its controller's Auras from attacking
+them, Archangel of Tithes taxes blocks while it attacks, Culling Mark makes
+its target block, and Oviya gives trample to creatures attacking its
+controller's opponents and counters to a put artifact. Top 3,000 5,553 → 5,554
+served rows (2,811 executable, unchanged); top 5,000 4,449 → 4,452 and 8,998 →
+9,006. 16,699 passing tests plus one expected failure across 948 files; the
+browser drive and a four-seat Practice game (106 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 392.
+
 **Development checkpoint after 0.79.0: cluster 390 — Prevention shields
 (2026-10-08).** [The milestone](milestones/edhrec-prevention-390.md): Kor
 Haven prevents the combat damage a targeted attacker would deal, The Wanderer

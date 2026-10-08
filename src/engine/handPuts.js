@@ -38,8 +38,10 @@ export const putCandidates = (state, controller, shape) => {
 };
 
 /** The riders a put shape stamps on the entering card, or null when it prints none. */
-export const putRidersOf = (shape, sourceName, sourceId = null) => (shape?.haste || shape?.departure || shape?.attacking || (shape?.putBy && sourceId))
+export const putRidersOf = (shape, sourceName, sourceId = null) => (shape?.haste || shape?.departure || shape?.attacking || shape?.artifactCounters || (shape?.putBy && sourceId))
   ? { ...(shape.haste ? { haste: true } : {}), ...(shape.departure ? { departure: shape.departure } : {}),
+    // EDHREC cluster 391 — Oviya's two +1/+1 counters on an artifact it puts.
+    ...(shape.artifactCounters ? { artifactCounters: shape.artifactCounters } : {}),
     // EDHREC cluster 350 — tapped and attacking (Ilharg); the rung names whom.
     ...(shape.attacking ? { attacking: true } : {}),
     // EDHREC cluster 150 — "put onto the battlefield with this ability"

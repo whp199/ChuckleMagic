@@ -2870,7 +2870,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         type: 'cardPick', zone: handKey, ...(Number.isFinite(putShape.mvCap) ? { candidateIds: legal.map(c => c.instanceId) } : { filterTypes: types }),
         count: 1, min: putShape.optional ? 0 : 1,
         action: 'putToBattlefield', tapped: !!putShape.tapped, ...(riders ? { riders } : {}),
-        label: `put a ${typeWords} card from your hand onto the battlefield${putShape.tapped ? ' tapped' : ''}${putShape.haste ? ' with haste' : ''}${putShape.departure ? ` — ${putShape.departure} it at the beginning of the next end step` : ''}`,
+        label: `put a ${typeWords} card from your hand onto the battlefield${putShape.tapped ? ' tapped' : ''}${putShape.haste ? ' with haste' : ''}${putShape.departure ? ` — ${putShape.departure} it at the beginning of the next end step` : ''}${putShape.artifactCounters ? ` — an artifact gets ${putShape.artifactCounters} +1/+1 counter${putShape.artifactCounters === 1 ? '' : 's'}` : ''}`,
         sourceCardName: original.name
       }] };
     }

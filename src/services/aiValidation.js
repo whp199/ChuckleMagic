@@ -1343,6 +1343,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   GRANT_UNCOUNTERABLE_THIS_TURN a compiled atom's turn shield (EDHREC cluster 174)
       //   GRANT_TOKEN_MULTIPLIER_THIS_TURN a compiled atom's turn doubler (EDHREC cluster 385)
       //   EXCHANGE_LIFE_TOUGHNESS a compiled atom's life and toughness exchange (EDHREC cluster 389)
+      //   MUST_BLOCK_THIS_TURN a compiled atom's block requirement (EDHREC cluster 391)
       //   COUNTER_STACK_ITEM documented scripted-only
       //   BOUNCE_ALL         a board-wide bounce with no filter the validator
       //                      could bound; DESTROY_ALL's filter has no twin here

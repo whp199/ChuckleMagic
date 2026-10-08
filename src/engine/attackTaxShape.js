@@ -9,3 +9,11 @@ export const attackTaxShape = text => {
  if(/^creatures can['’]?t attack you or planeswalkers you control unless their controller pays \{X\} for each of those creatures, where X is the number of enchantments you control\.?$/i.test(line))return {countEnchantments:true,planeswalkers:true};
  return null;
 };
+
+// EDHREC cluster 391 — Archangel of Tithes: "As long as this creature is
+// attacking, creatures can't block unless their controller pays {1} for each
+// of those creatures." The block tax while its source attacks.
+export const blockTaxShape = text => {
+ const m=String(text||'').trim().match(/^as long as this creature is attacking, creatures can['’]?t block unless their controller pays \{(\d+)\} for each of those creatures\.?$/i);
+ return m?{amount:Number(m[1]),whileAttacking:true}:null;
+};

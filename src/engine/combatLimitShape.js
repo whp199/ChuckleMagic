@@ -44,6 +44,15 @@ export const keywordAttackRestrictionOf = line => {
   if (without) return { kind: 'without', keywords: without[1].toLowerCase().split(/\s+or\s+/).map(k => k.trim()).filter(Boolean) };
   const withKw = /^creatures with ([a-z ]+?) can't attack you or planeswalkers you control$/i.exec(s);
   if (withKw) return { kind: 'with', keywords: withKw[1].toLowerCase().split(/\s+or\s+/).map(k => k.trim()).filter(Boolean) };
+  // EDHREC cluster 391 — a creature type ("Inklings can't attack you …",
+  // Combat Calligrapher), a name ("Creatures named Lightning Rager …", Rite of
+  // the Raging Storm) and the creatures its controller's Auras enchant
+  // (Eriette of the Charmed Apple).
+  const named = /^creatures named (.+?) can't attack you or planeswalkers you control$/i.exec(s);
+  if (named) return { kind: 'named', name: named[1].trim() };
+  if (/^each creature that's enchanted by an aura you control can't attack you or planeswalkers you control$/i.test(s)) return { kind: 'enchantedByYourAura' };
+  const typed = /^([A-Z][a-z]+) can't attack you or planeswalkers you control$/.exec(s);
+  if (typed && typed[1] !== 'Creatures') return { kind: 'subtype', subtype: typed[1].replace(/ves$/, 'f').replace(/ies$/, 'y').replace(/s$/, '') };
   return null;
 };
 

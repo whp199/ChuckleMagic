@@ -2592,6 +2592,10 @@ const EFFECT_TEMPLATES = [
   // the end step, the dash shape) and refuses either without that partner,
   // for the reason the token riders give.
   { re: /^(?:that|the) creature gains haste\.?$/i, build: () => ({ kind: 'putHasteRider' }) },
+  // EDHREC cluster 391 — Oviya: "If you put an artifact onto the battlefield
+  // this way, put two +1/+1 counters on it." (engine/handPuts.js putRidersOf).
+  { re: /^if you put an artifact onto the battlefield this way, put (a|one|two|three|\d+) \+1\/\+1 counters? on it\.?$/i,
+    build: (m) => ({ kind: 'putArtifactCountersRider', amount: toCount(m[1]) }) },
   {
     re: /^(sacrifice|exile) (?:that|the) creature at the beginning of the next end step\.?$/i,
     build: (m) => ({ kind: 'putDepartureRider', action: m[1].toLowerCase() })
@@ -10066,6 +10070,19 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 391 — a token's keywords and quoted line on the sentence
+  // after it (Rite of the Raging Storm's Lightning Rager: 'It has trample,
+  // haste, and "At the beginning of the end step, sacrifice this token."'),
+  // folded onto that token as its printed lines (the tokenQuotedRider fold).
+  {
+    const rider = sentence.replace(/[“”]/g, '"').match(/^it has ([a-z ,]+?),? and "([^"]+)"\.?$/i);
+    const keywords = rider ? rider[1].split(/,\s*/).map(k => k.trim().toLowerCase()) : [];
+    if (rider && keywords.every(k => new RegExp(`^${GRANT_KEYWORD}$`, 'i').test(k)) && tokenQuoteServed(rider[2]))
+      return [{ kind: 'tokenQuotedRider', keywords, rulesText: rider[2].trim().replace(/\.?$/, '.'), raw: sentence }];
+  }
+  // EDHREC cluster 391 — "Target creature blocks this turn if able." (Culling
+  // Mark): a requirement on that creature (blockRequirements.js).
+  if (/^target creature blocks this turn if able\.?$/i.test(sentence)) return [{ kind: 'mustBlockTarget', target: 'creature', raw: sentence }];
   // EDHREC cluster 390 — prevention shields: "Prevent all combat damage that
   // would be dealt by target attacking creature this turn." (Kor Haven), "…
   // dealt to you and planeswalkers you control this turn" (Take the Bait),
@@ -11278,6 +11295,13 @@ export const parseEffectAtoms = (right) => {
         return [{ kind: 'conditional', condition: { kind: 'hostLegendary' }, then: [{ ...tapped[0], attacking: true }], otherwise: tapped, raw: wholeText }]; }
     if (blade) { const one = read(blade[1]), two = read(`${blade[3]} equipped creature`);
       if (one && two) return [{ kind: 'conditional', condition: { kind: 'hostSubtype', subtype: blade[2] }, then: two, otherwise: one, raw: wholeText }]; } }
+  // EDHREC cluster 391 — Combat Calligrapher: "that attacking player creates a
+  // tapped 2/1 white and black Inkling creature token with flying that's
+  // attacking that opponent" — the trigger's attacker mints it, attacking the
+  // player its attack named.
+  { const attackerMints = wholeText.match(/^that attacking player creates an? tapped (.+? tokens?(?: with .+?)?) that['’]s attacking that opponent\.?$/i);
+    const token = attackerMints && parseTokenSpec(`create a ${attackerMints[1]}`);
+    if (token?.kind === 'token' && !token.rulesText) return [{ ...token, who: 'subjectController', attacking: true, tapped: true, thatPlayer: true, raw: wholeText }]; }
   const plainAttacking=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:['’]s| are) (tapped and )?attacking( that player)?\.?$/i);
   if(plainAttacking){const token=parseTokenSpec(plainAttacking[1]);if(token)return [{...token,attacking:true,tapped:!!plainAttacking[2],...(plainAttacking[3]?{thatPlayer:true}:{}),raw:wholeText}];}
   const attackingGrant=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) (tapped and )?attacking\. Then attacking creatures gain menace until end of turn\.?$/i);
@@ -12242,12 +12266,12 @@ export const parseEffectAtoms = (right) => {
   // before them ("That creature gains haste. Sacrifice the creature at the
   // beginning of the next end step."), one after the other; a rider with no
   // put before it re-reads as unparsed, as the token riders do.
-  if (atoms.some(a => a.kind === 'putHasteRider' || a.kind === 'putDepartureRider')) {
+  if (atoms.some(a => a.kind === 'putHasteRider' || a.kind === 'putDepartureRider' || a.kind === 'putArtifactCountersRider')) {
     const folded = [];
     for (const a of atoms) {
       const partner = folded.length ? folded[folded.length - 1] : null;
-      if (a.kind === 'putHasteRider' || a.kind === 'putDepartureRider') {
-        if (partner?.kind === 'putFromHand') folded[folded.length - 1] = { ...partner, ...(a.kind === 'putHasteRider' ? { haste: true } : { departure: a.action }) };
+      if (a.kind === 'putHasteRider' || a.kind === 'putDepartureRider' || a.kind === 'putArtifactCountersRider') {
+        if (partner?.kind === 'putFromHand') folded[folded.length - 1] = { ...partner, ...(a.kind === 'putHasteRider' ? { haste: true } : a.kind === 'putArtifactCountersRider' ? { artifactCounters: a.amount } : { departure: a.action }) };
         else folded.push({ kind: 'unparsed', raw: a.raw });
         continue;
       }
@@ -12312,7 +12336,11 @@ export const parseEffectAtoms = (right) => {
     for (const a of atoms) {
       const partner = folded.length ? folded[folded.length - 1] : null;
       if (a.kind === 'tokenQuotedRider') {
-        if (partner?.kind === 'token' && !partner.rulesText) folded[folded.length - 1] = { ...partner, rulesText: a.rulesText };
+        // EDHREC cluster 391 — with keywords, the token's own and the rider's
+        // lead its rules text as one keyword line.
+        const line = [...String(partner?.keywords || '').split(/,? and |,\s*/), ...(a.keywords || [])].map(k => k.trim()).filter(Boolean).join(', ');
+        if (partner?.kind === 'token' && !partner.rulesText && a.keywords) folded[folded.length - 1] = { ...partner, keywords: '', rulesText: [line && line[0].toUpperCase() + line.slice(1), a.rulesText].filter(Boolean).join('\n') };
+        else if (partner?.kind === 'token' && !partner.rulesText) folded[folded.length - 1] = { ...partner, rulesText: a.rulesText };
         else folded.push({ kind: 'unparsed', raw: a.raw });
         continue;
       }
@@ -16694,6 +16722,8 @@ const TARGETING_KINDS = {
   // EDHREC cluster 388 — the Vehicle animated (Mech Hangar), the creature the
   // source attaches to (The Aetherspark).
   vehicleAnimate: e => targetedSpecFor(e),
+  // EDHREC cluster 391 — the creature that must block (Culling Mark).
+  mustBlockTarget: specFor,
   attachSelfToTarget: e => targetedSpecFor(e),
   // EDHREC cluster 352 — a permanent with a counter on it, the seat's own first.
   counterKindAgain: e => ({ ...specFor(e), prefersOwn: true, hint: 'permanent with a counter on it',
@@ -23398,6 +23428,10 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       // EDHREC cluster 263 — the attachment and its new host, as announced.
+      // EDHREC cluster 391 — Culling Mark's requirement on its target.
+      case 'mustBlockTarget':
+        if (targetId) out.push({ type: 'MUST_BLOCK_THIS_TURN', cardId: targetId, sourceName: sourceCard?.name || null });
+        break;
       // EDHREC cluster 390 — every attacking creature untapped and goaded
       // (Take the Bait), and every transforming permanent of a creature type
       // transformed (Moonmist's Humans).

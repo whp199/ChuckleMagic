@@ -178,6 +178,9 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 329 — "Whenever a player attacks one or more of your
   // opponents" (Jolene, the Plunder Queen): once per declaration.
   [/^whenever a player attacks one or more of your opponents$/i, 'attackDeclared'],
+  // EDHREC cluster 391 — "Whenever a player attacks one of your opponents"
+  // (Combat Calligrapher): once for each of those opponents attacked.
+  [/^whenever a player attacks one of your opponents$/i, 'playerAttack'],
   // EDHREC cluster 333 — "Whenever one or more creatures attack one of your
   // opponents or a planeswalker they control" (Frontier Warmonger).
   [/^whenever one or more creatures attack one of your opponents or a planeswalker they control$/i, 'attackDeclared'],
@@ -1084,6 +1087,11 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return !!controller && (ctx.payload?.defenders ?? ctx.defenders ?? []).some(d => d !== controller && liveSeats(ctx.state || {}).includes(d));
   if (eventType === 'attackDeclared' && /^whenever a player attacks one or more of your opponents$/i.test(ability.trigger || ''))
     return !!controller && (ctx.payload?.defenders ?? ctx.defenders ?? []).some(d => d !== controller && liveSeats(ctx.state || {}).includes(d));
+  // EDHREC cluster 391 — Combat Calligrapher: an attack on a player other than the controller.
+  if (eventType === 'playerAttack' && /^whenever a player attacks one of your opponents$/i.test(ability.trigger || '')) {
+    const defender = ctx.defender ?? ctx.payload?.defender;
+    return !!controller && !!defender && defender !== controller && liveSeats(ctx.state || {}).includes(defender);
+  }
   // EDHREC cluster 166 — Akiri: a player attacked by one or more equipped creatures.
   if (eventType === 'playerAttack' && /^whenever (?:a player|an opponent) attacks you with one or more creatures$/i.test(ability.trigger || ''))
     return (ctx.defender ?? ctx.payload?.defender) === controller && !!subjectController && subjectController !== controller;

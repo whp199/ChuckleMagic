@@ -1167,8 +1167,12 @@ const END_STEP_RE = /at the beginning of (?!(?:the|your) next\b)(your|each|the|e
  * permanent actually carries the counter that reminder counts down — which is
  * both the condition being met and the trigger having something to do.
  */
+// EDHREC cluster 391 — a quoted line is another object's ability (Rite of
+// the Raging Storm's Lightning Rager: "At the beginning of the end step,
+// sacrifice this token."), never a trigger of the permanent printing it.
+const unquotedText = text => String(text || '').replace(/["“][^"”]*["”]/g, '""');
 const hasEndStepTrigger = (card) => {
-  const text = card.rulesText || '';
+  const text = unquotedText(card.rulesText);
   if (!END_STEP_RE.test(text)) return false;
   if (END_STEP_RE.test(stripReminder(text))) return true;
   // Deck D — impending's countdown is the end step's preScan (tier-1, like
@@ -3098,7 +3102,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
       (updated[zoneKey(other, 'Battlefield')] || [])
         .filter(c => !c.attachedToPlayer && !silenced(c, other) &&
           !hasRegisteredTrigger(event.type, c) &&
-          eachRe.test(c.rulesText || ''))
+          eachRe.test(unquotedText(c.rulesText)))
         .forEach(c => {
           const relevant=compileAbilities(c).filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes(event.type));
           if(relevant.length&&relevant.every(a=>a.stage!=null||a.interveningIf)&&!matchTriggeredAbilities(c,event.type,{
@@ -3122,7 +3126,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
         // card: on the opponent's step, a "your upkeep" sentence in the same
         // rules text is an instruction the LLM must not see (Sheoldred's
         // reanimation clause on her opponent's upkeep).
-        const eachLines = (c.rulesText || '').split('\n').filter(l => eachRe.test(l)).join('\n');
+        const eachLines = (c.rulesText || '').split('\n').filter(l => eachRe.test(unquotedText(l))).join('\n');
         const scoped = eachLines ? { ...c, rulesText: eachLines } : c;
         const copy = stackTriggerCopies(updated, entry, scoped, other, event);
         items.push(...copy.items);
