@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.81.0: cluster 409 — Batches entering and
+leaving (2026-10-08).** [The milestone](milestones/edhrec-batches-409.md):
+Ingenious Artillerist and Celes, Rune Knight hear permanents entering together
+once, and Dour Port-Mage and Aang, Airbending Master hear creatures leave
+without dying. Top 3,000 2,823 → 2,824 executable, 5,574 → 5,576 served rows;
+top 5,000 4,492 → 4,493 and 9,073 → 9,077. 16,980 passing tests plus one
+expected failure across 966 files; the browser drive and a four-seat Practice
+game (184 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 410.
+
 **Release 0.81.0 — Offers and Imprints (2026-10-08).** [The release
 notes](milestones/offers-and-imprints-0810.md): clusters 399 (combat damage
 payoffs), 400 (attack triggers), 401 (puts from a hand or graveyard), 402

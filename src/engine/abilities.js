@@ -1,4 +1,5 @@
 import { necropotenceExileClause } from './necropotenceShape';
+import { entryBatchShapeOf } from './battlefieldBatch';
 import { sharedSacrificeText, sharedSacrificeShape } from './sharedSacrificeShape';
 import { sylvanLibraryText, sylvanLibraryShape } from './sylvanLibraryShape';
 import { eventSized, eventSizedWithoutEvent } from './eventAmount';
@@ -14393,6 +14394,9 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 397 — "When this creature enters, if you cast it from
     // your hand, …" (Wakening Sun's Avatar): the entering object's cast stamp.
     const fromHandIf = /^when (?:this creature|~|[A-Z][^,]*?) enters$/i.test(split?.trigger || '') ? effectText.match(/^if you cast it from your hand,\s*(.+)$/i) : null;
+    // EDHREC cluster 409 — Celes, Rune Knight: "if one or more of them entered
+    // from a graveyard or was cast from a graveyard" — the entry batch's own.
+    const batchGraveyardIf = entryBatchShapeOf(split?.trigger || '') ? effectText.match(/^if one or more of them entered from a graveyard or (?:was|were) cast from a graveyard,\s*(.+)$/i) : null;
     // EDHREC cluster 395 — survival: "At the beginning of your second main
     // phase, if this creature is tapped, …" (Reluctant Role Model; by name,
     // "if Kona is tapped", Kona, Rescue Beastie): the source as it is now.
@@ -14411,7 +14415,7 @@ const classifyClause = (clause, card, index) => {
     const giftIf = bargainEntry && (namesCard(bargainEntry[1], card) || /^this (?:equipment|aura|vehicle)$/i.test(bargainEntry[1])) && !hiddenIf
       ? effectText.match(/^if the gift was promised,\s*(.+)$/i) : null;
     let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
-      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : fromHandIf ? fromHandIf[1] : tappedIf ? tappedIf[3].replace(/\b(on|from) it\b/gi, '$1 this creature') : typedHitIf ? typedHitIf[2] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
+      : parseEffectAtoms(batchGraveyardIf ? batchGraveyardIf[1] : bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : fromHandIf ? fromHandIf[1] : tappedIf ? tappedIf[3].replace(/\b(on|from) it\b/gi, '$1 this creature') : typedHitIf ? typedHitIf[2] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 252 — "Whenever this creature becomes blocked by a
@@ -14633,6 +14637,7 @@ const classifyClause = (clause, card, index) => {
       ...(renownedIf ? { interveningIf: { kind: 'sourceRenowned' } } : {}),
       ...(tappedIf ? { interveningIf: { kind: 'sourceTapped' } } : {}),
       ...(fromHandIf ? { interveningIf: { kind: 'castFromHand' } } : {}),
+      ...(batchGraveyardIf ? { interveningIf: { kind: 'batchFromGraveyard' } } : {}),
       ...(typedHitIf ? { interveningIf: { kind: 'combatHitBySubtype', subtype: typedHitIf[1] } } : {}),
       ...(hiddenIf ? { interveningIf: { kind: 'hiddenCardsExist' } } : {}),
       ...(giftIf ? { interveningIf: { kind: 'giftPromised' } } : {}),

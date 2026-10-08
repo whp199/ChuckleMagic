@@ -44,6 +44,7 @@ import { turnOrdinal, hasSeating, normalizeStep, extraTurnTag } from './phases';
 // a caller that hands `ctx.applyMutations` to `resumeRequest` is preferred.
 import { registerResumer } from './resumers';
 import { applyMutations as applyMutationsModule } from './mutations';
+import { entryBatchShapeOf, leaveBatchShapeOf, qualifyingBatch, batchFromGraveyard } from './battlefieldBatch';
 
 const lower = (s) => String(s || '').toLowerCase();
 const typeOf = (card,state=null) => lower(state?effectiveTypeLine(card,computeStatics(state)):card?.typeLine);
@@ -391,6 +392,11 @@ export const castStatQualifierOf = (trigger) => {
 
 export const triggerEventsOf = (condition) => {
   const text = String(condition || '');
+  // EDHREC cluster 409 — the batch forms (battlefieldBatch.js). A riderless
+  // "one or more … enter" is the entry batch's; with "This ability triggers
+  // only once each turn" it stays the etb event's — the matcher reads the rider.
+  if (entryBatchShapeOf(text)) return ['etb', 'enteredBatch'];
+  if (leaveBatchShapeOf(text)) return ['leftBatch'];
   // EDHREC cluster 122 — Trouble in Pairs: an opponent attacking you with two
   // or more creatures, drawing their second card, casting their second spell.
   if (/^whenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn$/i.test(text)) return ['playerAttack', 'draw', 'cast'];
@@ -589,6 +595,12 @@ export const subjectTypeOf = (condition) => {
  */
 export const interveningConditionHolds = (ability, ctx = {}) => {
   if (!ability?.interveningIf) return true;
+  // EDHREC cluster 409 — Celes, Rune Knight: "if one or more of them entered
+  // from a graveyard or was cast from a graveyard" — the batch it heard.
+  if (ability.interveningIf.kind === 'batchFromGraveyard') {
+    const shape = entryBatchShapeOf(ability.trigger);
+    return !!shape && batchFromGraveyard(qualifyingBatch(shape, ctx.entered ?? ctx.payload?.entered, ctx.sourceCard));
+  }
   // EDHREC cluster 131 — "if you chose a creature other than ~ as your
   // Ring-bearer": a creature was chosen this time, and not this one.
   if (ability.interveningIf.kind === 'ringBearerOther') {
@@ -754,6 +766,18 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return hosts.some(host => triggerMatches({ ...ability, scope: own ? 'self' : undefined }, host, eventType, ctx));
   }
   if (!(ability.grantedDamageTokens?eventType==='damageDealt':triggerEventsOf(ability.trigger).includes(eventType))) return false;
+  // EDHREC cluster 409 — a batch trigger hears its batch once, however many
+  // permanents it names entered or left together: its controller's, by the
+  // printed qualifier, "other" never counting the listener itself.
+  {
+    const entry = entryBatchShapeOf(ability.trigger);
+    if (entry && eventType === 'etb' && !ability.oncePerTurn) return false;
+    if (eventType === 'enteredBatch' && (!entry || ability.oncePerTurn || ctx.subjectController !== ctx.controller ||
+      !qualifyingBatch(entry, ctx.entered ?? ctx.payload?.entered, card).length)) return false;
+    const leave = eventType === 'leftBatch' ? leaveBatchShapeOf(ability.trigger) : null;
+    if (eventType === 'leftBatch' && (!leave || ctx.subjectController !== ctx.controller ||
+      !qualifyingBatch(leave, ctx.left ?? ctx.payload?.left, card).length)) return false;
+  }
   if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
   // EDHREC cluster 233 — training: another attacker of this controller with greater power.
   if (ability.keyword === 'training' && eventType === 'attack' && !trainingPartnerAttacks(card, ctx)) return false;

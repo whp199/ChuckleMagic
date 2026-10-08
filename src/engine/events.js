@@ -107,6 +107,7 @@ import { restoreDepartedCopy, stripUntilEndOfTurn } from './temporary';
 // 0.8.5 S19 — the vanilla-creature stamp (Oko's +1) ends the same way.
 import { restoreDepartedVanilla } from './vanilla';
 import { zoneKey, asSeat, seatsOf, labelFor, apnapOrder, isEliminated, seatIsHuman, allOf } from './seats';
+import { departureItem, entryBatchShapeOf } from './battlefieldBatch';
 import { cascadeTriggersFor, finishResolutionCast, cascadeGrantsFor, stormGrantsFor } from './resolutionCast';
 // Step 2B — whose objects leave when a seat leaves the game (CR 800.4a).
 import { ownerOf } from './ownership';
@@ -456,6 +457,11 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     fired.push(...(res.fired || []));
     stacked.push(...(res.stacked || []));
   }
+  // EDHREC cluster 409 — the outermost mutation batch's departure ledger,
+  // open while a "leave the battlefield without dying" listener watches
+  // (applyMutations announces it once, as one leftBatch per controller).
+  if (Array.isArray(updated.departureLedger) && !leftGame) updated = { ...updated, departureLedger: [...updated.departureLedger,
+    departureItem(card, card.lastKnownTypeLine || card.typeLine || '', asSeat(controller, 'ai'), toGraveyard)] };
   const res = emitEvent(updated, {
     type: 'leavesBattlefield', controller, subject: card, payload:departurePayload,
     ...(leftGame ? { leftGame: true, departed: departedSeat, payload: { leftGame: true } } : {})
@@ -1370,6 +1376,31 @@ export const EVENT_CATALOG = {
   // EDHREC cluster 168 — one or more cards left a graveyard (applyMutations'
   // outermost batch, or a spell cast from it): the graveyard's owner's
   // permanents listen (Teval, Insidious Roots).
+  // EDHREC cluster 409 — the batch forms of entering and leaving
+  // (battlefieldBatch.js): "Whenever one or more artifacts you control enter"
+  // (Ingenious Artillerist), "… leave the battlefield without dying" (Dour
+  // Port-Mage). One event per controller per batch; the payload lists the
+  // permanents, and the matcher counts the ones its qualifier names.
+  enteredBatch: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'enteredBatch', {
+      state, controller: side, subjectController: event.controller, ...event.payload
+    }).length > 0,
+    idSuffix: '_entered_batch_trigger',
+    stackName: card => `${card.name} Entry Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${(event.payload?.entered || []).length} permanent(s) enter under ${labelFor(event.controller)}'s control — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  leftBatch: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'leftBatch', {
+      state, controller: side, subjectController: event.controller, ...event.payload
+    }).length > 0,
+    idSuffix: '_left_batch_trigger',
+    stackName: card => `${card.name} Departure Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${(event.payload?.left || []).length} permanent(s) leave ${labelFor(event.controller)}'s battlefield — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
   graveyardLeft: {
     mode: 'observed', forceStack: true,
     observes: (card, side, event, state) => matchTriggeredAbilities(card, 'graveyardLeft', {
@@ -2193,7 +2224,9 @@ export const triggerReachable = (card, ability) => {
   // ability triggers only once each turn" makes exact (Welcoming Vampire,
   // Tocasia's Welcome, Elvish Warmaster); without the rider it is unread.
   // (A token batch has its own event, tokenEnters — Kambal, Profiteering Mayor.)
-  if (/\bone or more\b[^,]*\benter\b/i.test(ability?.trigger || '') && triggerEventsOf(ability.trigger).includes('etb') && !ability.oncePerTurn) return false;
+  // EDHREC cluster 409 — unless the entry batch reads its qualifier (enteredBatch).
+  if (/\bone or more\b[^,]*\benter\b/i.test(ability?.trigger || '') && triggerEventsOf(ability.trigger).includes('etb') && !ability.oncePerTurn &&
+    !entryBatchShapeOf(ability.trigger)) return false;
   // EDHREC cluster 137 — a header that folds in an optional instruction and a
   // reflexive trigger ("Whenever you attack, you may sacrifice another
   // creature. When you do", Caesar) fires the payoff on the event alone: the

@@ -344,9 +344,10 @@ describe('141: review', () => {
     const elf = settle(mutate(warmaster, [{ type: 'MOVE_CARD', cardId: warmaster.ai2Hand[0].instanceId, to: 'battlefield', controller: 'ai2' }], 'ai2'));
     expect(elf.ai2Battlefield.filter(c => c.isToken)).toHaveLength(1);
   });
-  it('a batch "one or more … enter" without the once-a-turn rider is not reachable', () => {
+  // EDHREC cluster 409 — the riderless batch hears the entry batch (enteredBatch).
+  it('a batch "one or more … enter" without the once-a-turn rider is the entry batch\'s', () => {
     const artillerist = card('Ingenious Artillerist');
-    expect(triggerReachable(artillerist, triggered(artillerist)[0])).toBe(false);
+    expect(triggerReachable(artillerist, triggered(artillerist)[0])).toBe(true);
     const vamp = card('Welcoming Vampire');
     expect(triggerReachable(vamp, triggered(vamp)[0])).toBe(true);
   });

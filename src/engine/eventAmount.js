@@ -9,6 +9,8 @@
 // names nobody ("deals combat damage during your turn") reads everything the
 // source dealt in the step.
 
+import { entryBatchShapeOf, qualifyingBatch } from './battlefieldBatch';
+
 const finite = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
 /** Does a damage trigger name the one it was dealt to? */
@@ -84,6 +86,12 @@ export const eventAmountOf = (eventType, payload = {}, ability = null) => {
       return shape?.counts ? qualifyingAttacks(shape, p).length : null;
     }
     case 'lifeLost': return finite(p.lifeLost);
+    // EDHREC cluster 409 — the permanents an entry batch's trigger names
+    // (Ingenious Artillerist's artifacts), never the listener for "other".
+    case 'enteredBatch': {
+      const shape = entryBatchShapeOf(ability?.trigger);
+      return shape && Array.isArray(p.entered) ? qualifyingBatch(shape, p.entered, { instanceId: ability?.source ?? null }).length : null;
+    }
     // EDHREC cluster 399 — the damage a combat batch dealt that player, by
     // "those creatures": the attackers the trigger names (Quartzwood
     // Crasher's tramplers, Broodcaller Scourge's Dragons).
@@ -137,7 +145,7 @@ export const eventFactsOf = (triggerContext, ability = null) => {
 // damage dealt or received, counters put. Read off the text so the parser's
 // leaf answers stay free of the trigger bus.
 // EDHREC cluster 295 — and a discard of one or more cards (how many it discarded).
-const AMOUNT_TRIGGER = /\bis prevented\b|\bdiscards? one or more cards\b|\bcards are milled\b|\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more [\w+/-]+ counters? on\b|^whenever one or more [^,]+ you control(?: with power \d+ or greater)? attack$/i;
+const AMOUNT_TRIGGER = /\bis prevented\b|\bdiscards? one or more cards\b|\bcards are milled\b|\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more [\w+/-]+ counters? on\b|^whenever one or more [^,]+ you control(?: with power \d+ or greater)? attack$|^whenever one or more [^,]+ you control enter$/i;
 // EDHREC cluster 296 — a reflexive payoff's "that much" is its own (what its
 // gate paid), not the outer trigger's event's.
 const flat = effects => (effects || []).flatMap(e => [e, ...(Array.isArray(e?.then) && e.kind !== 'whenYouDo' ? flat(e.then) : [])]);
@@ -151,9 +159,9 @@ export const readsEventAmount = ability => flat(ability?.effects).some(e =>
 export const eventSized = ability => ability?.kind === 'triggered' && readsEventAmount(ability) && (!!ability.reflexive || AMOUNT_TRIGGER.test(String(ability.trigger || '')));
 
 /**
- * A trigger reading "that much" of an event that carries no number
- * (Ingenious Artillerist's artifacts entering): nothing can size it, so no
- * rung serves it — it stays the enactor's.
+ * A trigger reading "that much" of an event that carries no number: nothing
+ * can size it, so no rung serves it — it stays the enactor's. (Ingenious
+ * Artillerist's artifacts entering carry theirs since EDHREC cluster 409.)
  */
 export const eventSizedWithoutEvent = ability => ability?.kind === 'triggered' && readsEventAmount(ability) && !ability.reflexive && !AMOUNT_TRIGGER.test(String(ability.trigger || ''));
 

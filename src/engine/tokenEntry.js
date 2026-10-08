@@ -8,7 +8,7 @@ import {asSeat,allOf,seatsOf,isEliminated,seatIsHuman,zoneKey,labelFor} from './
 import {collectReplacements,replaceTokenRecipes,tokenCopyReplacerOf} from './replacements';
 import {tokenCopySpec} from './tokens';
 import {turnOrdinal,endStepKeyOf} from './phases';
-import {prepareBattlefieldBatch,enterBattlefield,finishEntryEvents,continueEntryInstructions} from './mutations';
+import {prepareBattlefieldBatch,enterBattlefield,finishEntryEvents,continueEntryInstructions,fireEnteredBatch} from './mutations';
 import {registerEntryTransaction,parkEntryTransaction,parkEntryCloneTransaction,entryTransactionContext} from './entryTransactions';
 import {registerResumer} from './resumers';
 import {emitEvent,orderSimultaneousTriggers} from './events';
@@ -204,6 +204,8 @@ export const completeTokenCreation=(state,data,ctx={})=>{
  const depth=ctx.tokenEtbDepth||0;
  if(depth<4)for(const arrival of arrivals)next=finishEntryEvents(next,arrival.card,arrival.controller,0,arrival.evoked,{...ctx,tokenEtbDepth:depth+1,deferTriggerAnnouncement:true});
  else if(arrivals.length)next={...next,logHistory:[...next.logHistory,'[Trigger] Token enters-triggers stop here — nesting limit reached.']};
+ // EDHREC cluster 409 — the tokens entered together: one entry batch.
+ next=fireEnteredBatch(next,arrivals,{...ctx,deferTriggerAnnouncement:true});
  const ordered=orderSimultaneousTriggers(next,previousStack);
  return ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,previousStack);
 };

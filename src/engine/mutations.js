@@ -73,6 +73,7 @@ import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss, cantGainLife } from
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch } from './events';
+import { entryBatchItem, entryBatchListened, leaveBatchListened } from './battlefieldBatch';
 import { interveningConditionHolds } from './abilityTriggers';
 import { stackRadTrigger, radCountersOf } from './radCounters';
 import { cantBeSacrificed } from './selfRestrictions';
@@ -247,6 +248,28 @@ export const fireEtb = (state, card, controller, ctx = {}) =>
  */
 export const fireCardsExiled = (state, side, ctx = {}) =>
   emitEvent(state, { type: 'cardsExiled', controller: side }, ctx).state;
+
+/**
+ * EDHREC cluster 409 — one or more permanents entered TOGETHER: a single
+ * entry, a simultaneous batch, a token creation. One `enteredBatch` per
+ * controller, after every entrant's own entry events, for "Whenever one or
+ * more artifacts you control enter" (Ingenious Artillerist). Each entrant as
+ * it is now, with where it came from (Celes, Rune Knight reads it).
+ */
+export const fireEnteredBatch = (state, arrivals, ctx = {}) => {
+  if (!arrivals.length || !entryBatchListened(state)) return state;
+  const statics = computeStatics(state);
+  let next = state;
+  for (const seat of [...new Set(arrivals.map(a => a.controller))]) {
+    const entered = arrivals.filter(a => a.controller === seat).map(a => {
+      const live = (next[zoneKey(seat, 'Battlefield')] || []).find(c => c.instanceId === a.card.instanceId) || a.card;
+      return entryBatchItem(live, effectiveTypeLine(live, statics), a.from ?? null, live.wasCast ? (live.castFromZone ?? 'hand') : null);
+    });
+    next = emitEvent(next, { type: 'enteredBatch', controller: seat, payload: { entered } }, { ...ctx, forceStackTriggers: true }).state;
+  }
+  return next;
+};
+const enteredFromOf = (ctx, card) => ctx?.enteredFrom?.cardId === card?.instanceId ? { zone: ctx.enteredFrom.zone, seat: ctx.enteredFrom.seat ?? null } : null;
 
 // A counter event carries its previous total so a multi-counter instruction
 // can trigger every crossed chapter. Announcement waits for the whole group.
@@ -1996,10 +2019,12 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   }
   updated = updateCityBlessing(updated);
   if (ctx.deferEntryEvents) {
-    ctx.deferEntryEvents({ card: cardToInsert, controller, entryRolled, evoked });
+    ctx.deferEntryEvents({ card: cardToInsert, controller, entryRolled, evoked, from: enteredFromOf(ctx, cardToInsert) });
     return updated;
   }
-  return finishEntryEvents(updated, cardToInsert, controller, entryRolled, evoked, ctx);
+  // EDHREC cluster 409 — a single entry is a batch of one.
+  return fireEnteredBatch(finishEntryEvents(updated, cardToInsert, controller, entryRolled, evoked, ctx),
+    [{ card: cardToInsert, controller, from: enteredFromOf(ctx, cardToInsert) }], ctx);
 };
 
 export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, evoked, ctx) => {
@@ -2161,6 +2186,7 @@ export const enterBattlefieldBatch = (state,cards,controller,ctx={},overrides={}
   let updated=state;
   for(const entry of planned.entries)updated=enterBattlefield(updated,entry.card,controller,batchCtx,entry.overrides);
   for(const e of events)updated=finishEntryEvents(updated,e.card,e.controller,e.entryRolled,e.evoked,{...ctx,deferTriggerAnnouncement:true});
+  updated=fireEnteredBatch(updated,events,{...ctx,deferTriggerAnnouncement:true});
   const ordered=orderSimultaneousTriggers(updated,previousStack);
   return ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,previousStack);
 };
@@ -2321,7 +2347,26 @@ export const announceGraveyardLeft = (before, after, ctx = {}) => {
   }
   return next;
 };
+// EDHREC cluster 409 — "Whenever one or more other creatures you control
+// leave the battlefield without dying" (Dour Port-Mage, Aang): the OUTERMOST
+// batch opens a departure ledger on the state, emitPermanentLeft (the one
+// departure funnel) writes each permanent that left and whether it died, and
+// the batch announces one leftBatch per controller. A nested batch writes to
+// the open ledger. Opened only while a permanent listens.
+const announceLeftBatch = (out, ctx = {}) => {
+  if (!out || !Array.isArray(out.departureLedger)) return out;
+  const { departureLedger: left, ...rest } = out;
+  let next = rest;
+  for (const seat of [...new Set(left.map(item => item.controller))]) next = emitEvent(next, { type: 'leftBatch', controller: seat,
+    payload: { left: left.filter(item => item.controller === seat) } }, { ...ctx, forceStackTriggers: true }).state;
+  return next;
+};
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
+  if (state && !state.departureLedger && leaveBatchListened(state))
+    return announceLeftBatch(applyGraveyardWatched({ ...state, departureLedger: [] }, mutations, controller, ctx), ctx);
+  return applyGraveyardWatched(state, mutations, controller, ctx);
+};
+const applyGraveyardWatched = (state, mutations, controller, ctx = {}) => {
   if (graveyardWatch || !state || !graveyardLeaveListened(state)) return applyMutationsInner(state, mutations, controller, ctx);
   graveyardWatch = true;
   let out;
