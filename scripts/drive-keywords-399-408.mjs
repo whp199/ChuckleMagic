@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster399';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403', 'edhrec-sweeps-riders-404', 'edhrec-imprint-405', 'edhrec-types-406', 'edhrec-expertise-407'] });
+const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403', 'edhrec-sweeps-riders-404', 'edhrec-imprint-405', 'edhrec-types-406', 'edhrec-expertise-407', 'edhrec-multi-targets-408'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -295,5 +295,36 @@ try {
   assert.deepEqual(s.aiHand.map(c => c.name).sort(), ['Grizzly Bears', 'Hill Giant'], "both back in AI's hand");
   await shot('407-barals-expertise');
   console.log("PASS 407b: Baral's Expertise — the human returns AI's Grizzly Bears and Hill Giant, then casts their Hill Giant for free.");
+
+  // 408a — Reveillark: the human Bolts their own Reveillark, and its leave
+  // trigger returns their Grizzly Bears and Ornithopter (not the Hill Giant).
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Reveillark'], graveyard: ['Grizzly Bears', 'Ornithopter', 'Hill Giant'], mana: { R: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Reveillark', 'player');
+  await t.progress(`p?.kind==='zoneTarget'&&/Reveillark/.test(p.card||'')`, "Reveillark's targets");
+  assert.deepEqual([...(await t.prompt()).candidates].sort(), ['Grizzly Bears', 'Ornithopter'], 'only the power-2 creatures are offered');
+  await t.act('zoneTargets("Grizzly Bears","Ornithopter")');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')&&s.playerBattlefield.some(c=>c.name==='Ornithopter')`, 'the two returned');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Hill Giant'), 'the Hill Giant stays');
+  await shot('408-reveillark');
+  console.log("PASS 408a: Reveillark — Bolted, it returns the human's Grizzly Bears and Ornithopter, the Hill Giant not offered.");
+
+  // 408b — Marang River Regent: the human casts it and returns AI's Serra
+  // Angel and Hill Giant to AI's hand.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Marang River Regent // Coil and Catch'], battlefield: [], mana: { U: 6 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel', 'Hill Giant', 'Island'], hand: [] } });
+  await t.act(`cast("Marang River Regent // Coil and Catch")`);
+  // The creature face, not the adventure.
+  await t.progress(`(p?.kind==='faceChoice'&&(window.__chuckle.do.chooseFace(0),false))||(p?.kind==='zoneTarget'&&/Marang/.test(p.card||''))`, "the Regent's targets");
+  await t.act('zoneTargets("Serra Angel","Hill Giant")');
+  await t.progress(`!s.stack.length&&!p&&s.aiHand.length===2`, 'the two bounced');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => /Marang/.test(c.name)) && s.aiBattlefield.some(c => c.name === 'Island'), 'the Regent and the Island stay');
+  await shot('408-marang-river-regent');
+  console.log("PASS 408b: Marang River Regent — the human's Regent returns AI's Serra Angel and Hill Giant to AI's hand.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

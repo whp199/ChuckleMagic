@@ -2270,8 +2270,15 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 181 — "Return two target creatures to their owners'
   // hands" (Step Through): the counted-target session, bouncing.
   // EDHREC cluster 384 — and six (Aether Gale).
-  { re: /^return (two|three|four|five|six|up to two|up to three|up to four|up to five|up to six) target ([a-z/ ,]+?) to their owners['’] hands\.?$/i,
-    build: m => { const types = multiTargetTypes(m[2]); return types ? { kind: 'fixedTargets', action: 'bounce', ...multiTargetRange(m[1]), types } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 408 — and "other" targets (Marang River Regent's entry): never its source.
+  { re: /^return (two|three|four|five|six|up to two|up to three|up to four|up to five|up to six) (other )?target ([a-z/ ,]+?) to their owners['’] hands\.?$/i,
+    build: m => { const types = multiTargetTypes(m[3]); return types ? { kind: 'fixedTargets', action: 'bounce', ...multiTargetRange(m[1]), types, ...(m[2] ? { excludeSelf: true } : {}) } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 408 — "return up to two target creature cards with power 2
+  // or less from your graveyard to the battlefield" (Reveillark; Smile at
+  // Death, which puts a +1/+1 counter on each): the graveyard session, the
+  // controller's own graveyard.
+  { re: /^return up to (two|three) target creature cards with power (\d+) or less from your graveyard to the battlefield\.?$/i,
+    build: m => ({ kind: 'fixedTargets', zone: 'graveyard', action: 'reanimate', types: ['creature'], min: 0, max: toCount(m[1]), ownGraveyard: true, powerMax: Number(m[2]) }) },
   { re: /^destroy (two|three|four|five|six|\d+) target creatures\.?$/i,
     build: m => ({kind:'fixedTargets',action:'destroy',types:['creature'],min:toCount(m[1]),max:toCount(m[1])}) },
   // EDHREC cluster 128 — the Eldrazi. "Exile two target permanents." (Ulamog,
@@ -10964,6 +10971,10 @@ export const parseEffectAtoms = (right) => {
     const marked = flood || blight;
     if (marked) return [{ kind: 'counter', amount: 1, counterType: marked[1].toLowerCase(), target: 'target land', raw: wholeText },
       { kind: 'counterTypeGrant', counter: marked[1].toLowerCase(), grant: flood ? { addType: flood[2][0].toUpperCase() + flood[2].slice(1).toLowerCase() } : { blight: true }, raw: wholeText }]; }
+  // EDHREC cluster 408 — Smile at Death: the counter on each creature returned.
+  { const smile = wholeText.match(/^(return up to (?:two|three) target creature cards with power \d+ or less from your graveyard to the battlefield)\. Put a \+1\/\+1 counter on each of those creatures\.?$/i);
+    const back = smile && parseEffectAtoms(smile[1]);
+    if (back?.length === 1 && back[0].kind === 'fixedTargets' && back[0].ownGraveyard) return [{ ...back[0], counterEach: '+1/+1', raw: wholeText }]; }
   // EDHREC cluster 401 — Hakbal of the Surging Soul: "you may put a land card
   // from your hand onto the battlefield. If you don't, draw a card." The put
   // from the hand (engine/zonePut.js), its instruction for none carried with it.

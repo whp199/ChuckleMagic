@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.80.0: cluster 408 — Triggers with several
+targets (2026-10-08).**
+[The milestone](milestones/edhrec-multi-targets-408.md): Reveillark and Smile
+at Death return up to two small creatures from their controller's graveyard,
+and Marang River Regent returns two other nonland permanents. Top 3,000
+unchanged; top 5,000 4,489 → 4,492 and 9,070 → 9,073. 16,961 passing tests
+plus one expected failure across 965 files; the browser drive and a four-seat
+Practice game (142 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: release 0.81.0.
+
 **Development checkpoint after 0.80.0: cluster 407 — The Expertise cycle
 (2026-10-08).** [The milestone](milestones/edhrec-expertise-407.md): Sram's
 Expertise, Kari Zev's Expertise and Baral's Expertise cast their free spell

@@ -23,12 +23,15 @@ export const graveyardTypeOk = (spec, card) => (spec?.types || []).some(t =>
   t === 'permanent' ? PERMANENT_TYPES.test(card?.typeLine || '') : new RegExp(`\\b${t}\\b`, 'i').test(card?.typeLine || ''));
 
 /** The announced targets still legal: each in the graveyard it was chosen from, as that object. */
+// EDHREC cluster 408 — or the controller's own graveyard, each card still of
+// the printed power (Reveillark, Smile at Death).
 export const perOpponentGraveyardTargets = (state, item, spec) => {
   const opponents = opponentsOf(state, item.controller);
   return (item.fixedTargetRefs || []).map(ref => {
-    if (!opponents.includes(ref.seat) || !ref.graveyardObjectId) return null;
+    if ((spec.ownGraveyard ? ref.seat !== item.controller : !opponents.includes(ref.seat)) || !ref.graveyardObjectId) return null;
     const card = (state[zoneKey(ref.seat, 'Graveyard')] || []).find(c => c.instanceId === ref.cardId);
-    return card && card.graveyardObjectId === ref.graveyardObjectId && graveyardTypeOk(spec, card) ? card : null;
+    return card && card.graveyardObjectId === ref.graveyardObjectId && graveyardTypeOk(spec, card) &&
+      (!Number.isFinite(spec.powerMax) || Number(card.power) <= spec.powerMax) ? card : null;
   }).filter(Boolean);
 };
 
@@ -40,7 +43,9 @@ const finish = (state, data, ids, ctx) => {
   const popped = { ...state, stack: state.stack.filter(i => i.instanceId !== item.instanceId) };
   const next = applyMutations(popped, put.length ? [
     { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(item.controller)} puts ${put.map(c => `"${c.name}"`).join(', ')} onto the battlefield.` },
-    ...put.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: item.controller }))
+    ...put.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: item.controller })),
+    // EDHREC cluster 408 — Smile at Death's counter on each of those creatures.
+    ...(data.spec.counterEach ? put.map(c => ({ type: 'ADD_COUNTER', cardId: c.instanceId, counterType: data.spec.counterEach, amount: 1 })) : [])
   ] : [{ type: 'LOG_MESSAGE', message: `"${source.name}": nothing is put onto the battlefield.` }], item.controller, { ...ctx, resolvingCard: item.card });
   return orderNewControllerTriggers(orderSimultaneousTriggers(next, state.stack), state.stack);
 };
@@ -67,7 +72,8 @@ export const resolvePerOpponentGraveyard = (state, item, spec, ctx = {}) => {
     return { handled: true, state: applyMutations(popped, [], item.controller, { ...ctx, resolvingCard: item.card, fizzled: true }) };
   }
   // The request rides the state, so it keeps the atom's words, never the spec's function.
-  const data = { itemId: item.instanceId, spec: { types: spec.types, mayEach: !!spec.mayEach } };
+  const data = { itemId: item.instanceId, spec: { types: spec.types, mayEach: !!spec.mayEach,
+    ...(spec.ownGraveyard ? { ownGraveyard: true } : {}), ...(Number.isFinite(spec.powerMax) ? { powerMax: spec.powerMax } : {}), ...(spec.counterEach ? { counterEach: spec.counterEach } : {}) } };
   if (!legal.length || !spec.mayEach || !seatIsHuman(state, item.controller)) return { handled: true, state: finish(state, data, legal.map(c => c.instanceId), ctx) };
   return { handled: true, state: { ...state, pendingResolutionChoice: perOpponentGraveyardRequest(item, legal, data) } };
 };

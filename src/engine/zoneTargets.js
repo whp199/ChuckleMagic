@@ -52,7 +52,12 @@ const counterRest = ability => {
 export const fixedAbilityTargets = ability => counterRest(ability) ? { ...ability.effects[0], zone: 'battlefield', hint: ability.effects[0].types.join(' or '), beneficialTarget: true, rest: counterRest(ability) } :
   ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
   // EDHREC cluster 276 — a per-opponent target in a graveyard (Sepulchral Primordial).
-  ? ability.effects[0].zone === 'graveyard' ? { ...ability.effects[0], zone:'graveyard', hint:`${ability.effects[0].types.join(' or ')} card in an opponent's graveyard`,
+  // EDHREC cluster 408 — or in its controller's own, with a power cap (Reveillark, Smile at Death).
+  ? ability.effects[0].zone === 'graveyard' ? ability.effects[0].ownGraveyard
+    ? { ...ability.effects[0], zone:'graveyard', ownSideOnly:true, beneficialTarget:true,
+      hint:`${ability.effects[0].types.join(' or ')} card with power ${ability.effects[0].powerMax} or less in your graveyard`,
+      legal:card=>graveyardTypeOk(ability.effects[0],card)&&Number(card?.power)<=ability.effects[0].powerMax }
+    : { ...ability.effects[0], zone:'graveyard', hint:`${ability.effects[0].types.join(' or ')} card in an opponent's graveyard`,
     legal:card=>graveyardTypeOk(ability.effects[0],card) }
   // EDHREC cluster 400 — damage at "any target" (Drakuseth) names players too.
   : ability.effects[0].anyTarget ? { ...ability.effects[0], zone:'damageTargets',
