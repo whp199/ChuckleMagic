@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.82.0: cluster 426 — Turn ledgers
+(2026-10-08).** [The milestone](milestones/edhrec-ledgers-426.md): Smuggler's
+Share reads each opponent's draws and land entries this turn. Top 3,000 2,840
+→ 2,841 executable, 5,608 → 5,609 served rows; top 5,000 4,513 → 4,514 and
+9,120 → 9,121. 17,128 passing tests plus one expected failure across 983
+files; the browser drive and a four-seat Practice game (167 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+427.
+
 **Development checkpoint after 0.82.0: cluster 425 — Ugin, the Ineffable
 (2026-10-08).** [The milestone](milestones/edhrec-ugin-425.md): Ugin, the
 Ineffable's +1 exiles the top card and returns it with its Spirit. Top 3,000

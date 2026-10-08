@@ -912,6 +912,8 @@ export const progressPhase = (state) => {
     // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
     updatedState.tokensCreatedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     updatedState.attackedWithThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
+    // EDHREC cluster 426 — the turn's land entries per seat (Smuggler's Share).
+    delete updatedState.landsEnteredThisTurn;
     delete updatedState.attackedCreatureRefsThisTurn;
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)

@@ -715,6 +715,12 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return Number.isFinite(eventAmount) && eventAmount >= 0 ? eventAmount : null;
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
+    // EDHREC cluster 426 — Smuggler's Share: the opponents past a number of
+    // draws, and of land entries, this turn (gameEngine.js, mutations.js).
+    case 'opponentsDrewAtLeast':
+      return state ? opponentsOf(state, controller).filter(seat => (Number(state.drawsThisTurn?.[seat]) || 0) >= xFrom.min).length : null;
+    case 'opponentsLandsEnteredAtLeast':
+      return state ? opponentsOf(state, controller).filter(seat => (Number(state.landsEnteredThisTurn?.[seat]) || 0) >= xFrom.min).length : null;
     // EDHREC cluster 376 — Kaito, Bane of Nightmares: "each opponent who lost life this turn".
     case 'opponentsLostLife':
       return state ? opponentsOf(state, controller).filter(seat => (Number(state.lifeLostThisTurn?.[seat]) || 0) > 0).length : null;
@@ -11200,6 +11206,14 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 426 — Smuggler's Share: a card for each opponent who drew
+  // two or more cards this turn, then a Treasure for each opponent who had
+  // two or more lands enter under their control this turn.
+  { const share = wholeText.match(/^draw a card for each opponent who drew (two|three) or more cards this turn, then (create a Treasure token) for each opponent who had (two|three) or more lands enter the battlefield under their control this turn\.?$/i);
+    const treasure = share ? parseEffectAtoms(`Create X Treasure tokens, where X is the number of creatures you control`) : null;
+    if (treasure?.length === 1 && treasure[0].kind === 'token')
+      return [{ kind: 'draw', who: 'you', amount: 'X', xFrom: { kind: 'opponentsDrewAtLeast', min: toCount(share[1]) }, raw: 'draw a card for each opponent who drew two or more cards this turn' },
+        { ...treasure[0], xFrom: { kind: 'opponentsLandsEnteredAtLeast', min: toCount(share[3]) }, raw: `${share[2]} for each opponent who had two or more lands enter the battlefield under their control this turn` }]; }
   // EDHREC cluster 425 — Ugin, the Ineffable's +1: the top card exiled face
   // down, and a Spirit that carries the link — "When this token leaves the
   // battlefield, put the card exiled with it into its owner's hand."

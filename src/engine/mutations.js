@@ -312,8 +312,11 @@ export const advanceSagas = (state, side, ctx = {}) => {
 
 /** Landfall triggers for the controller whose land just entered.
  * Thin binding over the unified event bus (engine/events.js). */
+// EDHREC cluster 426 — and the turn's land entries per seat (Smuggler's
+// Share), cleared with the turn (gameEngine.js).
 export const fireLandfall = (state, controller, ctx = {}, subject = null) =>
-  emitEvent(state, { type: 'landfall', controller, subject }, ctx).state;
+  emitEvent({ ...state, landsEnteredThisTurn: { ...(state.landsEnteredThisTurn || {}), [controller]: (Number(state.landsEnteredThisTurn?.[controller]) || 0) + 1 } },
+    { type: 'landfall', controller, subject }, ctx).state;
 
 /**
  * Upkeep/end-step triggers for the active player.

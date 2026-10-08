@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster419';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423', 'edhrec-returns-424', 'edhrec-ugin-425'] });
+const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423', 'edhrec-returns-424', 'edhrec-ugin-425', 'edhrec-ledgers-426'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -212,5 +212,20 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(!s.playerBattlefield.some(c => c.isToken), 'the Spirit is gone');
   console.log('PASS 425a: Ugin, the Ineffable — the +1 exiles Hill Giant face down and makes a Spirit; when it dies, Hill Giant goes to hand.');
+
+  // 426a — Smuggler's Share: the human's Vision Skeins makes every player
+  // draw two; at the human's end step Smuggler's Share draws them a card for
+  // each of the three opponents who drew two.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Vision Skeins'], battlefield: ["Smuggler's Share"], mana: { U: 1, C: 1 }, library: Array(12).fill('Plains') },
+    { phase: 'main2', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Vision Skeins")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.length===2`, 'the draws');
+  await t.cdp.evaluate("window.__chuckle.do.nextStep();");
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.length===5`, "Smuggler's Share");
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.isToken), 'no Treasure: no opponent had two lands enter');
+  await shot('426-smugglers-share');
+  console.log("PASS 426a: Smuggler's Share — every opponent drew two this turn; the human's end step draws them three cards.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
