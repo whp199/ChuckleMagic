@@ -10,7 +10,30 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.77.0 — Backgrounds and Bodyguards** brings damage dealt to a
+Version **0.78.0 — Wraths and Wellsprings** brings counter payoffs (Shalai and
+Hallar, Wildwood Scourge, Nest of Scarabs, Hapatra, Vizier of Poisons, Obelisk
+Spider, Flourishing Defenses, Rikku, Resourceful Guardian); mill payoffs
+(Hedge Shredder, Colossal Grave-Reaver, Sidisi, Brood Tyrant, Glowing One,
+Crawling Infestation); activation conditions (Tectonic Edge, Speaker of the
+Heavens, Goro-Goro, Disciple of Ryusei, Lilypad Village, Bloodsoaked Champion,
+Diamond City, Metallurgic Summonings); conditional statics and defined power
+(Svyelun of Sea and Sky, Agent Frank Horrigan, Armored Scrapgorger, Lyse Hext,
+K-9, Mark I, Lumbering Worldwagon, Toph, the Blind Bandit, Abomination of
+Llanowar); mana grants and echoes (Tyvar Kell, Joraga Treespeaker, Brightcap
+Badger, Path of Annihilation, Ultima, Origin of Oblivion, Roxanne, Starfall
+Savant, Zhur-Taa Druid); board wipes with riders (Kaya's Wrath, Phyrexian
+Rebirth, Villainous Wrath, Terminus, Ravnica at War, Elspeth Tirel, Condemn);
+enter and leave triggers (Whitemane Lion, Shrieking Drake, Kor Skyfisher,
+Ethereal Investigator, Fanatic of Mogis, Hare Apparent, Rapacious Guest,
+Omnath, Locus of the Roil); card draw variants (Visions of Beyond, Tezzeret,
+Artifice Master, Flow of Knowledge, Keep Watch, Soul's Majesty, Kaito, Bane of
+Nightmares); combat and end step triggers (Jenova, Ancient Calamity, Maester
+Seymour, Wall of Reverence, Howlsquad Heavy, Odric, Lunarch Marshal); and
+scry, proliferate, token and tap payoffs (Matoya, Archon Elder, Ezuri, Stalker
+of Spheres, Staff of the Storyteller, Treebeard, Gracious Host, Kilo, Apogee
+Mind) ([release notes](docs/milestones/wraths-and-wellsprings-0780.md)).
+
+Version 0.77.0 — Backgrounds and Bodyguards brought damage dealt to a
 creature instead and damage prevented with a payoff (Pariah, With Great Power
 . . ., Pariah's Shield, Ancient Adamantoise, Fiendish Duo, Temple Altisaur,
 Anti-Venom, Horrifying Healer, Angel of Suffering); Backgrounds that grant
@@ -306,9 +329,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.77.0 includes Commander rules clusters 109–368, the card menu, the
+Version 0.78.0 includes Commander rules clusters 109–378, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/backgrounds-and-bodyguards-0770.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/wraths-and-wellsprings-0780.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

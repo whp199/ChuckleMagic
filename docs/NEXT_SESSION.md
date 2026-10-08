@@ -5,6 +5,23 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.78.0 — Wraths and Wellsprings (2026-10-08).** [The release
+notes](milestones/wraths-and-wellsprings-0780.md): clusters 369 (counter
+payoffs), 370 (mill payoffs), 371 (activation conditions), 372 (conditional
+statics), 373 (mana grants and echoes), 374 (board wipes with riders), 375
+(enter and leave triggers), 376 (card draw variants), 377 (combat and end step
+triggers) and 378 (scry, proliferate, token and tap payoffs). Validation:
+16,405 passing tests plus one expected failure across 935 files. All twenty
+browser flows pass; every cluster's four-seat Practice game passed with zero
+stalls or validator refusals. Lint has no errors and one existing hook
+warning; build and included-precon checks pass. The coverage comparisons have
+no card or ability regressions. The top 5,000 goes from 4,372 to 4,400
+executable buckets and from 8,829 to 8,895 served rows. The fixed top 1,000
+has 995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000
+has 2,808/3,000 and 5,542/5,903; the presets 547/553 and 988/993; the supplied
+corpus 302/310 and 557/584. Publication status is in release/STATUS-0.78.0.md.
+Next: clusters 379–388 toward 0.79.0.
+
 **Development checkpoint after 0.77.0: cluster 378 — Scry, proliferate, token
 and tap payoffs (2026-10-08).**
 [The milestone](milestones/edhrec-actions-378.md): Matoya draws for its

@@ -1,11 +1,13 @@
 # EDHREC gap audit
 
-The latest [0.77.0 audit](milestones/backgrounds-and-bodyguards-0770.md)
-covers clusters 364–368: damage redirected and prevented, Backgrounds, attack
-payoffs, deaths and sacrifices, and Auras. The fixed top 1,000 still serves
+The latest [0.78.0 audit](milestones/wraths-and-wellsprings-0780.md) covers
+clusters 369–378: counter payoffs, mill payoffs, activation conditions,
+conditional statics, mana grants and echoes, board wipes with riders, enter
+and leave triggers, card draw variants, combat and end step triggers, and
+scry, proliferate, token and tap payoffs. The fixed top 1,000 still serves
 every row: 1,822/1,822 served rows and 995/1,000 executable buckets. The
 historical inventory below is the cluster 148 checkpoint; use a fresh coverage
-report to select the next batch, 369–373. Of the whole-pool keyword survey,
+report to select the next batch, 379–388. Of the whole-pool keyword survey,
 mutate, craft and splice remain; the other batches come from the top-3,000 and
 top-5,000 dead rows grouped by mechanism.
 
