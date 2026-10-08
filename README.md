@@ -10,7 +10,18 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.82.0 — Borrowers and Batches** brings batches entering and leaving
+Version **0.83.0 — Renewals and Returns** brings what a discarded card was
+(Grab the Prize, Reckless Handling); repeated processes (Ad Nauseam, Grist,
+the Hunger Tide's +1, Sphinx's Tutelage); upkeep payoffs (Twilight Prophet,
+Defense of the Heart); token and death batches (Kambal, Profiteering Mayor,
+The Skullspore Nexus); each player may (Will of the Jeskai, Snort, Kwain,
+Itinerant Meddler); graveyard returns (Meren of Clan Nel Toth, Faith & Grief);
+Ugin, the Ineffable's +1; turn ledgers (Smuggler's Share); each player may put
+counters (Agitator Ant, Orzhov Advokist); and targets of different players
+(Run Away Together) ([release
+notes](docs/milestones/renewals-and-returns-0830.md)).
+
+Version 0.82.0 — Borrowers and Batches brought batches entering and leaving
 (Ingenious Artillerist, Celes, Rune Knight, Dour Port-Mage, Aang, Airbending
 Master); life for mana (K'rrik, Son of Yawgmoth, the Defilers, Arena of
 Glory); copies from graveyards and costs (Ardyn, the Usurper, Hashaton,
@@ -407,9 +418,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.82.0 includes Commander rules clusters 109–418, the card menu, the
+Version 0.83.0 includes Commander rules clusters 109–428, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/borrowers-and-batches-0820.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/renewals-and-returns-0830.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

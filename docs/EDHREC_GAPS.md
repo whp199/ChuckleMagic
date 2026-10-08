@@ -1,15 +1,15 @@
 # EDHREC gap audit
 
-The latest [0.82.0 audit](milestones/borrowers-and-batches-0820.md) covers
-clusters 409–418: batches entering and leaving, life for mana, copies from
-graveyards and costs, offers to opponents, divided damage spells, the top card
-revealed and routed, borrowed activated abilities, abilities of exiled cards,
-numbers chosen, and lands that count lands. The fixed top 1,000 still serves
-every row: 1,822/1,822 served rows and 995/1,000 executable buckets. The
-historical inventory below is the cluster 148 checkpoint; use a fresh coverage
-report to select the next batch, 419–428. Of the whole-pool keyword survey,
-mutate, craft and splice remain; the other batches come from the top-3,000 and
-top-5,000 dead rows grouped by mechanism.
+The latest [0.83.0 audit](milestones/renewals-and-returns-0830.md) covers
+clusters 419–428: what a discarded card was, repeated processes, upkeep
+payoffs, token and death batches, each player may, graveyard returns, Ugin,
+the Ineffable, turn ledgers, each player may put counters, and targets of
+different players. The fixed top 1,000 still serves every row: 1,822/1,822
+served rows and 995/1,000 executable buckets. The historical inventory below
+is the cluster 148 checkpoint; use a fresh coverage report to select the next
+batch, 429–438. Of the whole-pool keyword survey, mutate, craft and splice
+remain; the other batches come from the top-3,000 and top-5,000 dead rows
+grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

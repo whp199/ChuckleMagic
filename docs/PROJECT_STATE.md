@@ -1,5 +1,22 @@
 # ChuckleMagic — Project State
 
+**Release 0.83.0 — Renewals and Returns (2026-10-08).** [The release
+notes](milestones/renewals-and-returns-0830.md): clusters 419 (what a
+discarded card was), 420 (repeated processes), 421 (upkeep payoffs), 422
+(token and death batches), 423 (each player may), 424 (graveyard returns), 425
+(Ugin, the Ineffable), 426 (turn ledgers), 427 (each player may put counters)
+and 428 (targets of different players). Validation: 17,139 passing tests plus
+one expected failure across 985 files. All sixteen browser flows pass; every
+cluster's four-seat Practice game passed with zero stalls or validator
+refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. The coverage comparisons have no card or ability
+regressions. The top 5,000 goes from 4,505 to 4,517 executable buckets and
+from 9,105 to 9,124 served rows. The fixed top 1,000 has 995/1,000 executable
+buckets and 1,822/1,822 served rows; the top 3,000 has 2,843/3,000 and
+5,611/5,898; the presets 547/553 and 988/993; the supplied corpus 304/310 and
+559/583. Publication status is in release/STATUS-0.83.0.md. Next: clusters
+429–438 toward 0.84.0.
+
 **Development checkpoint after 0.82.0: cluster 428 — Targets of different
 players (2026-10-08).** [The milestone](milestones/edhrec-targets-428.md): Run
 Away Together returns two creatures controlled by different players. Top 3,000
