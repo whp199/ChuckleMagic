@@ -11225,6 +11225,9 @@ export const parseEffectAtoms = (right) => {
     const bounce = parseEffectAtoms("Return two target creatures to their owners' hands");
     if (bounce.length === 1 && bounce[0].kind === 'fixedTargets') return [{ ...bounce[0], distinctControllers: true, raw: wholeText }];
   }
+  // EDHREC cluster 431 — Patriarch's Bidding (engine/typeBidding.js).
+  if (/^each player chooses a creature type\. Each player returns all creature cards of a type chosen this way from their graveyard to the battlefield\.?$/i.test(wholeText))
+    return [{ kind: 'typeBidding', raw: wholeText }];
   // EDHREC cluster 427 — "each player may put two +1/+1 counters on a
   // creature they control", then Agitator Ant's goad or Orzhov Advokist's
   // attack lock (engine/eachPlayerCounters.js).
@@ -17119,6 +17122,8 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length === 1 && soleDiscover(abilities[0])) return abilities;
   // EDHREC cluster 413 — a divided-damage spell escapes for its announced session.
   if (spellDivisionShapeOf(abilities)) return abilities;
+  // EDHREC cluster 431 — and Patriarch's Bidding's choices (engine/typeBidding.js).
+  if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'typeBidding') return abilities;
   // EDHREC cluster 420 — and Ad Nauseam's loop (engine/adNauseam.js).
   if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'adNauseam') return abilities;
   // EDHREC cluster 417 — and the chosen-number wipe for its resolution choice.

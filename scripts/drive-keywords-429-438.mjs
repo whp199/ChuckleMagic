@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster429';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430'] });
+const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -43,5 +43,19 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual(s.playerBattlefield.map(c => c.name).sort(), ['Grizzly Bears', 'Hill Giant'], 'three lands sacrificed');
   console.log("PASS 430a: Phyrexian Obliterator — the human's Lightning Bolt deals it 3, and the human sacrifices three permanents.");
+
+  // 431a — Patriarch's Bidding: the human names Giant and AI names Goblin;
+  // the human's Hill Giant and AI's Goblin Guide return, the Bears stay.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Patriarch's Bidding"], battlefield: [], graveyard: ['Hill Giant', 'Grizzly Bears'], mana: { B: 2, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [], graveyard: ['Goblin Guide'] } });
+  await t.act(`cast("Patriarch's Bidding")`);
+  await t.progress(`p?.kind==='chooseOne'&&/Patriarch/.test(p.source||'')`, 'the creature type');
+  await shot('431-patriarchs-bidding');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.indexOf('Giant');if(i<0)throw Error('no Giant');window.__chuckle.do.choose(i);`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the returns');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerGraveyard.map(c => c.name).sort(), s.aiBattlefield.map(c => c.name)], [['Grizzly Bears', "Patriarch's Bidding"], ['Goblin Guide']], 'the Bears stay; AI\'s Goblin returns');
+  console.log("PASS 431a: Patriarch's Bidding — the human names Giant and AI names Goblin; Hill Giant and Goblin Guide return.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

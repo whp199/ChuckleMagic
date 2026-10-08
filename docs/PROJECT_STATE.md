@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.83.0: cluster 431 — Creature types bid
+(2026-10-08).** [The milestone](milestones/edhrec-bidding-431.md): Patriarch's
+Bidding asks every player for a creature type and returns them all. Top 3,000
+2,845 → 2,846 executable, 5,613 → 5,614 served rows; top 5,000 4,519 → 4,520
+and 9,126 → 9,127. 17,154 passing tests plus one expected failure across 988
+files; the browser drive and a four-seat Practice game (91 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+432.
+
 **Development checkpoint after 0.83.0: cluster 430 — Damage that costs its
 source (2026-10-08).** [The milestone](milestones/edhrec-obliterator-430.md):
 Phyrexian Obliterator makes the damage source's controller sacrifice that many
