@@ -21,7 +21,7 @@ export {consultationShape} from './consultationShape';
 import {targetedCopyShape,targetedCopySpec} from './targetedCopyShape';
 export {targetedCopyShape,targetedCopySpec} from './targetedCopyShape';
 import {combatPoisonShape, playerCountersOf} from './playerCounters';
-import {withTransformCopyExceptions} from './transform';
+import {withTransformCopyExceptions,canTransform} from './transform';
 import {parseLibrarySelection,librarySelectionShape} from './librarySelectionShape';
 export {librarySelectionShape} from './librarySelectionShape';
 // EDHREC cluster 66 — the card-selection spells' shapes (a leaf).
@@ -10066,6 +10066,27 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 390 — prevention shields: "Prevent all combat damage that
+  // would be dealt by target attacking creature this turn." (Kor Haven), "…
+  // dealt to you and planeswalkers you control this turn" (Take the Bait),
+  // "… dealt this turn by creatures other than Werewolves and Wolves."
+  // (Moonmist), and "Prevent all damage that black and/or red sources would
+  // deal to creatures you control this turn." (Surge of Salvation).
+  { const by = sentence.match(/^prevent all combat damage that would be dealt by target (attacking creature|creature|attacking or blocking creature) this turn\.?$/i);
+    if (by) return [{ kind: 'combatShield', target: by[1].toLowerCase(), scope: 'fromObject', raw: sentence }]; }
+  if (/^prevent all combat damage that would be dealt to you and planeswalkers you control this turn\.?$/i.test(sentence))
+    return [{ kind: 'combatShield', scope: 'toYouAndPlaneswalkers', raw: sentence }];
+  { const others = sentence.match(/^[Pp]revent all combat damage that would be dealt this turn by creatures other than ([A-Z][a-z]+) and ([A-Z][a-z]+)\.?$/);
+    const types = others ? [others[1], others[2]].map(singularTypeWord) : [];
+    if (others && types.every(t => CREATURE_TYPES.includes(t)))
+      return [{ kind: 'combatShield', sourceScope: 'fromCreaturesNotOfSubtype', nonSubtype: types, raw: sentence }]; }
+  { const colored = sentence.match(/^prevent all damage that (white|blue|black|red|green)(?: and\/or (white|blue|black|red|green))? sources would deal to creatures you control this turn\.?$/i);
+    if (colored) return [{ kind: 'combatShield', allDamage: true, scope: 'toOwnCreaturesFromColors', sourceColors: [colored[1], colored[2]].filter(Boolean).map(c => c.toLowerCase()), raw: sentence }]; }
+  // EDHREC cluster 390 — "Untap all attacking creatures and goad them." (Take
+  // the Bait) and "Transform all Humans." (Moonmist).
+  if (/^untap all attacking creatures and goad them\.?$/i.test(sentence)) return [{ kind: 'untapGoadAttackers', raw: sentence }];
+  { const all = sentence.match(/^[Tt]ransform all ([A-Z][a-z]+)\.?$/);
+    if (all && CREATURE_TYPES.includes(singularTypeWord(all[1]))) return [{ kind: 'transformAll', subtype: singularTypeWord(all[1]), raw: sentence }]; }
   // EDHREC cluster 389 — the Trees: "Exchange target opponent's life total
   // with this creature's toughness." (Tree of Perdition) and "Exchange your
   // life total with this creature's toughness." (Tree of Redemption).
@@ -23377,6 +23398,24 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       // EDHREC cluster 263 — the attachment and its new host, as announced.
+      // EDHREC cluster 390 — every attacking creature untapped and goaded
+      // (Take the Bait), and every transforming permanent of a creature type
+      // transformed (Moonmist's Humans).
+      case 'untapGoadAttackers': {
+        if (!state) break;
+        const attackers = allOf(state, 'Battlefield').filter(c => c.attacking && !c.phasedOut);
+        attackers.forEach(c => out.push({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false }));
+        if (attackers.length) out.push({ type: 'GOAD', cardIds: attackers.map(c => c.instanceId), controller });
+        break;
+      }
+      case 'transformAll': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        allOf(state, 'Battlefield').filter(c => !c.phasedOut && canTransform(c) &&
+          creatureTypeNames(c, statics).some(t => String(t).toLowerCase() === e.subtype.toLowerCase()))
+          .forEach(c => out.push({ type: 'TRANSFORM', cardId: c.instanceId, enteredAt: c.enteredAt ?? null, count: c.transformCount || 0 }));
+        break;
+      }
       // EDHREC cluster 389 — a life total exchanged with the source's
       // toughness (CR 701.10): the source as it is now, the player its
       // controller or the opponent the ability names.
@@ -23418,6 +23457,8 @@ export const toMutations = (ability, ctx = {}) => {
         if(e.targetPlayer&&!(state&&liveSeats(state).includes(targetId)&&targetId!==controller))break;
         if(e.untap)out.push({type:'TAP_UNTAP_CARD',cardId:targetId,tapped:false});
         out.push({type:'PREVENT_COMBAT_DAMAGE',controller,cardId:e.target?targetId:null,source:sourceCard?.name||'Combat prevention',
+          // EDHREC cluster 390 — the source colours a shield filters (Surge of Salvation).
+          ...(e.sourceColors?{sourceColors:e.sourceColors}:{}),
           ...(e.audience?{audience:e.audience}:{}),...(e.rewardToken?{rewardToken:e.rewardToken}:{}),
           // EDHREC cluster 279 — a scope and a payoff (Comeuppance), the payoff's source its spell.
           ...(e.scope?{scope:e.scope}:{}),...(e.reward?{reward:{...e.reward,sourceCard:sourceCard?{instanceId:sourceCard.instanceId,name:sourceCard.name,typeLine:sourceCard.typeLine,colors:sourceCard.colors}:null}}:{}),

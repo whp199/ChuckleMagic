@@ -290,6 +290,10 @@ const STATIC_PREVENTION = [
   // Crystal Barricade.
   { re: /^prevent all noncombat damage that would be dealt to other creatures you control\.?$/i,
     build: () => ({ mode: 'preventAll', scope: 'toOwnOtherCreatures', noncombatOnly: true }) },
+  // EDHREC cluster 390 — The Wanderer: noncombat damage to its controller and
+  // their other permanents.
+  { re: /^prevent all noncombat damage that would be dealt to you and other permanents you control\.?$/i,
+    build: () => ({ mode: 'preventAll', scope: 'toYouAndOtherPermanents', noncombatOnly: true }) },
   // Fog Bank; and the to-only form ("… dealt to this creature").
   { re: /^prevent all (combat )?damage that would be dealt to and dealt by this creature\.?$/i,
     build: m => ({ mode: 'preventAll', scope: 'fromOrToSelf', ...(m[1] ? { combatOnly: true } : {}) }) },
@@ -807,6 +811,21 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
       // the next damage from a chosen source to its player (Deflecting Palm).
       case 'toObject':
         return event.targetCard?.instanceId === r.targetCardId && (event.targetCard.enteredAt ?? null) === r.targetEnteredAt;
+      // EDHREC cluster 390 — the damage a targeted creature deals (Kor Haven),
+      // to a player and their planeswalkers from anyone (Take the Bait), and
+      // from sources of the named colours to a player's creatures (Surge of
+      // Salvation).
+      case 'fromObject':
+        return event.sourceCard?.instanceId === r.targetCardId && (event.sourceCard.enteredAt ?? null) === r.targetEnteredAt;
+      case 'toYouAndPlaneswalkers':
+        return event.targetSide === r.side && (event.targetKind === 'player' ||
+          (event.targetKind === 'permanent' && !!event.targetCard && /\bplaneswalker\b/i.test(effectiveTypeLine(event.targetCard, state && computeStatics(state)))));
+      case 'toOwnCreaturesFromColors': {
+        if (event.targetSide !== r.side || event.targetKind !== 'permanent' || !event.targetCard || !event.sourceCard) return false;
+        if (!/\bcreature\b/i.test(effectiveTypeLine(event.targetCard, state && computeStatics(state)))) return false;
+        const colors = cardColors(event.sourceCard.originalCard || event.sourceCard);
+        return (r.sourceColors || []).some(c => colors.has(c));
+      }
       case 'toYouAndPlaneswalkersFromOthers':
         return event.sourceSide !== r.side && event.targetSide === r.side && (event.targetKind === 'player' ||
           (event.targetKind === 'permanent' && !!event.targetCard && /\bplaneswalker\b/i.test(effectiveTypeLine(event.targetCard, state && computeStatics(state)))));
@@ -828,7 +847,8 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
         const src = event.sourceCard;
         if (!src) return false;
         const tl = effectiveTypeLine(src, state && computeStatics(state));
-        return /creature/i.test(tl) && !new RegExp(`\\b${r.nonSubtype}\\b`, 'i').test(tl) && !/\bchangeling\b/i.test(src.rulesText || '');
+        // EDHREC cluster 390 — or several (Moonmist's Werewolves and Wolves).
+        return /creature/i.test(tl) && ![].concat(r.nonSubtype).some(t => new RegExp(`\\b${t}\\b`, 'i').test(tl)) && !/\bchangeling\b/i.test(src.rulesText || '');
       }
       case 'toOwnAttackingArtifacts':
         return event.targetSide === r.side && event.targetKind === 'permanent' &&

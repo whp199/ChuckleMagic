@@ -3915,13 +3915,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ...(mut.scope?{scope:mut.scope}:{}),...(mut.reward?{reward:mut.reward}:{}),...(mut.chosenSourceId?{chosenSourceId:mut.chosenSourceId}:{}),
             // EDHREC cluster 118 — the prevention family's filters.
             ...(mut.allDamage?{allDamage:true}:{}),...(mut.sourceScope?{sourceScope:mut.sourceScope}:{}),...(mut.nonSubtype?{nonSubtype:mut.nonSubtype}:{}),
-            ...(mut.targetSeat?{targetSeat:mut.targetSeat}:{})
+            ...(mut.targetSeat?{targetSeat:mut.targetSeat}:{}),...(mut.sourceColors?{sourceColors:mut.sourceColors}:{})
           }]};
           const what=mut.allDamage?'damage':'combat damage';
           const from=mut.sourceScope==='fromOpponentCreatures'?` from creatures ${labelFor(mut.controller||controller)}'s opponents control`:
             mut.sourceScope==='fromCreaturesNotOfSubtype'?` from non-${mut.nonSubtype} creatures`:
             mut.sourceScope==='fromTargetPlayerCreatures'?` from creatures ${labelFor(mut.targetSeat)} controls`:'';
-          logs.push(`[Prevention] "${mut.source}": ${what} ${target?`to and from "${target.name}" `:mut.audience==='you'?`to ${labelFor(mut.controller||controller)} `:''}${from ? `${from.trim()} ` : ''}is prevented this turn.`);
+          // EDHREC cluster 390 — the shields' own scopes, said as printed.
+          const scoped=mut.scope==='fromObject'&&target?`dealt by "${target.name}" `:mut.scope==='toYouAndPlaneswalkers'?`to ${labelFor(mut.controller||controller)} and their planeswalkers `:
+            mut.scope==='toOwnCreaturesFromColors'?`from ${(mut.sourceColors||[]).join(' and/or ')} sources to ${labelFor(mut.controller||controller)}'s creatures `:null;
+          logs.push(`[Prevention] "${mut.source}": ${what} ${scoped||(target?`to and from "${target.name}" `:mut.audience==='you'?`to ${labelFor(mut.controller||controller)} `:'')}${!scoped&&from ? `${from.trim()} ` : ''}is prevented this turn.`);
           break;
         }
         case 'FINISH_LAND_PLAY': {

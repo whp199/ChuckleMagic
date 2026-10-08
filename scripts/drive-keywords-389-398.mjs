@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster389';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389'] });
+const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -36,4 +36,26 @@ try {
   assert.equal(s.playerLife, emperionLife, 'the life total did not change');
   await shot('389-platinum-emperion');
   console.log("PASS 389b: Platinum Emperion — the human's own Lightning Bolt at themselves leaves their life total unchanged.");
+
+  // 390a — Surge of Salvation: the human and their permanents gain hexproof.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Surge of Salvation'], battlefield: ['Grizzly Bears'], mana: { W: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Surge of Salvation')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Surge of Salvation')`, 'the Surge resolved');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerProtection?.player?.hexproof, true, 'the human has hexproof');
+  assert.ok((s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.tempGrants || []).includes('hexproof'), 'the Bears have hexproof');
+  await shot('390-surge-of-salvation');
+  console.log("PASS 390a: Surge of Salvation — the human and their Grizzly Bears gain hexproof.");
+
+  // 390b — Moonmist: the human's Gatstaf Shepherd, a Human, transforms.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Moonmist'], battlefield: ['Gatstaf Shepherd // Gatstaf Howler'], mana: { G: 1, C: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Moonmist')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Gatstaf Howler')`, 'the transformed Howler');
+  s = await t.raw(); t.noFallback(s);
+  await shot('390-moonmist');
+  console.log("PASS 390b: Moonmist — the human's Gatstaf Shepherd transforms into Gatstaf Howler.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

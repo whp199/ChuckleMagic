@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.79.0: cluster 390 — Prevention shields
+(2026-10-08).** [The milestone](milestones/edhrec-prevention-390.md): Kor
+Haven prevents the combat damage a targeted attacker would deal, The Wanderer
+prevents noncombat damage to its controller and their other permanents, Take
+the Bait shields its caster and their planeswalkers and untaps and goads the
+attackers, Moonmist transforms every Human and spares all damage but
+Werewolves' and Wolves', and Surge of Salvation prevents black and red damage
+to its caster's creatures. Top 3,000 unchanged; top 5,000 4,446 → 4,449 and
+8,993 → 8,998. 16,681 passing tests plus one expected failure across 947
+files; the browser drive and a four-seat Practice game (90 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+391.
+
 **Development checkpoint after 0.79.0: cluster 389 — Player locks and
 exchanges (2026-10-08).**
 [The milestone](milestones/edhrec-player-locks-389.md): Platinum Emperion
