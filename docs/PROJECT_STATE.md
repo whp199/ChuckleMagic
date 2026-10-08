@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.82.0: cluster 420 — Repeated processes
+(2026-10-08).** [The milestone](milestones/edhrec-repeats-420.md): Ad Nauseam,
+Grist's +1 and Sphinx's Tutelage repeat their processes. Top 3,000 2,835 →
+2,836 executable, 5,597 → 5,599 served rows; top 5,000 4,507 → 4,508 and 9,107
+→ 9,110. 17,085 passing tests plus one expected failure across 977 files; the
+browser drive and a four-seat Practice game (126 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 421.
+
 **Development checkpoint after 0.82.0: cluster 419 — What a discarded card was
 (2026-10-08).** [The milestone](milestones/edhrec-discards-419.md): Grab the
 Prize and Reckless Handling read the card they discarded. Top 3,000 2,833 →

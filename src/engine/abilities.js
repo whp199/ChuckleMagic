@@ -11191,6 +11191,16 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 420 — repeated processes: Ad Nauseam's reveal-and-pay loop
+  // (engine/adNauseam.js), Grist, the Hunger Tide's +1 for each Insect milled,
+  // and Sphinx's Tutelage's mill while the two milled cards share a colour.
+  if (/^reveal the top card of your library and put that card into your hand\. You lose life equal to its mana value\. You may repeat this process any number of times\.?$/i.test(wholeText))
+    return [{ kind: 'adNauseam', raw: wholeText }];
+  { const grist = wholeText.match(/^(create a 1\/1 black and green Insect creature token), then mill a card\. If an Insect card was milled this way, put a loyalty counter on [A-Z][^.]*? and repeat this process\.?$/i);
+    const token = grist ? parseEffectAtoms(grist[1]) : null;
+    if (token?.length === 1 && token[0].kind === 'token') return [{ kind: 'insectMillLoop', token: token[0], raw: wholeText }]; }
+  if (/^target opponent mills two cards\. If two nonland cards that share a color were milled this way, repeat this process\.?$/i.test(wholeText))
+    return [{ kind: 'millPlayer', target: 'opponent', amount: 2, repeatShareColor: true, raw: wholeText }];
   // EDHREC cluster 419 — Reckless Handling: the search to the hand, then a
   // card discarded at random, and damage if it was of the searched type.
   const recklessHandling = wholeText.match(/^search your library for an? ([a-z]+) card, reveal it, put it into your hand, shuffle, then discard a card at random\. If an? \1 card was discarded this way, [A-Z][^.]*? deals (\d+) damage to each opponent\.?$/i);
@@ -17019,6 +17029,8 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length === 1 && soleDiscover(abilities[0])) return abilities;
   // EDHREC cluster 413 — a divided-damage spell escapes for its announced session.
   if (spellDivisionShapeOf(abilities)) return abilities;
+  // EDHREC cluster 420 — and Ad Nauseam's loop (engine/adNauseam.js).
+  if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'adNauseam') return abilities;
   // EDHREC cluster 417 — and the chosen-number wipe for its resolution choice.
   if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'chooseNumberWipe') return abilities;
   // EDHREC cluster 147 — a punisher spell (Torment of Hailfire) escapes for the punisher rung.
@@ -25065,9 +25077,37 @@ export const toMutations = (ability, ctx = {}) => {
         // a size read off the TARGET ("half their library").
         const base = e.amount === 'X' ? resolveXAmount(e.xFrom, { ...xctx, subjectSide: targetId }) : e.amount;
         if (base === null) break;
-        const amount = base * (e.per ?? 1);
+        let amount = base * (e.per ?? 1);
+        // EDHREC cluster 420 — Sphinx's Tutelage: again while both cards
+        // milled are nonland and share a colour, read off the library now.
+        if (e.repeatShareColor && state) {
+          const library = state[zoneKey(targetId, 'Library')] || [];
+          const share = (a, b) => [...cardColors(a)].some(c => cardColors(b).has(c));
+          let at = 0;
+          for (; at + 2 <= library.length && at < 200; at += 2) {
+            const [a, b] = library.slice(at, at + 2);
+            if (/\bland\b/i.test(a.typeLine || '') || /\bland\b/i.test(b.typeLine || '') || !share(a, b)) break;
+          }
+          amount = Math.min(library.length, at + 2);
+        }
         if (amount === 0) { logX0(); break; }
         out.push({type:'MILL',controller:targetId,amount});
+        break;
+      }
+      // EDHREC cluster 420 — Grist, the Hunger Tide's +1: an Insect token and a
+      // card milled, again for each Insect card milled, a loyalty counter each
+      // time — the library read now, so the run is known.
+      case 'insectMillLoop': {
+        if (!state) break;
+        const library = state[zoneKey(asSeat(controller, 'ai'), 'Library')] || [];
+        const live = sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
+        for (let i = 0; i <= library.length && i < 100; i++) {
+          out.push(...toMutations({ effects: [e.token] }, ctx));
+          if (i >= library.length) break;
+          out.push({ type: 'MILL', controller: asSeat(controller, 'ai'), amount: 1 });
+          if (!/\binsect\b/i.test(library[i].typeLine || '')) break;
+          if (live) out.push({ type: 'ADD_COUNTER', cardId: live.instanceId, counterType: 'loyalty', amount: 1 });
+        }
         break;
       }
       // EDHREC cluster 120 — Endurance: the announced player's graveyard, all

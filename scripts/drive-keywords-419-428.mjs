@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster419';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419'] });
+const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -39,5 +39,36 @@ try {
   assert.deepEqual([s.aiLife, s.ai2Life, s.ai3Life], [38, 38, 38], 'an artifact discarded: 2 damage to each opponent');
   await shot('419-reckless-handling');
   console.log('PASS 419b: Reckless Handling — the human finds Sol Ring, discards it at random, and each opponent takes 2.');
+
+  // 420a — Ad Nauseam: the human reveals Grizzly Bears, repeats for Sol
+  // Ring, and stops: two cards for 3 life.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Ad Nauseam'], battlefield: [], mana: { B: 2, C: 3 }, library: ['Grizzly Bears', 'Sol Ring', 'Island', 'Island'] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Ad Nauseam")`);
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='adNauseam'`, 'the first repeat');
+  s = await t.raw();
+  assert.deepEqual([s.pendingResolutionChoice.labels, s.playerHand.map(c => c.name), s.playerLife], [['Repeat', 'Stop'], ['Grizzly Bears'], 38], 'Grizzly Bears for 2 life');
+  await t.act('resolutionChoice(0)');
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='adNauseam'&&s.playerHand.length===2`, 'the second repeat');
+  await shot('420-ad-nauseam');
+  await t.act('resolutionChoice(1)');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Ad Nauseam')`, 'Ad Nauseam resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerHand.map(c => c.name).sort(), s.playerLife], [['Grizzly Bears', 'Sol Ring'], 37], 'two cards for 3 life');
+  console.log('PASS 420a: Ad Nauseam — the human reveals Grizzly Bears, repeats for Sol Ring, and stops: two cards for 3 life.');
+
+  // 420b — Grist, the Hunger Tide: the human's +1 mills Nantuko Husk, an
+  // Insect, so it repeats; the Island stops it: two Insects, loyalty 5.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Grist, the Hunger Tide'], mana: {}, library: ['Nantuko Husk', 'Island', 'Island', 'Island'] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/Create a 1.1 black and green Insect/i.test(b.textContent));if(!b)throw Error('no +1 ability');b.click();return true;}if(!window.__chuckle.state.stack.length)window.__chuckle.do.activate("Grist, the Hunger Tide");return !!window.__chuckle.state.stack.length;`, 8000, "Grist's +1");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.length===2`, 'the +1 resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.filter(c => c.isToken && /Insect/.test(c.typeLine)).length, s.playerGraveyard.map(c => c.name), s.playerBattlefield.find(c => c.name === 'Grist, the Hunger Tide')?.counters?.loyalty],
+    [2, ['Nantuko Husk', 'Island'], 5], 'two Insects, two cards milled, loyalty 5');
+  await shot('420-grist');
+  console.log('PASS 420b: Grist, the Hunger Tide — the +1 mills Nantuko Husk and repeats; the Island stops it: two Insects, loyalty 5.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
