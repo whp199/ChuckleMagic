@@ -66,7 +66,7 @@ import { liveSeats, seatIsHuman, isSeatId } from '../engine/seats';
 import {graveyardCollectorAbility} from '../engine/graveyardCollectorShape';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {archivedCards} from '../engine/sacrificeArchive';
-import { announcedTriggerSpec, fixedAbilityTargets } from '../engine/zoneTargets';
+import { announcedItemSpec, fixedAbilityTargets } from '../engine/zoneTargets';
 import { perOpponentGraveyardTargets } from '../engine/perOpponentGraveyard';
 import { chosenSourceCandidates } from '../engine/chosenSourceShield';
 import {asEntersChoice} from '../engine/asEnters';
@@ -1147,7 +1147,7 @@ const knownRequest = (state, key, request) => {
     // its candidates from the linked trigger; no React-local spec is needed.
     return request.controller === 'player' && human(request.controller) && text(request.sourceCardName) &&
       item?.controller === request.controller && item.awaitingZoneTarget === true &&
-      !!announcedTriggerSpec(item);
+      !!announcedItemSpec(item);
   }
 
   if (key === 'pendingManaAllocation') {

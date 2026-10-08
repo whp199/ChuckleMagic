@@ -10,7 +10,7 @@ import {stackGraveyardPile} from './graveyardPile';
 import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from './grantedTriggers';
 import {consumeSharedExilePlay,stackSharedExilePlay} from './sharedExile';
 import {sharedExileAbility} from './sharedExileShape';
-import {rememberGraveyardTarget} from './zoneTargets';
+import {rememberGraveyardTarget,announceZoneTargets,announcedItemSpec} from './zoneTargets';
 import {replicateTapCost} from './replicate';
 import { payManaPool } from './manaPool';
 import {damageGrantAbility} from './grantedTriggers';
@@ -3447,6 +3447,10 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
       ...(isMulticolored ? { multicoloredOrdinal: counted.spellsCastThisTurn[side].multicolored } : {})
     }
   }, ctx);
+  // EDHREC cluster 413 — a divided-damage spell announces its targets and
+  // their division now, before any player has priority.
+  if (!stackItem.card?.isCopy && announcedItemSpec(castResult.state.stack?.find(i => i.instanceId === stackItem.instanceId)))
+    castResult.state = announceZoneTargets(castResult.state);
   // EDHREC cluster 168 — a spell cast from a graveyard left it (Teval).
   if (stackItem.castFrom !== 'graveyard') return castResult;
   const owner = ownerOf(stackItem.card, side);

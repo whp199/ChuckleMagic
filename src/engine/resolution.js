@@ -247,7 +247,7 @@ import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalize
 import { audienceFor } from './decisions';
 import { matchTriggeredAbilities, compiledTriggerMutations, interveningConditionHolds } from './abilityTriggers';
 // EDHREC — the fight family and the target-power sweep (engine/fight.js).
-import { soleFight, fightSpellShape, targetPowerSweepShape, soleImprintFromHand, soleImprintCopyCast } from './abilities';
+import { soleFight, fightSpellShape, targetPowerSweepShape, soleImprintFromHand, soleImprintCopyCast, spellDivisionShape, spellDivisionAmount } from './abilities';
 import { resolveFightAbility, resolveFightSpell, resolveTargetPowerSweep, resolvePredation } from './fight';
 import { selfImpulseMutation } from './selfImpulse';
 // EDHREC — imprint from hand (Chrome Mox, Isochron Scepter; engine/imprintHand.js).
@@ -2600,10 +2600,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       :`"${name}": no counters move.`;
     return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,line]},mutations,controller,{...ctx,resolvingCard:card})};
   }
-  if(card.isTrigger&&dividedDamageShape(zoneAbility)){
-    const shape=dividedDamageShape(zoneAbility),targets=item.damageTargets||[],answers=item.damageAssignments;
+  // EDHREC cluster 413 — and a divided-damage spell's announced division
+  // (Forked Bolt, Fire Covenant), then its draw (Electrolyze).
+  const spellDivision=!card.isTrigger&&!card.isAbility?spellDivisionShape(card):null;
+  if(card.isTrigger&&dividedDamageShape(zoneAbility)||spellDivision&&item.zoneTargetAnnounced){
+    const shape=spellDivision?{amount:spellDivisionAmount(spellDivision,card)}:dividedDamageShape(zoneAbility),targets=item.damageTargets||[],answers=item.damageAssignments;
     if(!validDamageDivision(targets,shape.amount,answers))return {handled:false};
-    const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard,live=findPermanent(state,snapshot?.instanceId);
+    const snapshot=spellDivision?card:item.triggerContext?.sourceLastKnown||card.originalCard,live=spellDivision?null:findPermanent(state,snapshot?.instanceId);
     const same=live&&(live.card.enteredAt??null)===(snapshot?.enteredAt??null),source=same?live.card:snapshot,sourceSide=same?live.seat:controller;
     const spec={zone:'damageTargets',sourceCard:source},mutations=answers.flatMap(answer=>{
       const target=targets.find(t=>t.targetId===answer.targetId),hit=findPermanent(state,answer.targetId);
@@ -2612,7 +2615,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         {type:'DAMAGE_CREATURE',cardId:answer.targetId,amount:answer.amount,sourceCard:source,sourceSide,sourceName:source?.name}];
     });
     if(answers.length&&!mutations.length)return declineWith(`"${card.name}" has no legal damage targets and does not resolve.`);
-    return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card,simultaneousDamage:true})};
+    const rest=spellDivision?.rest?.length?toMutations({effects:spellDivision.rest},{controller,sourceCard:card,state}):[];
+    return {handled:true,state:applyMutations(popStack(state),[...mutations,...rest],controller,{...ctx,resolvingCard:card,simultaneousDamage:true})};
   }
   if(card.isAbility&&item.announcedDamageTarget||card.isTrigger&&item.zoneTargetAnnounced&&triggeredFlatDamageTargetSpec(zoneAbility)||
     !card.isAbility&&!card.isTrigger&&item.targetCardId&&compiledSpellTargetSpec(card)?.spellDamageTarget){

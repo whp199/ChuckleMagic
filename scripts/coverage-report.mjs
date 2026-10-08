@@ -784,6 +784,9 @@ const classify = (card, engine) => {
     // its PRE-atoms (gain 2 life) and dropped the gate — which is the
     // half-resolution `compiledSpellEffects`' own gate guard exists to prevent.
     // It was right about the card and right for the wrong reason. Ask the rung.
+    // EDHREC cluster 413 — the divided-damage spell: announced as it is cast,
+    // dealt by the division rung (Forked Bolt, Rolling Thunder, Fire Covenant).
+    if (engine.abilities.spellDivisionShape?.(card)) return { bucket: 'spellExecutes', executable: true };
     if (compiled.length === 1 && engine.abilities.solePayGateShape?.(compiled[0])) {
       return { bucket: 'abilityExecutes', executable: true };
     }
@@ -1501,6 +1504,8 @@ const classifyFaceAbilities = (card, engine) => {
       return { text, served: true, by: 'decision' };
     }
     if (a.kind === 'spell' && A.fixedSpellTargetSpec?.(card, {activePlayer:'player',currentPhase:'main1'}, 'player')) return {text,served:true,by:'announced targets'};
+    // EDHREC cluster 413 — a divided-damage spell's announced division (zoneTargets.js, resolution.js).
+    if (a.kind === 'spell' && (a.effects || []).some(e => e.kind === 'dividedDamage') && A.spellDivisionShape?.(card)) return {text,served:true,by:'announced targets'};
     if (a.kind === 'spell' && A.soleSacrificeGain?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };
     }

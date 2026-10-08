@@ -23,7 +23,7 @@ import { allocateMana, automaticManaAllocation, requestCounterMana, requestAlloc
 import {counterManaShape} from '../engine/counterMana';
 import { payManaPool, applyManaTapPlan, manaSpentFor, spentHasteMana } from '../engine/manaPool';
 import { castRidersFor } from '../engine/castRiders';
-import { rememberAbilityGraveyardTarget, graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
+import { rememberAbilityGraveyardTarget, graveyardTargetSpec, playerMillTargetSpec, announcedItemSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
 import DamageDivisionModal from './DamageDivisionModal';
 import {defaultDamageDivision} from '../engine/damageDivision';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
@@ -8410,7 +8410,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if(!req||req.controller!=='player')return null;
     const item=s.stack.find(i=>i.instanceId===req.stackItemId);
     if(!item)return null;
-    const spec=announcedTriggerSpec(item);
+    // EDHREC cluster 413 — or a divided-damage spell's announced session.
+    const spec=announcedItemSpec(item);
     return {stackItemId:item.instanceId,card:item.card.originalCard||item.card,spec,candidates:zoneTargetCandidates(s,spec,'player')};
   };
   // EDHREC cluster 276 — a per-opponent session asks one target per seat

@@ -2093,6 +2093,17 @@ const zonePutAtom = m => {
 };
 
 const EFFECT_TEMPLATES = [
+  // EDHREC cluster 413 — a SPELL's divided damage, its targets and division
+  // announced as it is cast (Forked Bolt, Arc Lightning, Electrolyze, Fire,
+  // Rolling Thunder's X, Pyrokinesis's and Fire Covenant's creatures):
+  // zoneTargets.js announces it, resolution.js deals it.
+  {
+    re: /^(?!it |this )[A-Z][^.]*? deals (\d+|X) damage divided as you choose among (one or two targets|one, two, or three targets|any number of targets|any number of target creatures|up to two target creatures and\/or planeswalkers)\.?$/,
+    build: m => ({ kind: 'dividedDamage', spellDivision: true, amount: m[1] === 'X' ? 'X' : Number(m[1]),
+      ...(/^one or two/i.test(m[2]) ? { minTargets: 1, maxTargets: 2 } : /^one, two, or three/i.test(m[2]) ? { minTargets: 1, maxTargets: 3 }
+        : /^up to two/i.test(m[2]) ? { minTargets: 0, maxTargets: 2, permanentsOnly: true } : { minTargets: 1 }),
+      ...(/target creatures$/i.test(m[2]) ? { creaturesOnly: true, permanentsOnly: true } : {}) })
+  },
   // EDHREC cluster 350 — Rakdos Joins Up: "… deals damage equal to that
   // creature's power to target opponent", the creature whose death fired it.
   {
@@ -8326,6 +8337,25 @@ export const castCostUnderPermission = (card, state, controller, cost) => {
  * creatures", Curse of the Swine): { filter, action } for the cast flow to
  * open an X-long target session once X is paid, or null.
  */
+// EDHREC cluster 413 — the divided-damage spell: its one division, and an
+// untargeted draw after it (Electrolyze). Shatterskull Smashing's "If X is 6
+// or more, … deals twice X damage divided as you choose among them instead"
+// is its doubling (parseSentence folds the two sentences).
+const spellDivisionShapeOf = abilities => {
+  const effects = (abilities || []).flatMap(a => a.kind === 'spell' ? (a.effects || []) : [null]);
+  const [division, ...rest] = effects;
+  return division?.kind === 'dividedDamage' && division.spellDivision && rest.every(e => e?.kind === 'draw' && (!e.who || e.who === 'you') && !e.target)
+    ? { division, rest } : null;
+};
+export const spellDivisionShape = card => /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && !card?.isAbility && !card?.isTrigger
+  ? spellDivisionShapeOf(compiledSpellEffects(card)) : null;
+/** The damage it divides: its number, or its X (the mana X, or the life its additional cost paid), doubled at the printed X. */
+export const spellDivisionAmount = (shape, card) => {
+  const a = shape?.division?.amount;
+  if (Number.isFinite(a)) return a;
+  const x = Math.max(0, Number(card?.xLife ?? card?.xValue) || 0);
+  return shape?.division?.doubleAtX && x >= shape.division.doubleAtX ? 2 * x : x;
+};
 export const fixedSpellTargetSpec = (card, state, controller, item = null) => {
   if (!/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '')) return null;
   // EDHREC cluster 346 — several target players, chosen as the spell is cast
@@ -11137,6 +11167,11 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 413 — Shatterskull Smashing: X divided among up to two
+  // creatures and/or planeswalkers, twice X when X is 6 or more.
+  const doubledDivision = wholeText.match(/^([A-Z][^.]*?) deals X damage divided as you choose among up to two target creatures and\/or planeswalkers\. If X is (\d+) or more, \1 deals twice X damage divided as you choose among them instead\.?$/);
+  if (doubledDivision) return [{ kind: 'dividedDamage', spellDivision: true, amount: 'X', minTargets: 0, maxTargets: 2, permanentsOnly: true,
+    doubleAtX: Number(doubledDivision[2]), raw: wholeText }];
   // EDHREC cluster 402 — the offers: "<who> may …. If they don't, …" (Professor Onyx, Rakdos, Fandaniel).
   const offered = offeredPunisherOf(wholeText);
   // EDHREC cluster 412 — a token for the controller when the player declines
@@ -16933,6 +16968,8 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length === 1 && (abilities[0].effects || []).length === 1 && abilities[0].effects[0].kind === 'graveyardVariableReturn') return abilities;
   // EDHREC cluster 145 — a sole discover (Hit the Mother Lode) escapes for the discover rung.
   if (abilities.length === 1 && soleDiscover(abilities[0])) return abilities;
+  // EDHREC cluster 413 — a divided-damage spell escapes for its announced session.
+  if (spellDivisionShapeOf(abilities)) return abilities;
   // EDHREC cluster 147 — a punisher spell (Torment of Hailfire) escapes for the punisher rung.
   if (abilities.length === 1 && punisherShape(abilities[0])) return abilities;
   // EDHREC cluster 112 — the tempting offer (Tempt with Discovery) escapes for

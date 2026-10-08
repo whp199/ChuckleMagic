@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.81.0: cluster 413 — Divided damage spells
+(2026-10-08).** [The milestone](milestones/edhrec-divided-413.md): Forked
+Bolt, Arc Lightning, Electrolyze, Rolling Thunder, Pyrokinesis, Fire Covenant
+and Shatterskull Smashing announce their targets and divide their damage as
+they are cast. Top 3,000 2,826 → 2,828 executable, 5,580 → 5,582 served rows;
+top 5,000 4,497 → 4,499 and 9,088 → 9,090. 17,026 passing tests plus one
+expected failure across 970 files; the browser drive and a four-seat Practice
+game (194 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 414.
+
 **Development checkpoint after 0.81.0: cluster 412 — Offers to opponents
 (2026-10-08).** [The milestone](milestones/edhrec-offers-412.md): Charismatic
 Conqueror offers to tap an opponent's entering permanent or give its

@@ -15,6 +15,7 @@ import { effectiveStats, computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
+import { spellDivisionShape,spellDivisionAmount } from './abilities';
 import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec,chosenManaPlayerSpec,offeredDrawPlayerSpec,searchPlayerSpec,soleTargetPlayersEach } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
@@ -407,7 +408,7 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     return [...(spec.permanentsOnly?[]:legalPlayerTargets(state,controller,spec.sourceCard).filter(side=>!spec.opponentFaces||side!==controller)).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
       // EDHREC cluster 307 — only the opponents' permanents (Dragonlord Atarka).
       ...liveSeats(state).filter(side=>!spec.opponentOnly||side!==controller).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut && !(spec.excludeCommanders&&card.isCommander) &&
-        (spec.planeswalkersOnly?/\bplaneswalker\b/i:/\b(?:creature|planeswalker)\b/i).test(effectiveTypeLine(card,statics)) && canTarget(source,controller,card,side,statics))
+        (spec.planeswalkersOnly?/\bplaneswalker\b/i:spec.creaturesOnly?/\bcreature\b/i:/\b(?:creature|planeswalker)\b/i).test(effectiveTypeLine(card,statics)) && canTarget(source,controller,card,side,statics))
         .map(card=>({...card,owner:side})))];
   }
   if (spec?.zone === 'players') return legalPlayerTargets(state,controller,spec.sourceCard)
@@ -450,11 +451,28 @@ export const rememberAbilityGraveyardTarget=(state,item)=>{
 
 // These targets are announced while triggers are put on the stack, before
 // priority. A required target with no candidates removes the trigger (603.3d).
+// EDHREC cluster 413 — a divided-damage SPELL (Forked Bolt, Rolling Thunder,
+// Fire Covenant) announces its targets and their division as it goes on the
+// stack, the session a trigger's division uses (CR 601.2c-d: chosen as it is
+// cast, before any player has priority). Its X is known by then.
+const spellDivisionSpec = item => {
+  if (!item?.card || item.card.isTrigger || item.card.isAbility) return null;
+  const shape = spellDivisionShape(item.card);
+  if (!shape) return null;
+  const amount = spellDivisionAmount(shape, item.card), d = shape.division;
+  if (item.damageTargetsDraft) return {zone:'damageDivision',amount,targets:item.damageTargetsDraft};
+  return {zone:'damageTargets',min:Math.min(d.minTargets??1,amount),max:Math.min(d.maxTargets??amount,amount),sourceCard:item.card,dividedDamage:amount,
+    hint:d.creaturesOnly?'creatures':d.permanentsOnly?'creatures and/or planeswalkers':'any targets',
+    ...(d.permanentsOnly?{permanentsOnly:true}:{}),...(d.creaturesOnly?{creaturesOnly:true}:{})};
+};
+/** The announced session of a stack item: a trigger's, or a divided-damage spell's. */
+export const announcedItemSpec = item => item?.card?.isTrigger ? announcedTriggerSpec(item) : spellDivisionSpec(item);
+
 export const announceZoneTargets = state => {
-  if (!state.pendingZoneTarget && !(state.stack||[]).some(i=>i.card?.isTrigger&&announcedTriggerSpec(i)&&!i.zoneTargetAnnounced)) return observeTargetEvents(state);
+  if (!state.pendingZoneTarget && !(state.stack||[]).some(i=>announcedItemSpec(i)&&!i.zoneTargetAnnounced)) return observeTargetEvents(state);
   const stack=[],unannounced=new Map();
   for (let item of state.stack||[]) {
-    let spec=item.card?.isTrigger && announcedTriggerSpec(item);
+    let spec=announcedItemSpec(item);
     if(spec?.zone==='damageDivision'){stack.push({...item,awaitingZoneTarget:true});continue;}
     if (spec?.zone === 'modes') {
       const legalModes=zoneTargetCandidates(state,spec,item.controller).map(c=>c.modeIndex);
@@ -515,11 +533,12 @@ export const announceZoneTargets = state => {
       // EDHREC cluster 276 — for each opponent, that opponent's best one.
       // EDHREC cluster 400 — past the targets it must choose, the "up to" ones
       // are aimed at the opposition only (Drakuseth's other two).
-      const picks=(spec.perOpponent?onePerController(aimed):aimed).slice(0,spec.max??1).filter((c,i)=>!spec.amounts||i<(spec.min??1)||c.owner!==item.controller);
+      // EDHREC cluster 413 — and a division's: never the seat's own beyond what it must choose.
+      const picks=(spec.perOpponent?onePerController(aimed):aimed).slice(0,spec.max??1).filter((c,i)=>!(spec.amounts||spec.dividedDamage!==undefined&&!spec.dividedCounters)||i<(spec.min??1)||c.owner!==item.controller);
       // EDHREC cluster 110 — counters go to ONE creature, the seat's most
       // valuable other one (the ranking above), every counter on it.
       if(spec.dividedCounters){stack.push(lockDamageDivision(item,divisionTargets(picks.slice(0,1)),spec.dividedDamage));continue;}
-      if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,divisionTargets(picks),spec.dividedDamage));continue;}
+      if(spec.dividedDamage!==undefined){const targets=divisionTargets(picks);stack.push(lockDamageDivision(item,targets,spec.dividedDamage,policyDamageDivision(state,targets,spec.dividedDamage)));continue;}
       const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,picks[0]?.instanceId,item.instanceId):{state};
       state=remembered.state;
       const fixedRefs=spec.kind==='fixedTargets'?fixedTargetsRefs(state,spec,picks.map(c=>c.instanceId),item.instanceId):null;
@@ -547,7 +566,7 @@ export const chooseZoneTriggerTarget = (state,selection) => {
   const ids=Array.isArray(selection)?selection:[selection],id=ids[0];
   const pending=state.pendingZoneTarget;
   const item=(state.stack||[]).find(i=>i.instanceId===pending?.stackItemId);
-  const spec=item&&announcedTriggerSpec(item);
+  const spec=item&&announcedItemSpec(item);
   if(spec?.zone==='damageDivision')return state;
   if (!item || ids.length < (spec?.min??1) || ids.length > (spec?.max??1) || new Set(ids).size!==ids.length ||
       !ids.every(id=>zoneTargetLegal(state,spec,item.controller,id)) ||
@@ -580,8 +599,28 @@ export const linkedExileKey = source => `${source?.instanceId}:${source?.entered
 const divisionTargets = cards => cards.map(card=>({targetId:card.instanceId,name:card.name,controller:card.owner,
   isPlayerTarget:!!card.isPlayerTarget,targetEnteredAt:card.enteredAt??null}));
 
+// EDHREC cluster 413 — an engine seat's division: each creature or
+// planeswalker it aimed at gets what kills it, in the order it ranked them,
+// and every target at least 1; what is left goes to a player, else the first.
+const policyDamageDivision = (state,targets,amount) => {
+  if(!targets.length)return [];
+  const statics=computeStatics(state);
+  const lethal=t=>{
+    if(t.isPlayerTarget)return Infinity;
+    const card=findPermanent(state,t.targetId)?.card;
+    if(!card)return 1;
+    if(/\bcreature\b/i.test(effectiveTypeLine(card,statics)))return Math.max(1,effectiveStats(state,card).toughness-(Number(card.damageMarked)||0));
+    return Math.max(1,Number(normalizeCounters(card).loyalty)||1);
+  };
+  const out=targets.map(t=>({targetId:t.targetId,amount:1}));
+  let left=amount-targets.length;
+  targets.forEach((t,i)=>{if(!t.isPlayerTarget&&left>0){const more=Math.min(left,lethal(t)-1);out[i].amount+=more;left-=more;}});
+  if(left>0){const sink=targets.findIndex(t=>t.isPlayerTarget);out[sink>=0?sink:0].amount+=left;}
+  return out;
+};
+
 export const chooseDamageDivision = (state,answers) => {
-  const req=state.pendingZoneTarget,item=state.stack?.find(i=>i.instanceId===req?.stackItemId),spec=item&&announcedTriggerSpec(item);
+  const req=state.pendingZoneTarget,item=state.stack?.find(i=>i.instanceId===req?.stackItemId),spec=item&&announcedItemSpec(item);
   if(spec?.zone!=='damageDivision'||!validDamageDivision(spec.targets,spec.amount,answers,{atMost:!!spec.atMost}))return state;
   const next=lockDamageDivision(item,spec.targets,spec.amount,answers);
   return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?next:i),logHistory:[...state.logHistory,
