@@ -5954,6 +5954,12 @@ const EFFECT_TEMPLATES = [
     re: /^creatures you control get \+X\/\+X until end of turn, where X is (.+?)\.?$/i,
     build: m => { const xFrom = parseXDescriptor(m[1]); return xFrom ? { kind: 'massPump', filter: null, power: 'X', toughness: 'X', xFrom } : { kind: 'unparsed' }; }
   },
+  // EDHREC cluster 383 — Jazal Goldmane: "Attacking creatures you control get
+  // +X/+X until end of turn, where X is the number of attacking creatures."
+  {
+    re: /^attacking creatures you control get \+X\/\+X until end of turn, where X is (.+?)\.?$/i,
+    build: m => { const xFrom = parseXDescriptor(m[1]); return xFrom ? { kind: 'massPump', filter: 'attacking', power: 'X', toughness: 'X', xFrom } : { kind: 'unparsed' }; }
+  },
   // EDHREC cluster 250 — Rabble-Rouser: "Attacking creatures get +X/+0 until
   // end of turn, where X is this creature's power."
   {
@@ -6051,7 +6057,8 @@ const EFFECT_TEMPLATES = [
     // "(?: you control)?" — 0.6.0 E3: the E1 fix stopped the MASS templates
     // from claiming "Target creature you control gains …"; this is the
     // template that actually owns that shape.
-    re: /^(another )?target (attacking |legendary )?(creature|permanent)( you control)?( with a \+1\/\+1 counter on it)? gains? (.+?) until end of turn\.?$/i,
+    // EDHREC cluster 383 — or any counter (Hidden Hideout's "with a counter on it").
+    re: /^(another )?target (attacking |legendary )?(creature|permanent)( you control)?( with an? (?:\+1\/\+1 )?counter on it)? gains? (.+?) until end of turn\.?$/i,
     build: (m) => {
       const parsed = parseKeywordList(m[6], { allowChosen: true });
       // 0.7.0 P4 — carry the FILTER. Without `target` the atom is invisible to
@@ -6581,6 +6588,34 @@ const EFFECT_TEMPLATES = [
       };
     }
   },
+  // EDHREC cluster 383 — a signed self pump, by name too: "Charix gets +X/-X
+  // until end of turn, where X is the number of Islands you control" (Charix,
+  // the Raging Isle), "This creature gets +2/-2 until end of turn".
+  {
+    re: /^(?:[Tt]his (?:creature|token)|(?!(?:It|That|Those|Each|Target|Another|Enchanted|Equipped|All|Other|Creatures|Attacking|Blocking)\b)([A-Z][\w'’-]*(?:,? [A-Z][\w'’-]*)*)) gets ([+-])([Xx]|\d+)\/([+-])([Xx]|\d+) until end of turn(?:, where X is (.+?))?\.?$/,
+    build: (m) => {
+      const [, name, ps, pv, ts, tv, where] = m;
+      const isX = v => /^x$/i.test(v), sign = s => s === '-' ? -1 : 1;
+      const xFrom = isX(pv) || isX(tv) ? (where ? parseXDescriptor(where) : null) : null;
+      if ((isX(pv) || isX(tv)) && !xFrom || (!isX(pv) && !isX(tv) && where)) return { kind: 'unparsed' };
+      return { kind: 'selfPump', power: isX(pv) ? 'X' : sign(ps) * Number(pv), toughness: isX(tv) ? 'X' : sign(ts) * Number(tv),
+        ...(isX(pv) ? { powerSign: sign(ps) } : {}), ...(isX(tv) ? { toughnessSign: sign(ts) } : {}), ...(xFrom ? { xFrom } : {}), ...(name ? { subjectName: name } : {}) };
+    }
+  },
+  // EDHREC cluster 383 — Might of the Meek: "It also gets +1/+0 until end of
+  // turn if you control a Mouse" — the target, while its controller has one.
+  {
+    re: /^it also gets ([+-]\d+)\/([+-]\d+) until end of turn if you control an? ([A-Z][a-z]+)\.?$/,
+    build: m => CREATURE_TYPES.includes(m[3]) ? { kind: 'conditional', condition: { kind: 'board', board: 'typeCountAtLeast', params: { min: 1, type: m[3] } },
+      then: [{ kind: 'pumpIt', power: Number(m[1]), toughness: Number(m[2]), keywords: [], protection: [] }] } : { kind: 'unparsed' }
+  },
+  {
+    re: /^It also gets ([+-]\d+)\/([+-]\d+) until end of turn if you control an? ([A-Z][a-z]+)\.?$/,
+    build: m => CREATURE_TYPES.includes(m[3]) ? { kind: 'conditional', condition: { kind: 'board', board: 'typeCountAtLeast', params: { min: 1, type: m[3] } },
+      then: [{ kind: 'pumpIt', power: Number(m[1]), toughness: Number(m[2]), keywords: [], protection: [] }] } : { kind: 'unparsed' }
+  },
+  // EDHREC cluster 383 — "double this creature's power until end of turn" (Devilish Valet).
+  { re: /^double (?:this creature['’]s|its) power until end of turn\.?$/i, build: () => ({ kind: 'selfPump', power: 'X', toughness: 0, xFrom: { kind: 'selfPower' } }) },
   // 0.7.19 — the sacrifice-sized shrink: "Target creature gets -X/-X until
   // end of turn" (Grim Hireling, whose cost is "Sacrifice X Treasures").
   // Deliberately this narrow — the sign, the doubled X and the bare target —
@@ -9876,6 +9911,13 @@ const parseSentence = (sentence, depth = 0) => {
   // countered this turn" (Veil of Summer): the seat's shield until the turn ends.
   { const shield = sentence.match(/^(?:(creature|noncreature|instant and sorcery|instant|sorcery) )?spells you (?:cast|control) (?:this turn )?can'?t be countered(?: this turn)?\.?$/i);
     if (shield && /this turn/i.test(sentence)) return [{ kind: 'uncounterableThisTurn', types: shield[1] ? shield[1].toLowerCase().split(/ and /) : null, raw: sentence }]; }
+  // EDHREC cluster 383 — Bladewing the Risen: "Dragon creatures get +1/+1 until
+  // end of turn" — every creature of the type, whoever controls it. Read here,
+  // not as a template: a template that declines ends the template search, and
+  // "All creatures get -1/-1 …" (Golgari Charm) belongs to a later one.
+  { const typed = sentence.match(/^([A-Z][a-z]+) creatures get ([+-]\d+)\/([+-]\d+) until end of turn\.?$/);
+    if (typed && CREATURE_TYPES.includes(typed[1]))
+      return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
   // EDHREC cluster 172 — "Shuffle this artifact and your graveyard into their
@@ -13875,7 +13917,9 @@ const classifyClause = (clause, card, index) => {
         ? triggeredEffects.flatMap((e, i) => i === at ? [] : i === at - 1 ? [{ ...e, onceEachTurn: true }] : [e])
         : triggeredEffects.map(e => e.kind === 'onceEachTurnAction' ? { kind: 'oncePerTurn' } : e);
     }
-    const oncePerTurn = triggeredEffects.some(e => e.kind === 'oncePerTurn');
+    // EDHREC cluster 383 — valiant's "… for the first time each turn" (Heartfire Hero): once each turn.
+    const oncePerTurn = triggeredEffects.some(e => e.kind === 'oncePerTurn') ||
+      /\bbecomes the target of .+ for the first time each turn$/i.test(split?.trigger || '');
     if (oncePerTurn) triggeredEffects = triggeredEffects.filter(e => e.kind !== 'oncePerTurn');
     // EDHREC cluster 134 — a trigger's search capped at "mana value X or less"
     // has no X to read (the search rung reads a spell's, and a trigger's
@@ -14447,6 +14491,9 @@ const classifyClause = (clause, card, index) => {
       if (costs.some(c=>c.kind==='mana' && c.cost.x>0)) effects=bindCostXTokens(effects,'activationX');
       // EDHREC cluster 312 — "{X}{X}, {T}: Each player draws X cards." (Folio of Fancies): the X the activation paid.
       if (costs.some(c=>c.kind==='mana' && c.cost.x>0)) effects=effects.map(e=>e.kind==='draw'&&e.amount==='X'&&!e.xFrom?{...e,xFrom:{kind:'activationX'}}:e);
+      // EDHREC cluster 383 — "Tap X untapped artifacts you control: Target creature gets +X/+0 until end of turn" (Secluded Starforge): the count the cost tapped.
+      if (costs.some(c=>c.kind==='tapOther'&&c.amount==='X')) effects=effects.map(e=>e.kind==='unparsed'&&/^target creature gets \+X\/\+0 until end of turn$/i.test(String(e.raw||'').trim().replace(/\.$/,''))
+        ?{kind:'pumpX',target:'creature',powerSign:1,toughnessSign:0,xFrom:{kind:'costPaid.tapped'},raw:e.raw}:e);
       // 0.7.19 — a pumpX's X is the count the COST consumed; on an ability
       // whose cost list records no 'X' count there is nothing to read, so the
       // atom re-tags unparsed and the ability refuses whole downstream.
@@ -15083,6 +15130,8 @@ const compilePrintedAbilities = (card) => {
         e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
         // EDHREC cluster 381 — The Millennium Calendar's own time counters, by its name only.
         e.kind==='doubleCounters'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
+        // EDHREC cluster 383 — Charix's own pump, by its name only.
+        e.kind==='selfPump'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
         // EDHREC cluster 183 — Alesha's power: its own.
         e.kind==='graveyardReturn'&&e.maxManaValue==='sourcePower'&&!/^this creature$/i.test(e.subjectName||'')&&!namesCard(e.subjectName,card);
       const death=e.kind==='returnDepartedSelf'&&e.transformed&&/^when (.+?) dies$/i.exec(a.trigger||'');
@@ -16666,6 +16715,8 @@ const legalForFilter = (filter) => {
     if (/\bnonlegendary\b/.test(want) && /\blegendary\b/.test(tl)) return false;
     if (nonbasic && tl.includes('land') && /\bbasic\b/.test(tl)) return false;
     if (want.includes('with a +1/+1 counter on it') && !(normalizeCounters(c)['+1/+1']>0)) return false;
+    // EDHREC cluster 383 — "with a counter on it": any kind (Hidden Hideout).
+    if (/\bwith an? counter on it\b/.test(want) && !Object.values(normalizeCounters(c)).some(n => n > 0)) return false;
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
     if (tokenOnly && !(c?.isToken || /^token\b/.test(tl))) return false;
     if (/\blegendary\b/.test(want) && !/\blegendary\b/.test(tl)) return false;
@@ -21212,8 +21263,9 @@ export const toMutations = (ability, ctx = {}) => {
         if(live&&ctx.sourceCard.enteredAt!=null&&live.enteredAt!==ctx.sourceCard.enteredAt){
           out.push({type:'LOG_MESSAGE',message:`[Ability] "${ctx.sourceCard.name}": its original battlefield object is gone.`});break;
         }
-        const p = e.power === 'X' ? resolveXAmount(e.xFrom, xctx) : e.power;
-        const t = e.toughness === 'X' ? resolveXAmount(e.xFrom, xctx) : e.toughness;
+        // EDHREC cluster 383 — a signed X half (Charix's +X/-X).
+        const p = e.power === 'X' ? (e.powerSign ?? 1) * resolveXAmount(e.xFrom, xctx) : e.power;
+        const t = e.toughness === 'X' ? (e.toughnessSign ?? 1) * resolveXAmount(e.xFrom, xctx) : e.toughness;
         if (!Number.isFinite(p) || !Number.isFinite(t)) break;
         if (p === 0 && t === 0) { logX0(); break; }
         const selfFlags = [...(e.keywords || []), ...(e.unblockable ? ['unblockable'] : [])];

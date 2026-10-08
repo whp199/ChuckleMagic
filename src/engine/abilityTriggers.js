@@ -469,6 +469,10 @@ export const triggerScopeOf = (condition, card) => {
   // rules below fall through to 'any' — which fires the Curse for a spell cast
   // by ANYBODY, including the Aura's own controller.
   if (/\benchanted\s+player\b/i.test(text)) return 'enchantedPlayer';
+  // EDHREC cluster 383 — valiant: "whenever this creature becomes the target
+  // of a spell or ability you control" — the "you control" is the spell's
+  // (triggerMatches reads it), and the subject is this creature alone.
+  if (/^when(?:ever)?\s+this\s+\w+\s+becomes the target of a spell or ability you control\b/i.test(text)) return 'self';
   if (/\bopponent\b|\banother player\b/i.test(text)) return 'opponent';
   if (/\byou control\b|\bunder your control\b/i.test(text)) return 'ownSide';
   // 0.7.15 ZH — "when you cast THIS SPELL" names the listener, not a side.
@@ -1272,6 +1276,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // that never said (an older fixture) matches as it always did.
   if (eventType === 'becameTarget' && ctx.isSpell === false &&
       /\bbecomes the target of a spell\b(?!\s+or\s+ability)/i.test(ability.trigger || '')) return false;
+  // EDHREC cluster 383 — valiant: a spell or ability its controller controls.
+  if (eventType === 'becameTarget' && /\bbecomes the target of a spell or ability you control\b/i.test(ability.trigger || '') &&
+      ctx.sourceSide != null && ctx.sourceSide !== controller) return false;
   if (scope === 'self') {
     return !!subject && subject.instanceId === card.instanceId;
   }

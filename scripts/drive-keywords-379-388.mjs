@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster379';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382'] });
+const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -125,4 +125,30 @@ try {
   assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Sol Ring')?.counters?.['+1/+1'] || 0), 0, 'no counter on Sol Ring');
   await shot('382-iron-spider');
   console.log("PASS 382b: Iron Spider — the human's activation counts their Ornithopter and Smuggler's Copter, not their Sol Ring.");
+  // 383a — Bladewing the Risen: the human's {B}{R} pumps every Dragon, the
+  // AI's Shivan Dragon too, and not their Hill Giant.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Bladewing the Risen', 'Hill Giant'], mana: { B: 1, R: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Shivan Dragon'] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Bladewing the Risen");');
+  await t.progress(`!s.stack.length&&!p&&Number(s.aiBattlefield.find(c=>c.name==='Shivan Dragon')?.tempPower||0)===1`, 'the pumped Dragons');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Bladewing the Risen')?.tempPower || 0), 1, "Bladewing's own +1/+1");
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Hill Giant')?.tempPower || 0), 0, 'no pump for the Giant');
+  await shot('383-bladewing');
+  console.log("PASS 383a: Bladewing the Risen — the human's activation pumps every Dragon, the AI's Shivan Dragon too, and not their Hill Giant.");
+
+  // 383b — Might of the Meek: with Heartfire Hero beside it, the human's
+  // Grizzly Bears gets trample and +1/+0, and the Hero gets no counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Might of the Meek'], battlefield: ['Grizzly Bears', 'Heartfire Hero'], mana: { R: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Might of the Meek')");
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.tempGrants||[]).includes('trample')`, 'the trample');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.tempPower || 0), 1, 'the Mouse +1/+0');
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Heartfire Hero')?.counters?.['+1/+1'] || 0), 0, 'no valiant counter');
+  await shot('383-might-of-the-meek');
+  console.log("PASS 383b: Might of the Meek — with Heartfire Hero beside them, the human's Grizzly Bears get trample and +1/+0, and the Hero's valiant stays quiet.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

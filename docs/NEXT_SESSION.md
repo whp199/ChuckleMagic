@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.78.0: cluster 383 — Pumps until end of turn
+(2026-10-08).** [The milestone](milestones/edhrec-pumps-383.md): A signed self
+pump by name (Charix, the Raging Isle), a pump of the attackers by their count
+(Jazal Goldmane), every creature of one type (Bladewing the Risen), doubled
+power (Devilish Valet), a rider that waits on a Mouse (Might of the Meek), a
+target with a counter on it (Hidden Hideout), a pump by the artifacts a cost
+tapped (Secluded Starforge), and valiant only for its controller's own spells
+aimed at the creature (Heartfire Hero). Top 3,000 unchanged; top 5,000 4,414 →
+4,418 and 8,932 → 8,939. 16,515 passing tests plus one expected failure across
+940 files; the browser drive and a four-seat Practice game (126 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 384.
+
 **Development checkpoint after 0.78.0: cluster 382 — Sized by a creature
 (2026-10-08).** [The milestone](milestones/edhrec-power-382.md): A pump by the
 target's own power with an end-step destruction if it attacked (Berserk), a
