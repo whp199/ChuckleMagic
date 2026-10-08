@@ -171,12 +171,20 @@ describe('parseCdaStats — refusal discipline', () => {
     expect(cda).toMatchObject({ readable: false });
   });
 
-  it('refuses a compound count (Multani\'s "… plus the number of …")', () => {
+  // EDHREC cluster 372 — a compound count is read as the SUM of two counts
+  // the vocabulary reads on their own (Abomination of Llanowar; Multani's
+  // lands and land cards); a half outside it still refuses the whole.
+  it('reads a compound count (Multani\'s "… plus the number of …") as the sum of both halves', () => {
     const cda = parseCdaStats(card("Multani, Yavimaya's Avatar", {
       typeLine: 'Legendary Creature — Elemental Avatar', power: '*', toughness: '*',
       rulesText: "Reach, trample\nMultani, Yavimaya's Avatar's power and toughness are each equal to the number of lands you control plus the number of land cards in your graveyard.\n{1}{G}, Return two lands you control to their owner's hand: Return Multani from your graveyard to your hand."
     }));
-    expect(cda).toMatchObject({ readable: false });
+    expect(cda).toMatchObject({ readable: true, count: { metric: 'sum' } });
+    const half = parseCdaStats(card('Compound Probe', {
+      typeLine: 'Creature — Elemental', power: '*', toughness: '*',
+      rulesText: "Compound Probe's power and toughness are each equal to the number of lands you control plus the number of card types among cards in all graveyards."
+    }));
+    expect(half).toMatchObject({ readable: false });
   });
 
   it('returns null for a non-star creature, whatever its text says', () => {

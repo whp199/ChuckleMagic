@@ -3592,6 +3592,15 @@ export const parseCountPhrase = (phrase) => {
   // EDHREC cluster 180 — "1 plus the number of …" (Nighthawk Scavenger).
   const plus = p.match(/^(\d+) plus (the number of .+)$/i);
   if (plus) { const part = parseCountPhrase(plus[2]); return part ? { kind: 'count', metric: 'plus', n: Number(plus[1]), part } : null; }
+  // EDHREC cluster 372 — two counts added ("the number of Elves you control
+  // plus the number of Elf cards in your graveyard", Abomination of Llanowar),
+  // and the counters of one kind on a kind of permanent its controller
+  // controls ("+1/+1 counters on lands you control", Toph, the Blind Bandit).
+  { const two = p.match(/^(the number of .+?) plus (the number of .+)$/i);
+    if (two) { const parts = [parseCountPhrase(two[1]), parseCountPhrase(two[2])];
+      return parts.every(c => c && !c.metric) ? { kind: 'count', metric: 'sum', parts } : null; } }
+  { const on = p.match(/^the number of ([\w+/-]+) counters on ([\w']+) you control$/i);
+    if (on) return { kind: 'count', metric: 'countersOn', counterType: on[1].toLowerCase(), filter: on[2].toLowerCase() }; }
   p = p.replace(/^the number of\s+/i, '');
   // EDHREC cluster 273 — "opponents who control a creature with power 4 or
   // greater" (Summon: Yojimbo): how many opponents' battlefields show one.
@@ -4084,6 +4093,10 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
     const values = count.parts.map(part => evaluateCount(part, state, side, { subjectSide, selfId, statics }));
     return values.some(v => v === null) ? null : values.reduce((n, v) => n + v, 0);
   }
+  if (count.metric === 'countersOn') {
+    return (state[zoneKey(own, 'Battlefield')] || []).filter(c => !c.phasedOut && countFilterMatches(c, count.filter, statics))
+      .reduce((n, c) => n + (Number(normalizeCounters(c)[count.counterType]) || 0), 0);
+  }
   if (count.metric === 'attachedToCreature') {
     const field = allOf(state, 'Battlefield');
     return (state[zoneKey(own, 'Battlefield')] || []).filter(c => !c.phasedOut && c.attachedTo &&
@@ -4137,7 +4150,8 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
 // token's quoted definition.
 const cdaSubjectRe = (card) => {
   const parts = selfNamesOf(card).map(escapeRe).filter(Boolean);
-  return `(?:${parts.length ? `${parts.join('|')}|` : ''}this creature|this permanent|this token)`;
+  // EDHREC cluster 372 — and "this Vehicle" (Lumbering Worldwagon).
+  return `(?:${parts.length ? `${parts.join('|')}|` : ''}this creature|this permanent|this token|this vehicle)`;
 };
 
 /**

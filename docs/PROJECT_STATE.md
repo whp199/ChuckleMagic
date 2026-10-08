@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.77.0: cluster 372 — Conditional statics
+(2026-10-08).** [The milestone](milestones/edhrec-statics-372.md): Svyelun,
+Agent Frank Horrigan, Armored Scrapgorger, Lyse Hext and K-9 hold their
+conditional statics — other Merfolk, an attack this turn, oil counters,
+noncreature spells cast, untapped — and Lumbering Worldwagon, Toph and
+Abomination of Llanowar define their power from lands, counters on lands and
+Elves plus Elf cards. Top 3,000 unchanged; top 5,000 4,379 → 4,380 and 8,849 →
+8,857. 16,290 passing tests plus one expected failure across 929 files; the
+browser drive and a four-seat Practice game (142 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 373.
+
 **Development checkpoint after 0.77.0: cluster 371 — Activation conditions
 (2026-10-08).** [The milestone](milestones/edhrec-activations-371.md):
 Tectonic Edge, Speaker of the Heavens, Goro-Goro, Lilypad Village, Bloodsoaked

@@ -4,8 +4,10 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster369';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371'] });
+const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+// Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
+const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 // A cards question answered as the player clicks it: each card, then Confirm.
 const pickCards = async ids => {
   for (const id of ids) await t.cdp.evaluate(`const b=document.getElementById('cost-pick-'+${JSON.stringify(id)});if(!b)throw Error('no pick for ${id}');b.click();`);
@@ -99,4 +101,37 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('371-speaker');
   console.log('PASS 371b: Speaker of the Heavens — the human at 47 life, 7 over the starting 40, creates a 4/4 Angel.');
+
+  // 372a — Svyelun: with two other Merfolk the human's Svyelun is
+  // indestructible, and their own Murder at it leaves it on the battlefield.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Murder'], battlefield: ['Svyelun of Sea and Sky', 'Merfolk Looter', 'Changeling Outcast'], mana: { B: 2, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Murder')");
+  await t.aimAt('Svyelun of Sea and Sky', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Murder')`, 'the Murder resolved');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Svyelun of Sea and Sky'), 'Svyelun survives');
+  await shot('372-svyelun');
+  console.log("PASS 372a: Svyelun — with two other Merfolk the human's Svyelun is indestructible and survives their own Murder.");
+
+  // 372b — Lyse Hext: the human's two Lightning Bolts at the AI give Lyse
+  // Hext double strike (and two prowess counters' worth, 4/4), so its attack
+  // deals 8 more: 14 in all.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt', 'Lightning Bolt'], battlefield: ['Lyse Hext'], mana: { R: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const lyseLife = s.aiLife;
+  for (const n of [1, 2]) {
+    await t.act("cast('Lightning Bolt')");
+    await t.aimAt('AI', 'ai');
+    await t.progress(`!s.stack.length&&!p&&s.aiLife===${lyseLife - 3 * n}`, `Bolt ${n}`);
+  }
+  await walk(`s.currentPhase==='declareAttackers'&&s.priorityPlayer==='player'`, 'combat');
+  await t.act("attack('Lyse Hext','ai')");
+  await walk(`s.aiLife===${lyseLife - 14}&&!s.stack.length`, 'the double strike', 45000);
+  s = await t.raw(); t.noFallback(s);
+  await shot('372-lyse');
+  console.log("PASS 372b: Lyse Hext — after the human's two Lightning Bolts, Lyse Hext attacks with double strike as a 4/4 and the AI loses 14 in all.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

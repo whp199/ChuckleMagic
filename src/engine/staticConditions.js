@@ -11,6 +11,7 @@ import { normalizeCounters } from '../services/rules';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { hasMaxSpeed } from './speed';
 import { turnOrdinal } from './phases';
+import { selfNamesOf } from './cardNames';
 
 const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const num = w => (/^\d+$/.test(w) ? Number(w) : WORDS[String(w).toLowerCase()] ?? null);
@@ -39,7 +40,15 @@ const CONDITIONS = [
   // EDHREC cluster 252 — "As long as this creature is renowned, it has menace."
   [/^(?:this creature|it) is renowned$/i, () => ({ kind: 'selfRenowned' })],
   // EDHREC cluster 358 — and "this creature has four or more …" (Voice of the Blessed).
-  [new RegExp(`^(?:it|this creature) has ${N} or more \\+1\\/\\+1 counters on it$`, 'i'), m => ({ kind: 'selfCounters', counterType: '+1/+1', min: num(m[1]) })],
+  // EDHREC cluster 372 — of any kind (Armored Scrapgorger's oil counters).
+  [new RegExp(`^(?:it|this creature) has ${N} or more ([\\w+/-]+) counters on it$`, 'i'), m => ({ kind: 'selfCounters', counterType: m[2].toLowerCase(), min: num(m[1]) })],
+  // EDHREC cluster 372 — Svyelun's "at least two other Merfolk", Agent Frank
+  // Horrigan's "it attacked this turn", Lyse Hext's noncreature spells, and
+  // K-9's "K-9 is untapped" (its own name, as a static's subject is read).
+  [new RegExp(`^you control at least ${N} other ([A-Z][a-z]+)$`), m => ({ kind: 'controlOtherTypeAtLeast', min: num(m[1]), type: m[2] })],
+  [/^(?:it|this creature) attacked this turn$/i, () => ({ kind: 'selfAttackedThisTurn' })],
+  [new RegExp(`^you['’]ve cast ${N} or more noncreature spells this turn$`, 'i'), m => ({ kind: 'noncreatureSpellsAtLeast', min: num(m[1]) })],
+  [/^(?:this (?:creature|artifact|permanent)|[A-Z][\w'’-]*(?: [A-Z][\w'’-]*)*) is untapped$/, () => ({ kind: 'selfUntapped' })],
   // EDHREC cluster 253 — "as long as it has a +1/+1 counter on it" (Chaos Imps).
   [/^it has an? \+1\/\+1 counter on it$/i, () => ({ kind: 'selfCounters', counterType: '+1/+1', min: 1 })],
   [new RegExp(`^you control ${N} or more (artifacts|creatures|enchantments|lands)$`, 'i'), m => ({ kind: 'controlCount', min: num(m[1]), type: m[2].toLowerCase().slice(0, -1) })],
@@ -86,7 +95,7 @@ export const staticConditionOf = (text) => {
   const condition = clause && readStaticCondition(clause);
   if (!condition) return null;
   // EDHREC cluster 215 — "As long as this creature is monstrous, it has …": "it" is this creature.
-  const own = condition.kind === 'selfMonstrous' || condition.kind === 'selfUntapped' || condition.kind === 'selfCounters' || condition.kind === 'selfEnteredThisTurn' || condition.kind === 'selfRenowned' || condition.kind === 'selfEquipped';
+  const own = condition.kind === 'selfMonstrous' || condition.kind === 'selfUntapped' || condition.kind === 'selfCounters' || condition.kind === 'selfEnteredThisTurn' || condition.kind === 'selfRenowned' || condition.kind === 'selfEquipped' || condition.kind === 'selfAttackedThisTurn';
   return { sentence: (own ? sentence.replace(/^it\b/i, 'this creature') : sentence).replace(/\byou control also (get|have)\b/i, 'you control $1'), condition };
 };
 
@@ -122,6 +131,13 @@ export const staticConditionHolds = (condition, state, side, source) => {
     case 'selfEquipped': return !!source && seatsOf(state).some(s => fieldOf(state, s).some(c => c.attachedTo === source.instanceId && /\bequipment\b/i.test(c.typeLine || '')));
     case 'selfCounters': return (normalizeCounters(source || {})[condition.counterType] || 0) >= condition.min;
     case 'controlCount': return fieldOf(state, side).filter(c => typeRe(condition.type).test(c.typeLine || '')).length >= condition.min;
+    // A changeling is every creature type; the printed keyword is read, as
+    // the statics map is the one being built.
+    case 'controlOtherTypeAtLeast': return fieldOf(state, side).filter(c => c.instanceId !== source?.instanceId &&
+      /\bcreature\b/i.test(c.typeLine || '') && (typeRe(condition.type).test(c.typeLine || '') ||
+        (c.keywords || []).some(k => /^changeling$/i.test(k)))).length >= condition.min;
+    case 'selfAttackedThisTurn': return (Number(source?.attacksThisTurn) || 0) > 0;
+    case 'noncreatureSpellsAtLeast': return (Number(state.spellsCastThisTurn?.[side]?.noncreature) || 0) >= condition.min;
     case 'controlsCommander': return fieldOf(state, side).some(c => c.isCommander && (c.owner ?? side) === side);
     case 'lostLifeThisTurn': return (Number(state.lifeLostThisTurn?.[side]) || 0) > 0;
     case 'creatureTokensAtLeast': return fieldOf(state, side).filter(c => c.isToken && /\bcreature\b/i.test(c.typeLine || '')).length >= condition.min;
@@ -153,8 +169,9 @@ export const selfStaticOf = (sentence, source) => {
 
 const readSelfStatic = (sentence, source) => {
   const t = String(sentence || '').trim().replace(/\.$/, '');
-  const full = String(source?.name || '').split(' // ')[0];
-  const names = [full, full.split(',')[0]].filter(Boolean).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  // EDHREC cluster 372 — every name the card calls itself (cardNames.js), a
+  // legendary's first name too ("Svyelun" of Svyelun of Sea and Sky).
+  const names = selfNamesOf(source).sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const subject = t.match(new RegExp(`^(?:this creature|~${names.length ? `|${names.join('|')}` : ''}) (.+)$`, 'i'));
   if (!subject) return null;
   // A sentence with a condition of its own is not a self static: "has
