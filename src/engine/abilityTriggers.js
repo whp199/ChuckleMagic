@@ -149,6 +149,14 @@ const EVENT_PATTERNS = [
   [/^whenever you put one or more counters on a creature you don'?t control$/i,'countersPlaced'],
   // EDHREC cluster 290 — "Whenever a counter is put on a creature you control" (Hollowmurk Siege's Sultai).
   [/^whenever (?:a counter is|one or more counters are) put on a creature you control$/i,'countersPlaced'],
+  // EDHREC cluster 369 — the -1/-1 payoffs: counters the listener's
+  // controller put on any creature (Nest of Scarabs, Hapatra, Obelisk
+  // Spider), any kind of them (Rikku), each -1/-1 counter anyone put
+  // (Flourishing Defenses), and +1/+1 counters on another creature its
+  // controller controls, a type left out (Wildwood Scourge's non-Hydra).
+  [/^whenever you put one or more (?:-1\/-1 )?counters on a creature$/i,'countersPlaced'],
+  [/^whenever a -1\/-1 counter is put on a creature$/i,'countersPlaced'],
+  [/^whenever one or more \+1\/\+1 counters are put on another (?:non-[a-z]+ )?creature you control$/i,'countersPlaced'],
   [/\bbecomes the target of\b/i, 'becameTarget'],
   [/\bbecomes blocked\b/i, 'becomesBlocked'],
   [/whenever a player mills one or more creature cards/i, 'milled'],
@@ -842,6 +850,23 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       return !!subject && counterType==='+1/+1' && amount>0 && subjectController===controller && (!by || by===controller) &&
         /\bcreature\b/i.test(subject.typeLine||'');
     }
+    // EDHREC cluster 369 — counters the listener's controller put on a
+    // creature anyone controls (-1/-1 only, or any kind), each -1/-1 counter
+    // whoever put it (stackTriggerCopies fires once per counter), and +1/+1
+    // counters on another creature its controller controls that isn't of the
+    // excluded type (a changeling is every type, so it is excluded too).
+    const youPut=String(ability.trigger||'').match(/^whenever you put one or more (-1\/-1 )?counters on a creature$/i);
+    if(youPut){
+      const by=ctx.by ?? ctx.payload?.by;
+      return !!subject && amount>0 && by===controller && (!youPut[1] || counterType==='-1/-1') && /\bcreature\b/i.test(typeOf(subject,ctx.state));
+    }
+    if(/^whenever a -1\/-1 counter is put on a creature$/i.test(ability.trigger||''))
+      return !!subject && amount>0 && counterType==='-1/-1' && /\bcreature\b/i.test(typeOf(subject,ctx.state));
+    const anotherOne=String(ability.trigger||'').match(/^whenever one or more \+1\/\+1 counters are put on another (?:non-([a-z]+) )?creature you control$/i);
+    if(anotherOne)
+      return !!subject && subject.instanceId!==card.instanceId && counterType==='+1/+1' && amount>0 && subjectController===controller &&
+        /\bcreature\b/i.test(typeOf(subject,ctx.state)) &&
+        (!anotherOne[1] || !creatureTypeNames(subject, ctx.state && computeStatics(ctx.state)).some(t=>t.toLowerCase()===anotherOne[1].toLowerCase()));
     // EDHREC cluster 290 — any kind, by anyone, on a creature its controller controls.
     if(/^whenever (?:a counter is|one or more counters are) put on a creature you control$/i.test(ability.trigger||''))
       return !!subject && amount>0 && subjectController===controller && /\bcreature\b/i.test(typeOf(subject,ctx.state));

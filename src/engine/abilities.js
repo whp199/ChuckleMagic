@@ -5394,6 +5394,10 @@ const EFFECT_TEMPLATES = [
   // sentence refuses whole.
   { re: /^move a counter from target permanent you control onto (?:a second|another) target permanent$/i,
     build:()=>({kind:'moveCounter',targets:['permanent you control','permanent']}) },
+  // EDHREC cluster 369 — Rikku, Resourceful Guardian's Steal: from a
+  // creature an opponent controls onto a creature its controller controls.
+  { re: /^move a counter from target creature an opponent controls onto target creature you control$/i,
+    build:()=>({kind:'moveCounter',targets:['creature an opponent controls','creature you control']}) },
   // EDHREC cluster 110 — Forgotten Ancient's upkeep: "move any number of
   // +1/+1 counters from this creature onto other creatures". A division
   // session on the trigger (the divided-damage session with counters as the
@@ -6022,6 +6026,15 @@ const EFFECT_TEMPLATES = [
         ? { kind: 'grantKeywordsIt', keywords: parsed.keywords, protection: parsed.protection }
         : { kind: 'unparsed' };
     }
+  },
+  // EDHREC cluster 369 — Rikku, Resourceful Guardian: "until end of turn,
+  // that creature can't be blocked by creatures your opponents control" —
+  // the creature the counters went on. Only the defending player's creatures
+  // block, and the defending player is always an opponent here, so it is
+  // the plain unblockable grant.
+  {
+    re: /^(?:until end of turn, that creature can['’]t be blocked by creatures your opponents control|that creature can['’]t be blocked (?:by creatures your opponents control )?this turn)\.?$/i,
+    build: () => ({ kind: 'grantKeywordsIt', keywords: ['unblockable'], protection: [] })
   },
   // EDHREC cluster 167 — the pump on the same "it" (Enduring Courage: "it gets
   // +2/+0 and gains haste until end of turn" — the creature that entered),
@@ -13459,6 +13472,15 @@ const classifyClause = (clause, card, index) => {
       if (returnIt && /\bdies$/i.test(split?.trigger || ''))
         triggeredEffects = [{ kind: 'returnDepartedSelf', ...(returnIt[1] ? { tapped: true } : {}),
           ...(returnIt[3] ? { entryCounters: { [returnIt[3].toLowerCase()]: toCount(returnIt[2]) ?? 1 } } : {}), raw: effectText }];
+    }
+    // EDHREC cluster 369 — the card called by its own name as the source of
+    // "that much damage" (Shalai and Hallar, whose name holds an "and"): the
+    // "this creature deals" templates, only where the plain read refused.
+    {
+      const namedSource = /^(.+?) deals (?=that much damage\b)/.exec(effectText);
+      if (namedSource && namesCard(namedSource[1], card) && /\bcreature\b/i.test(card?.typeLine || '') &&
+          triggeredEffects.some(e => e.kind === 'unparsed'))
+        triggeredEffects = parseEffectAtoms(`This creature deals ${effectText.slice(namedSource[0].length)}`);
     }
     const namedPump=/^(.+?) gets \+(\d+)\/\+(\d+) until end of turn\.?$/i.exec(effectText);
     if(namedPump&&namesCard(namedPump[1],card))triggeredEffects=[{kind:'selfPump',power:Number(namedPump[2]),toughness:Number(namedPump[3]),raw:effectText}];

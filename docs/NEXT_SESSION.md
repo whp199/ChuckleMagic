@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.77.0: cluster 369 — Counter payoffs
+(2026-10-08).** [The milestone](milestones/edhrec-counterpayoffs-369.md):
+Shalai and Hallar deals that much damage for counters on its controller's
+creatures, Wildwood Scourge grows for counters on its other non-Hydra
+creatures, Nest of Scarabs, Hapatra and Obelisk Spider pay off the -1/-1
+counters their controller puts, Flourishing Defenses makes an Elf Warrior for
+each -1/-1 counter, and Rikku makes a creature its controller put counters on
+unblockable and steals counters. Top 3,000 unchanged; top 5,000 4,372 → 4,377
+and 8,829 → 8,837. 16,229 passing tests plus one expected failure across 926
+files; the browser drive and a four-seat Practice game (114 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+370.
+
 **Release 0.77.0 — Backgrounds and Bodyguards (2026-10-07).** [The release
 notes](milestones/backgrounds-and-bodyguards-0770.md): clusters 364 (damage
 redirected and prevented), 365 (Backgrounds), 366 (attack payoffs, part two),

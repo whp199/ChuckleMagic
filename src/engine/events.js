@@ -1630,7 +1630,7 @@ export const EVENT_CATALOG = {
   // total after placement and the seat whose batch placed them.
   countersPlaced: {
     mode:'observed',forceStack:true,checkSubject:true,
-    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/whenever one or more \+1\/\+1 counters are put on a (?:creature|permanent) you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i,/whenever you put one or more counters on a creature you don'?t control/i,/whenever (?:a counter is|one or more counters are) put on a creature you control/i],
+    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/whenever one or more \+1\/\+1 counters are put on a (?:creature|permanent) you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i,/whenever you put one or more counters on a creature you don'?t control/i,/whenever (?:a counter is|one or more counters are) put on a creature you control/i,/whenever you put one or more (?:-1\/-1 )?counters on a creature(?![\w ])/i,/whenever a -1\/-1 counter is put on a creature/i,/whenever one or more \+1\/\+1 counters are put on another (?:non-[a-z]+ )?creature you control/i],
     selfMatches:(card,event,state)=>!event ? /counters? (?:are|is) put on this/i.test(card.rulesText||'')
       : matchTriggeredAbilities(card,'countersPlaced',{controller:event.controller,subjectController:event.controller,subject:card,state,...(event.payload||{})}).length>0,
     observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'countersPlaced',{controller,subjectController:event?.controller,subject:event?.subject,state,...(event?.payload||{})}).length>0,
@@ -2387,6 +2387,12 @@ const conditionedOut = (listener, side, event, state) => {
     controller: side, subjectController: event.controller, subject: event.subject, ...(event.payload || {}), state }).length;
 };
 
+// EDHREC cluster 369 — "whenever a -1/-1 counter is put on a creature"
+// (Flourishing Defenses) triggers once for each counter placed together; a
+// once-each-turn ability still fires once.
+const perCounterTimes = (ability, event) => event.type === 'countersPlaced' && !ability?.oncePerTurn &&
+  /^whenever an? (?:[\w+/-]+ )?counter is put on\b/i.test(ability?.trigger || '') ? Math.max(1, Math.floor(event.payload?.amount || 1)) : 1;
+
 const stackTriggerCopies = (state, entry, listener, side, event, triggerState=state) => {
   const copies = 1 + extraTriggerTimes(triggerState, listener, side, event);
   // 0.7.6 V3 — name the ability that fired, when the answer is unambiguous.
@@ -2403,7 +2409,7 @@ const stackTriggerCopies = (state, entry, listener, side, event, triggerState=st
   });
   const abilities = matched.length ? matched : [null];
   return {
-    items: abilities.flatMap(ability => Array.from({ length: copies }, () => buildStackItem(entry, listener, side, event, ability))),
+    items: abilities.flatMap(ability => Array.from({ length: copies * perCounterTimes(ability, event) }, () => buildStackItem(entry, listener, side, event, ability))),
     extraLog: copies > 1 ? [`[Replacement] "${listener.name}" triggers an additional time.`] : [],
     // 0.7.20 ZE — for the once-per-turn stamp at the call sites.
     matched
