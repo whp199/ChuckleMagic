@@ -14598,6 +14598,9 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 375 — and a creature or any permanent (Whitemane Lion, Kor Skyfisher).
     {const own=/^return a (land|creature|permanent) you control to its owner['’]s hand\.?$/i.exec(effectText);
      if(own)triggeredEffects=[{kind:'returnControlledLand',...(own[1].toLowerCase()==='land'?{}:{cardType:own[1].toLowerCase()}),raw:effectText}];}
+    // EDHREC cluster 418 — Arid Archway: "If another Desert was returned this way, surveil 1."
+    {const desert=/^return a land you control to its owner['’]s hand\. If another ([A-Z][a-z]+) was returned this way, surveil (\d+)\.?$/.exec(effectText);
+     if(desert)triggeredEffects=[{kind:'returnControlledLand',returnedTypeRider:{type:desert[1],another:true,surveil:Number(desert[2])},raw:effectText}];}
     const sacrificeForSelf=/^sacrifice (.+?) unless you sacrifice (?:a|an) (land|creature|artifact|enchantment)\.?$/i.exec(effectText);
     if(sacrificeForSelf&&namesCard(sacrificeForSelf[1],card))triggeredEffects=[{kind:'sacrificeUnlessPermanent',cardType:sacrificeForSelf[2].toLowerCase(),raw:effectText}];
     const mandatorySacrifice=/^sacrifice (?:a|an) (creature|artifact|enchantment|land)\. If you can't, sacrifice (.+?)\.?$/i.exec(effectText);

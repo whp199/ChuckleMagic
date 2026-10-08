@@ -47,9 +47,9 @@ describe('144: the conditions are read', () => {
     expect(boardTriggerCondition('if a player lost 4 or more life this turn, you draw a card')).toMatchObject({ kind: 'lifeLost', params: { who: 'any', min: 4 } });
     expect(boardTriggerCondition('if you have exactly thirteen cards in your hand, you win the game')).toMatchObject({ kind: 'handExactly', params: { count: 13 } });
     expect(boardTriggerCondition('if this enchantment has twenty or more growth counters on it, you win the game')).toMatchObject({ kind: 'sourceCounters', params: { min: 20, counterType: 'growth' } });
-    // Valakut is not read: lands a search puts onto the battlefield enter one
-    // at a time, so "five other Mountains" would come up short.
-    expect(boardTriggerCondition('if you control at least five other Mountains, you may have this land deal 3 damage to any target')).toBe(null);
+    // EDHREC cluster 418 — Valakut is read now: a search's lands enter as one
+    // batch (enterBattlefieldBatch), so each sees the others.
+    expect(boardTriggerCondition('if you control at least five other Mountains, you may have this land deal 3 damage to any target')?.kind).toBe('otherTypeCountAtLeast');
     expect(boardTriggerCondition('if you have umpteen or more life, you win the game')).toBe(null);
     for (const n of ['The Gaffer', 'Resplendent Angel', 'Valkyrie Harbinger', "Y'shtola, Night's Blessed", 'Bennie Bracks, Zoologist', 'Felidar Sovereign',
       'Triskaidekaphile', 'Simic Ascendancy', 'Queen Marchesa', 'Keeper of the Accord', 'Ghirapur Orrery', 'Oversold Cemetery', 'Agent of Treachery',
@@ -166,8 +166,8 @@ describe('144: the board', () => {
     expect(step(s, 'endStep', 'ai3').ai2Battlefield).toHaveLength(0);
     expect(step({ ...s, ai3Battlefield: [card('Grizzly Bears', 'ai3')] }, 'endStep', 'ai3').ai2Battlefield).toHaveLength(1);
   });
-  it('Valakut is not read yet', () => {
-    expect(triggered('Valakut, the Molten Pinnacle').some(a => a.effects.some(e => e.kind === 'unparsed'))).toBe(true);
+  it('Valakut is read (EDHREC cluster 418)', () => {
+    expect(triggered('Valakut, the Molten Pinnacle').some(a => a.effects.some(e => e.kind === 'unparsed'))).toBe(false);
   });
   it('Kederekt Parasite pings the drawing opponent while its controller has a red permanent', () => {
     const s = red => fourSeatState({ ai2Battlefield: [card('Kederekt Parasite'), ...(red ? [card('Hill Giant')] : [])], ai3Library: library('ai3') });

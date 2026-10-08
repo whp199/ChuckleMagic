@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.81.0: cluster 418 — Lands that count lands
+(2026-10-08).** [The milestone](milestones/edhrec-land-counts-418.md):
+Valakut, the Molten Pinnacle counts five other Mountains and Arid Archway
+surveils when it returns another Desert. Top 3,000 5,593 → 5,595 served rows
+(2,833 executable, unchanged); top 5,000 9,103 → 9,105 served rows (4,505
+executable, unchanged). 17,068 passing tests plus one expected failure across
+975 files; the browser drive and a four-seat Practice game (145 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+release 0.82.0.
+
 **Development checkpoint after 0.81.0: cluster 417 — Numbers chosen
 (2026-10-08).** [The milestone](milestones/edhrec-numbers-417.md): Talion, the
 Kindly Lord chooses a number as it enters and Expel the Interlopers chooses
