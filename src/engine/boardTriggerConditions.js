@@ -10,6 +10,7 @@ import {distinctCardTypes,cardTypeLinesOf} from './cardTypes';
 import {turnOrdinal} from './phases';
 import {commandersInZone} from './commandZone';
 import {playerCountersOf} from './playerCounters';
+import {hasCityBlessing} from './ascend';
 
 const conditions=[
  [/^if you control four or more creatures,\s*(.+)$/i,'fourCreatures'],
@@ -40,7 +41,9 @@ const conditions=[
  // battlefield") and Oloro's "if Oloro is in the command zone": the source's
  // own place, which also lets the clause work from the command zone (events.js).
  [/^if [^,]+? is in the command zone or on the battlefield,\s*(.+)$/i,'sourceCommandOrBattlefield'],
- [/^if [^,]+? is in the command zone,\s*(.+)$/i,'sourceInCommandZone']
+ [/^if [^,]+? is in the command zone,\s*(.+)$/i,'sourceInCommandZone'],
+ // EDHREC cluster 421 — Twilight Prophet's upkeep: the city's blessing (engine/ascend.js).
+ [/^if you have the city['’]s blessing,\s*(.+)$/i,'cityBlessing']
 ];
 /** EDHREC cluster 353 — the conditions under which a clause functions from the command zone. */
 export const COMMAND_ZONE_CONDITIONS=new Set(['sourceCommandOrBattlefield','sourceInCommandZone']);
@@ -133,6 +136,7 @@ export const sourceForCondition=ctx=>{
 };
 export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  const {state,controller}=ctx;if(!state||!controller)return false;
+ if(kind==='cityBlessing')return hasCityBlessing(state,controller);
  if(kind==='opponentLostTwoLife')return opponentsOf(state,controller).some(side=>(state.lifeLostThisTurn?.[side]||0)>=2);
  // EDHREC cluster 144 — the turn's trackers and the player's own numbers.
  if(kind==='lifeGained')return (state.lifeGainedThisTurn?.[controller]||0)>=params.min;

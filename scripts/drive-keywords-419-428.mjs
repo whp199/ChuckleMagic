@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster419';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420'] });
+const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -70,5 +70,36 @@ try {
     [2, ['Nantuko Husk', 'Island'], 5], 'two Insects, two cards milled, loyalty 5');
   await shot('420-grist');
   console.log('PASS 420b: Grist, the Hunger Tide — the +1 mills Nantuko Husk and repeats; the Island stops it: two Insects, loyalty 5.');
+
+  // 421a — Twilight Prophet: with ten permanents the human has the city's
+  // blessing; at their upkeep it reveals Hill Giant into their hand, each
+  // opponent loses 4 and they gain 4.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Twilight Prophet', ...Array(9).fill('Island')], library: ['Hill Giant', ...Array(7).fill('Plains')] },
+    { phase: 'untap', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate("window.__chuckle.do.nextStep();");
+  await t.progress(`!s.stack.length&&s.playerLife===44`, 'the upkeep');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiLife, s.ai2Life, s.ai3Life], [36, 36, 36], 'each opponent loses 4');
+  assert.ok(s.playerHand.some(c => c.name === 'Hill Giant'), 'Hill Giant revealed into the hand');
+  await shot('421-twilight-prophet');
+  console.log("PASS 421a: Twilight Prophet — with the city's blessing, the human's upkeep reveals Hill Giant: each opponent loses 4, the human gains 4.");
+
+  // 421b — Defense of the Heart: AI controls three creatures; at the human's
+  // upkeep it is sacrificed and they put Serra Angel and Hill Giant onto the
+  // battlefield.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Defense of the Heart'], library: ['Serra Angel', 'Island', 'Hill Giant', 'Llanowar Elves', 'Plains', 'Plains'] },
+    { phase: 'untap', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Grizzly Bears', 'Grizzly Bears'] } });
+  await t.cdp.evaluate("window.__chuckle.do.nextStep();");
+  await t.progress(`p?.kind==='librarySearch'||!!s.isSearchingLibrary`, 'the search');
+  for (const name of ['Serra Angel', 'Hill Giant'])
+    await t.cdp.evaluate(`const c=[...document.querySelectorAll('.mtg-card-container')].find(e=>[...e.querySelectorAll('span')].some(n=>n.textContent.trim()===${JSON.stringify(name)}));if(!c)throw Error('${name} unavailable');c.click();`);
+  await shot('421-defense-of-the-heart');
+  await t.cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>/^Confirm Selection/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'the confirm');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Serra Angel')`, 'the creatures enter');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.map(c => c.name).sort(), s.playerGraveyard.map(c => c.name)], [['Hill Giant', 'Serra Angel'], ['Defense of the Heart']], 'sacrificed; two creatures found');
+  console.log('PASS 421b: Defense of the Heart — AI controls three creatures; the human sacrifices it and puts Serra Angel and Hill Giant onto the battlefield.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

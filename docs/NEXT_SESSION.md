@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.82.0: cluster 421 — Upkeep payoffs
+(2026-10-08).** [The milestone](milestones/edhrec-upkeeps-421.md): Twilight
+Prophet and Defense of the Heart pay off at their upkeep. Top 3,000 2,836 →
+2,838 executable, 5,599 → 5,601 served rows; top 5,000 4,508 → 4,510 and 9,110
+→ 9,112. 17,091 passing tests plus one expected failure across 978 files; the
+browser drive and a four-seat Practice game (134 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 422.
+
 **Development checkpoint after 0.82.0: cluster 420 — Repeated processes
 (2026-10-08).** [The milestone](milestones/edhrec-repeats-420.md): Ad Nauseam,
 Grist's +1 and Sphinx's Tutelage repeat their processes. Top 3,000 2,835 →

@@ -7697,8 +7697,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // is CHARGED inside the search; a removal rider is a MUTATION that must
       // land before the search happens.
       const riderEffects = spec.riderEffects || [];
+      // EDHREC cluster 421 — a self-sacrifice names the permanent, not the
+      // ability on the stack (Defense of the Heart).
+      const selfSacrifice = (card.isTrigger || card.isAbility) && riderEffects.some(e => e.kind === 'sacrificeSelf');
       const riderMutations = riderEffects.length > 0
-        ? toMutations({ effects: riderEffects }, { controller, sourceCard: card, targetId, state })
+        ? toMutations({ effects: riderEffects }, { controller, sourceCard: selfSacrifice ? card.originalCard || card : card, targetId, state })
         : [];
       // The 0.4.2 Y9 rule as code: a rider this rung CLAIMED must actually
       // execute. `generic-removal` claimed five cards' riders and silently
@@ -7708,7 +7711,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // EDHREC cluster 105 — a mass grant that found nothing to mark is not a
       // rider that failed; the removal riders still must have emitted.
       // EDHREC cluster 264 — nor is an "up to one" rider left without a target.
-      if (riderEffects.some(e => e.kind !== 'massGrant' && !(e.targetMin === 0 && !targetId)) && riderMutations.length === 0) return { handled: false };
+      // EDHREC cluster 421 — nor a self-sacrifice whose source is already gone.
+      if (riderEffects.some(e => e.kind !== 'massGrant' && e.kind !== 'sacrificeSelf' && !(e.targetMin === 0 && !targetId)) && riderMutations.length === 0) return { handled: false };
 
       const sourceName = card.originalCard?.name || card.name;
       // EDHREC cluster 107 — Wishclaw Talisman's hand-over: the opponent who

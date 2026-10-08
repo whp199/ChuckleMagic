@@ -7882,7 +7882,10 @@ export const matchesSearchFilter = (card, filter, statics=null) => {
 // not a refusal (resolution.js).
 // EDHREC cluster 264 — and Sword of Hearth and Home's blink of a creature
 // its controller owns, which may have no target ("up to one").
-const SERVICEABLE_SEARCH_RIDERS = new Set(['life', 'exileTarget', 'destroy', 'massGrant', 'blinkOwned']);
+// EDHREC cluster 421 — and Defense of the Heart's "sacrifice this
+// enchantment" printed before its search, which still happens when the
+// enchantment is already gone (resolution.js).
+const SERVICEABLE_SEARCH_RIDERS = new Set(['life', 'exileTarget', 'destroy', 'massGrant', 'blinkOwned', 'sacrificeSelf']);
 
 export const soleSearchSpec = (abilities) => {
   const all = (abilities || []).flatMap(a => a.effects || []);
@@ -7900,6 +7903,8 @@ export const soleSearchSpec = (abilities) => {
   // holds (Demonic Counsel's delirium), printed after it.
   const insteads = all.filter(e => e.kind === 'searchInstead');
   if (insteads.length > 1 || insteads.some(e => all.indexOf(e) < all.indexOf(searches[0]))) return null;
+  // EDHREC cluster 421 — a self-sacrifice is a rider only before the search.
+  if (all.some((e, i) => e.kind === 'sacrificeSelf' && i > all.indexOf(searches[0]))) return null;
   const others = all.filter(e => e.kind !== 'search' && e.kind !== 'shuffle' && e.kind !== 'searchInstead' && !afterSearchEffects.includes(e));
   // EDHREC cluster 139 — a mass exile is a rider only of the per-seat search
   // it sizes (Winds of Abandon overloaded, Settle the Wreckage).
@@ -11261,6 +11266,15 @@ export const parseEffectAtoms = (right) => {
   // by the controller, or by each opponent.
   const bobReveal = wholeText.match(/^reveal the top card of your library and put that card into your hand\. (you lose|each opponent loses) life equal to (?:its|that card['’]s) mana value\.?$/i);
   if (bobReveal) return [{ kind: 'revealTopToHandLoseMv', loser: /^you/i.test(bobReveal[1]) ? 'you' : 'opponents', raw: wholeText }];
+  // EDHREC cluster 421 — Twilight Prophet's drain: each opponent loses the
+  // card's mana value and its controller gains that much.
+  if (/^reveal the top card of your library and put it into your hand\. Each opponent loses X life and you gain X life, where X is that card['’]s mana value\.?$/i.test(wholeText))
+    return [{ kind: 'revealTopToHandLoseMv', loser: 'opponents', gain: true, raw: wholeText }];
+  // EDHREC cluster 421 — Defense of the Heart: "sacrifice this enchantment,
+  // search your library for …" — the sacrifice, then the search.
+  { const sacSearch = wholeText.match(/^(sacrifice this (?:enchantment|artifact|creature|permanent)), (search your library\b.+)$/i);
+    if (sacSearch) { const parts = [...parseEffectAtoms(sacSearch[1]), ...parseEffectAtoms(sacSearch[2])];
+      if (parts.length === 2 && parts[0].kind === 'sacrificeSelf' && parts[1].kind === 'search') return parts; } }
 
   // EDHREC cluster 155 — the survivor wipes printed in two sentences:
   // Divine Reckoning, Tragic Arrogance, The Eternal Wanderer's −4, and the
@@ -21186,6 +21200,8 @@ export const toMutations = (ability, ctx = {}) => {
         if (mv > 0) {
           const losers = e.loser === 'you' ? [seat] : opponentsOf(state, seat).filter(s => !isEliminated(state, s));
           losers.forEach(s => out.push({ type: 'CHANGE_LIFE', target: s, amount: -mv }));
+          // EDHREC cluster 421 — Twilight Prophet: "and you gain X life".
+          if (e.gain) out.push({ type: 'CHANGE_LIFE', target: seat, amount: mv });
         }
         break;
       }
