@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster419';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423'] });
+const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423', 'edhrec-returns-424'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -161,5 +161,36 @@ try {
   assert.ok([s.aiLife, s.ai2Life, s.ai3Life].every(l => l === 41), 'each engine seat drew and gained 1');
   await shot('423-kwain');
   console.log('PASS 423b: Kwain, Itinerant Meddler — the human draws a card; every player who drew gains 1 life.');
+
+  // 424a — Meren of Clan Nel Toth: with two experience counters, the human's
+  // end step returns Grizzly Bears to the battlefield.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Meren of Clan Nel Toth'], graveyard: ['Hill Giant', 'Grizzly Bears'], library: Array(8).fill('Plains') },
+    { phase: 'main2', playerCounters: { player: { experience: 2 } }, ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate("window.__chuckle.do.nextStep();");
+  await t.progress(`p?.kind==='zoneTarget'`, "Meren's target");
+  await t.act(`zoneTarget('Grizzly Bears')`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the return');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerGraveyard.map(c => c.name), ['Hill Giant'], 'Hill Giant stays');
+  await shot('424-meren');
+  console.log('PASS 424a: Meren of Clan Nel Toth — with two experience counters, the end step returns Grizzly Bears to the battlefield.');
+
+  // 424b — Faith & Grief: the human returns Sol Ring and Pacifism; the
+  // Grizzly Bears is no legal target.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Ishgard, the Holy See // Faith & Grief'], battlefield: [], graveyard: ['Sol Ring', 'Pacifism', 'Grizzly Bears'], mana: { W: 2, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Faith & Grief")`);
+  await t.progress(`p?.kind==='zoneTarget'`, 'the first card');
+  assert.ok(!(await t.prompt()).candidates.includes('Grizzly Bears'), 'no creature card is offered');
+  await t.act(`zoneTarget('Sol Ring')`);
+  await t.progress(`p?.kind==='zoneTarget'&&!p.candidates.includes('Sol Ring')`, 'the second card');
+  await t.act(`zoneTarget('Pacifism')`);
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Pacifism')`, 'the return');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerHand.map(c => c.name).sort(), s.playerGraveyard.map(c => c.name)], [['Pacifism', 'Sol Ring'], ['Grizzly Bears']], 'both returned');
+  await shot('424-faith-and-grief');
+  console.log('PASS 424b: Faith & Grief — the human returns Sol Ring and Pacifism to their hand.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

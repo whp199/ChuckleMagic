@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.82.0: cluster 424 — Graveyard returns
+(2026-10-08).** [The milestone](milestones/edhrec-returns-424.md): Meren of
+Clan Nel Toth and Faith & Grief return cards from the graveyard. Top 3,000
+5,605 → 5,607 served rows (2,840 executable, unchanged); top 5,000 9,117 →
+9,119 served rows (4,513 executable, unchanged). 17,116 passing tests plus one
+expected failure across 981 files; the browser drive and a four-seat Practice
+game (201 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 425.
+
 **Development checkpoint after 0.82.0: cluster 423 — Each player may
 (2026-10-08).** [The milestone](milestones/edhrec-renewals-423.md): Will of
 the Jeskai, Snort and Kwain offer every player the same choice. Top 3,000

@@ -22,6 +22,7 @@ import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,dividedCountersShape,lockDamageDivision,validDamageDivision} from './damageDivision';
 import {normalizeCounters} from '../services/rules';
 import {graveyardReturnTargetSpec} from './graveyardReturns';
+import {playerCountersOf} from './playerCounters';
 import {millDamageTargetSpec} from './punisherShape';
 import {opponentSequenceTargetSpec} from './opponentSequenceShape';
 import {revealedHandTargetSpec} from './revealedHandShape';
@@ -517,7 +518,10 @@ export const announceZoneTargets = state => {
         Object.values(state[zoneKey(item.controller,'ManaPool')]||{}).reduce((n,v)=>n+(Number(v)||0),0):0;
       const fits=c=>Number((c.cmc||0)<=budget);
       // EDHREC cluster 245 — a tap (Elder Deep-Fiend) is wasted on a tapped permanent.
-      const ranked=[...candidates].sort((a,b)=>(spec.preferAffordable?fits(b)-fits(a):0)||(spec.action==='tap'?Number(!!a.tapped)-Number(!!b.tapped):0)||
+      // EDHREC cluster 424 — Meren of Clan Nel Toth: a card its counters return to the battlefield first.
+      const counted=spec.elseHandOverCounters?Number(playerCountersOf(state,item.controller)[spec.elseHandOverCounters])||0:null;
+      const returnsToField=c=>Number(counted!==null&&(c.cmc||0)<=counted);
+      const ranked=[...candidates].sort((a,b)=>(counted!==null?returnsToField(b)-returnsToField(a):0)||(spec.preferAffordable?fits(b)-fits(a):0)||(spec.action==='tap'?Number(!!a.tapped)-Number(!!b.tapped):0)||
         (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||
         // EDHREC cluster 302 — the opponent with the most creatures (Geode Rager's goad).
         (spec.preferCreatures?creatureCount(state,b.owner)-creatureCount(state,a.owner):0)||

@@ -6,6 +6,7 @@ import {isEliminated,seatIsHuman,zoneKey,liveSeats,labelFor,findPermanent} from 
 import {applyMutations} from './mutations';
 import {registerResumer} from './resumers';
 import {rankForAi} from './cardPick';
+import {playerCountersOf} from './playerCounters';
 
 // Targets are mandatory at announcement even when returning the card is
 // optional. Celestine's changing limit is read at both rules checkpoints.
@@ -57,6 +58,8 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
  const subtypeOf=card=>String(card?.typeLine||'').split(/\s+[—-]\s+/)[1]||'';
  const named=(list,card)=>list.some(s=>new RegExp(`\\b${s}\\b`,'i').test(subtypeOf(card)));
  return {zone:'graveyard',ownSideOnly:!shape.anyGraveyard,graveyardIdentity:true,graveyardReturn:true,
+  // EDHREC cluster 424 — Meren: an engine seat aims first at a card its counters return to the battlefield.
+  ...(shape.elseHandOverCounters?{elseHandOverCounters:shape.elseHandOverCounters}:{}),
   // EDHREC cluster 326 — "up to one target": none may be chosen; a seat aims at its own card.
   ...(shape.targetMin===0?{min:0,max:1,beneficialTarget:true}:{}),hint:`${words} in ${shape.anyGraveyard?'a':'your'} graveyard`,
   legal:(card,_statics,state,controller)=>{
@@ -125,7 +128,12 @@ const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=
  const current=state.stack?.find(i=>i.instanceId===item.instanceId);
  if(!current)return state;
  const target=targetFor(state,current,ability),source=current.card.originalCard?.name||current.card.name;
- const shape=graveyardReturnShape(ability),destination=shape.destination;
+ const shape=graveyardReturnShape(ability);
+ // EDHREC cluster 424 — Meren of Clan Nel Toth: the battlefield while the
+ // card's mana value is at most the controller's experience counters, the
+ // hand otherwise, read as it resolves.
+ const destination=shape.elseHandOverCounters&&target?(spellManaValue({...target,xValue:0})<=
+  (Number(playerCountersOf(state,current.controller)[shape.elseHandOverCounters])||0)?'battlefield':'hand'):shape.destination;
  const copyable=!!shape.selfCopy&&accept&&!!target&&current.castFrom==='graveyard'&&!current.card.isCopy;
  const candidates=copyable?copyCandidates(state,current,ability,target):[];
  if(copyable&&candidates.length&&copyId===undefined){

@@ -12,7 +12,8 @@ export const groupedTargetSpecs = card => {
     zone:'graveyard',ownSideOnly:true,min:0,max:1,
     hint:shape.distinct?`up to one ${type} card in your graveyard (${index+1} of up to ${shape.types.length})`:`up to one ${type} card in your graveyard`,
     ...(shape.distinct?{distinct:true}:{}),
-    legal:c=>new RegExp(`\\b${type}\\b`,'i').test(c.typeLine || '')
+    // EDHREC cluster 424 — "artifact or enchantment": either type (Faith & Grief).
+    legal:c=>type.split(' or ').some(one=>new RegExp(`\\b${one}\\b`,'i').test(c.typeLine || ''))
   }));
 };
 

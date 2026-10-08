@@ -11200,6 +11200,11 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 424 — Meren of Clan Nel Toth: the targeted creature card
+  // to the battlefield if its mana value is at most its controller's
+  // experience counters, otherwise to the hand (engine/graveyardReturns.js).
+  { const meren = wholeText.match(/^choose target creature card in your graveyard\. If that card['’]s mana value is less than or equal to the number of (\w+) counters you have, return it to the battlefield\. Otherwise, put it into your hand\.?$/i);
+    if (meren) return [{ kind: 'graveyardReturn', filter: 'creature', destination: 'battlefield', elseHandOverCounters: meren[1].toLowerCase(), raw: wholeText }]; }
   // EDHREC cluster 422 — The Skullspore Nexus's Fungus Dinosaur, its base
   // power and toughness the total power of the creatures that died
   // (eventAmount.js).
@@ -12242,8 +12247,10 @@ export const parseEffectAtoms = (right) => {
   const allToHand = wholeText.match(/^return all (creature|artifact|enchantment|instant and sorcery|instant|sorcery|land|planeswalker) cards(?: with power (\d+) or less)? from your graveyard to your hand\.?$/i);
   if (allToHand && / and /i.test(allToHand[1])) return [{ kind: 'graveyardToHandAll', cardTypes: ['instant', 'sorcery'], raw: wholeText }];
   if (allToHand) return [{ kind: 'graveyardToHandAll', cardType: allToHand[1].toLowerCase(), ...(allToHand[2] != null ? { powerMax: Number(allToHand[2]) } : {}), raw: wholeText }];
-  const countedReturn = wholeText.match(/^return up to (two|three|four) target (artifact|enchantment|instant|sorcery|planeswalker|creature|land) cards from your graveyard to your hand\.?$/i);
-  if (countedReturn) return [{kind:'groupedGraveyardReturn',types:Array(toCount(countedReturn[1])).fill(countedReturn[2].toLowerCase()),distinct:true,raw:wholeText}];
+  // EDHREC cluster 424 — and two types, either one (Faith & Grief's "artifact
+  // and/or enchantment cards"): each group admits both (groupedTargets.js).
+  const countedReturn = wholeText.match(/^return up to (two|three|four) target (artifact|enchantment|instant|sorcery|planeswalker|creature|land)(?: and\/or (artifact|enchantment|instant|sorcery|planeswalker|creature|land))? cards from your graveyard to your hand\.?$/i);
+  if (countedReturn) return [{kind:'groupedGraveyardReturn',types:Array(toCount(countedReturn[1])).fill(countedReturn[3] ? `${countedReturn[2].toLowerCase()} or ${countedReturn[3].toLowerCase()}` : countedReturn[2].toLowerCase()),distinct:true,raw:wholeText}];
   // EDHREC cluster 109 — Agadeem's Awakening: "Return from your graveyard to
   // the battlefield any number of target creature cards that each have a
   // different mana value X or less." A graveyard X session on the cast flow
