@@ -10,7 +10,33 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.78.0 — Wraths and Wellsprings** brings counter payoffs (Shalai and
+Version **0.79.0 — Prepare and Proliferate** brings granted activated
+abilities (The Odd Acorn Gang, Squirrel Nest, Rain of Filth, Retraction Helix,
+Song of Freyalise, The Grand Evolution, Skittering Invasion, Spawning Bed);
+prepare (Studious First-Year, Void Extrapolator, Theorix Metamage, Emeritus of
+Woe, Grave Researcher, Scheming Silvertongue, Harmonized Trio); doubles and
+twice (Vorel of the Hull Clade, Aetheric Amplifier, The Millennium Calendar,
+Doubling Cube, Surgehacker Mech, Banquet Guests, Junk Winder, Neriv, Heart of
+the Storm); amounts sized by a creature (Berserk, Ancestral Anger, Thickest in
+the Thicket, Shadowheart, Dark Justiciar, Otepec Huntmaster, Brallin, Skyshark
+Rider, Iron Spider, Stark Upgrade); pumps until end of turn (Charix, the
+Raging Isle, Jazal Goldmane, Bladewing the Risen, Devilish Valet, Might of the
+Meek, Hidden Hideout, Secluded Starforge); one-line spells and abilities
+(Aether Gale, Argoth, Sanctum of Nature, Reckoner's Bargain, Restless Cottage,
+Lembas, Ghostway, Barkform Harvester, Open the Vaults, Children of Korlis,
+Noxious Ghoul, Roadside Reliquary); counted and conditional amounts (Goblin
+War Strike, Galvanic Blast, Psychotic Fury, Cerulean Wisps, Labyrinth of
+Skophos, Kaya, Geist Hunter); keyword actions by the count (Spymaster's Vault,
+Raffine, Scheming Seer, Maester Seymour, Avenger of the Fallen, Tromell,
+Seymour's Butler, Warden of the Grove, Serum Snare, Contaminant Grafter);
+named and chosen tokens (Michelangelo, Weirdness to 11, The Ooze, Mutable
+Explorer, Overlord of the Hauntwoods, Transmutation Font, Increasing Devotion,
+Fade from History, Fractured Identity); and attachments and animations (Sword
+of the Squeak, Shielded by Faith, Blacksmith's Talent, The Aetherspark, Mech
+Hangar, Peacewalker Colossus, Ajani's Chosen) ([release
+notes](docs/milestones/prepare-and-proliferate-0790.md)).
+
+Version 0.78.0 — Wraths and Wellsprings brought counter payoffs (Shalai and
 Hallar, Wildwood Scourge, Nest of Scarabs, Hapatra, Vizier of Poisons, Obelisk
 Spider, Flourishing Defenses, Rikku, Resourceful Guardian); mill payoffs
 (Hedge Shredder, Colossal Grave-Reaver, Sidisi, Brood Tyrant, Glowing One,
@@ -329,9 +355,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.78.0 includes Commander rules clusters 109–378, the card menu, the
+Version 0.79.0 includes Commander rules clusters 109–388, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/wraths-and-wellsprings-0780.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/prepare-and-proliferate-0790.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

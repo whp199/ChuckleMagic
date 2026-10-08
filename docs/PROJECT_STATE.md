@@ -1,5 +1,22 @@
 # ChuckleMagic — Project State
 
+**Release 0.79.0 — Prepare and Proliferate (2026-10-08).** [The release
+notes](milestones/prepare-and-proliferate-0790.md): clusters 379 (granted
+activated abilities), 380 (prepare), 381 (doubles and twice), 382 (amounts
+sized by a creature), 383 (pumps until end of turn), 384 (one-line spells and
+abilities), 385 (counted and conditional amounts), 386 (keyword actions by the
+count), 387 (named and chosen tokens) and 388 (attachments and animations).
+Validation: 16,644 passing tests plus one expected failure across 945 files.
+All twenty browser flows pass; every cluster's four-seat Practice game passed
+with zero stalls or validator refusals. Lint has no errors and one existing
+hook warning; build and included-precon checks pass. The coverage comparisons
+have no card or ability regressions. The top 5,000 goes from 4,400 to 4,442
+executable buckets and from 8,895 to 8,984 served rows. The fixed top 1,000
+has 995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000
+has 2,810/3,000 and 5,552/5,900; the presets 547/553 and 988/993; the supplied
+corpus 303/310 and 558/583. Publication status is in release/STATUS-0.79.0.md.
+Next: clusters 389–398 toward 0.80.0.
+
 **Development checkpoint after 0.78.0: cluster 388 — Attachments and
 animations (2026-10-08).**
 [The milestone](milestones/edhrec-attachments-388.md): An Equipment onto an
