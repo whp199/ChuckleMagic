@@ -1034,7 +1034,9 @@ const isLandEntryOwned = card => isLand(card) && (
 // removal. Vanishing → time counters, fading → fade counters. The sacrifice
 // half ("when the last is removed, sacrifice") runs as a stack trigger so the
 // player sees it resolve; physical removal happens here so `dies` fires.
-const VANISH_RE = /\bvanishing\s+(\w+)/i;
+// EDHREC cluster 394 — and the bare keyword line whose counters another
+// ability puts (Out of Time: "Vanishing (At the beginning of your upkeep, …)").
+const VANISH_RE = /\bvanishing\s+(\w+)|(?:^|\n)\s*vanishing\s*(?:\(|\n|$)/i;
 const FADE_RE = /\bfading\s+(\w+)/i;
 
 const vanishingSpec = (card) => {

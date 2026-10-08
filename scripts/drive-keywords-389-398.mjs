@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster389';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393'] });
+const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393', 'edhrec-phasing-394'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -143,4 +143,28 @@ try {
   assert.ok(s.aiBattlefield.some(c => c.name === 'Grizzly Bears'), 'the Bears stay');
   await shot('393-mob-rule');
   console.log("PASS 393b: Mob Rule — the human takes the AI's Craw Wurm, power 4 or greater, and leaves its Grizzly Bears.");
+
+  // 394a — Oubliette: the human's Oubliette holds the AI's Hill Giant out.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Oubliette'], battlefield: [], mana: { B: 2, C: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("cast('Oubliette')");
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`!s.stack.length&&!p&&(s.aiPhasedOut||[]).some(c=>c.name==='Hill Giant')`, 'the Giant held out');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiPhasedOut.find(c => c.name === 'Hill Giant')?.phasedOutUntil, 'held until Oubliette leaves');
+  await shot('394-oubliette');
+  console.log("PASS 394a: Oubliette — the human's Oubliette holds the AI's Hill Giant out until it leaves.");
+
+  // 394b — Out of Time: every creature untaps and is held out, and the
+  // enchantment gets a time counter for each.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Out of Time'], battlefield: ['Grizzly Bears'], mana: { W: 2, C: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("cast('Out of Time')");
+  await t.progress(`!s.stack.length&&!p&&(s.aiPhasedOut||[]).some(c=>c.name==='Hill Giant')&&(s.playerPhasedOut||[]).some(c=>c.name==='Grizzly Bears')`, 'both held out');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Out of Time')?.counters?.time || 0), 2, 'two time counters');
+  await shot('394-out-of-time');
+  console.log("PASS 394b: Out of Time — the human's Grizzly Bears and the AI's Hill Giant are held out, two time counters on it.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

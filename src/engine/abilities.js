@@ -10077,6 +10077,9 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 394 — "Up to X target creatures phase out." (March of
+  // Swirling Mist): the fixed-target session, the spell's X chosen first.
+  if (/^up to X target creatures phase out\.?$/i.test(sentence)) return [{ kind: 'fixedTargets', action: 'phaseOut', types: ['creature'], min: 0, max: 'X', raw: sentence }];
   // EDHREC cluster 393 — the riders on a steal "until end of turn": Coercive
   // Recruiter's "Until end of turn, it gains haste and becomes a Pirate in
   // addition to its other types." and Flayer of Loyalties' "Until end of
@@ -11472,6 +11475,15 @@ export const parseEffectAtoms = (right) => {
   // end of turn and hasty (the caster's own untapped and hasty too).
   if(/^untap all creatures and gain control of them until end of turn\. They gain haste until end of turn\.?$/i.test(wholeText))
     return [{kind:'threatenAll',filter:'creature',raw:wholeText}];
+  // EDHREC cluster 394 — Oubliette: "target creature phases out until this
+  // enchantment leaves the battlefield. Tap that creature as it phases in
+  // this way." — held out while the source stays (engine/phasing.js).
+  { const held=wholeText.match(/^target (creature|nonland permanent|permanent) phases out until (?:this (?:enchantment|artifact|creature|permanent)|~) leaves the battlefield(\. Tap that (?:creature|permanent) as it phases in this way)?\.?$/i);
+    if(held)return [{kind:'phaseOut',target:`target ${held[1].toLowerCase()}`,untilSourceLeaves:true,...(held[2]?{tapOnReturn:true}:{}),raw:wholeText}]; }
+  // EDHREC cluster 394 — Out of Time: every creature untapped, then held out
+  // until the enchantment leaves, a time counter on it for each.
+  if(/^untap all creatures, then those creatures phase out until (?:this enchantment|~) leaves the battlefield\. Put a time counter on (?:this enchantment|~) for each creature that phased out this way\.?$/i.test(wholeText))
+    return [{kind:'phaseOutAllCreaturesUntil',untap:true,timeCounters:true,raw:wholeText}];
   // EDHREC cluster 393 — Mob Rule's modes: the creatures by power.
   { const mob=wholeText.match(/^gain control of all creatures with power (\d+) or (greater|less) until end of turn\. Untap those creatures\. They gain haste until end of turn\.?$/i);
     if(mob)return [{kind:'threatenAll',filter:'creature',power:/^greater$/i.test(mob[2])?{min:Number(mob[1])}:{max:Number(mob[1])},raw:wholeText}]; }
@@ -12925,6 +12937,8 @@ const parseCounterFilter = (what) => {
 
 // "As an additional cost to cast this spell, discard a card."
 // Wizards also prints "…to cast this ability" and names the card outright.
+// EDHREC cluster 394 — the most cards a March offers to pitch.
+const MARCH_MAX_PITCH = 5;
 const ADDITIONAL_COST_RE =
   /^as an additional cost to (?:cast|activate) (?:this spell|this ability|.+?),\s*(.+)$/i;
 
@@ -13830,6 +13844,20 @@ const classifyClause = (clause, card, index) => {
       effects:[],timing:null,targetSpec:null,confidence:'exact'
     };
     const text = additional[1].trim().replace(/\.$/, '');
+    // EDHREC cluster 394 — the Marches: "you may exile any number of blue
+    // cards from your hand. This spell costs {2} less to cast for each card
+    // exiled this way." A choice of how many (none is the declined branch an
+    // engine seat names by default), each branch the cards of the colour
+    // pitched from the hand and their reduction (additionalCastManaCost).
+    const march = text.match(/^you may exile any number of (white|blue|black|red|green) cards from your hand\.\s*This spell costs \{(\d+)\} less to cast for each card exiled this way$/i);
+    if (march) {
+      const color = march[1].toLowerCase(), per = Number(march[2]);
+      const options = Array.from({ length: MARCH_MAX_PITCH + 1 }, (_, n) => n === 0 ? [] : [{ kind: 'pitchExile', count: n, color }, { kind: 'costReduction', amount: per * n }]);
+      return { ...base, kind: 'additionalCost', keyword: 'march',
+        costs: [{ kind: 'choice', march: true, declined: 0, options,
+          labels: options.map((_, n) => n === 0 ? `Don't exile ${color} cards` : `Exile ${n} ${color} card${n === 1 ? '' : 's'} from your hand (costs {${per * n}} less)`) }],
+        effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+    }
     // EDHREC cluster 238 — "you may collect evidence N": a choice like
     // bargain's (engine/evidence.js); "This spell costs {N} less to cast if
     // evidence was collected" rides the collect branch.
@@ -24595,8 +24623,32 @@ export const toMutations = (ability, ctx = {}) => {
       // ADD_COUNTER rule); "It phases out" is the sentence before it's target.
       case 'phaseOut':
         if (e.all) out.push({ type: 'PHASE_OUT', all: controller, sourceName: sourceCard?.name });
+        // EDHREC cluster 394 — Oubliette: held while its source stays; a
+        // source already gone ends the duration before it starts.
+        else if (targetId && e.untilSourceLeaves) {
+          const self = sourceCard?.originalCard || sourceCard;
+          const live = state && self ? findPermanent(state, self.instanceId) : null;
+          if (!live || (live.card.enteredAt ?? null) !== (self.enteredAt ?? null)) { out.push({ type: 'LOG_MESSAGE', message: `"${self?.name || 'The source'}" has left the battlefield — nothing phases out.` }); break; }
+          out.push({ type: 'PHASE_OUT', cardIds: [targetId], sourceName: sourceCard?.name,
+            until: { sourceId: live.card.instanceId, sourceEnteredAt: live.card.enteredAt ?? null, sourceName: live.card.name, ...(e.tapOnReturn ? { tap: true } : {}) } });
+        }
         else if (targetId) out.push({ type: 'PHASE_OUT', cardIds: targetIds.length > 0 ? targetIds : [targetId], sourceName: sourceCard?.name });
         break;
+      // EDHREC cluster 394 — Out of Time: the untap, the held phase-out
+      // (none if the enchantment is already gone) and a time counter for each.
+      case 'phaseOutAllCreaturesUntil': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        const ids = allOf(state, 'Battlefield').filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).map(c => c.instanceId);
+        if (e.untap) ids.forEach(id => out.push({ type: 'TAP_UNTAP_CARD', cardId: id, tapped: false }));
+        const self = sourceCard?.originalCard || sourceCard;
+        const live = self ? findPermanent(state, self.instanceId) : null;
+        if (!live || (live.card.enteredAt ?? null) !== (self.enteredAt ?? null)) { out.push({ type: 'LOG_MESSAGE', message: `"${self?.name || 'The source'}" has left the battlefield — nothing phases out.` }); break; }
+        if (!ids.length) break;
+        out.push({ type: 'PHASE_OUT', cardIds: ids, sourceName: live.card.name, until: { sourceId: live.card.instanceId, sourceEnteredAt: live.card.enteredAt ?? null, sourceName: live.card.name } });
+        if (e.timeCounters) out.push({ type: 'ADD_COUNTER', cardId: live.card.instanceId, counterType: 'time', amount: ids.length });
+        break;
+      }
       case 'phaseOutIt':
         if (targetId) out.push({ type: 'PHASE_OUT', cardIds: [targetId], sourceName: sourceCard?.name });
         break;

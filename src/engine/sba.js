@@ -29,6 +29,7 @@ import { isInstructionParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
 import { syncPrepared } from './prepare';
 import {settleLinkedControl} from './linkedControl';
+import {settleLinkedPhasing} from './phasing';
 import { sweepControlAuras, controlAuraLost } from './controlAuras';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import {deathDestination,deathExileCard} from './deathDestination';
@@ -533,6 +534,8 @@ export const runStateBasedActions = (state,ctx={}) => {
   // creature to lethal. Cap iterations to avoid pathological loops.
   for (let i = 0; i < 8; i++) {
     updated = settleLinkedControl(updated);
+    // EDHREC cluster 394 — a permanent held out until its source leaves (Oubliette).
+    updated = settleLinkedPhasing(updated);
     updated = updateCityBlessing(updated);
     // EDHREC cluster 380 — prepared permanents and their castable copies (engine/prepare.js).
     updated = syncPrepared(updated);

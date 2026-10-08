@@ -3726,7 +3726,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
           const res = mut.all
             ? phaseOutAllOf(withLogs, asSeat(mut.all, 'player'))
-            : phaseOutPermanents(withLogs, mut.cardIds || (mut.cardId ? [mut.cardId] : []));
+            : phaseOutPermanents(withLogs, mut.cardIds || (mut.cardId ? [mut.cardId] : []), mut.until ? { until: mut.until } : undefined);
           updated = res.state;
           const map=computeStatics(withLogs);
           for(const source of allOf(withLogs,'Battlefield').filter(c=>!findPermanent(updated,c.instanceId))){

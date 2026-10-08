@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.79.0: cluster 394 — Phasing and the Marches
+(2026-10-08).** [The milestone](milestones/edhrec-phasing-394.md): the Marches
+offer to exile cards of their colour from the hand for {2} less each, March of
+Swirling Mist phases out up to X creatures, Oubliette holds a creature out
+until it leaves and returns it tapped, and Out of Time holds every creature
+out under a vanishing enchantment with a time counter for each. Top 3,000
+2,811 → 2,812 executable, 5,555 → 5,556 served rows; top 5,000 4,458 → 4,460
+and 9,012 → 9,014. 16,744 passing tests plus one expected failure across 951
+files; the browser drive and a four-seat Practice game (102 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+395.
+
 **Development checkpoint after 0.79.0: cluster 393 — Control changes
 (2026-10-08).** [The milestone](milestones/edhrec-control-393.md): Sower of
 Temptation keeps a stolen creature while it remains on the battlefield,
