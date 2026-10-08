@@ -245,6 +245,10 @@ const DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP =
   /^if a source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus an amount of damage equal to the number of ([a-z]+) counters on this (?:enchantment|artifact|creature|permanent) instead\.?$/i;
 const DAMAGE_DOUBLE_FROM_OWN_COUNTERED =
   /^if a creature you control with a \+1\/\+1 counter on it would deal damage to a permanent or player, it deals double that damage instead\.?$/i;
+// EDHREC cluster 381 — Neriv, Heart of the Storm: a creature its controller
+// controls that entered the battlefield this turn.
+const DAMAGE_DOUBLE_FROM_OWN_ENTERED =
+  /^if a creature you control that entered this turn would deal damage, it deals twice that much damage instead\.?$/i;
 // EDHREC cluster 302 — The Sound of Drums: the Aura's host, combat damage only.
 const DAMAGE_DOUBLE_FROM_HOST_COMBAT =
   /^if enchanted creature would deal combat damage to a permanent or player, it deals double that damage instead\.?$/i;
@@ -551,6 +555,8 @@ export const collectReplacements = (state) => {
       }
       if (lineOf(text, DAMAGE_DOUBLE_FROM_OWN_COUNTERED)) out.push({ id: `${source.instanceId}:dmgDoubleCountered`, source: source.name, side,
         sourceInstanceId: source.instanceId, event: 'damage', mode: 'multiply', factor: 2, scope: 'fromOwnCreaturesWithPlusCounter' });
+      if (lineOf(text, DAMAGE_DOUBLE_FROM_OWN_ENTERED)) out.push({ id: `${source.instanceId}:dmgDoubleEntered`, source: source.name, side,
+        sourceInstanceId: source.instanceId, event: 'damage', mode: 'multiply', factor: 2, scope: 'fromOwnCreaturesEnteredThisTurn' });
       if (source.attachedTo && lineOf(text, DAMAGE_DOUBLE_FROM_HOST_COMBAT)) out.push({ id: `${source.instanceId}:dmgDoubleHost`, source: source.name, side,
         sourceInstanceId: source.instanceId, event: 'damage', mode: 'multiply', factor: 2, scope: 'fromHost', hostId: source.attachedTo, combatOnly: true });
       if (source.attachedTo && lineOf(text, DAMAGE_DOUBLE_FROM_EQUIPPED)) out.push({ id: `${source.instanceId}:dmgDoubleEquipped`, source: source.name, side,
@@ -762,6 +768,11 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
       case 'toHostFromOtherCreatures':
         return event.targetKind === 'permanent' && event.targetCard?.instanceId === r.hostId && !!event.sourceCard &&
           event.sourceCard.instanceId !== r.hostId && /creature/i.test(effectiveTypeLine(event.sourceCard, state && computeStatics(state)));
+      case 'fromOwnCreaturesEnteredThisTurn': {
+        if (event.sourceSide !== r.side || !event.sourceCard || !state) return false;
+        const src = findPermanent(state, event.sourceCard.instanceId)?.card || event.sourceCard;
+        return /creature/i.test(effectiveTypeLine(src, computeStatics(state))) && src.enteredTurn === turnOrdinal(state);
+      }
       case 'fromOwnCreaturesWithPlusCounter': {
         if (event.sourceSide !== r.side || !event.sourceCard) return false;
         const live = state ? findPermanent(state, event.sourceCard.instanceId)?.card : null;
@@ -1483,7 +1494,7 @@ export const hasReplacementEffect = (card) => {
     selfWords(text, card).split('\n').some(line => REDIRECT_TO_HOST.test(line.trim()) || REDIRECT_TO_SELF.test(line.trim()) || KEEPS_DAMAGE_LINE.test(line.trim())) ||
     DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text) ||
     DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP.test(text) || DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP.test(text) ||
-    [DAMAGE_DOUBLE_ANY, DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP, DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP, DAMAGE_DOUBLE_FROM_OWN_COUNTERED, DAMAGE_DOUBLE_FROM_HOST_COMBAT, DAMAGE_RAISE_TO_POWER,
+    [DAMAGE_DOUBLE_ANY, DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP, DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP, DAMAGE_DOUBLE_FROM_OWN_COUNTERED, DAMAGE_DOUBLE_FROM_OWN_ENTERED, DAMAGE_DOUBLE_FROM_HOST_COMBAT, DAMAGE_RAISE_TO_POWER,
       DAMAGE_DOUBLE_FROM_EQUIPPED, DAMAGE_DOUBLE_FROM_EQUIPPED_COMBAT, DAMAGE_DOUBLE_TO_EQUIPPED_COMBAT]
       .some(re => !!lineOf(text, re)) ||
     text.split('\n').some(line => !!lifeLossDoublerOf(line.trim()));

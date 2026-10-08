@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster379';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380'] });
+const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -72,4 +72,30 @@ try {
   assert.ok(!s.playerGraveyard.some(c => c.name === 'Demonic Tutor'), 'the copy ceased to exist');
   await shot('380-emeritus');
   console.log("PASS 380b: Emeritus of Woe — it enters prepared, and the human's copy of Demonic Tutor finds Hill Giant.");
+  // 381a — Vorel of the Hull Clade: the human doubles the two +1/+1 counters
+  // and the shield counter on their Grizzly Bears.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Vorel of the Hull Clade', { name: 'Grizzly Bears', counters: { '+1/+1': 2, shield: 1 } }], mana: { G: 1, U: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Vorel of the Hull Clade");');
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();return p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||!!window.__chuckle.state.stack.length;`, 8000, 'the Vorel target');
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.counters?.['+1/+1']||0)===4`, 'the doubled counters');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.counters?.shield || 0), 2, 'the shield counter doubled');
+  await shot('381-vorel');
+  console.log("PASS 381a: Vorel of the Hull Clade — the human doubles their Grizzly Bears' two +1/+1 counters and its shield counter.");
+
+  // 381b — Surgehacker Mech: with Smuggler's Copter beside it, the human's
+  // Mech deals 4 damage, twice their two Vehicles, to the AI's Hill Giant.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Surgehacker Mech'], battlefield: ["Smuggler's Copter"], mana: { R: 1, C: 4 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("cast('Surgehacker Mech')");
+  await t.progress(`window.__chuckle.do.prompt()?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the Mech target');
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Hill Giant')`, 'the dead Giant');
+  s = await t.raw(); t.noFallback(s);
+  await shot('381-surgehacker');
+  console.log("PASS 381b: Surgehacker Mech — the human's Mech deals 4 damage, twice their two Vehicles, to the AI's Hill Giant.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.78.0: cluster 381 — Doubles and twice
+(2026-10-08).** [The milestone](milestones/edhrec-doubles-381.md): Counter
+doublers on a target, on a player and on the source by name (Vorel of the Hull
+Clade, Aetheric Amplifier, The Millennium Calendar), Doubling Cube's mana,
+damage twice a count (Surgehacker Mech), affinity for Foods and tokens whose
+reduction pays down X (Banquet Guests, Junk Winder) and Neriv's doubled damage
+from creatures that entered this turn. Top 3,000 5,545 → 5,546 served rows
+(2,809 executable, unchanged); top 5,000 4,407 → 4,411 and 8,918 → 8,925.
+16,473 passing tests plus one expected failure across 938 files; the browser
+drive and a four-seat Practice game (265 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 382.
+
 **Development checkpoint after 0.78.0: cluster 380 — Prepare (2026-10-08).**
 [The milestone](milestones/edhrec-prepare-380.md): Secrets of Strixhaven's
 prepare cards: a prepared creature's controller may cast a copy of its spell,

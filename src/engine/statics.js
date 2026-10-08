@@ -4638,7 +4638,11 @@ export const costAdjustmentFor = (spell, state, side) => {
  */
 export const adjustCost = (cost, delta) => {
   if (!cost || !delta) return cost;
-  return { ...cost, generic: Math.max(0, (cost.generic || 0) + delta) };
+  const generic = (cost.generic || 0) + delta;
+  // EDHREC cluster 381 — a reduction past the printed generic still reduces
+  // the X the caster chooses, which is part of the total cost (CR 601.2f):
+  // Banquet Guests' affinity for Foods. The solver spends it against X.
+  return { ...cost, generic: Math.max(0, generic), ...(generic < 0 && cost.x > 0 ? { xReduction: (cost.xReduction || 0) - generic } : {}) };
 };
 
 // 0.4.4 A3 — a reduction printed on the SPELL ITSELF, scaling with a board
@@ -4683,7 +4687,10 @@ const AFFINITY_COUNTERS = {
   forests: (c) => /\bforest\b/.test(typeOf(c)),
   // EDHREC cluster 335 — "Affinity for Slivers" (Thrumming Hivepool), a
   // changeling counted too.
-  slivers: (c) => /\bsliver\b/.test(typeOf(c)) || (c?.keywords || []).some(k => /^changeling$/i.test(k))
+  slivers: (c) => /\bsliver\b/.test(typeOf(c)) || (c?.keywords || []).some(k => /^changeling$/i.test(k)),
+  // EDHREC cluster 381 — Banquet Guests' Foods and Junk Winder's tokens.
+  foods: (c) => /\bfood\b/.test(typeOf(c)),
+  tokens: (c) => !!c?.isToken || /^token\b/.test(typeOf(c))
 };
 
 const typeOf = (c) => String(c?.typeLine || '').toLowerCase();

@@ -276,7 +276,7 @@ export const completeManaCost = (cost) => {
 
 /** Total number of mana a parsed cost demands (X counted at the value given). */
 export const totalManaCost = (cost, xValue = 0) =>
-  cost.generic + cost.hybrid.length + (cost.phyrexian || []).length + cost.x * xValue +
+  cost.generic + cost.hybrid.length + (cost.phyrexian || []).length + Math.max(0, cost.x * xValue - (cost.xReduction || 0)) +
   MANA_COLORS.reduce((sum, c) => sum + cost.pips[c], 0);
 
 /** Renders a parsed cost back to "{2}{G}{G}" style text for logs/UI. */
@@ -1269,7 +1269,8 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
 
   const attempt = (hybridColors, bluePips = {}) => {
     const demandPips = { ...cost.pips };
-    let genericDemand = cost.generic + cost.x * xValue;
+    // EDHREC cluster 381 — less any reduction the printed generic could not absorb (statics.js adjustCost).
+    let genericDemand = cost.generic + Math.max(0, cost.x * xValue - (cost.xReduction || 0));
     let lifeToPay = 0;
     hybridColors.forEach(color => {
       if (String(color).startsWith('LIFE:')) lifeToPay += 2;
@@ -1654,7 +1655,8 @@ export const addCosts = (a, b) => {
     pips: { ...a.pips },
     hybrid: [...a.hybrid, ...b.hybrid],
     phyrexian: [...(a.phyrexian || []), ...(b.phyrexian || [])],
-    x: a.x + b.x
+    x: a.x + b.x,
+    ...((a.xReduction || b.xReduction) ? { xReduction: (a.xReduction || 0) + (b.xReduction || 0) } : {})
   };
   MANA_COLORS.forEach(c => { sum.pips[c] = a.pips[c] + b.pips[c]; });
   return sum;

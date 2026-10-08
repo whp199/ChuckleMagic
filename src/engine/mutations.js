@@ -502,12 +502,13 @@ export const seedEnterCountersX = (card, state, side) => {
     const x = Number.isSafeInteger(card.entryX) ? Math.max(0, card.entryX) : 0;
     return x > 0 ? { ...card, counters: { ...normalizeCounters(card), '+1/+1': (normalizeCounters(card)['+1/+1'] || 0) + x } } : card;
   }
-  const plain = String(card.rulesText || '').match(/enters(?:\s+the\s+battlefield)?\s+with\s+x\s+([\w+/\-']+?)\s+counters?\s+on\s+it\.?(?:\n|$)/i);
+  // EDHREC cluster 381 — and "twice X" (Banquet Guests).
+  const plain = String(card.rulesText || '').match(/enters(?:\s+the\s+battlefield)?\s+with\s+(twice\s+)?x\s+([\w+/\-']+?)\s+counters?\s+on\s+it\.?(?:\n|$)/i);
   if (plain) {
-    const x = Number.isSafeInteger(card.entryX) ? Math.max(0, card.entryX) : 0;
+    const x = (Number.isSafeInteger(card.entryX) ? Math.max(0, card.entryX) : 0) * (plain[1] ? 2 : 1);
     if (x <= 0) return card;
     const counters = { ...normalizeCounters(card) };
-    counters[plain[1]] = (counters[plain[1]] || 0) + x;
+    counters[plain[2]] = (counters[plain[2]] || 0) + x;
     return { ...card, counters };
   }
   // EDHREC cluster 128 — "Ulamog enters with a number of +1/+1 counters on it

@@ -395,6 +395,13 @@ export const parseXDescriptor = (definition) => {
     const of = parseXDescriptor(plus[2]);
     return of && Number.isFinite(toCount(plus[1])) ? { kind: 'plus', of, n: toCount(plus[1]) } : null;
   }
+  // EDHREC cluster 381 — "twice the number of creatures you control" (Thraben
+  // Charm, Surgehacker Mech): this vocabulary's own size, scaled.
+  const scaled = t.match(/^(twice|three times) (.+)$/i);
+  if (scaled) {
+    const of = parseXDescriptor(scaled[2]);
+    return of ? { kind: 'scaled', of, factor: /^twice$/i.test(scaled[1]) ? 2 : 3 } : null;
+  }
   const halved = t.match(/^half (.+?), rounded (up|down)$/i);
   if (halved) {
     const of = parseXDescriptor(halved[1]);
@@ -979,6 +986,10 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     case 'plus': {
       const n = resolveXAmount(xFrom.of, { state, controller, sourceCard, targetId, subject, costPaid, subjectSide, xValue, casualties, eventAmount });
       return Number.isFinite(n) ? n + xFrom.n : null;
+    }
+    case 'scaled': {
+      const n = resolveXAmount(xFrom.of, { state, controller, sourceCard, targetId, subject, costPaid, subjectSide, xValue, casualties, eventAmount });
+      return Number.isFinite(n) ? Math.max(0, n) * xFrom.factor : null;
     }
     case 'half': {
       const n = resolveXAmount(xFrom.of, { state, controller, sourceCard, targetId, subject, costPaid, subjectSide, xValue, casualties, eventAmount });
@@ -4070,9 +4081,10 @@ const EFFECT_TEMPLATES = [
     // condition word, so an intervening "if …, this Class deals" (Alchemist's
     // Talent) stays unread rather than losing its condition.
     // EDHREC cluster 273 — and "target creature an opponent controls" (Summon: Esper Ramuh).
-    re: /^(?!(?:if|when|whenever|unless|as long as)\b)(?:[\w'-]+(?: [\w'-]+)* )?deals? damage equal to (.+?) to (target creature or planeswalker|target creature an opponent controls|target creature you don['’]t control|target creature|target planeswalker|target player|target opponent|each opponent)\.?$/i,
+    // EDHREC cluster 381 — and "target creature or planeswalker an opponent controls" (Surgehacker Mech).
+    re: /^(?!(?:if|when|whenever|unless|as long as)\b)(?:[\w'-]+(?: [\w'-]+)* )?deals? damage equal to (.+?) to (target creature or planeswalker an opponent controls|target creature or planeswalker|target creature an opponent controls|target creature you don['’]t control|target creature|target planeswalker|target player|target opponent|each opponent)\.?$/i,
     build: (m) => {
-      if (/^twice\b|that player controls/i.test(m[1])) return { kind: 'unparsed' };
+      if (/that player controls/i.test(m[1])) return { kind: 'unparsed' };
       const xFrom = parseXDescriptor(m[1].trim());
       return xFrom ? { kind: 'damage', amount: 'X', xFrom, target: m[2] } : { kind: 'unparsed' };
     }
@@ -4174,6 +4186,19 @@ const EFFECT_TEMPLATES = [
     build: m => /^target/i.test(m[1]) ? {kind:'doubleCounters',scope:'thatTarget',target:'target creature'}
       : ({kind:'doubleCounters',scope:/^each/i.test(m[1])?'ownCreatures':/^that/i.test(m[1])?'thatTarget':/^enchanted/i.test(m[1])?'host':'self'})
   },
+  // EDHREC cluster 381 — every kind of counter doubled: on a target (Vorel of
+  // the Hull Clade, Aetheric Amplifier) and a player's own (Aetheric
+  // Amplifier's second mode); and one kind on the permanent itself (The
+  // Millennium Calendar's time counters).
+  {
+    re: /^double the number of each kind of counter on target ((?:artifact|creature|land|enchantment|planeswalker|permanent)(?:, (?:artifact|creature|land|enchantment|planeswalker))*(?:,? or (?:artifact|creature|land|enchantment|planeswalker))?)\.?$/i,
+    build: m => ({ kind: 'doubleCounters', scope: 'thatTarget', target: m[1].toLowerCase(), allKinds: true })
+  },
+  { re: /^double the number of each kind of counter you have\.?$/i, build: () => ({ kind: 'doublePlayerCounters' }) },
+  { re: /^[Dd]ouble the number of ([a-z]+) counters on (this (?:artifact|creature|enchantment|permanent)|~|[A-Z][\w'’,-]*(?: [A-Z][\w'’,-]*)*)\.?$/,
+    build: m => ({ kind: 'doubleCounters', scope: 'self', counterType: m[1].toLowerCase(), ...(/^(?:this |~)/.test(m[2]) ? {} : { subjectName: m[2] }) }) },
+  // EDHREC cluster 381 — Doubling Cube: "Double the amount of each type of unspent mana you have."
+  { re: /^double the amount of each type of unspent mana you have\.?$/i, build: () => ({ kind: 'doubleManaPool' }) },
   // EDHREC cluster 179 — any count and kind (Contagion Engine's "a -1/-1
   // counter on each creature target player controls").
   {
@@ -14716,7 +14741,10 @@ const groupModalClauses = (clauses) => {
     const controlsBonus = head.match(MODAL_HEAD_CONTROLS_RE);
     const bonusCount = controlsBonus ? parseCountPhrase(`${controlsBonus[2]}s you control`) : null;
     const withBonus = controlsBonus && bonusCount ? controlsBonus : null;
-    const asAbility = (!plain && !withCommander && !repeat && !withBonus) ? head.match(MODAL_ABILITY_HEAD_RE) : null;
+    // EDHREC cluster 381 — "{4}, {T}: Choose one. Activate only as a sorcery." (Aetheric Amplifier).
+    const sorceryHead = typeof head === 'string' && /:\s*choose [^.]+\.\s+activate only as a sorcery\.?$/i.test(head.trim())
+      ? head.trim().replace(/\.\s+activate only as a sorcery\.?$/i, ' —') : null;
+    const asAbility = (!plain && !withCommander && !repeat && !withBonus) ? (sorceryHead || head).match(MODAL_ABILITY_HEAD_RE) : null;
     if (!plain && !withCommander && !repeat && !withBonus && !asAbility) { out.push(head); continue; }
 
     const modes = [];
@@ -14741,6 +14769,7 @@ const groupModalClauses = (clauses) => {
       ...(/^up to\b/i.test(matched[asAbility ? 3 : 1] || '') ? { upTo: true } : {}),
       bothIfCommander: !!withCommander,
       ...(asAbility?.[4]?{modeOncePerTurn:true,...(!/this turn/i.test(asAbility[4])?{modeOnceEver:true}:{})}:{}),
+      ...(sorceryHead && asAbility ? { sorceryOnly: true } : {}),
       modes
     });
     i = j - 1;
@@ -15018,6 +15047,8 @@ const compilePrintedAbilities = (card) => {
       const invalidSelf=['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf','delayedBounceSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
         // EDHREC cluster 182 — "Exile Nezahal": only the card's own name.
         e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
+        // EDHREC cluster 381 — The Millennium Calendar's own time counters, by its name only.
+        e.kind==='doubleCounters'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
         // EDHREC cluster 183 — Alesha's power: its own.
         e.kind==='graveyardReturn'&&e.maxManaValue==='sourcePower'&&!/^this creature$/i.test(e.subjectName||'')&&!namesCard(e.subjectName,card);
       const death=e.kind==='returnDepartedSelf'&&e.transformed&&/^when (.+?) dies$/i.exec(a.trigger||'');
@@ -15395,7 +15426,7 @@ const classifyModal = (clause, card, index) => {
       const costs = parseCostAtoms(clause.condition.slice(0, colon), card);
       if (costs) {
         return {
-          ...base, kind: 'activated', costs, timing: 'instant',
+          ...base, kind: 'activated', costs, timing: clause.sorceryOnly ? 'sorcery' : 'instant',
           effectText: clause.raw
         };
       }
@@ -21768,10 +21799,16 @@ export const toMutations = (ability, ctx = {}) => {
             (c.enteredAt ?? null) === (sourceCard?.enteredAt ?? null));
         let placed = false;
         for (const c of recipients) {
-          const current = normalizeCounters(c)['+1/+1'] || 0;
+          // EDHREC cluster 381 — every kind (Vorel), or the one kind it names (The Millennium Calendar's time counters).
+          if (e.allKinds) {
+            for (const [counterType, n] of Object.entries(normalizeCounters(c))) if (n > 0) { out.push({type:'ADD_COUNTER',cardId:c.instanceId,counterType,amount:n}); placed = true; }
+            continue;
+          }
+          const kind = e.counterType || '+1/+1';
+          const current = normalizeCounters(c)[kind] || 0;
           const amount = e.kind === 'adapt' ? (current === 0 ? e.amount : 0) : current;
           if (amount > 0) {
-            out.push({type:'ADD_COUNTER',cardId:c.instanceId,counterType:'+1/+1',amount});
+            out.push({type:'ADD_COUNTER',cardId:c.instanceId,counterType:kind,amount});
             placed = true;
           }
         }
@@ -24020,6 +24057,24 @@ export const toMutations = (ability, ctx = {}) => {
         const grant = { ability: e.ability, donorName: sourceCard?.name || 'Granted ability', controller: seat, blueAsAnyColor: false };
         out.push(e.untilNextTurn ? { type: 'GRANT_UNTIL_NEXT_TURN', cardIds: ids, flags: [], activatedAbilities: [grant], controller: seat, sourceName: sourceCard?.name || null }
           : { type: 'GRANT_TEMP', cardIds: ids, activatedAbilities: [grant] });
+        break;
+      }
+      // EDHREC cluster 381 — a player's counters, each kind doubled (Aetheric Amplifier).
+      case 'doublePlayerCounters': {
+        if (!state) break;
+        const seat = asSeat(controller, 'ai');
+        const kinds = Object.entries(playerCountersOf(state, seat));
+        if (!kinds.length) { out.push({ type: 'LOG_MESSAGE', message: `${labelFor(seat)} has no counters to double.` }); break; }
+        for (const [counterType, n] of kinds) out.push({ type: 'ADD_PLAYER_COUNTER', target: seat, counterType, amount: n });
+        break;
+      }
+      // EDHREC cluster 381 — Doubling Cube: each type of unspent mana, as it is now.
+      case 'doubleManaPool': {
+        if (!state) break;
+        const seat = asSeat(controller, 'ai'), pool = state[zoneKey(seat, 'ManaPool')] || {};
+        const mana = Object.fromEntries(MANA_COLORS.map(color => [color, Math.max(0, Number(pool[color]) || 0)]).filter(([, n]) => n > 0));
+        if (Object.keys(mana).length) out.push({ type: 'ADD_MANA', controller: seat, mana });
+        else out.push({ type: 'LOG_MESSAGE', message: `${labelFor(seat)} has no unspent mana to double.` });
         break;
       }
       case 'becomePrepared':
