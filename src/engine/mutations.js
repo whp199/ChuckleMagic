@@ -3060,8 +3060,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         }
         case 'GRANT_NEXT_SPELL_UNCOUNTERABLE': {
           const seat = asSeat(mut.controller || controller, 'player');
-          updated.nextSpellUncounterable = { ...(updated.nextSpellUncounterable || {}), [seat]: mut.sourceName || true };
-          logs.push(`${labelFor(seat)}'s next spell this turn can't be countered${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          // EDHREC cluster 397 — Overmaster's names the instant or sorcery spells only.
+          updated.nextSpellUncounterable = { ...(updated.nextSpellUncounterable || {}), [seat]: mut.instantSorcery ? { sourceName: mut.sourceName || null, instantSorcery: true } : (mut.sourceName || true) };
+          logs.push(`${labelFor(seat)}'s next ${mut.instantSorcery ? 'instant or sorcery ' : ''}spell this turn can't be countered${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
         case 'GRANT_NEXT_SPELL_IMPROVISE': {

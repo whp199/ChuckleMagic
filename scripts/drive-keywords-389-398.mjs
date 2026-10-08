@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster389';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393', 'edhrec-phasing-394', 'edhrec-survival-395', 'edhrec-spell-copies-396'] });
+const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393', 'edhrec-phasing-394', 'edhrec-survival-395', 'edhrec-spell-copies-396', 'edhrec-one-liners-397'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -228,4 +228,29 @@ try {
   assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Kalamax, the Stormsire')?.counters?.['+1/+1'] || 0), 1, 'Kalamax grows');
   await shot('396-kalamax');
   console.log("PASS 396b: Kalamax, the Stormsire — tapped, it copies the human's Shock and gets a +1/+1 counter.");
+
+  // 397a — Welding Jar: the human sacrifices it to shield their Ornithopter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Welding Jar', 'Ornithopter'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Welding Jar");');
+  await t.aimAt('Ornithopter', 'player');
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>c.name==='Ornithopter')?.regenerationShields||0)===1`, 'the shield');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.name === 'Welding Jar'), 'the Jar is sacrificed');
+  await shot('397-welding-jar');
+  console.log("PASS 397a: Welding Jar — the human sacrifices it and their Ornithopter has a regeneration shield.");
+
+  // 397b — Ajani, Strength of the Pride: the human's +1 gains life for two
+  // creatures and Ajani himself.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Ajani, Strength of the Pride', counters: { loyalty: 5 } }, 'Grizzly Bears', 'Hill Giant'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const ajaniLife = s.playerLife;
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/gain life equal/i.test(b.textContent));if(!b)throw Error('no +1 ability');b.click();return true;}if(!window.__chuckle.state.stack.length)window.__chuckle.do.activate("Ajani, Strength of the Pride");return !!window.__chuckle.state.stack.length;`, 8000, "Ajani's +1");
+  await t.progress(`!s.stack.length&&!p&&s.playerLife===${ajaniLife + 3}`, 'the life gained');
+  s = await t.raw(); t.noFallback(s);
+  await shot('397-ajani');
+  console.log("PASS 397b: Ajani, Strength of the Pride — the human's +1 gains 3 life for two creatures and a planeswalker.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

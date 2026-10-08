@@ -3327,8 +3327,9 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     nextSpellImprovise:Object.fromEntries(Object.entries(withSpell.nextSpellImprovise).filter(([seat])=>seat!==side))};
   // EDHREC — Mistrise Village's one-shot: the seat's next spell this turn is
   // stamped as it is cast, and the grant is spent.
-  if (withSpell.nextSpellUncounterable?.[side]) {
-    const by = withSpell.nextSpellUncounterable[side];
+  // EDHREC cluster 397 — Overmaster's shield waits for an instant or sorcery spell.
+  if (withSpell.nextSpellUncounterable?.[side] && (!withSpell.nextSpellUncounterable[side]?.instantSorcery || isInstantSorcerySpell(stackItem))) {
+    const shield = withSpell.nextSpellUncounterable[side], by = typeof shield === 'object' ? shield.sourceName : shield;
     withSpell = {
       ...withSpell,
       stack: withSpell.stack.map(i => i.instanceId === stackItem.instanceId ? { ...i, cantBeCountered: true, cantBeCounteredBy: typeof by === 'string' ? by : null } : i),

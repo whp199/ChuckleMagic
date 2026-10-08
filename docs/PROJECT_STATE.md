@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.79.0: cluster 397 — One-line effects
+(2026-10-08).** [The milestone](milestones/edhrec-one-liners-397.md): Welding
+Jar regenerates an artifact, Ioreth untaps two other legendary creatures,
+Overmaster's shield waits for an instant or sorcery, Ajani, Strength of the
+Pride gains life by a sum of counts and exiles behind a life threshold,
+Wakening Sun's Avatar wipes only when cast from the hand, The Endstone halves
+its controller's starting life, and Stinkweed Imp destroys what it damages.
+Top 3,000 5,557 → 5,558 served rows (2,813 executable, unchanged); top 5,000
+4,462 → 4,466 and 9,020 → 9,028. 16,798 passing tests plus one expected
+failure across 954 files; the browser drive and a four-seat Practice game (134
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 398.
+
 **Development checkpoint after 0.79.0: cluster 396 — Spell copies
 (2026-10-08).** [The milestone](milestones/edhrec-spell-copies-396.md): Fork's
 copy is red, Increasing Vengeance copies twice when cast from a graveyard,

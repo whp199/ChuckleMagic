@@ -326,6 +326,11 @@ const probeEventFacts = (ability, engine) => {
 // Essence Channeler), which the game stamps on the departed card.
 const DEPARTED_READS = new Set(['subjectPower', 'subjectCounterTotal']);
 const readsDeparted = ability => (ability?.effects || []).some(e => e.kind === 'departedCountersTo' || DEPARTED_READS.has(e.xFrom?.kind));
+// EDHREC cluster 397 — "destroy that creature" of a damage dealt TO a creature
+// (Stinkweed Imp) names the damaged creature, which the game hands the
+// trigger as `damagedId`; the probe hands it the probe subject.
+const probeDamagedFor = (ability, engine, subject) => engine.abilities.damagedBackReference?.(ability) && subject?.instanceId
+  ? { damagedId: subject.instanceId, damagedEnteredAt: subject.enteredAt ?? null } : {};
 const probeSubjectFor = (ability, engine, state, card) => engine.abilities.subjectBackReference?.(ability)
   ? ([...(state?.aiBattlefield || []), ...(state?.playerBattlefield || [])].find(c => /\bcreature\b/i.test(c.typeLine || '')) || card)
   : readsDeparted(ability) ? { ...card, lastKnownPower: 3, lastKnownToughness: 3, counters: { '+1/+1': 2 } } : card;
@@ -532,6 +537,7 @@ const classify = (card, engine) => {
         targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE, probeSourceFor(card)),
         // 0.7.1 Q7b — see the sibling probe in classifyPerAbility.
         ...probeEventFacts(ability, engine), subject: probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card)), card), subjectController: 'ai',
+        ...probeDamagedFor(ability, engine, probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card)), card)),
         // 0.7.19 — a payment record, ONLY for an ability whose cost list
         // carries a controller-sized 'X' (the shared hasVariableCountCost
         // answer): the game always records one before such an effect resolves.
@@ -1185,6 +1191,7 @@ const classifyFaceAbilities = (card, engine) => {
         // having done nothing. EDHREC cluster 141 — the facts of the
         // trigger's own event only (probeEventFacts).
         ...probeEventFacts(ability, engine), subject: probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card)), card), subjectController: 'ai',
+        ...probeDamagedFor(ability, engine, probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card)), card)),
         // 0.7.19 — see the card-level probe: only where the game records one.
         costPaid: probeCostPaidFor(ability, engine, card),
         // EDHREC cluster 229 — and an X loyalty cost's X, which the activator names.

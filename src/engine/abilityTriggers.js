@@ -635,6 +635,11 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.sourceCard;
     return !!live&&(ability.interveningIf.kind==='sourceRenowned')===!!live.renowned;
   }
+  // EDHREC cluster 397 — "if you cast it from your hand" (Wakening Sun's Avatar): the entering object's cast stamp.
+  if(ability.interveningIf.kind==='castFromHand'){
+    const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.subject||ctx.sourceCard;
+    return !!live?.wasCast&&(live.castFromZone??'hand')==='hand';
+  }
   // EDHREC cluster 395 — survival's "if this creature is tapped": the source as it is now.
   if(ability.interveningIf.kind==='sourceTapped'){
     const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.sourceCard;
