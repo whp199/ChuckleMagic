@@ -994,7 +994,9 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state ? (state[zoneKey(asSeat(seat, 'ai'), 'Library')] || []).length : null;
     }
     case 'casualties':
-      return Array.isArray(casualties) ? casualtiesFor(casualties, xFrom).length : null;
+      // EDHREC cluster 374 — "… you controlled that were destroyed this way" (Kaya's Wrath).
+      return Array.isArray(casualties) ? casualtiesFor(casualties, xFrom)
+        .filter(r => !xFrom.controlledByYou || r.controller === asSeat(controller, 'ai')).length : null;
     case 'casualtyStat': {
       if (!Array.isArray(casualties)) return null;
       const hit = casualtiesFor(casualties, xFrom);
@@ -1723,7 +1725,11 @@ export const parseTokenSpec = (sentence) => {
   {
     const { target: mainText, xDefinition } = splitXDefinition(text);
     if (xDefinition) {
-      xDesc = parseXDescriptor(xDefinition) || casualtyStatOf(xDefinition);
+      // EDHREC cluster 374 — and the sweep's casualties ("the number of
+      // creatures destroyed this way", Phyrexian Rebirth), bound to the
+      // removal before it by the parseEffectAtoms post-pass.
+      xDesc = parseXDescriptor(xDefinition) || casualtyStatOf(xDefinition) ||
+        casualtyCountOf(String(xDefinition).replace(/^the number of /i, ''));
       if (!xDesc) return null;
       text = mainText;
     }
@@ -3539,6 +3545,27 @@ const EFFECT_TEMPLATES = [
   // loses life equal to the amount of life they lost this turn" and "You gain
   // life equal to the amount of life you gained this turn" (the turn's
   // ledgers, state.lifeLostThisTurn and state.lifeGainedThisTurn).
+  // EDHREC cluster 374 — Kaya's Wrath: "You gain life equal to the number of
+  // creatures you controlled that were destroyed this way" — the casualty
+  // ledger, only the records its controller controlled.
+  {
+    re: /^you gain life equal to the number of (creature|artifact|enchantment|land|permanent)s you controlled that were (destroyed|exiled|sacrificed) this way\.?$/i,
+    build: m => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: { kind: 'casualties', verb: { destroyed: 'destroy', exiled: 'exile', sacrificed: 'sacrifice' }[m[2].toLowerCase()], types: [m[1].toLowerCase()], controlledByYou: true } })
+  },
+  // EDHREC cluster 374 — Villainous Wrath: "Target opponent loses life equal
+  // to the number of creatures they control" — the target's own board, read
+  // before the sweep after it.
+  {
+    re: /^target opponent loses life equal to the number of (creatures|artifacts|enchantments|lands|permanents) they control\.?$/i,
+    build: m => ({ kind: 'life', who: 'opponent', scope: 'target', sign: -1, per: 1, purpose: `mostOf:${m[1].toLowerCase().slice(0, -1)}`,
+      xFrom: { kind: 'count', zone: 'battlefield', of: 'subject', filter: m[1].toLowerCase().slice(0, -1), tapped: null, attacking: null } })
+  },
+  // EDHREC cluster 374 — Terminus: "Put all creatures on the bottom of their
+  // owners' libraries." Not destruction: indestructible is no shelter.
+  {
+    re: /^put all (creatures|artifacts|enchantments|nonland permanents) on the bottom of their owners['’] libraries\.?$/i,
+    build: m => ({ kind: 'tuckAll', filter: m[1].toLowerCase().replace(/s$/, '') })
+  },
   {
     re: /^target opponent loses life equal to the amount of life they lost this turn\.?$/i,
     build: () => ({ kind: 'life', who: 'opponent', scope: 'target', sign: -1, per: 1, xFrom: { kind: 'lifeLostThisTurn', of: 'subject' }, purpose: 'feed' })
@@ -5593,6 +5620,13 @@ const EFFECT_TEMPLATES = [
     re: /^gain life equal to (?:its|that creature'?s) power\.?$/i,
     build: () => ({ kind: 'lifeTargetPower' })
   },
+  // EDHREC cluster 374 — and its toughness (Condemn: "Its controller gains
+  // life equal to its toughness"), read as the spell resolves, before the
+  // target leaves.
+  {
+    re: /^gain life equal to (?:its|that creature'?s) toughness\.?$/i,
+    build: () => ({ kind: 'lifeTargetPower', stat: 'toughness' })
+  },
   // 0.6.0 E7 — Noxious Gearhulk's rider. "Destroyed this way" is the
   // ability's own destroy: when the target is declined (the destroy is
   // optional), no mutations emit and the gain rightly never happens.
@@ -6602,6 +6636,7 @@ const handActivationShape = (costs, effects) =>
  * or any other exclusion, so those must NOT be smuggled through as a bogus
  * type — a filter that matches nothing still reports the spell as resolved.
  */
+const TYPES_EXCEPTABLE = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle'];
 function parseWipeFilter(raw) {
   let text = String(raw).toLowerCase().trim();
 
@@ -6646,6 +6681,20 @@ function parseWipeFilter(raw) {
     const hit = text.match(re);
     if (hit) { flags[key] = true; text = text.slice(0, hit.index).trim(); }
   }
+  // EDHREC cluster 374 — "other" (the source survives its own sweep,
+  // Elspeth Tirel's −5), "except for lands and tokens" (an exclusion list),
+  // and a colour count at the head ("multicolored permanents", Ravnica at War).
+  const other = text.match(/^other\s+/);
+  if (other) { flags.excludeSelf = true; text = text.slice(other[0].length).trim(); }
+  const except = text.match(/\s+except for ([a-z]+?)s?(?: and (tokens|[a-z]+?s?))?$/);
+  if (except) {
+    const excluded = [except[1], except[2]].filter(Boolean);
+    if (!excluded.every(w => w === 'tokens' || TYPES_EXCEPTABLE.includes(w.replace(/s$/, '')))) return null;
+    excluded.forEach(w => { if (w === 'tokens') flags.nontoken = true; else (flags.notTypes ||= []).push(w.replace(/s$/, '')); });
+    text = text.slice(0, except.index).trim();
+  }
+  const colorCount = text.match(/^(multicolored|monocolored)\s+/);
+  if (colorCount) { flags[colorCount[1]] = true; text = text.slice(colorCount[0].length).trim(); }
   // EDHREC cluster 130 — "tapped creatures" / "untapped creatures" (Split Up).
   let tapped;
   const tapState = text.match(/^(tapped|untapped)\s+/);
@@ -6726,6 +6775,7 @@ function parseWipeFilter(raw) {
   // resolves — the filter itself only speaks 'player'/'ai'/'both'. Step 3D —
   // 'opponent' is EVERY live opponent ("your opponents control", "each
   // opponent controls"): the emitter resolves it to the seat list.
+  if (flags.notTypes) { notTypes.push(...flags.notTypes); delete flags.notTypes; }
   return withPower({ kind: 'wipe', filter: singular, side, ...(side === 'opponent' ? { scope: 'each' } : {}), ...(notTypes.length > 0 ? { notTypes } : {}),
     ...(notSubtypes.length > 0 ? { notSubtypes } : {}), ...(subtypes ? { subtypes } : {}) });
 }
@@ -8938,6 +8988,13 @@ const parseSentence = (sentence, depth = 0) => {
   { const tokens = sentence.match(/^creature tokens you control gain (.+?) until end of turn\.?$/i);
     const parsed = tokens && parseKeywordList(tokens[1]);
     if (parsed && !parsed.protection.length) return [{ kind: 'tokenGrant', keywords: parsed.keywords, raw: sentence }]; }
+  // EDHREC cluster 374 — Phyrexian Rebirth: "Destroy all creatures, then
+  // create an X/X … token, where X is the number of creatures destroyed this
+  // way": the sweep, then the token sized by its casualties.
+  { const sweepThen = sentence.match(/^(destroy all [^,]+?), then (create .+)$/i);
+    const sweep = sweepThen && parseWipeFilter(sweepThen[1].replace(/^destroy all /i, ''));
+    const made = sweep && parseTokenSpec(sweepThen[2].replace(/\.$/, ''));
+    if (made?.kind === 'token') return [{ ...sweep, raw: sweepThen[1] }, { ...made, raw: sweepThen[2] }]; }
   // EDHREC cluster 183 — Ghalta and Mavren: "Create a tapped and attacking
   // X/X green Dinosaur creature token with trample, where X is …" — the X/X
   // token path, tapped and attacking.
@@ -21987,6 +22044,16 @@ export const toMutations = (ability, ctx = {}) => {
       }
       // EDHREC cluster 245 — into its owner's library, on top or at the bottom.
       // EDHREC cluster 334 — or N-th from the top (Teferi, Hero of Dominaria's −3).
+      // EDHREC cluster 374 — Terminus: every permanent of the type, on every
+      // battlefield, to the bottom of its owner's library.
+      case 'tuckAll': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        for (const c of allOf(state, 'Battlefield'))
+          if (!c.phasedOut && (e.filter === 'nonland permanent' ? !/\bland\b/i.test(effectiveTypeLine(c, statics)) : new RegExp(`\\b${e.filter}\\b`, 'i').test(effectiveTypeLine(c, statics))))
+            out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library', position: 'bottom' });
+        break;
+      }
       case 'tuckTarget':
         if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'library', ...(e.position === 'bottom' ? { position: 'bottom' } : Number.isFinite(e.depth) ? { position: e.depth - 1 } : {}) });
         break;
@@ -22149,7 +22216,7 @@ export const toMutations = (ability, ctx = {}) => {
         // the applier reads any seat id, and the capitalised tokens were the
         // two-seat spelling that charged the human for a third seat's creature.
         const side = seatOfPermanent(state, targetId);
-        const power = effectiveStats(state, victim).power;
+        const power = effectiveStats(state, victim)[e.stat === 'toughness' ? 'toughness' : 'power'];
         if (!Number.isFinite(power) || power <= 0) break;
         out.push({ type: 'CHANGE_LIFE', target: side, amount: power });
         break;
@@ -23329,6 +23396,11 @@ export const toMutations = (ability, ctx = {}) => {
             ...(e.notEnchanted ? { notEnchanted: true } : {}),
             ...(e.enteredThisTurn ? { enteredThisTurn: true } : {}),
             ...(e.nonlegendary ? { nonlegendary: true } : {}),
+            // EDHREC cluster 374 — the source's own survival ("all other …")
+            // and the colour count ("multicolored permanents").
+            ...(e.excludeSelf && sourceCard?.instanceId ? { excludeIds: [sourceCard.instanceId] } : {}),
+            ...(e.multicolored ? { multicolored: true } : {}),
+            ...(e.monocolored ? { monocolored: true } : {}),
             ...thresholdFields
           },
           exile: !!e.exile

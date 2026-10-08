@@ -251,6 +251,16 @@ export const chooseOpponent = (state, seat, options = {}) => {
     const most = among.map(s => ({ s, n: Number(state?.lifeLostThisTurn?.[s]) || 0 })).sort((a, b) => b.n - a.n)[0];
     if (most && most.n > 0) return most.s;
   }
+  // EDHREC cluster 374 — a count of the chosen player's own permanents
+  // (Villainous Wrath's "the number of creatures they control"): the
+  // opponent with the most of them.
+  { const mostOf = /^mostOf:(\w+)$/.exec(String(options.purpose || ''));
+    if (mostOf) {
+      const among = Array.isArray(options.candidates) && options.candidates.length ? options.candidates : opponentsOf(state, seat);
+      const re = new RegExp(`\\b${mostOf[1]}\\b`, 'i');
+      const most = among.map(s => ({ s, n: (state?.[zoneKey(s, 'Battlefield')] || []).filter(c => !c.phasedOut && re.test(c.typeLine || '')).length })).sort((a, b) => b.n - a.n)[0];
+      if (most && most.n > 0) return most.s;
+    } }
   // EDHREC cluster 333 — The Black Gate's leader: an opponent among them when
   // there is one, since the creature it frees attacks an opponent.
   if (options.purpose === 'mostLife') {

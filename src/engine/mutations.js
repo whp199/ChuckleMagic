@@ -2185,6 +2185,10 @@ setGraveyardReplacementApplier((state, mutations, controller, ctx) => applyMutat
 const wipeFilterMatcher = (state, filter, statics) => (c) => {
   if (c.phasedOut) return false;
   if (filter.cardIds && !filter.cardIds.includes(c.instanceId)) return false;
+  // EDHREC cluster 374 — "all other …" (the sweep's source) and the colour counts.
+  if (filter.excludeIds && filter.excludeIds.includes(c.instanceId)) return false;
+  if (filter.multicolored && cardColors(c, statics).size < 2) return false;
+  if (filter.monocolored && cardColors(c, statics).size !== 1) return false;
   if (filter.nontoken && c.isToken) return false;
   if (filter.types && filter.types.length > 0) {
     const tl = effectiveTypeLine(c, statics).toLowerCase();

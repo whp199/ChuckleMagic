@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster369';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372', 'edhrec-mana-373'] });
+const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372', 'edhrec-mana-373', 'edhrec-wipes-374'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
@@ -161,4 +161,32 @@ try {
   assert.equal(s.ai2Life, druidLife - 1, 'every opponent');
   await shot('373-zhur-taa');
   console.log("PASS 373b: Zhur-Taa Druid — the human taps it for mana and each opponent takes 1 damage.");
+
+  // 374a — Kaya's Wrath: the human's two creatures and the AI's Hill Giant
+  // are destroyed, and the human gains 2 life for their own two.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Kaya's Wrath"], battlefield: ['Grizzly Bears', 'Llanowar Elves'], mana: { W: 2, B: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  s = await t.raw();
+  const kayaLife = s.playerLife;
+  await t.act(`cast("Kaya's Wrath")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==="Kaya's Wrath")`, 'the Wrath');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerLife, kayaLife + 2, 'two of the human\'s creatures');
+  assert.equal(s.aiBattlefield.length, 0, "the AI's Hill Giant too");
+  await shot('374-kaya');
+  console.log("PASS 374a: Kaya's Wrath — every creature is destroyed and the human gains 2 life for their own two.");
+
+  // 374b — Terminus: the human's Grizzly Bears and the AI's Darksteel Myr
+  // go to the bottom of their owners' libraries.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Terminus'], battlefield: ['Grizzly Bears'], mana: { W: 2, C: 4 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Darksteel Myr'] } });
+  await t.act("cast('Terminus')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Terminus')`, 'Terminus');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerLibrary.at(-1)?.name, 'Grizzly Bears', 'the Bears at the bottom');
+  assert.equal(s.aiLibrary.at(-1)?.name, 'Darksteel Myr', 'the indestructible Myr at the bottom');
+  await shot('374-terminus');
+  console.log("PASS 374b: Terminus — the human's Grizzly Bears and the AI's indestructible Darksteel Myr go to the bottom of their owners' libraries.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

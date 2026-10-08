@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.77.0: cluster 374 — Board wipes with riders
+(2026-10-08).** [The milestone](milestones/edhrec-wipes-374.md): Kaya's Wrath
+gains life for its caster's destroyed creatures, Phyrexian Rebirth makes a
+Horror as big as its casualties, Villainous Wrath drains an opponent by their
+creatures first, Terminus tucks every creature, Ravnica at War exiles the
+multicolored permanents, Elspeth Tirel's −5 spares lands and tokens, and
+Condemn's controller gains the attacker's toughness. Top 3,000 unchanged; top
+5,000 4,381 → 4,387 and 8,864 → 8,871. 16,332 passing tests plus one expected
+failure across 931 files; the browser drive and a four-seat Practice game (165
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 375.
+
 **Development checkpoint after 0.77.0: cluster 373 — Mana grants and echoes
 (2026-10-08).** [The milestone](milestones/edhrec-mana-373.md): Tyvar Kell's
 and Joraga Treespeaker's Elves, Brightcap Badger's Fungi and Saprolings and
