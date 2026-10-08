@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster419';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422'] });
+const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -130,5 +130,36 @@ try {
   assert.deepEqual(s.playerBattlefield.filter(c => /Fungus Dinosaur/.test(c.typeLine || '')).map(c => [c.power, c.toughness]), [[5, 5]], 'one 5/5 Fungus Dinosaur');
   await shot('422-skullspore-nexus');
   console.log('PASS 422b: The Skullspore Nexus — Day of Judgment destroys Grizzly Bears and Hill Giant; one 5/5 Fungus Dinosaur.');
+
+  // 423a — Will of the Jeskai: the human chooses the renewal, discards their
+  // Island and draws five.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Will of the Jeskai', 'Island'], battlefield: [], mana: { U: 1, R: 1, W: 1, C: 1 }, library: Array(10).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Will of the Jeskai")`);
+  await t.progress(`p?.kind==='modalChoice'||!!document.querySelector('[role="dialog"]')`, 'the modes');
+  await t.act('chooseModes(0)');
+  await t.progress(`p?.kind==='chooseOne'&&/Will of the Jeskai/.test(p.source||'')`, 'the renewal question');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.findIndex(l=>/^Discard your hand \\(1\\) and draw 5 cards$/.test(l));if(i<0)throw Error('no renewal option: '+p.labels.join('|'));window.__chuckle.do.choose(i);`);
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Will of the Jeskai')`, 'Will resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerHand.length, s.playerGraveyard.map(c => c.name).sort()], [5, ['Island', 'Will of the Jeskai']], 'the Island discarded, five drawn');
+  await shot('423-will-of-the-jeskai');
+  console.log('PASS 423a: Will of the Jeskai — the human discards their Island and draws five.');
+
+  // 423b — Kwain, Itinerant Meddler: the human taps Kwain and draws; every
+  // player who drew gains 1 life.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Kwain, Itinerant Meddler'], mana: {}, library: Array(10).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`activate("Kwain, Itinerant Meddler")`);
+  await t.progress(`p?.kind==='chooseOne'&&/Kwain/.test(p.source||'')`, "Kwain's question");
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.indexOf('Draw a card and gain 1 life');if(i<0)throw Error('no draw option: '+p.labels.join('|'));window.__chuckle.do.choose(i);`);
+  await t.progress(`!s.stack.length&&!p&&s.playerLife===41`, 'the draws');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerHand.length, s.playerLife], [1, 41], 'a card and 1 life');
+  assert.ok([s.aiLife, s.ai2Life, s.ai3Life].every(l => l === 41), 'each engine seat drew and gained 1');
+  await shot('423-kwain');
+  console.log('PASS 423b: Kwain, Itinerant Meddler — the human draws a card; every player who drew gains 1 life.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

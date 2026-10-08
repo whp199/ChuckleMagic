@@ -2450,6 +2450,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (modeShed) return resolveNumberThenDraw(state, item, modeShed, ctx);
     }
   }
+  // EDHREC cluster 423 — a hand renewal printed as the first mode (Will of the
+  // Jeskai): its rung asks each player, and the later chosen modes resolve
+  // with the renewal (handRenewal.js `thenModes`).
+  {
+    const modal = !card.isAbility && !card.isTrigger && item.chosenModes?.length ? soleModalClause(card) : null;
+    const renewal = modal && Math.min(...item.chosenModes) === 0 && modal.modes[0]?.effects?.length === 1 && modal.modes[0].effects[0].kind === 'handRenewal'
+      ? modal.modes[0].effects[0] : null;
+    if (renewal) return resolveHandRenewal(state, item, { ...renewal, thenModes: [...new Set(item.chosenModes)].filter(i => i !== 0).sort((a, b) => a - b) }, ctx);
+  }
   if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
   if(card.isTrigger&&card.keywordReturn?.kind==='earthbend')return resolveEarthbendReturn(state,item,ctx);
   if(card.isTrigger&&card.blitzDraw)return resolveBlitzDraw(state,item,ctx);

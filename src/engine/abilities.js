@@ -12338,7 +12338,14 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'numberThenDraw', action: shed[2].toLowerCase(), ...(shed[2].toLowerCase() === 'sacrifice' ? { filter: /permanents/i.test(shed[5]) ? 'permanent' : 'creature', another: true } : {}),
         ...(shed[1] ? { optional: true } : {}), ...(shed[4] ? { max: toCount(shed[4]) } : {}), ...(shed[7] ? { plus: 1 } : {}),
         ...(shed[8] ? { manaColor: 'R', retain: true } : {}), raw: wholeText }]; }
-  if (/^each player may discard their hand and draw seven cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'all',draw:7,raw:wholeText}];
+  // EDHREC cluster 423 — and five (Will of the Jeskai); Snort's 5 damage to
+  // each opponent who discarded their hand; Kwain's draw without a discard,
+  // and 1 life for each player who drew (engine/handRenewal.js).
+  { const renew = wholeText.match(/^each player may discard their hand and draw (five|seven) cards\.(?: Then [A-Z][^.]*? deals (\d+) damage to each opponent who discarded their hand this way\.?)?$/i)
+      || wholeText.match(/^each player may discard their hand and draw (five|seven) cards$/i);
+    if (renew) return [{ kind: 'handRenewal', audience: 'all', draw: toCount(renew[1]), ...(renew[2] ? { damageRenewers: Number(renew[2]) } : {}), raw: wholeText }]; }
+  { const kwain = wholeText.match(/^each player may draw a card, then each player who drew a card this way gains (\d+) life\.?$/i);
+    if (kwain) return [{ kind: 'handRenewal', audience: 'all', draw: 1, drawOnly: true, gain: Number(kwain[1]), raw: wholeText }]; }
   // EDHREC — Wheel of Fortune: the MANDATORY whole-table renewal; nobody is asked.
   // EDHREC cluster 106 — Last March of the Ents: a draw sized by the
   // greatest toughness (or power) among the caster's creatures, then any
@@ -16259,7 +16266,13 @@ const classifyModal = (clause, card, index) => {
   const searchModes = modes.map((m, i) => adapted(m)?.kind === 'search' ? i : -1).filter(i => i >= 0);
   const searchCredited = searchModes.length === 1 && !clause.repeatModes && !decisionModes.length &&
     (searchModes[0] === 0 || (clause.choose === 1 && !clause.bothIfCommander && !clause.modeBonus && !clause.entwine));
-  const modeReadable = m => (adapted(m) && (adapted(m).kind !== 'search' || searchCredited)) ||
+  // EDHREC cluster 423 — a hand renewal printed as the FIRST mode (Will of the
+  // Jeskai's "Each player may discard their hand and draw five cards") goes to
+  // its rung, which applies the later chosen modes with the renewal
+  // (handRenewal.js), so the discarded cards are in the graveyard for them.
+  const renewalFirst = !clause.condition && !clause.repeatModes && modes[0]?.effects?.length === 1 && modes[0].effects[0].kind === 'handRenewal' &&
+    !modes[0].effects[0].drawOnly && !modes[0].effects[0].damageRenewers;
+  const modeReadable = m => (adapted(m) && (adapted(m).kind !== 'search' || searchCredited)) || (renewalFirst && m === modes[0]) ||
     m.effects.every(e => !['unparsed','revealPiles','groupedGraveyardReturn'].includes(e.kind) && modeAtomEmits(e));
   let allReadable = supportedRestricted && modes.every(modeReadable) &&
     (!decisionModes.length || (!clause.condition && (clause.choose === 1 || clause.spree) && !clause.bothIfCommander && !clause.modeBonus && !clause.repeatModes &&

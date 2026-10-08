@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.82.0: cluster 423 — Each player may
+(2026-10-08).** [The milestone](milestones/edhrec-renewals-423.md): Will of
+the Jeskai, Snort and Kwain offer every player the same choice. Top 3,000
+2,838 → 2,840 executable, 5,603 → 5,605 served rows; top 5,000 4,510 → 4,513
+and 9,114 → 9,117. 17,110 passing tests plus one expected failure across 980
+files; the browser drive and a four-seat Practice game (154 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+424.
+
 **Development checkpoint after 0.82.0: cluster 422 — Token and death batches
 (2026-10-08).** [The milestone](milestones/edhrec-batches-422.md): Kambal and
 The Skullspore Nexus read a whole batch of tokens or deaths. Top 3,000 5,601 →

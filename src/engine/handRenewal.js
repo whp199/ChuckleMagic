@@ -3,7 +3,7 @@ import { registerResumer } from './resumers';
 import { liveSeats, seatIsHuman, zoneKey, labelFor, isEliminated } from './seats';
 import { applyMutations } from './mutations';
 import { runStateBasedActions } from './sba';
-import { evaluateCondition } from './abilities';
+import { evaluateCondition, modalMutations, soleModalClause } from './abilities';
 
 const KEY = 'handRenewal';
 // EDHREC cluster 278 — Moon-Circuit Hacker's discard happens "unless this
@@ -18,11 +18,15 @@ const callbacks = (item, shape, ctx) => ({
     if (shape.mandatory) return 0;
     if (!seatIsHuman(state, seat)) {
       const librarySize = (state[zoneKey(seat, 'Library')] || []).length;
+      // EDHREC cluster 423 — Kwain's draw takes no discard: a seat draws while
+      // its library keeps a card back.
+      if (shape.drawOnly) return librarySize > count ? 0 : 1;
       return count > 0 && librarySize >= count && (shape.loot || count >= size) ? 0 : 1;
     }
     return ask({ type:'chooseOne', who:seat, audience:seat, controller:item.controller,
       sourceCardName:item.card.originalCard?.name || item.card.name, min:1, max:1,
-      labels:shape.loot ? [`Draw ${count === 1 ? 'a card' : `${count} cards`}${lootDiscards(state, item, shape) ? ', then discard a card' : ''}`, 'Do not draw'] :
+      labels:shape.drawOnly ? [`Draw ${count === 1 ? 'a card' : `${count} cards`}${shape.gain ? ` and gain ${shape.gain} life` : ''}`, 'Do not draw'] :
+        shape.loot ? [`Draw ${count === 1 ? 'a card' : `${count} cards`}${lootDiscards(state, item, shape) ? ', then discard a card' : ''}`, 'Do not draw'] :
         [`Discard your hand (${size}) and draw ${count} card${count === 1 ? '' : 's'}`, 'Keep your hand'],
       resumeKey:KEY, remainingSeats:[], answers:[], payload:{ item, shape } });
   },
@@ -33,7 +37,7 @@ const callbacks = (item, shape, ctx) => ({
     }));
     const popped = { ...state, stack:(state.stack || []).filter(i => i.instanceId !== item.instanceId),
       logHistory:[...(state.logHistory || []), ...answers.map(a =>
-        `[Choice] ${labelFor(a.seat)} ${a.answer === 0 ? (shape.loot ? 'draws then discards' : shape.mandatory ? `discards their hand and draws ${shape.draw === 'discarded' ? `that many${shape.drawMinus ? ` minus ${shape.drawMinus}` : ''}` : shape.draw}` : 'discards and redraws') : 'keeps their hand'} for "${item.card.originalCard?.name || item.card.name}".`)] };
+        `[Choice] ${labelFor(a.seat)} ${a.answer === 0 ? (shape.drawOnly ? 'draws' : shape.loot ? 'draws then discards' : shape.mandatory ? `discards their hand and draws ${shape.draw === 'discarded' ? `that many${shape.drawMinus ? ` minus ${shape.drawMinus}` : ''}` : shape.draw}` : 'discards and redraws') : 'keeps their hand'} for "${item.card.originalCard?.name || item.card.name}".`)] };
     // EDHREC — a SPELL (Wheel of Fortune) is filed as it resolves; a trigger
     // or ability item has nothing to file, as before.
     const resolvingCard = item.card?.isTrigger || item.card?.isAbility ? null : item.card;
@@ -49,11 +53,26 @@ const callbacks = (item, shape, ctx) => ({
         remainingSeats:[], answers:[], resumeKey:'optionalLootDiscard', payload:{ controller:item.controller } } };
       return runStateBasedActions(next);
     }
+    // EDHREC cluster 423 — Kwain, Itinerant Meddler: each player who chose
+    // draws, then each of them gains the life.
+    if (shape.drawOnly) return runStateBasedActions(applyMutations(popped, [
+      ...selected.filter(r => r.amount > 0).map(r => ({ type:'DRAW_CARDS', ...r })),
+      ...(shape.gain ? selected.map(({ controller }) => ({ type:'CHANGE_LIFE', target:controller, amount:shape.gain })) : [])
+    ], item.controller, { ...ctx, resolvingCard, deferStateBasedActions:true }));
     // All choices precede all discards. Draws then happen in APNAP order;
     // state-based losses wait for the whole resolving ability to finish.
+    // EDHREC cluster 423 — Snort: then its damage to each opponent who
+    // discarded their hand this way.
+    const source = item.card.originalCard || item.card;
+    // EDHREC cluster 423 — Will of the Jeskai: the later chosen modes, after
+    // the renewal and before the spell is filed.
+    const modal = shape.thenModes?.length ? soleModalClause(item.card) : null;
     return runStateBasedActions(applyMutations(popped, [
       { type:'DISCARD_HANDS', subjects:selected.map(({ controller }) => ({ controller })) },
-      ...selected.filter(r => r.amount > 0).map(r => ({ type:'DRAW_CARDS', ...r }))
+      ...selected.filter(r => r.amount > 0).map(r => ({ type:'DRAW_CARDS', ...r })),
+      ...(modal ? modalMutations(modal, shape.thenModes, { controller:item.controller, sourceCard:item.card, state:popped }) : []),
+      ...(shape.damageRenewers ? selected.filter(r => r.controller !== item.controller).map(r => ({ type:'CHANGE_LIFE', target:r.controller,
+        amount:-shape.damageRenewers, isDamage:true, sourceCard:source, sourceSide:item.controller })) : [])
     ], item.controller, { ...ctx, resolvingCard, deferStateBasedActions:true }));
   }
 });
