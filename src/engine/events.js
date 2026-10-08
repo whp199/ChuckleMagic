@@ -76,6 +76,7 @@ import { applyCastRiders } from './castRiders';
 import { recordTopCast } from './libraryCasting';
 import { restoreGainedText } from './gainedText';
 import {equippedAbilityCopyOf,activationCopyOf,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
+import { turnOrdinal } from './phases';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
@@ -3289,6 +3290,14 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
         rulesText:`Copy this spell ${count} time(s). You may choose new targets for each copy.`}
     }))]};
   }
+  // EDHREC cluster 396 — Bonus Round: this turn, the caster copies each
+  // instant or sorcery spell they cast (one copy per Bonus Round resolved).
+  { const rounds=(state.turnSpellCopies||[]).filter(g=>g.turn===turnOrdinal(state));
+    if(rounds.length&&isInstantSorcerySpell(stackItem)&&!stackItem.card?.isCopy)withSpell={...withSpell,stack:[...withSpell.stack,...rounds.map(g=>({
+      instanceId:generateInstanceId('trigger'),controller:stackItem.controller,isTrigger:true,
+      card:{instanceId:generateInstanceId('trigger_card'),name:`${g.sourceName||'Bonus Round'} Copy`,typeLine:'Triggered Ability',isTrigger:true,
+        originalCard:stackItem.card,copyInstruction:{kind:'nextCast',count:1,original:stackItem},
+        rulesText:'Copy this spell. You may choose new targets for the copy.'}}))]}; }
   if(replicateTapCost(stackItem.card)&&Number.isSafeInteger(stackItem.replicateCount)&&stackItem.replicateCount>0)withSpell={...withSpell,stack:[...withSpell.stack,{
     instanceId:generateInstanceId('trigger'),controller:stackItem.controller,isTrigger:true,
     card:{instanceId:generateInstanceId('trigger_card'),name:`${stackItem.card.name} Replicate`,typeLine:'Triggered Ability',isTrigger:true,

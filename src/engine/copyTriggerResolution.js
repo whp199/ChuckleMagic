@@ -128,11 +128,14 @@ export const resolveCopyInstruction=(state,item,ctx={})=>{
 };
 
 
+// EDHREC cluster 396 — Increasing Vengeance: twice when it was cast from a graveyard.
+const targetedCopyCount=(shape,item)=>shape?.fromGraveyardTimes&&item?.castFrom==='graveyard'?shape.fromGraveyardTimes:1;
 export const resolveTargetedStackCopy = (state,item,ctx={}) => {
  const shape=targetedCopyShape(item.card.ability),spec=targetedCopySpec(item.card.ability,item.instanceId);
  const original=state.stack.find(i=>i.instanceId===item.targetCardId);
+ const copies=targetedCopyCount(shape,item);
  const data={item,original,controller:item.controller,previousStackIds:state.stack.map(i=>i.instanceId),
-   targetedCopy:true,canCopy:true,index:0,targetCardIds:[]};
+   targetedCopy:true,canCopy:true,index:0,targetCardIds:[],...(copies>1?{remainingCopies:copies}:{})};
  if(!shape||!original||!zoneTargetLegal(state,spec,item.controller,original.instanceId))return {handled:true,
    state:finish({...state,logHistory:[...state.logHistory,`[Fizzle] "${item.card.name}" has no legal stack target to copy.`]},data,ctx)};
  return {handled:true,state:shape.mayRetarget?chooseTargets(state,data,ctx):putCopy(state,data,ctx,true)};
@@ -144,7 +147,8 @@ export const validTargetedCopyRequest = (state,request) => {
  const data=request?.payload,item=state.stack?.find(i=>i.instanceId===data?.item?.instanceId);
  const shape=targetedCopyShape(item?.card?.ability),original=state.stack?.find(i=>i.instanceId===item?.targetCardId);
  if(!shape?.mayRetarget||!original||!seatIsHuman(state,item.controller)||data.targetedCopy!==true||
-   data.controller!==item.controller||data.canCopy!==true||data.stage!=='target'||data.remainingCopies!==undefined||data.opponentCopy!==undefined||
+   data.controller!==item.controller||data.canCopy!==true||data.stage!=='target'||
+   (data.remainingCopies!==undefined&&!(Number.isInteger(data.remainingCopies)&&data.remainingCopies>=1&&data.remainingCopies<=targetedCopyCount(shape,item)))||data.opponentCopy!==undefined||
    JSON.stringify(data.item)!==JSON.stringify(item)||JSON.stringify(data.original)!==JSON.stringify(original)||
    !zoneTargetLegal(state,targetedCopySpec(item.card.ability,item.instanceId),item.controller,original.instanceId))return false;
  const slots=copyTargetSlots(original);

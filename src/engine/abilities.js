@@ -10083,6 +10083,18 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 396 — Fork: "Copy target instant or sorcery spell, except
+  // that the copy is red." — the copy's colour set as it is made.
+  { const forked = sentence.match(/^copy target (instant or sorcery spell|instant spell|sorcery spell), except that the copy is (white|blue|black|red|green)\.?$/i);
+    if (forked) return [{ kind: 'copySpell', target: forked[1].toLowerCase(), copyColors: [{ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[forked[2].toLowerCase()]], raw: sentence }]; }
+  // EDHREC cluster 396 — Increasing Vengeance: "If this spell was cast from a
+  // graveyard, copy that spell twice instead." — folded onto the copy before it.
+  if (/^if this spell was cast from a graveyard, copy that spell twice instead\.?$/i.test(sentence)) return [{ kind: 'copyGraveyardTwiceRider', raw: sentence }];
+  // EDHREC cluster 396 — Bonus Round: "Until end of turn, whenever a player
+  // casts an instant or sorcery spell, that player copies it and may choose
+  // new targets for the copy." — a rule for the turn (events.js emitCast).
+  if (/^until end of turn, whenever a player casts an instant or sorcery spell, that player copies it and may choose new targets for the copy\.?$/i.test(sentence))
+    return [{ kind: 'turnSpellCopies', raw: sentence }];
   // EDHREC cluster 395 — "put a flying, lifelink, or +1/+1 counter on it"
   // (Reluctant Role Model): one counter of the controller's choice on the
   // source (the chooseOne rung).
@@ -12490,6 +12502,17 @@ export const parseEffectAtoms = (right) => {
   // rider that reached the emitter as its own atom would be an optional
   // nothing the may-gate rung held a question for, and a rider with no
   // partner would leak past every acceptor keyed on 'unparsed'.
+  // EDHREC cluster 396 — Increasing Vengeance's graveyard rider rides the copy before it.
+  if (atoms.some(a => a.kind === 'copyGraveyardTwiceRider')) {
+    const folded = [];
+    atoms.forEach(a => {
+      if (a.kind !== 'copyGraveyardTwiceRider') { folded.push(a); return; }
+      const prev = folded[folded.length - 1];
+      if (prev?.kind === 'targetedStackCopy') folded[folded.length - 1] = { ...prev, fromGraveyardTimes: 2 };
+      else folded.push({ kind: 'unparsed', raw: a.raw });
+    });
+    atoms = folded;
+  }
   if (atoms.some(a => a.kind === 'copyNewTargets')) {
     const folded = [];
     atoms.forEach(a => {
@@ -23189,10 +23212,16 @@ export const toMutations = (ability, ctx = {}) => {
           ...(e.returnToHand ? { returnToHand: true } : {}),
           // EDHREC cluster 313 — Storm of Saruman: the copy isn't legendary.
           ...(e.notLegendary ? { notLegendary: true } : {}),
+          // EDHREC cluster 396 — Fork: the copy's colour.
+          ...(e.copyColors ? { copyColors: e.copyColors } : {}),
           sourceName: sourceCard?.name || null
         });
         break;
       }
+      // EDHREC cluster 396 — Bonus Round's rule for the rest of the turn.
+      case 'turnSpellCopies':
+        if (state) out.push({ type: 'GRANT_TURN_SPELL_COPIES', sourceName: sourceCard?.name || null });
+        break;
       // 0.8.4 S16 — "Sacrifice it at the beginning of the next end step": a
       // stamp on the mint the sentence before it emitted. The applier turns
       // it into a per-token stamp naming the end step it was written in, and

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster389';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393', 'edhrec-phasing-394', 'edhrec-survival-395'] });
+const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393', 'edhrec-phasing-394', 'edhrec-survival-395', 'edhrec-spell-copies-396'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -193,4 +193,39 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('395-reluctant-role-model');
   console.log("PASS 395b: Reluctant Role Model — tapped at the second main phase, it gets the +1/+1 counter the human chooses.");
+
+  // A copy that may change its targets asks the human; this drive keeps them.
+  const keepCopyTargets = label => t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Shock')||(s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'&&(window.__chuckle.do.resolutionChoice(0),false))`, label);
+
+  // 396a — Bonus Round: the human's Shock at the AI is copied, 4 damage in all.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Bonus Round', 'Shock'], battlefield: [], mana: { R: 4 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const roundLife = s.aiLife;
+  await t.act("cast('Bonus Round')");
+  await t.progress(`!s.stack.length&&!p&&(s.turnSpellCopies||[]).length===1`, 'Bonus Round resolved');
+  await t.act("cast('Shock')");
+  await t.aimAt('AI', 'ai', 1);
+  await keepCopyTargets('the Shock and its copy');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, roundLife - 4, 'the Shock and its copy deal 4');
+  await shot('396-bonus-round');
+  console.log("PASS 396a: Bonus Round — the human's Shock at the AI is copied, 4 damage in all.");
+
+  // 396b — Kalamax, the Stormsire: tapped, it copies the human's first
+  // instant this turn and gets a +1/+1 counter for the copy.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Shock'], battlefield: [{ name: 'Kalamax, the Stormsire', tapped: true }], mana: { R: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const kalamaxLife = s.aiLife;
+  await t.act("cast('Shock')");
+  await t.aimAt('AI', 'ai', 1);
+  await keepCopyTargets('the Shock and its copy');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, kalamaxLife - 4, 'the Shock and its copy deal 4');
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Kalamax, the Stormsire')?.counters?.['+1/+1'] || 0), 1, 'Kalamax grows');
+  await shot('396-kalamax');
+  console.log("PASS 396b: Kalamax, the Stormsire — tapped, it copies the human's Shock and gets a +1/+1 counter.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

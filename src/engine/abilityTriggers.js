@@ -392,6 +392,8 @@ export const triggerEventsOf = (condition) => {
   if (/^whenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn$/i.test(text)) return ['playerAttack', 'draw', 'cast'];
   if(HOST_DEPARTURE_RETURN.test(text))return ['leavesBattlefield'];
   if(isMagecraftTrigger(text))return ['cast','spellCopied'];
+  // EDHREC cluster 396 — "Whenever you copy an instant spell" (Kalamax).
+  if(/^whenever you copy an? (?:instant|sorcery|instant or sorcery) spell$/i.test(text))return ['spellCopied'];
   if(/^whenever you create or sacrifice a token$/i.test(text))return ['tokenCreated','sacrificed'];
   // EDHREC cluster 165 — Tergrid: an opponent's sacrifice or discard.
   if (/^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i.test(text)) return ['sacrificed', 'discard'];
@@ -826,6 +828,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return attachment.scope==='selfOrEquipment'&&self||/\bequipment\b/i.test(effectiveTypeLine(subject,ctx.state&&computeStatics(ctx.state)));
   }
   if(isMagecraftTrigger(ability.trigger))return controller===subjectController&&!!subject&&/\b(?:instant|sorcery)\b/i.test(subject.typeLine||'');
+  // EDHREC cluster 396 — Kalamax: a copy its controller made of a spell of that type.
+  { const copied=String(ability.trigger||'').match(/^whenever you copy an? (instant|sorcery|instant or sorcery) spell$/i);
+    if(copied&&eventType==='spellCopied')return controller===subjectController&&!!subject&&
+      (/or/i.test(copied[1])?/\b(?:instant|sorcery)\b/i:new RegExp(`\\b${copied[1]}\\b`,'i')).test(subject.typeLine||''); }
   if(subject?.isToken&&/\bnontoken\b/i.test(ability.trigger||''))return false;
   // EDHREC cluster 178 — City of Traitors: a land its controller played, not itself.
   if(eventType==='landPlayed'&&/^when(?:ever)? you play another land$/i.test(ability.trigger||''))

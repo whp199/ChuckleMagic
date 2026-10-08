@@ -6640,6 +6640,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`[Trigger] "${mut.sourceName}": ${labelFor(copier)} may copy "${original.card.name}".`);
           break;
         }
+        // EDHREC cluster 396 — Bonus Round: until end of turn, each instant or
+        // sorcery spell a player casts is copied by that player (events.js).
+        case 'GRANT_TURN_SPELL_COPIES': {
+          updated.turnSpellCopies = [...(updated.turnSpellCopies || []).filter(g => g.turn === turnOrdinal(updated)),
+            { turn: turnOrdinal(updated), sourceName: mut.sourceName || null }];
+          logs.push(`Until end of turn, each player copies each instant and sorcery spell they cast${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         case 'COPY_SPELL': {
           const stack = updated.stack || [];
           const copier = mut.controller || controller;
@@ -6661,6 +6669,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           for (let copyIndex = 0; copyIndex < times; copyIndex++) {
             const copyId = generateInstanceId('copy');
             const copyCard = { ...src.card, instanceId: `${copyId}_card`, isCopy: true, owner: copier,
+              // EDHREC cluster 396 — Fork: "except that the copy is red".
+              ...(Array.isArray(mut.copyColors) ? { colors: [...mut.copyColors] } : {}),
               // EDHREC cluster 313 — "except the copy isn't legendary" (Storm of Saruman).
               ...(mut.notLegendary ? { typeLine: String(src.card.typeLine || '').replace(/\bLegendary\s+/i, '') } : {}),
               // EDHREC cluster 272 — Nalfeshnee: a permanent spell's copy

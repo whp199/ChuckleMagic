@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.79.0: cluster 396 — Spell copies
+(2026-10-08).** [The milestone](milestones/edhrec-spell-copies-396.md): Fork's
+copy is red, Increasing Vengeance copies twice when cast from a graveyard,
+Bonus Round has every player copy the instants and sorceries they cast that
+turn, and Kalamax copies its controller's first instant each turn while tapped
+and grows for each instant copied. Top 3,000 unchanged; top 5,000 4,461 →
+4,462 and 9,018 → 9,020. 16,777 passing tests plus one expected failure across
+953 files; the browser drive and a four-seat Practice game (107 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 397.
+
 **Development checkpoint after 0.79.0: cluster 395 — Survival and main-phase
 triggers (2026-10-08).** [The milestone](milestones/edhrec-survival-395.md):
 survival's "if this creature is tapped" reads as an intervening if, so Kona,
