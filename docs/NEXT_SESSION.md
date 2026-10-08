@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.77.0: cluster 373 — Mana grants and echoes
+(2026-10-08).** [The milestone](milestones/edhrec-mana-373.md): Tyvar Kell's
+and Joraga Treespeaker's Elves, Brightcap Badger's Fungi and Saprolings and
+Path of Annihilation's Eldrazi tap for the mana granted them, Ultima echoes
+{C} from lands, Roxanne echoes artifact tokens, and Zhur-Taa Druid deals 1 to
+each opponent when tapped for mana. Top 3,000 unchanged; top 5,000 4,380 →
+4,381 and 8,857 → 8,864. 16,311 passing tests plus one expected failure across
+930 files; the browser drive and a four-seat Practice game (150 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 374.
+
 **Development checkpoint after 0.77.0: cluster 372 — Conditional statics
 (2026-10-08).** [The milestone](milestones/edhrec-statics-372.md): Svyelun,
 Agent Frank Horrigan, Armored Scrapgorger, Lyse Hext and K-9 hold their

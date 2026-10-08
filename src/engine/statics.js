@@ -1641,9 +1641,20 @@ const MANA_GRANT_RE = /^(?:(creature tokens|creatures|tokens|treasures|foods|lan
 // EDHREC cluster 335 — a creature type's: "Sliver creatures you control have
 // …" (Manaweft Sliver), and every player's "All Slivers have …" (Gemhide Sliver).
 const TYPED_MANA_GRANT_RE = /^(?:[Aa]ll ([A-Z][a-z]+)s|([A-Z][a-z]+) creatures you control) have\s+"(\{T\}: [Aa]dd [^"]+?)\.?"?$/;
+// EDHREC cluster 373 — the bare plural ("Elves you control have …", Tyvar
+// Kell and Joraga Treespeaker; "Eldrazi you control have …", Path of
+// Annihilation) and two types ("Each Fungus and Saproling you control has …",
+// Brightcap Badger); each word must name a creature type.
+const PLURAL_MANA_GRANT_RE = /^([A-Z][a-z]+) you control have\s+"(\{T\}: [Aa]dd [^"]+?)\.?"?$/;
+const PAIR_MANA_GRANT_RE = /^Each ([A-Z][a-z]+) and ([A-Z][a-z]+) you control has\s+"(\{T\}: [Aa]dd [^"]+?)\.?"?$/;
+const creatureTypeWord = word => singularCandidates(String(word || '').toLowerCase()).find(c => CREATURE_TYPES_LOWER.has(c)) || null;
 export const manaGrantOf = (sentence) => {
   const typed = String(sentence || '').trim().match(TYPED_MANA_GRANT_RE);
   if (typed) return { subject: typed[1] ? 'typeAll' : 'typeOwn', type: (typed[1] || typed[2]).toLowerCase(), line: `${typed[3].replace(/\s+/g, ' ')}.` };
+  const plural = String(sentence || '').trim().match(PLURAL_MANA_GRANT_RE), pluralType = plural && creatureTypeWord(plural[1]);
+  if (pluralType) return { subject: 'typeOwn', type: pluralType, line: `${plural[2].replace(/\s+/g, ' ')}.` };
+  const pair = String(sentence || '').trim().match(PAIR_MANA_GRANT_RE), pairTypes = pair && [creatureTypeWord(pair[1]), creatureTypeWord(pair[2])];
+  if (pairTypes && pairTypes.every(Boolean)) return { subject: 'typeOwn', types: pairTypes, line: `${pair[3].replace(/\s+/g, ' ')}.` };
   const m = String(sentence || '').trim().match(MANA_GRANT_RE);
   if (!m) return null;
   return { subject: (m[1] || m[2]) ? (m[1] || m[2]).toLowerCase() : 'creatureWithCounter', line: `${m[3].replace(/\s+/g, ' ')}.` };
@@ -3004,9 +3015,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if (!grant) return;
         // EDHREC cluster 335 — a typed grant reaches its type, every seat's for "All Slivers".
         const typedMatch = target => !target.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(target, out)) &&
-          creatureTypeNames(target, out).some(type => String(type).toLowerCase() === grant.type);
+          creatureTypeNames(target, out).some(type => (grant.types || [grant.type]).includes(String(type).toLowerCase()));
         (grant.subject === 'typeAll' ? allPermanents : field).forEach(target => {
-          if (!(grant.type ? typedMatch(target) : manaGrantSubjectMatches(grant.subject, target, out))) return;
+          if (!(grant.type || grant.types ? typedMatch(target) : manaGrantSubjectMatches(grant.subject, target, out))) return;
           const rec = ensure(target.instanceId);
           if (!grantSurvivesLoss(rec, source)) return;
           if (!rec.manaGrants.includes(grant.line)) rec.manaGrants.push(grant.line);
@@ -3054,7 +3065,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         rec.manaBonus = { ...(rec.manaBonus || {}) };
         Object.entries(bonus).forEach(([c, n]) => { rec.manaBonus[c] = (rec.manaBonus[c] || 0) + n; });
       });
-      typedEchoes.forEach(({ letter }) => {
+      typedEchoes.forEach(({ letter, subject }) => {
+        if (subject === 'land' && !/\bland\b/.test(tl)) return;
         const rec = ensure(target.instanceId);
         rec.manaEchoColors = { ...(rec.manaEchoColors || {}), [letter]: ((rec.manaEchoColors || {})[letter] || 0) + 1 };
       });
@@ -3082,7 +3094,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           const echo = line.match(MANA_ECHO_SUBJECT_RE);
           if (echo) {
             const subject = echo[1].toLowerCase();
-            fieldOf(side).filter(c => subject === 'permanent' || (subject === 'nonland permanent' ? !/\bland\b/.test(typeOf(c)) : new RegExp(`\\b${subject}\\b`).test(typeOf(c))))
+            fieldOf(side).filter(c => subject === 'permanent' || (subject === 'nonland permanent' ? !/\bland\b/.test(typeOf(c))
+              : subject === 'artifact token' ? !!c.isToken && /\bartifact\b/.test(typeOf(c)) : new RegExp(`\\b${subject}\\b`).test(typeOf(c))))
               .forEach(c => { const rec = ensure(c.instanceId); rec.manaEcho = (rec.manaEcho || 0) + 1; });
           }
           if (MANA_ECHO_EVERY_PLAYER_RE.test(line))
@@ -5177,7 +5190,8 @@ const MANA_BONUS_BOARD_RE = /^whenever you tap an? (swamp|island|forest|mountain
 //   Virtue of Strength a multiplier on basic lands only.
 const MANA_BONUS_ANY_ATTACHED_RE = /^whenever enchanted land is tapped for mana, its controller adds an additional one mana of any colou?r\.?$/i;
 const MANA_BONUS_ANY_MONARCH_RE = /^whenever you tap a land for mana while you['’]re the monarch, add an additional one mana of any colou?r\.?$/i;
-const MANA_ECHO_SUBJECT_RE = /^whenever you tap a (nonland permanent|creature|permanent) for mana, add one (?:additional )?mana of any type that (?:permanent|creature) produced\.?$/i;
+// EDHREC cluster 373 — and an artifact token's (Roxanne, Starfall Savant's Meteorites).
+const MANA_ECHO_SUBJECT_RE = /^whenever you tap an? (nonland permanent|creature|permanent|artifact token) for mana, add one (?:additional )?mana of any type that (?:permanent|creature|artifact token) produced\.?$/i;
 const MANA_ECHO_EVERY_PLAYER_RE = /^whenever a player taps a land for mana, that player adds (?:an additional )?one (?:additional )?mana of any type that land produced\.?$/i;
 const MANA_ECHO_BASIC_CHOSEN_RE = /^whenever a basic land is tapped for mana of the chosen colou?r, its controller adds an additional one mana of that colou?r\.?$/i;
 const MANA_MULTIPLIER_BASIC_RE = /^if you tap a basic land for mana, it produces (twice|two times|three times|thrice) as much of that mana instead\.?$/i;
@@ -5185,7 +5199,8 @@ export const manaTriggerServed = (sentence) => {
   const s = String(sentence || '').trim();
   return [MANA_BONUS_ANY_ATTACHED_RE, MANA_BONUS_ANY_MONARCH_RE, MANA_ECHO_SUBJECT_RE, MANA_ECHO_EVERY_PLAYER_RE, MANA_ECHO_BASIC_CHOSEN_RE, MANA_MULTIPLIER_BASIC_RE].some(re => re.test(s));
 };
-const MANA_ECHO_TYPED_RE = /^whenever you tap a permanent for \{([WUBRGC])\}, add an additional \{([WUBRGC])\}\.?$/i;
+// EDHREC cluster 373 — and a land's (Ultima, Origin of Oblivion).
+const MANA_ECHO_TYPED_RE = /^whenever you tap a (permanent|land) for \{([WUBRGC])\}, add an additional \{([WUBRGC])\}\.?$/i;
 /** `{ subject, bonus }` for the board bonus sentence, or null. */
 export const manaBoardBonusOf = (sentence) => {
   const m = String(sentence || '').trim().match(MANA_BONUS_BOARD_RE);
@@ -5197,7 +5212,7 @@ export const manaBoardBonusOf = (sentence) => {
 /** `{ letter }` for the typed permanent echo (the same letter tapped for and added), or null. */
 export const manaTypedEchoOf = (sentence) => {
   const m = String(sentence || '').trim().match(MANA_ECHO_TYPED_RE);
-  return m && m[1].toUpperCase() === m[2].toUpperCase() ? { letter: m[1].toUpperCase() } : null;
+  return m && m[2].toUpperCase() === m[3].toUpperCase() ? { letter: m[2].toUpperCase(), subject: m[1].toLowerCase() } : null;
 };
 export const manaBonusServed = (sentence) => MANA_BONUS_RE.test(String(sentence || '')) ||
   !!manaBoardBonusOf(sentence) || !!manaTypedEchoOf(sentence) || manaTriggerServed(sentence);

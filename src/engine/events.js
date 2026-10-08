@@ -4,7 +4,7 @@ import {departureReturnShape,HOST_DEPARTURE_RETURN,observesDeathReturn} from './
 import {splitSecondSpell} from './splitSecond';
 import {restoreModalZoneFaces} from './modalFaces';
 import {entryAttachmentShape} from './entryAttachmentShape';
-import {selfTapDamage,selfManaTapToken,observedTapType,manaTapWatcher} from './tappedTriggerShape';
+import {selfTapDamage,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher} from './tappedTriggerShape';
 import {chapterReached} from './sagaShape';
 import {stackGraveyardPile} from './graveyardPile';
 import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from './grantedTriggers';
@@ -2151,7 +2151,7 @@ export const triggerReachable = (card, ability) => {
   // instruction is never asked. Unreachable until something reads it.
   if (/\.\s*when you do$/i.test(String(ability?.trigger || '').trim())) return false;
   // Tap records capture this compiled ability through every payment and tap path.
-  if(selfTapDamage(ability)||selfManaTapToken(ability)||observedTapType(ability)||manaTapWatcher(ability))return true;
+  if(selfTapDamage(ability)||selfManaTapToken(ability)||selfManaTapAbility(ability)||observedTapType(ability)||manaTapWatcher(ability))return true;
   if(ability.sacrificeReturn)return true;
   if(ability.graveyardPile)return true;
   if(ability.firstDrawReveal)return true;

@@ -21,3 +21,11 @@ export const manaTapWatcher=ability=>ability?.kind==='triggered'&&/^[Ww]henever 
 export const selfManaTapToken=ability=>ability?.kind==='triggered'&&
  /^whenever you tap this (?:land|creature|artifact|permanent) for mana$/i.test(ability.trigger||'')&&
  ability.effects?.length===1&&ability.effects[0].kind==='targetPlayerTokens'?ability.effects[0]:null;
+
+// EDHREC cluster 373 — Zhur-Taa Druid: "Whenever you tap this creature for
+// mana, it deals 1 damage to each opponent." Any other fully read effect of
+// the self mana-tap trigger, recorded when the tap happens as the token form
+// above is, and resolved as its compiled effects.
+export const selfManaTapAbility=ability=>ability?.kind==='triggered'&&!selfManaTapToken(ability)&&
+ /^whenever you tap this (?:land|creature|artifact|permanent) for mana$/i.test(ability.trigger||'')&&
+ !!ability.effects?.length&&ability.effects.every(e=>e.kind==='damage'&&Number.isFinite(e.amount)&&/^each opponent$/i.test(e.target||''));

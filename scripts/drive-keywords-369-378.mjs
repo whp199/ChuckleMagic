@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster369';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372'] });
+const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372', 'edhrec-mana-373'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
@@ -134,4 +134,31 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('372-lyse');
   console.log("PASS 372b: Lyse Hext — after the human's two Lightning Bolts, Lyse Hext attacks with double strike as a 4/4 and the AI loses 14 in all.");
+
+  // 373a — Tyvar Kell: the human's Llanowar Elves pays the {B} for Dark
+  // Ritual with the {T}: Add {B} that Tyvar Kell gives Elves.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Dark Ritual'], battlefield: ['Tyvar Kell', 'Llanowar Elves'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Dark Ritual')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Dark Ritual')`, 'the Ritual');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerManaPool.B, 3, 'three black mana from the Ritual');
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Llanowar Elves')?.tapped, 'the Elves paid');
+  await shot('373-tyvar');
+  console.log("PASS 373a: Tyvar Kell — the human's Llanowar Elves taps for {B} to cast Dark Ritual.");
+
+  // 373b — Zhur-Taa Druid: the human taps it for mana and each opponent
+  // takes 1 damage.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Zhur-Taa Druid'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const druidLife = s.aiLife;
+  await t.act("tap('Zhur-Taa Druid')");
+  await t.progress(`!s.stack.length&&!p&&s.aiLife===${druidLife - 1}`, 'the damage');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai2Life, druidLife - 1, 'every opponent');
+  await shot('373-zhur-taa');
+  console.log("PASS 373b: Zhur-Taa Druid — the human taps it for mana and each opponent takes 1 damage.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

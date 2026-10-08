@@ -29,7 +29,7 @@ describe('the readers and the claims', () => {
   it('reads the board bonus and the typed echo, refuses a mismatched echo, and claims both sentences', () => {
     expect(manaBoardBonusOf(GHAST_TEXT.split('\n')[1])).toEqual({ subject: 'swamp', bonus: { B: 1 } });
     expect(manaBoardBonusOf('Whenever you tap a land for mana, add an additional {G}.')).toEqual({ subject: 'land', bonus: { G: 1 } });
-    expect(manaTypedEchoOf(MONUMENT_TEXT.split('\n')[1])).toEqual({ letter: 'C' });
+    expect(manaTypedEchoOf(MONUMENT_TEXT.split('\n')[1])).toEqual({ letter: 'C', subject: 'permanent' });
     expect(manaTypedEchoOf('Whenever you tap a permanent for {C}, add an additional {G}.')).toBeNull();
     expect(manaBonusServed(GHAST_TEXT.split('\n')[1])).toBe(true);
     expect(staticClauseServed(ghast('player'), GHAST_TEXT.split('\n')[1])).toBe(true);
