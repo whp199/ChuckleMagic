@@ -1039,6 +1039,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   if (ability.entrySelfOrType) return eventType === 'etb' && controller === subjectController &&
     (subject?.instanceId === card.instanceId || (subject && creatureTypeNames(subject, ctx.state && computeStatics(ctx.state)).includes(ability.entrySelfOrType)));
+  if (ability.entrySelfOrTypeAny) return eventType === 'etb' &&
+    (subject?.instanceId === card.instanceId || (subject && creatureTypeNames(subject, ctx.state && computeStatics(ctx.state)).includes(ability.entrySelfOrTypeAny)));
   if (ability.entrySelfOrCardType) return eventType === 'etb' && controller === subjectController &&
     (subject?.instanceId === card.instanceId || new RegExp(`\\b${ability.entrySelfOrCardType}\\b`,'i').test(effectiveTypeLine(subject,ctx.state&&computeStatics(ctx.state))));
   if (ability.dragonTargeted) return eventType === 'becameTarget' && controller === subjectController &&

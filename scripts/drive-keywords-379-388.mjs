@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster379';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383'] });
+const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383', 'edhrec-oneliners-384'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -151,4 +151,31 @@ try {
   assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Heartfire Hero')?.counters?.['+1/+1'] || 0), 0, 'no valiant counter');
   await shot('383-might-of-the-meek');
   console.log("PASS 383b: Might of the Meek — with Heartfire Hero beside them, the human's Grizzly Bears get trample and +1/+0, and the Hero's valiant stays quiet.");
+  // 384a — Noxious Ghoul: the human's Ghoul enters and every non-Zombie
+  // creature gets -1/-1: the AI's Llanowar Elves die, the human's Walking
+  // Corpse stays 2/2.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Noxious Ghoul'], battlefield: ['Walking Corpse'], mana: { B: 2, C: 3 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Llanowar Elves', 'Hill Giant'] } });
+  await t.act("cast('Noxious Ghoul')");
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Llanowar Elves')`, 'the swept Elves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(Number(s.aiBattlefield.find(c => c.name === 'Hill Giant')?.tempPower || 0), -1, "the Giant's -1/-1");
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Walking Corpse')?.tempPower || 0), 0, 'the Zombie is spared');
+  await shot('384-noxious-ghoul');
+  console.log("PASS 384a: Noxious Ghoul — the human's Ghoul enters, the AI's Llanowar Elves die and their Hill Giant shrinks, and the Walking Corpse is spared.");
+
+  // 384b — Lembas: the human sacrifices it for 3 life, and it is shuffled
+  // into their library rather than staying in the graveyard.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Lembas'], mana: { C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const lembasLife = s.playerLife;
+  await t.cdp.evaluate('window.__chuckle.do.activate("Lembas");');
+  await t.progress(`!s.stack.length&&!p&&s.playerLife===${lembasLife + 3}&&s.playerLibrary.some(c=>c.name==='Lembas')`, 'the shuffled Lembas');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerGraveyard.some(c => c.name === 'Lembas'), 'not left in the graveyard');
+  await shot('384-lembas');
+  console.log('PASS 384b: Lembas — the human sacrifices it for 3 life and it is shuffled into their library.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

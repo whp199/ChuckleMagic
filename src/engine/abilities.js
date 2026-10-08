@@ -189,7 +189,7 @@ import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
 import { exploreMutations } from './explore';
 import { activatesLoyaltyAtInstantSpeed, instantLoyaltyClause } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
-import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
+import { permissionLapsed, windowExpiry, turnOrdinal, endStepKeyOf } from './phases';
 import { selfImpulseMutation } from './selfImpulse';
 import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
@@ -2195,7 +2195,8 @@ const EFFECT_TEMPLATES = [
     build:()=>({kind:'castLinkedExile'})},
   // EDHREC cluster 181 — "Return two target creatures to their owners'
   // hands" (Step Through): the counted-target session, bouncing.
-  { re: /^return (two|three|four|up to two|up to three|up to four) target ([a-z/ ,]+?) to their owners['’] hands\.?$/i,
+  // EDHREC cluster 384 — and six (Aether Gale).
+  { re: /^return (two|three|four|five|six|up to two|up to three|up to four|up to five|up to six) target ([a-z/ ,]+?) to their owners['’] hands\.?$/i,
     build: m => { const types = multiTargetTypes(m[2]); return types ? { kind: 'fixedTargets', action: 'bounce', ...multiTargetRange(m[1]), types } : { kind: 'unparsed' }; } },
   { re: /^destroy (two|three|four|five|six|\d+) target creatures\.?$/i,
     build: m => ({kind:'fixedTargets',action:'destroy',types:['creature'],min:toCount(m[1]),max:toCount(m[1])}) },
@@ -2686,7 +2687,7 @@ const EFFECT_TEMPLATES = [
   {
     // EDHREC cluster 140 — "You draw …" too, and the paid record's other
     // stats ("the sacrificed artifact's mana value").
-    re: /^(?:you )?draw cards equal to (the sacrificed (?:creature|artifact)['’]s (?:power|toughness|mana value)|(?:the )?greatest (?:power|toughness) among creatures you control)/i,
+    re: /^(?:you )?draw cards equal to (the sacrificed (?:creature|artifact|permanent)['’]s (?:power|toughness|mana value)|(?:the )?greatest (?:power|toughness) among creatures you control)/i,
     build: (m) => {
       const xFrom = parseXDescriptor(m[1]);
       return xFrom ? { kind: 'draw', who: 'you', amount: 'X', xFrom } : { kind: 'unparsed' };
@@ -3502,6 +3503,20 @@ const EFFECT_TEMPLATES = [
     re: /^put target card from a graveyard on top of its owner's library\.?$/i,
     build: () => ({kind:'graveyardReturn',filter:'card',anyGraveyard:true,destination:'library'})
   },
+  // EDHREC cluster 384 — its own graveyard's card to the bottom (Barkform Harvester, Mistveil Plains).
+  {
+    re: /^put target card from your graveyard on the bottom of your library\.?$/i,
+    build: () => ({kind:'graveyardReturn',filter:'card',destination:'libraryBottom'})
+  },
+  // EDHREC cluster 384 — Open the Vaults: every graveyard's, under their owners' control.
+  { re: /^return all (artifact|creature|enchantment|land)(?: and (artifact|creature|enchantment|land))? cards from all graveyards to the battlefield under their owners['’] control\.?$/i,
+    build: m => ({ kind: 'returnAllGraveyard', cardType: m[2] ? [m[1].toLowerCase(), m[2].toLowerCase()] : m[1].toLowerCase(), from: 'all', each: true }) },
+  // EDHREC cluster 384 — Children of Korlis: "You gain life equal to the life you've lost this turn."
+  { re: /^you gain life equal to the (?:amount of )?life you['’]ve lost this turn\.?$/i,
+    build: () => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: { kind: 'lifeLostThisTurn', of: 'you' } }) },
+  // EDHREC cluster 384 — Noxious Ghoul: "all non-Zombie creatures get -1/-1 until end of turn".
+  { re: /^all (non-?[a-z]+ )?creatures get ([+-]\d+)\/([+-]\d+) until end of turn\.?$/i,
+    build: m => ({ kind: 'massPump', audience: 'all', filter: m[1] ? m[1].trim().toLowerCase() : null, power: Number(m[2]), toughness: Number(m[3]) }) },
   {
     // EDHREC cluster 328 — "… creature or planeswalker card …" (The Eldest Reborn III).
     re: /^put target (creature|creature or planeswalker) card from a graveyard onto the battlefield under your control\.?$/i,
@@ -4208,6 +4223,9 @@ const EFFECT_TEMPLATES = [
   },
   // EDHREC cluster 382 — Berserk's end step: the target, if it attacked this turn.
   { re: /^at the beginning of the next end step, destroy that creature if it attacked this turn\.?$/i, build: () => ({ kind: 'delayedDestroyIfAttacked' }) },
+  // EDHREC cluster 384 — Lembas: "its owner shuffles it into their library",
+  // the card that just went to its owner's graveyard.
+  { re: /^its owner shuffles it into their library\.?$/i, build: () => ({ kind: 'shuffleDepartedIntoLibrary' }) },
   // EDHREC cluster 381 — every kind of counter doubled: on a target (Vorel of
   // the Hull Clade, Aetheric Amplifier) and a player's own (Aetheric
   // Amplifier's second mode); and one kind on the permanent itself (The
@@ -5738,7 +5756,7 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 140 — a life change sized by what the cost took: "Each
   // opponent loses life equal to the sacrificed creature's power" (Jarad).
   {
-    re: /^(each opponent|target opponent|target player) loses life equal to (the sacrificed (?:creature|artifact)['’]s (?:power|toughness|mana value))\.?$/i,
+    re: /^(each opponent|target opponent|target player) loses life equal to (the sacrificed (?:creature|artifact|permanent)['’]s (?:power|toughness|mana value))\.?$/i,
     build: (m) => ({ kind: 'life', who: 'opponent', scope: subjectScopeOf(m[1]), sign: -1, per: 1, xFrom: parseXDescriptor(m[2]) })
   },
   // EDHREC cluster 247 — Clearwater Goblet: "you may gain life equal to the
@@ -5772,7 +5790,7 @@ const EFFECT_TEMPLATES = [
     }
   },
   {
-    re: /^you gain life equal to (the sacrificed (?:creature|artifact)['’]s (?:power|toughness|mana value))\.?$/i,
+    re: /^you gain life equal to (the sacrificed (?:creature|artifact|permanent)['’]s (?:power|toughness|mana value))\.?$/i,
     build: (m) => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: parseXDescriptor(m[1]) })
   },
   // "You gain life equal to its power": whose power the ability decides
@@ -7045,7 +7063,7 @@ export const parseSearchFilter = (phrase) => {
   let t = String(phrase || '').toLowerCase().trim()
     .replace(/\bcards?\b/g, '')
     // EDHREC cluster 107 — "any number of" is a count, read by parseSearchSpec.
-    .replace(/^(?:up to that many|up to \w+|any number of|a|an|one|two|three)\b\s*/, '')
+    .replace(/^(?:up to that many|up to \w+|any number of|a|an|one|two|three|four|five|six)\b\s*/, '')
     .replace(/\s+/g, ' ')
     .trim();
   // EDHREC cluster 314 — "any card" (Demonic Counsel's delirium) is "a card".
@@ -7242,8 +7260,13 @@ function parseSearchSpec(filterPhrase, sentence) {
   // EDHREC cluster 107 — "any number of God cards" (The World Tree): the
   // amount is every legal card; the request sizes its slot by the library.
   const anyNumber = /\bany number of\b/.test(phrase);
-  const amount = anyNumber ? 'any' : upToThatMany ? 'thatMany' : upTo ? (toCount(upTo[1]) ?? 1) : 1;
-  if (!upTo && !anyNumber && /\btwo\b|\bthree\b/.test(phrase)) return null;
+  // EDHREC cluster 384 — an exact plural with a stated quality ("four basic
+  // land cards", Planar Engineering) finds up to that many, as any search for a
+  // stated quality may (CR 701.19b); a plain "two cards" still refuses.
+  const exact = !upTo && !anyNumber && !upToThatMany ? phrase.match(/^(two|three|four|five|six)\b/) : null;
+  if (exact && filter.any) return null;
+  const amount = anyNumber ? 'any' : upToThatMany ? 'thatMany' : upTo ? (toCount(upTo[1]) ?? 1) : exact ? toCount(exact[1]) : 1;
+  if (!upTo && !anyNumber && !exact && /\btwo\b|\bthree\b/.test(phrase)) return null;
   // EDHREC cluster 107 — "Search your library and/or graveyard" (Finale of
   // Devastation): the graveyard is a second pool for the same pick.
   const zones = /\blibrary and\/or graveyard\b/.test(s) ? ['library', 'graveyard'] : null;
@@ -8767,6 +8790,10 @@ const counterRiderOf = (sentence) => {
 };
 
 const parseSentence = (sentence, depth = 0) => {
+  // EDHREC cluster 384 — a draw that waits on a card type its controller
+  // controls, printed after it (Roadside Reliquary): the leading form.
+  { const trailing = depth < 6 && String(sentence || '').match(/^(draw (?:a card|two cards)) if you control (an? (?:artifact|enchantment|creature|planeswalker|land))\.?$/i);
+    if (trailing) return parseSentence(`if you control ${trailing[2]}, ${trailing[1]}`, depth + 1); }
   { const rider = counterRiderOf(sentence); if (rider) return [rider]; }
   // EDHREC cluster 255 — "<instruction with X>, where X is the number of
   // colors of mana spent to cast this spell" (converge): the instruction read
@@ -8810,6 +8837,15 @@ const parseSentence = (sentence, depth = 0) => {
   // tokens, then flip a coin" (Molten Birth), "sacrifice this artifact and
   // draw three cards" (Sorcerer's Strongbox's win), "remove this creature from
   // combat and tap it" (Mijae Djinn's loss).
+  // EDHREC cluster 384 — a token, then a mill (Argoth, Sanctum of Nature's
+  // Bear), and a Food and an exile from a graveyard (Restless Cottage): each
+  // half read as its own sentence, both or neither.
+  { const pair = sentence.match(/^(create .+? tokens?), then (mill (?:a|one|two|three|four|\d+) cards?)\.?$/i) ||
+      sentence.match(/^(create an? (?:Food|Treasure|Clue|Blood) token) and (exile up to one target card from a graveyard)\.?$/i);
+    if (pair && depth < 6) {
+      const first = parseSentence(pair[1], depth + 1), second = parseSentence(pair[2], depth + 1);
+      if (first.length && second.length && ![...first, ...second].some(a => a.kind === 'unparsed')) return [...first, ...second];
+    } }
   // EDHREC cluster 332 — "if it was kicked, …" on a permanent's own trigger
   // (Skyclave Relic): the kick its cast stamped on it.
   { const kicked = sentence.match(/^if (?:it|this (?:creature|artifact|enchantment|permanent)) was kicked, (.+?)\.?$/i);
@@ -11460,6 +11496,11 @@ export const parseEffectAtoms = (right) => {
   { const emiel=wholeText.match(/^you may pay ((?:\{[^}]+\})+)\. if you do, put a \+1\/\+1 counter on it\. if it['’]?s an? ([A-Z][a-z]+), put (two|three) \+1\/\+1 counters on it instead\.?(?:\s*\([^)]*\))?$/i);
     if(emiel&&CREATURE_TYPES.includes(emiel[2]))return [{kind:'payGate',manaCost:emiel[1],raw:wholeText},
       {kind:'ifYouDo',then:[{kind:'counter',amount:1,counterType:'+1/+1',target:'it',insteadIfSubtype:{subtype:emiel[2],amount:toCount(emiel[3])},raw:wholeText}],raw:wholeText}]; }
+  // EDHREC cluster 384 — Ghostway: "Exile each creature you control. Return
+  // those cards to the battlefield under their owner's control at the
+  // beginning of the next end step."
+  if(/^exile each creature you control\. return those cards to the battlefield under their owner['’]s control at the beginning of the next end step\.?$/i.test(wholeText))
+    return [{kind:'massBlinkEndStep',type:'creature',raw:wholeText}];
   // EDHREC cluster 331 — Deepglow Skate: "double the number of each kind of
   // counter on any number of target permanents."
   if(/^double the number of each kind of counter on any number of target permanents\.?$/i.test(wholeText))
@@ -13950,6 +13991,7 @@ const classifyClause = (clause, card, index) => {
       // EDHREC cluster 134 — any creature type, not only Dragons (Risen Reef's
       // Elementals, Pantlaza's Dinosaurs).
       ...(entrySelfOrTypeOf(split?.trigger, card) ? {entrySelfOrType:entrySelfOrTypeOf(split?.trigger, card)} : {}),
+      ...(entrySelfOrTypeAnyOf(split?.trigger, card) ? {entrySelfOrTypeAny:entrySelfOrTypeAnyOf(split?.trigger, card)} : {}),
       ...(/^whenever this creature or another artifact you control enters$/i.test(split?.trigger || '') ? {entrySelfOrCardType:'artifact'} : {}),
       ...(/^whenever this creature or another creature enters from your graveyard$/i.test(split?.trigger || '') ? { entersFromGraveyard: 'selfOrAnother' } : {}),
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
@@ -17476,6 +17518,12 @@ export const soleRollTwoChoose = (ability) => {
 // creature type, as the catalog spells it, or null.
 // EDHREC cluster 145 — the card's own name too ("Whenever Pantlaza or
 // another Dinosaur you control enters").
+// EDHREC cluster 384 — and any controller's ("this creature or another Zombie enters", Noxious Ghoul).
+const entrySelfOrTypeAnyOf = (trigger, card = null) => {
+  const m = String(trigger || '').match(/^whenever (.+?) or another ([\w'-]+) enters$/i);
+  if (!m || !(/^this creature$/i.test(m[1]) || (card && namesCard(m[1], card)))) return null;
+  return CREATURE_TYPES.find(type => type.toLowerCase() === m[2].toLowerCase()) || null;
+};
 const entrySelfOrTypeOf = (trigger, card = null) => {
   const m = String(trigger || '').match(/^whenever (.+?) or another ([\w'-]+) you control enters$/i);
   if (!m || !(/^this creature$/i.test(m[1]) || (card && namesCard(m[1], card)))) return null;
@@ -24170,6 +24218,25 @@ export const toMutations = (ability, ctx = {}) => {
         const mana = Object.fromEntries(MANA_COLORS.map(color => [color, Math.max(0, Number(pool[color]) || 0)]).filter(([, n]) => n > 0));
         if (Object.keys(mana).length) out.push({ type: 'ADD_MANA', controller: seat, mana });
         else out.push({ type: 'LOG_MESSAGE', message: `${labelFor(seat)} has no unspent mana to double.` });
+        break;
+      }
+      // EDHREC cluster 384 — Lembas: the same card, still in its owner's graveyard.
+      case 'shuffleDepartedIntoLibrary': {
+        if (!state || !sourceCard?.instanceId) break;
+        const owner = seatsOf(state).find(s => (state[zoneKey(s, 'Graveyard')] || []).some(c => c.instanceId === sourceCard.instanceId));
+        if (!owner) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard.name}" is no longer in a graveyard.` }); break; }
+        out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'library' }, { type: 'SHUFFLE_LIBRARY', controller: owner });
+        break;
+      }
+      // EDHREC cluster 384 — Ghostway: each creature its controller controls, back at the next end step.
+      case 'massBlinkEndStep': {
+        if (!state) break;
+        const seat = asSeat(controller, 'ai'), statics = computeStatics(state);
+        const mine = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && new RegExp(`\\b${e.type}\\b`, 'i').test(effectiveTypeLine(c, statics)));
+        if (!mine.length) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The spell'}: no ${e.type} to exile.` }); break; }
+        for (const c of mine) out.push({ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { controller: seat, cardId: c.instanceId, owner: ownerOf(c, seat),
+          action: 'returnFromExile', sourceName: sourceCard?.name || 'The spell', after: endStepKeyOf(state, seat) } });
+        out.push(...mine.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile', controller: ownerOf(c, seat) })));
         break;
       }
       case 'delayedDestroyIfAttacked': {

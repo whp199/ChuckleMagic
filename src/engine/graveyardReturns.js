@@ -140,7 +140,7 @@ const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=
  }else if(copyable&&candidates.length){
   pre={...state,logHistory:[...state.logHistory,`[Copy] ${labelFor(current.controller)} does not copy "${source}".`]};
  }
- const label=destination==='hand'?'hand':destination==='library'?"the top of its owner's library":'the battlefield';
+ const label=destination==='hand'?'hand':destination==='library'?"the top of its owner's library":destination==='libraryBottom'?"the bottom of its owner's library":'the battlefield';
  // EDHREC cluster 326 — "up to one" announced with none: nothing to return,
  // nothing fizzles, and the riders still follow.
  const none=shape.targetMin===0&&!current.targetCardId;
@@ -155,8 +155,9 @@ const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=
  const byType=shape.entryCounterByType&&target?(/\bcreature\b/i.test(target.typeLine||'')?shape.entryCounterByType.creature:
   /\bplaneswalker\b/i.test(target.typeLine||'')?shape.entryCounterByType.planeswalker:null):null;
  const counter=destination==='battlefield'?shape.entryCounter||byType:null;
- const returned=applyMutations(next,[...(accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination,controller:current.controller,
-  ...(destination==='library'?{position:'top'}:{}),...(destination==='battlefield'&&shape.tapped?{tapped:true}:{})},
+ // EDHREC cluster 384 — the bottom of its owner's library (Barkform Harvester).
+ const returned=applyMutations(next,[...(accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination==='libraryBottom'?'library':destination,controller:current.controller,
+  ...(destination==='library'?{position:'top'}:destination==='libraryBottom'?{position:'bottom'}:{}),...(destination==='battlefield'&&shape.tapped?{tapped:true}:{})},
   ...(counter?[{type:'ADD_COUNTER',cardId:target.instanceId,counterType:counter,amount:1}]:[])]:[]),...riders],
   current.controller,{...ctx,resolvingCard:current.card,...(!target&&!none?{fizzled:true}:{})});
  if(!accept||!target||!shape.returnedPowerDrain||!evaluateCondition(returned,shape.returnedPowerDrain,current.controller,current.card.originalCard))return returned;

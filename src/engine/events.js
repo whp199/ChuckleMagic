@@ -186,9 +186,9 @@ const observesEtb = (listener, listenerController, event, state) => {
   if(compileAbilities(listener).some(entryAttachmentShape))return matchTriggeredAbilities(listener,'etb',{
     controller:listenerController,subjectController:event.controller,subject:event.subject,state,...event.payload
   }).some(entryAttachmentShape);
-  if (compileAbilities(listener).some(a => a.entrySelfOrType || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard)) return matchTriggeredAbilities(listener, 'etb', {
+  if (compileAbilities(listener).some(a => a.entrySelfOrType || a.entrySelfOrTypeAny || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard)) return matchTriggeredAbilities(listener, 'etb', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state, ...event.payload
-  }).some(a => a.entrySelfOrType || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard);
+  }).some(a => a.entrySelfOrType || a.entrySelfOrTypeAny || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard);
   if (compileAbilities(listener).some(a => a.interveningIf)) return matchTriggeredAbilities(listener, 'etb', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state
   }).length > 0;
@@ -1444,7 +1444,7 @@ export const EVENT_CATALOG = {
         // EDHREC cluster 240 — a permanent's gift ("If you do, when it enters, …").
         .some(a => entryAttachmentShape(a) || a.keyword==='exploit' || a.keyword==='living weapon' || a.keyword==='for mirrodin' || a.keyword==='job select' || a.keyword==='ravenous' || a.keyword==='gift' ||
           // EDHREC cluster 223 — soulbond's reminder says "when either of them enters".
-          (a.keyword==='soulbond' && a.effects?.[0]?.mode==='self') || a.entrySelfOrType || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
+          (a.keyword==='soulbond' && a.effects?.[0]?.mode==='self') || a.entrySelfOrType || a.entrySelfOrTypeAny || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
     observes: observesEtb,
     idSuffix: '_trigger',
     stackName: (card) => `${card.name} ETB Trigger`,

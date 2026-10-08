@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.78.0: cluster 384 — One-line spells and
+abilities (2026-10-08).** [The milestone](milestones/edhrec-oneliners-384.md):
+Six targets bounced (Aether Gale), a token then a mill (Argoth, Sanctum of
+Nature), the sacrificed permanent's mana value in life (Reckoner's Bargain), a
+Food and a graveyard exile as it attacks (Restless Cottage), a dead artifact
+shuffled home (Lembas), a mass flicker until the end step (Ghostway), a
+graveyard card to the bottom (Barkform Harvester, and Mistveil Plains with
+it), every graveyard's artifacts and enchantments back (Open the Vaults), the
+life lost this turn regained (Children of Korlis), a non-Zombie sweep (Noxious
+Ghoul) and draws that wait on card types (Roadside Reliquary). Top 3,000 5,546
+→ 5,547 served rows (2,809 executable, unchanged); top 5,000 4,418 → 4,425 and
+8,939 → 8,951. 16,548 passing tests plus one expected failure across 941
+files; the browser drive and a four-seat Practice game (116 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+385.
+
 **Development checkpoint after 0.78.0: cluster 383 — Pumps until end of turn
 (2026-10-08).** [The milestone](milestones/edhrec-pumps-383.md): A signed self
 pump by name (Charix, the Raging Isle), a pump of the attackers by their count
