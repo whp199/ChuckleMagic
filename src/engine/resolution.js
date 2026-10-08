@@ -4248,7 +4248,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const fieldKey = zoneKey(controller, 'Battlefield');
     const live = (popped[fieldKey] || []).find(c => c.instanceId === sourceCard.instanceId &&
       (sourceCard.enteredAt == null || (c.enteredAt ?? null) === (sourceCard.enteredAt ?? null)));
-    const costLabel = `pay ${shape.manaCost}`;
+    // EDHREC cluster 389 — or a discard (Solitary Confinement).
+    const costLabel = shape.discard ? `discard ${shape.discard === 1 ? 'a card' : `${shape.discard} cards`}` : `pay ${shape.manaCost}`;
     if (!live) {
       return { handled: true, state: { ...popped, logHistory: [...popped.logHistory,
         `[Upkeep] "${sourceCard.name}": no longer on the battlefield under ${labelFor(controller)}'s control — nothing to sacrifice, nothing to pay.`] } };
@@ -4259,11 +4260,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         handled: true,
         requests: [{
           type: 'payGate', sourceCardName: sourceCard.name, sourceCard,
-          manaCost: shape.manaCost, discard: null, costLabel,
+          manaCost: shape.manaCost || null, discard: shape.discard || null, costLabel,
           preMutations: [], thenEffects: [], subject: null,
           declineMutations: sacrifice, declineLabel: `Sacrifice ${sourceCard.name}`
         }]
       };
+    }
+    // An engine seat discards while it has the cards (the enchantment is why it is in play).
+    if (shape.discard) {
+      if ((state[zoneKey(controller, 'Hand')] || []).length >= shape.discard) return { handled: true, state: applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Upkeep] "${sourceCard.name}": ${labelFor(controller)} discards to keep it.`] },
+        [{ type: 'DISCARD', controller, amount: shape.discard }], controller, { ...ctx, resolvingCard: card }) };
+      return { handled: true, state: applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Upkeep] "${sourceCard.name}": ${labelFor(controller)} cannot ${costLabel} — sacrificed.`] },
+        sacrifice, controller, { ...ctx, resolvingCard: card }) };
     }
     const poolKey = zoneKey(controller, 'ManaPool');
     const gateCost = parseManaCost(shape.manaCost);

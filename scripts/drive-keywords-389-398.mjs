@@ -1,0 +1,39 @@
+// The top-5,000 dead rows through the table (EDHREC clusters 389–398).
+import assert from 'node:assert/strict';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { openTable } from './lib/table-drive.mjs';
+const OUT = process.env.DRIVE_OUT || 'output/cluster389';
+await mkdir(OUT, { recursive: true });
+const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389'] });
+const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+try {
+  await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  let s;
+
+  // 389a — Tree of Redemption: the human's 7 life and the Tree's 13
+  // toughness are exchanged.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Tree of Redemption'], life: 7, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Tree of Redemption");');
+  await t.progress(`!s.stack.length&&!p&&s.playerLife===13`, 'the exchanged life total');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Tree of Redemption')?.exchangedToughness?.toughness, 7, 'the toughness 7');
+  await shot('389-tree-of-redemption');
+  console.log("PASS 389a: Tree of Redemption — the human's 7 life and the Tree's 13 toughness are exchanged.");
+
+  // 389b — Platinum Emperion: the human's own Lightning Bolt at themselves
+  // leaves their life total where it was.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Platinum Emperion'], mana: { R: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const emperionLife = s.playerLife;
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('PLAYER', 'player', 0);
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Lightning Bolt')`, 'the Bolt resolved');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerLife, emperionLife, 'the life total did not change');
+  await shot('389-platinum-emperion');
+  console.log("PASS 389b: Platinum Emperion — the human's own Lightning Bolt at themselves leaves their life total unchanged.");
+} catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

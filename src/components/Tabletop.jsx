@@ -5995,6 +5995,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // (and with it the pending request), so the payoff applies right here.
     const discardThenPayoff = (prev) => {
       const hand = prev.playerHand || [];
+      // EDHREC cluster 389 — a ransom's discard (Solitary Confinement) needs
+      // the cards: without them the source goes, as declining would.
+      if (req.declineMutations?.length && hand.length < req.discard) {
+        return applyMutations({ ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot ${req.costLabel}.`] },
+          req.declineMutations, 'player', { tokensData });
+      }
       if (hand.length <= req.discard) {
         const afterDiscard = applyMutations(
           { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER discards ${req.discard} for "${req.sourceCardName}".`] },

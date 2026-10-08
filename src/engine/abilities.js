@@ -10066,6 +10066,11 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 389 — the Trees: "Exchange target opponent's life total
+  // with this creature's toughness." (Tree of Perdition) and "Exchange your
+  // life total with this creature's toughness." (Tree of Redemption).
+  { const exchange = sentence.match(/^exchange (target opponent['’]s|your) life total with this creature['’]s toughness\.?$/i);
+    if (exchange) return [{ kind: 'exchangeLifeToughness', ...(/^your/i.test(exchange[1]) ? { who: 'you' } : { who: 'opponent', scope: 'target' }), raw: sentence }]; }
   // EDHREC cluster 388 — "create a colorless Equipment artifact token named
   // Sword with "Equipped creature gets +1/+1" and equip {2}" (Blacksmith's
   // Talent): an Equipment token whose quoted line and equip are its own text.
@@ -10182,6 +10187,9 @@ const parseSentence = (sentence, depth = 0) => {
   // reference — which compileAbilities checks with the card in hand: a
   // clause ransoming some other permanent is not this shape.
   const sacrificeUnlessPay = sentence.match(/^sacrifice\s+(it|this (?:creature|permanent|artifact|enchantment|land|aura)|[\w ,'’-]+?)\s+unless\s+you\s+pay\s+((?:\{[^}]+\})+)\.?$/i);
+  // EDHREC cluster 389 — or "unless you discard a card" (Solitary Confinement).
+  { const unlessDiscard = sentence.match(/^sacrifice\s+(it|this (?:creature|permanent|artifact|enchantment|land|aura)|[\w ,'’-]+?)\s+unless\s+you\s+discard\s+(a|one|two|three)\s+cards?\.?$/i);
+    if (unlessDiscard) return [{ kind: 'sacrificeUnlessPay', nameRef: unlessDiscard[1].trim(), discard: toCount(unlessDiscard[2]) ?? 1, raw: sentence }]; }
   if (sacrificeUnlessPay) {
     return [{ kind: 'sacrificeUnlessPay', nameRef: sacrificeUnlessPay[1].trim(), manaCost: sacrificeUnlessPay[2], raw: sentence }];
   }
@@ -17138,7 +17146,7 @@ export const soleMillThenPick = (ability) => {
 export const soleSacrificeUnlessPay = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1 || effects[0].kind !== 'sacrificeUnlessPay') return null;
-  return { nameRef: effects[0].nameRef, manaCost: effects[0].manaCost };
+  return { nameRef: effects[0].nameRef, manaCost: effects[0].manaCost || null, ...(effects[0].discard ? { discard: effects[0].discard } : {}) };
 };
 
 /** Does a ransom clause's subject name this card — "it", "this creature", its name or its short name ("Piru")? */
@@ -23369,6 +23377,18 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       // EDHREC cluster 263 — the attachment and its new host, as announced.
+      // EDHREC cluster 389 — a life total exchanged with the source's
+      // toughness (CR 701.10): the source as it is now, the player its
+      // controller or the opponent the ability names.
+      case 'exchangeLifeToughness': {
+        if (!state || !sourceCard?.instanceId) break;
+        const live = findPermanent(state, sourceCard.instanceId);
+        if (!live || live.card.phasedOut || (live.card.enteredAt ?? null) !== (sourceCard.enteredAt ?? null)) break;
+        const seats = e.who === 'you' ? [controller] : seatsFor(e, { who: 'opponent', scope: 'target' }, 'exchange');
+        if (!seats || seats.length !== 1) break;
+        out.push({ type: 'EXCHANGE_LIFE_TOUGHNESS', seat: seats[0], cardId: live.card.instanceId, sourceName: live.card.name });
+        break;
+      }
       // EDHREC cluster 388 — a Vehicle animated without crew (Mech Hangar).
       case 'vehicleAnimate': {
         const hit = state && targetId ? findPermanent(state, targetId) : null;

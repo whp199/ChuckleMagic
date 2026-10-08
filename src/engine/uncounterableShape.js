@@ -14,6 +14,8 @@ export const uncounterableSpellsOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
   // EDHREC cluster 133 — Lier, Disciple of the Drowned: every player's spells.
   if (/^spells can'?t be countered$/i.test(s)) return { types: null, everyone: true };
+  // EDHREC cluster 389 — Spider-Punk: every spell and every ability.
+  if (/^spells and abilities can'?t be countered$/i.test(s)) return { types: null, everyone: true, abilities: true };
   const m = s.match(/^(?:(.+?)\s+)?spells you control can'?t be countered$/i);
   if (!m) return null;
   if (!m[1]) return { types: null };

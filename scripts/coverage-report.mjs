@@ -93,7 +93,8 @@ const probeStateFor = (ability, baseState, source = null) => {
   // Jewel's pass, Bronze Bombshell's sacrifice) resolve with it on the
   // battlefield, where the game has it.
   // EDHREC cluster 282 — and a permanent returning itself by name (Arcanis).
-  if (source && (ability?.effects || []).some(e => ['exchangeSelfWithTarget', 'donateSelf', 'passSelf', 'sacrificeSelfThenDamage', 'returnSelfToHand', 'returnNamedSelf'].includes(e.kind))) baseState = {
+  // EDHREC cluster 389 — and the Trees' exchange of a life total with their toughness.
+  if (source && (ability?.effects || []).some(e => ['exchangeSelfWithTarget', 'donateSelf', 'passSelf', 'sacrificeSelfThenDamage', 'returnSelfToHand', 'returnNamedSelf', 'exchangeLifeToughness'].includes(e.kind))) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield, source]
   };
   // EDHREC cluster 153 — Worldgorger Dragon's return reads what it exiled,

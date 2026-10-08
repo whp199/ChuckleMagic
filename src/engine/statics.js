@@ -76,7 +76,8 @@ import {combatAssignmentShape} from './combatAssignmentShape';
 import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf} from './namedActivations';
 import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated, seatOfPermanent } from './seats';
-import { PLAYER_HEXPROOF_STATIC_RE } from './playerProtection';
+import { PLAYER_HEXPROOF_STATIC_RE, PLAYER_SHROUD_STATIC_RE, LIFE_LOCK_STATIC_RE } from './playerProtection';
+import { counterLockLine } from './counterLocks';
 import { manaRetentionOf } from './manaRetention';
 import { refuelClause } from './exhaust';
 import { isMaxSpeedLine, MAX_SPEED_PREFIX, hasMaxSpeed, speedGatedLines, speedGatedText, speedOf } from './speed';
@@ -1960,6 +1961,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     if (!card || card.phasedOut) return;
     const pt = levelPTs.get(card.instanceId);
     if (pt) baseSets.push({ hostId: card.instanceId, ts: effectTimestamp(card), power: pt.power, toughness: pt.toughness });
+    // EDHREC cluster 389 — a toughness exchanged with a life total (the
+    // Trees): a toughness-only set at the exchange's timestamp.
+    if (Number.isFinite(card.exchangedToughness?.toughness)) baseSets.push({ hostId: card.instanceId, ts: card.exchangedToughness.timestamp, toughness: card.exchangedToughness.toughness });
   });
   // Deck D — impending (CR 702.177b): a permanent with time counters that was
   // cast for its impending cost is not a creature. The counters are the marker
@@ -5053,6 +5057,9 @@ export const ownsStaticGrant = (card) => {
     // EDHREC cluster 169 — MIRRORS the scan's target-gated grants and keyword
     // loss; the player's hexproof is engine/playerProtection.js's.
     if (opponentsLoseKeywordOf(sentence) || PLAYER_HEXPROOF_STATIC_RE.test(sentence.trim())) return true;
+    // EDHREC cluster 389 — a player's shroud and locked life total
+    // (engine/playerProtection.js), and Solemnity's counters (engine/counterLocks.js).
+    if (PLAYER_SHROUD_STATIC_RE.test(sentence.trim()) || LIFE_LOCK_STATIC_RE.test(sentence.trim()) || counterLockLine(sentence)) return true;
     const qualified = qualifiedGrantOf(sentence);
     if (qualified) return !!qualifiedGrantGives(qualified);
     // EDHREC cluster 271 — MIRRORS the scan's Serra's Emissary grant. Edit both.

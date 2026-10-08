@@ -14,8 +14,9 @@ import { computeStatics, staticClauses, hasLostAllAbilities } from './statics';
 import { lifeGainProhibitionOf, lifeGainDoublerOf, lifeLossDoublerOf } from './lifeGainShape';
 import { labelFor } from './seats';
 
-const appliesTo = (prohibition, controller, side) =>
+const appliesTo = (prohibition, controller, side, card = null) =>
   prohibition.audience === 'all' ||
+  (prohibition.audience === 'enchanted' && !!card?.attachedToPlayer && card.attachedToPlayer === side) ||
   (prohibition.audience === 'opponents' && controller !== side) ||
   (prohibition.audience === 'you' && controller === side);
 
@@ -32,7 +33,7 @@ export const lifeGainBlockers = (state, side) => {
       const clauses = staticClauses(card);
       if (clauses.length === 0) continue;
       const prohibition = clauses.map(lifeGainProhibitionOf).find(Boolean);
-      if (!prohibition || !appliesTo(prohibition, seat, side)) continue;
+      if (!prohibition || !appliesTo(prohibition, seat, side, card)) continue;
       if (statics === null) statics = computeStatics(state);
       if (hasLostAllAbilities(statics, card)) continue;
       out.push({ name: card.name, controller: seat });

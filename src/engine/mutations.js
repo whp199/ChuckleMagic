@@ -69,7 +69,7 @@ import { escapeCostOf, impendingOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters, isOffspring } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource, opponentLandEntersTappedSource, landsEnterUntappedSource, graveyardLibraryEntryLock } from './statics';
 import {enteringCreatureTypeLine} from './continuousTypes';
-import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
+import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss, cantGainLife } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch } from './events';
@@ -139,6 +139,7 @@ import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTy
 // 0.8.4 S18 — a player's protection from everything / a locked life total,
 // and phasing's holding zones.
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
+import { playerCounterLock, permanentCounterLock } from './counterLocks';
 import { gainText, restoreGainedText } from './gainedText';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 // EDHREC cluster 113 — a split card's face leaving the stack is the whole card again.
@@ -666,6 +667,8 @@ const freshOnEntry = (card) => {
     'nextTurnGrants',
     // EDHREC cluster 380 — a new object is not prepared (engine/prepare.js).
     'prepared', 'preparedSerial',
+    // EDHREC cluster 389 — nor carries an exchanged toughness (the Trees).
+    'exchangedToughness',
     // EDHREC cluster 111 — a lock that lasts as long as a counter goes with the counters (Promise of Loyalty).
     'counterAttackLocks',
     // Combat. `attackingWalkerId` travels with `attacking` — without it a
@@ -1059,6 +1062,12 @@ export const stampEntering = (state, card, controller, {
   const first=entryChoice?.kind==='chapter'?Number(asEntersAnswer||defaultAsEntersAnswer(state,controller,entryChoice)):1;
   let cardToInsert = withFirstLoreCounter(withStartingLoyalty(
     seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedEnterCounters(card), state, controller), state, controller), state, controller)),first);
+  // EDHREC cluster 389 — Solemnity: an artifact, creature, enchantment or land
+  // enters with no counters (a planeswalker keeps its loyalty).
+  if (Object.values(normalizeCounters(cardToInsert)).some(n => Number(n) > 0) && permanentCounterLock(state, cardToInsert)) {
+    logs.push(`"${cardToInsert.name}" enters with no counters ("${permanentCounterLock(state, cardToInsert).name}").`);
+    cardToInsert = { ...cardToInsert, counters: {} };
+  }
   if(isSaga(cardToInsert))cardToInsert={...cardToInsert,sagaEnteredTurn:sagaTurn(state)};
   // EDHREC cluster 380 — "This creature enters prepared." (engine/prepare.js).
   if(entersPrepared(cardToInsert)){cardToInsert={...cardToInsert,prepared:true,preparedSerial:1};
@@ -3761,6 +3770,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (!cardId) break;
           const type = counterType || '+1/+1';
           const countAmt = amount !== undefined ? amount : 1;
+          // EDHREC cluster 389 — "Counters can't be put on artifacts, creatures,
+          // enchantments, or lands." (Solemnity).
+          { const onField = countAmt > 0 ? findPermanent(updated, cardId) : null;
+            const lock = onField ? permanentCounterLock(updated, onField.card) : null;
+            if (lock) { logs.push(`Counters can't be put on "${onField.card.name}" ("${lock.name}").`); break; } }
           const timestamp=countAmt>0&&KEYWORD_COUNTERS.has(type)?nextEffectTimestamp(updated):null;
           if(timestamp)updated.entryOrdinal=timestamp;
           let hit = false;
@@ -4472,8 +4486,34 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 389 — the Trees' exchange (CR 701.10): the player's
+        // life becomes the creature's toughness, and the creature's toughness
+        // becomes the old life total for as long as it stays on the battlefield
+        // (a toughness set, stamped like any other). A life total that can't
+        // change, or a gain its player can't take, exchanges nothing.
+        case 'EXCHANGE_LIFE_TOUGHNESS': {
+          const hit = findPermanent(updated, mut.cardId), seat = asSeat(mut.seat, null);
+          if (!hit || hit.card.phasedOut || !liveSeats(updated).includes(seat)) break;
+          const life = Number(updated[zoneKey(seat, 'Life')]) || 0;
+          const toughness = Math.max(0, Number(effectiveStats(updated, hit.card).toughness) || 0);
+          if (isLifeLocked(updated, seat) || (toughness > life && cantGainLife(updated, seat))) {
+            logs.push(`${labelFor(seat)}'s life total can't become ${toughness} — "${hit.card.name}" exchanges nothing.`); break; }
+          const timestamp = nextEffectTimestamp(updated); updated.entryOrdinal = timestamp;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated[key] = updated[key].map(c => c.instanceId === hit.card.instanceId ? { ...c, exchangedToughness: { toughness: life, timestamp } } : c);
+          logs.push(`[Exchange] ${labelFor(seat)}'s life total (${life}) and "${hit.card.name}"'s toughness (${toughness}) are exchanged.`);
+          if (toughness !== life) {
+            updated = applyMutations({ ...updated, logHistory: logs.splice(0) }, [{ type: 'CHANGE_LIFE', target: seat, amount: toughness - life }], controller,
+              { ...ctx, resolvingCard: null, deferStateBasedActions: true });
+            logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          }
+          break;
+        }
         case 'ADD_PLAYER_COUNTER': {
           const side = asSeat(mut.target, null), kind = mut.counterType;
+          // EDHREC cluster 389 — "Players can't get counters." (Solemnity).
+          { const lock = (mut.amount ?? 1) > 0 ? playerCounterLock(updated) : null;
+            if (lock) { logs.push(`${labelFor(side)} can't get counters ("${lock.name}").`); break; } }
           // EDHREC cluster 310 — Izzet Generatorium: one more {E} for each.
           const bonus = kind === 'energy' && (mut.amount ?? 1) > 0 && liveSeats(updated).includes(side) ? energyBonusFor(updated, side) : 0;
           const amount = (mut.amount ?? 1) + bonus;

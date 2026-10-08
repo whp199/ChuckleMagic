@@ -76,11 +76,27 @@ export const isPlayerProtectedFrom = (state, side, source) => {
  * who is asking) hexproof does not narrow the list — protection from
  * everything always does.
  */
-export const legalPlayerTargets = (state, controller = null, source = null) => seatsOf(state).filter(side => !isEliminated(state, side) && !isPlayerProtected(state, side) &&
+export const legalPlayerTargets = (state, controller = null, source = null) => seatsOf(state).filter(side => !isEliminated(state, side) && !isPlayerProtected(state, side) && !isPlayerShrouded(state, side) &&
   !isPlayerProtectedFrom(state, side, source) &&
   !(controller && controller !== sideOf(side) && sideOf(controller) !== sideOf(side) && isPlayerHexproof(state, side, source)));
 
-export const isLifeLocked = (state, side) => !!playerProtectionFor(state, side)?.lifeLocked;
+// EDHREC cluster 389 — the statics on a permanent the player controls: "You
+// have shroud." (Solitary Confinement) — no spell or ability targets them,
+// their own included (CR 702.18a) — and "Your life total can't change."
+// (Platinum Emperion). A permanent that has lost its abilities enforces
+// neither.
+export const PLAYER_SHROUD_STATIC_RE = /^you have shroud\.?$/i;
+export const LIFE_LOCK_STATIC_RE = /^your life total can'?t change\.?$/i;
+const staticPlayerLine = (state, side, re) => {
+  const holders = (state?.[zoneKey(sideOf(side), 'Battlefield')] || []).filter(c => !c.phasedOut &&
+    String(c.rulesText || '').split('\n').some(line => re.test(line.replace(/\([^)]*\)/g, '').trim())));
+  if (!holders.length) return false;
+  const statics = computeStatics(state);
+  return holders.some(c => !statics.get(c.instanceId)?.losesAbilities);
+};
+export const isPlayerShrouded = (state, side) => staticPlayerLine(state, side, PLAYER_SHROUD_STATIC_RE);
+
+export const isLifeLocked = (state, side) => !!playerProtectionFor(state, side)?.lifeLocked || staticPlayerLine(state, side, LIFE_LOCK_STATIC_RE);
 
 /**
  * Stamp the grant. `everything` and `lifeLock` accumulate: Teferi's

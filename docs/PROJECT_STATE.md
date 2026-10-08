@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.79.0: cluster 389 — Player locks and
+exchanges (2026-10-08).**
+[The milestone](milestones/edhrec-player-locks-389.md): Platinum Emperion
+locks its controller's life total, Solitary Confinement gives its controller
+shroud and takes a ransom in a discard, Grievous Wound keeps the enchanted
+player from gaining life, Spider-Punk keeps spells and abilities from being
+countered, Solemnity keeps counters off players and nonplaneswalker
+permanents, and the Trees exchange a life total with their toughness. Top
+3,000 2,810 → 2,811 executable, 5,552 → 5,553 served rows; top 5,000 4,442 →
+4,446 and 8,984 → 8,993. 16,666 passing tests plus one expected failure across
+946 files; the browser drive and a four-seat Practice game (114 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 390.
+
 **Release 0.79.0 — Prepare and Proliferate (2026-10-08).** [The release
 notes](milestones/prepare-and-proliferate-0790.md): clusters 379 (granted
 activated abilities), 380 (prepare), 381 (doubles and twice), 382 (amounts

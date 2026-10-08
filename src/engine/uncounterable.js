@@ -17,7 +17,17 @@ export const spellCantBeCountered = (state, item) => {
   if (!item || !state) return null;
   const card = item.card || {};
   const isSpell = !item.isTrigger && !item.isAbility && !card.isTrigger && !card.isAbility;
-  if (!isSpell) return null;
+  // EDHREC cluster 389 — "Spells and abilities can't be countered." (Spider-Punk)
+  // shields an ability on the stack too.
+  if (!isSpell) {
+    let statics = null;
+    for (const side of seatsOf(state)) for (const source of state[zoneKey(side, 'Battlefield')] || []) {
+      if (!source || source.phasedOut || !staticClauses(source).map(uncounterableSpellsOf).find(g => g?.abilities)) continue;
+      if (statics === null) statics = computeStatics(state);
+      if (!hasLostAllAbilities(statics, source)) return { source: source.name, reason: 'static' };
+    }
+    return null;
+  }
   if (item.cantBeCountered) return { source: item.cantBeCounteredBy || null, reason: 'stamp' };
   // EDHREC cluster 174 — the turn's shield (Domri, Veil of Summer).
   const turnShield = (state.uncounterableThisTurn?.[item.controller] || []).find(g => uncounterableTypesMatch(g.types, card.typeLine, cardColors(card)));

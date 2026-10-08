@@ -58,5 +58,7 @@ export const lifeGainProhibitionOf = (sentence) => {
   // instead") has the prohibition's whole effect: no gain happens.
   if (/^if a player would gain life, that player gains no life instead$/i.test(s)) return { audience: 'all' };
   if (/^you can'?t gain life$/i.test(s)) return { audience: 'you' };
+  // EDHREC cluster 389 — an Aura on a player (Grievous Wound): that player.
+  if (/^enchanted player can'?t gain life$/i.test(s)) return { audience: 'enchanted' };
   return null;
 };
