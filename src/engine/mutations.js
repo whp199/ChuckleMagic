@@ -3078,17 +3078,25 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // the copies the same spell just made are among them (For the Common Good).
           const ids = new Set(mut.tokensOfSeat ? (updated[zoneKey(seat, 'Battlefield')] || []).filter(c => c.isToken && !c.phasedOut).map(c => c.instanceId) : (mut.cardIds || []));
           const flags = (mut.flags || []).map(k => String(k).toLowerCase());
-          if (!ids.size || !flags.length) break;
+          // EDHREC cluster 379 — or a quoted ability (Song of Freyalise's mana):
+          // a permanent grant that carries its expiry, dropped as that turn begins.
+          const acts = Array.isArray(mut.activatedAbilities) ? mut.activatedAbilities : [];
+          if (!ids.size || (!flags.length && !acts.length)) break;
           const expiresAtTurn = windowExpiry(updated, seat, 'endOfNextTurn');
+          const timestamp = acts.length ? nextEffectTimestamp(updated) : null, grantStatics = acts.length ? computeStatics(updated) : null;
+          if (acts.length) updated = { ...updated, entryOrdinal: timestamp };
           const granted = [];
           for (const key of battlefieldKeys(updated)) {
             updated[key] = (updated[key] || []).map(c => {
-              if (!ids.has(c.instanceId)) return c;
+              if (!ids.has(c.instanceId) || c.phasedOut) return c;
               granted.push(c.name);
-              return { ...c, nextTurnGrants: [...(c.nextTurnGrants || []), ...flags.map(keyword => ({ keyword, seat, expiresAtTurn }))] };
+              return { ...c, ...(flags.length ? { nextTurnGrants: [...(c.nextTurnGrants || []), ...flags.map(keyword => ({ keyword, seat, expiresAtTurn }))] } : {}),
+                ...(acts.length ? { permanentActivatedAbilities: [...(c.permanentActivatedAbilities || []), ...acts.map((grant, index) => ({ ...grant, index, timestamp,
+                  seat, expiresAtTurn, afterAbilityLossIds: grantStatics.get(c.instanceId)?.abilityLossSources || [] }))] } : {}) };
             });
           }
-          if (granted.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} gain${granted.length === 1 ? 's' : ''} ${flags.join(', ')} until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          const what = [...flags, ...acts.map(g => `"${String(g.ability?.raw || '').replace(/\.$/, '')}"`)].join(', ');
+          if (granted.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} gain${granted.length === 1 ? 's' : ''} ${what} until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
         // EDHREC cluster 113 — Dawn: "Return all creature cards with power 2

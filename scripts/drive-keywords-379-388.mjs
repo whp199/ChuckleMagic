@@ -1,0 +1,41 @@
+// The top-5,000 dead rows through the table (EDHREC clusters 379–388).
+import assert from 'node:assert/strict';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { openTable } from './lib/table-drive.mjs';
+const OUT = process.env.DRIVE_OUT || 'output/cluster379';
+await mkdir(OUT, { recursive: true });
+const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379'] });
+const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+try {
+  await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  let s;
+
+  // 379a — The Odd Acorn Gang: the human's Ravenous Squirrel uses the tap the
+  // Gang grants its Squirrels, and the Gang gets +2/+2 and trample.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['The Odd Acorn Gang', 'Ravenous Squirrel'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Ravenous Squirrel");');
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/Target Squirrel gets/i.test(b.textContent));if(!b)throw Error('granted ability button missing');b.click();return false;}return p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||!!window.__chuckle.state.stack.length;`, 8000, 'the granted pump');
+  await t.aimAt('The Odd Acorn Gang', 'player');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='The Odd Acorn Gang')?.tempGrants||[]).includes('trample')`, 'the pumped Gang');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Ravenous Squirrel')?.tapped, true, 'the Squirrel tapped');
+  assert.equal(Number(s.playerBattlefield.find(c => c.name === 'The Odd Acorn Gang')?.tempPower || 0), 2, 'the +2/+2');
+  await shot('379-odd-acorn-gang');
+  console.log("PASS 379a: The Odd Acorn Gang — the human's Ravenous Squirrel taps for the Gang's granted ability and the Gang gets +2/+2 and trample.");
+
+  // 379b — Rain of Filth: the human casts it, then sacrifices their Forest
+  // for {B} with the ability their lands gain this turn.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Rain of Filth'], battlefield: ['Forest', 'Island'], mana: { B: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Rain of Filth')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Rain of Filth')`, 'Rain of Filth resolved');
+  await t.cdp.evaluate('window.__chuckle.do.activate("Forest");');
+  await t.progress(`!p&&s.playerGraveyard.some(c=>c.name==='Forest')&&Number(s.playerManaPool?.B||0)===1`, 'the {B} from the Forest');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Island'), 'the Island stays');
+  await shot('379-rain-of-filth');
+  console.log('PASS 379b: Rain of Filth — the human casts it and sacrifices their Forest for {B}.');
+} catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

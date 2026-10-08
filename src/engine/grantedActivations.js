@@ -26,9 +26,13 @@ const quotesOf = text => [...text.matchAll(/"([^"]+)"/g)].map(m => m[1].trim().r
 /** The activated quotes an Aura or Equipment line gives its creature. */
 export const attachedActivatedGrantsOf = (line) => {
   const text = clean(line);
-  if (!/^(?:equipped|enchanted) creature (?:gets [+-]\d+\/[+-]\d+ and )?has "/i.test(text) || attachedDamageAbility(text)) return [];
+  // EDHREC cluster 379 — or its land (Squirrel Nest: "Enchanted land has …").
+  if (!/^(?:equipped|enchanted) (?:creature|land) (?:gets [+-]\d+\/[+-]\d+ and )?has "/i.test(text) || attachedDamageAbility(text)) return [];
   return quotesOf(text).filter(q => ACTIVATED_QUOTE.test(q));
 };
+
+/** The kind of permanent an attached grant's host must be: "creature" or "land". */
+export const attachedGrantHostKind = (line) => /^(?:equipped|enchanted) land\b/i.test(clean(line)) ? 'land' : 'creature';
 
 /**
  * A class grant: { subject, type?, quote } — "lands you control", "creatures
@@ -40,9 +44,11 @@ export const classActivatedGrantOf = (line) => {
   const m = text.match(/^([Ll]ands you control|[Cc]reatures you control|[Oo]ther ([A-Z][\w-]+)) have "([^"]+)"\.?$/);
   // EDHREC cluster 335 — "All Slivers have …" (Gemhide Sliver: every player's)
   // and "Sliver creatures you control have …" (Manaweft Sliver), the source too.
-  const typed = !m && text.match(/^(?:[Aa]ll ([A-Z][\w-]+)s|([A-Z][\w-]+) creatures you control) have "([^"]+)"\.?$/);
-  if (typed && ACTIVATED_QUOTE.test(typed[3].trim()))
-    return { subject: typed[1] ? 'allType' : 'ownType', type: typed[1] || typed[2], quote: typed[3].trim().replace(/\.?$/, '.') };
+  // EDHREC cluster 379 — and a bare plural, "Squirrels you control have …"
+  // (The Odd Acorn Gang): that type's creatures its controller controls.
+  const typed = !m && text.match(/^(?:[Aa]ll ([A-Z][\w-]+)s|([A-Z][\w-]+) creatures you control|(?!(?:Artifacts|Enchantments|Planeswalkers|Permanents|Tokens|Spells|Battles)\b)([A-Z][\w-]+) you control) have "([^"]+)"\.?$/);
+  if (typed && ACTIVATED_QUOTE.test(typed[4].trim()))
+    return { subject: typed[1] ? 'allType' : 'ownType', type: typed[1] || typed[2] || typed[3], quote: typed[4].trim().replace(/\.?$/, '.') };
   if (!m || !ACTIVATED_QUOTE.test(m[3].trim())) return null;
   return { subject: m[2] ? 'otherType' : m[1].toLowerCase(), ...(m[2] ? { type: m[2] } : {}), quote: m[3].trim().replace(/\.?$/, '.') };
 };

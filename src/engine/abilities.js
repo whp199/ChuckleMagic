@@ -1468,7 +1468,7 @@ export const quotedEmblemServed = (text) => {
 export const hostQuotesServed = (sentence) => {
   // (Reminder text is not rules text, and may quote a Treasure's ability.)
   const text = String(sentence || '').replace(/[“”]/g, '"').replace(/\([^)]*\)/g, '').trim();
-  if (!/^(?:enchanted|equipped) (?:creature|permanent)\b/i.test(text)) return false;
+  if (!/^(?:enchanted|equipped) (?:creature|permanent|land)\b/i.test(text)) return false;
   // (The statics' sentence walk splits at the quote's own period, so the
   // last quote may arrive without its closing mark.)
   const quotes = [...text.matchAll(/"([^"]+)"?/g)].map(m => m[1].trim());
@@ -1476,7 +1476,9 @@ export const hostQuotesServed = (sentence) => {
   // where the attached reader grants it (engine/grantedActivations.js).
   const closed = (text.match(/"/g) || []).length % 2 ? `${text}"` : text;
   const granted = attachedActivatedGrantsOf(closed).map(q => q.replace(/\.$/, ''));
-  return quotes.length > 0 && quotes.every(q => hostQuoteDeliverable(q) || granted.includes(q.replace(/\.$/, '')) && activatedQuoteServed(q));
+  // EDHREC cluster 379 — a land's grant is only ever an activated quote (Squirrel Nest).
+  const land = /^(?:enchanted|equipped) land\b/i.test(text);
+  return quotes.length > 0 && quotes.every(q => !land && hostQuoteDeliverable(q) || granted.includes(q.replace(/\.$/, '')) && activatedQuoteServed(q));
 };
 
 const quotedAbilityServed = (quote) => {
@@ -2043,13 +2045,23 @@ const EFFECT_TEMPLATES = [
   // reader; alone it re-reads unparsed).
   { re: /^return each creature card with mana value X or less from your graveyard to the battlefield\.?$/i, build: () => ({ kind: 'returnAllGraveyard', cardType: 'creature', maxManaValue: 'X', xFrom: { kind: 'costX' } }) },
   { re: /^exile those creatures at the beginning of your next upkeep\.?$/i, build: () => ({ kind: 'returnedDepartureRider', action: 'exile', at: 'upkeep' }) },
+  // EDHREC cluster 379 — a temporary grant of a quoted ability: "Until end
+  // of turn, lands you control gain "Sacrifice this land: Add {B}."" (Rain of
+  // Filth), "Until your next turn, creatures you control gain "{T}: Add one
+  // mana of any color."" (Song of Freyalise), "Until end of turn, target
+  // creature gains "{T}: Return …"" (Retraction Helix). The ability is the
+  // permanent's while the grant lasts (borrowedAbilities.js).
+  {re:/^until (end of turn|your next turn), (lands|creatures|artifacts) you control gain "(.+)"\.?$/i,whole:true,build:(m)=>{
+    const ability=quotedGrantAbility(m[3]);
+    return ability?{kind:'groupQuotedGrant',subject:m[2].toLowerCase().replace(/s$/,''),ability,...(/next turn/i.test(m[1])?{untilNextTurn:true}:{})}:{kind:'unparsed'};
+  }},
+  {re:/^until end of turn, target (creature|land|artifact)( you control)? gains "(.+)"\.?$/i,whole:true,build:(m)=>{
+    const ability=quotedGrantAbility(m[3]);
+    return ability?{kind:'targetQuotedGrant',target:`${m[1].toLowerCase()}${m[2]||''}`,ability}:{kind:'unparsed'};
+  }},
   {re:/^(.+?) gains "(.+)"\.?$/i,whole:true,build:(m)=>{
-    const body=m[2].replace(/'([^']+)'/g,'"$1"');
-    const abilities=compileAbilities({name:'Granted ability',rulesText:body,typeLine:''});
-    const a=abilities.length===1&&abilities[0];
-    return a&&['mana','activated'].includes(a.kind)&&['exact','parsed'].includes(a.confidence)&&
-      a.effects.length>0&&!a.effects.some(e=>e.kind==='unparsed')&&!a.costs.some(c=>c.kind==='unparsed')?
-      {kind:'grantSelfActivated',target:m[1],ability:a}:{kind:'unparsed'};
+    const a=quotedGrantAbility(m[2]);
+    return a?{kind:'grantSelfActivated',target:m[1],ability:a}:{kind:'unparsed'};
   }},
   {re:/^double the power and toughness of each creature you control until end of turn\.?$/i,
     build:()=>({kind:'doubleCreatureStats'})},
@@ -6015,6 +6027,18 @@ const EFFECT_TEMPLATES = [
       const parsed = parseKeywordList(m[3]);
       return parsed && (parsed.keywords.length || parsed.protection.length)
         ? { kind: 'targetGrant', target: `${m[1] || ''}${m[2]}`, keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 379 — one creature type's pump and grant: "Target Squirrel
+  // gets +2/+2 and gains trample until end of turn" (The Odd Acorn Gang's
+  // granted tap), aimed by legalForFilter as the bare pump's "Target Squirrel" is.
+  {
+    re: /^[Tt]arget ([A-Z][a-z]+)( creature)? gets ([+-]\d+)\/([+-]\d+) and gains (.+?) until end of turn\.?$/,
+    build: (m) => {
+      const parsed = parseKeywordList(m[5]);
+      return parsed && !parsed.protection.includes('chosen') && (parsed.keywords.length || parsed.protection.length)
+        ? { kind: 'targetPumpGrant', target: `${m[1]}${m[2] || ''}`, power: Number(m[3]), toughness: Number(m[4]), keywords: parsed.keywords, protection: parsed.protection }
+        : { kind: 'unparsed' };
     }
   },
   // 0.6.0 E3 — pump AND grant in one sentence: "Target creature you control
@@ -10287,6 +10311,15 @@ const playersEachOf = per => {
   return null;
 };
 
+// A quoted activated or mana ability a grant confers, compiled whole (or null).
+function quotedGrantAbility(text) {
+  const body = String(text || '').replace(/'([^']+)'/g, '"$1"');
+  const abilities = compileAbilities({ name: 'Granted ability', rulesText: body, typeLine: '' });
+  const a = abilities.length === 1 && abilities[0];
+  return a && ['mana', 'activated'].includes(a.kind) && ['exact', 'parsed'].includes(a.confidence) &&
+    a.effects.length > 0 && !a.effects.some(e => e.kind === 'unparsed') && !a.costs.some(c => c.kind === 'unparsed') ? a : null;
+}
+
 export const parseEffectAtoms = (right) => {
   // EDHREC cluster 344 — a whole-text reading survives a trailing restriction:
   // "… It's still a land. Activate only as a sorcery." (Llanowar Loamspeaker)
@@ -10315,6 +10348,9 @@ export const parseEffectAtoms = (right) => {
   // A tutor can put its destination in the next sentence. Keep the search
   // and that destination together; disposal remains a separate effect.
   right = String(right || '').replace(/(search (?:your|their) library for [^.]+)\.\s+(put that card [^.]+)/i, '$1, $2');
+  // EDHREC cluster 379 — "Create five … tokens. They have "Sacrifice this
+  // token: Add {C}."" (Skittering Invasion, Spawning Bed) is the "with" form.
+  right = right.replace(/(\bcreate [^."]+? tokens?)\.\s+(?:they have|it has) ("[^"]+")\.?/i, '$1 with $2');
   const blockTax=String(right||'').trim().match(/^this turn, creatures can't block unless their controller pays \{(X|\d+)\} for each blocking creature they control\.?$/i);
   if(blockTax)return [{kind:'blockTax',amount:blockTax[1].toUpperCase()==='X'?'X':Number(blockTax[1]),...(blockTax[1].toUpperCase()==='X'?{xFrom:{kind:'activationX'}}:{})}];
   // EDHREC cluster 132 — Mirri, Weatherlight Duelist's attack trigger.
@@ -14423,7 +14459,9 @@ const classifyClause = (clause, card, index) => {
   // the compiler may only file a clause as `static` when the statics scan can
   // actually read it, and Nighthowler's "+X/+X, where X is …" is a shape
   // STATIC_RE's printed [+-]\d+ cannot see.
-  if ((powerBlockRestrictionOf(clause, card) || powerTriggerDoublerOf(clause) || typedCountAnthemOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause, card) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause) || combatLimitClause(clause, card)) &&
+  // EDHREC cluster 379 — an Aura's land grant the statics scan stamps (Squirrel Nest).
+  if ((powerBlockRestrictionOf(clause, card) || powerTriggerDoublerOf(clause) || typedCountAnthemOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) ||
+      (/^enchanted land has "/i.test(clause) && ownsStaticGrant({ ...card, rulesText: clause })) || selfCountBoostServed(clause, card) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause) || combatLimitClause(clause, card)) &&
       // EDHREC cluster 337 — nor "until your next turn": a one-shot's duration
       // (Emeria's Call's "Non-Angel creatures you control gain indestructible
       // until your next turn"), never a static's.
@@ -16425,6 +16463,8 @@ const TARGETING_KINDS = {
   moveSourceCounterTo: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 376 — Soul's Majesty: the biggest of its controller's creatures.
   drawByTargetPower: e => ({ ...specFor(e), prefersOwn: true }),
+  // EDHREC cluster 379 — a quoted ability for a while (Retraction Helix): one's own creature.
+  targetQuotedGrant: e => ({ ...specFor(e), prefersOwn: true, hint: e.target }),
   // EDHREC cluster 377 — Wall of Reverence: likewise.
   gainByTargetPower: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 329 — Cloud, Ex-SOLDIER's Equipment.
@@ -16522,8 +16562,19 @@ const legalForFilter = (filter) => {
   // Cleric, Rogue, Warrior, or Wizard", Seasoned Dungeoneer): one of them.
   const typeList = String(filter || '').match(/^(?:target )?(?:attacking |blocking )?((?:[A-Z][a-z]+, )+(?:or )?[A-Z][a-z]+|[A-Z][a-z]+ or [A-Z][a-z]+)$/);
   const listedTypes = typeList ? typeList[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(t => t.toLowerCase()).filter(Boolean) : null;
+  // EDHREC cluster 379 — a lone subtype ("target Squirrel", The Odd Acorn
+  // Gang's granted tap; "target Equipment"): a creature of that type, or a
+  // permanent with that subtype. It used to restrict nothing at all.
+  const lone = !typeList && String(filter || '').match(/^(?:target |another )?([A-Z][a-z]+)$/);
+  const loneType = lone && !['Legendary', 'Creature', 'Creatures', 'Artifact', 'Enchantment', 'Planeswalker', 'Land', 'Battle', 'Permanent', 'Target', 'Another', 'Other', 'Each',
+    'Nontoken', 'Token', 'Attacking', 'Blocking', 'Tapped', 'Untapped', 'Player', 'Opponent', 'Spell', 'Card', 'Any'].includes(lone[1]) ? lone[1].toLowerCase() : null;
   return (c, staticsMap = null) => {
     if (listedTypes && !(/\bcreature\b/i.test(effectiveTypeLine(c, staticsMap)) && creatureTypeNames(c, staticsMap).some(t => listedTypes.includes(String(t).toLowerCase())))) return false;
+    if (loneType) {
+      const line = effectiveTypeLine(c, staticsMap);
+      if (!(/\bcreature\b/i.test(line) && creatureTypeNames(c, staticsMap).some(t => String(t).toLowerCase() === loneType)) &&
+        !new RegExp(`\\b${loneType}s?\\b`, 'i').test(line.split('—')[1] || '')) return false;
+    }
     if ((attacking || blocking) && !((attacking && c?.attacking) || (blocking && c?.blocking))) return false;
     const tl = effectiveTypeLine(c, staticsMap).toLowerCase();
     if(color){
@@ -23948,6 +23999,25 @@ export const toMutations = (ability, ctx = {}) => {
           spec: { ...(e.until ? { until: true } : { amount }), reveal: e.reveal, slots, rest: e.rest } });
         break;
       }
+      // EDHREC cluster 379 — a quoted ability granted for a while: to each of
+      // the controller's lands or creatures as the effect resolves, or to the
+      // target. "Until your next turn" rides the next-turn grant, which ends
+      // as that turn begins (gameEngine.js); "until end of turn" the turn's.
+      case 'groupQuotedGrant': {
+        if (!state) break;
+        const seat = asSeat(controller, 'ai'), statics = computeStatics(state);
+        const ids = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut &&
+          new RegExp(`\\b${e.subject}\\b`, 'i').test(effectiveTypeLine(c, statics))).map(c => c.instanceId);
+        if (!ids.length) break;
+        const grant = { ability: e.ability, donorName: sourceCard?.name || 'Granted ability', controller: seat, blueAsAnyColor: false };
+        out.push(e.untilNextTurn ? { type: 'GRANT_UNTIL_NEXT_TURN', cardIds: ids, flags: [], activatedAbilities: [grant], controller: seat, sourceName: sourceCard?.name || null }
+          : { type: 'GRANT_TEMP', cardIds: ids, activatedAbilities: [grant] });
+        break;
+      }
+      case 'targetQuotedGrant':
+        if (targetId && state && findPermanent(state, targetId)) out.push({ type: 'GRANT_TEMP', cardIds: [targetId],
+          activatedAbilities: [{ ability: e.ability, donorName: sourceCard?.name || 'Granted ability', controller: asSeat(controller, 'ai'), blueAsAnyColor: false }] });
+        break;
       case 'grantSelfActivated':
         if(namesCard(e.target,sourceCard))out.push({type:'GRANT_PERMANENT_ABILITIES',cardId:sourceCard.instanceId,
           sourceEnteredAt:sourceCard.enteredAt??null,abilities:[e.ability]});

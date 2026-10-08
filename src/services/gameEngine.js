@@ -857,6 +857,15 @@ export const progressPhase = (state) => {
         const goads = extraForSeat && Array.isArray(card.goads) && card.goads.some(g => g.controller === extraForSeat) ? card.goads : null;
         // EDHREC cluster 338 — an animation until a player's next turn ends as that turn begins.
         const chars = Array.isArray(card.tempCharacteristics) && card.tempCharacteristics.some(e => Number.isFinite(e?.expiresAtTurn)) ? card.tempCharacteristics : null;
+        // EDHREC cluster 379 — and a quoted ability granted until then (Song of Freyalise).
+        const acts = Array.isArray(card.permanentActivatedAbilities) && card.permanentActivatedAbilities.some(g => Number.isFinite(g?.expiresAtTurn)) ? card.permanentActivatedAbilities : null;
+        if (acts) {
+          const kept = acts.filter(g => !Number.isFinite(g?.expiresAtTurn) || (Number(g.expiresAtTurn) > nextOrdinal && (!extraForSeat || g.seat !== extraForSeat)));
+          if (kept.length !== acts.length) {
+            card = { ...card };
+            if (kept.length) card.permanentActivatedAbilities = kept; else delete card.permanentActivatedAbilities;
+          }
+        }
         if (!grants && !goads && !chars) return card;
         const next = { ...card };
         if (chars) {

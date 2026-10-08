@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.78.0: cluster 379 — Granted activated
+abilities (2026-10-08).** [The milestone](milestones/edhrec-grants-379.md):
+quoted activated and mana abilities granted to other permanents: a creature
+type's (The Odd Acorn Gang), an enchanted land's (Squirrel Nest), for a while
+(Rain of Filth, Retraction Helix, Song of Freyalise until its controller's
+next turn, The Grand Evolution's chapter III), and Eldrazi tokens that "have"
+a quoted mana ability (Skittering Invasion, Spawning Bed); a lone
+creature-type target now restricts its target. Top 3,000 unchanged; top 5,000
+4,400 → 4,404 and 8,895 → 8,904. 16,427 passing tests plus one expected
+failure across 936 files; the browser drive and a four-seat Practice game (159
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 380.
+
 **Release 0.78.0 — Wraths and Wellsprings (2026-10-08).** [The release
 notes](milestones/wraths-and-wellsprings-0780.md): clusters 369 (counter
 payoffs), 370 (mill payoffs), 371 (activation conditions), 372 (conditional

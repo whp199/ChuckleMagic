@@ -34,7 +34,7 @@ import {attachedDamageAbilities} from './attachedDamageAbility';
 import {LANDWALK_KEYWORDS,conditionalCombatRestriction} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
 import {damageTokenGrant} from './damageTokenShape';
-import {attachedActivatedGrantsOf,classActivatedGrantOf,classGrantReaches} from './grantedActivations';
+import {attachedActivatedGrantsOf,attachedGrantHostKind,classActivatedGrantOf,classGrantReaches} from './grantedActivations';
 import {pairGrantSentence} from './soulbondGrant';
 import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
@@ -3168,7 +3168,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       for(const [lineIndex,line] of String(source.rulesText||'').split('\n').entries()){
         if(source.attachedTo){
           const host=everyone.find(e=>e.card.instanceId===source.attachedTo)?.card;
-          if(host&&!host.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(host,out)))
+          if(host&&!host.phasedOut&&new RegExp(`\\b${attachedGrantHostKind(line)}\\b`,'i').test(effectiveTypeLine(host,out)))
             attachedActivatedGrantsOf(line).forEach((quote,q)=>stamp(source,host,quote,lineIndex*10+q,'attached'));
         }
         const grant=classActivatedGrantOf(line);
