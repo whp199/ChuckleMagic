@@ -1237,6 +1237,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // power/toughness/mana-value comparison; any other qualifier refuses, as
   // the observer does.
   if (eventType === 'etb' && subject) {
+    // EDHREC cluster 412 — "enters untapped" (Charismatic Conqueror): the permanent as it entered.
+    if (/\benters untapped$/i.test(ability.trigger || '') && subject.tapped) return false;
     // EDHREC cluster 210 — "Whenever a face-down creature (permanent) you
     // control enters" (Kadena, Trail of Mystery, Threats Around Every Corner).
     if (/\bface-down (?:creature|permanent)\b/i.test(ability.trigger || '') && !(subject.faceDown && subject.faceDownFront)) return false;

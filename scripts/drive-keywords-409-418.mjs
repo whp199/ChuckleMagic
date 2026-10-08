@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster409';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411'] });
+const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411', 'edhrec-offers-412'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -97,5 +97,36 @@ try {
   assert.ok(s.playerGraveyard.some(c => c.name === 'Gravecrawler'), 'the original sacrificed');
   await shot('411-cleaver-skaab');
   console.log('PASS 411b: Cleaver Skaab — the human sacrifices their Gravecrawler and makes two copies of it.');
+
+  // 412a — Charismatic Conqueror: AI's Conqueror offers the human's Grizzly
+  // Bears, entering untapped; the human declines and AI makes a 1/1 Vampire.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Grizzly Bears'], battlefield: [], mana: { G: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Charismatic Conqueror'], hand: [] } });
+  await t.act(`cast("Grizzly Bears")`);
+  await t.progress(`(s.pendingResolutionChoice?.who==='player'&&/Charismatic Conqueror/.test(s.pendingResolutionChoice.sourceCardName||''))||(s.priorityPlayer==='player'&&!p&&s.stack.length&&(window.__chuckle.do.pass(),false))`, "the Conqueror's offer");
+  s = await t.raw();
+  assert.deepEqual(s.pendingResolutionChoice.labels, ['Tap "Grizzly Bears"', 'Decline (they create a 1/1 Vampire token)'], 'the offer');
+  await shot('412-charismatic-conqueror');
+  await t.act('resolutionChoice(1)');
+  await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.isToken&&/Vampire/.test(c.name))`, 'the Vampire');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').tapped, false, 'the Bears stay untapped');
+  console.log("PASS 412a: Charismatic Conqueror — the human declines to tap their Grizzly Bears, and AI makes a 1/1 lifelink Vampire.");
+
+  // 412b — Kazuul, Tyrant of the Cliffs: the human attacks AI with Hill
+  // Giant, declines to pay {3}, and AI makes a 3/3 Ogre.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Hill Giant', 'Forest', 'Forest', 'Forest'], library: Array(8).fill('Island') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: ['Kazuul, Tyrant of the Cliffs'], hand: [] } });
+  await t.act('attack("Hill Giant","ai")');
+  await t.cdp.until("return (window.__chuckle.state.pendingTaxRequests||[]).some(r=>r.cardName==='Kazuul, Tyrant of the Cliffs');", 8000, "Kazuul's tax");
+  await shot('412-kazuul');
+  await t.cdp.until("const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Decline');if(!b)return false;b.click();return true;", 8000, 'decline the tax');
+  await t.progress(`!(s.pendingTaxRequests||[]).length&&s.aiBattlefield.some(c=>c.isToken&&/Ogre/.test(c.name))`, 'the Ogre');
+  s = await t.raw(); t.noFallback(s);
+  { const ogre = s.aiBattlefield.find(c => c.isToken && /Ogre/.test(c.name));
+    assert.deepEqual([Number(ogre.power), Number(ogre.toughness)], [3, 3], 'a 3/3'); }
+  console.log("PASS 412b: Kazuul, Tyrant of the Cliffs — the human attacks AI with Hill Giant, declines to pay {3}, and AI makes a 3/3 Ogre.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

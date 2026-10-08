@@ -2876,8 +2876,9 @@ const emitCardEvent = (state, event, ctx = {}) => {
         });
         if (!intervention) {
           const compiled = compileIntervention(listener);
+          // EDHREC cluster 412 — an attack's defending player (Kazuul's "if you're the defending player").
           if (compiled && compiled.event === event.type &&
-              compiled.when({ controller: side, subjectController: controller, subject, state: updated })) {
+              compiled.when({ controller: side, subjectController: controller, subject, state: updated, defender: event.defender ?? event.payload?.defender ?? null })) {
             intervention = compiled;
           }
         }

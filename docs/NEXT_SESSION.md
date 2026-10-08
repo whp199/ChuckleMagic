@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.81.0: cluster 412 — Offers to opponents
+(2026-10-08).** [The milestone](milestones/edhrec-offers-412.md): Charismatic
+Conqueror offers to tap an opponent's entering permanent or give its
+controller a Vampire, and Kazuul, Tyrant of the Cliffs taxes an attack on its
+controller. Top 3,000 2,824 → 2,826 executable, 5,578 → 5,580 served rows; top
+5,000 4,495 → 4,497 and 9,086 → 9,088. 17,011 passing tests plus one expected
+failure across 969 files; the browser drive and a four-seat Practice game (121
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 413.
+
 **Development checkpoint after 0.81.0: cluster 411 — Copies from graveyards
 and costs (2026-10-08).**
 [The milestone](milestones/edhrec-graveyard-copies-411.md): Ardyn, the Usurper

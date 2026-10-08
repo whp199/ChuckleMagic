@@ -623,10 +623,37 @@ const compileCopyIntervention = (card, text) => {
   };
 };
 
+// EDHREC cluster 412 — Kazuul, Tyrant of the Cliffs: "Whenever a creature an
+// opponent controls attacks, if you're the defending player, create a 3/3 red
+// Ogre creature token unless that creature's controller pays {3}." The same
+// actor's choice as a cast tax, on the attack event: the attacking creature's
+// controller pays, or the defending player gets the token.
+const ATTACK_TAX_RE =
+  /whenever a creature an opponent controls attacks, if you['’]re the defending player, create an? (\d+)\/(\d+) (white|blue|black|red|green) ([A-Z][a-z]+) creature token unless that creature['’]s controller pays \{(\d+)\}\.?/i;
+const compileAttackTax = (card, text) => {
+  const m = text.match(ATTACK_TAX_RE);
+  if (!m) return null;
+  const cost = parseInt(m[5], 10), name = card?.name || 'This permanent';
+  if (!(cost > 0)) return null;
+  const token = { type: 'CREATE_TOKEN', name: `${m[4]} Token`, typeLine: `Token Creature — ${m[4]}`, power: Number(m[1]), toughness: Number(m[2]),
+    color: m[3].toLowerCase(), amount: 1, rulesText: `${m[1]}/${m[2]} ${m[3].toLowerCase()} ${m[4]} creature token.`, custom: true };
+  return {
+    event: 'attack',
+    when: ({ controller, subjectController, defender }) => subjectController !== controller && defender === controller,
+    intervention: {
+      cost: { generic: cost },
+      prompt: ({ controller, subject }) => `${name}: pay {${cost}} for "${subject?.name || 'your attacker'}", or ${labelFor(controller)} creates a ${m[1]}/${m[2]} ${m[4]} token.`,
+      onPay: () => [{ type: 'LOG_MESSAGE', message: `[${name}] The tax is paid.` }],
+      onDecline: ({ controller }) => [{ type: 'LOG_MESSAGE', message: `[${name}] Tax declined — ${labelFor(controller)} creates a ${m[1]}/${m[2]} ${m[4]} token.` },
+        { ...token, controller }]
+    }
+  };
+};
+
 export const compileIntervention = (card) => {
   const text = String(card?.rulesText || '').replace(/\([^)]*\)/g, ' ');
   const m = text.match(INTERVENTION_RE);
-  if (!m) return compileCopyIntervention(card, text);
+  if (!m) return compileCopyIntervention(card, text) || compileAttackTax(card, text);
   const [, firstOnly, filterWord, effectRaw, costRaw] = m;
 
   const cost = parseInterventionCost(costRaw, card);

@@ -11139,6 +11139,16 @@ export const parseEffectAtoms = (right) => {
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
   // EDHREC cluster 402 — the offers: "<who> may …. If they don't, …" (Professor Onyx, Rakdos, Fandaniel).
   const offered = offeredPunisherOf(wholeText);
+  // EDHREC cluster 412 — a token for the controller when the player declines
+  // (Charismatic Conqueror): its CREATE_TOKEN, the controller set as it resolves.
+  if (offered?.reward?.tokenText) {
+    const atoms = parseEffectAtoms(offered.reward.tokenText);
+    const minted = atoms.length === 1 && atoms[0].kind === 'token' && Number.isFinite(atoms[0].amount) && !atoms[0].xFrom ? toMutations({ effects: atoms }, { controller: 'player' }) : [];
+    if (minted.length !== 1 || minted[0].type !== 'CREATE_TOKEN') return [{ kind: 'unparsed', raw: wholeText }];
+    const tokenMutation = { ...minted[0] };
+    delete tokenMutation.controller;
+    return [{ ...offered, reward: { tokenMutation }, raw: wholeText }];
+  }
   if (offered) return [{ ...offered, raw: wholeText }];
   // The library reference belongs to the whole shuffle/exile instruction.
   if (/^shuffle your library, then exile the top card\. Until end of turn, you may play that card without paying its mana cost\.?$/i.test(wholeText))

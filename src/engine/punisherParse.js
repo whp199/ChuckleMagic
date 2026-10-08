@@ -39,6 +39,9 @@ const optionOf = (text) => {
   if (pays) return { payLife: Number(pays[1]) };
   const discard = t.match(/^discards? (a|an|one|two|three|\d+) cards?$/i);
   if (discard && num(discard[1])) return { discard: num(discard[1]) };
+  // EDHREC cluster 412 — "tap that permanent" (Charismatic Conqueror): the
+  // permanent the event named, while its controller has it untapped.
+  if (/^taps? that permanent$/i.test(t)) return { tapSubject: true };
   return null;
 };
 
@@ -96,6 +99,12 @@ export const perCounterPunisherOf = (sentence) => {
  */
 export const offeredPunisherOf = (wholeText) => {
   const s = String(wholeText || '').trim().replace(/\.$/, '');
+  // EDHREC cluster 412 — "they may tap that permanent. If they don't, you
+  // create a 1/1 white Vampire creature token with lifelink." (Charismatic
+  // Conqueror): declining gives the controller a token (the compiler reads
+  // its text into the mutation).
+  const token = s.match(/^they may (tap that permanent)\. If they don['’]t, you (create (?:a|an) [^.]+? token(?: with [^.]+)?)$/i);
+  if (token) return { kind: 'punisher', who: 'subjectController', reward: { tokenText: token[2] }, options: [optionOf(token[1])] };
   const m = s.match(/^(each opponent|target opponent|target player|they) may (.+?)\. (?:If they don['’]t, (?:they lose (\d+) life|you draw (a|one|two|three) cards?|(return that card under your control with a finality counter on it))|Each opponent who doesn['’]t loses (\d+) life for each ((?:instant|sorcery|creature|artifact|enchantment|land)(?: and (?:instant|sorcery|creature|artifact|enchantment|land))*) card in your graveyard)(?:\. Repeat this process (\w+) more times)?$/i);
   if (!m) return null;
   const who = m[1].toLowerCase(), options = m[2].split(/\s+or\s+/i).map(optionOf);
