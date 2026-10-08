@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.81.0: cluster 415 — Borrowed activated
+abilities (2026-10-08).** [The milestone](milestones/edhrec-borrowed-415.md):
+Marvin, Murderous Mimic, Necrotic Ooze and Drana and Linvala have the
+activated abilities of other creatures and creature cards. Top 3,000 2,829 →
+2,830 executable, 5,584 → 5,586 served rows; top 5,000 4,500 → 4,502 and 9,093
+→ 9,096. 17,044 passing tests plus one expected failure across 972 files; the
+browser drive and a four-seat Practice game (173 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 416.
+
 **Development checkpoint after 0.81.0: cluster 414 — The top card, revealed
 and routed (2026-10-08).**
 [The milestone](milestones/edhrec-top-routes-414.md): Thrasios, Triton Hero

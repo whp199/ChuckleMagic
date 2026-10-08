@@ -20259,6 +20259,12 @@ export const manaCostOf = (ability, state = null, side = null, target = null) =>
   }
   // EDHREC cluster 410 — K'rrik's {B} in an activation cost, paid with life or mana.
   cost = lifeForManaCost(cost, state, side, computeStatics(state));
+  // EDHREC cluster 415 — Drana and Linvala's borrowed abilities: mana spent
+  // as though it were any color, so a coloured pip takes any mana.
+  if (ability.activationGrant?.anyColor) {
+    const pips = cost.pips || {}, colored = ['W', 'U', 'B', 'R', 'G'].reduce((n, c) => n + (Number(pips[c]) || 0), 0) + (cost.hybrid || []).length;
+    if (colored) cost = { ...cost, generic: (cost.generic || 0) + colored, pips: { ...pips, W: 0, U: 0, B: 0, R: 0, G: 0 }, hybrid: [] };
+  }
   if (ability.activationManaColor === 'chosen') return { ...cost, spendOnlyColor: ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' })[String(source?.chosenColor || '').toLowerCase()] || 'none' };
   return cost;
 };

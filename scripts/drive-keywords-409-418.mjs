@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster409';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411', 'edhrec-offers-412', 'edhrec-divided-413', 'edhrec-top-routes-414'] });
+const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411', 'edhrec-offers-412', 'edhrec-divided-413', 'edhrec-top-routes-414', 'edhrec-borrowed-415'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -186,5 +186,30 @@ try {
   assert.equal(s.playerLibrary.length, 7, 'one card from the top');
   await shot('414-nylea');
   console.log('PASS 414b: Nylea, Keen-Eyed — the human reveals Grizzly Bears and puts it into their hand.');
+
+  // 415a — Marvin, Murderous Mimic: the human's Marvin taps for their
+  // Prodigal Sorcerer's ping and deals 1 damage to AI.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Marvin, Murderous Mimic', 'Prodigal Sorcerer'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act('activate("Marvin, Murderous Mimic")');
+  await t.aimAt('AI', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiLife===39`, 'the ping');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.find(c => /Marvin/.test(c.name)).tapped, s.playerBattlefield.find(c => c.name === 'Prodigal Sorcerer').tapped], [true, false], 'Marvin tapped, the Sorcerer untapped');
+  await shot('415-marvin');
+  console.log("PASS 415a: Marvin, Murderous Mimic — the human's Marvin taps for their Prodigal Sorcerer's ping, 1 damage to AI.");
+
+  // 415b — Necrotic Ooze: with a Royal Assassin in AI's graveyard, the
+  // human's Ooze destroys AI's tapped Hill Giant.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Necrotic Ooze'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [{ name: 'Hill Giant', tapped: true }], graveyard: ['Royal Assassin'] } });
+  await t.act('activate("Necrotic Ooze")');
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Hill Giant')`, 'the Giant destroyed');
+  s = await t.raw(); t.noFallback(s);
+  await shot('415-necrotic-ooze');
+  console.log("PASS 415b: Necrotic Ooze — with Royal Assassin in AI's graveyard, the human's Ooze destroys AI's tapped Hill Giant.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -35,6 +35,7 @@ import {LANDWALK_KEYWORDS,conditionalCombatRestriction} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
 import {damageTokenGrant} from './damageTokenShape';
 import {attachedActivatedGrantsOf,attachedGrantHostKind,classActivatedGrantOf,classGrantReaches} from './grantedActivations';
+import {borrowedActivationsOf,borrowableLinesOf} from './borrowedActivations';
 import {pairGrantSentence} from './soulbondGrant';
 import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
@@ -3246,6 +3247,29 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       }
     }
   }
+  // EDHREC cluster 415 — "has all activated abilities of …" (Marvin,
+  // Murderous Mimic; Necrotic Ooze; Drana and Linvala): each donor's printed
+  // activated abilities, stamped on the host as granted activations keyed by
+  // the donor (engine/borrowedActivations.js), for as long as it qualifies.
+  {
+    const fieldOf=side=>(state?.[zoneKey(side,'Battlefield')]||[]).filter(c=>!c.phasedOut);
+    const creature=card=>/\bcreature\b/i.test(effectiveTypeLine(card,out));
+    for(const side of seatsOf(state))for(const host of fieldOf(side)){
+      if(out.get(host.instanceId)?.losesAbilities)continue;
+      for(const [lineIndex,line] of String(host.rulesText||'').split('\n').entries()){
+        const shape=borrowedActivationsOf(line,host);
+        if(!shape)continue;
+        const donors=shape.donors==='yourOtherNames'?fieldOf(side).filter(c=>c.instanceId!==host.instanceId&&c.name!==host.name&&creature(c))
+          :shape.donors==='opponentCreatures'?seatsOf(state).filter(s=>s!==side).flatMap(s=>fieldOf(s).filter(creature))
+          :seatsOf(state).flatMap(s=>(state?.[zoneKey(s,'Graveyard')]||[]).filter(c=>/\bcreature\b/i.test(c.typeLine||'')));
+        for(const donor of donors)for(const [index,text] of borrowableLinesOf(donor,host)){
+          const rec=ensure(host.instanceId);
+          rec.grantedActivations=[...(rec.grantedActivations||[]),{text,index:lineIndex*1000+index,kind:'borrowed',sourceId:donor.instanceId,sourceName:donor.name,
+            sourceEnteredAt:donor.enteredAt??null,hostEnteredAt:host.enteredAt??null,...(shape.anyColor?{anyColor:true}:{})}];
+        }
+      }
+    }
+  }
   // Blocking restrictions read final stats, including anthems and counters.
   // Layer 7c counts other creatures, once per matching permanent, using
   // the types derived above. Opposing creatures and tokens count too.
@@ -4988,6 +5012,7 @@ export const ownsStaticGrant = (card) => {
   if (String(card.rulesText || '').split('\n').some(line => { const g = classActivatedGrantOf(line); return !!g && activatedQuoteServed(g.quote); })) return true;
   if(String(card.rulesText||'').split('\n').some(lifeWardGrantOf))return true;
   if(printedLines(card).some(lifeForManaLine))return true;
+  if(printedLines(card).some(line=>borrowedActivationsOf(line,card)))return true;
   if(String(card.rulesText||'').split('\n').some(line=>devotionTypeOf(card,line)||ownTurnKeywordsOf(card,line)))return true;
   if(String(card.rulesText||'').split('\n').some(winLossRestrictionOf))return true;
   if(printedLines(card).some(line=>ALL_COLORS_STATIC_RE.test(line.trim())))return true;
@@ -5499,6 +5524,8 @@ export const staticClauseServed = (card, sentence) => {
   if (targetLifeClause(card, s) !== null || skipDrawStepClause(s)) return true;
   // EDHREC cluster 410 — life for mana (engine/lifeForMana.js, read by every cost).
   if (lifeForManaLine(s)) return true;
+  // EDHREC cluster 415 — the borrowed activated abilities (stamped above as granted activations).
+  if (borrowedActivationsOf(s, card)) return true;
   // EDHREC cluster 349 — a typal lord's toxic (engine/toxic.js reads it).
   if (toxicLordOf(s)) return true;
   if(boastTwiceClause(s)||boastDiscountClause(s))return true;
