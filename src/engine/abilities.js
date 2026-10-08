@@ -2346,6 +2346,10 @@ const EFFECT_TEMPLATES = [
   // creature card … with a finality counter on it" (Kastral, the Windcrested).
   { re: /^([Yy]ou may )?[Pp]ut (a|an|up to (?:one|two|three)) (?:([A-Z][a-z]+) )?(land|creature|artifact|enchantment|Aura or Equipment) card(?:s)? from your hand or graveyard onto the battlefield( tapped)?( attached to [^.]+?)?( with a finality counter on it)?\.?$/,
     build: m => zonePutAtom(m) },
+  // EDHREC cluster 404 — Exalted Flamer of Tzeentch: "return an instant or
+  // sorcery card at random from your graveyard to your hand".
+  { re: /^return (?:a|an) ((?:instant|sorcery|creature|artifact|enchantment|land|planeswalker)(?: or (?:instant|sorcery|creature|artifact|enchantment|land|planeswalker))*) card at random from your graveyard to your hand\.?$/i,
+    build: m => ({ kind: 'randomGraveyardReturn', types: m[1].toLowerCase().split(/\s+or\s+/) }) },
   // EDHREC cluster 400 — Kroxa, Titan of Death's Hunger: "each opponent
   // discards a card, then each opponent who didn't discard a nonland card
   // this way loses 3 life."
@@ -9253,6 +9257,11 @@ const parseSentence = (sentence, depth = 0) => {
     if (multiply) return [{ kind: 'doublePower', who: 'target', target: 'target creature', toughness: true, ...(/^triple$/i.test(multiply[1]) ? { factor: 3 } : {}), raw: sentence }]; }
   { const flyer = sentence.match(/^each opponent sacrifices a creature with (flying|reach|trample|deathtouch|first strike|lifelink|vigilance|haste|menace) of their choice\.?$/i);
     if (flyer) return [{ kind: 'keepSacrifice', sacrifice: 1, filter: `creature with ${flyer[1].toLowerCase()}`, raw: sentence }]; }
+  // EDHREC cluster 404 — Sire of Stagnation: "that player exiles the top two
+  // cards of their library and you draw two cards" — the player the event named.
+  { const sire = sentence.match(/^that player exiles the top (\w+) cards? of their library and you draw (\w+) cards?\.?$/i);
+    if (sire && Number.isInteger(toCount(sire[1])) && Number.isInteger(toCount(sire[2])))
+      return [{ kind: 'exileTopPlayers', who: 'subjectController', amount: toCount(sire[1]), raw: sentence }, { kind: 'draw', who: 'you', amount: toCount(sire[2]), raw: sentence }]; }
   // EDHREC cluster 401 — Bonny Pall, Clearcutter: "draw a card, then you may
   // put a land card from your hand or graveyard onto the battlefield" — the
   // draw first, then the put from the hand that draw filled.
@@ -11974,6 +11983,18 @@ export const parseEffectAtoms = (right) => {
     power:0,toughness:0,secondOptional:!!fightSpell[1],raw:wholeText}];
   if(/^target creature you control deals damage equal to its power to each other creature and each opponent\.?$/i.test(wholeText))
     return [{kind:'targetPowerSweep',target:'creature you control',raw:wholeText}];
+  // EDHREC cluster 404 — Nibelheim Aflame: the creatures only, and cast from
+  // a graveyard (flashback), its controller's hand for four new cards.
+  { const aflame=wholeText.match(/^choose target creature you control\. it deals damage equal to its power to each other creature\.(?: if this spell was cast from a graveyard, discard your hand and draw (\w+) cards\.?)?$/i);
+    if(aflame&&(!aflame[1]||Number.isInteger(toCount(aflame[1]))))
+      return [{kind:'targetPowerSweep',target:'creature you control',creaturesOnly:true,...(aflame[1]?{graveyardCastWheel:toCount(aflame[1])}:{}),raw:wholeText}]; }
+  // EDHREC cluster 404 — Witch's Oven: "Create a Food token. If the
+  // sacrificed creature's toughness was 4 or greater, create two Food tokens
+  // instead." The larger mint read off the cost paid.
+  { const oven=wholeText.match(/^(create (?:a|an|one) [^.]+? token)\. If the sacrificed creature['’]s (toughness|power) was (\d+) or greater, create (two|three) [^.]+? tokens instead\.?$/i);
+    const made=oven&&parseEffectAtoms(oven[1]);
+    if(made?.length===1&&made[0].kind==='token'&&made[0].amount===1&&Number.isInteger(toCount(oven[4])))
+      return [{...made[0],costInstead:{stat:oven[2].toLowerCase(),min:Number(oven[3]),amount:toCount(oven[4])},raw:wholeText}]; }
   // EDHREC cluster 125 — Ezuri's Predation: "For each creature your opponents
   // control, create a 4/4 green Phyrexian Beast creature token. Each of those
   // tokens fights a different one of those creatures." Rung-only (fight.js).
@@ -22863,6 +22884,11 @@ export const toMutations = (ability, ctx = {}) => {
         // executable while changing nothing.
         // EDHREC cluster 387 — cast from a graveyard, the larger mint (Increasing Devotion).
         let amount = e.graveyardCastAmount && ctx.castFrom === 'graveyard' ? e.graveyardCastAmount : e.amount;
+        // EDHREC cluster 404 — Witch's Oven: the sacrificed creature's toughness, as it was paid.
+        if (e.costInstead) {
+          const paid = resolveXAmount({ kind: e.costInstead.stat === 'power' ? 'costPaid.sacrificedPower' : 'costPaid.sacrificedToughness' }, xctx);
+          if (Number.isFinite(paid) && paid >= e.costInstead.min) amount = e.costInstead.amount;
+        }
         let power = e.power;
         let toughness = e.toughness;
         if (amount === 'X' || power === 'X' || toughness === 'X') {
@@ -24136,6 +24162,18 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.attachSource && sourceCard?.instanceId) out.push({ type: 'ATTACH_TO_TARGET', attachmentId: sourceCard.instanceId, hostId: id, sourceName: sourceCard.name || null });
         break;
       }
+      // EDHREC cluster 404 — Exalted Flamer of Tzeentch: a card of those
+      // types from its controller's graveyard, chosen at random (Math.random,
+      // as a random discard is).
+      case 'randomGraveyardReturn': {
+        if (!state) break;
+        const seat = asSeat(controller, 'ai');
+        const pool = (state[zoneKey(seat, 'Graveyard')] || []).filter(c => e.types.some(type => new RegExp(`\\b${type}\\b`, 'i').test(c.typeLine || '')));
+        if (!pool.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": no ${e.types.join(' or ')} card in the graveyard to return.` }); break; }
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        out.push({ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand' });
+        break;
+      }
       // Resurrection Orb: the creature that died comes back at the next end step.
       case 'returnSubjectNextEndStep': {
         const id = ctx.subject?.instanceId;
@@ -24797,6 +24835,12 @@ export const toMutations = (ability, ctx = {}) => {
       }
       // EDHREC cluster 128 — the Eldrazi's library exiles, control and sacrifice.
       case 'exileTopPlayers': {
+        // EDHREC cluster 404 — "that player": the one the event named (Sire of Stagnation's land's controller).
+        if (e.who === 'subjectController') {
+          const seat = ctx.subjectController;
+          if (state && seatsOf(state).includes(seat) && !isEliminated(state, seat)) out.push({ type: 'EXILE_TOP', from: seat, amount: e.amount });
+          break;
+        }
         const sides = seatsFor(e, e, 'exile');
         if (!sides) break;
         sides.forEach(side => out.push({ type: 'EXILE_TOP', from: side, amount: e.amount }));

@@ -287,9 +287,14 @@ export const resolveTargetPowerSweep = ({ state, item, card, controller, ctx }) 
     return { handled: true, state: finish(state, item, controller, ctx, card, [],
       [`[Fizzle] "${card.name}" has no legal creature target and does nothing.`]) };
   }
+  // EDHREC cluster 404 — Nibelheim Aflame: the creatures only, and cast from
+  // a graveyard, its controller discards their hand and draws.
+  const shape = targetPowerSweepShape(compiledSpellEffects(card)) || {};
+  const wheel = shape.graveyardCastWheel && item.castFrom === 'graveyard'
+    ? [{ type: 'DISCARD', controller, amount: (state[zoneKey(controller, 'Hand')] || []).length }, { type: 'DRAW_CARDS', controller, amount: shape.graveyardCastWheel }] : [];
   const power = Math.max(0, effectiveStats(state, target.card).power);
   if (power === 0) {
-    return { handled: true, state: finish(state, item, controller, ctx, card, [],
+    return { handled: true, state: finish(state, item, controller, ctx, card, wheel,
       [`[Spell] "${card.name}": "${target.card.name}" has no power — no damage is dealt.`]) };
   }
   const source = sourceSnapshot(target.card);
@@ -298,11 +303,12 @@ export const resolveTargetPowerSweep = ({ state, item, card, controller, ctx }) 
   const mutations = [
     ...creatures.map(c => ({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: power,
       sourceCard: source, sourceSide: target.seat, sourceName: target.card.name })),
-    ...opponentsOf(state, controller).map(seat => ({ type: 'CHANGE_LIFE', target: seat, amount: -power,
-      isDamage: true, sourceCard: source, sourceSide: target.seat, sourceName: target.card.name }))
+    ...(shape.creaturesOnly ? [] : opponentsOf(state, controller).map(seat => ({ type: 'CHANGE_LIFE', target: seat, amount: -power,
+      isDamage: true, sourceCard: source, sourceSide: target.seat, sourceName: target.card.name }))),
+    ...wheel
   ];
   return { handled: true, state: finish(state, item, controller, ctx, card, mutations,
-    [`[Spell] "${card.name}": "${target.card.name}" deals ${power} damage to each other creature and each opponent.`]) };
+    [`[Spell] "${card.name}": "${target.card.name}" deals ${power} damage to each other creature${shape.creaturesOnly ? '' : ' and each opponent'}.`]) };
 };
 
 /**

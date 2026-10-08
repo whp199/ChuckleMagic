@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.80.0: cluster 404 — Sweeps and riders
+(2026-10-08).** [The milestone](milestones/edhrec-sweeps-riders-404.md):
+Nibelheim Aflame deals its creature's power to each other creature and, cast
+from a graveyard, gives a new hand of four; Witch's Oven makes two Foods for a
+creature of toughness 4 or greater; Sire of Stagnation exiles a land's
+controller's top two cards while its controller draws two; and Exalted Flamer
+of Tzeentch returns an instant or sorcery at random. Top 3,000 2,820 → 2,821
+executable, 5,567 → 5,568 served rows; top 5,000 4,483 → 4,486 and 9,056 →
+9,060. 16,923 passing tests plus one expected failure across 961 files; the
+browser drive and a four-seat Practice game (174 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 405.
+
 **Development checkpoint after 0.80.0: cluster 403 — Deaths at a price
 (2026-10-08).** [The milestone](milestones/edhrec-death-prices-403.md):
 Athreos, God of Passage returns its controller's creature unless the target

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster399';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403'] });
+const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403', 'edhrec-sweeps-riders-404'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -165,5 +165,32 @@ try {
   assert.equal(s.aiLife, 12, 'AI paid no life');
   await shot('403-meathook-massacre-ii');
   console.log("PASS 403b: Meathook Massacre II — AI's Grizzly Bears die and, unpaid for, return under the human's control with a finality counter.");
+
+  // 404a — Nibelheim Aflame: the human's Hill Giant deals 3 damage to each
+  // other creature — AI's Grizzly Bears die — and to no player.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Nibelheim Aflame'], battlefield: ['Hill Giant'], mana: { R: 2, C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.act("cast('Nibelheim Aflame')");
+  await t.aimAt('Hill Giant', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Grizzly Bears')`, 'the sweep');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerLife, s.aiLife, s.ai2Life, s.ai3Life], [40, 40, 40, 40], 'no player is dealt damage');
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Hill Giant'), 'the Hill Giant stays');
+  await shot('404-nibelheim-aflame');
+  console.log("PASS 404a: Nibelheim Aflame — the human's Hill Giant deals 3 damage to each other creature, AI's Grizzly Bears die, and no player is dealt damage.");
+
+  // 404b — Witch's Oven: the human sacrifices their Serra Angel, toughness 4,
+  // and makes two Food tokens.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ["Witch's Oven", 'Serra Angel', 'Grizzly Bears'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityCost'||p?.kind==='castCost')return true;if(!window.__chuckle.state.stack.length)window.__chuckle.do.activate("Witch's Oven");return !!window.__chuckle.state.stack.length;`, 8000, "the Oven's cost");
+  if ((await t.prompt())?.kind) await t.act('payCost("Serra Angel")');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&/Food/.test(c.name+' '+c.typeLine)).length===2`, 'two Foods');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Serra Angel') && s.playerBattlefield.some(c => c.name === 'Grizzly Bears'), 'the Angel sacrificed, the Bears kept');
+  await shot('404-witchs-oven');
+  console.log("PASS 404b: Witch's Oven — the human sacrifices their Serra Angel and makes two Food tokens.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
