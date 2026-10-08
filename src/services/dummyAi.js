@@ -1483,7 +1483,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const ranked = fixedTargetCandidates(gameState,card,'ai').filter(c=>fixedTargets.zone==='stack' ? c.owner!=='ai' : friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
             .sort((a,b)=>(b.cmc||0)-(a.cmc||0));
           // EDHREC cluster 276 — for each opponent, that opponent's biggest one.
-          const ids = (fixedTargets.perOpponent ? onePerController(ranked.map(c=>({...c,owner:seatOfPermanent(gameState,c.instanceId)}))) : ranked)
+          // EDHREC cluster 428 — and "controlled by different players" (Run Away Together).
+          const ids = (fixedTargets.perOpponent || fixedTargets.distinctControllers ? onePerController(ranked.map(c=>({...c,owner:seatOfPermanent(gameState,c.instanceId)}))) : ranked)
             .slice(0,fixedTargets.max).map(c=>c.instanceId);
           if (fixedTargets.perOpponent && !ids.length) continue;
           if (friendly) {

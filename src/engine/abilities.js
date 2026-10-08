@@ -11206,6 +11206,14 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 428 — Run Away Together: "Choose two target creatures
+  // controlled by different players. Return those creatures to their owners'
+  // hands." — the fixed-target bounce with its controllers distinct
+  // (engine/fixedTargets.js).
+  if (/^choose two target creatures controlled by different players\. Return those creatures to their owners['’] hands\.?$/i.test(wholeText)) {
+    const bounce = parseEffectAtoms("Return two target creatures to their owners' hands");
+    if (bounce.length === 1 && bounce[0].kind === 'fixedTargets') return [{ ...bounce[0], distinctControllers: true, raw: wholeText }];
+  }
   // EDHREC cluster 427 — "each player may put two +1/+1 counters on a
   // creature they control", then Agitator Ant's goad or Orzhov Advokist's
   // attack lock (engine/eachPlayerCounters.js).

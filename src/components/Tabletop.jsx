@@ -3606,6 +3606,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
       // EDHREC cluster 276 — "for each opponent, … target … that player controls".
+      // EDHREC cluster 428 — "controlled by different players" (Run Away Together).
+      if (targeting.multi.spec.distinctControllers && targeting.multi.collected.some(id => findPermanent(gameStateRef.current || gameState, id)?.seat === targetSide)) {
+        notifyRule(`${targeting.card.name} targets creatures controlled by different players — ${seatShortIn(gameStateRef.current || gameState, targetSide)} already has one chosen.`);
+        return;
+      }
       if (targeting.multi.spec.perOpponent && targeting.multi.collected.some(id => findPermanent(gameStateRef.current || gameState, id)?.seat === targetSide)) {
         notifyRule(`${targeting.card.name} targets one ${targeting.multi.spec.hint} for each opponent — ${seatShortIn(gameStateRef.current || gameState, targetSide)} already has one chosen.`);
         return;
@@ -7471,7 +7476,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (available.length < fixedTargets.min) { notifyRule(`${card.name} needs ${fixedTargets.min} distinct legal targets.`); return; }
       if (!available.length && fixedTargets.min === 0) { executeCastSpell({...card,multiTargets:[]},isKicked,null,addlChoice,{isOverloaded,skipOverload}); return; }
       const spec = {hint:fixedTargets.types.join(' or '),legal:c=>fixedTargetLegal(gameStateRef.current,card,'player',c.instanceId),
-        ...(fixedTargets.perOpponent ? {perOpponent:true} : {})};
+        ...(fixedTargets.perOpponent ? {perOpponent:true} : {}), ...(fixedTargets.distinctControllers ? {distinctControllers:true} : {})};
+      // EDHREC cluster 428 — "controlled by different players": as many controllers as targets.
+      if (fixedTargets.distinctControllers && new Set(available.map(c => findPermanent(castState,c.instanceId)?.seat)).size < fixedTargets.min) {
+        notifyRule(`${card.name} needs ${fixedTargets.min} target creatures controlled by different players.`); return; }
       // EDHREC cluster 276 — one target for each opponent who controls one
       // (all of them for a required target, Blatant Thievery's).
       const seats = fixedTargets.perOpponent ? new Set(available.map(c => findPermanent(castState,c.instanceId)?.seat)).size : null;

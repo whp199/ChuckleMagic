@@ -47,7 +47,9 @@ export const fixedTargetSelection = (state, card, controller, ids) => {
   if (!spec) return true;
   return Array.isArray(ids) && ids.length >= spec.min && ids.length <= spec.max && new Set(ids).size === ids.length &&
     ids.every(id => fixedTargetLegal(state,card,controller,id,spec)) &&
-    perOpponentTargetsOk(state, spec, ids, fixedTargetCandidates(state,card,controller).map(c => findPermanent(state,c.instanceId)?.seat));
+    perOpponentTargetsOk(state, spec, ids, fixedTargetCandidates(state,card,controller).map(c => findPermanent(state,c.instanceId)?.seat)) &&
+    // EDHREC cluster 428 — "controlled by different players" (Run Away Together).
+    (!spec.distinctControllers || new Set(ids.map(id => findPermanent(state, id)?.seat)).size === ids.length);
 };
 
 // EDHREC cluster 276 — the per-opponent session ("for each opponent, …

@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.82.0: cluster 428 — Targets of different
+players (2026-10-08).** [The milestone](milestones/edhrec-targets-428.md): Run
+Away Together returns two creatures controlled by different players. Top 3,000
+2,842 → 2,843 executable, 5,610 → 5,611 served rows; top 5,000 4,516 → 4,517
+and 9,123 → 9,124. 17,139 passing tests plus one expected failure across 985
+files; the browser drive and a four-seat Practice game (95 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: release
+0.83.0.
+
 **Development checkpoint after 0.82.0: cluster 427 — Each player may put
 counters (2026-10-08).** [The milestone](milestones/edhrec-counters-427.md):
 Agitator Ant and Orzhov Advokist offer every player two +1/+1 counters, at a

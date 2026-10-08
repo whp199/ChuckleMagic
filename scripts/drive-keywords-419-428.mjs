@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster419';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423', 'edhrec-returns-424', 'edhrec-ugin-425', 'edhrec-ledgers-426', 'edhrec-counters-427'] });
+const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423', 'edhrec-returns-424', 'edhrec-ugin-425', 'edhrec-ledgers-426', 'edhrec-counters-427', 'edhrec-targets-428'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -242,5 +242,23 @@ try {
   const antBears = s.aiBattlefield.find(c => c.name === 'Grizzly Bears');
   assert.deepEqual([antBears?.counters?.['+1/+1'], (antBears?.goads || []).map(g => g.controller)], [2, ['player']], 'AI\'s Bears: two counters, goaded by the human');
   console.log('PASS 427a: Agitator Ant — the human puts two counters on Hill Giant; AI puts two on its Grizzly Bears, which is goaded.');
+
+  // 428a — Run Away Together: the human aims at AI's Hill Giant; a second of
+  // AI's creatures is refused; their own Grizzly Bears is the other target.
+  // Both go back to their owners' hands.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Run Away Together'], battlefield: ['Grizzly Bears'], mana: { U: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant', 'Serra Angel'] } });
+  await t.act(`cast("Run Away Together")`);
+  await t.aimAt('Hill Giant', 'ai');
+  await t.act(`target("Serra Angel","ai")`);
+  s = await t.raw();
+  assert.ok(s.aiBattlefield.some(c => c.name === 'Serra Angel') && s.stack.length === 0, 'a second of AI\'s creatures is refused');
+  await shot('428-run-away-together');
+  await t.act(`target("Grizzly Bears","player")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Grizzly Bears')`, 'the bounce');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiHand.some(c => c.name === 'Hill Giant'), s.aiBattlefield.map(c => c.name)], [true, ['Serra Angel']], 'Hill Giant to its owner\'s hand');
+  console.log('PASS 428a: Run Away Together — the human returns AI\'s Hill Giant and their own Grizzly Bears; a second AI creature is refused.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
