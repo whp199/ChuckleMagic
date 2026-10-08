@@ -1,5 +1,22 @@
 # ChuckleMagic — Project State
 
+**Release 0.80.0 — Survivors and Shields (2026-10-08).** [The release
+notes](milestones/survivors-and-shields-0800.md): clusters 389 (player locks
+and exchanges), 390 (prevention shields), 391 (attack and block restrictions),
+392 (cascade, storm and Treasure mana), 393 (control changes), 394 (phasing
+and the Marches), 395 (survival and main-phase triggers), 396 (spell copies),
+397 (one-line effects) and 398 (protection and riders). Validation: 16,813
+passing tests plus one expected failure across 955 files. All twenty browser
+flows pass; every cluster's four-seat Practice game passed with zero stalls or
+validator refusals. Lint has no errors and one existing hook warning; build
+and included-precon checks pass. The coverage comparisons have no card or
+ability regressions. The top 5,000 goes from 4,442 to 4,470 executable buckets
+and from 8,984 to 9,033 served rows. The fixed top 1,000 has 995/1,000
+executable buckets and 1,822/1,822 served rows; the top 3,000 has 2,813/3,000
+and 5,558/5,898; the presets 547/553 and 988/993; the supplied corpus 303/310
+and 558/583. Publication status is in release/STATUS-0.80.0.md. Next: clusters
+399–408 toward 0.81.0.
+
 **Development checkpoint after 0.79.0: cluster 398 — Protection and riders
 (2026-10-08).** [The milestone](milestones/edhrec-protection-riders-398.md):
 Shelter and Gods Willing draw or scry after their protection, Sorin, Imperious

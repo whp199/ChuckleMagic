@@ -10,7 +10,28 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.79.0 — Prepare and Proliferate** brings granted activated
+Version **0.80.0 — Survivors and Shields** brings player locks and exchanges
+(Platinum Emperion, Solitary Confinement, Grievous Wound, Spider-Punk,
+Solemnity, Tree of Perdition, Tree of Redemption); prevention shields (Kor
+Haven, The Wanderer, Take the Bait, Moonmist, Surge of Salvation); attack and
+block restrictions (Combat Calligrapher, Rite of the Raging Storm, Eriette of
+the Charmed Apple, Archangel of Tithes, Culling Mark, Oviya, Automech
+Artisan); cascade, storm and Treasure mana (Maelstrom Nexus, Wildsear,
+Scouring Maw, Rain of Riches, Prismari, the Inspiration, Alchemist's Talent);
+control changes (Sower of Temptation, Coercive Recruiter, Flayer of Loyalties,
+Blue Sun's Twilight, Threaten, Mob Rule); phasing and the Marches (March of
+Swirling Mist, March of Otherworldly Light, Oubliette, Out of Time); survival
+and main-phase triggers (Kona, Rescue Beastie, Reluctant Role Model, Cautious
+Survivor, Savior of the Small, Shrewd Storyteller, Veteran Survivor, Acrobatic
+Cheerleader, Lost Monarch of Ifnir, Shadow of the Goblin); spell copies (Fork,
+Increasing Vengeance, Bonus Round, Kalamax, the Stormsire); one-line effects
+(Welding Jar, Ioreth of the Healing House, Overmaster, Ajani, Strength of the
+Pride, Wakening Sun's Avatar, The Endstone, Stinkweed Imp); and protection and
+riders (Shelter, Gods Willing, Sorin, Imperious Bloodlord, Dauntless
+Dismantler, Absolute Virtue) ([release
+notes](docs/milestones/survivors-and-shields-0800.md)).
+
+Version 0.79.0 — Prepare and Proliferate brought granted activated
 abilities (The Odd Acorn Gang, Squirrel Nest, Rain of Filth, Retraction Helix,
 Song of Freyalise, The Grand Evolution, Skittering Invasion, Spawning Bed);
 prepare (Studious First-Year, Void Extrapolator, Theorix Metamage, Emeritus of
@@ -355,9 +376,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.79.0 includes Commander rules clusters 109–388, the card menu, the
+Version 0.80.0 includes Commander rules clusters 109–398, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/prepare-and-proliferate-0790.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/survivors-and-shields-0800.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
