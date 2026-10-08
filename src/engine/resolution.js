@@ -10,6 +10,7 @@ import {anthemEmblemShape,addAnthemEmblem} from './anthemEmblem';
 import { soleDiscover, discoverAmount, beginDiscoverResolution, discoverOnceSpent, spendDiscoverOnce, largerDiscoverWaits, discoverMayRequest } from './discover';
 import { nthResolutionStamp, applyNthResolutionStamp, nthResolutionAbility, nthResolutionLine, carryNthResolutionStamp, countedOutsideRungs } from './nthResolution';
 import { resolvePunisher, punisherDeferred } from './punisher';
+import { resolveZonePut, zonePutPool } from './zonePut';
 import { conditionHolds, conditionBranchAbility } from './conditionBranches';
 import {consultationForItem,resolveConsultation} from './consultationResolution';
 import {extraVillainousChoices,resolveRepeatedVillainous} from './villainousRepeat';
@@ -224,7 +225,7 @@ import {
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
   soleAnyTargetDamage, soleTargetPlayerDrawLose, drawLoseAmountsFor, soleSplitSearch, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
-  soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana, punisherShape,
+  soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana, punisherShape, zonePutShape,
   soleTapXPump, soleDamageScryX,
   // 0.7.19 — the impulse-exile cluster's shapes. Every one of them is the SAME
   // answer `decisionServedTrigger` / `decisionServedActivated` and
@@ -3602,6 +3603,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const next = pre.length ? applyMutations(state, pre, controller, punisherDeferred(ctx)) : state;
     return resolvePunisher(next, item, punisher.atom, ctx);
   }
+  // EDHREC cluster 401 — a put from a hand or graveyard (engine/zonePut.js):
+  // the instructions printed before it first (Bonny Pall's draw), then the
+  // card to put, or "If you don't, …" (Hakbal of the Surging Soul).
+  const zonePut = card.isTrigger && card.ability ? zonePutShape(card.ability) : null;
+  if (zonePut) {
+    const source = card.originalCard || card;
+    const pre = zonePut.pre.length ? toMutations({ effects: zonePut.pre }, { controller, sourceCard: source, targetId: null, state }) : [];
+    const next = pre.length ? applyMutations(state, pre, controller, punisherDeferred(ctx)) : state;
+    const otherwise = zonePut.atom.otherwise?.length ? toMutations({ effects: zonePut.atom.otherwise }, { controller, sourceCard: source, targetId: null, state: next }) : [];
+    return resolveZonePut(next, item, zonePut.atom, { otherwise, ctx });
+  }
   // EDHREC cluster 239 — Smuggler's Buggy: the card it hid away is CAST while
   // this trigger resolves (a land cannot be cast); "if you do", the Vehicle
   // returns to its owner's hand (finishResolutionCast's `ifCastReturn`).
@@ -6280,7 +6292,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const specs = modalAbilityTargetSpecs(modal) || [];
       const { min, max } = modalChoiceRange(modal, state, controller);
 
+      // EDHREC cluster 401 — a mode that puts a card from a hand or graveyard
+      // (Kastral, the Windcrested) resolves through the put's rung.
+      const modePut = i => { const shape = zonePutShape({ effects: modal.modes[i]?.effects || [] }); return shape && !shape.pre.length ? shape.atom : null; };
       // Step 2: modes already chosen, now resolve them.
+      if (Array.isArray(item.chosenModes) && item.chosenModes.length === 1 && modePut(item.chosenModes[0]))
+        return resolveZonePut(state, item, modePut(item.chosenModes[0]), { ctx });
       if (Array.isArray(item.chosenModes)) {
         const needsTarget = item.chosenModes.find(i => specs[i]);
         const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
@@ -6337,6 +6354,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             if (!pick) continue;
             byMode[i] = pick.instanceId;
             chosen.push(i);
+          } else if (modePut(i)) {
+            if (zonePutPool(state, controller, modePut(i), original).length) chosen.push(i);
           } else {
             const muts = toMutations({ effects: modal.modes[i].effects },
               { ...modalEventCtx(item), controller, sourceCard: original, targetId: null, state });
@@ -6356,6 +6375,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             }
           };
         }
+        if (chosen.length === 1 && modePut(chosen[0])) return resolveZonePut({ ...state, logHistory: [...state.logHistory,
+          `[Modal] "${original.name}": ${modal.modes[chosen[0]].text}`] }, item, modePut(chosen[0]), { ctx });
         return { handled: true, state: applyModalAbility(state, modal, chosen, byMode,
           original, controller, ctx, card, popStack, modalEventCtx(item)) };
       }

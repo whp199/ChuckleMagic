@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster399';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400'] });
+const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -68,5 +68,36 @@ try {
   assert.deepEqual([s.ai2Life, s.ai3Life], [37, 37], 'AI2 and AI3 had nothing to discard');
   await shot('400-kroxa');
   console.log("PASS 400b: Kroxa, Titan of Death's Hunger — the human discards an Island to an engine seat's Kroxa and loses 3 life; AI2 and AI3, empty-handed, lose 3 each.");
+
+  // 401a — Hakbal of the Surging Soul: attacking with a Forest in hand, the
+  // human puts no land and draws a card instead.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Forest'], battlefield: ['Hakbal of the Surging Soul'], library: Array(8).fill('Island') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act('attack("Hakbal of the Surging Soul","ai")');
+  await t.progress(`s.pendingResolutionChoice?.kind==='cards'&&/Hakbal/.test(s.pendingResolutionChoice.sourceCardName||'')`, "Hakbal's land question");
+  await shot('401-hakbal-question');
+  await t.act('resolutionChoice([])');
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.length===2`, 'the card drawn');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerHand.some(c => c.name === 'Forest') && !s.playerBattlefield.some(c => c.name === 'Forest'), 'the Forest kept in hand');
+  console.log('PASS 401a: Hakbal of the Surging Soul — the human puts no land and draws a card instead.');
+
+  // 401b — Kastral, the Windcrested: its combat damage; the human chooses the
+  // first mode and puts the Birds of Paradise from their graveyard with a
+  // finality counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], graveyard: ['Birds of Paradise'], battlefield: [{ name: 'Kastral, the Windcrested', attacking: true, tapped: true }], library: Array(8).fill('Island') },
+    { phase: 'declareBlockers', blocksDeclared: true, ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.combat();');
+  await t.progress(`p?.kind==='modalChoice'||!!document.querySelector('[role="dialog"]')`, "Kastral's modes");
+  await t.act('chooseModes(0)');
+  await t.progress(`s.pendingResolutionChoice?.kind==='cards'&&/Kastral/.test(s.pendingResolutionChoice.sourceCardName||'')`, 'the Bird question');
+  await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([q.cards.find(c=>c.name==='Birds of Paradise').instanceId]);return true;`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Birds of Paradise')`, 'the Bird put');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Birds of Paradise').counters?.finality, 1, 'a finality counter');
+  await shot('401-kastral');
+  console.log('PASS 401b: Kastral, the Windcrested — the human chooses the put and returns their Birds of Paradise with a finality counter.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.80.0: cluster 401 — Puts from a hand or
+graveyard (2026-10-08).** [The milestone](milestones/edhrec-zone-puts-401.md):
+Bonny Pall, Clearcutter draws and then puts a land from its controller's hand
+or graveyard and makes Beau the size of their lands, Hakbal of the Surging
+Soul puts a land or draws, Danitha, Benalia's Hope puts an Aura or Equipment
+attached to her, and Kastral, the Windcrested's mode returns a Bird with a
+finality counter. Top 3,000 unchanged; top 5,000 4,476 → 4,479 and 9,042 →
+9,047. 16,875 passing tests plus one expected failure across 958 files; the
+browser drive and a four-seat Practice game (169 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 402.
+
 **Development checkpoint after 0.80.0: cluster 400 — Attack triggers
 (2026-10-08).** [The milestone](milestones/edhrec-attack-triggers-400.md):
 Drakuseth, Maw of Flames deals 4 damage to its first target and 3 to each of

@@ -2080,6 +2080,16 @@ const buildBecomeCopy = (phrase, untilEndOfTurn, keepOwnAbility) => {
 // a permanent moved on a half-read filter has no way back.
 const EXCHANGE_FILTER_RE = /^(?:artifact or creature|creature or artifact|creature|artifact|permanent|nonland permanent)(?: you control| an opponent controls| you don't control)?(?: with power \d+ or (?:less|greater))?$/i;
 
+// EDHREC cluster 401 — the put from a hand or graveyard, read off its words.
+const ZONE_PUT_TYPES = { land: ['Land'], creature: ['Creature'], artifact: ['Artifact'], enchantment: ['Enchantment'], 'Aura or Equipment': ['Aura', 'Equipment'] };
+const zonePutAtom = m => {
+  const upTo = m[2].match(/^up to (\w+)$/), max = upTo ? toCount(upTo[1]) : 1;
+  if (!Number.isInteger(max) || max < 1 || (m[3] && m[4] !== 'creature')) return { kind: 'unparsed' };
+  return { kind: 'putFromZones', zones: ['hand', 'graveyard'], types: ZONE_PUT_TYPES[m[4]], ...(m[3] ? { subtype: m[3] } : {}), max,
+    ...(m[1] || upTo ? { optional: true } : {}), ...(m[5] ? { tapped: true } : {}), ...(m[6] ? { attachToSource: true } : {}),
+    ...(m[7] ? { entryCounters: { finality: 1 } } : {}), label: `${m[3] ? `${m[3]} ` : ''}${m[4]} card` };
+};
+
 const EFFECT_TEMPLATES = [
   // EDHREC cluster 350 — Rakdos Joins Up: "… deals damage equal to that
   // creature's power to target opponent", the creature whose death fired it.
@@ -2329,6 +2339,13 @@ const EFFECT_TEMPLATES = [
     build: m => { const others = toCount(m[3]);
       return { kind: 'fixedTargets', action: 'damage', anyTarget: true, types: ['creature', 'planeswalker', 'battle'], min: 1, max: 1 + others,
         amounts: [Number(m[1]), ...Array(others).fill(Number(m[2]))] }; } },
+  // EDHREC cluster 401 — a card put from its controller's hand or graveyard
+  // (engine/zonePut.js): "you may put a land card from your hand or
+  // graveyard onto the battlefield" (Bonny Pall, Clearcutter), "… an Aura or
+  // Equipment card … attached to Danitha" (Danitha, Benalia's Hope), "… a Bird
+  // creature card … with a finality counter on it" (Kastral, the Windcrested).
+  { re: /^([Yy]ou may )?[Pp]ut (a|an|up to (?:one|two|three)) (?:([A-Z][a-z]+) )?(land|creature|artifact|enchantment|Aura or Equipment) card(?:s)? from your hand or graveyard onto the battlefield( tapped)?( attached to [^.]+?)?( with a finality counter on it)?\.?$/,
+    build: m => zonePutAtom(m) },
   // EDHREC cluster 400 — Kroxa, Titan of Death's Hunger: "each opponent
   // discards a card, then each opponent who didn't discard a nonland card
   // this way loses 3 life."
@@ -9224,6 +9241,25 @@ const parseSentence = (sentence, depth = 0) => {
     if (multiply) return [{ kind: 'doublePower', who: 'target', target: 'target creature', toughness: true, ...(/^triple$/i.test(multiply[1]) ? { factor: 3 } : {}), raw: sentence }]; }
   { const flyer = sentence.match(/^each opponent sacrifices a creature with (flying|reach|trample|deathtouch|first strike|lifelink|vigilance|haste|menace) of their choice\.?$/i);
     if (flyer) return [{ kind: 'keepSacrifice', sacrifice: 1, filter: `creature with ${flyer[1].toLowerCase()}`, raw: sentence }]; }
+  // EDHREC cluster 401 — Bonny Pall, Clearcutter: "draw a card, then you may
+  // put a land card from your hand or graveyard onto the battlefield" — the
+  // draw first, then the put from the hand that draw filled.
+  { const thenPut = sentence.match(/^(draw (?:a|one|two) cards?), then (you may put .+? from your hand or graveyard onto the battlefield.*)$/i);
+    if (thenPut && depth < 6) {
+      const drawn = parseSentence(thenPut[1], depth + 1), put = parseSentence(thenPut[2], depth + 1);
+      if (drawn.length === 1 && drawn[0].kind === 'draw' && put.length === 1 && put[0].kind === 'putFromZones')
+        return [{ ...drawn[0], raw: sentence }, { ...put[0], raw: sentence }];
+    } }
+  // EDHREC cluster 401 — and its Beau: "create Beau, a legendary blue Ox
+  // creature token with "Beau's power and toughness are each equal to the
+  // number of lands you control."" — the named token's characteristic-defining
+  // ability, read as "This creature's".
+  { const beau = sentence.replace(/[“”]/g, '"').match(/^[Cc]reate ([A-Z][\w'’ -]*?), a (legendary )?([^"]+? creature token) with "\1['’]s (power and toughness are each equal to [^"]+?)\.?"\.?$/);
+    if (beau && depth < 6) {
+      const made = parseSentence(`create a ${beau[3]} with "This creature's ${beau[4]}."`, depth + 1);
+      if (made.length === 1 && made[0].kind === 'token' && made[0].cdaToken && made[0].subtype)
+        return [{ ...made[0], name: beau[1].trim(), ...(beau[2] ? { typeLine: `Token Legendary Creature — ${made[0].subtype}` } : {}), raw: sentence }];
+    } }
   { const named = sentence.match(/^[Cc]reate ([A-Z][\w'’ -]*?), a (legendary )?(\d+\/\d+ [^.]+? creature token(?: with [^.]+)?)\.?$/);
     if (named && depth < 6) { const made = parseSentence(`create a ${named[3]}`, depth + 1);
       if (made.length === 1 && made[0].kind === 'token' && made[0].subtype)
@@ -10892,6 +10928,13 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  // EDHREC cluster 401 — Hakbal of the Surging Soul: "you may put a land card
+  // from your hand onto the battlefield. If you don't, draw a card." The put
+  // from the hand (engine/zonePut.js), its instruction for none carried with it.
+  { const hakbal = wholeText.match(/^you may put a land card from your hand onto the battlefield\. If you don['’]t, (draw (?:a|one|two) cards?)\.?$/i);
+    const otherwise = hakbal && parseEffectAtoms(hakbal[1]);
+    if (otherwise?.length === 1 && otherwise[0].kind === 'draw')
+      return [{ kind: 'putFromZones', zones: ['hand'], types: ['Land'], max: 1, optional: true, label: 'land card', otherwise, otherwiseLabel: hakbal[1].toLowerCase(), raw: wholeText }]; }
   // EDHREC cluster 400 — Phelia, Exuberant Shepherd: "exile up to one other
   // target nonland permanent. At the beginning of the next end step, return
   // that card to the battlefield under its owner's control. If it entered
@@ -16198,7 +16241,8 @@ export const spreeModalOf = card => compileAbilities(card).find(ability => abili
 export const entwineManaCost = card => compileAbilities(card)
   .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'entwine')?.costs.find(atom => atom.kind === 'mana')?.cost || null;
 const repeatManaCost = (cost, n) => { let sum = parseManaCost(''); for (let i = 0; i < n; i++) sum = addCosts(sum, cost); return sum; };
-const MODAL_DECISION_KINDS = ['impulseOpponentChoice', 'changeTarget', 'targetedStackCopy', 'counterUnlessPay', 'keepSacrifice', 'sacrificeGate', 'numberThenDraw', 'rummageUpTo'];
+// EDHREC cluster 401 — and a trigger's put from a hand or graveyard (Kastral, the Windcrested).
+const MODAL_DECISION_KINDS = ['impulseOpponentChoice', 'changeTarget', 'targetedStackCopy', 'counterUnlessPay', 'keepSacrifice', 'sacrificeGate', 'numberThenDraw', 'rummageUpTo', 'putFromZones'];
 
 export const additionalCastCosts = (card, state, controller, choices = null, selection = {}) => {
   const modes = selection.chosenModes ?? card?.chosenModes;
@@ -16487,6 +16531,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  // EDHREC cluster 401 — the put from a hand or graveyard (engine/zonePut.js).
+  'putFromZones',
   // EDHREC cluster 347 — the hand pick (engine/handPick.js).
   'revealPickDiscard',
   // EDHREC cluster 343 — several target players, each the same effect.
@@ -19028,7 +19074,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // EDHREC cluster 288 — and Resurrection Orb's delayed return
 // ('returnSubjectNextEndStep'): a death trigger, stacked beside the others
 // the same death raised (Fiendlash's), never resolved inside the SBA.
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -19148,6 +19194,8 @@ export const decisionServedTrigger = (ability) => {
   if (ability?.kind === 'triggered' && soleDiscover(ability)) return true;
   // EDHREC cluster 147 — the punisher walk (engine/punisher.js).
   if (ability?.kind === 'triggered' && punisherShape(ability)) return true;
+  // EDHREC cluster 401 — the put from a hand or graveyard (engine/zonePut.js).
+  if (ability?.kind === 'triggered' && zonePutShape(ability)) return true;
   // EDHREC cluster 153 — Hellcarver Demon's free casts and Bane of Bala Ged's
   // defending-player exile (resolution.js, engine/defenderExile.js).
   if (ability?.kind === 'triggered' && (hellcarverShape(ability) || soleDefenderExile(ability))) return true;
@@ -19827,6 +19875,21 @@ export const punisherShape = (ability) => {
   // (a self-reference — "put a blight counter on it" — is no target: the word decides)
   if (pre.some(e => e.kind === 'unparsed' || e.optional || RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
     (TARGETING_KINDS[e.kind] && /\btarget\b/i.test(String(e.target || ''))))) return null;
+  return { pre, atom: effects[at] };
+};
+
+/**
+ * EDHREC cluster 401 — the put from a hand or graveyard (engine/zonePut.js):
+ * one putFromZones atom, last, after effects that emit on their own (Bonny
+ * Pall's draw).
+ */
+export const zonePutShape = (ability) => {
+  const effects = ability?.effects || [];
+  const at = effects.findIndex(e => e.kind === 'putFromZones');
+  if (at < 0 || at !== effects.length - 1) return null;
+  const pre = effects.slice(0, at);
+  if (pre.some(e => e.kind === 'unparsed' || e.optional || RUNG_ONLY_EFFECT_KINDS.includes(e.kind) || (TARGETING_KINDS[e.kind] && e.target))) return null;
+  if ((effects[at].otherwise || []).some(e => e.kind === 'unparsed' || e.optional || RUNG_ONLY_EFFECT_KINDS.includes(e.kind) || (TARGETING_KINDS[e.kind] && e.target))) return null;
   return { pre, atom: effects[at] };
 };
 
