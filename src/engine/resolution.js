@@ -257,6 +257,7 @@ import { resolveGraveyardAuraSpell, resolveGraveyardAuraReturn, graveyardCardOf 
 import { soleGraveyardAuraReturn } from './abilities';
 import { emitEvent, EVENT_CATALOG, orderSimultaneousTriggers, stackReflexiveAbility } from './events';
 import { linksExile } from './borrowedActivations';
+import { numberWipeShape, resolveNumberWipe } from './numberChoice';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
 // 0.7.19 — EVERY roll site in this file goes through performRoll, the table
@@ -2601,6 +2602,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       :`"${name}": no counters move.`;
     return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,line]},mutations,controller,{...ctx,resolvingCard:card})};
   }
+  // EDHREC cluster 417 — Expel the Interlopers: a number chosen as it resolves.
+  const numberWipe = !card.isTrigger && !card.isAbility ? numberWipeShape(card) : null;
+  if (numberWipe) return { handled: true, state: resolveNumberWipe(state, item, numberWipe, ctx) };
   // EDHREC cluster 413 — and a divided-damage spell's announced division
   // (Forked Bolt, Fire Covenant), then its draw (Electrolyze).
   const spellDivision=!card.isTrigger&&!card.isAbility?spellDivisionShape(card):null;

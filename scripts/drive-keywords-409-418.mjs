@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster409';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411', 'edhrec-offers-412', 'edhrec-divided-413', 'edhrec-top-routes-414', 'edhrec-borrowed-415', 'edhrec-exiled-abilities-416'] });
+const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411', 'edhrec-offers-412', 'edhrec-divided-413', 'edhrec-top-routes-414', 'edhrec-borrowed-415', 'edhrec-exiled-abilities-416', 'edhrec-numbers-417'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -249,5 +249,36 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('416-hazels-brewmaster');
   console.log("PASS 416b: Hazel's Brewmaster — attacking, it exiles AI's Prodigal Sorcerer, and its Food pings AI with the Sorcerer's ability.");
+
+  // A dialog button, by its exact text.
+  const clickExact = async (label, what) => t.cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b||b.disabled)return false;b.click();return true;`, 8000, what || label);
+
+  // 417a — Talion, the Kindly Lord: the human casts it and chooses 4 as it enters.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Talion, the Kindly Lord'], battlefield: [], mana: { U: 1, B: 1, C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Talion, the Kindly Lord")`);
+  await t.progress(`s.pendingAsEntersChoice?.kind==='number'`, "Talion's number", 20000);
+  await shot('417-talion');
+  await clickExact('4', 'the number 4');
+  await clickExact('Resolve (1 / 1)', 'confirm the number');
+  await t.progress(`!s.stack.length&&!p&&!s.pendingAsEntersChoice&&s.playerBattlefield.some(c=>/Talion/.test(c.name)&&c.chosenNumber===4)`, 'Talion with 4');
+  s = await t.raw(); t.noFallback(s);
+  console.log('PASS 417a: Talion, the Kindly Lord — the human casts it and chooses 4 as it enters.');
+
+  // 417b — Expel the Interlopers: the human chooses 4, and AI's Serra Angel
+  // is destroyed while its Hill Giant stays.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Expel the Interlopers'], battlefield: [], mana: { W: 2, C: 3 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel', 'Hill Giant'] } });
+  await t.act(`cast("Expel the Interlopers")`);
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='chooseNumberWipe'`, 'the number');
+  assert.equal((await t.raw()).pendingResolutionChoice.labels[4], '4 (1 creature)', 'each number labelled with what it destroys');
+  await shot('417-expel-the-interlopers');
+  await t.act('resolutionChoice(4)');
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Serra Angel')`, 'the Angel destroyed');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiBattlefield.some(c => c.name === 'Hill Giant'), 'the Hill Giant stays');
+  console.log('PASS 417b: Expel the Interlopers — the human chooses 4, and only AI\'s Serra Angel is destroyed.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

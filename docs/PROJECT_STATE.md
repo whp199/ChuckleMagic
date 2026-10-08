@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.81.0: cluster 417 — Numbers chosen
+(2026-10-08).** [The milestone](milestones/edhrec-numbers-417.md): Talion, the
+Kindly Lord chooses a number as it enters and Expel the Interlopers chooses
+one as it resolves. Top 3,000 2,831 → 2,833 executable, 5,590 → 5,593 served
+rows; top 5,000 4,503 → 4,505 and 9,100 → 9,103. 17,062 passing tests plus one
+expected failure across 974 files; the browser drive and a four-seat Practice
+game (158 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 418.
+
 **Development checkpoint after 0.81.0: cluster 416 — Abilities of exiled cards
 (2026-10-08).** [The milestone](milestones/edhrec-exiled-abilities-416.md):
 Agatha's Soul Cauldron and Hazel's Brewmaster give their creatures and Foods

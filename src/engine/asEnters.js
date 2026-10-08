@@ -89,6 +89,12 @@ const PLAYER_READERS = [/\bcards in the chosen player's graveyard\b/i,/\bwheneve
 // Sorcerous Spyglass too (its look at a hand is not served yet).
 const CARD_NAME = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, (?:look at an opponent's hand, then )?choose (?:a|any) (nonland )?card name\b/i;
 
+// EDHREC cluster 417 — Talion, the Kindly Lord: "As Talion enters, choose a
+// number between 1 and 10", offered where a reader of "the chosen number" is
+// printed (its cast trigger).
+const NUMBER = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a number between (\d+) and (\d+)\b/i;
+const NUMBER_READERS = [/\bequal to the chosen number\b/i];
+
 export const COLORS = ['White', 'Blue', 'Black', 'Red', 'Green'];
 // CR 205.2a, castable types first: a copy trigger wants what the deck casts.
 export const CARD_TYPES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Battle', 'Kindred', 'Land'];
@@ -104,6 +110,11 @@ export const asEntersChoice = (card, fullCard = card) => {
   // says so, and a seat answering for itself names an opponent.
   if(PLAYER.test(text)&&PLAYER_READERS.some(re=>re.test(fullCard?.rulesText||'')))
     return {kind:'player',...(/\bdamage to the chosen player\b/i.test(fullCard?.rulesText||'')?{harms:true}:{})};
+  { const n = NUMBER.exec(text);
+    if (n && NUMBER_READERS.some(re => re.test(fullCard?.rulesText || ''))) {
+      const lo = Number(n[1]), hi = Number(n[2]);
+      if (hi >= lo && hi - lo <= 20) return { kind: 'number', options: Array.from({ length: hi - lo + 1 }, (_, i) => String(lo + i)) };
+    } }
   if (CREATURE_TYPE.test(text)) return { kind: 'creatureType' };
   if (COLOR.test(text)) return { kind: 'color' };
   // The reader may be printed on another line of the card (Serra's
@@ -189,6 +200,15 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
   const choice = typeof kindOrChoice === 'string' ? { kind: kindOrChoice } : (kindOrChoice || {});
   const kind = choice.kind;
   if(kind==='chapter')return choice.options?.[0]||'1';
+  // EDHREC cluster 417 — the number the opponents' public cards show most as
+  // a mana value, power or toughness (Talion's cast trigger), else the lowest.
+  if(kind==='number'){
+    const counts=new Map(),seen=v=>{const k=String(v);if((choice.options||[]).includes(k))counts.set(k,(counts.get(k)||0)+1);};
+    liveSeats(state).filter(seat=>seat!==asSeat(side,'ai')).forEach(seat=>[...(state?.[zoneKey(seat,'Battlefield')]||[]),...(state?.[zoneKey(seat,'Graveyard')]||[])]
+      .filter(c=>c&&!c.faceDown&&!/\bland\b/i.test(String(c.typeLine||''))).forEach(c=>{seen(Number(c.cmc)||0);if(c.power!=null)seen(Number(c.power));if(c.toughness!=null)seen(Number(c.toughness));}));
+    const best=[...counts.entries()].sort((a,b)=>b[1]-a[1]||Number(a[0])-Number(b[0]))[0];
+    return best?best[0]:(choice.options||['1'])[0];
+  }
   if(kind==='cardName')return cardNameOptions(state,side,choice)[0];
   // A harmful choice (Stuffy Doll) names the live opponent with the least
   // life, never the chooser; any other names the largest graveyard.
@@ -257,12 +277,15 @@ export const withAsEntersChoice = (card, kind, answer) => {
   // whichever domain it was chosen from, and every reader lowercases it.
   if (kind === 'cardType') return { ...card, chosenType: answer };
   if (kind === 'mode') return { ...card, chosenMode: answer };
+  // EDHREC cluster 417 — the number, read by "equal to the chosen number".
+  if (kind === 'number') return { ...card, chosenNumber: Number(answer) };
   return { ...card, chosenColor: answer };
 };
 
 /** What a permanent chose as it entered, if anything. */
 export const chosenValueOf = (card) =>
-  card?.chosenType || card?.chosenColor || card?.chosenMode || card?.chosenPlayer || card?.chosenCardName || null;
+  card?.chosenType || card?.chosenColor || card?.chosenMode || card?.chosenPlayer || card?.chosenCardName ||
+  (Number.isFinite(card?.chosenNumber) ? String(card.chosenNumber) : null);
 
 // ---------------------------------------------------------------------------
 // A BATCH of choices through ONE slot (0.9.2)

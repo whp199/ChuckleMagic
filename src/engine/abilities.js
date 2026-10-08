@@ -11183,6 +11183,10 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 417 — Expel the Interlopers: a number chosen as it
+  // resolves, then every creature at or above it destroyed (engine/numberChoice.js).
+  const numberWipe = wholeText.match(/^choose a number between (\d+) and (\d+)\. Destroy all creatures with power greater than or equal to the chosen number\.?$/i);
+  if (numberWipe) return [{ kind: 'chooseNumberWipe', min: Number(numberWipe[1]), max: Number(numberWipe[2]), raw: wholeText }];
   // EDHREC cluster 414 — Thrasios, Triton Hero: a scry, then the reveal-and-
   // route trio whose "Otherwise, draw a card" draws the revealed card.
   const scryRoute = wholeText.match(/^scry (\d+), then reveal the top card of your library\. If it['’]s a land card, put it onto the battlefield tapped\. Otherwise, draw a card\.?$/i);
@@ -13533,6 +13537,9 @@ const splitTriggerClause = (clause, card) => {
   // EDHREC cluster 145 (review) — Kozilek's Unsealing: "a creature spell with
   // mana value 4, 5, or 6" — the numbers' commas are not the boundary.
   masked = masked.replace(/\bspells? with (?:power|toughness|mana value) \d+(?:, \d+)+, or \d+\b/gi, (m) => m.replace(/,/g, '\u0001'));
+  // EDHREC cluster 417 — Talion, the Kindly Lord: "a spell with mana value,
+  // power, or toughness equal to the chosen number".
+  masked = masked.replace(/\bspell with mana value, power, or toughness equal to the chosen number\b/gi, (m) => m.replace(/,/g, '\u0001'));
   // EDHREC cluster 324 — Spawning Kraken: "a Kraken, Leviathan, Octopus, or
   // Serpent you control" — the subtype list's commas are not the boundary.
   masked = masked.replace(/^[Ww]henever an? (?:[A-Z][\w-]+, )+or [A-Z][\w-]+ you control\b/, (m) => m.replace(/,/g, '\u0001'));
@@ -16993,6 +17000,8 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length === 1 && soleDiscover(abilities[0])) return abilities;
   // EDHREC cluster 413 — a divided-damage spell escapes for its announced session.
   if (spellDivisionShapeOf(abilities)) return abilities;
+  // EDHREC cluster 417 — and the chosen-number wipe for its resolution choice.
+  if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'chooseNumberWipe') return abilities;
   // EDHREC cluster 147 — a punisher spell (Torment of Hailfire) escapes for the punisher rung.
   if (abilities.length === 1 && punisherShape(abilities[0])) return abilities;
   // EDHREC cluster 112 — the tempting offer (Tempt with Discovery) escapes for

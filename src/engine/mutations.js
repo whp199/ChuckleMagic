@@ -1359,7 +1359,7 @@ const riotRequest=(state,card,controller,payload,choiceCard=card)=>{
  return {kind:'riot',cardId:generateInstanceId('riot_choice'),cardName:choiceCard.name,choiceCard,controller,
    chosen:null,options,...(heading?{heading}:{}),...(playerOptions?{playerOptions,tributeOpponents}:{}),...(seat!==controller?{audience:seat}:{}),...payload};
 };
-const mustChooseBeforeEntry = card => !!chosenTypeEntryCounterOf(card)||['player','cardName','chapter'].includes(asEntersChoice(card)?.kind);
+const mustChooseBeforeEntry = card => !!chosenTypeEntryCounterOf(card)||['player','cardName','chapter','number'].includes(asEntersChoice(card)?.kind);
 const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => {
   const choice=asEntersChoice(choiceCard);
   return {cardId:generateInstanceId('entry_choice'),cardName:choiceCard.name,controller,...choice,chosen:null,

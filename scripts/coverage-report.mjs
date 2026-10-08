@@ -787,6 +787,8 @@ const classify = (card, engine) => {
     // EDHREC cluster 413 — the divided-damage spell: announced as it is cast,
     // dealt by the division rung (Forked Bolt, Rolling Thunder, Fire Covenant).
     if (engine.abilities.spellDivisionShape?.(card)) return { bucket: 'spellExecutes', executable: true };
+    // EDHREC cluster 417 — the chosen-number wipe (Expel the Interlopers).
+    if (compiled.length === 1 && compiled[0].effects?.length === 1 && compiled[0].effects[0].kind === 'chooseNumberWipe') return { bucket: 'spellExecutes', executable: true };
     if (compiled.length === 1 && engine.abilities.solePayGateShape?.(compiled[0])) {
       return { bucket: 'abilityExecutes', executable: true };
     }
@@ -1506,6 +1508,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && A.fixedSpellTargetSpec?.(card, {activePlayer:'player',currentPhase:'main1'}, 'player')) return {text,served:true,by:'announced targets'};
     // EDHREC cluster 413 — a divided-damage spell's announced division (zoneTargets.js, resolution.js).
     if (a.kind === 'spell' && (a.effects || []).some(e => e.kind === 'dividedDamage') && A.spellDivisionShape?.(card)) return {text,served:true,by:'announced targets'};
+    // EDHREC cluster 417 — a number chosen as the spell resolves (engine/numberChoice.js).
+    if (a.kind === 'spell' && (a.effects || []).length === 1 && a.effects[0].kind === 'chooseNumberWipe' && A.compiledSpellEffects(card).length === 1) return {text,served:true,by:'decision'};
     if (a.kind === 'spell' && A.soleSacrificeGain?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };
     }

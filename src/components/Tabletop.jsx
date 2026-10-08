@@ -14010,7 +14010,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             /* EDHREC cluster 253 — a request may name itself (unleash rides riot's). */
             gameState.pendingAsEntersChoice.heading || ({ creatureType: 'choose a creature type', cardType: 'choose a card type',
               discardEntry:'discard a land or decline entry', riot:'choose riot counters or haste',
-              devour:`devour: sacrifice any number (${gameState.pendingAsEntersChoice.devourAmount} +1/+1 counters each)`, chapter: 'choose a starting chapter', player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
+              devour:`devour: sacrifice any number (${gameState.pendingAsEntersChoice.devourAmount} +1/+1 counters each)`, chapter: 'choose a starting chapter', player: 'choose a player', number: 'choose a number', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
             /* Only when there IS a remainder — one choice reads exactly as it
                always has. */
             (gameState.pendingAsEntersChoice.rest || []).length > 0

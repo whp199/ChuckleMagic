@@ -1285,6 +1285,14 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 145 — and a cast qualifier after "spell": "a creature
   // spell with power 5 or greater" (Monstrous Vortex), "with mana value 3 or
   // greater": the spell's printed numbers (a star reads as no number).
+  // EDHREC cluster 417 — Talion, the Kindly Lord: the spell's mana value,
+  // power or toughness equal to the number chosen as it entered.
+  if (eventType === 'cast' && /\bspell with mana value, power, or toughness equal to the chosen number$/i.test(ability.trigger || '')) {
+    const live = ctx.state ? findPermanent(ctx.state, card?.instanceId)?.card : null, n = Number((live || card)?.chosenNumber);
+    if (!subject || !Number.isFinite(n)) return false;
+    const values = [spellManaValue({ ...subject, xValue: subject.xValue ?? 0 }), Number(subject.power), Number(subject.toughness)];
+    if (!values.some(v => Number.isFinite(v) && v === n)) return false;
+  }
   if (eventType === 'cast' && subject) {
     const q = castStatQualifierOf(ability.trigger);
     if (q) {
