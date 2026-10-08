@@ -5504,6 +5504,13 @@ const EFFECT_TEMPLATES = [
   // SBA sweep hands the permanent back when the source leaves play, and the
   // T3 side-check below completes the "you control" half. Only the
   // SELF-referencing form is claimed; Xantcha-class conditions stay refused.
+  // EDHREC cluster 393 — "for as long as this creature remains on the
+  // battlefield" (Sower of Temptation): while the source is on the
+  // battlefield, whoever controls it (GAIN_CONTROL's whileSourcePresent).
+  {
+    re: /^gain control of target (.+?) for as long as (?:this creature|this permanent|this artifact|this enchantment) remains on the battlefield\.?$/i,
+    build: (m) => ({ kind: 'gainControl', target: m[1].trim(), whileSourcePresent: true })
+  },
   {
     re: /^gain control of target (.+?) for as long as you control (?:this creature|this permanent|it)\.?$/i,
     build: (m) => ({ kind: 'gainControl', target: m[1].trim(), boundToSource: true })
@@ -10070,6 +10077,31 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 393 — the riders on a steal "until end of turn": Coercive
+  // Recruiter's "Until end of turn, it gains haste and becomes a Pirate in
+  // addition to its other types." and Flayer of Loyalties' "Until end of
+  // turn, it has base power and toughness 10/10 and gains trample,
+  // annihilator 2, and haste." — the stolen creature's temporary
+  // characteristics and keywords (SET_TEMP_CHARACTERISTICS, GRANT_TEMP).
+  {
+    const typed = sentence.match(/^[Uu]ntil end of turn, it gains ([a-z ,]+?) and becomes an? ([A-Z][a-z]+) in addition to its other types\.?$/);
+    const based = sentence.match(/^[Uu]ntil end of turn, it has base power and toughness (\d+)\/(\d+) and gains ([a-z0-9 ,]+?)\.?$/);
+    const list = (typed || based) ? (typed ? typed[1] : based[3]).split(/,\s*(?:and\s+)?|\s+and\s+/).map(k => k.trim().toLowerCase()).filter(Boolean) : [];
+    const annihilator = list.map(k => k.match(/^annihilator (\d+)$/)).filter(Boolean).map(x => Number(x[1]));
+    const keywords = list.filter(k => !/^annihilator \d+$/.test(k));
+    if ((typed || based) && annihilator.length <= 1 && keywords.every(k => new RegExp(`^${GRANT_KEYWORD}$`, 'i').test(k)) && (!typed || CREATURE_TYPES.includes(typed[2])))
+      return [{ kind: 'stolenTempGrant', keywords, ...(annihilator.length ? { annihilator: annihilator[0] } : {}),
+        ...(typed ? { addCreatureSubtypes: [typed[2]] } : { power: Number(based[1]), toughness: Number(based[2]) }), raw: sentence }];
+  }
+  // EDHREC cluster 393 — Blue Sun's Twilight: "If X is 5 or more, create a
+  // token that's a copy of that creature." — the spell's X, the creature its
+  // steal targeted.
+  { const copyIfX = sentence.match(/^if X is (\d+) or more, create a token that's a copy of that creature\.?$/i);
+    if (copyIfX) return [{ kind: 'tokenCopyOfThatIfX', minX: Number(copyIfX[1]), raw: sentence }]; }
+  // EDHREC cluster 393 — Threaten: "Untap target creature and gain control of
+  // it until end of turn." — the steal, then the untap of the same creature.
+  { const threaten = sentence.match(/^untap target (creature|permanent|artifact or creature) and gain control of it until end of turn\.?$/i);
+    if (threaten) return [{ kind: 'gainControl', target: threaten[1].toLowerCase(), duration: 'endOfTurn', raw: sentence }, { kind: 'untapIt', raw: sentence }]; }
   // EDHREC cluster 391 — a token's keywords and quoted line on the sentence
   // after it (Rite of the Raging Storm's Lightning Rager: 'It has trample,
   // haste, and "At the beginning of the end step, sacrifice this token."'),
@@ -11440,6 +11472,9 @@ export const parseEffectAtoms = (right) => {
   // end of turn and hasty (the caster's own untapped and hasty too).
   if(/^untap all creatures and gain control of them until end of turn\. They gain haste until end of turn\.?$/i.test(wholeText))
     return [{kind:'threatenAll',filter:'creature',raw:wholeText}];
+  // EDHREC cluster 393 — Mob Rule's modes: the creatures by power.
+  { const mob=wholeText.match(/^gain control of all creatures with power (\d+) or (greater|less) until end of turn\. Untap those creatures\. They gain haste until end of turn\.?$/i);
+    if(mob)return [{kind:'threatenAll',filter:'creature',power:/^greater$/i.test(mob[2])?{min:Number(mob[1])}:{max:Number(mob[1])},raw:wholeText}]; }
   // Bronze Bombshell's trigger: the non-owner who controls it sacrifices it;
   // if they do, it deals the damage to them.
   const bombshell=wholeText.match(/^that player sacrifices it\. If the player does, this creature deals (\d+) damage to the player\.?$/i);
@@ -20932,6 +20967,9 @@ export const toMutations = (ability, ctx = {}) => {
         const mine = asSeat(controller, 'ai');
         for (const seat of seatsOf(state)) for (const c of state[zoneKey(seat, 'Battlefield')] || []) {
           if (c.phasedOut || !/\bcreature\b/i.test(effectiveTypeLine(c, statics))) continue;
+          // EDHREC cluster 393 — Mob Rule: only the creatures of that power, as it resolves.
+          if (e.power) { const power = Number(effectiveStats(state, c).power) || 0;
+            if ((e.power.min != null && power < e.power.min) || (e.power.max != null && power > e.power.max)) continue; }
           if (seat === mine) {
             out.push({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false });
             out.push({ type: 'GRANT_TEMP', cardIds: [c.instanceId], flags: ['haste'] });
@@ -22821,6 +22859,18 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 152 — "for as long as you control Kellogg": the
           // bound name must be this source's own.
           if (e.boundName && !namesCard(e.boundName, sourceCard)) break;
+          // EDHREC cluster 393 — Sower of Temptation: a source already gone
+          // ends the duration before it begins (CR 611.2b) — nothing changes hands.
+          if (e.whileSourcePresent) {
+            const self = sourceCard?.originalCard || sourceCard;
+            const live = state && self ? findPermanent(state, self.instanceId) : null;
+            if (!live || live.card.phasedOut || (live.card.enteredAt ?? null) !== (self.enteredAt ?? null)) {
+              out.push({ type: 'LOG_MESSAGE', message: `"${self?.name || 'The source'}" has left the battlefield — no control changes.` });
+              break;
+            }
+            out.push({ type: 'GAIN_CONTROL', cardId: targetId, controller, sourceId: live.card.instanceId, sourceEnteredAt: live.card.enteredAt, whileSourcePresent: true });
+            break;
+          }
           out.push({
             type: 'GAIN_CONTROL',
             cardId: targetId,
@@ -22958,6 +23008,27 @@ export const toMutations = (ability, ctx = {}) => {
       // 0.7.1 Q4 — a copy of a CHOSEN creature, on either battlefield. The
       // kicked count rides on the same atom and is read off the stack item,
       // which is what `sourceCard` is at the spell rung.
+      // EDHREC cluster 393 — the stolen creature's riders until end of turn
+      // (Coercive Recruiter, Flayer of Loyalties).
+      case 'stolenTempGrant': {
+        if (!targetId) break;
+        if (e.addCreatureSubtypes || Number.isFinite(e.power))
+          out.push({ type: 'SET_TEMP_CHARACTERISTICS', cardIds: [targetId], controller,
+            ...(e.addCreatureSubtypes ? { addCreatureSubtypes: e.addCreatureSubtypes } : {}),
+            ...(Number.isFinite(e.power) ? { power: e.power, toughness: e.toughness } : {}) });
+        if (e.keywords?.length || e.annihilator) out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords || [], ...(e.annihilator ? { annihilator: e.annihilator } : {}) });
+        break;
+      }
+      // EDHREC cluster 393 — Blue Sun's Twilight: a copy of the stolen creature when X is big enough.
+      case 'tokenCopyOfThatIfX': {
+        if (!targetId || !state) break;
+        const x = resolveXAmount({ kind: 'spellX' }, xctx);
+        if (!(x >= e.minX)) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The spell'}": X is ${x ?? 0}, less than ${e.minX} — no copy.` }); break; }
+        const copied = allOf(state, 'Battlefield').find(c => c.instanceId === targetId);
+        const spec = copied ? tokenCopySpec(copied, { controller, amount: 1 }) : null;
+        if (spec) out.push(spec);
+        break;
+      }
       case 'tokenCopyOfTarget': {
         if (!targetId) break;
         const target = allOf(state, 'Battlefield')

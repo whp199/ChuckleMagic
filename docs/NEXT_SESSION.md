@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.79.0: cluster 393 — Control changes
+(2026-10-08).** [The milestone](milestones/edhrec-control-393.md): Sower of
+Temptation keeps a stolen creature while it remains on the battlefield,
+Coercive Recruiter and Flayer of Loyalties steal until end of turn with the
+creature retyped or remade a 10/10, Blue Sun's Twilight copies what it steals
+when X is 5 or more, Threaten untaps and takes a creature, and Mob Rule takes
+every creature of a power. Top 3,000 unchanged; top 5,000 4,454 → 4,458 and
+9,007 → 9,012. 16,732 passing tests plus one expected failure across 950
+files; the browser drive and a four-seat Practice game (185 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+394.
+
 **Development checkpoint after 0.79.0: cluster 392 — Cascade, storm and
 Treasure mana (2026-10-08).**
 [The milestone](milestones/edhrec-cascade-grants-392.md): Maelstrom Nexus

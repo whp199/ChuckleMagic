@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster389';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392'] });
+const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -114,4 +114,33 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('392-wildsear');
   console.log("PASS 392b: Wildsear, Scouring Maw — the human's Pacifism cascades into Llanowar Elves.");
+
+  // 393a — Threaten: the human untaps the AI's Hill Giant and takes it until
+  // end of turn, with haste.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Threaten'], battlefield: [], mana: { R: 1, C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("cast('Threaten')");
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the stolen Giant');
+  s = await t.raw(); t.noFallback(s);
+  { const giant = s.playerBattlefield.find(c => c.name === 'Hill Giant');
+    assert.ok(!giant.tapped && giant.controlUntilEndOfTurn, 'untapped, until end of turn'); }
+  await shot('393-threaten');
+  console.log("PASS 393a: Threaten — the human takes the AI's Hill Giant until end of turn, untapped and hasty.");
+
+  // 393b — Mob Rule: the human chooses the creatures with power 4 or greater:
+  // the AI's Craw Wurm is taken, its Grizzly Bears stay.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Mob Rule'], battlefield: [], mana: { R: 2, C: 4 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Craw Wurm', 'Grizzly Bears'] } });
+  await t.act("cast('Mob Rule')");
+  await t.progress(`p?.kind==='castModalChoice'`, 'the mode choice');
+  await t.act('chooseModes(0)');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Mob Rule')`, 'Mob Rule resolved');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Craw Wurm'), 'the Wurm is taken');
+  assert.ok(s.aiBattlefield.some(c => c.name === 'Grizzly Bears'), 'the Bears stay');
+  await shot('393-mob-rule');
+  console.log("PASS 393b: Mob Rule — the human takes the AI's Craw Wurm, power 4 or greater, and leaves its Grizzly Bears.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
