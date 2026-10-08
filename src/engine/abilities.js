@@ -9046,6 +9046,10 @@ const parseSentence = (sentence, depth = 0) => {
   // token (Cori-Steel Cutter's Monk): folded onto the token below.
   { const onto = sentence.match(/^(you may )?attach this Equipment to it\.?$/i);
     if (onto) return [{ kind: 'attachSourceToToken', optional: !!onto[1], raw: sentence }]; }
+  // EDHREC cluster 388 — Ajani's Chosen: "If that enchantment is an Aura, you
+  // may attach it to the token." — the entering Aura onto the token the
+  // sentence before it made, folded below.
+  if (/^if that enchantment is an Aura, you may attach it to the token\.?$/i.test(sentence)) return [{ kind: 'attachSubjectAuraToToken', raw: sentence }];
   // EDHREC cluster 352 — "Wraiths you control have base power and toughness
   // 9/9 until end of turn" (Lord of the Nazgûl): the creatures of that type
   // as the instruction applies, after a token the ability just made.
@@ -10062,6 +10066,22 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 388 — "create a colorless Equipment artifact token named
+  // Sword with "Equipped creature gets +1/+1" and equip {2}" (Blacksmith's
+  // Talent): an Equipment token whose quoted line and equip are its own text.
+  { const gear = sentence.match(/^create a colorless Equipment artifact token named ([A-Z][\w' ]+?) with ["“]([^"”]+?)\.?["”] and equip ((?:\{[^}]+\})+)\.?$/i);
+    if (gear) return [{ kind: 'token', amount: 1, name: gear[1].trim(), subtype: 'Equipment', typeLine: 'Token Artifact — Equipment', color: 'colorless',
+      power: null, toughness: null, rulesText: `${gear[2].trim()}.\nEquip ${gear[3]}`, raw: sentence }]; }
+  // EDHREC cluster 388 — "Target Vehicle becomes an artifact creature until
+  // end of turn" (Mech Hangar) and "Another target Vehicle you control …"
+  // (Peacewalker Colossus): animated as crew would, with no one crewing it.
+  { const vehicle = sentence.match(/^(another )?target Vehicle( you control)? becomes an artifact creature until end of turn\.?$/i);
+    if (vehicle) return [{ kind: 'vehicleAnimate', target: `${vehicle[1] ? 'another ' : ''}target Vehicle${vehicle[2] ? ' you control' : ''}`, raw: sentence }]; }
+  // EDHREC cluster 388 — "Attach The Aetherspark to up to one target creature
+  // you control." (its +1): the source itself, by its name or "this Equipment".
+  { const self = sentence.match(/^[Aa]ttach (this Equipment|[A-Z][\w' ,-]*?) to (up to one )?target creature you control\.?$/);
+    if (self) return [{ kind: 'attachSelfToTarget', target: 'target creature you control', ...(self[2] ? { targetMin: 0 } : {}),
+      ...(/^this equipment$/i.test(self[1]) ? {} : { selfName: self[1].trim() }), raw: sentence }]; }
   // EDHREC cluster 387 — "create a tapped colorless land token named
   // Everywhere that is every basic land type" (Overlord of the Hauntwoods): a
   // land with all five basic land types, so it taps for any of them.
@@ -12369,6 +12389,13 @@ export const parseEffectAtoms = (right) => {
   }
   // EDHREC cluster 352 — the Equipment attaches to the token the sentence
   // before it made (Cori-Steel Cutter); with no token there, unread.
+  // EDHREC cluster 388 — Ajani's Chosen's Aura, onto the token before it.
+  if (atoms.some(a => a.kind === 'attachSubjectAuraToToken')) {
+    const at = atoms.findIndex(a => a.kind === 'attachSubjectAuraToToken'), prev = atoms[at - 1];
+    atoms = prev?.kind === 'token' && prev.amount === 1
+      ? [...atoms.slice(0, at - 1), { ...prev, attachSubjectAura: true }, ...atoms.slice(at + 1)]
+      : atoms.map(a => a.kind === 'attachSubjectAuraToToken' ? { kind: 'unparsed', raw: a.raw } : a);
+  }
   if (atoms.some(a => a.kind === 'attachSourceToToken')) {
     const folded = [];
     atoms.forEach(a => {
@@ -14026,11 +14053,18 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 167 — "Whenever a legendary creature you control enters,
     // you may attach this Equipment to it" (Hero's Blade); "Whenever a Shaman
     // creature enters, …" (Thornbite Staff): the entering creature is the host.
-    const attachToIt=/^(you may )?attach this Equipment to it\.?$/i.exec(effectText);
+    // EDHREC cluster 388 — "that creature", a list of creature types the seat
+    // controls (Sword of the Squeak's "Hamster, Mouse, Rat, or Squirrel"), any
+    // creature, and an Aura moved onto it (Shielded by Faith).
+    const attachToIt=/^(you may )?attach this (Equipment|Aura) to (?:it|that creature)\.?$/i.exec(effectText);
     const hostEntry=/^[Ww]henever an? (legendary creature you control|([A-Z][a-z]+) creature) enters$/.exec(split?.trigger||'');
-    if(attachToIt&&hostEntry&&/\bequipment\b/i.test(card?.typeLine||''))
-      triggeredEffects=[{kind:'attachEntryEquipment',scope:'subjectHost',optional:!!attachToIt[1],
-        hostFilter:hostEntry[2]?{subtype:hostEntry[2]}:{legendary:true,own:true},raw:effectText}];
+    const typedEntry=/^[Ww]henever an? ((?:[A-Z][a-z]+, )+(?:or )?[A-Z][a-z]+|[A-Z][a-z]+ or [A-Z][a-z]+)( you control)? enters$/.exec(split?.trigger||'');
+    const typedList=typedEntry?typedEntry[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(t=>t.trim()).filter(Boolean):null;
+    const anyEntry=/^whenever a creature enters$/i.test(split?.trigger||'');
+    const attachKind=attachToIt?attachToIt[2].toLowerCase():null;
+    if(attachToIt&&new RegExp(`\\b${attachKind}\\b`,'i').test(card?.typeLine||'')&&(hostEntry||typedList&&typedList.every(t=>CREATURE_TYPES.includes(t))||anyEntry))
+      triggeredEffects=[{kind:'attachEntryEquipment',scope:'subjectHost',optional:!!attachToIt[1],...(attachKind==='aura'?{aura:true}:{}),
+        hostFilter:hostEntry?(hostEntry[2]?{subtype:hostEntry[2]}:{legendary:true,own:true}):typedList?{subtypes:typedList.map(t=>t.toLowerCase()),own:!!typedEntry[2]}:{},raw:effectText}];
     const selfEquipmentEntry=!!selfEntry&&/^this equipment$/i.test(selfEntry[1])&&/\bequipment\b/i.test(card?.typeLine||'');
     if(attachment&&(!attachment[3]||attachGrant&&!attachGrant.protection.length)&&(selfEntry&&(namesCard(selfEntry[1],card)||selfEquipmentEntry)||equipmentEntry||selfOrEquipment&&namesCard(selfOrEquipment[1],card)))
       triggeredEffects=[{kind:'attachEntryEquipment',scope:selfEntry?'self':selfOrEquipment?'selfOrEquipment':'equipment',
@@ -16628,6 +16662,10 @@ const HELPFUL_COUNTER_RE = /^(?:\+1\/\+1|shield|flying|first strike|double strik
 const TARGETING_KINDS = {
   // EDHREC cluster 386 — the conniving target (Spymaster's Vault, Raffine).
   connive: e => targetedSpecFor(e),
+  // EDHREC cluster 388 — the Vehicle animated (Mech Hangar), the creature the
+  // source attaches to (The Aetherspark).
+  vehicleAnimate: e => targetedSpecFor(e),
+  attachSelfToTarget: e => targetedSpecFor(e),
   // EDHREC cluster 352 — a permanent with a counter on it, the seat's own first.
   counterKindAgain: e => ({ ...specFor(e), prefersOwn: true, hint: 'permanent with a counter on it',
     legal: (card, statics) => legalForFilter(e.target)(card, statics) && Object.keys(normalizeCounters(card)).length > 0 }),
@@ -21707,7 +21745,9 @@ export const toMutations = (ability, ctx = {}) => {
         // Hope's Beacon's +2, Carpet of Flowers): the applier asks a human and
         // decides for an engine seat (engine/chosenMana.js). A mana ABILITY's
         // choice belongs to the tap flow, never here.
-        if (ability?.kind !== 'mana' && (e.anyCombination || e.chosenColor)) {
+        // EDHREC cluster 388 — and a loyalty ability's "Add ten mana of any one
+        // color" (The Aetherspark's −10); a trigger's any colour keeps its rung.
+        if (ability?.kind !== 'mana' && (e.anyCombination || e.chosenColor || (ability?.kind === 'loyalty' && e.anyColor && e.anyColor !== 'X' && !e.produces))) {
           const chosenSeat = e.targetPlayer ? (state && liveSeats(state).includes(targetId) ? targetId : null) : undefined;
           if (chosenSeat === null) break;
           const amount = e.anyCombination === 'X' || e.anyColor === 'X'
@@ -22470,6 +22510,10 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.attachSourceEquipment && sourceCard?.instanceId)
           out.push({ type: 'ATTACH_TO_NEWEST_TOKEN', equipmentId: sourceCard.instanceId, controller: tokenSide, tokenName: e.name || `${e.subtype} Token`,
             ...(e.attachOptional ? { optional: true, sourceName: sourceCard.name || null } : {}) });
+        // EDHREC cluster 388 — the entering enchantment, when it is an Aura (Ajani's Chosen).
+        if (e.attachSubjectAura && ctx.subject?.instanceId && /\baura\b/i.test(ctx.subject.typeLine || ''))
+          out.push({ type: 'ATTACH_TO_NEWEST_TOKEN', equipmentId: ctx.subject.instanceId, aura: true, optional: true, controller: tokenSide,
+            tokenName: e.name || `${e.subtype} Token`, sourceName: sourceCard?.name || null });
         break;
       }
       case 'tokenCopyOfExiledCost': {
@@ -23325,6 +23369,18 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       // EDHREC cluster 263 — the attachment and its new host, as announced.
+      // EDHREC cluster 388 — a Vehicle animated without crew (Mech Hangar).
+      case 'vehicleAnimate': {
+        const hit = state && targetId ? findPermanent(state, targetId) : null;
+        if (hit && !hit.card.phasedOut && /\bvehicle\b/i.test(effectiveTypeLine(hit.card, computeStatics(state))))
+          out.push({ type: 'BECOME_CREATURE', cardIds: [targetId], sourceName: hit.card.name, notCrewed: true });
+        break;
+      }
+      // EDHREC cluster 388 — the source onto the target (The Aetherspark's +1).
+      case 'attachSelfToTarget':
+        if (targetId && sourceCard?.instanceId && (!e.selfName || namesCard(e.selfName, sourceCard)))
+          out.push({ type: 'ATTACH_TO_TARGET', attachmentId: sourceCard.instanceId, hostId: targetId, sourceName: sourceCard.name || null });
+        break;
       case 'attachToTarget':
         if (targetIds.length === 2 && targetIds[0] !== targetIds[1])
           out.push({ type: 'ATTACH_TO_TARGET', attachmentId: targetIds[0], hostId: targetIds[1], sourceName: sourceCard?.name || null });

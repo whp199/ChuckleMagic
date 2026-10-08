@@ -801,6 +801,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       if(f.own&&controller!==subjectController)return false;
       if(f.legendary&&!/\blegendary\b/i.test(tl))return false;
       if(f.subtype&&!creatureTypeNames(subject,statics).some(t=>String(t).toLowerCase()===f.subtype.toLowerCase()))return false;
+      // EDHREC cluster 388 — any of several types (Sword of the Squeak).
+      if(f.subtypes&&!creatureTypeNames(subject,statics).some(t=>f.subtypes.includes(String(t).toLowerCase())))return false;
       return true;
     }
     if(eventType!=='etb'||!subject||controller!==subjectController)return false;

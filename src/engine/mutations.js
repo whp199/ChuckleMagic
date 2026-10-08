@@ -3558,9 +3558,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               break;
             }
             const host = found.card.attachedTo ? findPermanent(updated, found.card.attachedTo) : null;
-            if (host && !(updated.activePlayer === who && updated.currentPhase === 'main1')) { logs.push(`"${found.card.name}" stays on "${host.card.name}".`); break; }
+            // EDHREC cluster 388 — an engine seat leaves an attached Aura where it was cast.
+            if (host && (mut.aura || !(updated.activePlayer === who && updated.currentPhase === 'main1'))) { logs.push(`"${found.card.name}" stays on "${host.card.name}".`); break; }
           }
           if (mut.accepted === false) { logs.push(`"${found.card.name}" stays where it is.`); break; }
+          // EDHREC cluster 388 — an Aura moves onto the token only where it could enchant it (Ajani's Chosen).
+          if (mut.aura) {
+            if (!canEnchant(found.card, token, computeStatics(updated), { state: updated, auraController: found.seat, hostController: who })) { logs.push(`"${found.card.name}" can't enchant "${token.name}".`); break; }
+            updated = { ...updated, [zoneKey(found.seat, 'Battlefield')]: updated[zoneKey(found.seat, 'Battlefield')].map(c => {
+              if (c.instanceId !== found.card.instanceId) return c;
+              const moved = { ...c, attachedTo: token.instanceId, attachedToName: token.name }; delete moved.attachedToPlayer; return moved; }) };
+            logs.push(`"${found.card.name}" is attached to "${token.name}".`);
+            break;
+          }
           updated = { ...updated, [zoneKey(found.seat, 'Battlefield')]: updated[zoneKey(found.seat, 'Battlefield')].map(c =>
             c.instanceId === found.card.instanceId ? attachEquipment(c, token, updated) : c) };
           logs.push(`"${found.card.name}" attaches to "${token.name}".`);
@@ -6730,7 +6740,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               };
             });
           }
-          logs.push(`"${mut.sourceName || 'A Vehicle'}" is crewed and becomes an artifact creature until end of turn.`);
+          // EDHREC cluster 388 — or animated with no one crewing it (Mech Hangar).
+          logs.push(`"${mut.sourceName || 'A Vehicle'}" ${mut.notCrewed ? 'becomes' : 'is crewed and becomes'} an artifact creature until end of turn.`);
           break;
         }
 

@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.78.0: cluster 388 — Attachments and
+animations (2026-10-08).**
+[The milestone](milestones/edhrec-attachments-388.md): An Equipment onto an
+entering creature of a type list (Sword of the Squeak), an Aura moved onto an
+entering creature (Shielded by Faith), an Equipment token named Sword
+(Blacksmith's Talent), a planeswalker Equipment attaching itself and adding
+ten mana (The Aetherspark), Vehicles animated without crew (Mech Hangar,
+Peacewalker Colossus) and an entering Aura offered a new token (Ajani's
+Chosen); a human's attach-to-it trigger is no longer asked for a target. Top
+3,000 5,550 → 5,552 served rows (2,810 executable, unchanged); top 5,000 4,441
+→ 4,442 and 8,976 → 8,984. 16,644 passing tests plus one expected failure
+across 945 files; the browser drive and a four-seat Practice game (142
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: release 0.79.0.
+
 **Development checkpoint after 0.78.0: cluster 387 — Named and chosen tokens
 (2026-10-08).** [The milestone](milestones/edhrec-named-tokens-387.md):
 Mutagen tokens (Michelangelo, Weirdness to 11; The Ooze, whose graveyard exile

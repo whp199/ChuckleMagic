@@ -107,6 +107,11 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (source && (ability?.effects || []).some(e => ['untapHost', 'phaseOutHost', 'hostPumpGrant'].includes(e.kind))) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, tapped: true } : c), { ...source, attachedTo: 'probe_c1' }]
   };
+  // EDHREC cluster 388 — a Vehicle animated without crew (Mech Hangar) is
+  // aimed at a Vehicle, as the game's target would be.
+  if ((ability?.effects || []).some(e => e.kind === 'vehicleAnimate')) baseState = {
+    ...baseState, aiBattlefield: baseState.aiBattlefield.map(c => c.instanceId === PROBE_TARGET ? { ...c, typeLine: 'Artifact — Vehicle' } : c)
+  };
   // EDHREC cluster 173 — Sunspine Lynx's damage counts nonbasic lands: a
   // board with one.
   if ((ability?.effects || []).some(e => e.kind === 'damageEachPlayerNonbasics')) baseState = {

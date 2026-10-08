@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster379';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383', 'edhrec-oneliners-384', 'edhrec-amounts-385', 'edhrec-keyword-actions-386', 'edhrec-named-tokens-387'] });
+const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383', 'edhrec-oneliners-384', 'edhrec-amounts-385', 'edhrec-keyword-actions-386', 'edhrec-named-tokens-387', 'edhrec-attachments-388'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -263,4 +263,33 @@ try {
   assert.ok(!s.playerBattlefield.some(c => c.isToken && /Blood|Clue/.test(c.typeLine || '')), 'only the Food');
   await shot('387-transmutation-font');
   console.log('PASS 387b: Transmutation Font — the human taps it and chooses a Food token.');
+
+  // 388a — Mech Hangar: the human's {3}, {T} makes their Smuggler's Copter an
+  // artifact creature, with no one crewing it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Mech Hangar', "Smuggler's Copter"], mana: { C: 3 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Mech Hangar");');
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/Target Vehicle becomes/i.test(b.textContent));if(!b)throw Error('the Vehicle ability is missing');b.click();return false;}return p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||!!window.__chuckle.state.stack.length;`, 8000, 'the Hangar target');
+  await t.aimAt("Smuggler's Copter", 'player');
+  await t.progress(`!s.stack.length&&!p&&/Creature/.test(s.playerBattlefield.find(c=>c.name==="Smuggler's Copter")?.typeLine||'')`, 'the animated Copter');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Mech Hangar')?.tapped, 'the Hangar tapped');
+  await shot('388-mech-hangar');
+  console.log("PASS 388a: Mech Hangar — the human's Smuggler's Copter becomes an artifact creature with no one crewing it.");
+
+  // 388b — Shielded by Faith: on the human's Grizzly Bears, it moves onto the
+  // Hill Giant they cast, as they choose.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Hill Giant'], battlefield: ['Grizzly Bears', { name: 'Shielded by Faith', attachedToName: 'Grizzly Bears' }], mana: { R: 1, C: 3 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Shielded by Faith')?.attachedTo, s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.instanceId, 'on the Bears');
+  await t.act("cast('Hill Giant')");
+  await t.progress(`p?.kind==='resolutionChoice'&&/Shielded by Faith/.test(p.sourceCardName||'')`, 'the attach offer');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=(p.labels||[]).findIndex(l=>/Attach/.test(l));window.__chuckle.do.resolutionChoice(i<0?0:i);`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.find(c=>c.name==='Shielded by Faith')?.attachedTo===s.playerBattlefield.find(c=>c.name==='Hill Giant')?.instanceId`, 'the moved Aura');
+  s = await t.raw(); t.noFallback(s);
+  await shot('388-shielded-by-faith');
+  console.log("PASS 388b: Shielded by Faith — the human moves it from their Grizzly Bears onto the Hill Giant they cast.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

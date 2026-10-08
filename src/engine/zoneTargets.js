@@ -233,7 +233,9 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   // two creatures, chosen as it goes on the stack.
   (ability?.kind==='triggered'&&distributeCountersSpec(ability)?{...distributeCountersSpec(ability),sourceCard,entryIdentity:true,beneficialTarget:true}:null) ||
   (cycleCounterShape(ability)?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,beneficialTarget:true}:null) ||
-  (entryAttachmentShape(ability)?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,
+  // EDHREC cluster 388 — the entering creature itself (scope subjectHost:
+  // Hero's Blade, Sword of the Squeak, Shielded by Faith) is no target.
+  (entryAttachmentShape(ability)&&entryAttachmentShape(ability).scope!=='subjectHost'?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,
     legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))&&(!entryAttachmentShape(ability).legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}:null) ||
   goadTargetSpec(ability,sourceCard) ||
   targetRedirectionSpec(ability,stackItemId) || targetedCopySpec(ability,stackItemId) ||
