@@ -858,6 +858,12 @@ export const getManaProduction = (card, ctx = {}) => {
     // the colours of the card imprinted on this permanent, stamped as it was
     // exiled (engine/imprintHand.js). Nothing imprinted, or a colourless
     // imprint, adds NOTHING — the over-claim direction nobody notices.
+    // EDHREC cluster 405 — Ugin's Labyrinth: {C}{C} while a card is exiled
+    // with it (the imprint stamped on it, engine/imprintHand.js), else {C}.
+    if (/^add \{c\}\. if a card is exiled with this land, add \{c\}\{c\} instead\.?$/i.test(String(effect).trim())) {
+      pushOption({ ...emptyBundle(), C: card.imprintedName ? 2 : 1 }, cost, restriction);
+      continue;
+    }
     if (/any of the exiled card'?s colou?rs/.test(clauseLower)) {
       const imprinted = (Array.isArray(card.imprintedColors) ? card.imprintedColors : []).filter(c => ALL_FIVE.includes(c));
       imprinted.forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }, cost, restriction));

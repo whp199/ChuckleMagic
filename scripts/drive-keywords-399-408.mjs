@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster399';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403', 'edhrec-sweeps-riders-404'] });
+const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403', 'edhrec-sweeps-riders-404', 'edhrec-imprint-405'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -192,5 +192,42 @@ try {
   assert.ok(s.playerGraveyard.some(c => c.name === 'Serra Angel') && s.playerBattlefield.some(c => c.name === 'Grizzly Bears'), 'the Angel sacrificed, the Bears kept');
   await shot('404-witchs-oven');
   console.log("PASS 404b: Witch's Oven — the human sacrifices their Serra Angel and makes two Food tokens.");
+
+  // 405a — Semblance Anvil: the human imprints their Grizzly Bears, then
+  // casts Hill Giant for {2} less.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Semblance Anvil', 'Grizzly Bears', 'Hill Giant'], battlefield: [], mana: { R: 5 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Semblance Anvil')");
+  await t.progress(`s.pendingResolutionChoice?.kind==='cards'&&/Semblance Anvil/.test(s.pendingResolutionChoice.sourceCardName||'')`, "the Anvil's imprint");
+  await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([q.cards.find(c=>c.name==='Grizzly Bears').instanceId]);return true;`);
+  await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Grizzly Bears')`, 'the Bears imprinted');
+  await t.act("cast('Hill Giant')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the Giant cast');
+  s = await t.raw(); t.noFallback(s);
+  // Five red: three for the Anvil, two for the Giant's {3}{R} less {2}.
+  assert.equal(Object.values(s.playerManaPool || {}).reduce((n, v) => n + (Number(v) || 0), 0), 0, 'the pool is spent');
+  await shot('405-semblance-anvil');
+  console.log("PASS 405a: Semblance Anvil — the human imprints their Grizzly Bears and casts Hill Giant for {2} less.");
+
+  // 405b — Ugin's Labyrinth: the human plays it, imprints Ulamog's Crusher,
+  // and returns the Crusher to their hand.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Ugin's Labyrinth", "Ulamog's Crusher", 'Serra Angel'], battlefield: [], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`playLand("Ugin's Labyrinth")`);
+  await t.progress(`s.pendingResolutionChoice?.kind==='cards'&&/Labyrinth/.test(s.pendingResolutionChoice.sourceCardName||'')`, "the Labyrinth's imprint");
+  s = await t.raw();
+  assert.deepEqual(s.pendingResolutionChoice.cards.map(c => c.name), ["Ulamog's Crusher"], 'only the colorless 7-drop is offered');
+  await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([q.cards[0].instanceId]);return true;`);
+  await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==="Ulamog's Crusher")`, 'the Crusher imprinted');
+  s = await t.raw();
+  assert.equal(s.playerBattlefield.find(c => c.name === "Ugin's Labyrinth").imprintedName, "Ulamog's Crusher", 'the imprint is stamped');
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/Return the exiled card/i.test(b.textContent));if(!b)throw Error('no return ability');b.click();return true;}if(!window.__chuckle.state.stack.length)window.__chuckle.do.activate("Ugin's Labyrinth");return !!window.__chuckle.state.stack.length||window.__chuckle.state.playerHand.some(c=>c.name==="Ulamog's Crusher");`, 8000, "the Labyrinth's return");
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==="Ulamog's Crusher")`, 'the Crusher returned');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === "Ugin's Labyrinth").imprintedName, undefined, 'nothing imprinted now');
+  await shot('405-ugins-labyrinth');
+  console.log("PASS 405b: Ugin's Labyrinth — the human imprints Ulamog's Crusher and returns it to their hand.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

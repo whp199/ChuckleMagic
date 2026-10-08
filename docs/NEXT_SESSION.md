@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.80.0: cluster 405 — Imprint (2026-10-08).**
+[The milestone](milestones/edhrec-imprint-405.md): Semblance Anvil imprints a
+nonland card and takes {2} off spells sharing its type, and Ugin's Labyrinth
+imprints a colorless 7-drop, adds {C}{C} while it holds one and returns it.
+Top 3,000 2,821 → 2,822 executable, 5,568 → 5,572 served rows; top 5,000 4,486
+→ 4,487 and 9,060 → 9,065. 16,930 passing tests plus one expected failure
+across 962 files; the browser drive and a four-seat Practice game (141
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 406.
+
 **Development checkpoint after 0.80.0: cluster 404 — Sweeps and riders
 (2026-10-08).** [The milestone](milestones/edhrec-sweeps-riders-404.md):
 Nibelheim Aflame deals its creature's power to each other creature and, cast

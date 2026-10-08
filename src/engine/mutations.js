@@ -727,7 +727,7 @@ const freshOnEntry = (card) => {
     'castExile',
     // EDHREC — a hand imprint's stamps (Chrome Mox's colours) belong to the object
     // that exiled the card; a re-entering artifact has nothing imprinted (CR 400.7).
-    'imprintedColors', 'imprintedName',
+    'imprintedColors', 'imprintedName', 'imprintedTypes',
     // EDHREC — the cast-timing fact a self-flash permanent carries to its entry
     // (Necromancy); read there, never a second life's.
     'instantTimingCast',
@@ -2760,7 +2760,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const departingImprint = foundZone?.endsWith('Exile') && typeof foundCard.imprintedBy === 'string' && foundCard.imprintedBy.endsWith(':imprintHand') ? foundCard.imprintedBy : null;
           if (departingImprint) for (const key of battlefieldKeys(updated)) updated[key] = (updated[key] || []).map(c => {
             if (imprintHandKey(c) !== departingImprint) return c;
-            const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; return stripped;
+            const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; delete stripped.imprintedTypes; return stripped;
           });
           if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};if(!foundCard.faceDownFront)delete foundCard.faceDown;delete foundCard.hideawayOf;delete foundCard.hiddenBy;delete foundCard.exileReturnId;delete foundCard.exiledBy;delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
           if (foundZone?.endsWith('Graveyard')) foundCard=leaveGraveyard(foundCard);

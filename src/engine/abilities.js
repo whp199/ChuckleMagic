@@ -146,7 +146,7 @@ import { staticConditionHolds } from './staticConditions';
 import { selfNamesOf } from './cardNames';
 import {graveyardGrants,canCastSelfFromGraveyard} from './graveyardCasting';
 export {conditionalGraveyardCastOf} from './graveyardCasting';
-import {imprintCharacteristics} from './imprint';
+import {imprintCharacteristics,imprintHandKey} from './imprint';
 import {cardColors} from './colors';
 import {linkedCastCard} from './linkedCastExile';
 import {printedCommanderPermission,chooseBackground} from './commanderPermission';
@@ -12020,12 +12020,23 @@ export const parseEffectAtoms = (right) => {
   // EDHREC — imprint from hand (Chrome Mox, Isochron Scepter): "you may exile a
   // <filter> card from your hand" as a trigger effect, and the Scepter's copy
   // window. Both rung-only (engine/imprintHand.js); the filter rides the atom.
-  const imprintHand=wholeText.match(/^you may exile (?:a|an) (nonartifact, nonland card|(?:instant|sorcery|creature|artifact|enchantment|planeswalker|land) card(?: with mana value (\d+) or less)?) from your hand\.?$/i);
+  // EDHREC cluster 404 — and "a nonland card" (Semblance Anvil), "a colorless
+  // card with mana value 7 or greater" (Ugin's Labyrinth).
+  const imprintHand=wholeText.match(/^you may exile (?:a|an) (nonartifact, nonland card|nonland card|colorless card with mana value (\d+) or greater|(?:instant|sorcery|creature|artifact|enchantment|planeswalker|land) card(?: with mana value (\d+) or less)?) from your hand\.?$/i);
   if(imprintHand){
     const filter=/^nonartifact, nonland/i.test(imprintHand[1])?{excludeTypes:['artifact','land']}
-      :{types:[imprintHand[1].split(' ')[0].toLowerCase()],...(imprintHand[2]?{mvMax:Number(imprintHand[2])}:{})};
+      :/^nonland card/i.test(imprintHand[1])?{excludeTypes:['land']}
+      :imprintHand[2]?{colorless:true,mvMin:Number(imprintHand[2])}
+      :{types:[imprintHand[1].split(' ')[0].toLowerCase()],...(imprintHand[3]?{mvMax:Number(imprintHand[3])}:{})};
     return [{kind:'imprintFromHand',optional:true,filter,raw:wholeText}];
   }
+  // EDHREC cluster 405 — Ugin's Labyrinth: "Add {C}. If a card is exiled with
+  // this land, add {C}{C} instead." — read off the imprint stamped on it.
+  if(/^add \{C\}\. if a card is exiled with this land, add \{C\}\{C\} instead\.?$/i.test(wholeText))
+    return [{kind:'mana',produces:'{C}',imprintedProduces:'{C}{C}',raw:wholeText}];
+  // EDHREC cluster 405 — and "{T}: Return the exiled card to its owner's hand."
+  if(/^return the exiled card to its owner['’]s hand\.?$/i.test(wholeText))
+    return [{kind:'returnImprinted',to:'hand',raw:wholeText}];
   if(/^you may copy the exiled card\. If you do, you may cast the copy without paying its mana cost\.?$/i.test(wholeText))
     return [{kind:'imprintCopyCast',raw:wholeText}];
   // EDHREC cluster 127 — Dauthi Voidwalker's "Choose an exiled card an
@@ -22230,7 +22241,10 @@ export const toMutations = (ability, ctx = {}) => {
         if (targetSeat === null) break;
         const count=e.variable ? resolveXAmount(e.xFrom,targetSeat ? {...xctx,subjectSide:targetSeat} : xctx) : 1;
         if(!Number.isFinite(count))break;
-        const produces=e.threshold && (state?.[zoneKey(controller,'Graveyard')]||[]).length>=e.threshold.min ? e.threshold.produces : e.produces;
+        // EDHREC cluster 405 — Ugin's Labyrinth's larger add while a card is exiled with it.
+        const imprintedHost = e.imprintedProduces && state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
+        const produces=e.threshold && (state?.[zoneKey(controller,'Graveyard')]||[]).length>=e.threshold.min ? e.threshold.produces
+          : imprintedHost?.imprintedName ? e.imprintedProduces : e.produces;
         const symbols = String(produces).match(/\{([^}]+)\}/g) || [];
         const mana = {};
         let readable = symbols.length > 0;
@@ -24160,6 +24174,16 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'MOVE_CARD', cardId: id, to: 'battlefield', controller: e.underYourControl ? asSeat(controller, 'ai') : ownerOf(inYard, yardSeat),
           ...(e.entryCounters ? { entryCounters: { ...e.entryCounters } } : {}) });
         if (e.attachSource && sourceCard?.instanceId) out.push({ type: 'ATTACH_TO_TARGET', attachmentId: sourceCard.instanceId, hostId: id, sourceName: sourceCard.name || null });
+        break;
+      }
+      // EDHREC cluster 405 — Ugin's Labyrinth: the cards imprinted on this
+      // object, each to its owner's hand (leaving exile clears the stamps).
+      case 'returnImprinted': {
+        if (!state || !sourceCard?.instanceId) break;
+        const key = imprintHandKey(findPermanent(state, sourceCard.instanceId)?.card || sourceCard);
+        const linked = seatsOf(state).flatMap(s => state[zoneKey(s, 'Exile')] || []).filter(c => c.imprintedBy === key);
+        if (!linked.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard.name}": no card is exiled with it.` }); break; }
+        linked.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'hand' }));
         break;
       }
       // EDHREC cluster 404 — Exalted Flamer of Tzeentch: a card of those

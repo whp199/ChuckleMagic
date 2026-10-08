@@ -55,8 +55,16 @@ export const matchesImprintFilter = (card, filter) => {
   if ((filter?.excludeTypes || []).some(type => new RegExp(`\\b${type}\\b`).test(typeLine))) return false;
   if ((filter?.types || []).length && !filter.types.some(type => new RegExp(`\\b${type}\\b`).test(typeLine))) return false;
   if (Number.isFinite(filter?.mvMax) && (Number(card?.cmc) || 0) > filter.mvMax) return false;
+  // EDHREC cluster 405 — "a colorless card with mana value 7 or greater" (Ugin's Labyrinth).
+  if (Number.isFinite(filter?.mvMin) && (Number(card?.cmc) || 0) < filter.mvMin) return false;
+  // A devoid card is colourless whatever its mana cost (its colour list says so).
+  if (filter?.colorless && (Array.isArray(card?.colors) ? card.colors.length : colorsOf(card).length)) return false;
   return true;
 };
+
+const CARD_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'instant', 'kindred', 'land', 'planeswalker', 'sorcery'];
+/** A card's card types, lower case (EDHREC cluster 405 — Semblance Anvil's "share a card type"). */
+export const cardTypesOf = card => CARD_TYPES.filter(type => new RegExp(`\\b${type}\\b`, 'i').test(String(card?.typeLine || '').split('—')[0]));
 
 export const imprintCandidates = (state, controller, filter) =>
   (state[zoneKey(controller, 'Hand')] || []).filter(card => matchesImprintFilter(card, filter));
@@ -69,7 +77,14 @@ export const imprintCandidates = (state, controller, filter) =>
  */
 export const aiImprintPick = (state, controller, candidates, filter) => {
   if (!candidates.length) return null;
-  if ((filter?.types || []).length) return [...candidates].sort((a, b) => (Number(b.cmc) || 0) - (Number(a.cmc) || 0))[0];
+  if ((filter?.types || []).length || filter?.colorless) return [...candidates].sort((a, b) => (Number(b.cmc) || 0) - (Number(a.cmc) || 0))[0];
+  // EDHREC cluster 405 — a nonland card for Semblance Anvil's discount: the
+  // card whose types the rest of the hand shares most, the cheapest of those.
+  if ((filter?.excludeTypes || []).length === 1 && filter.excludeTypes[0] === 'land') {
+    const hand = state[zoneKey(controller, 'Hand')] || [];
+    const shared = c => hand.filter(o => o.instanceId !== c.instanceId && cardTypesOf(o).some(t => cardTypesOf(c).includes(t))).length;
+    return [...candidates].sort((a, b) => shared(b) - shared(a) || (Number(a.cmc) || 0) - (Number(b.cmc) || 0))[0];
+  }
   const wanted = preferredManaColor(state, controller);
   const coloured = candidates.filter(c => colorsOf(c).length > 0);
   if (!coloured.length) return null;
@@ -91,7 +106,7 @@ const finishImprint = (state, item, id, ctx = {}) => {
     if (live && (live.card.enteredAt ?? null) === (original.enteredAt ?? null)) {
       const key = zoneKey(live.seat, 'Battlefield');
       next[key] = next[key].map(c => c.instanceId === original.instanceId
-        ? { ...c, imprintedColors: colorsOf(chosen), imprintedName: chosen.name } : c);
+        ? { ...c, imprintedColors: colorsOf(chosen), imprintedName: chosen.name, imprintedTypes: cardTypesOf(chosen) } : c);
     }
     next.logHistory = [...next.logHistory, `[Imprint] ${labelFor(controller)} exiles "${chosen.name}" with "${original.name}".`];
   } else {

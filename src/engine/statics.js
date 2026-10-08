@@ -4483,9 +4483,14 @@ const spellMatchesFilter = (spell, filter) => {
  * exposed it: the compiler files its cost line as unparsed spell text, because
  * statics.js owns it, so the report saw a card doing nothing.
  */
+// EDHREC cluster 405 — Semblance Anvil: "Spells you cast that share a card
+// type with the exiled card cost {2} less to cast." — the types stamped on
+// the artifact as the card was imprinted (engine/imprintHand.js).
+const IMPRINT_SHARE_COST_RE = /^spells you cast that share a card type with the exiled card cost \{(\d+)\} less to cast\.?$/im;
 export const hasCostModifier = (card) => {
   const text = String(card?.rulesText || '');
   if (/^undaunted\b/im.test(text)) return true;
+  if (IMPRINT_SHARE_COST_RE.test(text)) return true;
   COST_RE.lastIndex = 0;
   if (COST_RE.test(text)) return true;
   if (POWER_COST_RE.test(text)) return true;
@@ -4596,6 +4601,8 @@ export const costAdjustmentFor = (spell, state, side) => {
       if (source.phasedOut || hasLostAllAbilities(map, source)) return;
       // EDHREC cluster 232 — a "Max speed —" discount only at max speed (Racers' Scoreboard).
       const text = speedGatedText(source.rulesText || '', state, owner);
+      const shareCost=IMPRINT_SHARE_COST_RE.exec(text);
+      if(shareCost&&owner===side&&Array.isArray(source.imprintedTypes)&&source.imprintedTypes.some(type=>new RegExp(`\\b${type}\\b`,'i').test(String(spell.typeLine||'').split('—')[0])))delta-=Number(shareCost[1]);
       const colorCost=EITHER_COLOR_COST_RE.exec(text);
       if(colorCost&&owner===side&&[colorCost[1],colorCost[2]].some(color=>cardColors(spell).has(color.toLowerCase())))delta-=Number(colorCost[3]);
       const firstFaceDown=FIRST_FACE_DOWN_COST_RE.exec(text);
