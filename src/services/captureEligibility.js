@@ -911,7 +911,7 @@ const knownRequest = (state, key, request) => {
         request.cards.length===data.chosenIds.length&&request.cards.every(c=>data.chosenIds.includes(c.instanceId)&&cards.some(live=>live.instanceId===c.instanceId));
     }
     if(request.resumeKey==='returnControlledLand'){
-      const item=stackItem(data?.itemId),shape=landReturnShape(item?.card?.ability),cards=item?landReturnCandidates(state,item.controller):[];
+      const item=stackItem(data?.itemId),shape=landReturnShape(item?.card?.ability),cards=item&&shape?landReturnCandidates(state,item.controller,shape.cardType||'land'):[];
       return !!shape&&item.card.isTrigger&&item.controller===request.controller&&human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&
         request.kind==='cards'&&choiceCards(request)&&request.min===1&&request.max===1&&cards.length>0&&request.cards.length===cards.length&&
         request.cards.every(c=>cards.some(live=>live.instanceId===c.instanceId))&&request.remainingSeats?.length===0&&request.answers?.length===0;

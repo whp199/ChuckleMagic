@@ -3552,6 +3552,13 @@ const EFFECT_TEMPLATES = [
     re: /^you gain life equal to the number of (creature|artifact|enchantment|land|permanent)s you controlled that were (destroyed|exiled|sacrificed) this way\.?$/i,
     build: m => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: { kind: 'casualties', verb: { destroyed: 'destroy', exiled: 'exile', sacrificed: 'sacrifice' }[m[2].toLowerCase()], types: [m[1].toLowerCase()], controlledByYou: true } })
   },
+  // EDHREC cluster 375 — Rapacious Guest: "When this creature leaves the
+  // battlefield, target opponent loses life equal to its power" — the
+  // departed creature's power as it last existed (bound by the itsStat pass).
+  {
+    re: /^target opponent loses life equal to its (power|toughness)\.?$/i,
+    build: m => ({ kind: 'life', who: 'opponent', scope: 'target', sign: -1, per: 1, purpose: 'drain', xFrom: { kind: 'itsStat', stat: m[1].toLowerCase() } })
+  },
   // EDHREC cluster 374 — Villainous Wrath: "Target opponent loses life equal
   // to the number of creatures they control" — the target's own board, read
   // before the sweep after it.
@@ -8988,6 +8995,19 @@ const parseSentence = (sentence, depth = 0) => {
   { const tokens = sentence.match(/^creature tokens you control gain (.+?) until end of turn\.?$/i);
     const parsed = tokens && parseKeywordList(tokens[1]);
     if (parsed && !parsed.protection.length) return [{ kind: 'tokenGrant', keywords: parsed.keywords, raw: sentence }]; }
+  // EDHREC cluster 375 — "deals damage to <recipients> equal to <a count>"
+  // (Fanatic of Mogis's devotion to red, Omnath, Locus of the Roil's
+  // Elementals): the "deals X damage …, where X is …" form, read as such.
+  { const equal = sentence.match(/^(it|this creature|[A-Z][\w'’ ,-]*?) deals damage to (each opponent|any target|each player|target player|target opponent) equal to (?!that much\b|its\b|the damage\b|the excess\b)(.+?)\.?$/);
+    if (equal && depth < 6) { const atoms = parseSentence(`${equal[1]} deals X damage to ${equal[2]}, where X is ${equal[3]}`, depth + 1);
+      if (atoms.length === 1 && atoms[0].kind === 'damage' && (atoms[0].xFrom || atoms[0].xCount)) return [{ ...atoms[0], raw: sentence }]; } }
+  // EDHREC cluster 375 — "investigate X times, where X is …" (Ethereal
+  // Investigator) and "investigate twice": that many Clues.
+  { const times = sentence.match(/^investigate (X times, where X is .+?|twice|three times|four times)\.?$/i);
+    if (times && depth < 6) {
+      const n = { twice: 'two', 'three times': 'three', 'four times': 'four' }[times[1].toLowerCase()];
+      const atoms = parseSentence(n ? `create ${n} Clue tokens` : `create X Clue tokens, where X is ${times[1].replace(/^X times, where X is /i, '')}`, depth + 1);
+      if (atoms.length === 1 && atoms[0].kind === 'token' && /Clue/.test(atoms[0].typeLine || '')) return [{ ...atoms[0], raw: sentence }]; } }
   // EDHREC cluster 374 — Phyrexian Rebirth: "Destroy all creatures, then
   // create an X/X … token, where X is the number of creatures destroyed this
   // way": the sweep, then the token sized by its casualties.
@@ -13613,7 +13633,9 @@ const classifyClause = (clause, card, index) => {
       const token=parseTokenSpec(`create a ${counterTokens[2]} token`);
       if(token)triggeredEffects=[{kind:'counterThenPowerTokens',token:{...token,attacking:true,tapped:true},countFrom:'plusCounters',raw:effectText}];
     }
-    if(/^return a land you control to its owner['’]s hand\.?$/i.test(effectText))triggeredEffects=[{kind:'returnControlledLand',raw:effectText}];
+    // EDHREC cluster 375 — and a creature or any permanent (Whitemane Lion, Kor Skyfisher).
+    {const own=/^return a (land|creature|permanent) you control to its owner['’]s hand\.?$/i.exec(effectText);
+     if(own)triggeredEffects=[{kind:'returnControlledLand',...(own[1].toLowerCase()==='land'?{}:{cardType:own[1].toLowerCase()}),raw:effectText}];}
     const sacrificeForSelf=/^sacrifice (.+?) unless you sacrifice (?:a|an) (land|creature|artifact|enchantment)\.?$/i.exec(effectText);
     if(sacrificeForSelf&&namesCard(sacrificeForSelf[1],card))triggeredEffects=[{kind:'sacrificeUnlessPermanent',cardType:sacrificeForSelf[2].toLowerCase(),raw:effectText}];
     const mandatorySacrifice=/^sacrifice (?:a|an) (creature|artifact|enchantment|land)\. If you can't, sacrifice (.+?)\.?$/i.exec(effectText);
@@ -14902,7 +14924,9 @@ const SPELL_RIDER_PARTNERS = { morbidPumpRider: 'pump', addendumRider: 'massGran
 function bindItsStat(ability, card) {
   if (!(ability?.effects || []).some(e => e.xFrom?.kind === 'itsStat')) return ability;
   const selfSacrifice = (ability.costs || []).some(c => c.kind === 'sacrifice' && c.self);
-  const dies = String(ability.trigger || '').trim().match(/^when (.+?) dies$/i);
+  // EDHREC cluster 375 — and "leaves the battlefield" (Rapacious Guest): the
+  // departing creature itself, as it last existed.
+  const dies = String(ability.trigger || '').trim().match(/^when (.+?) (?:dies|leaves the battlefield)$/i);
   const diesSelf = ability.kind === 'triggered' && !!dies && (/^(?:this creature|~)$/i.test(dies[1]) || namesCard(dies[1], card));
   return { ...ability, effects: ability.effects.map(e => {
     if (e.xFrom?.kind !== 'itsStat') return e;

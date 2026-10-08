@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.77.0: cluster 375 — Enter and leave triggers
+(2026-10-08).** [The milestone](milestones/edhrec-entries-375.md): Whitemane
+Lion, Shrieking Drake and Kor Skyfisher return a permanent their controller
+picks, Ethereal Investigator investigates for each opponent, Fanatic of Mogis
+and Omnath deal damage by a count, Hare Apparent makes its Rabbits, and
+Rapacious Guest drains by its last power — a card's own leave trigger now
+fires whenever it reads whole. Top 3,000 unchanged; top 5,000 4,387 → 4,391
+and 8,871 → 8,878. 16,357 passing tests plus one expected failure across 932
+files; the browser drive and a four-seat Practice game (113 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+376.
+
 **Development checkpoint after 0.77.0: cluster 374 — Board wipes with riders
 (2026-10-08).** [The milestone](milestones/edhrec-wipes-374.md): Kaya's Wrath
 gains life for its caster's destroyed creatures, Phyrexian Rebirth makes a

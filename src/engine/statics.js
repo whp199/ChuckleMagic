@@ -3633,6 +3633,11 @@ export const parseCountPhrase = (phrase) => {
   // …and "Aura you control that's attached to a creature" (Sage's Reverie).
   const attached = p.match(/^([\w']+) you control that['’]s attached to a creature$/i);
   if (attached) return { kind: 'count', metric: 'attachedToCreature', of: 'you', filter: attached[1].toLowerCase() };
+  // EDHREC cluster 375 — "other creatures you control named Hare Apparent"
+  // (Hare Apparent): the name after the scope, and "other" the counting card.
+  { const namedAfter = p.match(/^(other )?([\w']+) you control named (.+)$/i);
+    if (namedAfter) { const base = parseCountPhrase(`${namedAfter[1] || ''}${namedAfter[2]} you control`);
+      return base && !base.metric ? { ...base, name: namedAfter[3].trim() } : null; } }
   // 0.8.4 S18 — "creatures named Biovisionary you control" (Biovisionary's
   // "if you control four or more creatures named Biovisionary"): a NAME
   // qualifier on an ordinary battlefield count. Peeled off here, so the

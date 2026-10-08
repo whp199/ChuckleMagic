@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster369';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372', 'edhrec-mana-373', 'edhrec-wipes-374'] });
+const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372', 'edhrec-mana-373', 'edhrec-wipes-374', 'edhrec-entries-375'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
@@ -189,4 +189,33 @@ try {
   assert.equal(s.aiLibrary.at(-1)?.name, 'Darksteel Myr', 'the indestructible Myr at the bottom');
   await shot('374-terminus');
   console.log("PASS 374b: Terminus — the human's Grizzly Bears and the AI's indestructible Darksteel Myr go to the bottom of their owners' libraries.");
+
+  // 375a — Kor Skyfisher: the human casts it and returns the Sol Ring they
+  // pick to their hand.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Kor Skyfisher'], battlefield: ['Sol Ring', 'Forest'], mana: { W: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Kor Skyfisher')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='returnControlledLand'`, 'the permanent to return');
+  s = await t.raw();
+  await pickCards([s.pendingResolutionChoice.cards.find(c => c.name === 'Sol Ring').instanceId]);
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Sol Ring')`, 'the returned Sol Ring');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Kor Skyfisher'), 'the Skyfisher stays');
+  await shot('375-skyfisher');
+  console.log('PASS 375a: Kor Skyfisher — the human casts it and returns the Sol Ring they pick to their hand.');
+
+  // 375b — Fanatic of Mogis: beside the human's Hill Giant its devotion to
+  // red is 2, and each opponent takes 2.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Fanatic of Mogis'], battlefield: ['Hill Giant'], mana: { R: 1, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const fanaticLife = s.aiLife;
+  await t.act("cast('Fanatic of Mogis')");
+  await t.progress(`!s.stack.length&&!p&&s.aiLife===${fanaticLife - 2}`, 'the devotion damage');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai3Life, fanaticLife - 2, 'every opponent');
+  await shot('375-fanatic');
+  console.log("PASS 375b: Fanatic of Mogis — beside the human's Hill Giant, each opponent takes 2 for their devotion to red.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

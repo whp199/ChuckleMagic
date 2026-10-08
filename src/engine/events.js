@@ -1941,7 +1941,12 @@ export const EVENT_CATALOG = {
         // leaves the battlefield, you may pay {X}. When you do, …").
         (!!solePayGateShape(a)?.reflexive && /^when [^,]+ leaves the battlefield$/i.test(String(a.trigger || ''))) ||
         // EDHREC cluster 350 — the God-Eternals' exile half, its own departure to exile.
-        (DIES_OR_EXILED_SELF.test(String(a.trigger || '')) && event?.payload?.departureZone === 'exile')),
+        (DIES_OR_EXILED_SELF.test(String(a.trigger || '')) && event?.payload?.departureZone === 'exile') ||
+        // EDHREC cluster 375 — any other self "leaves the battlefield" trigger
+        // read whole (Rapacious Guest: "target opponent loses life equal to
+        // its power"), its numbers off the last known information (CR 603.10a).
+        (/^when this (?:creature|permanent|enchantment|artifact) leaves the battlefield$/i.test(String(a.trigger || '')) &&
+          (a.effects || []).length > 0 && a.effects.every(e => e.kind !== 'unparsed'))),
     observes: observesLeavesBattlefield,
     patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i],
     idSuffix: '_leaves_trigger',
