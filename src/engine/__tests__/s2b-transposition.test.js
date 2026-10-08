@@ -132,6 +132,8 @@ const fourSeatState = () => ({
   nextSpellUncounterable: { ai2: 'Mistrise Village' },
   // EDHREC cluster 174 — the turn's shield (Domri, Veil of Summer).
   uncounterableThisTurn: { ai2: [{ types: ['creature'], source: 'Domri, Anarch of Bolas' }] },
+  // EDHREC cluster 385 — a seat's token doublers this turn (Kaya, Geist Hunter).
+  tokenMultipliersThisTurn: { ai3: [{ factor: 2, source: 'Kaya, Geist Hunter' }] },
   nextSpellImprovise: { ai3: 'Archway of Innovation' },
   upkeepsBegun: { player: 2, ai: 3, ai2: 4, ai3: 5 },
   faces: ['player','ai2','ai3'],

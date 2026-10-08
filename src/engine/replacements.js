@@ -72,6 +72,13 @@ import { selfNamesOf } from './cardNames';
 const TOKEN_MULTIPLY =
   /if an effect would create one or more tokens under your control, it creates (twice|three times) that many|if one or more tokens would be created under your control, (twice|three times) that many of those tokens are created instead/i;
 
+// EDHREC cluster 385 — Kaya, Geist Hunter's "−2: Until end of turn, if one or
+// more tokens would be created under your control, twice that many …" is an
+// ACTIVATED doubler: its resolution stamps the seat's turn
+// (state.tokenMultipliersThisTurn), so the printed line is never a static one.
+const staticTokenText = text => String(text || '').split('\n')
+  .filter(line => !/^(?:[+−–-]?(?:\d+|x)\s*:\s*)?until end of turn, if one or more tokens would be created/i.test(line.trim())).join('\n');
+
 // EDHREC — the token-creation replacements beyond the doublers, each on the
 // whole printed sentence:
 //   Ojer Taq      "If one or more creature tokens would be created under your
@@ -349,6 +356,9 @@ export const collectReplacements = (state) => {
   // combat and every CHANGE_LIFE tagged isDamage meet it here, where the
   // printed preventions already live.
   const out = [...protectionReplacements(state),...combatPreventionReplacements(state)];
+  // EDHREC cluster 385 — a seat's doublers for the rest of the turn.
+  Object.entries(state?.tokenMultipliersThisTurn || {}).forEach(([side, list]) => (list || []).forEach((m, i) =>
+    out.push({ id: `turn:${side}:token:${i}`, source: m.source || 'this turn', side, event: 'token', mode: 'multiply', factor: Number(m.factor) || 2 })));
   const statics = computeStatics(state);
   seatsOf(state).forEach(side => {
     (state?.[zoneKey(side, 'Battlefield')] || []).forEach(source => {
@@ -373,7 +383,7 @@ export const collectReplacements = (state) => {
         out.push({ id: `${source.instanceId}:esix`, source: source.name, side, event: 'esix', mode: 'ask' });
       }
 
-      const tokenM = text.match(TOKEN_MULTIPLY);
+      const tokenM = staticTokenText(text).match(TOKEN_MULTIPLY);
       if (tokenM) {
         out.push({
           id: `${source.instanceId}:token`, source: source.name, side,
@@ -1486,7 +1496,7 @@ export const hasReplacementEffect = (card) => {
   // EDHREC cluster 159.
   if ([TOKEN_MULTIPLY_ANY, PLUS_COUNTER_MULTIPLY_ANY, PLAYER_COUNTER_PLUS, PUTTER_OWN_COUNTER_PLUS, OPPONENT_PUTTER_COUNTER_HALF,
     TOKEN_PLUS_THAT_MANY, TOKEN_EXTRA_CREATURE, TOKEN_REPLACE_CREATURE].some(re => re.test(text))) return true;
-  return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) || TYPED_COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) || PUTTER_COUNTER_MULTIPLY.test(text) ||
+  return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(staticTokenText(text)) || COUNTER_MULTIPLY.test(text) || TYPED_COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) || PUTTER_COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
     text.split('\n').some(line=>powerTriggerDoublerOf(line.trim())) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||

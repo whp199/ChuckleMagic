@@ -2053,6 +2053,9 @@ const EFFECT_TEMPLATES = [
   { re: /^(?:this creature|~) becomes prepared\.?$/i, build: () => ({ kind: 'becomePrepared' }) },
   { re: /^addendum — if you cast this spell during your main phase, put a \+1\/\+1 counter on each of those creatures and they gain vigilance until end of turn\.?$/i,
     build: () => ({ kind: 'addendumRider', counters: 1, keywords: ['vigilance'] }) },
+  // EDHREC cluster 385 — Galvanic Blast's metalcraft line, folded onto the damage before it.
+  { re: /^(?:metalcraft — )?.+? deals (\d+) damage instead if you control three or more artifacts\.?$/i,
+    build: (m) => ({ kind: 'metalcraftDamageRider', amount: Number(m[1]) }) },
   { re: /^morbid — that creature gets ([+-]\d+)\/([+-]\d+) until end of turn instead if a creature died this turn\.?$/i,
     build: (m) => ({ kind: 'morbidPumpRider', power: Number(m[1]), toughness: Number(m[2]) }) },
   { re: /^add (\{[WUBRGC]\}(?: or \{[WUBRGC]\})*) for each permanent destroyed this way\.?$/i,
@@ -5638,6 +5641,17 @@ const EFFECT_TEMPLATES = [
   { re: /^(?:it|this creature) gets \+(\d+)\/\+(\d+) until end of turn for each other attacking (creature that shares a creature type with it|[A-Z][\w-]*)\.?$/i,
     build: (m) => ({ kind: 'attackingCountPump', power: Number(m[1]), toughness: Number(m[2]), ...(/shares a creature type/i.test(m[3]) ? { shared: true } : { subtype: m[3] }) }) },
   { re: /^remove target attacking creature you control from combat and untap it\.?$/i, build: () => ({ kind: 'removeFromCombat', target: 'attacking creature you control', untap: true }) },
+  // EDHREC cluster 385 — Labyrinth of Skophos: "Remove target attacking or blocking creature from combat."
+  { re: /^remove target attacking or blocking creature from combat\.?$/i, build: () => ({ kind: 'removeFromCombat', target: 'attacking or blocking creature' }) },
+  // EDHREC cluster 385 — a target of one colour quality (Psychotic Fury's
+  // "target multicolored creature") gains keywords until end of turn.
+  { re: /^target (multicolored|monocolored|colorless|white|blue|black|red|green) creature gains (.+?) until end of turn\.?$/i,
+    build: m => { const parsed = parseKeywordList(m[2]);
+      return parsed && !parsed.protection.includes('chosen') && (parsed.keywords.length || parsed.protection.length)
+        ? { kind: 'targetGrant', target: `${m[1].toLowerCase()} creature`, keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 385 — Cerulean Wisps: "Target creature becomes blue until end of turn."
+  { re: /^target creature becomes (white|blue|black|red|green) until end of turn\.?$/i,
+    build: m => ({ kind: 'targetGrant', target: 'creature', keywords: [], protection: [], colors: [{ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[1].toLowerCase()]] }) },
   { re: /^(?:you )?untap all attacking creatures\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacking' }) },
   // EDHREC cluster 167 — every player's (Intruder Alarm: "untap all creatures").
   { re: /^untap all (creatures|permanents|artifacts|lands)\.?$/i, build: (m) => ({ kind: 'untapAll', filter: m[1].toLowerCase(), everyone: true }) },
@@ -9197,7 +9211,8 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 375 — "deals damage to <recipients> equal to <a count>"
   // (Fanatic of Mogis's devotion to red, Omnath, Locus of the Roil's
   // Elementals): the "deals X damage …, where X is …" form, read as such.
-  { const equal = sentence.match(/^(it|this creature|[A-Z][\w'’ ,-]*?) deals damage to (each opponent|any target|each player|target player|target opponent) equal to (?!that much\b|its\b|the damage\b|the excess\b)(.+?)\.?$/);
+  // EDHREC cluster 385 — and "target player or planeswalker" (Goblin War Strike).
+  { const equal = sentence.match(/^(it|this creature|[A-Z][\w'’ ,-]*?) deals damage to (each opponent|any target|each player|target player or planeswalker|target player|target opponent) equal to (?!that much\b|its\b|the damage\b|the excess\b)(.+?)\.?$/);
     if (equal && depth < 6) { const atoms = parseSentence(`${equal[1]} deals X damage to ${equal[2]}, where X is ${equal[3]}`, depth + 1);
       if (atoms.length === 1 && atoms[0].kind === 'damage' && (atoms[0].xFrom || atoms[0].xCount)) return [{ ...atoms[0], raw: sentence }]; } }
   // EDHREC cluster 375 — "investigate X times, where X is …" (Ethereal
@@ -9947,6 +9962,12 @@ const parseSentence = (sentence, depth = 0) => {
   // countered this turn" (Veil of Summer): the seat's shield until the turn ends.
   { const shield = sentence.match(/^(?:(creature|noncreature|instant and sorcery|instant|sorcery) )?spells you (?:cast|control) (?:this turn )?can'?t be countered(?: this turn)?\.?$/i);
     if (shield && /this turn/i.test(sentence)) return [{ kind: 'uncounterableThisTurn', types: shield[1] ? shield[1].toLowerCase().split(/ and /) : null, raw: sentence }]; }
+  // EDHREC cluster 385 — "Until end of turn, if one or more tokens would be
+  // created under your control, twice that many of those tokens are created
+  // instead." (Kaya, Geist Hunter's −2): the seat's doubler until the turn
+  // ends, read by replacements.js beside the printed ones.
+  { const doubler = sentence.match(/^until end of turn, if one or more tokens would be created under your control, (twice|three times) that many of those tokens are created instead\.?$/i);
+    if (doubler) return [{ kind: 'tokenMultiplierThisTurn', factor: /three/i.test(doubler[1]) ? 3 : 2, raw: sentence }]; }
   // EDHREC cluster 383 — Bladewing the Risen: "Dragon creatures get +1/+1 until
   // end of turn" — every creature of the type, whoever controls it. Read here,
   // not as a template: a template that declines ends the template search, and
@@ -11496,6 +11517,15 @@ export const parseEffectAtoms = (right) => {
   { const emiel=wholeText.match(/^you may pay ((?:\{[^}]+\})+)\. if you do, put a \+1\/\+1 counter on it\. if it['’]?s an? ([A-Z][a-z]+), put (two|three) \+1\/\+1 counters on it instead\.?(?:\s*\([^)]*\))?$/i);
     if(emiel&&CREATURE_TYPES.includes(emiel[2]))return [{kind:'payGate',manaCost:emiel[1],raw:wholeText},
       {kind:'ifYouDo',then:[{kind:'counter',amount:1,counterType:'+1/+1',target:'it',insteadIfSubtype:{subtype:emiel[2],amount:toCount(emiel[3])},raw:wholeText}],raw:wholeText}]; }
+  // EDHREC cluster 385 — Kaya, Geist Hunter's −6: "Exile all cards from all
+  // graveyards, then create a 1/1 white Spirit creature token with flying for
+  // each card exiled this way" — the count read as the sweep begins.
+  { const swept=wholeText.match(/^exile all cards from all graveyards(?:, then (create .+?) for each card exiled this way)?\.?$/i);
+    if(swept){
+      if(!swept[1])return [{kind:'exileZone',zone:'graveyard',side:'both',raw:wholeText}];
+      const made=parseEffectAtoms(`${swept[1]} for each card in all graveyards`);
+      if(made.length===1&&made[0].kind==='token'&&made[0].xFrom)return [{kind:'exileZone',zone:'graveyard',side:'both',raw:wholeText},{...made[0],raw:wholeText}];
+    } }
   // EDHREC cluster 384 — Ghostway: "Exile each creature you control. Return
   // those cards to the battlefield under their owner's control at the
   // beginning of the next end step."
@@ -15194,7 +15224,7 @@ const compilePrintedAbilities = (card) => {
 // Unbreakable Formation's "Addendum — If you cast this spell during your
 // main phase, …" onto the mass grant. A rider with no partner re-reads
 // unparsed, so the card falls to the enactor whole rather than half.
-const SPELL_RIDER_PARTNERS = { morbidPumpRider: 'pump', addendumRider: 'massGrant' };
+const SPELL_RIDER_PARTNERS = { morbidPumpRider: 'pump', addendumRider: 'massGrant', metalcraftDamageRider: 'damage' };
 // EDHREC cluster 140 — "you gain life equal to its power": "its" is the
 // source a self-sacrificing activated ability paid with (Syr Ginger, read off
 // the paid record) or the creature a dies trigger watched die (Conclave
@@ -15230,6 +15260,9 @@ function foldSpellRiders(abilities, card) {
     if (partner?.kind === SPELL_RIDER_PARTNERS[rider.kind]) {
       const merged = rider.kind === 'morbidPumpRider'
         ? { ...partner, morbid: { power: rider.power, toughness: rider.toughness } }
+        // EDHREC cluster 385 — metalcraft's larger amount (Galvanic Blast).
+        : rider.kind === 'metalcraftDamageRider'
+        ? { ...partner, insteadIf: { filter: 'artifact', min: 3, another: false }, insteadAmount: rider.amount }
         : { ...partner, addendum: { counters: rider.counters, keywords: rider.keywords } };
       out[out.length - 1] = { ...prev, effects: [...prev.effects.slice(0, -1), merged], raw: `${prev.raw || ''} ${a.raw || ''}`.trim(),
         ...(prev.effectText ? { effectText: `${prev.effectText} ${a.raw || ''}`.trim() } : {}) };
@@ -18331,6 +18364,18 @@ export const drawLoseAmountsFor = (state, atom, side, x = 0) => {
     lose: atom?.lose === 'halfLife' ? half(life) : atom?.lose === 'X' ? spellX : atom?.lose };
 };
 
+// EDHREC cluster 385 — a spell whose one effect is damage to "target player
+// or planeswalker" / "target opponent or planeswalker", by a printed amount or
+// a counted X.
+const playerOrWalkerDamage = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'damage') return null;
+  const m = String(effects[0].target || '').trim().match(/^target (player|opponent) or planeswalker$/i);
+  const atom = effects[0];
+  if (!m || !(Number.isFinite(Number(atom.amount)) && Number(atom.amount) > 0 || (atom.amount === 'X' && (atom.xFrom || atom.xCount)))) return null;
+  return { opponent: m[1].toLowerCase() === 'opponent' };
+};
+
 export const soleAnyTargetDamage = (ability) => {
   const effects = ability?.effects || [];
   // EDHREC — Orcish Bowmasters: the damage, THEN amass. The trailing amass
@@ -18354,7 +18399,9 @@ export const soleAnyTargetDamage = (ability) => {
   const withRiders = (shape) => riders.length ? { ...shape, riders } : shape;
   const amount = Number(atom.amount);
   // EDHREC cluster 329 — and the Treasures for the excess (Bottle-Cap Blast).
-  if (Number.isFinite(amount) && amount > 0) return withRiders({ amount, ...(atom.excessTokens ? { excessTokens: atom.excessTokens } : {}) });
+  // EDHREC cluster 385 — and metalcraft's larger amount (Galvanic Blast).
+  if (Number.isFinite(amount) && amount > 0) return withRiders({ amount, ...(atom.excessTokens ? { excessTokens: atom.excessTokens } : {}),
+    ...(atom.insteadIf && Number.isFinite(Number(atom.insteadAmount)) ? { insteadIf: atom.insteadIf, insteadAmount: Number(atom.insteadAmount) } : {}) });
   // 0.6.4 J3b — an X the closed count vocabulary CAN evaluate is served too;
   // the rung computes it from the board at resolution.
   if (atom.xCount) return withRiders({ xCount: atom.xCount });
@@ -18990,6 +19037,14 @@ const spellTargetSpecOf = (card) => {
     if(damage&&(Number.isFinite(damage.amount)||/^sacrificed/.test(damage.fromCost||'')||damage.spellX)&&!damage.riders?.length)return {zone:'damageTargets',hint:'any target',sourceCard:card,spellDamageTarget:true};
     // EDHREC cluster 266 — Electrodominance's damage, aimed at cast; the hand-cast rung deals it.
     if(handResolutionCastShape([ability])?.damage)return {zone:'damageTargets',hint:'any target',sourceCard:card,handCastDamage:true};
+    // EDHREC cluster 385 — "deals N damage to target player or planeswalker"
+    // (Lava Spike, Lava Axe, Goblin War Strike) and "target opponent or
+    // planeswalker": a face or a planeswalker, aimed at cast. They had no
+    // cast-time spec, so a face aimed at by a model seat read as a gone
+    // permanent and the spell fizzled. The damage emitter deals it to either.
+    { const walker = playerOrWalkerDamage(ability);
+      if (walker) return { zone: 'damageTargets', hint: walker.opponent ? 'opponent or planeswalker' : 'player or planeswalker', planeswalkersOnly: true,
+        ...(walker.opponent ? { opponentFaces: true } : {}), sourceCard: card, legal: () => false }; }
     // EDHREC — a change-the-target spell aims at the STACK (engine/changeTargetSpec.js).
     const change = changeTargetSpec(ability); if (change) return change;
     // EDHREC cluster 272 — and a spell that copies a target ability (Vantress
@@ -20553,6 +20608,9 @@ export const toMutations = (ability, ctx = {}) => {
       case 'uncounterableThisTurn':
         out.push({ type: 'GRANT_UNCOUNTERABLE_THIS_TURN', controller, types: e.types, sourceName: sourceCard?.name || null });
         break;
+      case 'tokenMultiplierThisTurn':
+        out.push({ type: 'GRANT_TOKEN_MULTIPLIER_THIS_TURN', controller, factor: e.factor, sourceName: sourceCard?.name || null });
+        break;
       // EDHREC cluster 172 — the source's own untap, named (Tergrid's Lantern).
       case 'untapNamed':
         if (sourceCard?.instanceId && namesCard(e.name, sourceCard)) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });
@@ -21656,7 +21714,9 @@ export const toMutations = (ability, ctx = {}) => {
         const dmgXFrom = e.xFrom || (e.amount === 'X' && /\{X\}/i.test(sourceCard?.manaCost || '') && /\b(?:instant|sorcery)\b/i.test(sourceCard?.typeLine || '') ? { kind: 'spellX' } : null);
         const countedX = e.amount === 'X' && dmgXFrom ? (e.xUnit ? 1 : (x => x == null ? x : (e.per ?? 1) * x)(resolveXAmount(dmgXFrom, xctxFor(e)))) : null;
         if (e.amount === 'X' && dmgXFrom && countedX === 0) { logX0(); break; }
-        const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : e.amount === 'sourcePower' ? livePower() : e.amount === 'X' && dmgXFrom ? countedX : Number(e.amount);
+        // EDHREC cluster 385 — metalcraft's larger amount (Galvanic Blast), read as the damage is dealt.
+        const dmgAmount = e.insteadIf && state && evaluateCondition(state, e.insteadIf, controller, sourceCard) ? Number(e.insteadAmount)
+          : e.amount === 'thatMuch' ? eventAmount() : e.amount === 'sourcePower' ? livePower() : e.amount === 'X' && dmgXFrom ? countedX : Number(e.amount);
         if (!Number.isFinite(dmgAmount) || (e.amount === 'thatMuch' && !(dmgAmount > 0))) break;
         // EDHREC cluster 355 — Vincent's Chaos: only at or above the power floor.
         if (Number.isFinite(e.minSourcePower) && livePower() < e.minSourcePower) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The source'}" has power below ${e.minSourcePower} — no damage is dealt.` }); break; }
@@ -21856,6 +21916,19 @@ export const toMutations = (ability, ctx = {}) => {
                 sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide })));
             faces.forEach(faceHit);
             break;
+          }
+          // EDHREC cluster 385 — "target player or planeswalker" aimed at cast
+          // (Lava Spike, Goblin War Strike): the face announced, or the
+          // planeswalker. Anything else falls to the face arm below.
+          if (/^target (?:player|opponent) or planeswalker$/i.test(phrase) && targetId && state) {
+            if (liveSeats(state).includes(targetId) && !(/opponent/i.test(phrase) && targetId === controller) &&
+                legalPlayerTargets(state, controller, sourceCard).includes(targetId)) { faceHit(targetId); break; }
+            const walker = findPermanent(state, targetId)?.card;
+            if (walker && /\bplaneswalker\b/i.test(effectiveTypeLine(walker, computeStatics(state)))) {
+              out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: dmgAmount, sourceName: dmgSource?.name,
+                sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide });
+              break;
+            }
           }
           if (FACE_PHRASE.test(phrase)) {
             const ownFace = /^you$/i.test(phrase) || /its controller/i.test(phrase);

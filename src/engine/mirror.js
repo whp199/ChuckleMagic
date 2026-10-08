@@ -100,6 +100,8 @@ export const SIDE_KEYED_MAPS = new Set([
   // flash permission (Borne Upon a Wind). Silence's lock is a LIST of
   // `{seat, …}` records, swapped through SIDE_VALUE_KEYS.
   'nextSpellUncounterable', 'uncounterableThisTurn', 'nextSpellImprovise', 'flashThisTurn',
+  // EDHREC cluster 385 — a seat's token doublers this turn (Kaya, Geist Hunter).
+  'tokenMultipliersThisTurn',
   'extraLandDrops', 'seats', 'startingLife', 'cityBlessing',
   // 0.8.4 S18 — a player's protection from everything / locked life total.
   'playerProtection', 'playerCounters',

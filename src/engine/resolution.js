@@ -214,7 +214,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
-  toMutations, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
+  toMutations, evaluateCondition, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -1828,7 +1828,8 @@ const allTargetsInvalid = (state, item) => {
  */
 const anyTargetDamageAmount = (shape, state, controller, item = null) => {
   if (!shape) return null;
-  if (Number.isFinite(shape.amount)) return shape.amount;
+  // EDHREC cluster 385 — metalcraft's larger amount (Galvanic Blast), read as it resolves.
+  if (Number.isFinite(shape.amount)) return shape.insteadIf && evaluateCondition(state, shape.insteadIf, controller, item?.card?.originalCard || item?.card) ? shape.insteadAmount : shape.amount;
   if (shape.xCount) {
     const field = state[zoneKey(controller, 'Battlefield')];
     return countXPermanents(shape.xCount, field || []);

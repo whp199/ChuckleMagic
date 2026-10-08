@@ -3038,6 +3038,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`${labelFor(seat)}'s ${mut.types ? mut.types.join(' and ') + ' ' : ''}spells can't be countered this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
+        // EDHREC cluster 385 — Kaya, Geist Hunter's −2: the seat's token
+        // doubler until the turn ends (replacements.js collects it).
+        case 'GRANT_TOKEN_MULTIPLIER_THIS_TURN': {
+          const seat = asSeat(mut.controller || controller, 'ai');
+          updated.tokenMultipliersThisTurn = { ...(updated.tokenMultipliersThisTurn || {}), [seat]: [...(updated.tokenMultipliersThisTurn?.[seat] || []), { factor: Number(mut.factor) || 2, source: mut.sourceName || null }] };
+          logs.push(`Until end of turn, ${labelFor(seat)}'s tokens are created ${Number(mut.factor) === 3 ? 'three times' : 'twice'} over${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         case 'GRANT_NEXT_SPELL_UNCOUNTERABLE': {
           const seat = asSeat(mut.controller || controller, 'player');
           updated.nextSpellUncounterable = { ...(updated.nextSpellUncounterable || {}), [seat]: mut.sourceName || true };

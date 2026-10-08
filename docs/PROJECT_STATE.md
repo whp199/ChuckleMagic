@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.78.0: cluster 385 — Counted and conditional
+amounts (2026-10-08).** [The milestone](milestones/edhrec-amounts-385.md):
+Damage counted by Goblins to a player or planeswalker chosen at cast (Goblin
+War Strike, and Lava Spike's kind with it), metalcraft's larger amount
+(Galvanic Blast), a multicolored creature's double strike (Psychotic Fury), a
+creature turned blue and untapped (Cerulean Wisps), a creature removed from
+combat (Labyrinth of Skophos), and Kaya, Geist Hunter's −6 Spirits with her −2
+a token doubler for the turn only. Top 3,000 unchanged; top 5,000 4,425 →
+4,429 and 8,951 → 8,956. 16,572 passing tests plus one expected failure across
+942 files; the browser drive and a four-seat Practice game (125 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 386.
+
 **Development checkpoint after 0.78.0: cluster 384 — One-line spells and
 abilities (2026-10-08).** [The milestone](milestones/edhrec-oneliners-384.md):
 Six targets bounced (Aether Gale), a token then a mill (Argoth, Sanctum of

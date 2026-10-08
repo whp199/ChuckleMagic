@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster379';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383', 'edhrec-oneliners-384'] });
+const t = await openTable({ scenario: 'keywords-379-388', fixtures: ['edhrec-grants-379', 'edhrec-prepare-380', 'edhrec-doubles-381', 'edhrec-power-382', 'edhrec-pumps-383', 'edhrec-oneliners-384', 'edhrec-amounts-385'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -178,4 +178,32 @@ try {
   assert.ok(!s.playerGraveyard.some(c => c.name === 'Lembas'), 'not left in the graveyard');
   await shot('384-lembas');
   console.log('PASS 384b: Lembas — the human sacrifices it for 3 life and it is shuffled into their library.');
+
+  // 385a — Goblin War Strike: with three Goblin Guides, the human's spell
+  // deals 3 damage to the AI's face, chosen as it is cast.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Goblin War Strike'], battlefield: ['Goblin Guide', 'Goblin Guide', 'Goblin Guide'], mana: { R: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const strikeLife = s.aiLife;
+  await t.act("cast('Goblin War Strike')");
+  await t.progress(`p?.kind==='zoneTarget'`, 'the War Strike target');
+  await t.act("zoneTarget('AI','ai')");
+  await t.progress(`!s.stack.length&&!p&&s.aiLife===${strikeLife - 3}`, 'the War Strike damage');
+  s = await t.raw(); t.noFallback(s);
+  await shot('385-goblin-war-strike');
+  console.log("PASS 385a: Goblin War Strike — the human's three Goblin Guides send 3 damage to the AI's face, chosen as it is cast.");
+
+  // 385b — Kaya, Geist Hunter: the human's −6 exiles both graveyards' five
+  // cards and makes five 1/1 flying Spirits — her −2 is not a standing doubler.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Kaya, Geist Hunter', counters: { loyalty: 7 } }], graveyard: ['Island', 'Island'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [], graveyard: ['Island', 'Island', 'Island'] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Kaya, Geist Hunter");');
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/Exile all cards from all graveyards/i.test(b.textContent));if(!b)throw Error('the −6 button is missing');b.click();return false;}return !!window.__chuckle.state.stack.length||window.__chuckle.state.playerBattlefield.some(c=>/Spirit/.test(c.typeLine||''));`, 8000, 'the Kaya −6');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&/Spirit/.test(c.typeLine||'')).length===5`, 'the five Spirits');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerGraveyard.length + s.aiGraveyard.length, 0, 'both graveyards exiled');
+  await shot('385-kaya');
+  console.log("PASS 385b: Kaya, Geist Hunter — the human's −6 exiles both graveyards' five cards and makes five Spirits.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
