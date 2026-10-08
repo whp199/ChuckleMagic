@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster419';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421'] });
+const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -101,5 +101,34 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([s.playerBattlefield.map(c => c.name).sort(), s.playerGraveyard.map(c => c.name)], [['Hill Giant', 'Serra Angel'], ['Defense of the Heart']], 'sacrificed; two creatures found');
   console.log('PASS 421b: Defense of the Heart — AI controls three creatures; the human sacrifices it and puts Serra Angel and Hill Giant onto the battlefield.');
+
+  // 422a — Kambal, Profiteering Mayor: the human's Hunted Horror makes AI
+  // create two Centaurs; Kambal copies both, tapped, and the copies drain
+  // each opponent 1 as one batch.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Hunted Horror'], battlefield: ['Kambal, Profiteering Mayor'], mana: { B: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Hunted Horror")`);
+  await t.progress(`p?.kind==='zoneTarget'||p?.kind==='targeting'||s.aiBattlefield.some(c=>c.isToken)`, 'the Horror\'s target');
+  if ((await t.prompt())?.kind === 'zoneTarget') await t.act(`zoneTarget('AI','ai')`);
+  else if ((await t.prompt())?.kind === 'targeting') await t.aimAt('AI', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken).length===2&&s.playerLife===41`, 'the copies and the drain');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.filter(c => c.isToken).map(c => [c.name, c.tapped]), [['Centaur Token', true], ['Centaur Token', true]], 'two tapped Centaur copies');
+  assert.deepEqual([s.aiLife, s.ai2Life, s.ai3Life], [39, 39, 39], 'one drain for the batch');
+  await shot('422-kambal');
+  console.log('PASS 422a: Kambal, Profiteering Mayor — AI creates two Centaurs; Kambal copies both, tapped, and drains each opponent 1 once.');
+
+  // 422b — The Skullspore Nexus: the human's Day of Judgment destroys their
+  // Grizzly Bears and Hill Giant; one 5/5 Fungus Dinosaur.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Day of Judgment'], battlefield: ['The Skullspore Nexus', 'Grizzly Bears', 'Hill Giant'], mana: { W: 2, C: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Day of Judgment")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>/Fungus Dinosaur/.test(c.typeLine||''))`, 'the Dinosaur');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.filter(c => /Fungus Dinosaur/.test(c.typeLine || '')).map(c => [c.power, c.toughness]), [[5, 5]], 'one 5/5 Fungus Dinosaur');
+  await shot('422-skullspore-nexus');
+  console.log('PASS 422b: The Skullspore Nexus — Day of Judgment destroys Grizzly Bears and Hill Giant; one 5/5 Fungus Dinosaur.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

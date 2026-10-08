@@ -9,7 +9,7 @@
 // names nobody ("deals combat damage during your turn") reads everything the
 // source dealt in the step.
 
-import { entryBatchShapeOf, qualifyingBatch } from './battlefieldBatch';
+import { entryBatchShapeOf, leaveBatchShapeOf, qualifyingBatch } from './battlefieldBatch';
 
 const finite = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
@@ -92,6 +92,14 @@ export const eventAmountOf = (eventType, payload = {}, ability = null) => {
       const shape = entryBatchShapeOf(ability?.trigger);
       return shape && Array.isArray(p.entered) ? qualifyingBatch(shape, p.entered, { instanceId: ability?.source ?? null }).length : null;
     }
+    // EDHREC cluster 422 — a departure batch: "the total power of those
+    // creatures" (The Skullspore Nexus), each at its last-known power.
+    case 'leftBatch': {
+      const shape = leaveBatchShapeOf(ability?.trigger);
+      if (!shape || !Array.isArray(p.left)) return null;
+      const items = qualifyingBatch(shape, p.left, { instanceId: ability?.source ?? null });
+      return (ability?.effects || []).some(e => e.xFrom?.metric === 'power') ? items.reduce((n, item) => n + Math.max(0, Number(item.power) || 0), 0) : items.length;
+    }
     // EDHREC cluster 399 — the damage a combat batch dealt that player, by
     // "those creatures": the attackers the trigger names (Quartzwood
     // Crasher's tramplers, Broodcaller Scourge's Dragons).
@@ -137,7 +145,9 @@ export const eventFactsOf = (triggerContext, ability = null) => {
     ...(Number.isFinite(p.amount) ? { amount: p.amount } : {}),
     damaged: p.damaged ?? p.affectedPlayer ?? null,
     defender: p.defender ?? null,
-    ...(eventAmount !== null ? { eventAmount } : {})
+    ...(eventAmount !== null ? { eventAmount } : {}),
+    // EDHREC cluster 422 — a token batch's tokens, for "for each of them" (Kambal).
+    ...(Array.isArray(p.tokens) ? { eventTokens: p.tokens } : {})
   };
 };
 

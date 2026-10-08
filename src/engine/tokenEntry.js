@@ -199,7 +199,8 @@ export const completeTokenCreation=(state,data,ctx={})=>{
   for(const token of created)next=emitEvent(next,{type:'tokenCreated',controller,subject:token.card,
     ...(token===firstCreature?{payload:{firstCreatureOfBatch:true}}:{})},{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true}).state;
   if(tokens.some(a=>a.entryRolled>0))next=emitEvent(next,{type:'diceRolled',controller},ctx).state;
-  next=emitEvent(next,{type:'tokenEnters',controller,subject:tokens[0].card},ctx).state;
+  // EDHREC cluster 422 — the batch's tokens, for "for each of them" (Kambal).
+  next=emitEvent(next,{type:'tokenEnters',controller,subject:tokens[0].card,payload:{tokens:tokens.map(a=>a.card)}},ctx).state;
  }
  const depth=ctx.tokenEtbDepth||0;
  if(depth<4)for(const arrival of arrivals)next=finishEntryEvents(next,arrival.card,arrival.controller,0,arrival.evoked,{...ctx,tokenEtbDepth:depth+1,deferTriggerAnnouncement:true});

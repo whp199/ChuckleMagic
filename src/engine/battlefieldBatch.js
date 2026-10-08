@@ -17,6 +17,10 @@
 
 const ENTRY_BATCH = /^whenever one or more (other )?(.+?) you control enter$/i;
 const LEAVE_BATCH = /^whenever one or more (other )?creatures you control leave the battlefield without dying$/i;
+// EDHREC cluster 422 — and the death batch: "Whenever one or more nontoken
+// creatures you control die" (The Skullspore Nexus), "those creatures" the
+// batch's own.
+const DEATH_BATCH = /^whenever one or more (other )?(nontoken )?creatures you control die$/i;
 const CARD_TYPES = ['artifact', 'creature', 'enchantment', 'land', 'planeswalker', 'battle', 'permanent'];
 const clean = trigger => String(trigger || '').trim().replace(/\.$/, '');
 
@@ -41,7 +45,9 @@ export const entryBatchShapeOf = trigger => {
 /** "Whenever one or more [other] creatures you control leave the battlefield without dying" → its shape, or null. */
 export const leaveBatchShapeOf = trigger => {
   const m = clean(trigger).match(LEAVE_BATCH);
-  return m ? { other: !!m[1], types: ['creature'], withoutDying: true } : null;
+  if (m) return { other: !!m[1], types: ['creature'], withoutDying: true };
+  const d = clean(trigger).match(DEATH_BATCH);
+  return d ? { other: !!d[1], types: ['creature'], nontoken: !!d[2], died: true } : null;
 };
 
 const typed = (shape, item) => shape.types.some(type => type === 'permanent' || new RegExp(`\\b${type}\\b`, 'i').test(item.typeLine || ''));
@@ -49,7 +55,7 @@ const typed = (shape, item) => shape.types.some(type => type === 'permanent' || 
 /** The batch's permanents a listener's trigger counts (`self` is the listener). */
 export const qualifyingBatch = (shape, items, self = null) => (items || []).filter(item =>
   typed(shape, item) && (!shape.nontoken || !item.isToken) && (!shape.other || item.cardId !== self?.instanceId) &&
-  (!shape.withoutDying || !item.died));
+  (!shape.withoutDying || !item.died) && (!shape.died || item.died));
 
 /** One entrant as the batch event carries it: the type line it entered with, and where it came from. */
 export const entryBatchItem = (card, typeLine, from = null, castFrom = null) => ({
@@ -57,15 +63,17 @@ export const entryBatchItem = (card, typeLine, from = null, castFrom = null) => 
 });
 
 /** One departure as the ledger records it (`died`: it went to a graveyard). */
+// EDHREC cluster 422 — with its last-known power, for "the total power of those creatures".
 export const departureItem = (card, typeLine, controller, died) => ({
-  cardId: card.instanceId, name: card.name, typeLine, isToken: !!card.isToken, controller, died: !!died
+  cardId: card.instanceId, name: card.name, typeLine, isToken: !!card.isToken, controller, died: !!died,
+  power: Number.isFinite(Number(card.lastKnownPower ?? card.power)) ? Number(card.lastKnownPower ?? card.power) : 0
 });
 
 // Only while something listens: the scan is per batch, the emitters' guard.
 const listens = (state, re) => Object.keys(state || {}).some(key => /Battlefield$/.test(key) && Array.isArray(state[key]) &&
   state[key].some(c => !c.phasedOut && re.test(c.rulesText || '')));
 export const entryBatchListened = state => listens(state, /\bone or more (?:other )?[a-z/, ]+? you control enter\b/i);
-export const leaveBatchListened = state => listens(state, /\bleave the battlefield without dying\b/i);
+export const leaveBatchListened = state => listens(state, /\bleave the battlefield without dying\b|\bone or more (?:other )?(?:nontoken )?creatures you control die\b/i);
 
 // Celes, Rune Knight's "if one or more of them entered from a graveyard or
 // was cast from a graveyard": the batch's own items say where each came from.

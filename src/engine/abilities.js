@@ -10056,6 +10056,10 @@ const parseSentence = (sentence, depth = 0) => {
       { kind: 'massGrant', keywords: ['hexproof', 'indestructible'], protection: [], filter: null, scope: 'permanent', raw: sentence }
     ];
   }
+  // EDHREC cluster 422 — Kambal, Profiteering Mayor: a tapped copy of each
+  // token of the batch (tokenEntry.js names them).
+  { const kambal = sentence.match(/^for each of them, create a (tapped )?token that['’]s a copy of it\.?$/i);
+    if (kambal) return [{ kind: 'copyEnteredTokens', ...(kambal[1] ? { tapped: true } : {}), raw: sentence }]; }
   // EDHREC cluster 161 — "Then if you have the city's blessing, …" (Ocelot
   // Pride's second sentence), read by staticConditionHolds like the static.
   const blessed = sentence.match(/^(?:then )?if you have the city['’]s blessing,\s*(.+)$/i);
@@ -11196,6 +11200,13 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 422 — The Skullspore Nexus's Fungus Dinosaur, its base
+  // power and toughness the total power of the creatures that died
+  // (eventAmount.js).
+  { const nexus = wholeText.match(/^create an? ((?:[a-z]+ )+?(?:[A-Z][a-z]+ )+)creature token with base power and toughness each equal to the total power of those creatures\.?$/);
+    const token = nexus ? parseEffectAtoms(`Create a 1/1 ${nexus[1]}creature token`) : null;
+    if (token?.length === 1 && token[0].kind === 'token' && token[0].power === 1)
+      return [{ ...token[0], power: 'X', toughness: 'X', xFrom: { kind: 'eventAmount', metric: 'power' }, raw: wholeText }]; }
   // EDHREC cluster 420 — repeated processes: Ad Nauseam's reveal-and-pay loop
   // (engine/adNauseam.js), Grist, the Hunger Tide's +1 for each Insect milled,
   // and Sphinx's Tutelage's mill while the two milled cards share a colour.
@@ -25108,6 +25119,19 @@ export const toMutations = (ability, ctx = {}) => {
         }
         if (amount === 0) { logX0(); break; }
         out.push({type:'MILL',controller:targetId,amount});
+        break;
+      }
+      // EDHREC cluster 422 — Kambal, Profiteering Mayor: a copy of each token
+      // that entered in the batch, from the permanent while it is there and
+      // from its last-known values once it is gone.
+      // The copies are created together: one batch.
+      case 'copyEnteredTokens': {
+        const tokens = (ctx.eventTokens || ctx.eventPayload?.tokens || []).map(token => {
+          const live = state && token?.instanceId ? findPermanent(state, token.instanceId)?.card : null;
+          const spec = tokenCopySpec(live || token, { controller, amount: 1 });
+          return spec ? { ...spec, ...(e.tapped ? { tapped: true } : {}) } : null;
+        }).filter(Boolean);
+        if (tokens.length) out.push({ type: 'CREATE_TOKEN_BATCH', tokens });
         break;
       }
       // EDHREC cluster 420 — Grist, the Hunger Tide's +1: an Insect token and a

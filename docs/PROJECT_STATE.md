@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.82.0: cluster 422 — Token and death batches
+(2026-10-08).** [The milestone](milestones/edhrec-batches-422.md): Kambal and
+The Skullspore Nexus read a whole batch of tokens or deaths. Top 3,000 5,601 →
+5,603 served rows (2,838 executable, unchanged); top 5,000 9,112 → 9,114
+served rows (4,510 executable, unchanged). 17,100 passing tests plus one
+expected failure across 979 files; the browser drive and a four-seat Practice
+game (167 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 423.
+
 **Development checkpoint after 0.82.0: cluster 421 — Upkeep payoffs
 (2026-10-08).** [The milestone](milestones/edhrec-upkeeps-421.md): Twilight
 Prophet and Defense of the Heart pay off at their upkeep. Top 3,000 2,836 →

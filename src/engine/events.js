@@ -107,7 +107,7 @@ import { restoreDepartedCopy, stripUntilEndOfTurn } from './temporary';
 // 0.8.5 S19 — the vanilla-creature stamp (Oko's +1) ends the same way.
 import { restoreDepartedVanilla } from './vanilla';
 import { zoneKey, asSeat, seatsOf, labelFor, apnapOrder, isEliminated, seatIsHuman, allOf } from './seats';
-import { departureItem, entryBatchShapeOf } from './battlefieldBatch';
+import { departureItem, entryBatchShapeOf, leaveBatchShapeOf } from './battlefieldBatch';
 import { cascadeTriggersFor, finishResolutionCast, cascadeGrantsFor, stormGrantsFor } from './resolutionCast';
 // Step 2B — whose objects leave when a seat leaves the game (CR 800.4a).
 import { ownerOf } from './ownership';
@@ -505,6 +505,11 @@ const observesDies = (listener, listenerController, event, state) => {
   // with its seat did not die. `emitPermanentLeft` never emits `dies` for it
   // and `emitEvent` refuses one; this gate is the third lock on the door.
   if (leftGameEvent(event)) return false;
+  // EDHREC cluster 422 — a death batch without "This ability triggers only
+  // once each turn" hears the batch (leftBatch), never each death (The
+  // Skullspore Nexus); with the rider it stays here (Homicide Investigator).
+  { const deaths = compileAbilities(listener).filter(a => a.kind === 'triggered' && /\bdie\b|\bdies\b|put into a graveyard from the battlefield/i.test(a.trigger || ''));
+    if (deaths.length && deaths.every(a => leaveBatchShapeOf(a.trigger)?.died && !a.oncePerTurn)) return false; }
   // A permanent can watch different deaths with separate clauses. Reading
   // only its first clause loses Meathook's opponent-creature life gain.
   if (hasMultipleDeathAbilities(listener)) return matchTriggeredAbilities(listener,'dies',{
@@ -1720,9 +1725,14 @@ export const EVENT_CATALOG = {
     idSuffix:'_token_created',stackName:card=>`${card.name} Creation Trigger`,fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} trigger(s) after a token is created.`
   },
+  // EDHREC cluster 422 — observed on every seat: "tokens your opponents
+  // control" listens on the other side of the table (Kambal, Profiteering
+  // Mayor); the matcher reads whose tokens the trigger names.
   tokenEnters: {
-    mode: 'scan',
-    patterns: [/whenever one or more tokens[^,]*\benters?\b/i],
+    mode: 'observed',
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'tokenEnters', {
+      state, controller: side, subjectController: event.controller, subject: event.subject, ...(event.payload || {})
+    }).length > 0,
     idSuffix: '_tokens',
     stackName: (card) => `${card.name} Token Trigger`,
     fallbackRules: (card) => card.rulesText || `token trigger of ${card.name}.`,

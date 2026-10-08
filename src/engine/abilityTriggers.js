@@ -396,7 +396,10 @@ export const triggerEventsOf = (condition) => {
   // "one or more … enter" is the entry batch's; with "This ability triggers
   // only once each turn" it stays the etb event's — the matcher reads the rider.
   if (entryBatchShapeOf(text)) return ['etb', 'enteredBatch'];
-  if (leaveBatchShapeOf(text)) return ['leftBatch'];
+  // EDHREC cluster 422 — a death batch is the dies event's too: with "This
+  // ability triggers only once each turn" it stays there (Homicide
+  // Investigator); without, it is the batch's (The Skullspore Nexus).
+  if (leaveBatchShapeOf(text)) return leaveBatchShapeOf(text).died ? ['dies', 'leftBatch'] : ['leftBatch'];
   // EDHREC cluster 122 — Trouble in Pairs: an opponent attacking you with two
   // or more creatures, drawing their second card, casting their second spell.
   if (/^whenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn$/i.test(text)) return ['playerAttack', 'draw', 'cast'];
@@ -774,8 +777,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (entry && eventType === 'etb' && !ability.oncePerTurn) return false;
     if (eventType === 'enteredBatch' && (!entry || ability.oncePerTurn || ctx.subjectController !== ctx.controller ||
       !qualifyingBatch(entry, ctx.entered ?? ctx.payload?.entered, card).length)) return false;
-    const leave = eventType === 'leftBatch' ? leaveBatchShapeOf(ability.trigger) : null;
-    if (eventType === 'leftBatch' && (!leave || ctx.subjectController !== ctx.controller ||
+    const leave = eventType === 'leftBatch' || eventType === 'dies' ? leaveBatchShapeOf(ability.trigger) : null;
+    if (eventType === 'dies' && leave?.died && !ability.oncePerTurn) return false;
+    if (eventType === 'leftBatch' && (!leave || (leave.died && ability.oncePerTurn) || ctx.subjectController !== ctx.controller ||
       !qualifyingBatch(leave, ctx.left ?? ctx.payload?.left, card).length)) return false;
   }
   if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
@@ -1645,6 +1649,8 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // much", "that many": engine/eventAmount.js), and the counters' count.
       ...(Number.isFinite(ctx.amount) ? { amount: ctx.amount } : {}),
       ...(eventAmountOf(eventType, ctx, ability) !== null ? { eventAmount: eventAmountOf(eventType, ctx, ability) } : {}),
+      // EDHREC cluster 422 — a token batch's tokens (Kambal, Profiteering Mayor).
+      ...(Array.isArray(ctx.tokens) ? { eventTokens: ctx.tokens } : {}),
       affectedPlayer: ctx.affectedPlayer,
       // EDHREC — the seat a life or draw event happened TO is the seat a
       // "that player" / "they" atom addresses (scope 'damaged' in the

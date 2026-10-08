@@ -307,7 +307,13 @@ const PROBE_EVENT_PAYLOADS = {
   attackDeclared: { attackerCount: 3, defender: 'ai', attacks: [1, 2, 3].map(i => ({ cardId: `probe_attacker_${i}`, defender: 'ai', subtypes: [], power: 2 })) },
   // EDHREC cluster 163 — a cast event always carries its spell's stack id
   // ("counter that spell", Jin-Gitaxias; Boromir).
-  cast: { stackInstanceId: 'probe_cast_spell' }
+  cast: { stackInstanceId: 'probe_cast_spell' },
+  // EDHREC cluster 422 — a token batch names its tokens (Kambal, Profiteering
+  // Mayor), and a departure batch its permanents, each with whether it died
+  // and its last-known power (The Skullspore Nexus).
+  tokenEnters: { tokens: [{ instanceId: 'probe_token_1', name: 'Soldier Token', typeLine: 'Token Creature — Soldier', isToken: true, power: 1, toughness: 1 }] },
+  leftBatch: { left: [{ cardId: 'probe_left_1', name: 'Grizzly Bears', typeLine: 'Creature — Bear', isToken: false, controller: 'player', died: true, power: 2 },
+    { cardId: 'probe_left_2', name: 'Hill Giant', typeLine: 'Creature — Giant', isToken: false, controller: 'player', died: false, power: 3 }] }
 };
 const probeEventFacts = (ability, engine) => {
   if (ability?.kind !== 'triggered') return {};
@@ -315,7 +321,8 @@ const probeEventFacts = (ability, engine) => {
   if (!event) return {};
   const payload = PROBE_EVENT_PAYLOADS[event];
   const eventAmount = engine.eventAmount.eventAmountOf(event, payload, ability);
-  return { ...payload, damaged: payload.affectedPlayer ?? payload.defender ?? null, ...(eventAmount !== null ? { eventAmount } : {}) };
+  return { ...payload, damaged: payload.affectedPlayer ?? payload.defender ?? null, ...(eventAmount !== null ? { eventAmount } : {}),
+    ...(Array.isArray(payload.tokens) ? { eventTokens: payload.tokens } : {}) };
 };
 
 // EDHREC cluster 141 (review) — "destroy it" of a damage trigger destroys the
