@@ -53,6 +53,7 @@ import {printedUnleash} from './riotShape';
 import {requiredFlashCost} from './castingTiming';
 import { effectiveTypeLine } from './replacements';
 import { cardColors } from './colors';
+import { lifeForManaCost, lifeForManaLine } from './lifeForMana';
 import { uncounterableSpellsOf } from './uncounterableShape';
 import { creatureTypeNames } from './creatureTypeEffects';
 import { cardTypeProtectionsIn, CHOSEN_CARD_TYPE_PROTECTION, chosenCardTypeQuality, YOU_AND_CREATURES_PROTECTION } from './protectionTypes';
@@ -4926,7 +4927,9 @@ export const effectiveCost = (spell, cost, state, side) => {
   const flash=requiredFlashCost(spell,state,side);
   const adjusted=adjustCost(flash?addCosts(cost,parseManaCost(flash)):cost,
     costAdjustmentFor(spell, state, side) + selfCostReductionFor(spell, state, side));
-  return state?.nextSpellImprovise?.[side]?{...adjusted,improvise:true}:adjusted;
+  // EDHREC cluster 410 — K'rrik's and a Defiler's pips, paid with life or mana.
+  const paid=state&&side?lifeForManaCost(adjusted,state,side,computeStatics(state),spell):adjusted;
+  return state?.nextSpellImprovise?.[side]?{...paid,improvise:true}:paid;
 };
 
 // 0.4.2 Y4 — attack taxes (Propaganda, Ghostly Prison).
@@ -4984,6 +4987,7 @@ export const ownsStaticGrant = (card) => {
   if (String(card.rulesText || '').split('\n').some(line => attachedManaGrantOf(line.replace(/\([^)]*\)/g, '').trim()))) return true;
   if (String(card.rulesText || '').split('\n').some(line => { const g = classActivatedGrantOf(line); return !!g && activatedQuoteServed(g.quote); })) return true;
   if(String(card.rulesText||'').split('\n').some(lifeWardGrantOf))return true;
+  if(printedLines(card).some(lifeForManaLine))return true;
   if(String(card.rulesText||'').split('\n').some(line=>devotionTypeOf(card,line)||ownTurnKeywordsOf(card,line)))return true;
   if(String(card.rulesText||'').split('\n').some(winLossRestrictionOf))return true;
   if(printedLines(card).some(line=>ALL_COLORS_STATIC_RE.test(line.trim())))return true;
@@ -5493,6 +5497,8 @@ export const staticClauseServed = (card, sentence) => {
   const pair = pairGrantSentence(s);
   if (pair) return !/"\s*(?:whenever|when|at)\b/i.test(pair) && staticClauseServed({ ...card, typeLine: 'Artifact — Equipment', rulesText: pair }, pair);
   if (targetLifeClause(card, s) !== null || skipDrawStepClause(s)) return true;
+  // EDHREC cluster 410 — life for mana (engine/lifeForMana.js, read by every cost).
+  if (lifeForManaLine(s)) return true;
   // EDHREC cluster 349 — a typal lord's toxic (engine/toxic.js reads it).
   if (toxicLordOf(s)) return true;
   if(boastTwiceClause(s)||boastDiscountClause(s))return true;

@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.81.0: cluster 410 — Life for mana
+(2026-10-08).** [The milestone](milestones/edhrec-life-mana-410.md): K'rrik,
+Son of Yawgmoth and the Defilers make their colour's mana payable with 2 life,
+and Arena of Glory's current wording grants haste. Top 3,000 5,576 → 5,578
+served rows (2,824 executable, unchanged); top 5,000 9,077 → 9,083 served rows
+(4,493 executable, unchanged). 16,993 passing tests plus one expected failure
+across 967 files; the browser drive and a four-seat Practice game (87 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 411.
+
 **Development checkpoint after 0.81.0: cluster 409 — Batches entering and
 leaving (2026-10-08).** [The milestone](milestones/edhrec-batches-409.md):
 Ingenious Artillerist and Celes, Rune Knight hear permanents entering together

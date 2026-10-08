@@ -1,5 +1,6 @@
 import { necropotenceExileClause } from './necropotenceShape';
 import { entryBatchShapeOf } from './battlefieldBatch';
+import { lifeForManaCost } from './lifeForMana';
 import { sharedSacrificeText, sharedSacrificeShape } from './sharedSacrificeShape';
 import { sylvanLibraryText, sylvanLibraryShape } from './sylvanLibraryShape';
 import { eventSized, eventSizedWithoutEvent } from './eventAmount';
@@ -10923,7 +10924,8 @@ export const parseEffectAtoms = (right) => {
       if (effects.length === 1 && effects[0].kind === 'mana')
         return [{ ...effects[0], spentRider: ridden.rider, ...(ridden.rider.kind === 'haste' && !ridden.rider.filter.subtype ? { spellHaste: true } : {}) }];
     } }
-  const hasteMana = String(right || '').match(/^(.+?\.) If that mana is spent on a creature spell, it gains haste until end of turn\.?$/i);
+  // EDHREC cluster 410 — and the current wording, "If any of that mana is spent" (Arena of Glory).
+  const hasteMana = String(right || '').match(/^(.+?\.) If (?:any of )?that mana is spent on a creature spell, it gains haste until end of turn\.?$/i);
   if (hasteMana) {
     const effects = parseEffectAtoms(hasteMana[1]);
     if (effects.length === 1 && effects[0].kind === 'mana') return [{ ...effects[0], spellHaste: true }];
@@ -20170,6 +20172,8 @@ export const manaCostOf = (ability, state = null, side = null, target = null) =>
       if (off > 0) cost = { ...cost, generic: cost.generic - off };
     }
   }
+  // EDHREC cluster 410 — K'rrik's {B} in an activation cost, paid with life or mana.
+  cost = lifeForManaCost(cost, state, side, computeStatics(state));
   if (ability.activationManaColor === 'chosen') return { ...cost, spendOnlyColor: ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' })[String(source?.chosenColor || '').toLowerCase()] || 'none' };
   return cost;
 };
