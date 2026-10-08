@@ -4524,6 +4524,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'PROLIFERATE': {
           const who = asSeat(mut.controller || controller, 'ai');
           const name = mut.sourceName || resolvingCard?.name || 'Proliferate';
+          // EDHREC cluster 378 — "whenever you proliferate" (Ezuri): the act,
+          // whatever it is applied to; its trigger waits for the stack.
+          updated = emitEvent({ ...updated, logHistory: logs.splice(0, logs.length) }, { type: 'proliferated', controller: who }, { ...ctx, deferTriggerAnnouncement: true }).state;
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
           const hasCounters = (c) => !c.phasedOut && Object.values(normalizeCounters(c)).some(n => n > 0);
           const own = (updated[zoneKey(who, 'Battlefield')] || []).filter(hasCounters);
           // wave-3 3E — "their" permanents are EVERY live opponent's, in turn
@@ -5726,6 +5730,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if(seatIsHuman(updated,side))updated=lookChoice(updated,data);
           else {
             updated=commitLookOrder({...updated,logHistory:logs.splice(0)},aiLookOrder(updated,data));
+            // EDHREC cluster 378 — the scry or surveil happened (Matoya).
+            updated=emitEvent(updated,{type:'lookedTop',controller:side,payload:{mode:data.mode}},{...ctx,deferTriggerAnnouncement:true}).state;
             logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           }
           break;
@@ -5756,6 +5762,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         }
         case 'FINISH_LOOK': {
           updated=commitLookOrder({...updated,logHistory:logs.splice(0)},mut.data);
+          // EDHREC cluster 378 — a human's scry or surveil (not an explore's look).
+          if(mut.data?.label!=='Explore'&&['scry','surveil'].includes(mut.data?.mode))
+            updated=emitEvent(updated,{type:'lookedTop',controller:asSeat(mut.data.controller,'ai'),payload:{mode:mut.data.mode}},{...ctx,deferTriggerAnnouncement:true}).state;
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
         }

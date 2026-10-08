@@ -4,7 +4,7 @@ import {departureReturnShape,HOST_DEPARTURE_RETURN,observesDeathReturn} from './
 import {splitSecondSpell} from './splitSecond';
 import {restoreModalZoneFaces} from './modalFaces';
 import {entryAttachmentShape} from './entryAttachmentShape';
-import {selfTapDamage,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher} from './tappedTriggerShape';
 import {chapterReached} from './sagaShape';
 import {stackGraveyardPile} from './graveyardPile';
 import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from './grantedTriggers';
@@ -1637,6 +1637,20 @@ export const EVENT_CATALOG = {
     idSuffix:'_counters_placed',stackName:card=>`${card.name} Counter Trigger`,fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} trigger(s) after counters are placed.`
   },
+  // EDHREC cluster 378 — a scry or a surveil (not an explore's look) and a
+  // proliferate, by the seat that did it: its own permanents listen.
+  lookedTop: {
+    mode: 'scan', forceStack: true,
+    patterns: [/whenever you (?:scry or surveil|scry|surveil)\b/i],
+    idSuffix: '_looked_top', stackName: card => `${card.name} Scry Trigger`, fallbackRules: card => card.rulesText,
+    stackLog: names => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} trigger(s) after a scry or surveil.`
+  },
+  proliferated: {
+    mode: 'scan', forceStack: true,
+    patterns: [/whenever you proliferate\b/i],
+    idSuffix: '_proliferated', stackName: card => `${card.name} Proliferate Trigger`, fallbackRules: card => card.rulesText,
+    stackLog: names => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} trigger(s) after a proliferate.`
+  },
   sacrificed: {
     mode:'observed',forceStack:true,checkSubject:true,
     patterns:[/whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)/i,/whenever you create or sacrifice a token/i,/whenever an opponent sacrifices a nontoken permanent or discards a permanent card/i],
@@ -1648,10 +1662,11 @@ export const EVENT_CATALOG = {
   },
   tokenCreated: {
     mode:'observed',forceStack:true,checkSubject:true,
-    patterns:[/whenever you create(?: or sacrifice)? a token/i],
+    patterns:[/whenever you create(?: or sacrifice)? a token/i,/whenever you create one or more creature tokens/i],
     selfMatches:(card,event)=>!event ? /whenever you create(?: or sacrifice)? a token/i.test(card.rulesText||'')
-      : matchTriggeredAbilities(card,'tokenCreated',{controller:event.controller,subjectController:event.controller,subject:card}).length>0,
-    observes:(card,controller,event)=>matchTriggeredAbilities(card,'tokenCreated',{controller,subjectController:event?.controller,subject:event?.subject}).length>0,
+      : matchTriggeredAbilities(card,'tokenCreated',{controller:event.controller,subjectController:event.controller,subject:card,...(event.payload||{})}).length>0,
+    // EDHREC cluster 378 — with the payload (the batch's first creature token).
+    observes:(card,controller,event)=>matchTriggeredAbilities(card,'tokenCreated',{controller,subjectController:event?.controller,subject:event?.subject,...(event?.payload||{})}).length>0,
     idSuffix:'_token_created',stackName:card=>`${card.name} Creation Trigger`,fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} trigger(s) after a token is created.`
   },
@@ -2156,7 +2171,7 @@ export const triggerReachable = (card, ability) => {
   // instruction is never asked. Unreachable until something reads it.
   if (/\.\s*when you do$/i.test(String(ability?.trigger || '').trim())) return false;
   // Tap records capture this compiled ability through every payment and tap path.
-  if(selfTapDamage(ability)||selfManaTapToken(ability)||selfManaTapAbility(ability)||observedTapType(ability)||manaTapWatcher(ability))return true;
+  if(selfTapDamage(ability)||selfTapAbility(ability,card)||selfManaTapToken(ability)||selfManaTapAbility(ability)||observedTapType(ability)||manaTapWatcher(ability))return true;
   if(ability.sacrificeReturn)return true;
   if(ability.graveyardPile)return true;
   if(ability.firstDrawReveal)return true;

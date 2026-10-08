@@ -193,7 +193,11 @@ export const completeTokenCreation=(state,data,ctx={})=>{
   // seat where tokens are minted, cleared with the turn (gameEngine.js).
   const created=tokens.filter(a=>!a.recipe.notCreated);
   next={...next,tokensCreatedThisTurn:{...(next.tokensCreatedThisTurn||{}),[controller]:(next.tokensCreatedThisTurn?.[controller]||0)+created.length}};
-  for(const token of created)next=emitEvent(next,{type:'tokenCreated',controller,subject:token.card},{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true}).state;
+  // EDHREC cluster 378 — the first creature token of the batch is marked, for
+  // "whenever you create one or more creature tokens" (Staff of the Storyteller).
+  const firstCreature=created.find(a=>/\bcreature\b/i.test(a.card?.typeLine||''));
+  for(const token of created)next=emitEvent(next,{type:'tokenCreated',controller,subject:token.card,
+    ...(token===firstCreature?{payload:{firstCreatureOfBatch:true}}:{})},{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true}).state;
   if(tokens.some(a=>a.entryRolled>0))next=emitEvent(next,{type:'diceRolled',controller},ctx).state;
   next=emitEvent(next,{type:'tokenEnters',controller,subject:tokens[0].card},ctx).state;
  }

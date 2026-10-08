@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.77.0: cluster 378 — Scry, proliferate, token
+and tap payoffs (2026-10-08).**
+[The milestone](milestones/edhrec-actions-378.md): Matoya draws for its
+controller's scry or surveil, Ezuri for each proliferate, Staff of the
+Storyteller counts batches of creature tokens, Treebeard grows a Treefolk by
+the life gained, and Kilo proliferates when tapped. Top 3,000 unchanged; top
+5,000 4,398 → 4,400 and 8,890 → 8,895. 16,405 passing tests plus one expected
+failure across 935 files; the browser drive and a four-seat Practice game (181
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: release 0.78.0.
+
 **Development checkpoint after 0.77.0: cluster 377 — Combat and end step
 triggers (2026-10-08).** [The milestone](milestones/edhrec-phases-377.md):
 Jenova and Maester Seymour put counters equal to their power on another

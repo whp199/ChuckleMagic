@@ -4174,7 +4174,9 @@ const EFFECT_TEMPLATES = [
   // dealt it, Simic Ascendancy's growth, Nykthos Paragon's life on each
   // creature). No event, no number: the X pre-scan refuses.
   {
-    re: /^put that many ([\w+/-]+) counters? on (it|this (?:creature|permanent|artifact|enchantment|land)|each creature you control)\.?$/i,
+    // EDHREC cluster 378 — and a target (Treebeard, Gracious Host's "target
+    // Halfling or Treefolk").
+    re: /^put that many ([\w+/-]+) counters? on (it|this (?:creature|permanent|artifact|enchantment|land)|each creature you control|target (?:[A-Z][a-z]+ or [A-Z][a-z]+|creature(?: you control)?))\.?$/i,
     build: (m) => ({ kind: 'counter', amount: 'X', xFrom: { kind: 'eventAmount' }, counterType: m[1].toLowerCase(), target: m[2].trim() })
   },
   {

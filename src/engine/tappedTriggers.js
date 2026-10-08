@@ -1,5 +1,5 @@
 import {compileAbilities} from './abilities';
-import {selfTapDamage,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher} from './tappedTriggerShape';
 import {allOf,findPermanent,isEliminated,seatsOf,zoneKey} from './seats';
 import {computeStatics,hasLostAllAbilities} from './statics';
 import {effectiveTypeLine,extraTriggerTimes} from './replacements';
@@ -18,7 +18,7 @@ export const tappedTriggerRecords = (state,ids,{forMana=false}={}) => {
  return seatsOf(state).flatMap(controller => (state[zoneKey(controller,'Battlefield')]||[]).flatMap(subject => {
   if(!wanted.has(subject.instanceId)||subject.phasedOut||isEliminated(state,controller))return [];
   const copies=1+extraTriggerTimes(state,subject,controller,{type:'tapped',controller,subject});
-  const printed=[...(hasLostAllAbilities(statics,subject)?[]:compileAbilities(subject).filter(ability=>selfTapDamage(ability)||forMana&&(selfManaTapToken(ability)||selfManaTapAbility(ability))).flatMap(ability=>
+  const printed=[...(hasLostAllAbilities(statics,subject)?[]:compileAbilities(subject).filter(ability=>selfTapDamage(ability)||selfTapAbility(ability,subject)||forMana&&(selfManaTapToken(ability)||selfManaTapAbility(ability))).flatMap(ability=>
     Array.from({length:copies},()=>({controller,subject:{...subject},ability})))),...observedTapRecords(state,statics,controller,subject),
     ...(forMana?manaTapWatcherRecords(state,statics,controller,subject):[])];
   if(!subject.isCommander||!/\bcreature\b/i.test(effectiveTypeLine(subject,statics)))return printed;

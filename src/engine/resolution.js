@@ -32,7 +32,7 @@ import {powerTriggerShape} from './powerTriggerShape';
 import {resolvePowerTrigger} from './powerTriggerResolution';
 import {counterChoiceShape} from './counterChoiceShape';
 import {resolveCounterChoice} from './counterChoiceResolution';
-import {selfTapDamage,selfManaTapAbility,observedTapType,manaTapWatcher} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapAbility,observedTapType,manaTapWatcher} from './tappedTriggerShape';
 import {drawAfterShape} from './drawAfterShape';
 import {resolveDrawAfter} from './drawAfterResolution';
 import {resolveDrawThenPut} from './drawThenPut';
@@ -2348,7 +2348,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       :toMutations(card.ability,{state,controller,sourceCard:card.originalCard,subject:live||subject});
     return {handled:true,state:applyMutations(popStack(state),muts.length?muts:[{type:'LOG_MESSAGE',message:`[Trigger] "${card.originalCard?.name}": no other attacking creature to pump.`}],controller,{...ctx,resolvingCard:null})};
   }
-  if(card.isTrigger&&(selfTapDamage(card.ability)||selfManaTapAbility(card.ability)))return {handled:true,state:applyMutations(popStack(state),
+  if(card.isTrigger&&(selfTapDamage(card.ability)||selfTapAbility(card.ability,card.originalCard)||selfManaTapAbility(card.ability)))return {handled:true,state:applyMutations(popStack(state),
     toMutations(card.ability,{state,controller,sourceCard:card.originalCard}),controller,{...ctx,resolvingCard:null})};
   // EDHREC cluster 178 — Magda's watcher: the ability on the watching source.
   // EDHREC cluster 185 — and Manabarbs: "that player" is the land's controller.

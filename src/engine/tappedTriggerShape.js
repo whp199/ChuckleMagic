@@ -29,3 +29,15 @@ export const selfManaTapToken=ability=>ability?.kind==='triggered'&&
 export const selfManaTapAbility=ability=>ability?.kind==='triggered'&&!selfManaTapToken(ability)&&
  /^whenever you tap this (?:land|creature|artifact|permanent) for mana$/i.test(ability.trigger||'')&&
  !!ability.effects?.length&&ability.effects.every(e=>e.kind==='damage'&&Number.isFinite(e.amount)&&/^each opponent$/i.test(e.target||''));
+
+// EDHREC cluster 378 — Kilo, Apogee Mind: "Whenever Kilo becomes tapped,
+// proliferate." The source's own tap, by its name or "this …", recorded when
+// the tap happens as the damage form above is.
+export const selfTapAbility=(ability,card)=>{
+ if(ability?.kind!=='triggered'||selfTapDamage(ability))return false;
+ const m=/^whenever (.+?) becomes tapped$/i.exec(String(ability.trigger||''));
+ if(!m)return false;
+ const who=m[1].toLowerCase(),name=String(card?.name||'').split(' // ')[0].toLowerCase();
+ return (/^this (?:land|creature|artifact|permanent)$/.test(who)||!!name&&[name,name.split(',')[0]].includes(who))&&
+  !!ability.effects?.length&&ability.effects.every(e=>e.kind==='proliferate');
+};

@@ -116,6 +116,12 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 367 — a card type (Baloth Prime's land, Riveteers Ascendancy's creature).
   [/^whenever you sacrifice (?:a|an) (?:land|creature|artifact|enchantment)$/i,'sacrificed'],
   [/^whenever you create a token$/i,'tokenCreated'],
+  // EDHREC cluster 378 — Staff of the Storyteller: once for each batch with a
+  // creature token in it; Matoya, Archon Elder's scry or surveil; Ezuri,
+  // Stalker of Spheres' proliferate.
+  [/^whenever you create one or more creature tokens$/i,'tokenCreated'],
+  [/^whenever you (?:scry or surveil|scry|surveil)$/i,'lookedTop'],
+  [/^whenever you proliferate$/i,'proliferated'],
   [/^whenever one or more \+1\/\+1 counters are put on this creature$/i,'countersPlaced'],
   // EDHREC cluster 141 — Simic Ascendancy: anyone's counters on your creatures.
   [/^whenever one or more \+1\/\+1 counters are put on a (?:creature|permanent) you control$/i,'countersPlaced'],
@@ -891,6 +897,14 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     }
     return subject?.instanceId===card.instanceId && counterType==='+1/+1' && amount>0;
   }
+  if(eventType==='tokenCreated'&&/^whenever you create one or more creature tokens$/i.test(ability.trigger||''))
+    return !!subject&&subjectController===controller&&(ctx.firstCreatureOfBatch??ctx.payload?.firstCreatureOfBatch)===true;
+  // EDHREC cluster 378 — the look's own mode, by its controller.
+  if(eventType==='lookedTop'){
+    const mode=ctx.mode??ctx.payload?.mode,want=String(ability.trigger||'').match(/^whenever you (scry or surveil|scry|surveil)$/i)?.[1]?.toLowerCase();
+    return !!want&&subjectController===controller&&(want==='scry or surveil'?['scry','surveil'].includes(mode):mode===want);
+  }
+  if(eventType==='proliferated')return /^whenever you proliferate$/i.test(ability.trigger||'')&&subjectController===controller;
   if(['sacrificed','tokenCreated'].includes(eventType)){
     const compound=/^whenever you create or sacrifice a token$/i.test(ability.trigger);
     // EDHREC cluster 165 — Tergrid's sacrifice half ("an opponent sacrifices
