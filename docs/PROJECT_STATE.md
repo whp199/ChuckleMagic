@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.83.0: cluster 433 — Mana taps watched
+(2026-10-08).** [The milestone](milestones/edhrec-mana-taps-433.md):
+Vorinclex, Voice of Hunger and Treasure Nabber watch an opponent's mana taps.
+Top 3,000 2,847 → 2,848 executable, 5,615 → 5,617 served rows; top 5,000 4,521
+→ 4,522 and 9,128 → 9,130. 17,164 passing tests plus one expected failure
+across 990 files; the browser drive and a four-seat Practice game (131
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 434.
+
 **Development checkpoint after 0.83.0: cluster 432 — Different names
 (2026-10-08).** [The milestone](milestones/edhrec-distinct-432.md): Eerie
 Ultimatum returns permanent cards with different names. Top 3,000 2,846 →

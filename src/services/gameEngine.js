@@ -618,7 +618,10 @@ export const clearCleanupEffects = (state) => {
     const beforeControlLog=(updatedState.logHistory||[]).length;
     updatedState = settleLinkedControl(updatedState,{endOfTurn:true});
     newLogs.push(...(updatedState.logHistory||[]).slice(beforeControlLog));
-    const control = revertControlWhere(updatedState, (card) => card.controlUntilEndOfTurn === true);
+    // EDHREC cluster 433 — and "until the end of your next turn" (Treasure
+    // Nabber): the turn its stamp names.
+    const control = revertControlWhere(updatedState, (card) => card.controlUntilEndOfTurn === true ||
+      (Number.isFinite(card.controlUntilOrdinal) && turnOrdinal(updatedState) >= card.controlUntilOrdinal));
     if (control.changed) {
       updatedState = control.state;
       control.reverted.forEach(({ card }) =>

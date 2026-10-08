@@ -1,5 +1,5 @@
 import {compileAbilities} from './abilities';
-import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcherShape} from './tappedTriggerShape';
 import {allOf,findPermanent,isEliminated,seatsOf,zoneKey} from './seats';
 import {computeStatics,hasLostAllAbilities} from './statics';
 import {effectiveTypeLine,extraTriggerTimes} from './replacements';
@@ -48,10 +48,14 @@ const observedTapRecords = (state,statics,controller,subject) => {
 };
 
 // EDHREC cluster 185 — Manabarbs on any seat, for a land tapped for mana.
+// EDHREC cluster 433 — and an opponent's land or artifact (Vorinclex, Treasure Nabber).
 const manaTapWatcherRecords = (state,statics,subjectSeat,subject) => {
- if(!/\bland\b/i.test(effectiveTypeLine(subject,statics)))return [];
+ const typeLine=effectiveTypeLine(subject,statics);
  return seatsOf(state).filter(seat=>!isEliminated(state,seat)).flatMap(seat=>(state[zoneKey(seat,'Battlefield')]||[])
-  .filter(source=>!source.phasedOut&&!hasLostAllAbilities(statics,source)).flatMap(source=>compileAbilities(source).filter(manaTapWatcher).flatMap(ability=>{
+  .filter(source=>!source.phasedOut&&!hasLostAllAbilities(statics,source)).flatMap(source=>compileAbilities(source).filter(ability=>{
+   const shape=manaTapWatcherShape(ability);
+   return !!shape&&new RegExp(`\\b${shape.type}\\b`,'i').test(typeLine)&&(!shape.opponent||seat!==subjectSeat);
+  }).flatMap(ability=>{
    const copies=1+extraTriggerTimes(state,source,seat,{type:'tapped',controller:subjectSeat,subject});
    return Array.from({length:copies},()=>({controller:seat,subject:{...subject},source:{...source},ability,subjectController:subjectSeat}));
   })));

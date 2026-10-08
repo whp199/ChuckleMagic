@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster429';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431', 'edhrec-distinct-432'] });
+const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431', 'edhrec-distinct-432', 'edhrec-mana-taps-433'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -73,5 +73,17 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual(s.playerBattlefield.map(c => c.name).sort(), ['Grizzly Bears', 'Hill Giant'], 'one Bears and the Giant');
   console.log('PASS 432a: Eerie Ultimatum — the human returns one Grizzly Bears and Hill Giant; Lightning Bolt is not offered.');
+
+  // 433a — Vorinclex, Voice of Hunger (AI's): the human taps their two
+  // Forests to cast Grizzly Bears; neither untaps during their next untap step.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Grizzly Bears'], battlefield: ['Forest', 'Forest'], mana: {}, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Vorinclex, Voice of Hunger'] } });
+  await t.act(`cast("Grizzly Bears")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')&&s.playerBattlefield.filter(c=>c.name==='Forest').every(c=>c.skipNextUntap)`, 'the locks');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.filter(c => c.name === 'Forest').map(c => [c.tapped, c.skipNextUntap]), [[true, true], [true, true]], 'both Forests locked');
+  await shot('433-vorinclex');
+  console.log("PASS 433a: Vorinclex, Voice of Hunger — the human's two Forests tapped for Grizzly Bears don't untap during their next untap step.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

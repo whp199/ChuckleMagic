@@ -7535,6 +7535,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (!duration && !sourceId) {
             delete taken.controlUntilEndOfTurn;
             delete taken.controlSourceId;
+            delete taken.controlUntilOrdinal;
           }
           // hasKeyword reads `card[kw] === true` before falling back to oracle
           // text, so this genuinely grants haste for the attack check.
@@ -7543,6 +7544,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // new controller unless it was granted haste (CR 302.6).
           taken.summoningSickness = haste ? false : true;
           if (duration === 'endOfTurn') taken.controlUntilEndOfTurn = true;
+          // EDHREC cluster 433 — until the end of the taker's next turn (Treasure Nabber).
+          if (duration === 'endOfYourNextTurn' && Number.isFinite(mut.untilOrdinal)) taken.controlUntilOrdinal = mut.untilOrdinal;
           if (sourceId) taken.controlSourceId = sourceId;
           if(card.controlEffects||mut.whileSourcePresent){
             const source=findPermanent(updated,sourceId)?.card;

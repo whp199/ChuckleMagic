@@ -2428,7 +2428,7 @@ export const stackPendingUntapTriggers = state => {
 export const stackPendingTappedTriggers = (state,ctx={},previousStack=state.stack) => {
   if(!state.pendingTappedTriggers?.length||ctx.deferTappedTriggers)return state;
   const items=state.pendingTappedTriggers.filter(r=>!isEliminated(state,r.controller)).map(r=>({
-    instanceId:generateInstanceId('trigger'),controller:r.controller,isTrigger:true,...(r.source?{tappedName:r.subject.name}:{}),...(r.subjectController?{tappedSubjectController:r.subjectController}:{}),
+    instanceId:generateInstanceId('trigger'),controller:r.controller,isTrigger:true,...(r.source?{tappedName:r.subject.name,tappedSubjectId:r.subject.instanceId,tappedSubjectEnteredAt:r.subject.enteredAt??null}:{}),...(r.subjectController?{tappedSubjectController:r.subjectController}:{}),
     card:r.ability?{instanceId:generateInstanceId('trigger_card'),name:`${(r.source||r.subject).name} — tapped`,
       typeLine:'Triggered Ability',isTrigger:true,originalCard:r.source||r.subject,ability:r.ability,rulesText:r.ability.effectText}:
     {instanceId:generateInstanceId('trigger_card'),name:`${r.subject.name} — ${r.grantedTap.sourceName}`,

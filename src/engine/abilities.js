@@ -68,7 +68,7 @@ import {powerBlockRestrictionOf,powerTriggerDoublerOf,typedCountAnthemOf,typedWa
 import {counterChoiceShape} from './counterChoiceShape';
 import {boardTriggerCondition,boardTriggerConditionHolds} from './boardTriggerConditions';
 import {playerHasMost} from './playerMetrics';
-import {selfTapDamage,selfManaTapToken} from './tappedTriggerShape';
+import {selfTapDamage,selfManaTapToken,manaTapWatcher} from './tappedTriggerShape';
 import {drawAfterShape,drawAfterTargetSpec} from './drawAfterShape';
 import {counterGrowthAbility} from './counterGrowthShape';
 import {isUnearthAbility} from './unearthShape';
@@ -11225,6 +11225,11 @@ export const parseEffectAtoms = (right) => {
     const bounce = parseEffectAtoms("Return two target creatures to their owners' hands");
     if (bounce.length === 1 && bounce[0].kind === 'fixedTargets') return [{ ...bounce[0], distinctControllers: true, raw: wholeText }];
   }
+  // EDHREC cluster 433 — the permanent an opponent tapped for mana (the
+  // mana-tap watcher hands it over as the subject): Vorinclex, Voice of
+  // Hunger's lock, Treasure Nabber's theft.
+  if (/^that land doesn['’]t untap during its controller['’]s next untap step\.?$/i.test(wholeText)) return [{ kind: 'skipNextUntapSubject', raw: wholeText }];
+  if (/^gain control of that artifact until the end of your next turn\.?$/i.test(wholeText)) return [{ kind: 'gainControlSubject', duration: 'endOfYourNextTurn', raw: wholeText }];
   // EDHREC cluster 432 — Eerie Ultimatum (engine/distinctReturn.js).
   if (/^return any number of permanent cards with different names from your graveyard to the battlefield\.?$/i.test(wholeText))
     return [{ kind: 'distinctReturn', raw: wholeText }];
@@ -19500,6 +19505,9 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
 
 export const decisionServedTrigger = (ability) => {
   if (enchantedAttackReward(ability)) return true;
+  // EDHREC cluster 433 — an opponent's mana tap, its effect on the permanent
+  // tapped (the tapped-trigger rung hands it over: resolution.js).
+  if (manaTapWatcher(ability) && ability.effects.every(e => ['skipNextUntapSubject', 'gainControlSubject'].includes(e.kind))) return true;
   // EDHREC cluster 427 — each player's counters, asked seat by seat (engine/eachPlayerCounters.js).
   if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'eachPlayerCounters') return true;
   // EDHREC cluster 340 — the amount gate asks its payer or pays by policy.
@@ -25221,6 +25229,21 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         out.push({ type: 'MOVE_CARD', cardId: link.cardId, to: 'hand' });
+        break;
+      }
+      // EDHREC cluster 433 — the tapped land stays tapped through its
+      // controller's next untap step (Vorinclex, Voice of Hunger).
+      case 'skipNextUntapSubject': {
+        const subject = ctx.subject?.instanceId && state ? findPermanent(state, ctx.subject.instanceId)?.card : null;
+        if (subject) out.push({ type: 'TAP_UNTAP_CARD', cardId: subject.instanceId, tapped: true, skipNextUntap: true });
+        break;
+      }
+      // EDHREC cluster 433 — the tapped artifact, until the end of its new
+      // controller's next turn (Treasure Nabber).
+      case 'gainControlSubject': {
+        const subject = ctx.subject?.instanceId && state ? findPermanent(state, ctx.subject.instanceId)?.card : null;
+        if (subject) out.push({ type: 'GAIN_CONTROL', cardId: subject.instanceId, controller: asSeat(controller, 'ai'), duration: e.duration,
+          untilOrdinal: windowExpiry(state, asSeat(controller, 'ai'), 'endOfNextTurn') });
         break;
       }
       // EDHREC cluster 422 — Kambal, Profiteering Mayor: a copy of each token

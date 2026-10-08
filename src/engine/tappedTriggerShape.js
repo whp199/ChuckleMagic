@@ -15,8 +15,14 @@ export const observedTapType=ability=>{
 // EDHREC cluster 185 — Manabarbs: "Whenever a player taps a land for mana,
 // this enchantment deals 1 damage to that player." — any seat's land, tapped
 // for mana; "that player" is the land's controller.
-export const manaTapWatcher=ability=>ability?.kind==='triggered'&&/^[Ww]henever a player taps a land for mana$/.test(ability.trigger||'')&&
- !!ability.effects?.length&&!ability.effects.some(e=>e.kind==='unparsed');
+// EDHREC cluster 433 — and an OPPONENT's land (Vorinclex, Voice of Hunger) or
+// artifact (Treasure Nabber) tapped for mana: whose, and what was tapped.
+export const manaTapWatcherShape=ability=>{
+ if(ability?.kind!=='triggered'||!ability.effects?.length||ability.effects.some(e=>e.kind==='unparsed'))return null;
+ const m=/^[Ww]henever (a player|an opponent) taps (a land|an artifact) for mana$/.exec(ability.trigger||'');
+ return m?{opponent:m[1]==='an opponent',type:m[2]==='a land'?'land':'artifact'}:null;
+};
+export const manaTapWatcher=ability=>!!manaTapWatcherShape(ability);
 
 export const selfManaTapToken=ability=>ability?.kind==='triggered'&&
  /^whenever you tap this (?:land|creature|artifact|permanent) for mana$/i.test(ability.trigger||'')&&
