@@ -200,7 +200,7 @@ import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discove
 import { nthResolutionClause, nthResolutionAbility } from './nthResolution';
 import { manaRetentionOf } from './manaRetention';
 import { FIVE_COLORS } from './chosenMana';
-import { punisherAtomOf, repeatedPunisherOf, perCounterPunisherOf } from './punisherParse';
+import { punisherAtomOf, repeatedPunisherOf, perCounterPunisherOf, offeredPunisherOf } from './punisherParse';
 import { conditionBranchClause, conditionBranchAbility } from './conditionBranches';
 import { cascadeGrantOf, STORM_GRANT_RE } from './resolutionCast';
 export { soleDiscover } from './discover';
@@ -11069,6 +11069,9 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 402 — the offers: "<who> may …. If they don't, …" (Professor Onyx, Rakdos, Fandaniel).
+  const offered = offeredPunisherOf(wholeText);
+  if (offered) return [{ ...offered, raw: wholeText }];
   // The library reference belongs to the whole shuffle/exile instruction.
   if (/^shuffle your library, then exile the top card\. Until end of turn, you may play that card without paying its mana cost\.?$/i.test(wholeText))
     return [{kind:'shuffle'},{kind:'exileTopSelf',amount:1},{kind:'playExiledWindow',duration:'endOfTurn',verb:'play',free:true}];

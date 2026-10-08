@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster399';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401'] });
+const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -99,5 +99,40 @@ try {
   assert.equal(s.playerBattlefield.find(c => c.name === 'Birds of Paradise').counters?.finality, 1, 'a finality counter');
   await shot('401-kastral');
   console.log('PASS 401b: Kastral, the Windcrested — the human chooses the put and returns their Birds of Paradise with a finality counter.');
+
+  // 402a — Professor Onyx: the human's −8; AI, holding three cards, discards
+  // one and then pays 3 life six times; AI2 and AI3, empty-handed, lose 21.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Professor Onyx', counters: { loyalty: 8 } }], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [], hand: ['Hill Giant', 'Lightning Bolt', 'Island'] } });
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/Repeat this process/i.test(b.textContent));if(!b)throw Error('no −8 ability');b.click();return true;}if(!window.__chuckle.state.stack.length)window.__chuckle.do.activate("Professor Onyx");return !!window.__chuckle.state.stack.length;`, 8000, "Onyx's −8");
+  await t.progress(`!s.stack.length&&!p&&s.ai2Life===19`, 'the seven rounds');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiHand.length, s.aiLife, s.ai2Life, s.ai3Life], [2, 22, 19, 19], 'AI discards once and pays 18 life; AI2 and AI3 lose 21');
+  await shot('402-professor-onyx');
+  console.log("PASS 402a: Professor Onyx — the human's −8: AI discards one card and loses 18 life, AI2 and AI3 lose 21.");
+
+  // 402b — Rakdos, Patron of Chaos: an engine seat's end step; the human,
+  // targeted, sacrifices their Grizzly Bears and Hill Giant (keeping Serra
+  // Angel) rather than let AI draw two cards.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Grizzly Bears', 'Hill Giant', 'Serra Angel', 'Island'], library: Array(8).fill('Island') },
+    { phase: 'main2', activePlayer: 'ai', priority: 'ai', ai: { ...t.base.ai, battlefield: ['Rakdos, Patron of Chaos'], hand: [] } });
+  await t.cdp.evaluate(`window.__chuckle.do.aiActions('ai',[{type:'PASS_PHASE'}]);return true;`);
+  await t.act('holdAi(false)');
+  // The human passes in the engine seat's second main phase; the end step brings the offer.
+  await t.progress(`(s.pendingResolutionChoice?.who==='player'&&/Rakdos/.test(s.pendingResolutionChoice.sourceCardName||''))||(s.priorityPlayer==='player'&&!p&&!s.stack.length&&(window.__chuckle.do.pass(),false))`, "Rakdos's offer");
+  await t.act('holdAi(true)');
+  s = await t.raw();
+  assert.deepEqual(s.pendingResolutionChoice.labels, ['Sacrifice two nonland, nontoken permanents', 'Decline (they draw two cards)'], 'the offer');
+  await shot('402-rakdos-offer');
+  await t.act('resolutionChoice(0)');
+  await t.progress(`s.pendingResolutionChoice?.kind==='cards'`, 'the two permanents');
+  await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice(q.cards.filter(c=>c.name==='Grizzly Bears'||c.name==='Hill Giant').map(c=>c.instanceId));return true;`);
+  await t.progress(`s.playerGraveyard.some(c=>c.name==='Hill Giant')&&s.playerGraveyard.some(c=>c.name==='Grizzly Bears')`, 'the sacrifice');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Island') && s.playerBattlefield.some(c => c.name === 'Serra Angel'), 'the Serra Angel and Island stay');
+  assert.equal(s.aiHand.length, 0, 'AI drew nothing');
+  console.log("PASS 402b: Rakdos, Patron of Chaos — targeted at an engine seat's end step, the human picks their Grizzly Bears and Hill Giant to sacrifice and AI draws nothing.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

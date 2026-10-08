@@ -10,15 +10,33 @@
 //   "Mogis deals 2 damage to that player unless they sacrifice a creature of
 //    their choice."                                         (Mogis)
 //
+// EDHREC cluster 402 — and the offers: a player who may do something, the
+// rest following "If they don't": life lost (Professor Onyx's −8, seven
+// times), cards drawn by the controller (Rakdos, Patron of Chaos; "draw a
+// card unless target opponent sacrifices a creature of their choice or pays 3
+// life", Indulgent Tormentor), or life lost for each card of a kind in the
+// controller's graveyard (Fandaniel, Telophoroi Ascian).
+//
 // A LEAF: imports nothing, so the compiler can read it without a cycle.
 
-const COUNT = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 };
+const COUNT = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
 const num = w => (/^\d+$/.test(w) ? Number(w) : COUNT[String(w).toLowerCase()] ?? null);
 
 const optionOf = (text) => {
   const t = String(text || '').trim();
   const sacrifice = t.match(/^sacrifices? an? (nonland permanent|creature|artifact|enchantment|permanent)(?: of their choice)?$/i);
   if (sacrifice) return { sacrifice: sacrifice[1].toLowerCase() };
+  // EDHREC cluster 402 — several, and nontoken ones (Rakdos, Patron of Chaos; Fandaniel).
+  const several = t.match(/^sacrifices? (a|an|one|two|three) (nonland, nontoken permanent|nontoken creature|nontoken permanent)s?(?: of their choice)?$/i);
+  if (several && num(several[1])) {
+    const type = several[2].toLowerCase().replace(/^nonland, nontoken permanent$/, 'nonland permanent').replace(/^nontoken /, '');
+    return { sacrifice: type, nontoken: true, ...(num(several[1]) > 1 ? { count: num(several[1]) } : {}) };
+  }
+  const twoOf = t.match(/^sacrifices? (two|three) (nonland permanent|creature|artifact|enchantment|permanent)s(?: of their choice)?$/i);
+  if (twoOf) return { sacrifice: twoOf[2].toLowerCase(), count: num(twoOf[1]) };
+  // EDHREC cluster 402 — "pays 3 life" (Indulgent Tormentor).
+  const pays = t.match(/^pays? (\d+) life$/i);
+  if (pays) return { payLife: Number(pays[1]) };
   const discard = t.match(/^discards? (a|an|one|two|three|\d+) cards?$/i);
   if (discard && num(discard[1])) return { discard: num(discard[1]) };
   return null;
@@ -27,6 +45,16 @@ const optionOf = (text) => {
 /** The punisher one sentence prints, or null. */
 export const punisherAtomOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
+  // EDHREC cluster 402 — "draw a card unless target opponent sacrifices a
+  // creature of their choice or pays 3 life" (Indulgent Tormentor): the
+  // controller's cards are what the player gives by declining.
+  const draws = s.match(/^draw (a|one|two|three) cards? unless (target opponent|target player|each opponent) (.+)$/i);
+  if (draws) {
+    const options = draws[3].split(/\s+or\s+/i).map(optionOf), who = draws[2].toLowerCase();
+    if (!options.length || options.some(o => !o) || !num(draws[1])) return null;
+    return { kind: 'punisher', who: who === 'each opponent' ? 'eachOpponent' : 'target', ...(who === 'target opponent' ? { opponentOnly: true } : {}),
+      ...(who.startsWith('target') ? { target: who } : {}), reward: { draw: num(draws[1]) }, options };
+  }
   const loses = s.match(/^(each opponent|target player|target opponent|that player) loses? (\d+) life unless (?:they|that player) (.+)$/i);
   const deals = !loses && s.match(/^(?:~|it|this \w+|[A-Z][\w' ,-]*?) deals (\d+) damage to (that player|each opponent) unless (?:they|that player) (.+)$/);
   if (!loses && !deals) return null;
@@ -55,4 +83,29 @@ export const perCounterPunisherOf = (sentence) => {
   const m = String(sentence || '').trim().match(/^(?:then )?for each (\w+) counter on (?:it|this creature|~), (.+)$/i);
   const atom = m && punisherAtomOf(m[2]);
   return atom ? { ...atom, repeat: { counters: m[1].toLowerCase() } } : null;
+};
+
+/**
+ * EDHREC cluster 402 — "<who> may <option>. If they don't, <consequence>."
+ * (Professor Onyx's −8, with "Repeat this process six more times."; Rakdos,
+ * Patron of Chaos) and "Each opponent who doesn't loses N life for each
+ * <card> in your graveyard" (Fandaniel, Telophoroi Ascian).
+ */
+export const offeredPunisherOf = (wholeText) => {
+  const s = String(wholeText || '').trim().replace(/\.$/, '');
+  const m = s.match(/^(each opponent|target opponent|target player) may (.+?)\. (?:If they don['’]t, (?:they lose (\d+) life|you draw (a|one|two|three) cards?)|Each opponent who doesn['’]t loses (\d+) life for each ((?:instant|sorcery|creature|artifact|enchantment|land)(?: and (?:instant|sorcery|creature|artifact|enchantment|land))*) card in your graveyard)(?:\. Repeat this process (\w+) more times)?$/i);
+  if (!m) return null;
+  const who = m[1].toLowerCase(), options = m[2].split(/\s+or\s+/i).map(optionOf);
+  if (!options.length || options.some(o => !o) || (m[5] && who !== 'each opponent')) return null;
+  const more = m[7] ? num(m[7]) : 0;
+  if (m[7] && !more) return null;
+  return {
+    kind: 'punisher',
+    who: who === 'each opponent' ? 'eachOpponent' : 'target',
+    ...(who === 'target opponent' ? { opponentOnly: true } : {}),
+    ...(who.startsWith('target') ? { target: who } : {}),
+    ...(m[3] ? { life: Number(m[3]) } : m[4] ? { reward: { draw: num(m[4]) } } : { lifePer: { per: Number(m[5]), types: m[6].toLowerCase().split(/\s+and\s+/) } }),
+    options,
+    ...(more ? { repeat: { times: 1 + more } } : {})
+  };
 };

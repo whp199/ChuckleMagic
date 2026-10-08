@@ -288,8 +288,9 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   randomDiscardSpec(ability) || playerTokenTarget(ability) || chosenManaPlayerSpec(ability) || offeredDrawPlayerSpec(ability) || searchPlayerSpec(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   // EDHREC cluster 400 — Star Athlete's target permanent, aimed as the trigger goes on the stack.
-  (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='punisher'&&ability.effects[0].who==='targetPermanentController'&&triggerTargetSpec(ability)
-    ?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
+  // EDHREC cluster 402 — and a target player (Rakdos, Patron of Chaos; Indulgent Tormentor).
+  (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='punisher'&&['targetPermanentController','target'].includes(ability.effects[0].who)&&triggerTargetSpec(ability)
+    ?{...triggerTargetSpec(ability),...(ability.effects[0].who==='target'?{}:{zone:'battlefield'}),sourceCard}:null) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
   drawAfterTargetSpec(ability) || graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || graveyardBottomTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard) ||
   eldraziPlayerTargetSpec(ability);

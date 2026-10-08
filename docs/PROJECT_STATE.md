@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.80.0: cluster 402 — Offers (2026-10-08).**
+[The milestone](milestones/edhrec-offers-402.md): Professor Onyx's −8 makes
+each opponent discard or lose 3 life seven times, Rakdos, Patron of Chaos
+draws two unless its target opponent sacrifices two nonland, nontoken
+permanents, Indulgent Tormentor draws unless its target pays 3 life or
+sacrifices a creature, and Fandaniel, Telophoroi Ascian takes 2 life for each
+instant and sorcery in its controller's graveyard unless a nontoken creature
+is sacrificed. Top 3,000 2,817 → 2,818 executable, 5,563 → 5,565 served rows;
+top 5,000 4,479 → 4,481 and 9,047 → 9,051. 16,890 passing tests plus one
+expected failure across 959 files; the browser drive and a four-seat Practice
+game (92 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 403.
+
 **Development checkpoint after 0.80.0: cluster 401 — Puts from a hand or
 graveyard (2026-10-08).** [The milestone](milestones/edhrec-zone-puts-401.md):
 Bonny Pall, Clearcutter draws and then puts a land from its controller's hand
