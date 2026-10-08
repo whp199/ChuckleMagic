@@ -739,6 +739,9 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
       }
       // EDHREC cluster 271 — a player's protection from a card type (Serra's
       // Emissary): damage from a source of that type.
+      // EDHREC cluster 398 — Absolute Virtue: damage to the player from a source an opponent controls.
+      case 'fromOpponents':
+        return event.targetKind === 'player' && event.targetSide === r.side && !!event.sourceSide && event.sourceSide !== r.side;
       case 'protectedPlayer':
         return event.targetKind === 'player' && event.targetSide === r.side && !!event.sourceCard &&
           protectionBlocksSource(r.protection, event.sourceCard, { staticsMap: state && computeStatics(state) });

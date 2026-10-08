@@ -10101,6 +10101,14 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 398 — Sorin, Imperious Bloodlord's +1: "If it's a Vampire,
+  // put a +1/+1 counter on it." — folded onto the grant before it.
+  { const typed = sentence.match(/^[Ii]f it['’]s an? ([A-Z][a-z]+), put an? \+1\/\+1 counter on it\.?$/);
+    if (typed && CREATURE_TYPES.includes(typed[1])) return [{ kind: 'targetSubtypeCounterRider', subtype: typed[1], counterType: '+1/+1', amount: 1, raw: sentence }]; }
+  // EDHREC cluster 398 — Dauntless Dismantler: "Destroy each artifact with
+  // mana value X." — the activation's X, matched exactly.
+  { const exactX = sentence.match(/^destroy (?:each|all) (artifact|creature|enchantment)s? with mana value X\.?$/i);
+    if (exactX) return [{ kind: 'wipe', filter: exactX[1].toLowerCase(), side: 'both', mvExact: 'X', xFrom: { kind: 'activationX' }, raw: sentence }]; }
   // EDHREC cluster 397 — Ioreth of the Healing House: "Untap two other
   // target legendary creatures." — the counted-target session, the source excluded.
   { const ioreth = sentence.match(/^untap (two|three|four|\d+) other target legendary creatures\.?$/i);
@@ -12538,6 +12546,17 @@ export const parseEffectAtoms = (right) => {
   // rider that reached the emitter as its own atom would be an optional
   // nothing the may-gate rung held a question for, and a rider with no
   // partner would leak past every acceptor keyed on 'unparsed'.
+  // EDHREC cluster 398 — Sorin's Vampire rider rides the grant to its target before it.
+  if (atoms.some(a => a.kind === 'targetSubtypeCounterRider')) {
+    const folded = [];
+    atoms.forEach(a => {
+      if (a.kind !== 'targetSubtypeCounterRider') { folded.push(a); return; }
+      const prev = folded[folded.length - 1];
+      if (prev?.kind === 'targetGrant' && !prev.subtypeCounter) folded[folded.length - 1] = { ...prev, subtypeCounter: { subtype: a.subtype, counterType: a.counterType, amount: a.amount } };
+      else folded.push({ kind: 'unparsed', raw: a.raw });
+    });
+    atoms = folded;
+  }
   // EDHREC cluster 396 — Increasing Vengeance's graveyard rider rides the copy before it.
   if (atoms.some(a => a.kind === 'copyGraveyardTwiceRider')) {
     const folded = [];
@@ -16781,7 +16800,8 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='opponentSequence')return abilities;
   if (soleKindredSummons(abilities)) return abilities;
   // EDHREC — the chosen-colour protection spell (Sejiri Shelter) escapes for its rung.
-  if (soleChosenColorProtection(abilities)) return abilities;
+  // EDHREC cluster 398 — and with its caster's plain riders (Shelter, Gods Willing).
+  if (soleChosenColorProtection(abilities) || chosenColorProtectionWithRiders(abilities)) return abilities;
   // EDHREC — the hand-renewal spell (Wheel of Fortune) escapes for the renewal rung.
   if (soleHandRenewal(abilities)) return abilities;
   if (soleOpponentNonlandCast(abilities)) return abilities;
@@ -18210,6 +18230,14 @@ export const soleChooseTypeEffect = abilities => {
 export const soleChosenColorProtection = abilities => {
   const effects = (abilities || []).flatMap(a => a.effects || []);
   return effects.length === 1 && effects[0].kind === 'chosenColorProtection' ? effects[0] : null;
+};
+/** EDHREC cluster 398 — the grant, then plain riders of its caster's (Shelter's "Draw a card.", Gods Willing's "Scry 1."). */
+export const chosenColorProtectionWithRiders = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  if (effects.length < 2 || effects[0].kind !== 'chosenColorProtection') return null;
+  const riders = effects.slice(1);
+  const plain = e => (e.kind === 'draw' || e.kind === 'scry') && Number.isFinite(e.amount) && e.amount > 0 && (!e.who || e.who === 'you') && !e.optional && !e.xFrom;
+  return riders.every(plain) ? { shape: effects[0], riders } : null;
 };
 
 /** EDHREC — the sole hand renewal on a SPELL (Wheel of Fortune), served by the same rung the trigger form uses. */
@@ -21685,6 +21713,12 @@ export const toMutations = (ability, ctx = {}) => {
         }
         if (targetId) {
           out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection, ...(e.colors ? { colors: e.colors } : {}) });
+          // EDHREC cluster 398 — Sorin's "If it's a Vampire, put a +1/+1 counter on it.", read as it resolves.
+          if (e.subtypeCounter && state) {
+            const hit = findPermanent(state, targetId);
+            if (hit && creatureTypeNames(hit.card, computeStatics(state)).some(t => t.toLowerCase() === e.subtypeCounter.subtype.toLowerCase()))
+              out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType: e.subtypeCounter.counterType, amount: e.subtypeCounter.amount });
+          }
         }
         break;
 
@@ -24345,6 +24379,9 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 229 — a cap of X (Ugin's −X), read as it resolves.
         const wipeMv = e.mvMax === 'X' ? resolveXAmount(e.xFrom, xctx) : e.mvMax;
         if (e.mvMax === 'X' && !Number.isFinite(wipeMv)) break;
+        // EDHREC cluster 398 — an exact mana value (Dauntless Dismantler's X).
+        const wipeMvExact = e.mvExact === 'X' ? resolveXAmount(e.xFrom, xctx) : e.mvExact;
+        if (e.mvExact === 'X' && !Number.isFinite(wipeMvExact)) break;
         // 0.3.4 V4: `exile` rides on the same mutation — Farewell's four
         // modes are all "Exile all <type>".
         out.push({
@@ -24366,6 +24403,7 @@ export const toMutations = (ability, ctx = {}) => {
             ...(e.powerGt !== undefined ? { powerGt: e.powerGt } : {}),
             // EDHREC cluster 65 — the mana-value cap and the colour gate.
             ...(e.mvMax !== undefined ? { mvMax: wipeMv } : {}),
+            ...(e.mvExact !== undefined ? { mvExact: wipeMvExact } : {}),
             ...(e.colored ? { colored: true } : {}),
             // EDHREC cluster 139 — "all attacking creatures" (Settle).
             ...(e.attacking ? { attacking: true } : {}),

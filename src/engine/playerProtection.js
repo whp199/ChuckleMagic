@@ -64,8 +64,26 @@ export const playerProtectionQualities = (state, side) => {
   const statics = computeStatics(state);
   return [...new Set(holders.filter(c => !statics.get(c.instanceId)?.losesAbilities).map(chosenCardTypeQuality).filter(Boolean))];
 };
+// EDHREC cluster 398 — Absolute Virtue: "You have protection from each of
+// your opponents." Their spells and abilities can't target the player, their
+// Auras can't enchant them, and damage their sources would deal the player
+// is prevented (CR 702.16); the player's own may still do all three.
+export const OPPONENTS_PROTECTION_STATIC_RE = /^you have protection from each of your opponents\.?$/i;
+export const protectedFromOpponents = (state, side) => staticPlayerLine(state, side, OPPONENTS_PROTECTION_STATIC_RE);
+// The seat that controls `source`: the stack item or permanent holding it, else its owner.
+const controllerOfSource = (state, source) => {
+  if (!source) return null;
+  const item = (state?.stack || []).find(i => i.card?.instanceId === source.instanceId || i.instanceId === source.instanceId);
+  if (item?.controller) return sideOf(item.controller);
+  const seat = seatsOf(state || {}).find(s => (state?.[zoneKey(s, 'Battlefield')] || []).some(c => c.instanceId === source.instanceId));
+  return seat || (source.controller ? sideOf(source.controller) : source.owner ? sideOf(source.owner) : null);
+};
 export const isPlayerProtectedFrom = (state, side, source) => {
   if (!source) return false;
+  if (protectedFromOpponents(state, side)) {
+    const by = controllerOfSource(state, source);
+    if (by && by !== sideOf(side)) return true;
+  }
   const qualities = playerProtectionQualities(state, side);
   return qualities.length > 0 && protectionBlocksSource(qualities, source, { staticsMap: computeStatics(state) });
 };
@@ -78,7 +96,9 @@ export const isPlayerProtectedFrom = (state, side, source) => {
  */
 export const legalPlayerTargets = (state, controller = null, source = null) => seatsOf(state).filter(side => !isEliminated(state, side) && !isPlayerProtected(state, side) && !isPlayerShrouded(state, side) &&
   !isPlayerProtectedFrom(state, side, source) &&
-  !(controller && controller !== sideOf(side) && sideOf(controller) !== sideOf(side) && isPlayerHexproof(state, side, source)));
+  !(controller && controller !== sideOf(side) && sideOf(controller) !== sideOf(side) && isPlayerHexproof(state, side, source)) &&
+  // EDHREC cluster 398 — protection from each of the player's opponents.
+  !(controller && sideOf(controller) !== sideOf(side) && protectedFromOpponents(state, side)));
 
 // EDHREC cluster 389 — the statics on a permanent the player controls: "You
 // have shroud." (Solitary Confinement) — no spell or ability targets them,
@@ -183,6 +203,11 @@ export const protectionReplacements = (state) => [
     mode: 'preventAll',
     scope: 'playerOnly'
   })),
+  // EDHREC cluster 398 — protection from each of the player's opponents:
+  // damage from a source an opponent controls (replacements.js's `fromOpponents` scope).
+  ...seatsOf(state).filter(side => protectedFromOpponents(state, side)).map(side => ({
+    id: `protectionOpponents:${side}`, source: 'Protection from each opponent', side, sourceInstanceId: null,
+    event: 'damage', mode: 'preventAll', scope: 'fromOpponents' })),
   // EDHREC cluster 271 — protection from a card type: damage from a source
   // of that type only (replacements.js's `protectedPlayer` scope).
   ...seatsOf(state).flatMap(side => {

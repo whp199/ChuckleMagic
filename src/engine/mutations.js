@@ -2246,6 +2246,8 @@ const wipeFilterMatcher = (state, filter, statics) => (c) => {
   if (filter.enteredThisTurn && c.enteredTurn !== turnOrdinal(state)) return false;
   if (filter.nonlegendary && /\blegendary\b/i.test(effectiveTypeLine(c, statics))) return false;
   if (filter.mvMax !== undefined && spellManaValue({ ...c, xValue: 0 }) > filter.mvMax) return false;
+  // EDHREC cluster 398 — an exact mana value (Dauntless Dismantler).
+  if (filter.mvExact !== undefined && spellManaValue({ ...c, xValue: 0 }) !== filter.mvExact) return false;
   // EDHREC cluster 65 — All Is Dust: "permanents … that are one or more colors".
   if (filter.colored && cardColors(c, statics).size === 0) return false;
   if (filter.mvMin !== undefined && spellManaValue({ ...c, xValue: 0 }) < filter.mvMin) return false;

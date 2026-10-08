@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.79.0: cluster 398 — Protection and riders
+(2026-10-08).** [The milestone](milestones/edhrec-protection-riders-398.md):
+Shelter and Gods Willing draw or scry after their protection, Sorin, Imperious
+Bloodlord's +1 grows a Vampire, Dauntless Dismantler destroys each artifact of
+exactly X, and Absolute Virtue gives its controller protection from each of
+their opponents. Top 3,000 unchanged; top 5,000 4,466 → 4,470 and 9,028 →
+9,033. 16,813 passing tests plus one expected failure across 955 files; the
+browser drive and a four-seat Practice game (171 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: release
+0.80.0.
+
 **Development checkpoint after 0.79.0: cluster 397 — One-line effects
 (2026-10-08).** [The milestone](milestones/edhrec-one-liners-397.md): Welding
 Jar regenerates an artifact, Ioreth untaps two other legendary creatures,

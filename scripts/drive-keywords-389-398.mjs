@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster389';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393', 'edhrec-phasing-394', 'edhrec-survival-395', 'edhrec-spell-copies-396', 'edhrec-one-liners-397'] });
+const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392', 'edhrec-control-393', 'edhrec-phasing-394', 'edhrec-survival-395', 'edhrec-spell-copies-396', 'edhrec-one-liners-397', 'edhrec-protection-riders-398'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -253,4 +253,31 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('397-ajani');
   console.log("PASS 397b: Ajani, Strength of the Pride — the human's +1 gains 3 life for two creatures and a planeswalker.");
+
+  // 398a — Shelter: the human's Grizzly Bears gain protection from the colour
+  // they choose, and they draw a card.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Shelter'], battlefield: ['Grizzly Bears'], mana: { W: 1, C: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Shelter')");
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`p?.kind==='chooseOne'&&/Shelter/.test(p.source||'')`, 'the colour choice');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.findIndex(l=>/red/i.test(l));window.__chuckle.do.choose(i<0?0:i);`);
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.length===1`, 'the protection and the draw');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Shelter'), 'Shelter resolved');
+  await shot('398-shelter');
+  console.log("PASS 398a: Shelter — the human's Grizzly Bears gain protection from red, and they draw a card.");
+
+  // 398b — Sorin, Imperious Bloodlord: the human's +1 on their Vampire
+  // Nighthawk grants deathtouch and lifelink and a +1/+1 counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Sorin, Imperious Bloodlord', counters: { loyalty: 4 } }, 'Vampire Nighthawk'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/deathtouch and lifelink/i.test(b.textContent));if(!b)throw Error('no +1 ability');b.click();return true;}if(p?.kind==='targeting'||window.__chuckleFlags?.targeting)return true;if(!window.__chuckle.state.stack.length)window.__chuckle.do.activate("Sorin, Imperious Bloodlord");return !!window.__chuckle.state.stack.length;`, 8000, "Sorin's +1");
+  await t.aimAt('Vampire Nighthawk', 'player');
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>c.name==='Vampire Nighthawk')?.counters?.['+1/+1']||0)===1`, 'the counter');
+  s = await t.raw(); t.noFallback(s);
+  await shot('398-sorin');
+  console.log("PASS 398b: Sorin, Imperious Bloodlord — the human's +1 gives their Vampire Nighthawk a +1/+1 counter.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

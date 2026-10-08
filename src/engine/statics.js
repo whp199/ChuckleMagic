@@ -76,7 +76,7 @@ import {combatAssignmentShape} from './combatAssignmentShape';
 import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf} from './namedActivations';
 import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated, seatOfPermanent } from './seats';
-import { PLAYER_HEXPROOF_STATIC_RE, PLAYER_SHROUD_STATIC_RE, LIFE_LOCK_STATIC_RE } from './playerProtection';
+import { PLAYER_HEXPROOF_STATIC_RE, PLAYER_SHROUD_STATIC_RE, LIFE_LOCK_STATIC_RE, OPPONENTS_PROTECTION_STATIC_RE } from './playerProtection';
 import { counterLockLine } from './counterLocks';
 import { manaRetentionOf } from './manaRetention';
 import { refuelClause } from './exhaust';
@@ -5083,6 +5083,8 @@ export const ownsStaticGrant = (card) => {
     // EDHREC cluster 389 — a player's shroud and locked life total
     // (engine/playerProtection.js), and Solemnity's counters (engine/counterLocks.js).
     if (PLAYER_SHROUD_STATIC_RE.test(sentence.trim()) || LIFE_LOCK_STATIC_RE.test(sentence.trim()) || counterLockLine(sentence)) return true;
+    // EDHREC cluster 398 — a player's protection from each opponent (engine/playerProtection.js).
+    if (OPPONENTS_PROTECTION_STATIC_RE.test(sentence.trim())) return true;
     const qualified = qualifiedGrantOf(sentence);
     if (qualified) return !!qualifiedGrantGives(qualified);
     // EDHREC cluster 271 — MIRRORS the scan's Serra's Emissary grant. Edit both.

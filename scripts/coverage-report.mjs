@@ -686,7 +686,7 @@ const classify = (card, engine) => {
       return { bucket: 'spellExecutes', executable: true };
     }
     // EDHREC — the chosen-colour protection spell (Sejiri Shelter): rung-only.
-    if (engine.abilities.soleChosenColorProtection?.(impulse)) {
+    if (engine.abilities.soleChosenColorProtection?.(impulse) || engine.abilities.chosenColorProtectionWithRiders?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
     // EDHREC — the hand-renewal spell (Wheel of Fortune): the renewal rung's.
@@ -1468,7 +1468,7 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && (A.edictAfterEffectsShape?.(A.compiledSpellEffects(card)[0]) || A.survivorWipeShape?.(A.compiledSpellEffects(card)[0]))) return { text, served: true, by: 'decision' };
     // EDHREC — the change-the-target spell.
     if (a.kind === 'spell' && (A.consultationShape?.(A.compiledSpellEffects(card)) || A.soleChangeTarget?.(A.compiledSpellEffects(card)) || A.soleBeseech?.(A.compiledSpellEffects(card)) || A.soleTimeWipe?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
-    if (a.kind === 'spell' && A.soleChosenColorProtection?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
+    if (a.kind === 'spell' && (A.soleChosenColorProtection?.(A.compiledSpellEffects(card)) || A.chosenColorProtectionWithRiders?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleHandRenewal?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 145 — discover (Hit the Mother Lode): the discover rung.
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.soleDiscover?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };

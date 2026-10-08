@@ -216,7 +216,7 @@ import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCand
 import {
   toMutations, evaluateCondition, resolveXAmount, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
-  overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
+  overloadEffects, soleReorderSpec, soleChosenColorProtection, chosenColorProtectionWithRiders, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
   soleKeepSacrifice, castBranchEdict, edictAfterEffectsShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
@@ -7704,8 +7704,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // present among its opponents' permanents). A target gone by resolution
   // fizzles the whole thing, as any single-target effect does.
   if (!card.isTrigger) {
-    const shape = card.isAbility ? soleChosenColorProtection(card.ability ? [card.ability] : []) : soleChosenColorProtection(compiledSpellEffects(card));
+    // EDHREC cluster 398 — and a spell's riders after the grant (Shelter's draw, Gods Willing's scry).
+    const withRiders = !card.isAbility ? chosenColorProtectionWithRiders(compiledSpellEffects(card)) : null;
+    const shape = card.isAbility ? soleChosenColorProtection(card.ability ? [card.ability] : []) : soleChosenColorProtection(compiledSpellEffects(card)) || withRiders?.shape;
     if (shape) {
+      const riderMutations = withRiders ? toMutations({ effects: withRiders.riders }, { controller, sourceCard: card, state }) : [];
       const name = card.originalCard?.name || card.name;
       const found = item.targetCardId ? findPermanent(state, item.targetCardId) : null;
       if (!found || found.card.phasedOut) {
@@ -7714,10 +7717,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const options = protectionColorOptions(state, controller, found.card, shape, { resolvingId: item.instanceId });
       if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player',
         sourceCardName: name, choiceKind: 'color', labels: options.map(o => o.label),
-        min: 1, max: 1, optionMutations: options.map(o => o.mutations) }] };
+        min: 1, max: 1, optionMutations: options.map(o => [...o.mutations, ...riderMutations]) }] };
       return { handled: true, state: applyMutations({ ...popStack(state),
         logHistory: [...state.logHistory, `${labelFor(controller)} chooses ${options[0].label} for "${name}".`] },
-      options[0].mutations, controller, { ...ctx, resolvingCard: card }) };
+      [...options[0].mutations, ...riderMutations], controller, { ...ctx, resolvingCard: card }) };
     }
   }
   // EDHREC — and an ACTIVATED ability whose whole effect is the reorder
