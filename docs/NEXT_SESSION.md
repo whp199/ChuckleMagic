@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.77.0: cluster 371 — Activation conditions
+(2026-10-08).** [The milestone](milestones/edhrec-activations-371.md):
+Tectonic Edge, Speaker of the Heavens, Goro-Goro, Lilypad Village, Bloodsoaked
+Champion, Diamond City and Metallurgic Summonings activate once their
+restrictions hold — an opponent's four lands, 7 life over the starting total,
+an attacking modified creature, the turn's entries and attacks, six artifacts
+— and Diamond City moves its shield counter. Top 3,000 unchanged; top 5,000
+4,377 → 4,379 and 8,842 → 8,849. 16,266 passing tests plus one expected
+failure across 928 files; the browser drive and a four-seat Practice game (132
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 372.
+
 **Development checkpoint after 0.77.0: cluster 370 — Mill payoffs
 (2026-10-08).** [The milestone](milestones/edhrec-mill-370.md): Hedge Shredder
 puts its controller's milled lands onto the battlefield tapped, Colossal

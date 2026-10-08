@@ -121,6 +121,8 @@ const fourSeatState = () => ({
   exhaustActivatedTurn: { ai2: 7 },
   // EDHREC cluster 232 — a seat's speed (start your engines!).
   speed: { ai3: { level: 2, raisedTurn: 6 } },
+  // EDHREC cluster 371 — the turn's entries under each seat's control.
+  entriesThisTurn: { ai2: [{ instanceId: 'frog_1', name: 'Spore Frog', typeLine: 'Creature — Frog' }] },
   // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
   tokensCreatedThisTurn: { player: 0, ai: 1, ai2: 0, ai3: 0 },
   attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },

@@ -5394,6 +5394,16 @@ const EFFECT_TEMPLATES = [
   // sentence refuses whole.
   { re: /^move a counter from target permanent you control onto (?:a second|another) target permanent$/i,
     build:()=>({kind:'moveCounter',targets:['permanent you control','permanent']}) },
+  // EDHREC cluster 371 — Metallurgic Summonings: "Return all instant and
+  // sorcery cards from your graveyard to your hand" as one sentence of
+  // several (its activation restriction follows it).
+  { re: /^return all instant and sorcery cards from your graveyard to your hand$/i,
+    build: () => ({ kind: 'graveyardToHandAll', cardTypes: ['instant', 'sorcery'] }) },
+  // EDHREC cluster 371 — Diamond City: "Move a shield counter from this land
+  // onto target creature" — one counter of that kind off the source, if it
+  // still has one, onto the target.
+  { re: /^move an? ([\w+/-]+) counter from this (?:land|artifact|creature|enchantment|permanent) onto (target creature(?: you control)?)$/i,
+    build:m=>({kind:'moveSourceCounterTo',counterType:m[1].toLowerCase(),target:m[2].toLowerCase()}) },
   // EDHREC cluster 369 — Rikku, Resourceful Guardian's Steal: from a
   // creature an opponent controls onto a creature its controller controls.
   { re: /^move a counter from target creature an opponent controls onto target creature you control$/i,
@@ -11255,7 +11265,10 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 113 — Dawn: "Return all creature cards with power 2 or less
   // from your graveyard to your hand." Every matching card, read live when
   // the mutation applies; the power ceiling reads the printed power.
-  const allToHand = wholeText.match(/^return all (creature|artifact|enchantment|instant|sorcery|land|planeswalker) cards(?: with power (\d+) or less)? from your graveyard to your hand\.?$/i);
+  // EDHREC cluster 371 — and "instant and sorcery cards" (Metallurgic
+  // Summonings), either type.
+  const allToHand = wholeText.match(/^return all (creature|artifact|enchantment|instant and sorcery|instant|sorcery|land|planeswalker) cards(?: with power (\d+) or less)? from your graveyard to your hand\.?$/i);
+  if (allToHand && / and /i.test(allToHand[1])) return [{ kind: 'graveyardToHandAll', cardTypes: ['instant', 'sorcery'], raw: wholeText }];
   if (allToHand) return [{ kind: 'graveyardToHandAll', cardType: allToHand[1].toLowerCase(), ...(allToHand[2] != null ? { powerMax: Number(allToHand[2]) } : {}), raw: wholeText }];
   const countedReturn = wholeText.match(/^return up to (two|three|four) target (artifact|enchantment|instant|sorcery|planeswalker|creature|land) cards from your graveyard to your hand\.?$/i);
   if (countedReturn) return [{kind:'groupedGraveyardReturn',types:Array(toCount(countedReturn[1])).fill(countedReturn[2].toLowerCase()),distinct:true,raw:wholeText}];
@@ -12456,6 +12469,22 @@ const activationConditionBody = (text) => {
   { const spent = t.match(/^you['’]ve paid or lost (\w+) or more \{E\} this turn$/i);
     if (spent && Number.isFinite(toCount(spent[1]))) return { kind: 'energySpentAtLeast', min: toCount(spent[1]) }; }
   if (/^an opponent controls more lands than you$/i.test(t)) return { kind: 'opponentMoreLands' };
+  // EDHREC cluster 371 — Tectonic Edge's "an opponent controls four or more
+  // lands", Speaker of the Heavens's life above the starting total, Goro-Goro's
+  // attacking modified creature, raid's "you attacked this turn" (Bloodsoaked
+  // Champion), and the turn's entries: a creature-type list (Lilypad Village)
+  // and a count of creatures (Diamond City).
+  { const lands = t.match(new RegExp(`^an opponent controls ${COUNT_RE} or more (lands|creatures|artifacts)$`, 'i'));
+    if (lands && Number.isFinite(toCount(lands[1]))) return { kind: 'opponentControlsCount', type: lands[2].toLowerCase().slice(0, -1), min: toCount(lands[1]) }; }
+  { const over = t.match(/^you have at least (\d+) life more than your starting life total$/i);
+    if (over) return { kind: 'lifeOverStarting', over: Number(over[1]) }; }
+  if (/^you control an attacking modified creature$/i.test(t)) return { kind: 'controlsAttackingModified' };
+  if (/^you attacked this turn$/i.test(t)) return { kind: 'attackedWithAtLeast', min: 1 };
+  { const entered = t.match(/^an? ((?:[A-Z][a-z]+, )*[A-Z][a-z]+,? or [A-Z][a-z]+|[A-Z][a-z]+) entered the battlefield under your control this turn$/);
+    const types = entered && entered[1].split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean);
+    if (types && types.every(type => CREATURE_TYPES.includes(type))) return { kind: 'typeEnteredThisTurn', types }; }
+  { const creatures = t.match(new RegExp(`^${COUNT_RE} or more creatures entered the battlefield under your control this turn$`, 'i'));
+    if (creatures && Number.isFinite(toCount(creatures[1]))) return { kind: 'creaturesEnteredAtLeast', min: toCount(creatures[1]) }; }
   if (/^a creature died this turn$/i.test(t)) return { kind: 'creatureDiedThisTurn' };
   // EDHREC cluster 314 — Lagomos, Hand of Hatred: "five or more creatures died this turn".
   { const died = t.match(new RegExp(`^${COUNT_RE} or more creatures died this turn$`, 'i'));
@@ -16235,6 +16264,8 @@ const TARGETING_KINDS = {
   doublePower: e => e.who === 'target' ? specFor({ ...e, target: /you control$/i.test(String(e.target || '')) ? 'creature you control' : 'creature' }) : null,
   // EDHREC cluster 289 — Heartless Act's and Glissa's counters.
   removeCountersTarget: specFor,
+  // EDHREC cluster 371 — Diamond City's shield counter goes where it helps.
+  moveSourceCounterTo: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 329 — Cloud, Ex-SOLDIER's Equipment.
   attachTargetToSelf: specFor,
   // EDHREC cluster 331 — Forge of Heroes' commander that entered this turn.
@@ -22800,6 +22831,18 @@ export const toMutations = (ability, ctx = {}) => {
       // controller's choice, made by policy: from its own permanent only the
       // counters that hurt it, from anyone else's the ones that help them
       // (shields and loyalty first), never more than N.
+      case 'moveSourceCounterTo': {
+        const src = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
+        const hit = state && targetId ? findPermanent(state, targetId) : null;
+        if (!hit) break;
+        if (!src || !((normalizeCounters(src)[e.counterType] || 0) > 0)) {
+          out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'It'}" has no ${e.counterType} counter to move.` });
+          break;
+        }
+        out.push({ type: 'REMOVE_COUNTER', cardId: src.instanceId, counterType: e.counterType, amount: 1 },
+          { type: 'ADD_COUNTER', cardId: hit.card.instanceId, counterType: e.counterType, amount: 1 });
+        break;
+      }
       case 'removeCountersTarget': {
         const hit = state && targetId ? findPermanent(state, targetId) : null;
         if (!hit) break;
@@ -23009,7 +23052,7 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'graveyardToHandAll':
         // EDHREC cluster 113 — Dawn's mass return to hand, read live by the applier.
-        out.push({ type: 'RETURN_GRAVEYARD_TO_HAND', controller, cardType: e.cardType, ...(e.powerMax != null ? { powerMax: e.powerMax } : {}), sourceName: sourceCard?.name || null });
+        out.push({ type: 'RETURN_GRAVEYARD_TO_HAND', controller, ...(e.cardTypes ? { cardTypes: e.cardTypes } : { cardType: e.cardType }), ...(e.powerMax != null ? { powerMax: e.powerMax } : {}), sourceName: sourceCard?.name || null });
         break;
       // EDHREC cluster 135 — mutations engine code computed already (a modal
       // spell's modes after its search, riding the human's search request).

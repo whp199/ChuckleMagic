@@ -112,7 +112,11 @@ export const SIDE_KEYED_MAPS = new Set([
   // EDHREC cluster 231 — the turn a seat last activated an exhaust ability (Elvish Refueler).
   'exhaustActivatedTurn',
   // EDHREC cluster 232 — a seat's speed (start your engines!).
-  'speed'
+  'speed',
+  // EDHREC cluster 371 — the turn's entries under each seat's control, which
+  // an engine seat's activation reads through its view (Lilypad Village,
+  // Diamond City).
+  'entriesThisTurn'
 ]);
 
 /** Fields whose VALUE names a seat (a string, or an array of them), anywhere in the tree. */

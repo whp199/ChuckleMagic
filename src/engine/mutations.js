@@ -3094,7 +3094,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'RETURN_GRAVEYARD_TO_HAND': {
           const seat = asSeat(mut.controller || controller, 'player');
           const graveKey = zoneKey(seat, 'Graveyard'), handKey = zoneKey(seat, 'Hand');
-          const wanted = c => (!mut.cardType || String(c.typeLine || '').toLowerCase().includes(mut.cardType)) &&
+          // EDHREC cluster 371 — or any of a list ("instant and sorcery cards").
+          const typeWords = mut.cardTypes || (mut.cardType ? [mut.cardType] : []);
+          const wanted = c => (!typeWords.length || typeWords.some(t => new RegExp(`\\b${t}\\b`, 'i').test(String(c.typeLine || '')))) &&
             (mut.powerMax == null || (parseInt(c.power, 10) || 0) <= mut.powerMax);
           const returning = (updated[graveKey] || []).filter(wanted);
           const ids = new Set(returning.map(c => c.instanceId));
@@ -3103,7 +3105,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const name = mut.sourceName ? `"${mut.sourceName}": ` : '';
           logs.push(returning.length
             ? `${name}${labelFor(seat)} returns ${returning.map(c => `"${c.name}"`).join(', ')} from their graveyard to their hand.`
-            : `${name}no ${mut.cardType || ''} card${mut.powerMax != null ? ` with power ${mut.powerMax} or less` : ''} in ${labelFor(seat)}'s graveyard to return.`);
+            : `${name}no ${typeWords.join(' or ')} card${mut.powerMax != null ? ` with power ${mut.powerMax} or less` : ''} in ${labelFor(seat)}'s graveyard to return.`);
           break;
         }
         // EDHREC cluster 112 — Breach the Multiverse: "each creature you

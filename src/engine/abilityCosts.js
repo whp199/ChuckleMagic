@@ -1,3 +1,4 @@
+import { isModified } from './modified';
 import {commanderIdentity} from './commandZone';
 import {splitSecondProblem} from './splitSecond';
 import {activationAbilityExists} from './borrowedAbilities';
@@ -587,6 +588,41 @@ export const activationConditionHolds = (condition, state, side, source = null) 
   if (condition.kind === 'createdTokenThisTurn') {
     return (state?.tokensCreatedThisTurn?.[asSeat(side, 'ai')] || 0) > 0 ? { ok: true, reason: null }
       : { ok: false, reason: 'Activate only if you created a token this turn.' };
+  }
+  // EDHREC cluster 371 — an opponent's board count (Tectonic Edge), life
+  // over the starting total (Speaker of the Heavens), an attacking modified
+  // creature (Goro-Goro, CR 700.9), and the turn's entries under this seat's
+  // control: a creature type among them (Lilypad Village), or how many
+  // creatures (Diamond City). A changeling's entry counts as its type line
+  // reads, which is every type only on the battlefield.
+  if (condition.kind === 'opponentControlsCount') {
+    const statics = computeStatics(state);
+    const n = seat => (state?.[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && new RegExp(`\\b${condition.type}\\b`, 'i').test(effectiveTypeLine(c, statics))).length;
+    const most = Math.max(0, ...opponentsOf(state, side).map(n));
+    return most >= condition.min ? { ok: true, reason: null }
+      : { ok: false, reason: `Activate only if an opponent controls ${condition.min} or more ${condition.type}s (the most is ${most}).` };
+  }
+  if (condition.kind === 'lifeOverStarting') {
+    const seat = asSeat(side, 'ai'), start = state?.startingLife?.[seat], life = Number(state?.[zoneKey(seat, 'Life')]) || 0;
+    const floor = (Number.isFinite(start) ? start : 40) + condition.over;
+    return life >= floor ? { ok: true, reason: null }
+      : { ok: false, reason: `Activate only if you have at least ${condition.over} life more than your starting life total (you need ${floor}).` };
+  }
+  if (condition.kind === 'controlsAttackingModified') {
+    const seat = asSeat(side, 'ai'), statics = computeStatics(state);
+    const has = (state?.[zoneKey(seat, 'Battlefield')] || []).some(c => !c.phasedOut && c.attacking &&
+      /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && isModified(state, c, seat));
+    return has ? { ok: true, reason: null } : { ok: false, reason: 'Activate only if you control an attacking modified creature.' };
+  }
+  if (condition.kind === 'typeEnteredThisTurn') {
+    const entries = state?.entriesThisTurn?.[asSeat(side, 'ai')] || [];
+    const has = entries.some(e => /\bcreature\b/i.test(e.typeLine || '') && condition.types.some(type => new RegExp(`\\b${type}\\b`).test(e.typeLine || '')));
+    return has ? { ok: true, reason: null } : { ok: false, reason: `Activate only if a ${condition.types.join(', ')} entered the battlefield under your control this turn.` };
+  }
+  if (condition.kind === 'creaturesEnteredAtLeast') {
+    const n = (state?.entriesThisTurn?.[asSeat(side, 'ai')] || []).filter(e => /\bcreature\b/i.test(e.typeLine || '')).length;
+    return n >= condition.min ? { ok: true, reason: null }
+      : { ok: false, reason: `Activate only if ${condition.min} or more creatures entered the battlefield under your control this turn (${n} did).` };
   }
   if (condition.kind === 'attackedWithAtLeast') {
     const n = state?.attackedWithThisTurn?.[asSeat(side, 'ai')] || 0;

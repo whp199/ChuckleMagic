@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster369';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370'] });
+const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // A cards question answered as the player clicks it: each card, then Confirm.
 const pickCards = async ids => {
@@ -73,4 +73,30 @@ try {
   assert.deepEqual(s.playerGraveyard.map(c => c.name).sort(), ['Forest', 'Grizzly Bears'], 'the rest stay milled');
   await shot('370-grave-reaver');
   console.log("PASS 370b: Colossal Grave-Reaver — the human attacks, mills Grizzly Bears, Hill Giant and a Forest, and puts the Hill Giant they pick onto the battlefield.");
+
+  // 371a — Tectonic Edge: the AI controls four lands, so the human's Tectonic
+  // Edge destroys the AI's Command Tower.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Tectonic Edge'], mana: { C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Command Tower', 'Island', 'Island', 'Island'] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Tectonic Edge");');
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/Destroy target nonbasic land/i.test(b.textContent));if(!b)throw Error('ability button missing');b.click();return false;}return p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||!!window.__chuckle.state.stack.length;`, 8000, 'the destroy ability');
+  s = await t.raw();
+  if (!s.stack.length) await t.act(`target("Command Tower","ai")`);
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Command Tower')`, 'the destroyed Command Tower');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Tectonic Edge'), 'the sacrificed Tectonic Edge');
+  await shot('371-tectonic-edge');
+  console.log("PASS 371a: Tectonic Edge — the AI controls four lands, and the human's Tectonic Edge destroys the AI's Command Tower.");
+
+  // 371b — Speaker of the Heavens: the human at 47 life, 7 over the starting
+  // 40, makes a 4/4 Angel.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Speaker of the Heavens'], life: 47, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.activate("Speaker of the Heavens");');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Angel/.test(c.typeLine||c.name))`, 'the Angel');
+  s = await t.raw(); t.noFallback(s);
+  await shot('371-speaker');
+  console.log('PASS 371b: Speaker of the Heavens — the human at 47 life, 7 over the starting 40, creates a 4/4 Angel.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
