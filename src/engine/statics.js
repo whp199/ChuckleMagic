@@ -3409,6 +3409,16 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       }
     }
   }
+  // EDHREC cluster 427 — Orzhov Advokist: a player who took its counters
+  // can't attack its controller or their planeswalkers until its
+  // controller's next turn (engine/eachPlayerCounters.js).
+  for(const lock of state?.attackLocks||[]){
+    if(turnOrdinal(state)>=lock.untilOrdinal)continue;
+    for(const c of state?.[zoneKey(lock.seat,'Battlefield')]||[]){
+      if(c.phasedOut)continue;
+      const rec=ensure(c.instanceId);rec.cantAttackSeats=[...new Set([...(rec.cantAttackSeats||[]),lock.protect])];
+    }
+  }
   // EDHREC cluster 184 — Glacial Chasm: its controller's creatures can't attack.
   for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
     if(source.phasedOut||out.get(source.instanceId)?.losesAbilities||!printedLines(source).some(l=>OWN_CANT_ATTACK_RE.test(l.trim())))continue;

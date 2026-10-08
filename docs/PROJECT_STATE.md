@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.82.0: cluster 427 — Each player may put
+counters (2026-10-08).** [The milestone](milestones/edhrec-counters-427.md):
+Agitator Ant and Orzhov Advokist offer every player two +1/+1 counters, at a
+price. Top 3,000 2,841 → 2,842 executable, 5,609 → 5,610 served rows; top
+5,000 4,514 → 4,516 and 9,121 → 9,123. 17,135 passing tests plus one expected
+failure across 984 files; the browser drive and a four-seat Practice game (104
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 428.
+
 **Development checkpoint after 0.82.0: cluster 426 — Turn ledgers
 (2026-10-08).** [The milestone](milestones/edhrec-ledgers-426.md): Smuggler's
 Share reads each opponent's draws and land entries this turn. Top 3,000 2,840

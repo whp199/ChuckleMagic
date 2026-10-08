@@ -259,6 +259,7 @@ import { emitEvent, EVENT_CATALOG, orderSimultaneousTriggers, stackReflexiveAbil
 import { linksExile } from './borrowedActivations';
 import { numberWipeShape, resolveNumberWipe } from './numberChoice';
 import { adNauseamShape, resolveAdNauseam } from './adNauseam';
+import { resolveEachPlayerCounters } from './eachPlayerCounters';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
 // 0.7.19 — EVERY roll site in this file goes through performRoll, the table
@@ -2615,6 +2616,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 417 — Expel the Interlopers: a number chosen as it resolves.
   const numberWipe = !card.isTrigger && !card.isAbility ? numberWipeShape(card) : null;
   if (numberWipe) return { handled: true, state: resolveNumberWipe(state, item, numberWipe, ctx) };
+  // EDHREC cluster 427 — each player's counters (Agitator Ant, Orzhov Advokist).
+  if (card.isTrigger && card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'eachPlayerCounters')
+    return resolveEachPlayerCounters(state, item, card.ability.effects[0], ctx);
   // EDHREC cluster 420 — Ad Nauseam: a round at a time, repeated by choice.
   if (!card.isTrigger && !card.isAbility && adNauseamShape(card)) return { handled: true, state: resolveAdNauseam(state, item, ctx) };
   // EDHREC cluster 413 — and a divided-damage spell's announced division

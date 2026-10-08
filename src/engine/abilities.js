@@ -11206,6 +11206,11 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 427 — "each player may put two +1/+1 counters on a
+  // creature they control", then Agitator Ant's goad or Orzhov Advokist's
+  // attack lock (engine/eachPlayerCounters.js).
+  { const each = wholeText.match(/^each player may put (two|three) \+1\/\+1 counters on a creature they control\. (Goad each creature that had counters put on it this way|If a player does, creatures that player controls can['’]t attack you or planeswalkers you control until your next turn)\.?$/i);
+    if (each) return [{ kind: 'eachPlayerCounters', amount: toCount(each[1]), counterType: '+1/+1', rider: /^goad/i.test(each[2]) ? 'goad' : 'cantAttackYou', raw: wholeText }]; }
   // EDHREC cluster 426 — Smuggler's Share: a card for each opponent who drew
   // two or more cards this turn, then a Treasure for each opponent who had
   // two or more lands enter under their control this turn.
@@ -19465,6 +19470,8 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
 
 export const decisionServedTrigger = (ability) => {
   if (enchantedAttackReward(ability)) return true;
+  // EDHREC cluster 427 — each player's counters, asked seat by seat (engine/eachPlayerCounters.js).
+  if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'eachPlayerCounters') return true;
   // EDHREC cluster 340 — the amount gate asks its payer or pays by policy.
   if (soleAmountGate(ability)) return true;
   // EDHREC cluster 343 — the target players' rung (resolution.js).

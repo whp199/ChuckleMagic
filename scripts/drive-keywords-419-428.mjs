@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster419';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423', 'edhrec-returns-424', 'edhrec-ugin-425', 'edhrec-ledgers-426'] });
+const t = await openTable({ scenario: 'keywords-419-428', fixtures: ['edhrec-discards-419', 'edhrec-repeats-420', 'edhrec-upkeeps-421', 'edhrec-batches-422', 'edhrec-renewals-423', 'edhrec-returns-424', 'edhrec-ugin-425', 'edhrec-ledgers-426', 'edhrec-counters-427'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -227,5 +227,20 @@ try {
   assert.ok(!s.playerBattlefield.some(c => c.isToken), 'no Treasure: no opponent had two lands enter');
   await shot('426-smugglers-share');
   console.log("PASS 426a: Smuggler's Share — every opponent drew two this turn; the human's end step draws them three cards.");
+
+  // 427a — Agitator Ant: at the human's end step they put two counters on
+  // their Hill Giant; AI puts two on its Grizzly Bears, which is goaded.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Agitator Ant', 'Hill Giant'], library: Array(8).fill('Plains') },
+    { phase: 'main2', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.cdp.evaluate("window.__chuckle.do.nextStep();");
+  await t.progress(`s.pendingResolutionChoice?.kind==='cards'&&/Agitator Ant/.test(s.pendingResolutionChoice.sourceCardName||'')`, "the Ant's question");
+  await shot('427-agitator-ant');
+  await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([q.cards.find(c=>c.name==='Hill Giant').instanceId]);return true;`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant'&&(c.counters||{})['+1/+1']===2)`, 'the counters');
+  s = await t.raw(); t.noFallback(s);
+  const antBears = s.aiBattlefield.find(c => c.name === 'Grizzly Bears');
+  assert.deepEqual([antBears?.counters?.['+1/+1'], (antBears?.goads || []).map(g => g.controller)], [2, ['player']], 'AI\'s Bears: two counters, goaded by the human');
+  console.log('PASS 427a: Agitator Ant — the human puts two counters on Hill Giant; AI puts two on its Grizzly Bears, which is goaded.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
