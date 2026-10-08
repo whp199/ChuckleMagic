@@ -10949,6 +10949,17 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  // EDHREC cluster 406 — a land's type for as long as a counter is on it:
+  // "put a flood counter on target land. It's an Island in addition to its
+  // other types for as long as it has a flood counter on it." (Eluge, the
+  // Shoreless Sea); "put a blight counter on target land. For as long as that
+  // land has a blight counter on it, it loses all land types and abilities
+  // and has "{T}: Add {C}."" (Ultima, Origin of Oblivion).
+  { const flood = wholeText.match(/^put an? (\w+) counter on target land\. It['’]s an? (Plains|Island|Swamp|Mountain|Forest) in addition to its other types for as long as it has an? \1 counter on it\.?$/i);
+    const blight = !flood && wholeText.replace(/[“”]/g, '"').match(/^put an? (\w+) counter on target land\. For as long as that land has an? \1 counter on it, it loses all land types and abilities and has "\{T\}: Add \{C\}\."\.?$/i);
+    const marked = flood || blight;
+    if (marked) return [{ kind: 'counter', amount: 1, counterType: marked[1].toLowerCase(), target: 'target land', raw: wholeText },
+      { kind: 'counterTypeGrant', counter: marked[1].toLowerCase(), grant: flood ? { addType: flood[2][0].toUpperCase() + flood[2].slice(1).toLowerCase() } : { blight: true }, raw: wholeText }]; }
   // EDHREC cluster 401 — Hakbal of the Surging Soul: "you may put a land card
   // from your hand onto the battlefield. If you don't, draw a card." The put
   // from the hand (engine/zonePut.js), its instruction for none carried with it.
@@ -15835,8 +15846,14 @@ const withOwnBoundName = (a, card) => {
 };
 // EDHREC cluster 153 — the block requirement (engine/blockRequirements.js).
 export const LURE_CLAUSE = /^all creatures able to block (?:this creature|~|enchanted creature|equipped creature) do so\.?$/i;
+// EDHREC cluster 406 — "the exiled card" is an imprint's only on a card that
+// imprints (Ugin's Labyrinth); Champions of the Perfect's beheld card is not,
+// so its return stays unread rather than finding nothing.
+const withImprintReaders = abilities => abilities.some(a => (a.effects || []).some(e => e.kind === 'imprintFromHand')) ? abilities
+  : abilities.map(a => (a.effects || []).some(e => e.kind === 'returnImprinted')
+    ? { ...a, effects: a.effects.map(e => e.kind === 'returnImprinted' ? { kind: 'unparsed', raw: e.raw } : e), confidence: 'unparsed' } : a);
 export const compileAbilities = (card, statics) => [
-  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : compilePrintedAbilities(card).map(a => withOwnBoundName(withOwnRansomOnly(a, card), card))),
+  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : withImprintReaders(compilePrintedAbilities(card)).map(a => withOwnBoundName(withOwnRansomOnly(a, card), card))),
   ...activeBorrowedAbilities(card, statics),
   ...(statics?.get(card?.instanceId)?.equipGrants||[]).flatMap(grant=>
     compilePrintedAbilities({...card,rulesText:`Equip ${grant.cost}`,keywords:[]}).filter(a=>a.keyword==='equip')
@@ -17046,7 +17063,8 @@ const specFor = (e) => ({
  */
 const targetedSpecFor = (e) =>
   /\btarget\b/i.test(String(e.target || '')) ? specFor(e) : null;
-const HELPFUL_COUNTER_RE = /^(?:\+1\/\+1|shield|flying|first strike|double strike|deathtouch|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)$/i;
+// EDHREC cluster 406 — and Eluge's flood counters (an Island for its controller's count).
+const HELPFUL_COUNTER_RE = /^(?:\+1\/\+1|shield|flying|first strike|double strike|deathtouch|hexproof|indestructible|lifelink|menace|reach|trample|vigilance|flood)$/i;
 
 const TARGETING_KINDS = {
   // EDHREC cluster 386 — the conniving target (Spymaster's Vault, Raffine).
@@ -24174,6 +24192,13 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'MOVE_CARD', cardId: id, to: 'battlefield', controller: e.underYourControl ? asSeat(controller, 'ai') : ownerOf(inYard, yardSeat),
           ...(e.entryCounters ? { entryCounters: { ...e.entryCounters } } : {}) });
         if (e.attachSource && sourceCard?.instanceId) out.push({ type: 'ATTACH_TO_TARGET', attachmentId: sourceCard.instanceId, hostId: id, sourceName: sourceCard.name || null });
+        break;
+      }
+      // EDHREC cluster 406 — the land the ability aimed at keeps its type
+      // grant for as long as that counter is on it (statics.js reads it).
+      case 'counterTypeGrant': {
+        if (!targetId || !state || !findPermanent(state, targetId)) break;
+        out.push({ type: 'GRANT_COUNTER_TYPE', cardId: targetId, counter: e.counter, grant: { ...e.grant } });
         break;
       }
       // EDHREC cluster 405 — Ugin's Labyrinth: the cards imprinted on this

@@ -728,6 +728,8 @@ const freshOnEntry = (card) => {
     // EDHREC — a hand imprint's stamps (Chrome Mox's colours) belong to the object
     // that exiled the card; a re-entering artifact has nothing imprinted (CR 400.7).
     'imprintedColors', 'imprintedName', 'imprintedTypes',
+    // EDHREC cluster 406 — a land's type while a counter is on it is this object's (Eluge, Ultima).
+    'counterTypeGrants',
     // EDHREC — the cast-timing fact a self-flash permanent carries to its entry
     // (Necromancy); read there, never a second life's.
     'instantTimingCast',
@@ -4910,6 +4912,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             : `"${name}": no cards were discarded, so ${labelFor(who)} draws nothing.`);
           if (types.length === 0) break;
           draw(who, types.length);
+          break;
+        }
+
+        // EDHREC cluster 406 — a land's type for as long as a counter is on it
+        // (Eluge's flood, Ultima's blight), read by computeStatics.
+        case 'GRANT_COUNTER_TYPE': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || !mut.counter || !mut.grant) break;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated[key] = (updated[key] || []).map(c => c.instanceId === mut.cardId ? { ...c, counterTypeGrants: { ...(c.counterTypeGrants || {}), [mut.counter]: { ...mut.grant } } } : c);
+          logs.push(mut.grant.blight ? `"${hit.card.name}" loses its land types and abilities for as long as it has a ${mut.counter} counter on it.`
+            : `"${hit.card.name}" is ${/^[AEIOU]/.test(mut.grant.addType) ? 'an' : 'a'} ${mut.grant.addType} in addition to its other types for as long as it has a ${mut.counter} counter on it.`);
           break;
         }
 

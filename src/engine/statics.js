@@ -804,6 +804,14 @@ export const landTypeGrantOf = (sentence) => {
  * other types." (Dryad of the Ilysian Grove, Prismatic Omen): the five types,
  * on the controller's own lands only. Returns the type list or null.
  */
+/**
+ * EDHREC cluster 406 — "This land is every nonbasic land type." (Planar
+ * Nexus, CR 205.3i's list) and "All permanents are artifacts in addition to
+ * their other types." (Mycosynth Lattice).
+ */
+export const NONBASIC_LAND_TYPES = ['Cave', 'Cloud', 'Desert', 'Gate', 'Lair', 'Locus', 'Mine', 'Power-Plant', 'Sphere', 'Tower', 'Town', "Urza's"];
+export const everyNonbasicTypeOf = (sentence) => /^this land is every nonbasic land type$/i.test(String(sentence || '').trim().replace(/\.$/, ''));
+export const allPermanentsArtifactsOf = (sentence) => /^all permanents are artifacts in addition to their other types$/i.test(String(sentence || '').trim().replace(/\.$/, ''));
 export const ownLandsEveryTypeOf = (sentence) =>
   /^lands you control are every basic land type in addition to their other types$/i.test(String(sentence || '').trim().replace(/\.$/, ''))
     ? ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'] : null;
@@ -3002,6 +3010,44 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if (!rec.addedTypes.includes(t) && !new RegExp(`\\b${t}\\b`, 'i').test(String(land.typeLine || ''))) rec.addedTypes.push(t);
       });
     });
+    // EDHREC cluster 406 — Planar Nexus is every nonbasic land type itself;
+    // Mycosynth Lattice makes every permanent an artifact.
+    allPermanents.forEach(source => {
+      if (!source || source.phasedOut || out.get(source.instanceId)?.losesAbilities) return;
+      const clauses = staticClauses(source);
+      if (clauses.some(everyNonbasicTypeOf)) {
+        const rec = ensure(source.instanceId);
+        NONBASIC_LAND_TYPES.forEach(t => { if (!rec.addedTypes.includes(t)) rec.addedTypes.push(t); });
+      }
+      if (clauses.some(allPermanentsArtifactsOf)) allPermanents.forEach(c => {
+        if (!c || c.phasedOut || /\bartifact\b/i.test(String(c.typeLine || ''))) return;
+        const rec = ensure(c.instanceId);
+        if (!rec.addedTypes.includes('Artifact')) rec.addedTypes.push('Artifact');
+      });
+    });
+    // EDHREC cluster 406 — a land's type while a counter is on it: Eluge's
+    // flood counters make it an Island; Ultima's blight counters take its
+    // land types and abilities and leave "{T}: Add {C}." (the grant the
+    // ability stamped on the land, read for as long as that counter is there).
+    allPermanents.forEach(land => {
+      if (!land || land.phasedOut || !land.counterTypeGrants) return;
+      const counters = normalizeCounters(land);
+      for (const [counter, grant] of Object.entries(land.counterTypeGrants)) {
+        if (!(counters[counter] > 0)) continue;
+        const rec = ensure(land.instanceId);
+        if (grant.addType && !rec.addedTypes.includes(grant.addType) && !new RegExp(`\\b${grant.addType}\\b`, 'i').test(String(land.typeLine || ''))) rec.addedTypes.push(grant.addType);
+        if (grant.blight) {
+          rec.losesAbilities = true;
+          rec.losesAbilitiesInLayerFour = true;
+          rec.abilityLossSources = [...(rec.abilityLossSources || []), `counter:${counter}`];
+          rec.abilityLossAt = Math.max(rec.abilityLossAt ?? -1, land.enteredAt ?? 0);
+          const supertypes = String(land.typeLine || '').split(/\s*[—–]\s*/)[0].trim();
+          rec.typeLineOverride = supertypes;
+          rec.typeSetAt = Math.max(rec.typeSetAt ?? -1, land.enteredAt ?? 0);
+          rec.manaGrant = 'C';
+        }
+      }
+    });
     // EDHREC — and the own-lands form: every basic type on the CONTROLLER's lands.
     for (const side of (state && typeof state === 'object' ? seatsOf(state) : [])) {
       const field = state[zoneKey(side, 'Battlefield')] || [];
@@ -4967,6 +5013,8 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(s => !!landTypeGrantOf(s))) return true;
   // EDHREC — the own-lands every-type grant (Dryad of the Ilysian Grove).
   if (staticClauses(card).some(s => !!ownLandsEveryTypeOf(s))) return true;
+  // EDHREC cluster 406 — Planar Nexus's types and Mycosynth Lattice's artifacts.
+  if (staticClauses(card).some(s => everyNonbasicTypeOf(s) || allPermanentsArtifactsOf(s))) return true;
   // EDHREC — the enters-tapped and casting-restriction statics, read by the
   // entry path and the cast-timing check.
   if (printedLines(card).some(s => !!entersTappedTypesOf(s) || !!cantCastDuringMyTurnOf(s) || cantCastDuringCombatOf(s) || cantCastOutsideHandOf(s))) return true;

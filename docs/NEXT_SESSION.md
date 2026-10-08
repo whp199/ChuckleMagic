@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.80.0: cluster 406 — Types (2026-10-08).**
+[The milestone](milestones/edhrec-types-406.md): Planar Nexus is every
+nonbasic land type, Mycosynth Lattice makes every permanent an artifact,
+Eluge, the Shoreless Sea's flood counter makes a land an Island while it
+stays, and Ultima, Origin of Oblivion's blight counter leaves a land typeless,
+tapping for {C}. Top 3,000 2,822 → 2,823 executable, 5,572 → 5,574 served
+rows; top 5,000 4,487 → 4,488 and 9,065 → 9,068. 16,943 passing tests plus one
+expected failure across 963 files; the browser drive and a four-seat Practice
+game (133 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 407.
+
 **Development checkpoint after 0.80.0: cluster 405 — Imprint (2026-10-08).**
 [The milestone](milestones/edhrec-imprint-405.md): Semblance Anvil imprints a
 nonland card and takes {2} off spells sharing its type, and Ugin's Labyrinth

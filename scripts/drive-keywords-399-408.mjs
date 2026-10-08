@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster399';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403', 'edhrec-sweeps-riders-404', 'edhrec-imprint-405'] });
+const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403', 'edhrec-sweeps-riders-404', 'edhrec-imprint-405', 'edhrec-types-406'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -229,5 +229,31 @@ try {
   assert.equal(s.playerBattlefield.find(c => c.name === "Ugin's Labyrinth").imprintedName, undefined, 'nothing imprinted now');
   await shot('405-ugins-labyrinth');
   console.log("PASS 405b: Ugin's Labyrinth — the human imprints Ulamog's Crusher and returns it to their hand.");
+
+  // 406a — Ultima, Origin of Oblivion: the human attacks and puts a blight
+  // counter on AI's Mountain, which then taps for {C} only.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Ultima, Origin of Oblivion'], library: Array(8).fill('Island') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: ['Mountain'] } });
+  await t.act('attack("Ultima, Origin of Oblivion","ai")');
+  await t.aimAt('Mountain', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.name==='Mountain'&&c.counters?.blight===1)`, 'the blight counter');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.aiBattlefield.find(c => c.name === 'Mountain').counterTypeGrants, { blight: { blight: true } }, 'the land keeps the blight grant');
+  await shot('406-ultima');
+  console.log("PASS 406a: Ultima, Origin of Oblivion — the human's attack puts a blight counter on AI's Mountain, its land types and abilities gone.");
+
+  // 406b — Eluge, the Shoreless Sea: the human casts it and floods their
+  // Forest, which becomes an Island as well.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Eluge, the Shoreless Sea'], battlefield: ['Forest', 'Island'], mana: { U: 4 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Eluge, the Shoreless Sea')");
+  await t.aimAt('Forest', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Forest'&&c.counters?.flood===1)`, 'the flood counter');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.find(c => c.name === 'Forest').counterTypeGrants, { flood: { addType: 'Island' } }, 'the Forest is an Island while flooded');
+  await shot('406-eluge');
+  console.log("PASS 406b: Eluge, the Shoreless Sea — the human floods their Forest, an Island too while the counter stays.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
