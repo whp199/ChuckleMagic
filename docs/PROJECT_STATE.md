@@ -1,5 +1,22 @@
 # ChuckleMagic — Project State
 
+**Release 0.82.0 — Borrowers and Batches (2026-10-08).** [The release
+notes](milestones/borrowers-and-batches-0820.md): clusters 409 (batches
+entering and leaving), 410 (life for mana), 411 (copies from graveyards and
+costs), 412 (offers to opponents), 413 (divided damage spells), 414 (the top
+card, revealed and routed), 415 (borrowed activated abilities), 416 (abilities
+of exiled cards), 417 (numbers chosen) and 418 (lands that count lands).
+Validation: 17,068 passing tests plus one expected failure across 975 files.
+All twenty browser flows pass; every cluster's four-seat Practice game passed
+with zero stalls or validator refusals. Lint has no errors and one existing
+hook warning; build and included-precon checks pass. The coverage comparisons
+have no card or ability regressions. The top 5,000 goes from 4,492 to 4,505
+executable buckets and from 9,073 to 9,105 served rows. The fixed top 1,000
+has 995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000
+has 2,833/3,000 and 5,595/5,898; the presets 547/553 and 988/993; the supplied
+corpus 303/310 and 558/583. Publication status is in release/STATUS-0.82.0.md.
+Next: clusters 419–428 toward 0.83.0.
+
 **Development checkpoint after 0.81.0: cluster 418 — Lands that count lands
 (2026-10-08).** [The milestone](milestones/edhrec-land-counts-418.md):
 Valakut, the Molten Pinnacle counts five other Mountains and Arid Archway

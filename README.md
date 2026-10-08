@@ -10,7 +10,22 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.81.0 — Offers and Imprints** brings combat damage payoffs
+Version **0.82.0 — Borrowers and Batches** brings batches entering and leaving
+(Ingenious Artillerist, Celes, Rune Knight, Dour Port-Mage, Aang, Airbending
+Master); life for mana (K'rrik, Son of Yawgmoth, the Defilers, Arena of
+Glory); copies from graveyards and costs (Ardyn, the Usurper, Hashaton,
+Scarab's Fist, Cleaver Skaab); offers to opponents (Charismatic Conqueror,
+Kazuul, Tyrant of the Cliffs); divided damage spells (Forked Bolt, Arc
+Lightning, Electrolyze, Fire // Ice, Rolling Thunder, Pyrokinesis, Fire
+Covenant, Shatterskull Smashing); the top card, revealed and routed (Thrasios,
+Triton Hero, Nylea, Keen-Eyed, Fecund Greenshell); borrowed activated
+abilities (Marvin, Murderous Mimic, Necrotic Ooze, Drana and Linvala);
+abilities of exiled cards (Agatha's Soul Cauldron, Hazel's Brewmaster);
+numbers chosen (Talion, the Kindly Lord, Expel the Interlopers); and lands
+that count lands (Valakut, the Molten Pinnacle, Arid Archway) ([release
+notes](docs/milestones/borrowers-and-batches-0820.md)).
+
+Version 0.81.0 — Offers and Imprints brought combat damage payoffs
 (Quartzwood Crasher, Broodcaller Scourge, Orochi Soul-Reaver, Rev, Tithe
 Extractor); attack triggers (Drakuseth, Maw of Flames, Phelia, Exuberant
 Shepherd, Hazel's Brewmaster, Star Athlete, Kroxa, Titan of Death's Hunger);
@@ -392,9 +407,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.81.0 includes Commander rules clusters 109–408, the card menu, the
+Version 0.82.0 includes Commander rules clusters 109–418, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/offers-and-imprints-0810.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/borrowers-and-batches-0820.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
