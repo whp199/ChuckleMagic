@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster399';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403', 'edhrec-sweeps-riders-404', 'edhrec-imprint-405', 'edhrec-types-406'] });
+const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403', 'edhrec-sweeps-riders-404', 'edhrec-imprint-405', 'edhrec-types-406', 'edhrec-expertise-407'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -255,5 +255,45 @@ try {
   assert.deepEqual(s.playerBattlefield.find(c => c.name === 'Forest').counterTypeGrants, { flood: { addType: 'Island' } }, 'the Forest is an Island while flooded');
   await shot('406-eluge');
   console.log("PASS 406b: Eluge, the Shoreless Sea — the human floods their Forest, an Island too while the counter stays.");
+
+  // 407a — Kari Zev's Expertise: the human steals AI's tapped Serra Angel,
+  // untapped and hasted, then casts Grizzly Bears for free.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Kari Zev's Expertise", 'Grizzly Bears'], battlefield: [], mana: { R: 3 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [{ name: 'Serra Angel', tapped: true }] } });
+  await t.act(`cast("Kari Zev's Expertise")`);
+  await t.aimAt('Serra Angel', 'ai');
+  await t.progress(`p?.kind==='resolutionCast'`, 'the free cast window');
+  assert.deepEqual((await t.prompt()).cards, ['Grizzly Bears'], 'the Bears fit mana value 2');
+  await t.act('chooseModes(0)');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears cast');
+  s = await t.raw(); t.noFallback(s);
+  { const angel = s.playerBattlefield.find(c => c.name === 'Serra Angel');
+    assert.ok(angel && !angel.tapped, 'the Angel stolen and untapped'); }
+  await shot('407-kari-zevs-expertise');
+  console.log("PASS 407a: Kari Zev's Expertise — the human steals AI's Serra Angel untapped, then casts Grizzly Bears for free.");
+
+  // 407b — Baral's Expertise: the human returns AI's Grizzly Bears and Hill
+  // Giant to AI's hand, then casts their own Hill Giant for free.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Baral's Expertise", 'Hill Giant'], battlefield: [], mana: { U: 5 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Hill Giant'], hand: [] } });
+  await t.act(`cast("Baral's Expertise")`);
+  await t.progress(`p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the targets');
+  if ((await t.prompt())?.kind === 'zoneTarget') await t.act('zoneTargets("Grizzly Bears","Hill Giant")');
+  else {
+    await t.act('target("Grizzly Bears","ai")');
+    await t.progress(`p?.kind==='targeting'&&p.selected===1`, 'the second target');
+    await t.act('target("Hill Giant","ai")');
+    await t.progress(`p?.kind==='targeting'&&p.selected===2||s.stack.length`, 'the third target');
+    if ((await t.prompt())?.kind === 'targeting') await t.act('finishTargets()');
+  }
+  await t.progress(`p?.kind==='resolutionCast'`, 'the free cast window');
+  await t.act('chooseModes(0)');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the Giant cast');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.aiHand.map(c => c.name).sort(), ['Grizzly Bears', 'Hill Giant'], "both back in AI's hand");
+  await shot('407-barals-expertise');
+  console.log("PASS 407b: Baral's Expertise — the human returns AI's Grizzly Bears and Hill Giant, then casts their Hill Giant for free.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

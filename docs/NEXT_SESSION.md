@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.80.0: cluster 407 — The Expertise cycle
+(2026-10-08).** [The milestone](milestones/edhrec-expertise-407.md): Sram's
+Expertise, Kari Zev's Expertise and Baral's Expertise cast their free spell
+after tokens, a steal or up to three bounces. Top 3,000 unchanged; top 5,000
+4,488 → 4,489 and 9,068 → 9,070. 16,952 passing tests plus one expected
+failure across 964 files; the browser drive and a four-seat Practice game (103
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 408.
+
 **Development checkpoint after 0.80.0: cluster 406 — Types (2026-10-08).**
 [The milestone](milestones/edhrec-types-406.md): Planar Nexus is every
 nonbasic land type, Mycosynth Lattice makes every permanent an artifact,

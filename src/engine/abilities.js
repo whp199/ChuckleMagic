@@ -8315,14 +8315,18 @@ export const fixedSpellTargetSpec = (card, state, controller, item = null) => {
   // twice X … Pest creature tokens", read with the spell's X).
   const rest = (effects[0]?.support || effects[0]?.max === 'X') && effects.length > 1 &&
     effects.slice(1).every(e => supportTail(e) || (effects[0].max === 'X' && xCountTail(e))) ? effects.slice(1) : null;
-  if ((effects.length !== 1 && !rest) || effects[0].kind !== 'fixedTargets') return null;
+  // EDHREC cluster 407 — Baral's Expertise: the targets are chosen at cast, and
+  // the hand-cast rung (not the fixed-target one) resolves them and its window.
+  const handCastAfter = effects.length === 2 && effects[1].kind === 'castFromHandFree' && !!handResolutionCastShape(spells);
+  if ((effects.length !== 1 && !rest && !handCastAfter) || effects[0].kind !== 'fixedTargets') return null;
   const e = effects[0], ownMain = item ? !!item.castDuringOwnMain :
     state?.activePlayer === controller && ['main1','main2'].includes(state?.currentPhase);
   // EDHREC cluster 277 — an X count is the spell's X once it is chosen (the
   // stack item's card, or the card being cast); unknown, it stays 'X'.
   const x = Number(item?.card?.xValue ?? card?.xValue), known = Number.isSafeInteger(x) && x >= 0;
   const count = v => v === 'X' ? (known ? x : 'X') : v;
-  return { ...e, min: count(e.min), max: e.ownMainBonus && !ownMain ? count(e.min) : count(e.max), ...(e.max === 'X' ? { xCount: true } : {}), ...(rest ? { rest } : {}) };
+  return { ...e, min: count(e.min), max: e.ownMainBonus && !ownMain ? count(e.min) : count(e.max), ...(e.max === 'X' ? { xCount: true } : {}), ...(rest ? { rest } : {}),
+    ...(handCastAfter ? { handCastAfter: true } : {}) };
 };
 const supportTail = e => (e.kind === 'draw' && e.who === 'you' && !e.target) || (e.kind === 'untapAll' && !e.everyone) ||
   (e.kind === 'massGrant' && !e.targetPlayer) || (e.kind === 'life' && !e.target);
@@ -18375,8 +18379,15 @@ export const handResolutionCastShape = abilities => {
   // spell of mana value X or less; the damage is the rung's, aimed at cast.
   const damage = pre.length === 1 && pre[0].kind === 'damage' && pre[0].amount === 'X' && !pre[0].xFrom && last.maxManaValue === 'X' &&
     /^any target$/i.test(String(pre[0].target || '').trim()) ? pre[0] : null;
-  if (!damage && pre.some(e => e.kind !== 'draw')) return null;
-  return { maxManaValue: last.maxManaValue, ...(last.types ? { types: last.types } : {}), pre: damage ? [] : pre, ...(damage ? { damage } : {}) };
+  // EDHREC cluster 407 — the Expertise cycle: tokens (Sram's Expertise), a
+  // target stolen, untapped and hasted (Kari Zev's Expertise), up to three
+  // targets bounced (Baral's Expertise), each before the free cast.
+  const plain = e => (e.kind === 'draw' && (!e.who || e.who === 'you')) || (e.kind === 'token' && !e.target && !e.who && Number.isFinite(e.amount));
+  const steal = pre.length === 3 && pre[0].kind === 'gainControl' && !!pre[0].target && pre[0].duration === 'endOfTurn' && pre[1].kind === 'untapIt' && pre[2].kind === 'grantHasteIt';
+  const bounce = pre.length === 1 && pre[0].kind === 'fixedTargets' && pre[0].action === 'bounce' && Number.isFinite(pre[0].max);
+  if (!damage && !steal && !bounce && pre.some(e => !plain(e))) return null;
+  return { maxManaValue: last.maxManaValue, ...(last.types ? { types: last.types } : {}), pre: damage ? [] : pre, ...(damage ? { damage } : {}),
+    ...(steal ? { targeted: 'single' } : bounce ? { targeted: 'fixed' } : {}) };
 };
 
 export const soleCreatureTypePump = abilities => {

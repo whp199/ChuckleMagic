@@ -3228,7 +3228,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 279 — Deflecting Palm's source of its controller's choice.
   { const shield = !card.isTrigger && !card.isAbility && soleChosenSourceShield(compiledSpellEffects(card));
     if (shield) return resolveChosenSourceShield(state, item, shield, ctx); }
-  const fixedTargets = (card.isTrigger && fixedAbilityTargets(card.ability)) || fixedSpellTargetSpec(card, state, controller, item);
+  // EDHREC cluster 407 — Baral's Expertise's bounce is the hand-cast rung's (below).
+  const fixedTargets = (card.isTrigger && fixedAbilityTargets(card.ability)) || [fixedSpellTargetSpec(card, state, controller, item)].find(spec => spec && !spec.handCastAfter) || null;
   // EDHREC cluster 276 — per-opponent targets in graveyards (Sepulchral Primordial).
   if (fixedTargets?.zone === 'graveyard') return resolvePerOpponentGraveyard(state, item, fixedTargets, ctx);
   if (fixedTargets) {
@@ -3672,7 +3673,23 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (handCast) {
     // EDHREC cluster 266 — Electrodominance: X damage to the target announced
     // at cast (a creature, planeswalker or player), then the cast window.
-    let pre = toMutations({ effects: handCast.pre }, { state, controller, sourceCard: card.originalCard || card });
+    let pre = handCast.targeted ? [] : toMutations({ effects: handCast.pre }, { state, controller, sourceCard: card.originalCard || card });
+    // EDHREC cluster 407 — Kari Zev's Expertise's target, re-checked (CR 608.2b), then stolen.
+    if (handCast.targeted === 'single') {
+      const spec = compiledSpellTargetSpec(card), statics = computeStatics(state);
+      const hit = item.targetCardId ? findPermanent(state, item.targetCardId) : null;
+      if (!hit || !spec?.legal(hit.card, statics, state) || !canTarget(card, controller, hit.card, hit.seat, statics))
+        return declineWith(`[Fizzle] "${card.name}" has no legal target and does not resolve.`);
+      pre = toMutations({ effects: handCast.pre }, { state, controller, sourceCard: card.originalCard || card, targetId: item.targetCardId });
+    }
+    // EDHREC cluster 407 — Baral's Expertise: each target still legal goes to its owner's hand.
+    if (handCast.targeted === 'fixed') {
+      const spec = fixedSpellTargetSpec(card, state, controller, item);
+      const chosenIds = item.targetCardIds || (item.targetCardId ? [item.targetCardId] : []);
+      const ids = chosenIds.filter(id => spec && fixedTargetLegal(state, card, controller, id, spec));
+      if (chosenIds.length && !ids.length) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
+      pre = ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'hand' }));
+    }
     if (handCast.damage) {
       const spec = { zone: 'damageTargets', sourceCard: card };
       const hit = item.targetCardId ? findPermanent(state, item.targetCardId) : null;
