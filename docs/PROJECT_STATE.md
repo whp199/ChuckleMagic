@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.79.0: cluster 392 — Cascade, storm and
+Treasure mana (2026-10-08).**
+[The milestone](milestones/edhrec-cascade-grants-392.md): Maelstrom Nexus
+gives the first spell each turn cascade, Wildsear gives enchantment spells
+cast from the hand cascade, Rain of Riches cascades the first spell each turn
+a Treasure's mana paid for, Prismari gives instants and sorceries storm, and
+Alchemist's Talent deals a Treasure-paid spell's mana value to each opponent;
+reminder text no longer reads as a cast trigger. Top 3,000 5,554 → 5,555
+served rows (2,811 executable, unchanged); top 5,000 4,452 → 4,454 and 9,006 →
+9,007. 16,714 passing tests plus one expected failure across 949 files; the
+browser drive and a four-seat Practice game (175 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 393.
+
 **Development checkpoint after 0.79.0: cluster 391 — Attack and block
 restrictions (2026-10-08).**
 [The milestone](milestones/edhrec-combat-limits-391.md): Combat Calligrapher

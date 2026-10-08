@@ -52,6 +52,7 @@ import { awakenOf, awakenCostOf, awakenAvailable, awakenLandCandidates } from '.
 import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from '../engine/convert';
 import { graveyardLandPermission, spendGraveyardPermission } from '../engine/graveyardPermissions';
 import { colorsSpentBy } from '../engine/sunburst';
+import { treasureManaSpent } from '../engine/treasureMana';
 import { evidenceCandidates, collectEvidenceMutations } from '../engine/evidence';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { speedOf } from '../engine/speed';
@@ -6737,6 +6738,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const castCard = { ...card, castManaSpent:payment?.manaSpentAmount||0, castColorsSpent:colorsSpentBy(payment) };
     delete castCard.castManaHasteTurn; delete castCard.drawnAtTurn;
     if (!freeCast && spentHasteMana(payment, card)) castCard.castManaHasteTurn = turnOrdinal(gameStateRef.current);
+    // EDHREC cluster 392 — whether a Treasure's mana paid for it (Rain of Riches).
+    delete castCard.castTreasureMana; if (!freeCast && treasureManaSpent(payment, gameStateRef.current?.playerBattlefield)) castCard.castTreasureMana = true;
     // EDHREC cluster 274 — the spent-mana riders this spell meets (engine/castRiders.js).
     delete castCard.castManaRiders;
     { const riders = freeCast ? [] : castRidersFor(payment, card, gameStateRef.current, 'player'); if (riders.length) castCard.castManaRiders = riders; }

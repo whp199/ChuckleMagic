@@ -349,8 +349,11 @@ describe('137: damage, life and mill sized by a count', () => {
     expect(find(done, vivi.instanceId).counters['+1/+1']).toBe(1);
     for (const seat of ['ai', 'ai2', 'ai3']) expect(done[seat + 'Life']).toBe(s[seat + 'Life'] - 1);
   });
-  it('what stays unread: Alchemist\'s Talent\'s Treasure condition, Caesar\'s reflexive sacrifice, the quoted token triggers', () => {
-    expect(kinds(abilityOf(card("Alchemist's Talent"), a => /mana from a Treasure/.test(a.raw)))).toEqual(['unparsed']);
+  it('what stays unread: Caesar\'s reflexive sacrifice, the quoted token triggers', () => {
+    // EDHREC cluster 392 — Alchemist's Talent's Treasure condition is read now (engine/treasureMana.js).
+    const talent = abilityOf(card("Alchemist's Talent"), a => /mana from a Treasure/.test(a.raw));
+    expect(kinds(talent)).toEqual(['damage']);
+    expect(talent.interveningIf).toEqual({ kind: 'treasureManaSpent' });
     expect(kinds(spellOf(card('Circle of Power')) || { effects: [{ kind: 'unparsed' }] })).not.toContain('damage');
     expect(kinds(abilityOf(card("Astarion's Thirst"), a => a.kind === 'spell'))).toContain('unparsed');
     expect(kinds(abilityOf(card('Syr Konrad, the Grim'), a => a.kind === 'triggered'))).toEqual(['damage']);

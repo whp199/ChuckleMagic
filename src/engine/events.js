@@ -106,7 +106,7 @@ import { restoreDepartedCopy, stripUntilEndOfTurn } from './temporary';
 // 0.8.5 S19 — the vanilla-creature stamp (Oko's +1) ends the same way.
 import { restoreDepartedVanilla } from './vanilla';
 import { zoneKey, asSeat, seatsOf, labelFor, apnapOrder, isEliminated, seatIsHuman, allOf } from './seats';
-import { cascadeTriggersFor, finishResolutionCast, cascadeGrantsFor } from './resolutionCast';
+import { cascadeTriggersFor, finishResolutionCast, cascadeGrantsFor, stormGrantsFor } from './resolutionCast';
 // Step 2B — whose objects leave when a seat leaves the game (CR 800.4a).
 import { ownerOf } from './ownership';
 import {
@@ -760,7 +760,7 @@ const observesCast = (listener, listenerController, event, state = null) => {
   // "their second spell each turn") is asked through it, payload and all: an
   // observer that said yes on the text alone stacked a phantom trigger for
   // the enactor on every unqualified cast (the opponent-draw lesson).
-  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.interveningIf?.kind === 'manaSpentAbovePower' || a.castOrdinal || a.castNotOwned || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger) ||
+  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.interveningIf?.kind === 'manaSpentAbovePower' || a.interveningIf?.kind === 'treasureManaSpent' || a.castOrdinal || a.castNotOwned || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger) ||
       // EDHREC cluster 145 — "a creature spell with power 5 or greater".
       !!castStatQualifierOf(a.trigger) ||
       // EDHREC cluster 272 — and where it was cast from ("from exile", Nalfeshnee).
@@ -769,6 +769,11 @@ const observesCast = (listener, listenerController, event, state = null) => {
       subject: event.subject, state, ...(event.payload || {}) }).length > 0;
   }
   const text = withoutEmblemQuotes(listener.rulesText).replace(/\bextort\s*\([^)]*\)/gi,'Extort')
+    // EDHREC cluster 392 — reminder text is never a trigger (CR 207.2):
+    // Prismari's "(Whenever you cast an instant or sorcery spell, copy it …)"
+    // explains the storm it grants, and read as a cast clause it stacked a
+    // phantom trigger above every spell its controller cast.
+    .replace(/\s*\([^)]*\)/g, '')
     // A subtype list's commas ("an Aura, Equipment, or Vehicle spell") would
     // stop the qualifier match below short of "spell"; the list is read as
     // one qualifier and castQualifierOk takes any of its members.
@@ -3268,7 +3273,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   const cascades = cascadeTriggersFor(stackItem, granted + cascadeGrantsFor(state, stackItem));
   if (cascades.length) withSpell = { ...withSpell, stack: [...withSpell.stack, ...cascades] };
   // EDHREC cluster 143 — and Ral's emblem: "Instant and sorcery spells you cast have storm."
-  const storms=stormInstances(stackItem.card)+emblemStormCount(state,stackItem.controller,stackItem.card);
+  // EDHREC cluster 392 — and a permanent's (Prismari, the Inspiration).
+  const storms=stormInstances(stackItem.card)+emblemStormCount(state,stackItem.controller,stackItem.card)+stormGrantsFor(state,stackItem);
   if(storms){
     const count=Object.values(state.spellsCastThisTurn||{}).reduce((n,seat)=>n+(Number(seat?.all)||0),0);
     withSpell={...withSpell,stack:[...withSpell.stack,...Array.from({length:storms},()=>({
@@ -3351,6 +3357,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
         ...((isArtifact || counts[side]?.artifact) ? { artifact: (counts[side]?.artifact || 0) + (isArtifact ? 1 : 0) } : {}),
         ...((isInstantSorcery || counts[side]?.instantSorcery) ? { instantSorcery: (counts[side]?.instantSorcery || 0) + (isInstantSorcery ? 1 : 0) } : {}),
         ...((isMulticolored || counts[side]?.multicolored) ? { multicolored: (counts[side]?.multicolored || 0) + (isMulticolored ? 1 : 0) } : {}),
+        // EDHREC cluster 392 — Rain of Riches counts the spells a Treasure's mana paid for.
+        ...((stackItem.card?.castTreasureMana || counts[side]?.treasure) ? { treasure: (counts[side]?.treasure || 0) + (stackItem.card?.castTreasureMana ? 1 : 0) } : {}),
         // EDHREC cluster 210 — Kadena counts the face-down creature spells.
         ...((stackItem.card?.castFaceDown || counts[side]?.faceDown) ? { faceDown: (counts[side]?.faceDown || 0) + (stackItem.card?.castFaceDown ? 1 : 0) } : {})
       }
@@ -3377,6 +3385,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
       castFrom: stackItem.castFrom || 'hand',
       ...(typeof stackItem.manaSpent === 'boolean' ? { manaSpent: stackItem.manaSpent } : {}),
       castOrdinal: counted.spellsCastThisTurn[side].all,
+      // EDHREC cluster 392 — a Treasure's mana spent on it (Alchemist's Talent).
+      ...(stackItem.card?.castTreasureMana ? { treasureManaSpent: true } : {}),
       // EDHREC cluster 163 — Thousand-Year Storm's count, as the cast had it.
       ...(counted.spellsCastThisTurn[side].instantSorcery ? { instantSorceryOrdinal: counted.spellsCastThisTurn[side].instantSorcery } : {}),
       ...(isMulticolored ? { multicoloredOrdinal: counted.spellsCastThisTurn[side].multicolored } : {})

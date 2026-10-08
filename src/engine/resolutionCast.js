@@ -22,6 +22,14 @@ export const cascadeGrantOf = (line) => {
   if (typed) return { minManaValue: 0, subtype: typed[1].toLowerCase(), count: 1 };
   const colorless = text.match(/^colorless spells you cast from your hand with mana value (\d+) or greater have "cascade, cascade\.?"\.?$/i);
   if (colorless) return { minManaValue: Number(colorless[1]), colorless: true, fromHand: true, count: 2 };
+  // EDHREC cluster 392 — "The first spell you cast each turn has cascade."
+  // (Maelstrom Nexus); "… that mana from a Treasure was spent to cast …"
+  // (Rain of Riches); "Enchantment spells you cast from your hand have
+  // cascade." (Wildsear, Scouring Maw).
+  if (/^the first spell you cast each turn has cascade\.?$/i.test(text)) return { minManaValue: 0, first: true, count: 1 };
+  if (/^the first spell you cast each turn that mana from a treasure was spent to cast has cascade\.?$/i.test(text)) return { minManaValue: 0, firstTreasure: true, count: 1 };
+  const cardType = text.match(/^(artifact|creature|enchantment|instant|sorcery|planeswalker) spells you cast from your hand have cascade\.?$/i);
+  if (cardType) return { minManaValue: 0, cardType: cardType[1].toLowerCase(), fromHand: true, count: 1 };
   return null;
 };
 
@@ -34,9 +42,27 @@ export const cascadeGrantsFor = (state, item) => {
   if (!grantors.length) return 0;
   const statics = computeStatics(state);
   const mv = spellManaValue(item.card), colorless = cardColors(item.card, statics).size === 0;
+  // The counts before this cast is counted (emitCast counts it after).
+  const cast = state.spellsCastThisTurn?.[item.controller] || {};
   return grantors.filter(([c]) => !hasLostAllAbilities(statics, c)).reduce((n, [, grants]) => n + grants.reduce((m, g) =>
     m + (mv >= g.minManaValue && (!g.colorless || colorless) && (!g.fromHand || item.castFrom === 'hand') &&
-      (!g.subtype || new RegExp(`\\b${g.subtype}\\b`, 'i').test(item.card?.typeLine || '')) ? g.count : 0), 0), 0);
+      (!g.subtype || new RegExp(`\\b${g.subtype}\\b`, 'i').test(item.card?.typeLine || '')) &&
+      (!g.cardType || new RegExp(`\\b${g.cardType}\\b`, 'i').test(item.card?.typeLine || '')) &&
+      (!g.first || !(Number(cast.all) > 0)) &&
+      (!g.firstTreasure || (!!item.card?.castTreasureMana && !(Number(cast.treasure) > 0))) ? g.count : 0), 0), 0);
+};
+
+// EDHREC cluster 392 — "Instant and sorcery spells you cast have storm."
+// (Prismari, the Inspiration): one storm per permanent printing it.
+export const STORM_GRANT_RE = /^instant and sorcery spells you cast have storm\.?$/i;
+export const stormGrantsFor = (state, item) => {
+  if (item.card?.isAbility || item.card?.isTrigger || (item.card?.isCopy && !item.castFrom)) return 0;
+  if (!/\b(?:instant|sorcery)\b/i.test(item.card?.typeLine || '')) return 0;
+  const grantors = (state[zoneKey(item.controller, 'Battlefield')] || []).filter(c => !c.phasedOut &&
+    String(c.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').some(line => STORM_GRANT_RE.test(line.trim())));
+  if (!grantors.length) return 0;
+  const statics = computeStatics(state);
+  return grantors.filter(c => !hasLostAllAbilities(statics, c)).length;
 };
 
 export const cascadeTriggersFor = (item, granted = 0) => {

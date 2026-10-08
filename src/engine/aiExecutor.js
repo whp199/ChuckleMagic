@@ -26,6 +26,7 @@ import { awakenCostOf, awakenLandCandidates, bestAwakenLand } from './awaken';
 import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from './convert';
 import { graveyardLandPermission, spendGraveyardPermission } from './graveyardPermissions';
 import { colorsSpentBy } from './sunburst';
+import { treasureManaSpent } from './treasureMana';
 import { collectEvidenceMutations } from './evidence';
 import { loyaltyXAtom } from './loyaltyX';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
@@ -759,6 +760,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           card.castManaSpent=payment.manaSpentAmount||0;
           // EDHREC cluster 247 — and the colors it spent (sunburst).
           card.castColorsSpent=colorsSpentBy(payment);
+          // EDHREC cluster 392 — whether a Treasure's mana paid for it (Rain of Riches).
+          delete card.castTreasureMana; if (treasureManaSpent(payment, updated.aiBattlefield)) card.castTreasureMana = true;
           delete card.castManaHasteTurn; delete card.drawnAtTurn;
           if (spentHasteMana(payment, card)) card.castManaHasteTurn = turnOrdinal(updated);
           // EDHREC cluster 274 — the spent-mana riders this spell meets (engine/castRiders.js).

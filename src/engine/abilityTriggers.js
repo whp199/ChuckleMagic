@@ -676,6 +676,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   // it, manaPool.js manaSpentFor); a cast that never said — a bare push, or
   // sandbox mode — reads as unknown, and unknown refuses.
   if (ability.interveningIf.kind === 'noManaSpent') return (ctx.manaSpent ?? ctx.payload?.manaSpent) === false;
+  // EDHREC cluster 392 — Alchemist's Talent: a Treasure's mana paid for the cast.
+  if (ability.interveningIf.kind === 'treasureManaSpent') return (ctx.treasureManaSpent ?? ctx.payload?.treasureManaSpent) === true;
   // EDHREC cluster 61 — the additional-combat gates. Moraug's "if it's your
   // main phase" is the listener's controller's own main phase; Karlach's
   // "first combat phase of the turn" reads the combat ordinal progressPhase

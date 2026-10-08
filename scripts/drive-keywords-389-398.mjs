@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster389';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391'] });
+const t = await openTable({ scenario: 'keywords-389-398', fixtures: ['edhrec-player-locks-389', 'edhrec-prevention-390', 'edhrec-combat-limits-391', 'edhrec-cascade-grants-392'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -85,4 +85,33 @@ try {
   assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Ornithopter')?.counters?.['+1/+1'] || 0), 2, 'two +1/+1 counters');
   await shot('391-oviya');
   console.log("PASS 391b: Oviya, Automech Artisan — the human's Ornithopter enters from their hand with two +1/+1 counters.");
+
+  // 392a — Maelstrom Nexus: the human's first spell this turn, Grizzly Bears,
+  // cascades into Llanowar Elves, which they cast.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Grizzly Bears'], battlefield: ['Maelstrom Nexus'], mana: { G: 2 }, library: ['Forest', 'Llanowar Elves', 'Island', 'Island', 'Island'] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Grizzly Bears')");
+  await t.progress(`p?.kind==='resolutionCast'`, 'the cascade cast');
+  assert.deepEqual((await t.prompt()).cards, ['Llanowar Elves'], 'the cascade offers the Elves');
+  await t.act('chooseModes(0)');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')&&s.playerBattlefield.some(c=>c.name==='Llanowar Elves')`, 'both creatures');
+  s = await t.raw(); t.noFallback(s);
+  await shot('392-maelstrom-nexus');
+  console.log("PASS 392a: Maelstrom Nexus — the human's first spell, Grizzly Bears, cascades into Llanowar Elves.");
+
+  // 392b — Wildsear, Scouring Maw: the human's Pacifism, an enchantment from
+  // their hand, cascades into Llanowar Elves.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Pacifism'], battlefield: ['Wildsear, Scouring Maw'], mana: { W: 1, C: 1 }, library: ['Island', 'Llanowar Elves', 'Island', 'Island', 'Island'] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("cast('Pacifism')");
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`p?.kind==='resolutionCast'`, 'the cascade cast');
+  assert.deepEqual((await t.prompt()).cards, ['Llanowar Elves'], 'the cascade offers the Elves');
+  await t.act('chooseModes(0)');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Pacifism')&&s.playerBattlefield.some(c=>c.name==='Llanowar Elves')`, 'the Aura and the Elves');
+  s = await t.raw(); t.noFallback(s);
+  await shot('392-wildsear');
+  console.log("PASS 392b: Wildsear, Scouring Maw — the human's Pacifism cascades into Llanowar Elves.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

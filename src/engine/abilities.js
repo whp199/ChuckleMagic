@@ -202,7 +202,7 @@ import { manaRetentionOf } from './manaRetention';
 import { FIVE_COLORS } from './chosenMana';
 import { punisherAtomOf, repeatedPunisherOf, perCounterPunisherOf } from './punisherParse';
 import { conditionBranchClause, conditionBranchAbility } from './conditionBranches';
-import { cascadeGrantOf } from './resolutionCast';
+import { cascadeGrantOf, STORM_GRANT_RE } from './resolutionCast';
 export { soleDiscover } from './discover';
 export { nthResolutionVariants } from './nthResolution';
 export { conditionBranchVariants } from './conditionBranches';
@@ -13581,6 +13581,10 @@ const classifyClause = (clause, card, index) => {
   if (cascadeGrantOf(clause)) {
     return { ...base, kind: 'property', property: 'cascadeGrant', effects: [], confidence: 'exact' };
   }
+  // EDHREC cluster 392 — storm granted by a permanent (Prismari): counted at cast (stormGrantsFor).
+  if (STORM_GRANT_RE.test(clause.trim())) {
+    return { ...base, kind: 'property', property: 'stormGrant', effects: [], confidence: 'exact' };
+  }
 
   // EDHREC cluster 311 — Mana Sculpt: Mana Drain's delayed mana, only while
   // its caster controls a Wizard ("the amount of mana spent", read as the
@@ -13998,6 +14002,9 @@ const classifyClause = (clause, card, index) => {
     // if read off the cast event (abilityTriggers.js interveningConditionHolds).
     // EDHREC cluster 144 — or "to cast that spell" (Roiling Vortex).
     const noManaSpent = effectText.match(/^if no mana was spent to cast (?:it|that spell),\s*(.+)$/i);
+    // EDHREC cluster 392 — "if mana from a Treasure was spent to cast it"
+    // (Alchemist's Talent): the cast event's `treasureManaSpent` (engine/treasureMana.js).
+    const treasureSpent = effectText.match(/^if mana from a treasure was spent to cast (?:it|that spell),\s*(.+)$/i);
     // EDHREC cluster 61 — the additional-combat gates: Moraug's "if it's your
     // main phase", Karlach's "if it's the first combat phase of the turn" and
     // Scourge of the Throne's "if it's attacking the player with the most
@@ -14062,7 +14069,7 @@ const classifyClause = (clause, card, index) => {
     const giftIf = bargainEntry && (namesCard(bargainEntry[1], card) || /^this (?:equipment|aura|vehicle)$/i.test(bargainEntry[1])) && !hiddenIf
       ? effectText.match(/^if the gift was promised,\s*(.+)$/i) : null;
     let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
-      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
+      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 252 — "Whenever this creature becomes blocked by a
@@ -14270,6 +14277,7 @@ const classifyClause = (clause, card, index) => {
       ...(landComparison ? { interveningIf: { kind: 'subjectHasMoreLands' } } : {}),
       ...(monarchCondition ? { interveningIf: { kind: 'isMonarch' } } : {}),
       ...(noManaSpent ? { interveningIf: { kind: 'noManaSpent' } } : {}),
+      ...(treasureSpent ? { interveningIf: { kind: 'treasureManaSpent' } } : {}),
       ...(mainPhaseCondition ? { interveningIf: { kind: 'yourMainPhase' } } : {}),
       ...(firstCombatCondition ? { interveningIf: { kind: 'firstCombatOfTurn' } } : {}),
       ...(mostLifeCondition ? { interveningIf: { kind: 'attackingMostLife', ...(/^if no opponent/i.test(effectText) ? { opponentsOnly: true } : {}) } } : {}),
