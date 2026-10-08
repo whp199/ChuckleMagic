@@ -15,6 +15,8 @@ import { finishBlockDeclarations } from './combatDeclarations';
 import {computeStatics,effectiveStats} from './statics';
 import {isLifeLocked} from './playerProtection';
 import {getStats,hasKeywordWithStatics} from '../services/rules';
+// EDHREC cluster 399 — the keywords a combat batch trigger may ask its attackers for.
+const BATCH_KEYWORDS = ['trample', 'flying', 'deathtouch', 'lifelink', 'menace', 'haste', 'vigilance', 'first strike', 'double strike'];
 import {validDamageAssignments,lethalAssignment} from './combatDistribution';
 import {combatHasFirstStrike,strikesInCombatStep} from '../services/combat';
 import {registerResumer} from './resumers';
@@ -192,9 +194,14 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     // batch trigger ("one or more face-down creatures you control", Yarus).
     // EDHREC cluster 301 — with each one's power as it dealt the damage (Tifa's "power 7 or greater").
     const powerState = batch.beforeBattlefieldState || batch.state;
-    const attackers = batch.playerDamageByAttacker.filter(p => p.attackerSeat === attackerSeat && p.defenderSeat === defenderSeat)
-      .map(p => ({ ...p.attacker, combatPower: effectiveStats(powerState, p.attacker).power }));
-    const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat, payload: { defender: defenderSeat, attackers } },
+    // EDHREC cluster 399 — and each one's combat keywords ("… with trample",
+    // Quartzwood Crasher), and the damage they dealt that player together.
+    const keywordMap = computeStatics(powerState);
+    const hits = batch.playerDamageByAttacker.filter(p => p.attackerSeat === attackerSeat && p.defenderSeat === defenderSeat);
+    const attackers = hits.map(p => ({ ...p.attacker, combatPower: effectiveStats(powerState, p.attacker).power,
+      combatKeywords: BATCH_KEYWORDS.filter(k => hasKeywordWithStatics(p.attacker, k, keywordMap)), combatDamage: Math.max(0, Number(p.amount) || 0) }));
+    const amount = hits.reduce((n, p) => n + Math.max(0, Number(p.amount) || 0), 0);
+    const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat, payload: { defender: defenderSeat, attackers, amount } },
       { ...ctx,tokensData, eventBattlefieldState:batch.beforeBattlefieldState });
     next = res.state;
     res.fired.forEach(n => ctx.onTrigger?.(`Combat damage: "${n}" trigger resolves.`));

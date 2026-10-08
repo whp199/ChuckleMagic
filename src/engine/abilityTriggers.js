@@ -341,6 +341,9 @@ export const combatBatchQualifierHolds = (trigger, attackers) => {
   // damage to a player" (Tifa, Martial Artist): the power as the damage was dealt.
   const powered = String(trigger || '').match(/^whenever one or more creatures you control with power (\d+) or greater deal combat damage to a player/i);
   if (powered && Array.isArray(attackers)) return attackers.some(a => Number(a.combatPower ?? a.power) >= Number(powered[1]));
+  // EDHREC cluster 399 — "… you control with trample deal combat damage to a player" (Quartzwood Crasher).
+  const keyworded = String(trigger || '').match(/^whenever one or more creatures you control with (trample|flying|deathtouch|lifelink|menace|haste|vigilance|first strike|double strike) deal combat damage to a player/i);
+  if (keyworded && Array.isArray(attackers)) return attackers.some(a => (a.combatKeywords || []).includes(keyworded[1].toLowerCase()));
   const m = String(trigger || '').match(/^whenever one or more (.+?) you control deal combat damage to a player/i);
   if (!m || !Array.isArray(attackers)) return true;
   const words = m[1].toLowerCase().split(/\s+/).filter(w => !/^(?:creatures?|other)$/.test(w));

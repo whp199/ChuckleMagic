@@ -62,6 +62,20 @@ export const qualifyingAttacks = (shape, payload, self = null) => (payload?.atta
   (!shape.selfOrCommander || a.cardId === self?.instanceId || a.isCommander) &&
   (!shape.otherLegendary || (a.legendary && a.cardId !== self?.instanceId)));
 
+// EDHREC cluster 399 — does a combat batch's attacker answer its trigger's
+// "one or more <creatures> you control [with <keyword>]"? (A leaf copy of
+// abilityTriggers.js combatBatchQualifierHolds' reading, per attacker.)
+const batchAttackerNamed = (trigger, a) => {
+  const t = String(trigger || '');
+  const keyword = t.match(/^whenever one or more creatures you control with ([a-z ]+?) deal combat damage/i);
+  if (keyword) return (a.combatKeywords || []).includes(keyword[1].toLowerCase());
+  const m = t.match(/^whenever one or more (.+?) you control deal combat damage/i);
+  if (!m) return true;
+  const words = m[1].toLowerCase().split(/\s+/).filter(w => !/^(?:creatures?|other)$/.test(w));
+  const typeWord = w => [w, w.replace(/s$/, ''), w.replace(/ves$/, 'f')].some(x => new RegExp(`\\b${x}\\b`, 'i').test(a.typeLine || ''));
+  return words.every(w => w === 'face-down' ? !!(a.faceDown && a.faceDownFront) : /^tokens?$/.test(w) ? !!a.isToken : /^nontoken$/.test(w) ? !a.isToken : typeWord(w));
+};
+
 export const eventAmountOf = (eventType, payload = {}, ability = null) => {
   const p = payload || {};
   switch (eventType) {
@@ -70,6 +84,13 @@ export const eventAmountOf = (eventType, payload = {}, ability = null) => {
       return shape?.counts ? qualifyingAttacks(shape, p).length : null;
     }
     case 'lifeLost': return finite(p.lifeLost);
+    // EDHREC cluster 399 — the damage a combat batch dealt that player, by
+    // "those creatures": the attackers the trigger names (Quartzwood
+    // Crasher's tramplers, Broodcaller Scourge's Dragons).
+    case 'combatDamageBatch': {
+      const named = Array.isArray(p.attackers) ? p.attackers.filter(a => batchAttackerNamed(ability?.trigger, a)) : null;
+      return named && named.every(a => Number.isFinite(a.combatDamage)) ? named.reduce((n, a) => n + a.combatDamage, 0) : finite(p.amount);
+    }
     // EDHREC cluster 215 — the X of the monstrosity that made it monstrous.
     case 'becameMonstrous': return finite(p.amount);
     case 'lifeGained': return finite(p.lifeGained);

@@ -395,6 +395,9 @@ export const parseXDescriptor = (definition) => {
     const of = parseXDescriptor(plus[2]);
     return of && Number.isFinite(toCount(plus[1])) ? { kind: 'plus', of, n: toCount(plus[1]) } : null;
   }
+  // EDHREC cluster 399 — "the amount of damage those creatures dealt to that
+  // player" (Quartzwood Crasher): the combat batch's damage.
+  if (/^the amount of damage (?:those creatures|they) dealt to that player$/i.test(t)) return { kind: 'eventAmount' };
   // EDHREC cluster 397 — "the number of creatures you control plus the number
   // of planeswalkers you control" (Ajani, Strength of the Pride): a sum.
   const sum = t.match(/^(the number of .+?) plus (the number of .+)$/i);
@@ -2564,12 +2567,13 @@ const EFFECT_TEMPLATES = [
   // lands you control"), read at resolution by putCandidates.
   {
     // EDHREC cluster 350 — "… onto the battlefield tapped and attacking" (Ilharg, the Raze-Boar).
-    re: /^put an? ((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) card( with mana value less than or equal to the number of lands you control)? from your hand onto the battlefield( tapped and attacking| tapped)?\.?$/i,
+    // EDHREC cluster 399 — and "… less than or equal to that damage" (Broodcaller Scourge): the trigger's event amount.
+    re: /^put an? ((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) card( with mana value less than or equal to (?:the number of lands you control|that damage))? from your hand onto the battlefield( tapped and attacking| tapped)?\.?$/i,
     build: (m) => {
       const types = m[1].split(/[,\s]+/).map(w => w.toLowerCase())
         .filter(w => w && w !== 'or' && w !== 'a' && w !== 'an');
       if (types.length === 0) return { kind: 'unparsed' };
-      return { kind: 'putFromHand', types, tapped: !!m[3], ...(/attacking/i.test(m[3] || '') ? { attacking: true } : {}), ...(m[2] ? { mvMax: 'landsYouControl' } : {}) };
+      return { kind: 'putFromHand', types, tapped: !!m[3], ...(/attacking/i.test(m[3] || '') ? { attacking: true } : {}), ...(m[2] ? { mvMax: /that damage/i.test(m[2]) ? 'eventAmount' : 'landsYouControl' } : {}) };
     }
   },
   // EDHREC cluster 150 — puts of SEVERAL cards, or by other players: "put any
@@ -3205,8 +3209,9 @@ const EFFECT_TEMPLATES = [
   // "they" is the damaged creature's controller and not necessarily this
   // ability's controller, and guessing that wrong hands a card to the wrong side.
   {
-    re: /^(?:you may )?play (?:that card|those cards) for as long as (?:it remains|they remain) exiled\.?$/i,
-    build: () => ({ kind: 'playExiledUnbounded', verb: 'play' })
+    // EDHREC cluster 399 — and CAST (Rev, Tithe Extractor): no lands.
+    re: /^(?:you may )?(play|cast) (?:that card|those cards) for as long as (?:it remains|they remain) exiled\.?$/i,
+    build: (m) => ({ kind: 'playExiledUnbounded', verb: m[1].toLowerCase() === 'cast' ? 'cast' : 'play' })
   },
   {
     re: /^exile cards equal to its power from the top of its owner's library\.?$/i,
@@ -10109,6 +10114,12 @@ const parseSentence = (sentence, depth = 0) => {
   // mana value X." — the activation's X, matched exactly.
   { const exactX = sentence.match(/^destroy (?:each|all) (artifact|creature|enchantment)s? with mana value X\.?$/i);
     if (exactX) return [{ kind: 'wipe', filter: exactX[1].toLowerCase(), side: 'both', mvExact: 'X', xFrom: { kind: 'activationX' }, raw: sentence }]; }
+  // EDHREC cluster 399 — Orochi Soul-Reaver: "create a Treasure token and
+  // manifest the top card of that player's library" — the damaged player's
+  // library, manifested under the trigger's controller.
+  { const orochi = sentence.match(/^(create an? .+? tokens?) and manifest the top card of that player['’]s library\.?$/i);
+    const mint = orochi ? parseSentence(orochi[1], depth + 1) : null;
+    if (mint?.length === 1 && mint[0].kind === 'token') return [mint[0], { kind: 'manifestTop', count: 1, cloak: false, fromThatPlayer: true, raw: sentence }]; }
   // EDHREC cluster 397 — Ioreth of the Healing House: "Untap two other
   // target legendary creatures." — the counted-target session, the source excluded.
   { const ioreth = sentence.match(/^untap (two|three|four|\d+) other target legendary creatures\.?$/i);
@@ -10410,7 +10421,10 @@ const parseSentence = (sentence, depth = 0) => {
   // the damaged player's top card, whose window ("Until end of turn, you may
   // cast that card") is the next sentence's playExiledWindow. Served whole by
   // the damaged-player impulse rung (resolution.js).
-  const treasureAndExile = sentence.match(/^(create (?:a|an|one|two|three|\d+) [^.]+? tokens?) and exile the top card of that player'?s library\.?$/i);
+  // EDHREC cluster 399 — "…, then look at the top card of that player's
+  // library and exile it face down" (Rev, Tithe Extractor). DECLARED LIMIT:
+  // exiled face up, as Gonti's is.
+  const treasureAndExile = sentence.match(/^(create (?:a|an|one|two|three|\d+) [^.]+? tokens?)(?: and exile the top card of that player'?s library|, then look at the top card of that player'?s library and exile it face down)\.?$/i);
   if (treasureAndExile) {
     const tokens = parseSentence(treasureAndExile[1], depth + 1);
     if (tokens.some(a => a.kind !== 'token')) return [{ kind: 'unparsed', raw: sentence }];
@@ -19029,14 +19043,17 @@ export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) ||
  * damaged player off the trigger payload, which no inline emitter can see.
  */
 export const soleDamagedPlayerImpulse = (ability) => {
-  if (ability?.kind !== 'triggered' || !/deals combat damage to a player\b/i.test(ability.trigger || '')) return null;
+  // EDHREC cluster 399 — and the batch's "one or more creatures … deal" (Rev, Tithe Extractor).
+  if (ability?.kind !== 'triggered' || !/deals? combat damage to a player\b/i.test(ability.trigger || '')) return null;
   const effects = ability.effects || [];
   const at = effects.findIndex(e => e.kind === 'exileTopThatPlayer');
-  if (at < 0 || effects.length !== at + 2 || effects[at + 1].kind !== 'playExiledWindow') return null;
+  // EDHREC cluster 399 — or "for as long as it remains exiled" (Rev, Tithe Extractor).
+  if (at < 0 || effects.length !== at + 2 || !['playExiledWindow', 'playExiledUnbounded'].includes(effects[at + 1].kind)) return null;
   const tokens = effects.slice(0, at);
   if (tokens.some(e => e.kind !== 'token')) return null;
   const window = effects[at + 1];
-  return { tokens, amount: effects[at].amount || 1, verb: window.verb || 'cast', duration: window.duration || 'endOfTurn', free: !!window.free };
+  return { tokens, amount: effects[at].amount || 1, verb: window.verb || 'cast',
+    duration: window.kind === 'playExiledUnbounded' ? 'unbounded' : (window.duration || 'endOfTurn'), free: !!window.free };
 };
 
 export const enchantedAttackReward = ability => ability?.kind === 'triggered' && ability.playerAttack === 'enchanted' &&
@@ -20831,7 +20848,10 @@ export const toMutations = (ability, ctx = {}) => {
         if (!state) break;
         const seat = e.who ? sideFor(e) : asSeat(controller, 'ai');
         if (!seat) break;
-        const top = (state[zoneKey(seat, 'Library')] || []).slice(0, Math.max(0, e.count || 1));
+        // EDHREC cluster 399 — Orochi Soul-Reaver: the top of the damaged player's library, under this controller.
+        const librarySeat = e.fromThatPlayer ? (typeof ctx.defender === 'string' && liveSeats(state).includes(ctx.defender) ? ctx.defender : null) : seat;
+        if (!librarySeat) break;
+        const top = (state[zoneKey(librarySeat, 'Library')] || []).slice(0, Math.max(0, e.count || 1));
         top.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: seat, manifest: e.cloak ? 'cloak' : 'manifest' }));
         break;
       }

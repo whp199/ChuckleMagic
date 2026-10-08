@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.80.0: cluster 399 — Combat damage payoffs
+(2026-10-08).** [The milestone](milestones/edhrec-combat-payoffs-399.md):
+Quartzwood Crasher makes a token the size of its tramplers' damage,
+Broodcaller Scourge puts a permanent card up to its Dragons' damage, Orochi
+Soul-Reaver manifests the damaged player's top card, and Rev, Tithe Extractor
+exiles it to cast while it remains exiled. Top 3,000 2,813 → 2,814 executable,
+5,558 → 5,560 served rows; top 5,000 4,470 → 4,472 and 9,033 → 9,037. 16,826
+passing tests plus one expected failure across 956 files; the browser drive
+and a four-seat Practice game (75 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 400.
+
 **Release 0.80.0 — Survivors and Shields (2026-10-08).** [The release
 notes](milestones/survivors-and-shields-0800.md): clusters 389 (player locks
 and exchanges), 390 (prevention shields), 391 (attack and block restrictions),

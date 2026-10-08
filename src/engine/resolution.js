@@ -2871,7 +2871,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // EDHREC cluster 150 — Kodama of the East Tree: capped by the mana value
     // of the permanent whose entry fired it (its object as it entered).
     const subject = item.triggerContext?.subject || item.triggerContext?.subjectLastKnown;
-    const putShape = printedPut.mvMax === 'subjectMv'
+    // EDHREC cluster 399 — Broodcaller Scourge: no costlier than the damage that fired it.
+    const putShape = printedPut.mvMax === 'eventAmount'
+      ? { ...printedPut, mvCap: Math.max(0, Number(eventAmountOf(item.triggerContext?.eventType, item.triggerContext?.payload, card.ability)) || 0) }
+      : printedPut.mvMax === 'subjectMv'
       ? { ...printedPut, mvCap: Math.max(0, Number(subject?.cmc) || 0) } : printedPut;
     const types = (putShape.types || []).map(t => String(t).toLowerCase());
     const legal = putCandidates(state, controller, putShape);
@@ -6902,11 +6905,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
           `[Trigger] "${original.name}": the damaged player has left the game — nothing is exiled.`] }, riders, controller, { ...ctx, resolvingCard: card }) };
       }
+      // EDHREC cluster 399 — "for as long as it remains exiled" (Rev): no clock.
       const exile = { type: 'EXILE_TOP', from: defender, amount: shape.amount, castPermission: {
         by: controller, maxMv: null, free: shape.free, includeLands: shape.verb === 'play', sourceName: original.name,
-        expiresAfterTurn: windowExpiry(state, controller, shape.duration) } };
+        ...(shape.duration === 'unbounded' ? {} : { expiresAfterTurn: windowExpiry(state, controller, shape.duration) }) } };
       const next = applyMutations({ ...popped, logHistory: [...popped.logHistory,
-        `[Trigger] "${original.name}": ${labelFor(controller)} exiles the top card of ${labelFor(defender)}'s library and may ${shape.verb} it ${shape.duration === 'endOfTurn' ? 'this turn' : 'until the end of its next turn'}.`] },
+        `[Trigger] "${original.name}": ${labelFor(controller)} exiles the top card of ${labelFor(defender)}'s library and may ${shape.verb} it ${shape.duration === 'endOfTurn' ? 'this turn' : shape.duration === 'unbounded' ? 'for as long as it remains exiled' : 'until the end of its next turn'}.`] },
         [...riders, exile], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
