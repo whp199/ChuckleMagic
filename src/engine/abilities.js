@@ -11225,6 +11225,9 @@ export const parseEffectAtoms = (right) => {
     const bounce = parseEffectAtoms("Return two target creatures to their owners' hands");
     if (bounce.length === 1 && bounce[0].kind === 'fixedTargets') return [{ ...bounce[0], distinctControllers: true, raw: wholeText }];
   }
+  // EDHREC cluster 432 — Eerie Ultimatum (engine/distinctReturn.js).
+  if (/^return any number of permanent cards with different names from your graveyard to the battlefield\.?$/i.test(wholeText))
+    return [{ kind: 'distinctReturn', raw: wholeText }];
   // EDHREC cluster 431 — Patriarch's Bidding (engine/typeBidding.js).
   if (/^each player chooses a creature type\. Each player returns all creature cards of a type chosen this way from their graveyard to the battlefield\.?$/i.test(wholeText))
     return [{ kind: 'typeBidding', raw: wholeText }];
@@ -17122,6 +17125,8 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length === 1 && soleDiscover(abilities[0])) return abilities;
   // EDHREC cluster 413 — a divided-damage spell escapes for its announced session.
   if (spellDivisionShapeOf(abilities)) return abilities;
+  // EDHREC cluster 432 — and Eerie Ultimatum's pick (engine/distinctReturn.js).
+  if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'distinctReturn') return abilities;
   // EDHREC cluster 431 — and Patriarch's Bidding's choices (engine/typeBidding.js).
   if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'typeBidding') return abilities;
   // EDHREC cluster 420 — and Ad Nauseam's loop (engine/adNauseam.js).

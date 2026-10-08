@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.83.0: cluster 432 — Different names
+(2026-10-08).** [The milestone](milestones/edhrec-distinct-432.md): Eerie
+Ultimatum returns permanent cards with different names. Top 3,000 2,846 →
+2,847 executable, 5,614 → 5,615 served rows; top 5,000 4,520 → 4,521 and 9,127
+→ 9,128. 17,158 passing tests plus one expected failure across 989 files; the
+browser drive and a four-seat Practice game (280 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 433.
+
 **Development checkpoint after 0.83.0: cluster 431 — Creature types bid
 (2026-10-08).** [The milestone](milestones/edhrec-bidding-431.md): Patriarch's
 Bidding asks every player for a creature type and returns them all. Top 3,000

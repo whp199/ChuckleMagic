@@ -261,6 +261,7 @@ import { numberWipeShape, resolveNumberWipe } from './numberChoice';
 import { adNauseamShape, resolveAdNauseam } from './adNauseam';
 import { resolveEachPlayerCounters } from './eachPlayerCounters';
 import { resolveTypeBidding } from './typeBidding';
+import { resolveDistinctReturn } from './distinctReturn';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
 // 0.7.19 — EVERY roll site in this file goes through performRoll, the table
@@ -2622,6 +2623,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 427 — each player's counters (Agitator Ant, Orzhov Advokist).
   if (card.isTrigger && card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'eachPlayerCounters')
     return resolveEachPlayerCounters(state, item, card.ability.effects[0], ctx);
+  // EDHREC cluster 432 — Eerie Ultimatum: the cards with different names, chosen as it resolves.
+  if (!card.isTrigger && !card.isAbility && compiledSpellEffects(card).length === 1 && compiledSpellEffects(card)[0].effects?.[0]?.kind === 'distinctReturn')
+    return resolveDistinctReturn(state, item, ctx);
   // EDHREC cluster 431 — Patriarch's Bidding: every player's type, then the returns.
   if (!card.isTrigger && !card.isAbility && compiledSpellEffects(card).length === 1 && compiledSpellEffects(card)[0].effects?.[0]?.kind === 'typeBidding')
     return resolveTypeBidding(state, item, ctx);

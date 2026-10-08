@@ -796,6 +796,8 @@ const classify = (card, engine) => {
     if (engine.abilities.spellDivisionShape?.(card)) return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 417 — the chosen-number wipe (Expel the Interlopers).
     if (compiled.length === 1 && compiled[0].effects?.length === 1 && compiled[0].effects[0].kind === 'chooseNumberWipe') return { bucket: 'spellExecutes', executable: true };
+    // EDHREC cluster 432 — Eerie Ultimatum (engine/distinctReturn.js).
+    if (compiled.length === 1 && compiled[0].effects?.length === 1 && compiled[0].effects[0].kind === 'distinctReturn') return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 431 — Patriarch's Bidding (engine/typeBidding.js).
     if (compiled.length === 1 && compiled[0].effects?.length === 1 && compiled[0].effects[0].kind === 'typeBidding') return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 420 — Ad Nauseam's repeated reveal (engine/adNauseam.js).
@@ -1521,6 +1523,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && (a.effects || []).some(e => e.kind === 'dividedDamage') && A.spellDivisionShape?.(card)) return {text,served:true,by:'announced targets'};
     // EDHREC cluster 417 — a number chosen as the spell resolves (engine/numberChoice.js).
     if (a.kind === 'spell' && (a.effects || []).length === 1 && a.effects[0].kind === 'chooseNumberWipe' && A.compiledSpellEffects(card).length === 1) return {text,served:true,by:'decision'};
+    // EDHREC cluster 432 — the cards with different names, picked as it resolves (engine/distinctReturn.js).
+    if (a.kind === 'spell' && (a.effects || []).length === 1 && a.effects[0].kind === 'distinctReturn' && A.compiledSpellEffects(card).length === 1) return {text,served:true,by:'decision'};
     // EDHREC cluster 431 — every player's creature type, asked in turn order (engine/typeBidding.js).
     if (a.kind === 'spell' && (a.effects || []).length === 1 && a.effects[0].kind === 'typeBidding' && A.compiledSpellEffects(card).length === 1) return {text,served:true,by:'decision'};
     // EDHREC cluster 420 — Ad Nauseam's repeat, asked a round at a time (engine/adNauseam.js).
