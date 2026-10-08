@@ -283,7 +283,8 @@ const EVENT_PATTERNS = [
   // firing exact by construction. Ahead of the singular rule, which cannot
   // see "die".
   [/\bwhenever one or more[^,]*\bdie\b/i, 'dies'],
-  [/\bdies\b|is put into a graveyard from the battlefield/i, 'dies'],
+  // EDHREC cluster 403 — "is put into your graveyard from the battlefield" (Nim Deathmantle) too.
+  [/\bdies\b|is put into (?:a|your) graveyard from the battlefield/i, 'dies'],
   // EDHREC cluster 310 — "Whenever a permanent you control is put into a
   // graveyard" (Aetherworks Marvel): a permanent goes there only from the
   // battlefield, so it is the same leaving.

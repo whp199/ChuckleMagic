@@ -531,7 +531,10 @@ const observesDies = (listener, listenerController, event, state) => {
     .split('\n').map(stripReminder).filter(line=>line&&!HOST_DEPARTURE_RETURN.test(line.split(',')[0])).join('\n')
     // EDHREC cluster 310 — "a permanent you control is put into a graveyard"
     // (Aetherworks Marvel): a permanent gets there only from the battlefield.
-    .replace(/\b(permanents? you control (?:is|are) put into a graveyard)(?! from)/gi, '$1 from the battlefield');
+    .replace(/\b(permanents? you control (?:is|are) put into a graveyard)(?! from)/gi, '$1 from the battlefield')
+    // EDHREC cluster 403 — "is put into your graveyard from the battlefield"
+    // (Nim Deathmantle, Nether Traitor) is the death of a card its listener owns.
+    .replace(/\b(is|are) put into your graveyard from the battlefield\b/gi, 'you own $1 put into a graveyard from the battlefield');
   // 0.7.4 T4 — "is put into a graveyard from the battlefield" IS the dies
   // event in its long templating (the trigger classifier has said so at
   // abilityTriggers.js since 0.6.x; this gate never did). Marionette
@@ -634,6 +637,9 @@ const observesDies = (listener, listenerController, event, state) => {
   const sameSide = event.controller === listenerController;
   if (condition.includes('an opponent controls') && sameSide) return false;
   if (condition.includes('you control') && !sameSide) return false;
+  // EDHREC cluster 403 — "another creature you own dies" (Athreos, God of
+  // Passage), and a card put into its owner's graveyard: the listener's own.
+  if (/\byou own\b/.test(condition) && event.subject && ownerOf(event.subject, event.controller) !== listenerController) return false;
   // 0.6.0 E11b review — the bus now reports every permanent's
   // battlefield→graveyard move, so a listener that names a TYPE must not
   // wake for another ("whenever another CREATURE dies" vs a Sol Ring).

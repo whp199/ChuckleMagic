@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.80.0: cluster 403 — Deaths at a price
+(2026-10-08).** [The milestone](milestones/edhrec-death-prices-403.md):
+Athreos, God of Passage returns its controller's creature unless the target
+opponent pays 3 life, Meathook Massacre II returns a creature with a finality
+counter for 3 life and takes an opponent's unless they pay, Nim Deathmantle
+returns a creature for {4} with itself attached, and Nether Traitor returns
+from its graveyard for {B}. Top 3,000 2,818 → 2,820 executable, 5,565 → 5,567
+served rows; top 5,000 4,481 → 4,483 and 9,051 → 9,056. 16,908 passing tests
+plus one expected failure across 960 files; the browser drive and a four-seat
+Practice game (138 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 404.
+
 **Development checkpoint after 0.80.0: cluster 402 — Offers (2026-10-08).**
 [The milestone](milestones/edhrec-offers-402.md): Professor Onyx's −8 makes
 each opponent discard or lose 3 life seven times, Rakdos, Patron of Chaos

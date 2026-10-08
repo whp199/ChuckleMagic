@@ -48,12 +48,15 @@ export const punisherAtomOf = (sentence) => {
   // EDHREC cluster 402 — "draw a card unless target opponent sacrifices a
   // creature of their choice or pays 3 life" (Indulgent Tormentor): the
   // controller's cards are what the player gives by declining.
-  const draws = s.match(/^draw (a|one|two|three) cards? unless (target opponent|target player|each opponent) (.+)$/i);
+  // EDHREC cluster 403 — or the card that died, returned to its controller's
+  // hand: "return it to your hand unless target opponent pays 3 life"
+  // (Athreos, God of Passage).
+  const draws = s.match(/^(?:draw (a|one|two|three) cards?|(return it to your hand)) unless (target opponent|target player|each opponent) (.+)$/i);
   if (draws) {
-    const options = draws[3].split(/\s+or\s+/i).map(optionOf), who = draws[2].toLowerCase();
-    if (!options.length || options.some(o => !o) || !num(draws[1])) return null;
+    const options = draws[4].split(/\s+or\s+/i).map(optionOf), who = draws[3].toLowerCase();
+    if (!options.length || options.some(o => !o) || (!draws[2] && !num(draws[1]))) return null;
     return { kind: 'punisher', who: who === 'each opponent' ? 'eachOpponent' : 'target', ...(who === 'target opponent' ? { opponentOnly: true } : {}),
-      ...(who.startsWith('target') ? { target: who } : {}), reward: { draw: num(draws[1]) }, options };
+      ...(who.startsWith('target') ? { target: who } : {}), reward: draws[2] ? { returnSubject: 'hand' } : { draw: num(draws[1]) }, options };
   }
   const loses = s.match(/^(each opponent|target player|target opponent|that player) loses? (\d+) life unless (?:they|that player) (.+)$/i);
   const deals = !loses && s.match(/^(?:~|it|this \w+|[A-Z][\w' ,-]*?) deals (\d+) damage to (that player|each opponent) unless (?:they|that player) (.+)$/);
@@ -93,18 +96,21 @@ export const perCounterPunisherOf = (sentence) => {
  */
 export const offeredPunisherOf = (wholeText) => {
   const s = String(wholeText || '').trim().replace(/\.$/, '');
-  const m = s.match(/^(each opponent|target opponent|target player) may (.+?)\. (?:If they don['’]t, (?:they lose (\d+) life|you draw (a|one|two|three) cards?)|Each opponent who doesn['’]t loses (\d+) life for each ((?:instant|sorcery|creature|artifact|enchantment|land)(?: and (?:instant|sorcery|creature|artifact|enchantment|land))*) card in your graveyard)(?:\. Repeat this process (\w+) more times)?$/i);
+  const m = s.match(/^(each opponent|target opponent|target player|they) may (.+?)\. (?:If they don['’]t, (?:they lose (\d+) life|you draw (a|one|two|three) cards?|(return that card under your control with a finality counter on it))|Each opponent who doesn['’]t loses (\d+) life for each ((?:instant|sorcery|creature|artifact|enchantment|land)(?: and (?:instant|sorcery|creature|artifact|enchantment|land))*) card in your graveyard)(?:\. Repeat this process (\w+) more times)?$/i);
   if (!m) return null;
   const who = m[1].toLowerCase(), options = m[2].split(/\s+or\s+/i).map(optionOf);
-  if (!options.length || options.some(o => !o) || (m[5] && who !== 'each opponent')) return null;
-  const more = m[7] ? num(m[7]) : 0;
-  if (m[7] && !more) return null;
+  if (!options.length || options.some(o => !o) || (m[6] && who !== 'each opponent')) return null;
+  const more = m[8] ? num(m[8]) : 0;
+  if (m[8] && !more) return null;
   return {
     kind: 'punisher',
-    who: who === 'each opponent' ? 'eachOpponent' : 'target',
+    // EDHREC cluster 403 — "they": the player the event named (Meathook Massacre II's dying creature's controller).
+    who: who === 'each opponent' ? 'eachOpponent' : who === 'they' ? 'subjectController' : 'target',
     ...(who === 'target opponent' ? { opponentOnly: true } : {}),
     ...(who.startsWith('target') ? { target: who } : {}),
-    ...(m[3] ? { life: Number(m[3]) } : m[4] ? { reward: { draw: num(m[4]) } } : { lifePer: { per: Number(m[5]), types: m[6].toLowerCase().split(/\s+and\s+/) } }),
+    ...(m[3] ? { life: Number(m[3]) } : m[4] ? { reward: { draw: num(m[4]) } }
+      : m[5] ? { reward: { returnSubject: 'battlefield', underYourControl: true, entryCounters: { finality: 1 } } }
+      : { lifePer: { per: Number(m[6]), types: m[7].toLowerCase().split(/\s+and\s+/) } }),
     options,
     ...(more ? { repeat: { times: 1 + more } } : {})
   };

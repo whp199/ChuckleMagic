@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster399';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402'] });
+const t = await openTable({ scenario: 'keywords-399-408', fixtures: ['edhrec-combat-payoffs-399', 'edhrec-attack-triggers-400', 'edhrec-zone-puts-401', 'edhrec-offers-402', 'edhrec-death-prices-403'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -134,5 +134,36 @@ try {
   assert.ok(s.playerBattlefield.some(c => c.name === 'Island') && s.playerBattlefield.some(c => c.name === 'Serra Angel'), 'the Serra Angel and Island stay');
   assert.equal(s.aiHand.length, 0, 'AI drew nothing');
   console.log("PASS 402b: Rakdos, Patron of Chaos — targeted at an engine seat's end step, the human picks their Grizzly Bears and Hill Giant to sacrifice and AI draws nothing.");
+
+  // 403a — Athreos, God of Passage: the human Bolts their own Grizzly Bears;
+  // AI, the opponent they target at 12 life, won't pay 3 life, so the Bears
+  // return to the human's hand.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Athreos, God of Passage', 'Grizzly Bears'], mana: { R: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [], life: 12 } });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`p?.kind==='zoneTarget'&&/Athreos/.test(p.card||'')`, "Athreos's target opponent");
+  await t.act('zoneTarget("AI")');
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Grizzly Bears')`, 'the Bears returned');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, 12, 'AI paid no life');
+  await shot('403-athreos');
+  console.log("PASS 403a: Athreos, God of Passage — the human's Grizzly Bears die, AI at 12 life won't pay 3, and the Bears return to the human's hand.");
+
+  // 403b — Meathook Massacre II: the human Bolts AI's Grizzly Bears; AI at
+  // 12 life won't pay 3 life, so the Bears come back under the human's
+  // control with a finality counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Meathook Massacre II'], mana: { R: 1 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'], life: 12 } });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Grizzly Bears', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears taken');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').counters?.finality, 1, 'a finality counter');
+  assert.equal(s.aiLife, 12, 'AI paid no life');
+  await shot('403-meathook-massacre-ii');
+  console.log("PASS 403b: Meathook Massacre II — AI's Grizzly Bears die and, unpaid for, return under the human's control with a finality counter.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

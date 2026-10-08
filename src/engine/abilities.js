@@ -5274,6 +5274,18 @@ const EFFECT_TEMPLATES = [
     re: /^return that card to the battlefield under your control\.?$/i,
     build: () => ({kind:'returnDepartedBattlefield'})
   },
+  // EDHREC cluster 403 — the card whose death triggered this, back from its
+  // graveyard: "return that card under your control with a finality counter
+  // on it" (Meathook Massacre II), "return that card to the battlefield and
+  // attach this Equipment to it" (Nim Deathmantle).
+  {
+    re: /^return that card under your control with a finality counter on it\.?$/i,
+    build: () => ({ kind: 'returnSubjectFromGraveyard', underYourControl: true, entryCounters: { finality: 1 } })
+  },
+  {
+    re: /^return that card to the battlefield and attach this Equipment to it\.?$/i,
+    build: () => ({ kind: 'returnSubjectFromGraveyard', attachSource: true })
+  },
   {
     re: /^return it to its owner'?s hand\.?$/i,
     build: () => ({kind:'returnSubjectHand'})
@@ -24108,6 +24120,20 @@ export const toMutations = (ability, ctx = {}) => {
         const seat = live.attackingPlayer || (typeof ctx.defender === 'string' ? ctx.defender : null);
         if (walker) out.push({ type: 'DAMAGE_CREATURE', cardId: walker.instanceId, amount: power, sourceCard: live });
         else if (seat && seatsOf(state).includes(seat) && !isEliminated(state, seat)) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -power, isDamage: true, sourceCard: live });
+        break;
+      }
+      // EDHREC cluster 403 — the card whose death triggered this, from its
+      // graveyard: under the ability's controller with a finality counter
+      // (Meathook Massacre II), or under its owner with the source attached
+      // (Nim Deathmantle).
+      case 'returnSubjectFromGraveyard': {
+        const id = ctx.subject?.instanceId;
+        const yardSeat = id && state ? seatsOf(state).find(s => (state[zoneKey(s, 'Graveyard')] || []).some(c => c.instanceId === id)) : null;
+        if (!yardSeat) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The trigger'}: that card is no longer in a graveyard.` }); break; }
+        const inYard = state[zoneKey(yardSeat, 'Graveyard')].find(c => c.instanceId === id);
+        out.push({ type: 'MOVE_CARD', cardId: id, to: 'battlefield', controller: e.underYourControl ? asSeat(controller, 'ai') : ownerOf(inYard, yardSeat),
+          ...(e.entryCounters ? { entryCounters: { ...e.entryCounters } } : {}) });
+        if (e.attachSource && sourceCard?.instanceId) out.push({ type: 'ATTACH_TO_TARGET', attachmentId: sourceCard.instanceId, hostId: id, sourceName: sourceCard.name || null });
         break;
       }
       // Resurrection Orb: the creature that died comes back at the next end step.

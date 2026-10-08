@@ -14,7 +14,7 @@
 import { applyMutations } from './mutations';
 import { computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { zoneKey, seatIsHuman, labelFor, liveSeats, opponentsOf, isEliminated, apnapSort, findPermanent } from './seats';
+import { zoneKey, seatIsHuman, labelFor, liveSeats, opponentsOf, isEliminated, apnapSort, findPermanent, seatsOf } from './seats';
 import { registerResumer } from './resumers';
 import { normalizeCounters } from '../services/rules';
 import { permanentValue } from './sequencedTargets';
@@ -64,11 +64,14 @@ const choicesFor = (state, seat, atom, item) => [
 const COUNT_WORDS = ['', 'a', 'two', 'three'];
 const sacrificeWords = c => `${COUNT_WORDS[c.n || 1] || c.n} ${c.nontoken ? (c.type === 'nonland permanent' ? 'nonland, nontoken permanent' : `nontoken ${c.type}`) : c.type}${(c.n || 1) > 1 ? 's' : ''}`;
 const drawWords = n => (n === 1 ? 'a card' : `${COUNT_WORDS[n] || n} cards`);
+// EDHREC cluster 403 — or the card that died, returned (Athreos, God of Passage; Meathook Massacre II).
+const rewardWords = (reward, seat, item) => reward.draw ? `${seat ? `${labelFor(seat)} draws` : 'they draw'} ${drawWords(reward.draw)}`
+  : `${item?.triggerContext?.subject?.name ? `"${item.triggerContext.subject.name}"` : 'the card'} returns ${reward.returnSubject === 'hand' ? 'to its owner\'s hand' : `under ${seat ? labelFor(seat) : 'their'}'s control`}`;
 const labelOf = (atom, c) => c.kind === 'discard' ? (c.n === 1 ? 'Discard a card' : `Discard ${c.n} cards`)
   : c.kind === 'sacrifice' ? (c.cardId ? `Sacrifice "${c.name}"` : `Sacrifice ${sacrificeWords(c)}`)
   : c.kind === 'payLife' ? `Pay ${c.n} life`
   // EDHREC cluster 402 — declining gives the controller its cards (Rakdos, Patron of Chaos).
-  : atom.reward ? `Decline (they draw ${drawWords(atom.reward.draw)})`
+  : atom.reward ? `Decline (${atom.reward.draw ? `they draw ${drawWords(atom.reward.draw)}` : rewardWords(atom.reward)})`
   : atom.damage ? `Take ${atom.damage} damage` : `Lose ${c.amount ?? atom.life} life`;
 
 /** An engine seat's answer. */
@@ -159,6 +162,15 @@ const applyRound = (state, item, p, ctx) => {
     } else if (pick.kind === 'payLife') {
       muts.push({ type: 'CHANGE_LIFE', target: pick.seat, amount: -pick.n });
       said.push(`${labelFor(pick.seat)} pays ${pick.n} life`);
+    } else if (p.atom.reward?.returnSubject) {
+      // EDHREC cluster 403 — the card that died, still in its graveyard,
+      // returns: to its owner's hand (Athreos), or under the controller with
+      // its counters (Meathook Massacre II).
+      const id = item.triggerContext?.subject?.instanceId;
+      const yard = id ? seatsOf(state).find(s => (state[zoneKey(s, 'Graveyard')] || []).some(c => c.instanceId === id)) : null;
+      if (yard) muts.push(p.atom.reward.returnSubject === 'hand' ? { type: 'MOVE_CARD', cardId: id, to: 'hand' }
+        : { type: 'MOVE_CARD', cardId: id, to: 'battlefield', controller: item.controller, ...(p.atom.reward.entryCounters ? { entryCounters: { ...p.atom.reward.entryCounters } } : {}) });
+      said.push(`${labelFor(pick.seat)} declines — ${yard ? rewardWords(p.atom.reward, item.controller, item) : 'the card has left its graveyard'}`);
     } else if (p.atom.reward) {
       // EDHREC cluster 402 — the controller draws for the player who declined.
       muts.push({ type: 'DRAW_CARDS', controller: item.controller, amount: p.atom.reward.draw });
@@ -207,7 +219,7 @@ const advance = (state, p, ctx) => {
       const loss = labelOf(walk.atom, choices.find(c => c.kind === 'loss')).toLowerCase();
       return { ...next, pendingResolutionChoice: request(item, { ...walk, stage: 'option', choices }, seat, {
         kind: 'options', choiceLabel: 'choice', min: 1, max: 1, labels: choices.map(c => labelOf(walk.atom, c)),
-        choiceNote: `"${sourceOf(item).name}": ${walk.atom.reward ? `${labelFor(item.controller)} draws ${drawWords(walk.atom.reward.draw)}` : loss} unless you ${walk.atom.options.map(o => o.sacrificeTarget ? `sacrifice "${choices.find(c => c.cardId)?.name}"`
+        choiceNote: `"${sourceOf(item).name}": ${walk.atom.reward ? rewardWords(walk.atom.reward, item.controller, item) : loss} unless you ${walk.atom.options.map(o => o.sacrificeTarget ? `sacrifice "${choices.find(c => c.cardId)?.name}"`
           : o.discard ? `discard ${o.discard === 1 ? 'a card' : `${o.discard} cards`}` : o.payLife ? `pay ${o.payLife} life` : `sacrifice ${sacrificeWords({ type: o.sacrifice, n: o.count, nontoken: o.nontoken })}`).join(' or ')}.${walk.rounds > 1 ? ` (${walk.round + 1} of ${walk.rounds})` : ''}` }) };
     }
     walk = { ...walk, picks: [...walk.picks, { seat, ...punisherPolicy(next, seat, walk.atom, choices) }], seatIndex: walk.seatIndex + 1 };
