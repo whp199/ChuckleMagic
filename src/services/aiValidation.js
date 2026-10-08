@@ -1345,6 +1345,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   EXCHANGE_LIFE_TOUGHNESS a compiled atom's life and toughness exchange (EDHREC cluster 389)
       //   MUST_BLOCK_THIS_TURN a compiled atom's block requirement (EDHREC cluster 391)
       //   GRANT_TURN_SPELL_COPIES a compiled atom's copies for the turn (EDHREC cluster 396)
+      //   LOSE_LIFE_UNLESS_DISCARDED a compiled atom's loss read off the batch's discards (EDHREC cluster 400)
       //   COUNTER_STACK_ITEM documented scripted-only
       //   BOUNCE_ALL         a board-wide bounce with no filter the validator
       //                      could bound; DESTROY_ALL's filter has no twin here

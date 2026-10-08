@@ -32,16 +32,24 @@ const sacrificeable = (state, seat, type) => {
   });
 };
 
+// EDHREC cluster 400 — Star Athlete's target, while its controller still controls it.
+const targetHeld = (state, item, seat) => {
+  const hit = item?.targetCardId ? findPermanent(state, item.targetCardId) : null;
+  return hit && hit.seat === seat && !hit.card.phasedOut && (item.targetEnteredAt === undefined || (hit.card.enteredAt ?? null) === item.targetEnteredAt) ? hit.card : null;
+};
+
 /** What `seat` may choose: the options it can carry out, and the loss. */
-const choicesFor = (state, seat, atom) => [
-  ...atom.options.flatMap(o => o.discard
+const choicesFor = (state, seat, atom, item) => [
+  ...atom.options.flatMap(o => o.sacrificeTarget
+    ? (targetHeld(state, item, seat) ? [{ kind: 'sacrifice', type: 'target', cardId: item.targetCardId, name: targetHeld(state, item, seat).name }] : [])
+    : o.discard
     ? (hand(state, seat).length >= o.discard ? [{ kind: 'discard', n: o.discard }] : [])
     : (sacrificeable(state, seat, o.sacrifice).length ? [{ kind: 'sacrifice', type: o.sacrifice }] : [])),
   { kind: 'loss' }];
 
 const lossOf = atom => atom.life ?? atom.damage;
 const labelOf = (atom, c) => c.kind === 'discard' ? (c.n === 1 ? 'Discard a card' : `Discard ${c.n} cards`)
-  : c.kind === 'sacrifice' ? `Sacrifice a ${c.type}` : atom.damage ? `Take ${atom.damage} damage` : `Lose ${atom.life} life`;
+  : c.kind === 'sacrifice' ? (c.cardId ? `Sacrifice "${c.name}"` : `Sacrifice a ${c.type}`) : atom.damage ? `Take ${atom.damage} damage` : `Lose ${atom.life} life`;
 
 /** An engine seat's answer. */
 export const punisherPolicy = (state, seat, atom, choices) => {
@@ -49,6 +57,12 @@ export const punisherPolicy = (state, seat, atom, choices) => {
   const discard = choices.find(c => c.kind === 'discard'), sacrifice = choices.find(c => c.kind === 'sacrifice');
   const statics = computeStatics(state);
   const cheapest = pool => [...pool].sort((a, b) => permanentValue(a, statics) - permanentValue(b, statics))[0];
+  // EDHREC cluster 400 — one named permanent (Star Athlete's target): a token,
+  // or anything once the loss would leave too little life, goes; else the loss.
+  if (sacrifice?.cardId) {
+    const victim = findPermanent(state, sacrifice.cardId)?.card;
+    return victim?.isToken || life - loss <= 10 ? { kind: 'sacrifice', cardId: sacrifice.cardId } : { kind: 'loss' };
+  }
   const tokens = sacrifice ? sacrificeable(state, seat, sacrifice.type).filter(c => c.isToken) : [];
   if (tokens.length) return { kind: 'sacrifice', cardId: cheapest(tokens).instanceId };
   const comfortable = life - loss > 10;
@@ -73,6 +87,11 @@ export const punisherRounds = (state, item, atom) => {
 /** The players facing it, in APNAP order. */
 export const punisherSeats = (state, item, atom) => {
   if (atom.who === 'eachOpponent') return apnapSort(state, opponentsOf(state, item.controller).filter(s => !isEliminated(state, s)));
+  // EDHREC cluster 400 — Star Athlete: the controller of the target permanent, while it is there.
+  if (atom.who === 'targetPermanentController') {
+    const hit = item.targetCardId ? findPermanent(state, item.targetCardId) : null;
+    return hit && liveSeats(state).includes(hit.seat) && targetHeld(state, item, hit.seat) ? [hit.seat] : [];
+  }
   const seat = atom.who === 'target' ? item.targetCardId : item.triggerContext?.subjectController;
   return liveSeats(state).includes(seat) ? [seat] : [];
 };
@@ -136,13 +155,13 @@ const advance = (state, p, ctx) => {
     }
     const seat = walk.facingSeats[walk.seatIndex];
     if (isEliminated(next, seat)) { walk = { ...walk, seatIndex: walk.seatIndex + 1 }; continue; }
-    const choices = choicesFor(next, seat, walk.atom);
+    const choices = choicesFor(next, seat, walk.atom, item);
     // Only the loss to choose: nothing to ask.
     if (seatIsHuman(next, seat) && choices.length > 1) {
       const loss = labelOf(walk.atom, { kind: 'loss' }).toLowerCase();
       return { ...next, pendingResolutionChoice: request(item, { ...walk, stage: 'option', choices }, seat, {
         kind: 'options', choiceLabel: 'choice', min: 1, max: 1, labels: choices.map(c => labelOf(walk.atom, c)),
-        choiceNote: `"${sourceOf(item).name}": ${loss} unless you ${walk.atom.options.map(o => o.discard ? `discard ${o.discard === 1 ? 'a card' : `${o.discard} cards`}` : `sacrifice a ${o.sacrifice}`).join(' or ')}.${walk.rounds > 1 ? ` (${walk.round + 1} of ${walk.rounds})` : ''}` }) };
+        choiceNote: `"${sourceOf(item).name}": ${loss} unless you ${walk.atom.options.map(o => o.sacrificeTarget ? `sacrifice "${choices.find(c => c.cardId)?.name}"` : o.discard ? `discard ${o.discard === 1 ? 'a card' : `${o.discard} cards`}` : `sacrifice a ${o.sacrifice}`).join(' or ')}.${walk.rounds > 1 ? ` (${walk.round + 1} of ${walk.rounds})` : ''}` }) };
     }
     walk = { ...walk, picks: [...walk.picks, { seat, ...punisherPolicy(next, seat, walk.atom, choices) }], seatIndex: walk.seatIndex + 1 };
   }
@@ -166,6 +185,8 @@ registerResumer(PUNISHER_KEY, (req, ctx) => ({
     }
     const choice = (p.choices || [])[answer];
     if (!choice || choice.kind === 'loss') return record({ kind: 'loss' });
+    // EDHREC cluster 400 — the one permanent named: no card to pick.
+    if (choice.cardId) return record(findPermanent(state, choice.cardId) ? { kind: 'sacrifice', cardId: choice.cardId } : { kind: 'loss' });
     const pool = choice.kind === 'discard' ? hand(state, seat) : sacrificeable(state, seat, choice.type);
     const need = choice.kind === 'discard' ? choice.n : 1;
     if (pool.length < need) return advance(state, { ...p, stage: 'option' }, ctx);

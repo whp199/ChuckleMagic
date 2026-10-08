@@ -2359,6 +2359,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   // DRAW_PER_DISCARDED_TYPES in the same list counts types among them; the
   // player's picker discards are added by the completion handler instead.
   const batchDiscards = [];
+  // EDHREC cluster 400 — and by seat, for "each opponent who didn't discard
+  // a nonland card this way" (Kroxa's LOSE_LIFE_UNLESS_DISCARDED).
+  const batchDiscardsBySeat = {};
+  const noteDiscards = (side, cards) => { batchDiscardsBySeat[side] = [...(batchDiscardsBySeat[side] || []), ...cards]; };
   // EDHREC cluster 139 — the casualty ledger: the permanents THIS batch's own
   // tagged removals took (`casualtyKey`), each as it last existed. Read by
   // "for each creature destroyed this way" (COUNT_SIZED) and the other
@@ -3257,7 +3261,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // EDHREC cluster 312 — Gift of Immortality's Aura, attached to its creature.
             ...(mut.attachedTo ? { attachedTo: mut.attachedTo } : {}),
             // EDHREC cluster 367 — Marchesa's "under your control".
-            ...(mut.underYourControl ? { underYourControl: true } : {}) }];
+            ...(mut.underYourControl ? { underYourControl: true } : {}),
+            // EDHREC cluster 400 — Phelia's counter when the card comes back under its controller.
+            ...(mut.sourceCounters ? { sourceCounters: { ...mut.sourceCounters } } : {}) }];
           logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'It'} returns at the beginning of the next end step.`);
           break;
         }
@@ -3998,6 +4004,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             const key = zoneKey(ownerOf(card, side), 'Graveyard');
             updated[key] = [...(updated[key] || []), card];
             batchDiscards.push(card);
+            noteDiscards(side, [card]);
           }
           for (const side of sides) {
             const cards=discarded.filter(r=>r.side===side).map(r=>r.card);
@@ -4109,7 +4116,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (instead) logs.push(`${labelFor(side)} discards ${discardUnlessLabel(mut.unless)} instead of ${n} cards.`);
             const chosenIds = new Set(chosen.map(c => c.instanceId));
             updated[handKey] = hand.filter(c => !chosenIds.has(c.instanceId));
-            if (!toExilePile) batchDiscards.push(...chosen);
+            if (!toExilePile) { batchDiscards.push(...chosen); noteDiscards(side, chosen); }
             // To the OWNER's graveyard (0.3.2 T2) — the AI may be holding a
             // card it does not own once cards change hands.
             chosen.forEach(c => placeShed(c, ownerOf(c, side)));
@@ -4145,7 +4152,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // large because the request was still open.
             updated[handKey] = [];
             hand.forEach(c => placeShed(c, ownerOf(c, side)));
-            if (!toExilePile) batchDiscards.push(...hand);
+            if (!toExilePile) { batchDiscards.push(...hand); noteDiscards(side, hand); }
             logs.push(`PLAYER ${shedVerb} their hand (${hand.length} card${hand.length === 1 ? '' : 's'}).`);
             if (!toExilePile) {
               let announced = { ...updated, logHistory:logs.splice(0, logs.length) };
@@ -4903,6 +4910,24 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             : `"${name}": no cards were discarded, so ${labelFor(who)} draws nothing.`);
           if (types.length === 0) break;
           draw(who, types.length);
+          break;
+        }
+
+        // EDHREC cluster 400 — Kroxa: a seat that didn't discard a nonland
+        // card this way loses the life. Its discards are this list's (an
+        // engine seat's pick, or a hand taken whole), else the human's picks,
+        // which the discard completion hands back as `priorDiscards`.
+        case 'LOSE_LIFE_UNLESS_DISCARDED': {
+          const side = mut.seat;
+          if (!side || !liveSeats(updated).includes(side)) break;
+          const typeLines = Array.isArray(mut.priorDiscards) ? mut.priorDiscards : (batchDiscardsBySeat[side] || []).map(c => c.typeLine || c.type || '');
+          const source = mut.sourceName ? ` ("${mut.sourceName}")` : '';
+          if (typeLines.some(line => !/\bland\b/i.test(line))) { logs.push(`${labelFor(side)} discarded a nonland card — no life lost${source}.`); break; }
+          logs.push(`${labelFor(side)} didn't discard a nonland card — loses ${mut.life} life${source}.`);
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
+            [{ type: 'CHANGE_LIFE', target: side, amount: -mut.life }], controller, { ...ctx, resolvingCard: null });
+          logs.push(...updated.logHistory);
+          updated = { ...updated, logHistory: [] };
           break;
         }
 

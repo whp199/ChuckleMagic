@@ -2748,6 +2748,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (graveyardExile && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
     const spec = graveyardTargetSpec(zoneAbility);
     const original = card.originalCard || card;
+    // EDHREC cluster 400 — "up to one" with none chosen: the riders that do
+    // not read the exiled card still happen (Hazel's Brewmaster's Food).
+    const unread = graveyardExile.riders.filter(r => r.kind === 'token' || r.kind === 'life');
+    if (!item.targetCardId && graveyardExile.exile.targetMin === 0 && unread.length) {
+      const popped = popStack(state);
+      return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory, `[Resolve] "${original.name}": no card chosen — nothing is exiled.`] },
+        toMutations({ effects: unread }, { controller, sourceCard: original, state, targetId: null }), controller, { ...ctx, resolvingCard: isRealCard ? card : null }) };
+    }
     if (!zoneTargetLegal(state, spec, controller, item.targetCardId)) {
       return declineWith(`[Fizzle] "${original.name}" no longer has a legal ${spec.hint} to exile.${graveNote}`);
     }
@@ -2976,11 +2984,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const target=seat?(state[zoneKey(seat,'Exile')]||[]).find(c=>c.instanceId===record.cardId):null;
       if(!target)return declineWith(`"${card.name}" cannot find that card in exile — it already left.`);
       const owner=record.owner||ownerOf(target,seat);
-      return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+      const returned=applyMutations({...popStack(state),logHistory:[...state.logHistory,
         `[Blink] "${target.name}" returns to the battlefield under ${labelFor(owner)}'s control at the beginning of the end step ("${record.sourceName}").`]},
         [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner,...(record.tapped?{tapped:true}:{}),
           // EDHREC cluster 240 — Parting Gust returns it with a +1/+1 counter.
-          ...(record.entryCounters?{entryCounters:{...record.entryCounters}}:{})}],owner,ctx)};
+          ...(record.entryCounters?{entryCounters:{...record.entryCounters}}:{})}],owner,ctx);
+      // EDHREC cluster 400 — Phelia: "If it entered under your control, put a
+      // +1/+1 counter on Phelia" — the same Phelia, still on the battlefield.
+      const counted=record.sourceCounters;
+      if(!counted||findPermanent(returned,target.instanceId)?.seat!==record.controller)return {handled:true,state:returned};
+      const host=findPermanent(returned,counted.sourceId)?.card;
+      if(!host||(host.enteredAt??null)!==counted.sourceEnteredAt)return {handled:true,state:{...returned,logHistory:[...returned.logHistory,
+        `[Delayed] "${record.sourceName}" has left the battlefield — no counter is put on it.`]}};
+      return {handled:true,state:applyMutations(returned,Object.entries(counted.counters).map(([counterType,amount])=>({type:'ADD_COUNTER',cardId:host.instanceId,counterType,amount})),record.controller,ctx)};
     }
     const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut&&(!record.unearthId||c.unearthed?.id===record.unearthId)&&
       (!record.dashId||c.dashId===record.dashId)&&(!record.blitzId||c.blitzId===record.blitzId)&&(!record.putId||c.putId===record.putId)&&(!record.warpId||c.warpId===record.warpId)&&
@@ -3218,8 +3234,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const chosenIds=item.targetCardIds || (item.targetCardId ? [item.targetCardId] : []);
     // EDHREC cluster 276 — a per-opponent target is still controlled by the
     // opponent it was chosen for ("that player controls"), or it is illegal.
+    // EDHREC cluster 400 — a player is the same player still (Drakuseth's
+    // any target): the refs follow permanents, and a seat's ref is not swapped
+    // with the seats when an engine seat's view is mirrored back.
     const ids = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets) &&
-      (!item.fixedTargetRefs || item.fixedTargetRefs.some(ref => ref.cardId === id && (findPermanent(state,id)?.card.enteredAt ?? null) === ref.enteredAt &&
+      (!item.fixedTargetRefs || (fixedTargets.anyTarget && liveSeats(state).includes(id)) || item.fixedTargetRefs.some(ref => ref.cardId === id && (findPermanent(state,id)?.card.enteredAt ?? null) === ref.enteredAt &&
         (!ref.seat || findPermanent(state,id)?.seat === ref.seat))));
     if (!ids.length && (chosenIds.length || fixedTargets.min > 0)) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
     if (fixedTargets.action === 'exileStack') return { handled: true, state: applyMutations(popStack(state),
@@ -3295,6 +3314,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (fixedTargets.action === 'copyTokens') return done(copies > 0
         ? ids.flatMap(targetId => toMutations({ effects: [{ kind: 'tokenCopyOfTarget', amount: copies, ...(exceptKeywords ? { exceptKeywords } : {}), ...(atNextEndStep ? { atNextEndStep } : {}) }] }, { controller, sourceCard: source, state, targetId }))
         : [{ type: 'LOG_MESSAGE', message: `"${source.name}": X is 0 — no tokens are created.` }]);
+      // EDHREC cluster 400 — Drakuseth: each target its printed amount, by the
+      // order it was chosen in (the first "any target", then the "other" ones).
+      if (fixedTargets.amounts) return done(ids.map(id => {
+        const amount = fixedTargets.amounts[chosenIds.indexOf(id)] ?? fixedTargets.amounts.at(-1);
+        return liveSeats(state).includes(id)
+          ? { type: 'CHANGE_LIFE', target: id, amount: -amount, isDamage: true, sourceCard: { ...source }, sourceSide: controller }
+          : { type: 'DAMAGE_CREATURE', cardId: id, amount, sourceName: source.name, sourceCard: { ...source }, sourceSide: controller };
+      }));
       // EDHREC cluster 307 — Fireball: X divided evenly among the targets, rounded down.
       const amount = fixedTargets.evenly ? Math.floor(x / ids.length) : (fixedTargets.per || 1) * x;
       if (amount <= 0) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" deals no damage — X is 0.` }]);

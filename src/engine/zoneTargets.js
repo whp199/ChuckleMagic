@@ -54,6 +54,9 @@ export const fixedAbilityTargets = ability => counterRest(ability) ? { ...abilit
   // EDHREC cluster 276 — a per-opponent target in a graveyard (Sepulchral Primordial).
   ? ability.effects[0].zone === 'graveyard' ? { ...ability.effects[0], zone:'graveyard', hint:`${ability.effects[0].types.join(' or ')} card in an opponent's graveyard`,
     legal:card=>graveyardTypeOk(ability.effects[0],card) }
+  // EDHREC cluster 400 — damage at "any target" (Drakuseth) names players too.
+  : ability.effects[0].anyTarget ? { ...ability.effects[0], zone:'damageTargets',
+    hint:ability.effects[0].amounts ? `any target (${ability.effects[0].amounts[0]} damage to the first, ${ability.effects[0].amounts.at(-1)} to each other)` : 'any targets' }
   // EDHREC cluster 62 — a blink or a phase-out of one's own permanents is a
   // benefit, so the practice seat picks its own (Brago, Guardian of Faith).
   : { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '),beneficialTarget:['counter','blink','blinkEndStep','phaseOut','doubleCounters','untap'].includes(ability.effects[0].action) } : null;
@@ -284,6 +287,9 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
     ?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
   randomDiscardSpec(ability) || playerTokenTarget(ability) || chosenManaPlayerSpec(ability) || offeredDrawPlayerSpec(ability) || searchPlayerSpec(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
+  // EDHREC cluster 400 — Star Athlete's target permanent, aimed as the trigger goes on the stack.
+  (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='punisher'&&ability.effects[0].who==='targetPermanentController'&&triggerTargetSpec(ability)
+    ?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
   drawAfterTargetSpec(ability) || graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || graveyardBottomTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard) ||
   eldraziPlayerTargetSpec(ability);
@@ -501,7 +507,9 @@ export const announceZoneTargets = state => {
       const worthTargeting=c=>!spec.perCasualtyToken||(!/\bland\b/i.test(c.typeLine||'')&&(c.cmc||0)>=4);
       const aimed=spec.min===0 ? ordered.filter(c=>c===hinted||(worthTargeting(c)&&(spec.beneficialTarget?c.owner===item.controller:c.owner!==item.controller))) : ordered;
       // EDHREC cluster 276 — for each opponent, that opponent's best one.
-      const picks=(spec.perOpponent?onePerController(aimed):aimed).slice(0,spec.max??1);
+      // EDHREC cluster 400 — past the targets it must choose, the "up to" ones
+      // are aimed at the opposition only (Drakuseth's other two).
+      const picks=(spec.perOpponent?onePerController(aimed):aimed).slice(0,spec.max??1).filter((c,i)=>!spec.amounts||i<(spec.min??1)||c.owner!==item.controller);
       // EDHREC cluster 110 — counters go to ONE creature, the seat's most
       // valuable other one (the ranking above), every counter on it.
       if(spec.dividedCounters){stack.push(lockDamageDivision(item,divisionTargets(picks.slice(0,1)),spec.dividedDamage));continue;}

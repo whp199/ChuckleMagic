@@ -5793,7 +5793,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // the mutation re-enters the one applier with its own controller.
       if (Array.isArray(req?.thenMutations) && req.thenMutations.length > 0) {
         const picked = toExilePile ? [] : discarded.map(c => c.typeLine || c.type || '');
-        const resumed = req.thenMutations.map(m => m.type === 'DRAW_PER_DISCARDED_TYPES'
+        // EDHREC cluster 400 — and Kroxa's loss, read off the player's own picks.
+        const resumed = req.thenMutations.map(m => m.type === 'DRAW_PER_DISCARDED_TYPES' || (m.type === 'LOSE_LIFE_UNLESS_DISCARDED' && m.seat === 'player')
           ? { ...m, priorDiscards: [...(m.priorDiscards || []), ...picked] }
           : m);
         updated = applyMutations(updated, resumed, 'player', { tokensData });

@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.80.0: cluster 400 — Attack triggers
+(2026-10-08).** [The milestone](milestones/edhrec-attack-triggers-400.md):
+Drakuseth, Maw of Flames deals 4 damage to its first target and 3 to each of
+two others, Phelia, Exuberant Shepherd exiles a permanent until the next end
+step with a counter when it returns under her controller, Hazel's Brewmaster
+exiles a graveyard card and makes a Food, Star Athlete's target controller
+sacrifices it or takes 5 damage, and Kroxa, Titan of Death's Hunger makes each
+opponent discard, a land or nothing costing 3 life. Top 3,000 2,814 → 2,817
+executable, 5,560 → 5,563 served rows; top 5,000 4,472 → 4,476 and 9,037 →
+9,042. 16,856 passing tests plus one expected failure across 957 files; the
+browser drive and a four-seat Practice game (125 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 401.
+
 **Development checkpoint after 0.80.0: cluster 399 — Combat damage payoffs
 (2026-10-08).** [The milestone](milestones/edhrec-combat-payoffs-399.md):
 Quartzwood Crasher makes a token the size of its tramplers' damage,

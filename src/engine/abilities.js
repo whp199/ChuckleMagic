@@ -2322,6 +2322,18 @@ const EFFECT_TEMPLATES = [
   { re: /^.+? deals X damage to each of up to (two|three|four|five) targets\.?$/i,
     build: m => ({ kind: 'fixedTargets', action: 'damage', anyTarget: true, types: ['creature', 'planeswalker', 'battle'], min: 0,
       max: { two: 2, three: 3, four: 4, five: 5 }[m[1].toLowerCase()], per: 1 }) },
+  // EDHREC cluster 400 — "it deals 4 damage to any target and 3 damage to
+  // each of up to two other targets" (Drakuseth, Maw of Flames): the first
+  // target chosen is dealt the first amount, each other one the second.
+  { re: /^.+? deals (\d+) damage to any target and (\d+) damage to each of up to (one|two|three) other targets\.?$/i,
+    build: m => { const others = toCount(m[3]);
+      return { kind: 'fixedTargets', action: 'damage', anyTarget: true, types: ['creature', 'planeswalker', 'battle'], min: 1, max: 1 + others,
+        amounts: [Number(m[1]), ...Array(others).fill(Number(m[2]))] }; } },
+  // EDHREC cluster 400 — Kroxa, Titan of Death's Hunger: "each opponent
+  // discards a card, then each opponent who didn't discard a nonland card
+  // this way loses 3 life."
+  { re: /^each opponent discards a card, then each opponent who didn['’]t discard a nonland card this way loses (\d+) life\.?$/i,
+    build: m => ({ kind: 'discardNonlandOrLose', life: Number(m[1]) }) },
   // EDHREC cluster 276 — and a graveyard's: "for each opponent, you may put up
   // to one target creature card from that player's graveyard onto the
   // battlefield under your control" (Sepulchral Primordial; engine/perOpponentGraveyard.js).
@@ -9014,6 +9026,14 @@ const parseSentence = (sentence, depth = 0) => {
       const made = parseSentence(exiled[1], depth + 1);
       if (made.length && !made.some(a => a.kind === 'unparsed')) return [{ kind: 'exileTarget', target: 'that', raw: sentence }, ...made];
     } }
+  // EDHREC cluster 400 — "exile up to one target card from a graveyard and
+  // create a Food token" (Hazel's Brewmaster): the graveyard target, then the token.
+  { const graveExile = sentence.match(/^(exile (?:up to one )?target card from a graveyard) and (create [^.]+? tokens?)\.?$/i);
+    if (graveExile && depth < 6) {
+      const exiled = parseSentence(graveExile[1], depth + 1), made = parseSentence(graveExile[2], depth + 1);
+      if (exiled.length === 1 && exiled[0].kind === 'exileTarget' && exiled[0].zone === 'graveyard' && made.length && made.every(a => a.kind === 'token'))
+        return [{ ...exiled[0], raw: sentence }, ...made.map(a => ({ ...a, raw: sentence }))];
+    } }
   // "create a Treasure token if an opponent controls more lands than you"
   // (Beza, the Bounding Spring): each sentence its own comparison.
   { const more = sentence.match(/^(.+?) if an opponent (controls more lands|has more life|controls more creatures|has more cards in hand) than you\.?$/i);
@@ -10872,6 +10892,23 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  // EDHREC cluster 400 — Phelia, Exuberant Shepherd: "exile up to one other
+  // target nonland permanent. At the beginning of the next end step, return
+  // that card to the battlefield under its owner's control. If it entered
+  // under your control, put a +1/+1 counter on Phelia." The delayed return
+  // carries the counter for its source, put when the card comes back under
+  // the ability's controller.
+  { const phelia = wholeText.match(/^(exile (?:up to one )?(?:other |another )?target [^.]+?)\. At the beginning of the next end step, return that card to the battlefield under its owner['’]s control\. If it entered under your control, put a \+1\/\+1 counter on [^.]+?\.?$/i);
+    const exiled = phelia && parseEffectAtoms(phelia[1]);
+    if (exiled?.length === 1 && exiled[0].kind === 'exileTarget' && !exiled[0].zone)
+      return [exiled[0], { kind: 'returnTargetNextEndStep', sourceCountersIfYours: { '+1/+1': 1 }, raw: wholeText }]; }
+  // EDHREC cluster 400 — Star Athlete: "choose up to one target nonland
+  // permanent. Its controller may sacrifice it. If they don't, this creature
+  // deals 5 damage to that player." A punisher at the target's controller
+  // whose one option is that permanent (engine/punisher.js).
+  { const athlete = wholeText.match(/^choose (up to one )?target (nonland permanent|permanent|creature|artifact|enchantment)\. Its controller may sacrifice it\. If they don['’]t, (?:this creature|it|~) deals (\d+) damage to that player\.?$/i);
+    if (athlete) return [{ kind: 'punisher', who: 'targetPermanentController', target: athlete[2].toLowerCase(), ...(athlete[1] ? { targetMin: 0 } : {}),
+      damage: Number(athlete[3]), options: [{ sacrificeTarget: true }], raw: wholeText }]; }
   // EDHREC cluster 237 — the suspect branches (Agrus Kos, Repeat Offender).
   { const branch = suspectBranchOf(wholeText); if (branch) return [branch]; }
   // EDHREC cluster 299 — Hazel of the Rootbloom: "create a token that's a copy
@@ -16974,7 +17011,9 @@ const TARGETING_KINDS = {
   destroyAndLoseStats:e=>({...specFor(e),battlefieldIdentity:true}),
   damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
   // EDHREC cluster 147 — "Target player loses 3 life unless …" (Tergrid's Lantern).
-  punisher: e => (e.who === 'target' ? { zone: 'players', ...(e.opponentOnly ? { opponentOnly: true } : {}), hint: e.opponentOnly ? 'opponent' : 'player', legal: () => false } : null),
+  punisher: e => (e.who === 'target' ? { zone: 'players', ...(e.opponentOnly ? { opponentOnly: true } : {}), hint: e.opponentOnly ? 'opponent' : 'player', legal: () => false }
+    // EDHREC cluster 400 — Star Athlete's target permanent, whose controller faces it.
+    : e.who === 'targetPermanentController' ? specFor(e) : null),
   millPlayer: (e) => ({zone:'players',hint:e?.target==='opponent'?'opponent':'player',...(e?.target==='opponent'?{opponentOnly:true}:{}),legal:()=>false}),
   // EDHREC cluster 128 — Ulamog, the Defiler's "target opponent", Emrakul, the World Anew's "target player".
   exileTopHalfTarget: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
@@ -19791,6 +19830,23 @@ export const punisherShape = (ability) => {
   return { pre, atom: effects[at] };
 };
 
+/**
+ * EDHREC cluster 400 — the card an engine seat discards to Kroxa: a spell
+ * keeps its life and a land costs it, so a land goes only with life to spare
+ * and four lands on its battlefield (or no spell to give); otherwise its
+ * costliest spell, the cleanup discard's order.
+ */
+const discardNonlandPick = (state, seat, life) => {
+  const hand = state[zoneKey(seat, 'Hand')] || [];
+  if (!hand.length) return null;
+  const isLand = c => /\bland\b/i.test(c.typeLine || '');
+  const lands = hand.filter(isLand), spells = hand.filter(c => !isLand(c));
+  const fielded = (state[zoneKey(seat, 'Battlefield')] || []).filter(isLand).length;
+  const spare = (Number(state[zoneKey(seat, 'Life')]) || 0) - life > 10 && fielded >= 4;
+  if (lands.length && (!spells.length || spare)) return lands[0].instanceId;
+  return [...spells].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0].instanceId;
+};
+
 export const soleAnyColorMana = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1) return null;
@@ -21241,6 +21297,21 @@ export const toMutations = (ability, ctx = {}) => {
         seats.forEach(s => out.push({ type: 'DISCARD', controller: s, amount: discardN, ...(e.unless ? { unless: e.unless } : {}) }));
         // EDHREC cluster 146 — the rest of a rummage's ability follows the discard.
         if (e.rummage && seats.length === 1 && rummageMark === null) rummageMark = { from: out.length, side: seats[0] };
+        break;
+      }
+
+      // EDHREC cluster 400 — Kroxa: each opponent discards a card, then each
+      // one who didn't discard a nonland card this way loses the life. An
+      // engine seat's card is chosen here; a human's is the discard request,
+      // and its loss waits on it (parked by afterDiscardOf).
+      case 'discardNonlandOrLose': {
+        if (!state) break;
+        const facing = apnapOrder(state).filter(s => s !== seat && !isEliminated(state, s));
+        for (const s of facing) {
+          const pick = seatIsAi(state, s) ? discardNonlandPick(state, s, e.life) : null;
+          out.push({ type: 'DISCARD', controller: s, amount: 1, ...(pick ? { cardIds: [pick] } : {}) });
+        }
+        for (const s of facing) out.push({ type: 'LOSE_LIFE_UNLESS_DISCARDED', seat: s, life: e.life, afterDiscardOf: s, sourceName: sourceCard?.name || null });
         break;
       }
 
@@ -24574,8 +24645,11 @@ export const toMutations = (ability, ctx = {}) => {
         if (!targetId) break;
         // The owner is read at the return when the target is not on a battlefield now.
         const hit = state ? findPermanent(state, targetId) : null;
+        // EDHREC cluster 400 — Phelia's counter, for the source as it is now.
+        const host = e.sourceCountersIfYours && state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
         out.push({ type: 'SCHEDULE_DELAYED_RETURN', cardId: targetId, ...(hit ? { owner: ownerOf(hit.card, hit.seat) } : {}), controller,
-          sourceName: sourceCard?.name || null, ...(e.entryCounters ? { entryCounters: e.entryCounters } : {}) });
+          sourceName: sourceCard?.name || null, ...(e.entryCounters ? { entryCounters: e.entryCounters } : {}),
+          ...(host ? { sourceCounters: { counters: { ...e.sourceCountersIfYours }, sourceId: host.instanceId, sourceEnteredAt: host.enteredAt ?? null } } : {}) });
         break;
       }
       // EDHREC cluster 240 — Bilbo's Gambit: "players can't cast spells this turn".
