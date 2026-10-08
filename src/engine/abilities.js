@@ -4643,6 +4643,24 @@ const EFFECT_TEMPLATES = [
       return except ? { kind: 'tokenCopyOfSubject', ...except } : { kind: 'unparsed' };
     }
   },
+  // EDHREC cluster 411 — the card a trigger or a graveyard exile hands over:
+  // "If you do, create a tapped token that's a copy of that card, except it's
+  // a 4/4 black Zombie" (Hashaton, Scarab's Fist: the discarded card); "If you
+  // exiled a card this way, create a token that's a copy of that card, except
+  // it's a 5/5 black Demon" (Ardyn, the Usurper: nothing exiled, nothing made).
+  {
+    re: /^(?:if you exiled a card this way, )?create a (tapped )?token that's a copy of (?:that card|it)(?:, except (.+?))?\.?$/i,
+    build: (m) => {
+      const except = m[2] ? copyExceptionsOf(m[2]) : {};
+      return except ? { kind: 'tokenCopyOfSubject', ...except, ...(m[1] ? { tapped: true } : {}) } : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 411 — Cleaver Skaab: "Create two tokens that are copies of
+  // the sacrificed creature" — the cost's creature as it last existed.
+  {
+    re: /^create (a|two|three) tokens? that(?:'s| are) (?:a copy|copies) of the sacrificed creature\.?$/i,
+    build: (m) => ({ kind: 'tokenCopyOfSacrificedCost', amount: toCount(m[1]) ?? 1 })
+  },
   // EDHREC cluster 353 — "a copy of that Wizard" (Inalla, Archmage Ritualist):
   // the subject named by its creature type.
   { re: /^create a token that['’]s a copy of that ([A-Z][a-z]+)\.?$/, build: () => ({ kind: 'tokenCopyOfSubject' }) },
@@ -20502,6 +20520,7 @@ export const toMutations = (ability, ctx = {}) => {
     return [];
   }
   if ((ability?.effects || []).some(e => e.kind === 'tokenCopyOfExiledCost') && ctx.costPaid?.exiled?.length !== 1) return [];
+  if ((ability?.effects || []).some(e => e.kind === 'tokenCopyOfSacrificedCost') && ctx.costPaid?.sacrificed?.length !== 1) return [];
 
   // 0.7.19 — an UNRESOLVABLE X refuses the WHOLE list, before anything emits.
   // The same rule the unparsed-sibling guard above states, one field deeper:
@@ -23048,6 +23067,12 @@ export const toMutations = (ability, ctx = {}) => {
         if (exiled?.length === 1) out.push(tokenCopySpec(exiled[0], { controller, amount: e.amount }));
         break;
       }
+      case 'tokenCopyOfSacrificedCost': {
+        const sacrificed = ctx.costPaid?.sacrificed;
+        const spec = sacrificed?.length === 1 ? tokenCopySpec(sacrificed[0], { controller, amount: e.amount }) : null;
+        if (spec) out.push(spec);
+        break;
+      }
       case 'sacrificeSelf': {
         const id = sourceCard?.instanceId,live=state&&allOf(state,'Battlefield').find(c=>c.instanceId===id);
         if (live&&!live.phasedOut&&seatOfPermanent(state,id)===controller&&(live.enteredAt??null)===(sourceCard?.enteredAt??null)) out.push({ type: 'MOVE_CARD', cardId: id, to: 'graveyard', sacrifice:true });
@@ -23389,7 +23414,8 @@ export const toMutations = (ability, ctx = {}) => {
         // graveyard" (The Scarab God) the graveyard-exile rung hands the
         // exiled card over as the subject (resolution.js).
         const spec = tokenCopySpec(ctx.subject, { controller, amount: 1 });
-        if (spec) out.push(applyCopyExceptions(spec, e, ctx.subject));
+        // EDHREC cluster 411 — "create a tapped token that's a copy of that card" (Hashaton).
+        if (spec) out.push({ ...applyCopyExceptions(spec, e, ctx.subject), ...(e.tapped ? { tapped: true } : {}) });
         break;
       }
 

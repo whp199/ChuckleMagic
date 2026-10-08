@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster409';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410'] });
+const t = await openTable({ scenario: 'keywords-409-418', fixtures: ['edhrec-batches-409', 'edhrec-life-mana-410', 'edhrec-graveyard-copies-411'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -68,5 +68,34 @@ try {
   assert.equal(s.playerLife, 38, '2 life for {G}');
   await shot('410-defiler-of-vigor');
   console.log('PASS 410b: Defiler of Vigor — the human casts Grizzly Bears with one colourless mana and 2 life, and the Defiler gets its counter.');
+
+  // 411a — Ardyn, the Usurper: at the human's beginning of combat it exiles
+  // AI's Serra Angel from AI's graveyard and makes a 5/5 black Demon copy.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Ardyn, the Usurper'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [], graveyard: ['Serra Angel'] } });
+  await t.cdp.evaluate('window.__chuckle.do.nextStep();return true;');
+  await t.progress(`p?.kind==='zoneTarget'&&/Ardyn/.test(p.card||'')`, "Ardyn's target");
+  await t.act('zoneTarget("Serra Angel")');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&c.name==='Serra Angel')`, 'the Demon copy');
+  s = await t.raw(); t.noFallback(s);
+  { const demon = s.playerBattlefield.find(c => c.isToken && c.name === 'Serra Angel');
+    assert.deepEqual([Number(demon.power), Number(demon.toughness)], [5, 5], 'a 5/5');
+    assert.ok(/Demon/.test(demon.typeLine) && s.aiExile.some(c => c.name === 'Serra Angel'), 'a Demon; the Angel exiled'); }
+  await shot('411-ardyn');
+  console.log("PASS 411a: Ardyn, the Usurper — the human's beginning of combat exiles AI's Serra Angel from AI's graveyard and makes a 5/5 black Demon copy.");
+
+  // 411b — Cleaver Skaab: the human sacrifices their Gravecrawler and makes
+  // two copies of it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Cleaver Skaab', 'Gravecrawler'], mana: { C: 3 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityCost'||p?.kind==='castCost')return true;if(!window.__chuckle.state.stack.length)window.__chuckle.do.activate("Cleaver Skaab");return !!window.__chuckle.state.stack.length;`, 8000, "the Skaab's cost");
+  if ((await t.prompt())?.kind) await t.act('payCost("Gravecrawler")');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&c.name==='Gravecrawler').length===2`, 'two Gravecrawler copies');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Gravecrawler'), 'the original sacrificed');
+  await shot('411-cleaver-skaab');
+  console.log('PASS 411b: Cleaver Skaab — the human sacrifices their Gravecrawler and makes two copies of it.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

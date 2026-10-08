@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.81.0: cluster 411 — Copies from graveyards
+and costs (2026-10-08).**
+[The milestone](milestones/edhrec-graveyard-copies-411.md): Ardyn, the Usurper
+and Hashaton, Scarab's Fist make token copies of a card from a graveyard or a
+discard, and Cleaver Skaab copies the Zombie it sacrificed. Top 3,000
+unchanged; top 5,000 4,493 → 4,495 and 9,083 → 9,086. 17,002 passing tests
+plus one expected failure across 968 files; the browser drive and a four-seat
+Practice game (196 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 412.
+
 **Development checkpoint after 0.81.0: cluster 410 — Life for mana
 (2026-10-08).** [The milestone](milestones/edhrec-life-mana-410.md): K'rrik,
 Son of Yawgmoth and the Defilers make their colour's mana payable with 2 life,
