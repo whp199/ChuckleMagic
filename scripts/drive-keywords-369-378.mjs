@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster369';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372', 'edhrec-mana-373', 'edhrec-wipes-374', 'edhrec-entries-375', 'edhrec-draws-376'] });
+const t = await openTable({ scenario: 'keywords-369-378', fixtures: ['edhrec-counterpayoffs-369', 'edhrec-mill-370', 'edhrec-activations-371', 'edhrec-statics-372', 'edhrec-mana-373', 'edhrec-wipes-374', 'edhrec-entries-375', 'edhrec-draws-376', 'edhrec-phases-377'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Combat needs the steps walked: pass with a stack, step without one, stop on `condition`.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
@@ -242,4 +242,27 @@ try {
   assert.equal(s.playerHand.length, 6, "the Wurm's power in cards");
   await shot('376-majesty');
   console.log("PASS 376b: Soul's Majesty — the human targets their Craw Wurm and draws six.");
+
+  // 377a — Odric, Lunarch Marshal: at the beginning of combat the human's
+  // Grizzly Bears share Serra Angel's flying and vigilance.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Odric, Lunarch Marshal', 'Serra Angel', 'Grizzly Bears'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await walk(`(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.tempGrants||[]).includes('flying')&&!s.stack.length`, 'the shared keywords');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok((s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.tempGrants || []).includes('vigilance'), 'vigilance too');
+  await shot('377-odric');
+  console.log("PASS 377a: Odric, Lunarch Marshal — at the beginning of combat the human's Grizzly Bears share Serra Angel's flying and vigilance.");
+
+  // 377b — Maester Seymour: at the beginning of combat it puts counters equal
+  // to its power, 3, on the human's Grizzly Bears.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Maester Seymour', counters: { '+1/+1': 2 } }, 'Grizzly Bears'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await walk(`window.__chuckle.do.prompt()?.kind==='targeting'||!!window.__chuckleFlags?.targeting||s.stack.length>0`, 'the Seymour trigger');
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&Number(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.counters?.['+1/+1']||0)===3`, 'the counters');
+  s = await t.raw(); t.noFallback(s);
+  await shot('377-seymour');
+  console.log("PASS 377b: Maester Seymour — at the beginning of combat it puts three +1/+1 counters, its power, on the human's Grizzly Bears.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

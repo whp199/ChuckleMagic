@@ -2572,6 +2572,20 @@ const EFFECT_TEMPLATES = [
     re: new RegExp(`^draw ${COUNT_RE} cards? for each ([\\w+/-]+) counters? on (.+?)\\.?$`, 'i'),
     build: (m) => ({ kind: 'drawPerSelfCounter', per: toCount(m[1]) ?? 1, counterType: m[2], on: m[3].trim() })
   },
+  // EDHREC cluster 377 — Wall of Reverence: "you may gain life equal to the
+  // power of target creature you control" (its power as it resolves).
+  { re: /^(you may )?gain life equal to the power of target (creature you control|creature)\.?$/i,
+    build: m => ({ kind: 'gainByTargetPower', target: m[2].toLowerCase(), ...(m[1] ? { optional: true } : {}) }) },
+  { re: /^you (may )?gain life equal to the power of target (creature you control|creature)\.?$/i,
+    build: m => ({ kind: 'gainByTargetPower', target: m[2].toLowerCase(), ...(m[1] ? { optional: true } : {}) }) },
+  // EDHREC cluster 377 — Howlsquad Heavy: "That token attacks this combat if
+  // able", folded onto the token before it.
+  { re: /^that token attacks this combat if able\.?$/i, build: () => ({ kind: 'tokenAttackRider' }) },
+  // EDHREC cluster 377 — Rammas Echor: "creatures you control with defender
+  // gain exalted until end of turn" — only those with the keyword.
+  { re: /^creatures you control with (defender|flying|reach|trample|haste|vigilance|lifelink|deathtouch) gain (.+?) until end of turn\.?$/i,
+    build: m => { const parsed = parseKeywordList(m[2]);
+      return parsed && !parsed.protection.length ? { kind: 'massGrant', keywords: parsed.keywords, protection: [], filter: null, scope: 'creature', withKeyword: m[1].toLowerCase() } : { kind: 'unparsed' }; } },
   // EDHREC cluster 376 — Keep Watch: "Draw a card for each attacking
   // creature" (anyone's); Kaito, Bane of Nightmares: "Then draw a card for
   // each opponent who lost life this turn"; Soul's Majesty: "Draw cards equal
@@ -4227,7 +4241,9 @@ const EFFECT_TEMPLATES = [
   // spell's mana value on up to one target creature" (Secret Arcade's Dusty
   // Parlor): the count is X's definition, the recipient a target.
   {
-    re: /^put a number of ([\w+/-]+) counters equal to (.+?) on ((?:up to one )?target (?:creature|permanent)(?: you control)?)\.?$/i,
+    // EDHREC cluster 377 — and "another target creature you control" / "up to
+    // one other target creature" (Maester Seymour's and Jenova's own power).
+    re: /^put a number of ([\w+/-]+) counters equal to (.+?) on ((?:up to one )?(?:other |another )?target (?:creature|permanent)(?: you control)?)\.?$/i,
     build: (m) => { const xFrom = parseXDescriptor(m[2].trim());
       return xFrom ? { kind: 'counter', amount: 'X', xFrom, counterType: m[1], target: m[3].trim() } : { kind: 'unparsed' }; }
   },
@@ -5365,7 +5381,8 @@ const EFFECT_TEMPLATES = [
   // (Zealous Conscripts) folds onto it as "Untap it" does; "It becomes a
   // Vampire in addition to its other types" (Captivating Vampire) types it.
   { re: /^untap that (?:permanent|creature)\.?$/i, build: () => ({ kind: 'untapIt' }) },
-  { re: /^[Ii]t becomes an? ([A-Z][\w-]*) in addition to its other types\.?$/, build: (m) => ({ kind: 'addTypeIt', types: [m[1]] }) },
+  // EDHREC cluster 377 — and "That creature becomes a Mutant …" (Jenova): the target.
+  { re: /^(?:[Ii]t|[Tt]hat creature) becomes an? ([A-Z][\w-]*) in addition to its other types\.?$/, build: (m) => ({ kind: 'addTypeIt', types: [m[1]] }) },
   // "Target opponent gains control of this creature" (Humble Defector).
   { re: /^target opponent gains control of (?:this creature|this permanent|this artifact)\.?$/i, build: () => ({ kind: 'donateSelf', target: 'target opponent' }) },
   // A permanent passed to the event's player, untapped and grown (Alexios:
@@ -10958,6 +10975,15 @@ export const parseEffectAtoms = (right) => {
     if (burnX) { const atoms = parseEffectAtoms(`${burn[1]} deals X damage to each opponent, where X is ${burn[2]}`);
       if (atoms.length === 1 && atoms[0].kind === 'damage' && atoms[0].xFrom)
         return [{ ...atoms[0], raw: wholeText }, { kind: 'life', who: 'you', sign: 1, per: 1, xFrom: burnX, raw: wholeText }]; } }
+  // EDHREC cluster 377 — Odric, Lunarch Marshal: "creatures you control gain
+  // first strike until end of turn if a creature you control has first
+  // strike. The same is true for flying, …": every listed keyword one of its
+  // controller's creatures has, granted to all of them, read as it resolves.
+  { const shared = wholeText.match(/^creatures you control gain ([a-z ]+?) until end of turn if a creature you control has \1\. the same is true for (.+?)\.?$/i);
+    if (shared) {
+      const words = [shared[1], ...shared[2].replace(/,? and /, ', ').split(/,\s*/)].map(w => w.trim().toLowerCase()).filter(Boolean);
+      if (words.length > 1 && words.every(w => GRANTABLE_KEYWORDS.has(w))) return [{ kind: 'sharedKeywords', keywords: words, raw: wholeText }];
+    } }
   // EDHREC cluster 376 — "Draw a card. If <condition>, draw N cards instead."
   // (Visions of Beyond's twenty cards in a graveyard, Tezzeret, Artifice
   // Master's three artifacts): one draw or the other, the condition read as
@@ -11858,6 +11884,20 @@ export const parseEffectAtoms = (right) => {
       const partner = folded.length ? folded[folded.length - 1] : null;
       if (a.kind === 'returnedDepartureRider') {
         if (partner?.kind === 'returnAllGraveyard') folded[folded.length - 1] = { ...partner, departure: { action: a.action, at: a.at } };
+        else folded.push({ kind: 'unparsed', raw: a.raw });
+        continue;
+      }
+      folded.push(a);
+    }
+    atoms = folded;
+  }
+  // EDHREC cluster 377 — Howlsquad Heavy's: the token attacks this combat if able.
+  if (atoms.some(a => a.kind === 'tokenAttackRider')) {
+    const folded = [];
+    for (const a of atoms) {
+      const partner = folded.length ? folded[folded.length - 1] : null;
+      if (a.kind === 'tokenAttackRider') {
+        if (partner?.kind === 'token') folded[folded.length - 1] = { ...partner, mustAttackThisCombat: true };
         else folded.push({ kind: 'unparsed', raw: a.raw });
         continue;
       }
@@ -16383,6 +16423,8 @@ const TARGETING_KINDS = {
   moveSourceCounterTo: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 376 — Soul's Majesty: the biggest of its controller's creatures.
   drawByTargetPower: e => ({ ...specFor(e), prefersOwn: true }),
+  // EDHREC cluster 377 — Wall of Reverence: likewise.
+  gainByTargetPower: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 329 — Cloud, Ex-SOLDIER's Equipment.
   attachTargetToSelf: specFor,
   // EDHREC cluster 331 — Forge of Heroes' commander that entered this turn.
@@ -20688,6 +20730,7 @@ export const toMutations = (ability, ctx = {}) => {
           if (wantCreature && !tl.includes('creature')) return false;
           // EDHREC cluster 105 — "creatures WITHOUT flying".
           if (e.without && hasKeywordWithStatics(c, e.without, statics)) return false;
+          if (e.withKeyword && !hasKeywordWithStatics(c, e.withKeyword, statics)) return false;
           // EDHREC cluster 250 — "with a +1/+1 counter on it".
           if (e.withCounter && !((normalizeCounters(c)[e.withCounter] || 0) > 0)) return false;
           // EDHREC cluster 279 — "with counters on them" (any kind).
@@ -22958,6 +23001,23 @@ export const toMutations = (ability, ctx = {}) => {
       // controller's choice, made by policy: from its own permanent only the
       // counters that hurt it, from anyone else's the ones that help them
       // (shields and loyalty first), never more than N.
+      // EDHREC cluster 377 — Odric's keyword sharing: the union of the listed
+      // keywords among its controller's creatures, granted to each of them.
+      case 'sharedKeywords': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        const mine = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
+        const flags = e.keywords.filter(k => mine.some(c => hasKeywordWithStatics(c, k, statics)));
+        if (mine.length && flags.length) out.push({ type: 'GRANT_TEMP', cardIds: mine.map(c => c.instanceId), flags });
+        else out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'It'}": no creature has a keyword to share.` });
+        break;
+      }
+      case 'gainByTargetPower': {
+        const hit = state && targetId ? findPermanent(state, targetId) : null;
+        const n = hit && !hit.card.phasedOut ? effectiveStats(state, hit.card).power : NaN;
+        if (Number.isFinite(n) && n > 0) out.push({ type: 'CHANGE_LIFE', target: asSeat(controller, 'ai'), amount: n });
+        break;
+      }
       case 'drawByTargetPower': {
         const hit = state && targetId ? findPermanent(state, targetId) : null;
         const n = hit && !hit.card.phasedOut ? effectiveStats(state, hit.card).power : NaN;

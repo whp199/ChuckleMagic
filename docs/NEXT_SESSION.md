@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.77.0: cluster 377 — Combat and end step
+triggers (2026-10-08).** [The milestone](milestones/edhrec-phases-377.md):
+Jenova and Maester Seymour put counters equal to their power on another
+creature, Jenova's becoming a Mutant, Wall of Reverence gains a creature's
+power in life, Howlsquad Heavy's Goblin attacks, and Odric shares its
+controller's creatures' keywords. Top 3,000 2,807 → 2,808 executable, 5,541 →
+5,542 served rows; top 5,000 4,395 → 4,398 and 8,884 → 8,890. 16,390 passing
+tests plus one expected failure across 934 files; the browser drive and a
+four-seat Practice game (90 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 378.
+
 **Development checkpoint after 0.77.0: cluster 376 — Card draw variants
 (2026-10-08).** [The milestone](milestones/edhrec-draws-376.md): Visions of
 Beyond and Tezzeret's 0 draw more when their condition holds, Flow of
