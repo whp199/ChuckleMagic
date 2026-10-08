@@ -10,7 +10,23 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.80.0 — Survivors and Shields** brings player locks and exchanges
+Version **0.81.0 — Offers and Imprints** brings combat damage payoffs
+(Quartzwood Crasher, Broodcaller Scourge, Orochi Soul-Reaver, Rev, Tithe
+Extractor); attack triggers (Drakuseth, Maw of Flames, Phelia, Exuberant
+Shepherd, Hazel's Brewmaster, Star Athlete, Kroxa, Titan of Death's Hunger);
+puts from a hand or graveyard (Bonny Pall, Clearcutter, Hakbal of the Surging
+Soul, Danitha, Benalia's Hope, Kastral, the Windcrested); offers (Professor
+Onyx, Rakdos, Patron of Chaos, Indulgent Tormentor, Fandaniel, Telophoroi
+Ascian); deaths at a price (Athreos, God of Passage, Meathook Massacre II, Nim
+Deathmantle, Nether Traitor); sweeps and riders (Nibelheim Aflame, Witch's
+Oven, Sire of Stagnation, Exalted Flamer of Tzeentch); imprint (Semblance
+Anvil, Ugin's Labyrinth); types (Planar Nexus, Mycosynth Lattice, Eluge, the
+Shoreless Sea, Ultima, Origin of Oblivion); the Expertise cycle (Sram's
+Expertise, Kari Zev's Expertise, Baral's Expertise); and triggers with several
+targets (Reveillark, Smile at Death, Marang River Regent) ([release
+notes](docs/milestones/offers-and-imprints-0810.md)).
+
+Version 0.80.0 — Survivors and Shields brought player locks and exchanges
 (Platinum Emperion, Solitary Confinement, Grievous Wound, Spider-Punk,
 Solemnity, Tree of Perdition, Tree of Redemption); prevention shields (Kor
 Haven, The Wanderer, Take the Bait, Moonmist, Surge of Salvation); attack and
@@ -376,9 +392,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.80.0 includes Commander rules clusters 109–398, the card menu, the
+Version 0.81.0 includes Commander rules clusters 109–408, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/survivors-and-shields-0800.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/offers-and-imprints-0810.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

@@ -1,15 +1,14 @@
 # EDHREC gap audit
 
-The latest [0.80.0 audit](milestones/survivors-and-shields-0800.md) covers
-clusters 389–398: player locks and exchanges, prevention shields, attack and
-block restrictions, cascade, storm and Treasure mana, control changes, phasing
-and the Marches, survival and main-phase triggers, spell copies, one-line
-effects, and protection and riders. The fixed top 1,000 still serves every
-row: 1,822/1,822 served rows and 995/1,000 executable buckets. The historical
-inventory below is the cluster 148 checkpoint; use a fresh coverage report to
-select the next batch, 399–408. Of the whole-pool keyword survey, mutate,
-craft and splice remain; the other batches come from the top-3,000 and
-top-5,000 dead rows grouped by mechanism.
+The latest [0.81.0 audit](milestones/offers-and-imprints-0810.md) covers
+clusters 399–408: combat damage payoffs, attack triggers, puts from a hand or
+graveyard, offers, deaths at a price, sweeps and riders, imprint, types, the
+Expertise cycle, and triggers with several targets. The fixed top 1,000 still
+serves every row: 1,822/1,822 served rows and 995/1,000 executable buckets.
+The historical inventory below is the cluster 148 checkpoint; use a fresh
+coverage report to select the next batch, 409–418. Of the whole-pool keyword
+survey, mutate, craft and splice remain; the other batches come from the
+top-3,000 and top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

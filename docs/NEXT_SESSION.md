@@ -5,6 +5,22 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.81.0 — Offers and Imprints (2026-10-08).** [The release
+notes](milestones/offers-and-imprints-0810.md): clusters 399 (combat damage
+payoffs), 400 (attack triggers), 401 (puts from a hand or graveyard), 402
+(offers), 403 (deaths at a price), 404 (sweeps and riders), 405 (imprint), 406
+(types), 407 (the Expertise cycle) and 408 (triggers with several targets).
+Validation: 16,961 passing tests plus one expected failure across 965 files.
+All twenty browser flows pass; every cluster's four-seat Practice game passed
+with zero stalls or validator refusals. Lint has no errors and one existing
+hook warning; build and included-precon checks pass. The coverage comparisons
+have no card or ability regressions. The top 5,000 goes from 4,470 to 4,492
+executable buckets and from 9,033 to 9,073 served rows. The fixed top 1,000
+has 995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000
+has 2,823/3,000 and 5,574/5,898; the presets 547/553 and 988/993; the supplied
+corpus 303/310 and 558/583. Publication status is in release/STATUS-0.81.0.md.
+Next: clusters 409–418 toward 0.82.0.
+
 **Development checkpoint after 0.80.0: cluster 408 — Triggers with several
 targets (2026-10-08).**
 [The milestone](milestones/edhrec-multi-targets-408.md): Reveillark and Smile
