@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.85.0: cluster 457 — Kept by a tap
+(2026-10-09).** [The milestone](milestones/edhrec-bridge-457.md): Command
+Bridge is kept when its controller taps an untapped permanent they control,
+and sacrificed otherwise. Top 3,000 unchanged; top 5,000 9,157 → 9,158 served
+rows (4,532 executable, unchanged). 17,267 passing tests plus one expected
+failure across 1,014 files; the browser drive and a four-seat Practice game
+(189 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 458.
+
 **Development checkpoint after 0.85.0: cluster 456 — Discard, then draw eight
 (2026-10-09).** [The milestone](milestones/edhrec-blood-456.md): Blood for the
 Blood God! discards its caster's hand, draws eight and deals 8 damage to each

@@ -263,6 +263,7 @@ import { resolveEachPlayerCounters } from './eachPlayerCounters';
 import { resolveTypeBidding } from './typeBidding';
 import { resolveDistinctReturn } from './distinctReturn';
 import { resolveGraveyardShuffle, graveyardShuffleSpec } from './graveyardShuffle';
+import { resolveTapOrSacrifice } from './tapOrSacrifice';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
 // 0.7.19 — EVERY roll site in this file goes through performRoll, the table
@@ -4369,6 +4370,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // sacrifice is aimed at the SAME object under THIS controller: a source
   // that left, or that changed hands, before resolution is nothing to
   // sacrifice, and the ability resolves doing nothing and says so.
+  // EDHREC cluster 457 — the ransom paid by tapping a permanent (Command Bridge).
+  if (card.isTrigger && card.ability && soleSacrificeUnlessPay(card.ability)?.tapPermanent) return { handled: true, state: resolveTapOrSacrifice(state, item, ctx) };
   if (card.isTrigger && card.ability && soleSacrificeUnlessPay(card.ability)) {
     const shape = soleSacrificeUnlessPay(card.ability);
     const sourceCard = card.originalCard || card;

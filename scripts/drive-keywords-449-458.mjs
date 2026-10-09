@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster449';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452', 'edhrec-bauble-453', 'edhrec-tamiyo-454', 'edhrec-yeva-455', 'edhrec-blood-456'] });
+const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452', 'edhrec-bauble-453', 'edhrec-tamiyo-454', 'edhrec-yeva-455', 'edhrec-blood-456', 'edhrec-bridge-457'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -135,5 +135,19 @@ try {
   assert.deepEqual([s.playerHand.length, s.playerGraveyard.map(c => c.name).sort(), [s.aiLife, s.ai2Life, s.ai3Life]], [8, ['Grizzly Bears', 'Hill Giant'], [32, 32, 32]], 'eight drawn, the hand discarded, 8 to each opponent');
   await shot('456-blood-for-the-blood-god');
   console.log('PASS 456a: Blood for the Blood God! — the human discards their hand, draws eight, deals 8 to each opponent, and exiles it.');
+
+  // 457a — Command Bridge: the human plays it and taps their Forest to keep
+  // it; the Sol Ring stays untapped.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Command Bridge'], battlefield: ['Forest', 'Sol Ring'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("playLand('Command Bridge')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='tapOrSacrifice'`, 'the choice');
+  await shot('457-command-bridge');
+  await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice(q.cards.filter(c=>c.name==='Forest').map(c=>c.instanceId));return true;`);
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&s.playerBattlefield.some(c=>c.name==='Forest'&&c.tapped)`, 'the tap');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([!!s.playerBattlefield.find(c => c.name === 'Command Bridge'), s.playerBattlefield.find(c => c.name === 'Sol Ring').tapped], [true, false], 'the Bridge kept; the Ring untouched');
+  console.log("PASS 457a: Command Bridge — the human taps their Forest to keep it.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

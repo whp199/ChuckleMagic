@@ -10568,6 +10568,10 @@ const parseSentence = (sentence, depth = 0) => {
   // reference — which compileAbilities checks with the card in hand: a
   // clause ransoming some other permanent is not this shape.
   const sacrificeUnlessPay = sentence.match(/^sacrifice\s+(it|this (?:creature|permanent|artifact|enchantment|land|aura)|[\w ,'’-]+?)\s+unless\s+you\s+pay\s+((?:\{[^}]+\})+)\.?$/i);
+  // EDHREC cluster 457 — or "unless you tap an untapped permanent you
+  // control" (Command Bridge; engine/tapOrSacrifice.js).
+  { const unlessTap = sentence.match(/^sacrifice\s+(it|this (?:creature|permanent|artifact|enchantment|land|aura)|[\w ,'’-]+?)\s+unless\s+you\s+tap\s+an\s+untapped\s+permanent\s+you\s+control\.?$/i);
+    if (unlessTap) return [{ kind: 'sacrificeUnlessPay', nameRef: unlessTap[1].trim(), tapPermanent: true, raw: sentence }]; }
   // EDHREC cluster 389 — or "unless you discard a card" (Solitary Confinement).
   { const unlessDiscard = sentence.match(/^sacrifice\s+(it|this (?:creature|permanent|artifact|enchantment|land|aura)|[\w ,'’-]+?)\s+unless\s+you\s+discard\s+(a|one|two|three)\s+cards?\.?$/i);
     if (unlessDiscard) return [{ kind: 'sacrificeUnlessPay', nameRef: unlessDiscard[1].trim(), discard: toCount(unlessDiscard[2]) ?? 1, raw: sentence }]; }
@@ -17868,7 +17872,9 @@ export const soleMillThenPick = (ability) => {
 export const soleSacrificeUnlessPay = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1 || effects[0].kind !== 'sacrificeUnlessPay') return null;
-  return { nameRef: effects[0].nameRef, manaCost: effects[0].manaCost || null, ...(effects[0].discard ? { discard: effects[0].discard } : {}) };
+  return { nameRef: effects[0].nameRef, manaCost: effects[0].manaCost || null, ...(effects[0].discard ? { discard: effects[0].discard } : {}),
+    // EDHREC cluster 457 — or a tap (Command Bridge).
+    ...(effects[0].tapPermanent ? { tapPermanent: true } : {}) };
 };
 
 /** Does a ransom clause's subject name this card — "it", "this creature", its name or its short name ("Piru")? */
