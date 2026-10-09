@@ -15,7 +15,7 @@ const castForbiddenReason=({name,controller,why,scope,self,mv})=>{
  const who=labelFor(controller);
  // EDHREC cluster 132 — the printed cast limits.
  if(why==='limit'&&scope==='nonartifact')return `${who}'s ${name}: you have cast a nonartifact spell this turn and can't cast another.`;
- if(why==='limit')return `${who}'s ${name}: you can't cast more than one ${scope==='noncreature'?'noncreature ':''}spell each turn.`;
+ if(why==='limit')return `${who}'s ${name}: you can't cast more than one ${scope==='noncreature'?'noncreature ':scope==='nonPhyrexian'?'non-Phyrexian ':''}spell each turn.`;
  if(why==='sorcery')return `${who}'s ${name}: you can cast spells only any time you could cast a sorcery (your own main phase, with an empty stack).`;
  if(why==='evenMv')return `${who}'s ${name}: you can't cast spells with even mana value (this one is ${mv}).`;
  if(why==='zone')return `${who}'s ${name}: you can't cast spells from anywhere other than your hand.`;

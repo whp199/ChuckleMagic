@@ -456,6 +456,8 @@ const castLimitNote = (gameState) => {
   return '\nCAST RESTRICTIONS:' + rows.map(r => {
     const who = `${labelFor(r.controller)}'s ${r.name}`;
     if (r.kind === 'limit' && r.scope === 'nonartifact') return `\n- ${who}: once you have cast a nonartifact spell this turn you can't cast another (you have cast ${(cast.all || 0) - (cast.artifact || 0)}).`;
+    // EDHREC cluster 487 — Phyrexian Censor's non-Phyrexian spells.
+    if (r.kind === 'limit' && r.scope === 'nonPhyrexian') return `\n- ${who}: each player can't cast more than one non-Phyrexian spell each turn (you have cast ${(cast.all || 0) - (cast.phyrexian || 0)} this turn).`;
     if (r.kind === 'limit') return `\n- ${who}: each player can't cast more than one ${r.scope === 'noncreature' ? 'noncreature ' : ''}spell each turn (you have cast ${r.scope === 'noncreature' ? (cast.noncreature || 0) : (cast.all || 0)} this turn).`;
     if (r.kind === 'sorcery') return `\n- ${who}: you may CAST_SPELL only in your own main phase with an empty stack; at any other time it is refused.`;
     if (r.kind === 'evenMv') return `\n- ${who}: you can't cast spells with an even mana value (0, 2, 4, …; X counts toward it).`;

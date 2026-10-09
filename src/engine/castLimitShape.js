@@ -11,11 +11,15 @@ const norm = line => String(line || '').trim().replace(/[‘’]/g, "'").replace
  */
 export const castCountLimitOf = line => {
   const s = norm(line);
-  const one = /^each player can't cast more than one (noncreature )?spell each turn$/i.exec(s);
-  if (one) return { scope: one[1] ? 'noncreature' : 'spells' };
+  // EDHREC cluster 487 — and "non-Phyrexian" (Phyrexian Censor).
+  const one = /^each player can't cast more than one (noncreature |non-phyrexian )?spell each turn$/i.exec(s);
+  if (one) return { scope: !one[1] ? 'spells' : /phyrexian/i.test(one[1]) ? 'nonPhyrexian' : 'noncreature' };
   if (/^each player who has cast a nonartifact spell this turn can't cast additional nonartifact spells$/i.test(s)) return { scope: 'nonartifact' };
   return null;
 };
+
+/** EDHREC cluster 487 — a Phyrexian spell: the subtype on its type line (Phyrexian Censor's count). */
+export const isPhyrexianSpell = card => /\bPhyrexian\b/.test(String(card?.typeLine || '').split(/\s+[—-]\s+/)[1] || '');
 
 /** "Each opponent can cast spells only any time they could cast a sorcery." (Teferi, Time Raveler) */
 export const sorceryOnlyCastOf = line => /^each opponent can cast spells only any time they could cast a sorcery$/i.test(norm(line));

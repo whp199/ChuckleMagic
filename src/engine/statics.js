@@ -66,7 +66,7 @@ import {effectTimestamp} from './effectTimestamps';
 import {turnOrdinal, normalizeStep, isMainPhase, COMBAT_STEPS} from './phases';
 import { spellManaValue } from './delayedMana';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
-import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause } from './castLimitShape';
+import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause, isPhyrexianSpell } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
 import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, commanderTriggerQuoteServed } from './abilities';
@@ -839,6 +839,12 @@ export const entersTappedTypesOf = (sentence) => {
     .map(t => t === 'nonbasic_land' ? 'nonbasic land' : t.replace(/s$/, '')) : null;
 };
 
+/** EDHREC cluster 487 — "Non-Phyrexian creatures enter tapped." -> 'phyrexian', or null. */
+export const nonTypeCreaturesEnterTappedOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/\.$/, '').match(/^[Nn]on-([A-Z][a-z]+) creatures enter tapped$/);
+  return m ? m[1].toLowerCase() : null;
+};
+
 // The printed lines of a card, reminder text dropped — for readers whose
 // sentence `staticClauses` would refuse ("during your turn" reads as a
 // condition, "enter tapped" as a trigger opener).
@@ -881,6 +887,16 @@ export const opponentEntersTappedSource = (state, seat, card) => {
   if (/\bland\b/.test(typeLine)) return null;
   let statics = null;
   for (const side of seatsOf(state)) {
+    // EDHREC cluster 487 — "Non-Phyrexian creatures enter tapped." (Phyrexian
+    // Censor): every seat's creatures, its controller's too, but those of the type.
+    if (/\bcreature\b/.test(typeLine)) for (const source of state[zoneKey(side, 'Battlefield')] || []) {
+      if (!source || source.phasedOut) continue;
+      const spared = printedLines(source).map(nonTypeCreaturesEnterTappedOf).find(Boolean);
+      if (!spared || new RegExp(`\\b${spared}\\b`, 'i').test(typeLine)) continue;
+      if (statics === null) statics = computeStatics(state);
+      if (hasLostAllAbilities(statics, source)) continue;
+      return source.name;
+    }
     if (side === seat) continue;
     for (const source of state[zoneKey(side, 'Battlefield')] || []) {
       if (!source || source.phasedOut) continue;
@@ -1134,6 +1150,8 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
       if (limit) {
         const cast = limit.scope === 'spells' ? (counts.all || 0)
           : limit.scope === 'noncreature' ? (creature ? 0 : (counts.noncreature || 0))
+          // EDHREC cluster 487 — a Phyrexian spell is not limited (Phyrexian Censor).
+          : limit.scope === 'nonPhyrexian' ? (isPhyrexianSpell(card) ? 0 : (counts.all || 0) - (counts.phyrexian || 0))
           : (artifact ? 0 : (counts.all || 0) - (counts.artifact || 0));
         if (cast >= 1) return { name: source.name, controller: other, why: 'limit', scope: limit.scope };
       }
@@ -5086,7 +5104,7 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(s => everyNonbasicTypeOf(s) || allPermanentsArtifactsOf(s))) return true;
   // EDHREC — the enters-tapped and casting-restriction statics, read by the
   // entry path and the cast-timing check.
-  if (printedLines(card).some(s => !!entersTappedTypesOf(s) || !!cantCastDuringMyTurnOf(s) || cantCastDuringCombatOf(s) || cantCastOutsideHandOf(s))) return true;
+  if (printedLines(card).some(s => !!entersTappedTypesOf(s) || !!nonTypeCreaturesEnterTappedOf(s) || !!cantCastDuringMyTurnOf(s) || cantCastDuringCombatOf(s) || cantCastOutsideHandOf(s))) return true;
   // EDHREC cluster 170 — Spelunking's untapped lands (the land entry reads
   // it) and Blood Moon's nonbasic lands (the scan above).
   if (printedLines(card).some(s => landsEnterUntappedServed(s) || !!nonbasicLandsAreOf(s))) return true;
@@ -5573,6 +5591,8 @@ export const staticClauseServed = (card, sentence) => {
   if(boastTwiceClause(s)||boastDiscountClause(s))return true;
   // EDHREC cluster 260 — Megatron, Tyrant's combat lock (castForbiddenBySource).
   if(cantCastDuringCombatOf(s))return true;
+  // EDHREC cluster 487 — Phyrexian Censor's entry (opponentEntersTappedSource reads it).
+  if(nonTypeCreaturesEnterTappedOf(s))return true;
   // EDHREC cluster 261 — the graveyard cast permissions.
   if(graveyardPermissionOf(s))return true;
   // EDHREC cluster 262 — the standing any-color mana permission (the solver),

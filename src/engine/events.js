@@ -1,4 +1,5 @@
 import { stampDiscarded } from './mayhem';
+import { isPhyrexianSpell } from './castLimitShape';
 import {counterStorageShape} from './counterStorageShape';
 import {departureReturnShape,HOST_DEPARTURE_RETURN,observesDeathReturn} from './departureReturnShape';
 import {splitSecondSpell} from './splitSecond';
@@ -3497,6 +3498,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
         ...((fromExile || counts[side]?.fromExile) ? { fromExile: (counts[side]?.fromExile || 0) + (fromExile ? 1 : 0) } : {}),
         // EDHREC cluster 132 — Ethersworn Canonist counts the nonartifact spells.
         ...((isArtifact || counts[side]?.artifact) ? { artifact: (counts[side]?.artifact || 0) + (isArtifact ? 1 : 0) } : {}),
+        // EDHREC cluster 487 — Phyrexian Censor counts the non-Phyrexian spells.
+        ...((isPhyrexianSpell(stackItem.card) || counts[side]?.phyrexian) ? { phyrexian: (counts[side]?.phyrexian || 0) + (isPhyrexianSpell(stackItem.card) ? 1 : 0) } : {}),
         ...((isInstantSorcery || counts[side]?.instantSorcery) ? { instantSorcery: (counts[side]?.instantSorcery || 0) + (isInstantSorcery ? 1 : 0) } : {}),
         ...((isMulticolored || counts[side]?.multicolored) ? { multicolored: (counts[side]?.multicolored || 0) + (isMulticolored ? 1 : 0) } : {}),
         // EDHREC cluster 392 — Rain of Riches counts the spells a Treasure's mana paid for.

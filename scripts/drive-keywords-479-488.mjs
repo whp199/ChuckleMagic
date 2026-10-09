@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster479';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482', 'edhrec-azcanta-483', 'edhrec-party-484', 'edhrec-alandra-485', 'edhrec-blessing-486'] });
+const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482', 'edhrec-azcanta-483', 'edhrec-party-484', 'edhrec-alandra-485', 'edhrec-blessing-486', 'edhrec-censor-487'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -129,5 +129,26 @@ try {
   const prot = n => (s.playerBattlefield.find(c => c.name === n)?.tempKeywordGrants || []).map(g => g.keyword).filter(k => k.startsWith('protection:'));
   assert.deepEqual([prot('Savannah Lions'), prot('Grizzly Bears')], [['protection:red'], []], 'only the white creature is protected');
   console.log('PASS 486a: Brave the Elements — the human chooses red, and only their white Savannah Lions gains protection from it.');
+
+  // 487a — Phyrexian Censor on AI's side: the human's Lightning Bolt
+  // resolves, a second Bolt is refused, and Phyrexian Rager is cast and enters
+  // untapped.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt', 'Lightning Bolt', 'Phyrexian Rager'], battlefield: [], mana: { R: 2, B: 3 }, library: Array(8).fill('Swamp') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Phyrexian Censor'] } });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('AI', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.filter(c=>c.name==='Lightning Bolt').length===1`, 'the first Bolt');
+  await t.act("cast('Lightning Bolt')");
+  await t.sleep(400);
+  s = await t.raw();
+  assert.ok(s.playerHand.some(c => c.name === 'Lightning Bolt') && !s.stack.length, 'the second Bolt stays in hand');
+  assert.match(await t.cdp.evaluate('return document.body.innerText;'), /can.t cast more than one non-Phyrexian spell each turn/);
+  await shot('487-phyrexian-censor');
+  await t.act("cast('Phyrexian Rager')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Phyrexian Rager')`, 'Phyrexian Rager');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Phyrexian Rager').tapped, false, 'the Phyrexian enters untapped');
+  console.log('PASS 487a: Phyrexian Censor — the human\'s second Lightning Bolt is refused, and Phyrexian Rager is cast and enters untapped.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

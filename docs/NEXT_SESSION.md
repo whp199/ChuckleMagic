@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.88.0: cluster 487 — Non-Phyrexian
+(2026-10-09).** [The milestone](milestones/edhrec-censor-487.md): Phyrexian
+Censor limits each player to one non-Phyrexian spell a turn, and non-Phyrexian
+creatures enter tapped. Top 3,000 unchanged; top 5,000 4,544 → 4,545 and 9,201
+→ 9,203. 17,459 passing tests plus one expected failure across 1,044 files;
+the browser drive and a four-seat Practice game (116 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 488.
+
 **Development checkpoint after 0.88.0: cluster 486 — A colour of your choice
 for every creature (2026-10-09).**
 [The milestone](milestones/edhrec-blessing-486.md): Akroma's Blessing and
