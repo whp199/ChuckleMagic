@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster429';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431', 'edhrec-distinct-432', 'edhrec-mana-taps-433', 'edhrec-wedding-434', 'edhrec-nissa-435'] });
+const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431', 'edhrec-distinct-432', 'edhrec-mana-taps-433', 'edhrec-wedding-434', 'edhrec-nissa-435', 'edhrec-rakdos-436'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -112,5 +112,22 @@ try {
   assert.ok(/Creature/.test(forest.typeLine) && /Elemental/.test(forest.typeLine) && (forest.permanentKeywords || []).includes('vigilance'), 'a vigilant Elemental creature land');
   await shot('435-nissa');
   console.log('PASS 435a: Nissa, Who Shakes the World — the +1 untaps the Forest, and it becomes a 3/3 Elemental creature land with vigilance and haste.');
+
+  // 436a — Rakdos, Lord of Riots: refused while no opponent has lost life;
+  // after the human's Lightning Bolt hits AI, it is cast.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Rakdos, Lord of Riots', 'Lightning Bolt'], battlefield: [], mana: { B: 2, R: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Rakdos, Lord of Riots")`);
+  s = await t.raw();
+  assert.ok(s.playerHand.some(c => c.name === 'Rakdos, Lord of Riots') && !s.stack.length, 'refused before any opponent lost life');
+  await t.act(`cast("Lightning Bolt")`);
+  await t.aimAt('AI', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiLife===37`, 'the Bolt');
+  await t.act(`cast("Rakdos, Lord of Riots")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Rakdos, Lord of Riots')`, 'Rakdos');
+  s = await t.raw(); t.noFallback(s);
+  await shot('436-rakdos');
+  console.log('PASS 436a: Rakdos, Lord of Riots — refused until AI loses life to Lightning Bolt; then cast.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -11,3 +11,7 @@ export const frenzyShape=card=>{
  const lines=String(card?.rulesText||'').split('\n').map(s=>s.trim()).filter(Boolean);
  return lines.length===4&&FRENZY_TIMING.test(lines[0])&&LINES.every((pattern,index)=>pattern.test(lines[index+1]));
 };
+// EDHREC cluster 436 — "You can't cast Rakdos unless an opponent lost life
+// this turn." (Rakdos, Lord of Riots): a cast restriction read off the turn's
+// life ledger (castingTiming.js).
+export const OPPONENT_LOST_LIFE_CAST=/^You can['’]t cast [^.]+ unless an opponent lost life this turn\.?$/i;

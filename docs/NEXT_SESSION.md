@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.83.0: cluster 436 — A cast that waits for
+blood (2026-10-08).** [The milestone](milestones/edhrec-rakdos-436.md):
+Rakdos, Lord of Riots can't be cast until an opponent has lost life this turn.
+Top 3,000 unchanged; top 5,000 9,133 → 9,133 served rows (4,522 executable,
+unchanged). 17,176 passing tests plus one expected failure across 993 files;
+the browser drive and a four-seat Practice game (141 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 437.
+
 **Development checkpoint after 0.83.0: cluster 435 — A land awakens
 (2026-10-08).** [The milestone](milestones/edhrec-nissa-435.md): Nissa, Who
 Shakes the World's +1 untaps a land and awakens it. Top 3,000 5,619 → 5,620

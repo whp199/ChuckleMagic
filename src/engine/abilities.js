@@ -90,7 +90,7 @@ import {hasConvoke} from './convoke';
 import {hasImprovise} from './improvise';
 import {hasDelve} from './delve';
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
-import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
+import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,frenzyClause,frenzyShape} from './frenzyShape';
 import {sharedExilePlayable} from './sharedExile';
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
 import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
@@ -14078,7 +14078,7 @@ const classifyClause = (clause, card, index) => {
   // layer-2 static applied by the SBA sweep (engine/controlAuras.js).
   if(isControlAuraLine(clause))return {...base,kind:'static',property:'controlAura',costs:[],effects:[],confidence:'exact'};
   if(selfCostClauseServed(clause))return {...base,kind:'property',property:'selfCostReduction',costs:[],effects:[],confidence:'exact'};
-  if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause)||BEFORE_COMBAT_DAMAGE_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
+  if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause)||BEFORE_COMBAT_DAMAGE_TIMING.test(clause)||OPPONENT_LOST_LIFE_CAST.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
   const shared=sharedExileAbility({rulesText:clause})||sharedPlayAbility({rulesText:clause});if(shared)return {...base,...shared};
   const archive=sacrificeArchiveAbility({rulesText:clause});if(archive)return {...base,...archive};

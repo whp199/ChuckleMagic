@@ -2,8 +2,8 @@ import { hasKeyword } from '../services/rules';
 import {splitSecondProblem} from './splitSecond';
 import { computeStatics, hasLostAllAbilities, castForbiddenBySource } from './statics';
 import { labelFor } from './seats';
-import { zoneKey, liveSeats } from './seats';
-import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING} from './frenzyShape';
+import { zoneKey, liveSeats, opponentsOf } from './seats';
+import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST} from './frenzyShape';
 import {normalizeStep,isCombatStep} from './phases';
 import {printedFlashCost} from './flashCost';
 import {resolutionCastAllowed} from './resolutionCastPermission';
@@ -37,6 +37,10 @@ export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
  // passes `castFrom`; the rest are answered from the card's zone.
  if(side){const forbid=castForbiddenBySource(state,side,card,castFrom);
   if(forbid)return castForbiddenReason(forbid);}
+ // EDHREC cluster 436 — "unless an opponent lost life this turn" (Rakdos, Lord of Riots).
+ if(side&&state&&String(card?.rulesText||'').split('\n').some(line=>OPPONENT_LOST_LIFE_CAST.test(line.trim()))&&
+  !opponentsOf(state,side).some(seat=>(Number(state.lifeLostThisTurn?.[seat])||0)>0))
+  return 'Cast this spell only if an opponent lost life this turn.';
  // EDHREC cluster 130 — "only during combat on your turn" (Savage Beating).
  const combatOnly=String(card?.rulesText||'').split('\n').map(line=>line.trim().match(COMBAT_CAST_TIMING)).find(Boolean);
  if(combatOnly&&state?.currentPhase){
