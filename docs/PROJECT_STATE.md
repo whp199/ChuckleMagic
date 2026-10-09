@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.87.0: cluster 469 — The Mind Sculptor
+(2026-10-09).** [The milestone](milestones/edhrec-jace-469.md): Jace, the Mind
+Sculptor's +2 looks at the top card of a player's library and may put it on
+the bottom, and its −12 exiles a player's library and shuffles their hand into
+it. Top 3,000 unchanged; top 5,000 9,174 → 9,176 served rows (4,539
+executable, unchanged). 17,348 passing tests plus one expected failure across
+1,026 files; the browser drive and a four-seat Practice game (148 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 470.
+
 **Release 0.87.0 — Beacons and Brainstones (2026-10-09).** [The release
 notes](milestones/beacons-and-brainstones-0870.md): clusters 459 (flash for
 every spell, and for creature cards), 460 (one more counter, by type), 461 (a

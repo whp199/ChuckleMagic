@@ -113,8 +113,9 @@ const modalTargetSpec = (ability, sourceCard) => {
   return spec ? {...spec,zone:'battlefield',sourceCard} : null;
 };
 
+// EDHREC cluster 469 — and Jace, the Mind Sculptor's −12, a player-aimed library exile.
 export const playerMillTargetSpec = ability => ability?.effects?.length === 1 &&
-  ability.effects[0].kind === 'millPlayer'
+  ['millPlayer', 'exileLibraryShuffleHand'].includes(ability.effects[0].kind)
   // EDHREC cluster 149 — "target opponent mills …" (Overture).
   ? {zone:'players',hint:ability.effects[0].target==='opponent'?'opponent':'player',
     ...(ability.effects[0].target==='opponent'?{opponentOnly:true}:{}),legal:()=>false} : null;

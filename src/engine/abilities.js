@@ -3218,6 +3218,11 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 453 — Urza's Bauble: "Look at a card at random in target
   // player's hand." The same private look (engine/peekTop.js).
   { re: /^look at a card at random in target player['’]s hand\.?$/i, build: () => ({ kind: 'peekTopTargetPlayer', zone: 'hand' }) },
+  // EDHREC cluster 469 — Jace, the Mind Sculptor's +2: the look, then the
+  // card may go to the bottom (engine/peekTop.js).
+  { re: /^(?:you may )?put that card on the bottom of that player['’]s library\.?$/i, build: () => ({ kind: 'peekTopMayBottom' }) },
+  // EDHREC cluster 469 — Jace, the Mind Sculptor's −12.
+  { re: /^exile all cards from target player['’]s library, then that player shuffles their hand into their library\.?$/i, build: () => ({ kind: 'exileLibraryShuffleHand' }) },
   // EDHREC cluster 270 — "When you next cast …" (engine/nextCast.js): a
   // one-shot record the next matching cast this turn consumes.
   // EDHREC cluster 271 — and Twinferno's "When you cast your next instant or
@@ -17038,7 +17043,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   // EDHREC cluster 257 — the targeted wheel: a spell mode's adapter serves it.
   'targetPlayerWheel',
-  'changeTarget', 'counterUnlessPay', 'beseech', 'peekTopTargetPlayer', 'timeWipe', 'pumpOrShrinkX', 'attachedPayCopyElseToken',
+  'changeTarget', 'counterUnlessPay', 'beseech', 'peekTopTargetPlayer', 'peekTopMayBottom', 'timeWipe', 'pumpOrShrinkX', 'attachedPayCopyElseToken',
   // EDHREC — the fight family and the target-power sweep (engine/fight.js).
   'fight', 'fightPump', 'targetPowerSweep', 'tokensFightOpponents',
   // EDHREC — imprint from hand and the imprinted copy (engine/imprintHand.js).
@@ -19048,8 +19053,10 @@ export const decisionServedActivated = (ability) => {
   // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (engine/resolutionCast.js).
   if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'lookCastFree') return true;
   // EDHREC cluster 266 — Mishra's Bauble's look and delayed draw (engine/peekTop.js).
-  if (ability?.kind === 'activated' && (ability.effects || [])[0]?.kind === 'peekTopTargetPlayer' &&
-    ability.effects.slice(1).every(e => e.kind === 'delayedUpkeepDraw')) return true;
+  // EDHREC cluster 469 — and Jace, the Mind Sculptor's +2, the card perhaps to the bottom.
+  if (['activated', 'loyalty'].includes(ability?.kind) && (ability.effects || [])[0]?.kind === 'peekTopTargetPlayer' &&
+    (ability.effects.slice(1).every(e => e.kind === 'delayedUpkeepDraw') ||
+     ability.effects.length === 2 && ability.effects[1].kind === 'peekTopMayBottom' && ability.effects[0].zone !== 'hand')) return true;
   if (['activated', 'loyalty'].includes(ability?.kind) && soleEvidenceGate(ability)) return true;
   // EDHREC cluster 155 — the survivor wipes (The Eternal Wanderer, Liliana, Mount Doom).
   if (['activated', 'loyalty'].includes(ability?.kind) && survivorWipeShape(ability)) return true;
@@ -25357,6 +25364,18 @@ export const toMutations = (ability, ctx = {}) => {
           out.push(...revealed.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'graveyard'})));
         }
         break;
+      // EDHREC cluster 469 — Jace, the Mind Sculptor's −12: the target's
+      // library exiled, then their hand shuffled in as their new library.
+      // Exiled cards are public; the hand's are never named.
+      case 'exileLibraryShuffleHand': {
+        if (!state || !legalPlayerTargets(state, controller, sourceCard).includes(targetId)) break;
+        const library = state[zoneKey(targetId, 'Library')] || [], hand = state[zoneKey(targetId, 'Hand')] || [];
+        out.push({ type: 'LOG_MESSAGE', message: `${labelFor(targetId)} exiles all ${library.length} card${library.length === 1 ? '' : 's'} of their library, then shuffles their hand of ${hand.length} into it.` });
+        library.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' }));
+        hand.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library', unrevealed: true }));
+        out.push({ type: 'SHUFFLE_LIBRARY', controller: targetId });
+        break;
+      }
       case 'millPlayer': {
         if (!legalPlayerTargets(state, controller, sourceCard).includes(targetId)) break;
         // EDHREC cluster 149 — "target opponent mills …" (Overture).
