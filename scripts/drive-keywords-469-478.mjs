@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster469';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471'] });
+const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -53,5 +53,18 @@ try {
   assert.equal(shown, '3/4', `the attacking Survivors shows 3/4 (saw ${shown})`);
   await shot('471-elturel-survivors');
   console.log("PASS 471a: Elturel Survivors — attacking AI, who controls three Forests, the 0/4 shows 3/4.");
+
+  // 472a — Kalitas, Traitor of Ghet: the human's Lightning Bolt kills AI's
+  // Grizzly Bears, which is exiled instead, and the human gets a 2/2 Zombie.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Kalitas, Traitor of Ghet'], mana: { R: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.act(`cast("Lightning Bolt")`);
+  await t.aimAt('Grizzly Bears', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Grizzly Bears')`, 'the exile');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiGraveyard.length, s.playerBattlefield.filter(c => c.isToken && /Zombie/.test(c.typeLine || '')).length], [0, 1], 'exiled, not dead; one Zombie');
+  await shot('472-kalitas');
+  console.log("PASS 472a: Kalitas, Traitor of Ghet — the human's Lightning Bolt exiles AI's Grizzly Bears instead, and the human gets a 2/2 Zombie.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -74,7 +74,7 @@ export const deathReplacementOf = (state, card, controller, sources = sourcesIn(
   if (self) return { zone: 'Exile', source: card, seat: controller, gain: 0, counter: null, link: false };
   const creature = /\bcreature\b/i.test(effectiveTypeLine(card, computeStatics(state)));
   const dies = creature && sources.find(s => s.kind === 'dies' && opponentsOf(state, s.seat).includes(controller) && !(s.nontoken && card.isToken));
-  if (dies) return { zone: 'Exile', source: dies.source, seat: dies.seat, gain: dies.gain || 0, counter: null, link: true };
+  if (dies) return { zone: 'Exile', source: dies.source, seat: dies.seat, gain: dies.gain || 0, counter: null, link: true, ...(dies.token ? { token: dies.token } : {}) };
   const exile = exileSourceFor(sources, state, card, ownerOf(card, controller), controller);
   return exile ? exileReplacement(exile) : null;
 };
@@ -94,6 +94,8 @@ export const replacementStamp = (card, r) => {
   if (r.counter) { out.counters = { [r.counter]: 1 }; out.replacementCounters = { [r.counter]: 1 }; }
   if (r.link) { out.exiledWith = r.source.instanceId; out.exiledWithName = r.source.name; }
   if (r.gain > 0) out.replacementGain = { seat: r.seat, amount: r.gain, sourceName: r.source.name };
+  // EDHREC cluster 472 — the token the replacement's controller creates (Kalitas, Nemata).
+  if (r.token) out.replacementToken = { seat: r.seat, token: r.token, sourceName: r.source.name };
   return out;
 };
 

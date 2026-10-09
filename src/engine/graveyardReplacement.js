@@ -30,7 +30,7 @@
 // library" — are put on the stack by observeGraveyardArrivals
 // (`selfArrivalItem`) and resolved by `resolveSelfArrival`.
 
-import { seatsOf, zoneKey, findPermanent, labelFor } from './seats';
+import { seatsOf, zoneKey, findPermanent, labelFor, liveSeats } from './seats';
 import { shuffle } from '../services/gameEngine';
 import { selfShuffleLine, selfExileLine, selfArrivalAbilityOf } from './graveyardReplacementShape';
 import { linesOf, sourcesAround, exileSourceFor, exileReplacement, deathReplacementOf, replacementStamp } from './graveyardReplacementCore';
@@ -109,22 +109,33 @@ export const applyGraveyardReplacements = (before, state, ctx = {}) => {
       }
     }
   }
-  const gains = [];
+  const gains = [], tokens = [];
   for (const side of seatsOf(next)) {
     const ex = zoneKey(side, 'Exile');
-    if (!(next[ex] || []).some(c => c.replacementGain)) continue;
+    if (!(next[ex] || []).some(c => c.replacementGain || c.replacementToken)) continue;
     next = { ...next, [ex]: next[ex].map(c => {
-      if (!c.replacementGain) return c;
-      gains.push(c.replacementGain);
+      if (!c.replacementGain && !c.replacementToken) return c;
+      if (c.replacementGain) gains.push(c.replacementGain);
+      if (c.replacementToken) tokens.push(c.replacementToken);
       const bare = { ...c };
       delete bare.replacementGain;
+      delete bare.replacementToken;
       return bare;
     }) };
   }
+  // EDHREC cluster 472 — and the tokens owed for exiled tokens, which never reached exile.
+  if ((next.pendingReplacementTokens || []).length) { tokens.push(...next.pendingReplacementTokens); next = { ...next }; delete next.pendingReplacementTokens; }
   if (logs.length) next = { ...next, logHistory: [...(next.logHistory || []), ...logs] };
   for (const gain of gains) {
     next = apply({ ...next, logHistory: [...(next.logHistory || []), `[Replacement] "${gain.sourceName}": ${labelFor(gain.seat)} gains ${gain.amount} life.`] },
       [{ type: 'CHANGE_LIFE', target: gain.seat, amount: gain.amount }], gain.seat, { ...ctx, deferStateBasedActions: true });
+  }
+  // EDHREC cluster 472 — one token per card exiled this way, its replacement's controller's.
+  for (const { seat, token: k, sourceName } of tokens) {
+    if (!liveSeats(next).includes(seat)) continue;
+    next = apply({ ...next, logHistory: [...(next.logHistory || []), `[Replacement] "${sourceName}": ${labelFor(seat)} creates a ${k.power}/${k.toughness} ${k.color} ${k.subtype} token.`] },
+      [{ type: 'CREATE_TOKEN', controller: seat, name: `${k.subtype} Token`, typeLine: `Token Creature — ${k.subtype}`, power: k.power, toughness: k.toughness,
+        color: k.color, amount: 1, rulesText: `${k.power}/${k.toughness} ${k.color} ${k.subtype} creature token.`, custom: true }], seat, { ...ctx, deferStateBasedActions: true });
   }
   return next;
 };

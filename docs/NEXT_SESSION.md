@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.87.0: cluster 472 — Exiled instead, and a
+token for it (2026-10-09).**
+[The milestone](milestones/edhrec-kalitas-472.md): Kalitas, Traitor of Ghet
+and Nemata, Primeval Warden exile an opponent's creature that would die and
+leave a token in its place. Top 3,000 unchanged; top 5,000 9,178 → 9,179
+served rows (4,540 executable, unchanged). 17,366 passing tests plus one
+expected failure across 1,029 files; the browser drive and a four-seat
+Practice game (158 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 473.
+
 **Development checkpoint after 0.87.0: cluster 471 — Stronger against the
 land-rich (2026-10-09).** [The milestone](milestones/edhrec-survivors-471.md):
 Elturel Survivors gets +X/+0 while it attacks, X the lands the defending

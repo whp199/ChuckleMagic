@@ -2927,6 +2927,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             logs.push(`The copy of "${foundCard.name}" leaves the Stack and ceases to exist.`);
           } else if (foundCard.isToken) {
             logs.push(`Token "${foundCard.name}" leaves the battlefield/stack and dissolves.`);
+            // EDHREC cluster 472 — an exiled token still owes the replacement's token (Nemata).
+            if (deathMarks?.replacementToken) updated.pendingReplacementTokens = [...(updated.pendingReplacementTokens || []), deathMarks.replacementToken];
           } else {
             let destKey = '';
             if (to === 'hand') { foundCard = { ...foundCard }; delete foundCard.drawnAtTurn; }
@@ -2959,7 +2961,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // EDHREC cluster 131 — a new object is no Ring-bearer (CR 400.7).
               if (fromZone?.zone === 'Battlefield' && unattached.ringBearer) { unattached = { ...unattached }; delete unattached.ringBearer; }
               const markedCard = deathMarks && to === 'exile'
-                ? { ...unattached, ...Object.fromEntries(['counters', 'replacementCounters', 'exiledWith', 'exiledWithName', 'replacementGain'].filter(k => k in deathMarks).map(k => [k, deathMarks[k]])) }
+                ? { ...unattached, ...Object.fromEntries(['counters', 'replacementCounters', 'exiledWith', 'exiledWithName', 'replacementGain', 'replacementToken'].filter(k => k in deathMarks).map(k => [k, deathMarks[k]])) }
                 : unattached;
               // EDHREC cluster 188 — Squee, the Immortal: "You may cast this card
               // … from exile" — its owner's standing permission, stamped as it lands.
@@ -5117,6 +5119,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (victim.isToken) {
               updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
               logs.push(`Token "${victim.name}" dies and ceases to exist.`);
+              // EDHREC cluster 472 — exiled instead, it still owes the replacement's token (Nemata).
+              const owed = destination === 'Exile' ? deathExileCard(beforeDeath, victim, side).replacementToken : null;
+              if (owed) updated.pendingReplacementTokens = [...(updated.pendingReplacementTokens || []), owed];
             } else {
               const owner = ownerOf(victim, side);
               updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
@@ -7691,6 +7696,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               const exiling=mut.exile===true||deathDestination(beforeWipe,c,side)==='Exile';
               if (c.isToken) {
                 logs.push(`Token "${c.name}" is ${sacrificing?'sacrificed':'destroyed'} and ceases to exist.`);
+                // EDHREC cluster 472 — exiled instead, it still owes the replacement's token (Nemata).
+                const owed = exiling && mut.exile !== true ? deathExileCard(beforeWipe, c, side).replacementToken : null;
+                if (owed) updated.pendingReplacementTokens = [...(updated.pendingReplacementTokens || []), owed];
               } else {
                 // 0.3.2 T2 / CR 400.3: a wipe sends each permanent to ITS
                 // OWNER's zone, so a Wrath does not launder stolen cards.

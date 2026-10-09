@@ -68,11 +68,19 @@ export const exileInsteadLine = (line) => {
  * creature an opponent controls would die, instead exile it and you gain 2
  * life." (The Darkness Crystal). Returns { nontoken, gain } or null.
  */
+// EDHREC cluster 472 — and a token for the replacement's controller: "…
+// instead exile that card and create a 2/2 black Zombie creature token"
+// (Kalitas, Traitor of Ghet), "… exile it instead. When you do, create a 1/1
+// green Saproling creature token." (Nemata, Primeval Warden).
+const TOKEN = String.raw`create an? (\d+)\/(\d+) (white|blue|black|red|green|colorless) ([A-Z][a-z]+) creature token`;
+const DIES_EXILE_RE = new RegExp(String.raw`^if a (nontoken )?creature an opponent controls would die, (?:exile it instead|instead exile (?:it|that card)(?: and you gain (\w+) life| and ${TOKEN})?)(?:\. when you do, ${TOKEN})?\.?$`, 'i');
 export const diesExileLine = (line) => {
-  const m = /^if a (nontoken )?creature an opponent controls would die, (?:exile it instead|instead exile it(?: and you gain (\w+) life)?)\.?$/i.exec(clean(line));
+  const m = DIES_EXILE_RE.exec(clean(line));
   if (!m) return null;
   const gain = m[2] ? countOf(m[2]) : 0;
-  return gain === null ? null : { nontoken: !!m[1], gain };
+  const t = m[3] ? m.slice(3, 7) : m[7] ? m.slice(7, 11) : null;
+  const token = t ? { power: Number(t[0]), toughness: Number(t[1]), color: t[2].toLowerCase(), subtype: t[3] } : null;
+  return gain === null ? null : { nontoken: !!m[1], gain, ...(token ? { token } : {}) };
 };
 
 /**
