@@ -7,13 +7,15 @@ const selfReference=(ref,source)=>/^this (?:creature|artifact|enchantment|perman
 // stamped this turn) — Hedge Shredder's lands onto the battlefield tapped,
 // Colossal Grave-Reaver's one creature, Sidisi's Zombie — and from anywhere
 // during its controller's turn (Crawling Infestation's Insect).
-const ARRIVAL_PAYOFF=/^Whenever one or more (land|creature) cards are put into your graveyard from (your library|anywhere)( during your turn)?, (put them onto the battlefield tapped|put one of them onto the battlefield|create an? (\d+)\/(\d+) (white|blue|black|red|green) ([A-Z][a-z]+) creature token)\.?$/i;
+// EDHREC cluster 447 — and "from anywhere for the first time each turn"
+// (Crawling Sensation's Insect): once each turn, whoever's turn it is.
+const ARRIVAL_PAYOFF=/^Whenever one or more (land|creature) cards are put into your graveyard from (your library|anywhere)( during your turn| for the first time each turn)?, (put them onto the battlefield tapped|put one of them onto the battlefield|create an? (\d+)\/(\d+) (white|blue|black|red|green) ([A-Z][a-z]+) creature token)\.?$/i;
 const ONCE_EACH_TURN=/\s+This ability triggers only once each turn\.?$/i;
 const arrivalPayoff=raw=>{
  const m=ARRIVAL_PAYOFF.exec(raw.trim().replace(ONCE_EACH_TURN,''));if(!m)return null;
- const fromLibrary=/library/i.test(m[2]),during=!!m[3],cardType=m[1].toLowerCase(),body=m[4];
- if(fromLibrary===during)return null;
- const base={cardType,...(fromLibrary?{fromLibrary:true}:{ownTurn:true})};
+ const fromLibrary=/library/i.test(m[2]),during=/during/i.test(m[3]||''),firstTime=/first time/i.test(m[3]||''),cardType=m[1].toLowerCase(),body=m[4];
+ if(fromLibrary===(during||firstTime))return null;
+ const base={cardType,...(fromLibrary?{fromLibrary:true}:during?{ownTurn:true}:{})};
  if(/^put them onto/i.test(body))return cardType==='land'?{kind:'graveyardArrivalReturn',which:'all',tapped:true,...base}:null;
  if(/^put one of them/i.test(body))return {kind:'graveyardArrivalReturn',which:'one',...base};
  return {kind:'graveyardArrivalToken',power:Number(m[5]),toughness:Number(m[6]),color:m[7].toLowerCase(),subtype:m[8],...base};
@@ -23,7 +25,7 @@ export const graveyardTriggerAbility=(raw,source)=>{
  // "This ability triggers only once each turn" (Crawling Infestation): the
  // stamp observeGraveyardArrivals writes, keyed by this id.
  if(payoff)return {kind:'triggered',timing:'triggered',costs:[],raw,trigger:raw.split(',')[0],effects:[payoff],confidence:'exact',
-  ...(ONCE_EACH_TURN.test(raw.trim())?{oncePerTurn:true,id:`graveyardArrival:${raw.trim().split(',')[0]}`}:{})};
+  ...(ONCE_EACH_TURN.test(raw.trim())||/ for the first time each turn,/i.test(raw)?{oncePerTurn:true,id:`graveyardArrival:${raw.trim().split(',')[0]}`}:{})};
  const draw=/^Whenever one or more (land|creature|artifact) cards are put into your graveyard from anywhere, draw a card\.?$/i.exec(raw.trim());
  const drain=/^Whenever a card is put into an opponent's graveyard from anywhere, if (.+?) has (three|\d+) or more ([\w+/-]+) counters on it, you may have that player lose (\d+) life\. If you do, you gain (\d+) life\.?$/i.exec(raw.trim());
  const effect=draw?{kind:'graveyardArrivalDraw',cardType:draw[1].toLowerCase(),amount:1}:

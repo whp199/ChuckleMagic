@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.84.0: cluster 447 — Lands to the graveyard,
+once a turn (2026-10-09).**
+[The milestone](milestones/edhrec-sensation-447.md): Crawling Sensation makes
+an Insect the first time each turn land cards reach its controller's
+graveyard. Top 3,000 unchanged; top 5,000 9,149 → 9,150 served rows (4,529
+executable, unchanged). 17,225 passing tests plus one expected failure across
+1004 files; the browser drive and a four-seat Practice game (145 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 448.
+
 **Development checkpoint after 0.84.0: cluster 446 — Artifact cards leaving
 the graveyard (2026-10-09).**
 [The milestone](milestones/edhrec-imotekh-446.md): Imotekh the Stormlord makes
