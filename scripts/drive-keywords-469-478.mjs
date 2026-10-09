@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster469';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469'] });
+const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -25,5 +25,19 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Jace, the Mind Sculptor').counters.loyalty, s.logHistory.some(l => /Shivan/.test(l))], [5, false], 'loyalty 5; the Dragon never named');
   console.log("PASS 469a: Jace, the Mind Sculptor — the human's +2 puts the Shivan Dragon from the top of AI's library on the bottom.");
+
+  // 470a — Mathemagics: the human casts it with X = 2 and draws four.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Mathemagics'], battlefield: [], mana: { U: 2, C: 4 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Mathemagics")`);
+  await t.cdp.until(`return !!document.querySelector('input[type="number"]');`, 5000, 'the X input');
+  await t.cdp.evaluate(`const input=document.querySelector('input[type="number"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'2');input.dispatchEvent(new Event('input',{bubbles:true}));`);
+  await t.cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>/Pay & (Cast|Activate)/.test(b.innerText));if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'the payment');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Mathemagics')`, 'the draw');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerHand.length, s.playerLibrary.length], [4, 4], 'four cards drawn: two to the second');
+  await shot('470-mathemagics');
+  console.log('PASS 470a: Mathemagics — the human casts it with X = 2 and draws four cards.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

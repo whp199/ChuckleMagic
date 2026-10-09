@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.87.0: cluster 470 — Two to the X
+(2026-10-09).** [The milestone](milestones/edhrec-mathemagics-470.md):
+Mathemagics draws 2ˣ cards. Top 3,000 unchanged; top 5,000 4,539 → 4,540 and
+9,176 → 9,177. 17,354 passing tests plus one expected failure across 1,027
+files; the browser drive and a four-seat Practice game (159 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+471.
+
 **Development checkpoint after 0.87.0: cluster 469 — The Mind Sculptor
 (2026-10-09).** [The milestone](milestones/edhrec-jace-469.md): Jace, the Mind
 Sculptor's +2 looks at the top card of a player's library and may put it on

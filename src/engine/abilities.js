@@ -2886,6 +2886,9 @@ const EFFECT_TEMPLATES = [
   // refused over a number word the vocabulary already knew.
   // EDHREC cluster 321 — and the spell's X for both (Damnable Pact).
   { re: /^target player draws X cards and loses X life\.?$/i, build: () => ({ kind: 'targetPlayerDrawLose', draw: 'X', lose: 'X' }) },
+  // EDHREC cluster 470 — Mathemagics: "Target player draws 2ˣ cards." The
+  // spell's X, raised as a power of two (X = 0 draws one).
+  { re: /^target player draws 2[ˣ\u02e3] cards\.?$/i, build: () => ({ kind: 'draw', amount: 'X', who: 'target', scope: 'player', powerOfTwo: true }) },
   {
     re: new RegExp(`^target player draws ${COUNT_RE} cards? and loses (\\d+) life\\.?$`, 'i'),
     build: (m) => ({ kind: 'targetPlayerDrawLose', draw: toCount(m[1]) ?? 1, lose: parseInt(m[2], 10) })
@@ -21246,6 +21249,8 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 137 — a unit when COUNT_SIZED sizes it as it applies.
           amount = e.xUnit ? 1 : resolveXAmount(xFromOf(e), xctx);
           if (amount === null) break;
+          // EDHREC cluster 470 — 2ˣ (Mathemagics): one card at X = 0.
+          if (e.powerOfTwo) amount = 2 ** Math.max(0, Math.floor(Number(amount)));
           if (amount === 0) { logX0(); break; }
         }
         if (!Number.isFinite(Number(amount))) break;
