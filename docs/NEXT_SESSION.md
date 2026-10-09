@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.88.0: cluster 479 — A fight by name
+(2026-10-09).** [The milestone](milestones/edhrec-gargos-479.md): Gargos,
+Vicious Watcher fights up to one creature by its own name when a creature its
+controller controls becomes the target of a spell. Top 3,000 unchanged; top
+5,000 9,189 → 9,190 served rows (4,541 executable, unchanged). 17,407 passing
+tests plus one expected failure across 1,036 files; the browser drive and a
+four-seat Practice game (150 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 480.
+
 **Release 0.88.0 — Sculptors and Survivors (2026-10-09).** [The release
 notes](milestones/sculptors-and-survivors-0880.md): clusters 469 (the Mind
 Sculptor), 470 (two to the X), 471 (stronger against the land-rich), 472

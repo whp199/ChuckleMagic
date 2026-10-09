@@ -4140,7 +4140,9 @@ const EFFECT_TEMPLATES = [
   {
     // EDHREC cluster 125 — "it fights up to one target creature you don't
     // control" (Kogla, Apex Altisaur): the same atom, the target optional.
-    re: /^(?:this creature|this permanent|it) fights (up to one )?(another )?target (creature(?: [^.]*?)?)\.?$/i,
+    // EDHREC cluster 479 — and by its own name ("Gargos fights up to one target
+    // creature you don't control", Gargos, Vicious Watcher): the source fights.
+    re: /^(?:[Tt]his creature|[Tt]his permanent|[Ii]t|[A-Z][\w'-]+(?:,? [A-Z][\w'-]+)*) fights (up to one )?(another )?target (creature(?: [^.]*?)?)\.?$/,
     build: (m) => ({ kind: 'fight', target: `${m[2] ? 'another ' : ''}${m[3].trim()}`, ...(m[1] ? { optional: true } : {}) })
   },
   // EDHREC cluster 257 — "you may have this creature fight another target
