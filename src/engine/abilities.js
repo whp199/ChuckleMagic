@@ -13254,7 +13254,10 @@ export const GRANTABLE_KEYWORDS = new Set([
   // Nexus's animation, and torn down with the turn's other grants.
   'infect', 'wither',
   // EDHREC cluster 366 — skulk, read by services/combat.js's block check (MacCready).
-  'skulk'
+  'skulk',
+  // EDHREC cluster 466 — exalted until end of turn (Rammas Echor), stacked by
+  // engine/grantedKeywordTriggers.js.
+  'exalted'
 ]);
 
 const ALL_COLORS = ['white', 'blue', 'black', 'red', 'green'];

@@ -50,6 +50,16 @@ export const grantedMobilizeAbility = (card, amount, index = 0) => ({
     tapped: true, attacking: true, delayedDeparture: { action: 'sacrifice', group: true } }], confidence: 'exact'
 });
 
+// EDHREC cluster 466 — a granted exalted: "Other creatures you control have
+// exalted" (Sublime Archangel), "creatures you control with defender gain
+// exalted until end of turn" (Rammas Echor). Each instance triggers as a
+// creature its controller controls attacks alone, and pumps that creature.
+export const grantedExaltedAbility = (card, index = 0) => ({
+  id: `${card.instanceId}#exaltedGrant.${index}`, kind: 'triggered', timing: 'triggered', keyword: 'exalted', grantedKeyword: true,
+  trigger: 'Whenever a creature you control attacks alone', raw: 'Exalted', effectText: 'That creature gets +1/+1 until end of turn.',
+  costs: [], effects: [{ kind: 'attackAlonePump', power: 1, toughness: 1 }], confidence: 'exact'
+});
+
 const instancesOf = (rec, keyword) => Math.max(rec?.keywordInstances?.[keyword] || 0, rec?.grantedKeywords?.includes(keyword) ? 1 : 0);
 const isCreature = (card, statics) => !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics));
 const copies = (state, card, side, event, statics) => 1 + extraTriggerTimes(state, card, side, event, statics);
@@ -82,6 +92,19 @@ export const grantedMobilizeTriggersFor = (state, event, makeItem) => {
     .filter(ability => interveningConditionHolds(ability, { state, controller: event.controller, payload: event.payload }))
     .flatMap(ability => Array.from({ length: times() }, () => makeItem(card, event.controller, event, ability)));
   return [...mobilize, ...melee, ...dethrone];
+};
+
+// EDHREC cluster 466 — the static grants (one instance each) and the turn's
+// grants (each GRANT_TEMP of it, unless a later loss of all abilities took it).
+export const grantedExaltedTriggersFor = (state, event, makeItem) => {
+  if (event.type !== 'attack' || !event.subject || !event.payload?.attackingAlone || isEliminated(state, event.controller)) return [];
+  const statics = computeStatics(state), side = event.controller;
+  return (state[zoneKey(side, 'Battlefield')] || []).filter(card => !card.phasedOut).flatMap(card => {
+    const rec = statics.get(card.instanceId);
+    const temporary = (card.tempKeywordGrants || []).filter(g => g.keyword === 'exalted' && (rec?.abilityLossAt == null || g.timestamp > rec.abilityLossAt)).length;
+    return Array.from({ length: instancesOf(rec, 'exalted') + temporary }, (_, index) =>
+      Array.from({ length: Math.max(0, copies(state, card, side, event, statics)) }, () => makeItem(card, side, event, grantedExaltedAbility(card, index)))).flat();
+  });
 };
 
 // EDHREC cluster 357 — a granted afflict, as the creature becomes blocked.

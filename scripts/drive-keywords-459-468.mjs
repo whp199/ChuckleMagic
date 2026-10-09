@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster459';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462', 'edhrec-keyword-choice-463', 'edhrec-brainstone-464', 'edhrec-beacon-465'] });
+const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462', 'edhrec-keyword-choice-463', 'edhrec-brainstone-464', 'edhrec-beacon-465', 'edhrec-exalted-466'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -116,5 +116,17 @@ try {
     'the Sol Ring left AI\'s graveyard; the Beacon is in its owner\'s library, not the graveyard');
   await shot('465-beacon-of-unrest');
   console.log("PASS 465a: Beacon of Unrest — the human takes the Sol Ring from AI's graveyard; the Beacon shuffles into their library.");
+
+  // 466a — Sublime Archangel: the human's Grizzly Bears attacks alone, and
+  // the Angel's exalted, the Bears' and the Hill Giant's each give it +1/+1.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Sublime Archangel', 'Grizzly Bears', 'Hill Giant'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act('attack("Grizzly Bears","ai")');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.tempPower||0)===3`, 'the exalted pumps');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(['Grizzly Bears', 'Hill Giant', 'Sublime Archangel'].map(n => s.playerBattlefield.find(c => c.name === n).tempPower || 0), [3, 0, 0], 'only the lone attacker is pumped, once per instance');
+  await shot('466-sublime-archangel');
+  console.log("PASS 466a: Sublime Archangel — the human's Grizzly Bears attacks alone and gets +3/+3 from three instances of exalted.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

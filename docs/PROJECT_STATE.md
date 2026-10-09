@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.86.0: cluster 466 — Exalted granted
+(2026-10-09).** [The milestone](milestones/edhrec-exalted-466.md): Sublime
+Archangel and Rammas Echor, Ancient Shield grant exalted; reminder text is no
+longer read as an attack trigger. Top 3,000 unchanged; top 5,000 9,171 → 9,172
+served rows (4,539 executable, unchanged). 17,328 passing tests plus one
+expected failure across 1,023 files; the browser drive and a four-seat
+Practice game (215 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 467.
+
 **Development checkpoint after 0.86.0: cluster 465 — Back from any graveyard
 (2026-10-09).** [The milestone](milestones/edhrec-beacon-465.md): Beacon of
 Unrest puts an artifact or creature card from any graveyard onto the

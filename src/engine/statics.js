@@ -238,7 +238,8 @@ const GRANT_RE = /^(other\s+)?((?:face-down|[\w']+)(?:\s+[\w']+)?\s+)?(creatures
 
 // Keyword words we recognize in a grant clause
 // The granted keywords whose every instance triggers (grantedKeywordTriggers.js).
-const INSTANCED_KEYWORDS = ['prowess', 'melee', 'dethrone'];
+// EDHREC cluster 466 — and exalted (Sublime Archangel's "Other creatures you control have exalted").
+const INSTANCED_KEYWORDS = ['prowess', 'melee', 'dethrone', 'exalted'];
 const KEYWORD_WORDS = [
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
   'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
@@ -253,7 +254,9 @@ const KEYWORD_WORDS = [
   'intimidate', 'prowess',
   // EDHREC cluster 357 — granted melee and dethrone are stacked by
   // engine/grantedKeywordTriggers.js; combat.js enforces skulk.
-  'melee', 'dethrone', 'skulk'
+  'melee', 'dethrone', 'skulk',
+  // EDHREC cluster 466 — a granted exalted is stacked by engine/grantedKeywordTriggers.js.
+  'exalted'
 ];
 
 // Combat reads these grants against the actual defending battlefield, including

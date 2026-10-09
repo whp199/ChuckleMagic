@@ -94,7 +94,7 @@ import {hasScopedTriggerDoubler} from './triggerDoublerShape';
 import {spendOnceFreeCast} from './onceFreeCast';
 import {selfNamesOf} from './cardNames';
 import {grantedAnnihilatorTriggersFor} from './annihilatorGrants';
-import {grantedProwessTriggersFor,grantedMobilizeTriggersFor,grantedAfflictTriggersFor} from './grantedKeywordTriggers';
+import {grantedProwessTriggersFor, grantedExaltedTriggersFor,grantedMobilizeTriggersFor,grantedAfflictTriggersFor} from './grantedKeywordTriggers';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
 import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveManaPayment, parseManaCost } from '../services/rules';
@@ -992,7 +992,10 @@ const observesAttack = (listener, listenerController, event, state) => {
     ...event.payload
   }).some(a => a.goadedAttack);
   if (tribalAttackWatches(listener, listenerController, event)) return true;
-  const text = withoutEmblemQuotes(listener.rulesText);
+  // EDHREC cluster 466 — reminder text is no trigger: Rammas Echor's
+  // "(Whenever a creature you control attacks alone, …)" explains the exalted
+  // it grants, and was read as an attack trigger of its own.
+  const text = withoutEmblemQuotes(listener.rulesText).split('\n').map(stripReminder).join('\n');
   // A granted-quote self trigger (Bear Umbra: has "Whenever this creature
   // attacks, …") belongs to the HOST — the statics rung deliberately drops
   // quoted grants, so this observer arm is the only thing that fires it, and
@@ -2766,9 +2769,12 @@ const emitEventCore = (state, event, ctx = {}) => {
     buildStackItem({ ...EVENT_CATALOG.cast, stackName: c => `${c.name} Prowess` }, card, side, ev, ability));
   const grantedMobilize = grantedMobilizeTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
+  // EDHREC cluster 466 — granted exalted (Sublime Archangel, Rammas Echor).
+  const grantedExalted = grantedExaltedTriggersFor(observerState, event, (card, side, ev, ability) =>
+    buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Exalted` }, card, side, ev, ability));
   const grantedAfflict = grantedAfflictTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.becomesBlocked, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
-  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedAfflict,...myriad,...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...myriad,...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
