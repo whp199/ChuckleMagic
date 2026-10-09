@@ -10,6 +10,7 @@ import {advancePhaseWithDraws} from '../engine/drawResolution';
 import {isDrawRevealed} from '../engine/drawReveals';
 import {consumeDrawEvents} from '../engine/events';
 import {resolutionCastCost} from '../engine/resolutionCastPermission';
+import { madnessLifeOf } from '../engine/madness';
 import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
 import {activationAbilityExists} from '../engine/borrowedAbilities';
 import {commanderIdentity,commanderEntries,commanderEntry,commandersInZone,updateCommander} from '../engine/commandZone';
@@ -13951,7 +13952,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           key={`${req.sourceItemId}:${req.cardIds.join(',')}`}
           isOpen
           sourceCardName={req.sourceCardName}
-          modes={[...candidates.map(c => req.alternativeCost ? `Cast ${c.name} for ${req.alternativeCost}`
+          // EDHREC cluster 481 — and the life a madness cost adds (Shadowgrange Archfiend's 8).
+          modes={[...candidates.map(c => req.alternativeCost ? `Cast ${c.name} for ${req.alternativeCost}${req.cleanup === 'madness' && madnessLifeOf(c) ? ` and ${madnessLifeOf(c)} life` : ''}`
               // EDHREC cluster 323 — a window at the card's own cost (Chandra, Torch of Defiance).
               : c.castPermission?.free === false ? `Cast ${c.name} for ${c.manaCost || 'its mana cost'}` : `Cast ${c.name} without paying its mana cost`),
             // EDHREC cluster 145 — discover: the card not cast goes to the hand.

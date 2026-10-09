@@ -9,20 +9,33 @@ import {zoneKey,labelFor} from './seats';
 import {ownerOf} from './ownership';
 
 // "Madness {1}{R}". A non-mana madness cost ("Madness—Pay six {C}") is not read.
-const MADNESS_LINE = /^madness\s*(?:[—–-]\s*)?((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/[WUBRGP]|2\/[WUBRG])\}\s*)+)\.?$/i;
+// EDHREC cluster 481 — and a madness cost with life in it ("Madness—{2}{B},
+// Pay 8 life.", Shadowgrange Archfiend) or mana in words ("Madness—Pay six
+// {C}.", Emrakul, the World Anew).
+const MADNESS_LINE = /^madness\s*(?:[—–-]\s*)?(?:((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/[WUBRGP]|2\/[WUBRG])\}\s*)+)(?:,\s*pay (\d+) life)?|pay (one|two|three|four|five|six|seven|eight) \{([WUBRGC])\})\.?$/i;
+const WORD = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
 const stripReminder = line => String(line || '').replace(/\s*\([^)]*\)/g, '').trim();
 
 export const madnessLine = line => MADNESS_LINE.test(stripReminder(line));
 
-/** The printed madness cost (a cost string), or null. */
-export const madnessCostOf = card => {
+const madnessMatch = card => {
   if (!card || card.isToken) return null;
   for (const line of String(card.rulesText || '').split('\n')) {
     const m = MADNESS_LINE.exec(stripReminder(line));
-    if (m) return m[1].replace(/\s+/g, '');
+    if (m) return m;
   }
   return null;
 };
+
+/** The printed madness cost (a cost string), or null. */
+export const madnessCostOf = card => {
+  const m = madnessMatch(card);
+  if (!m) return null;
+  return m[1] ? m[1].replace(/\s+/g, '') : `{${m[4].toUpperCase()}}`.repeat(WORD[m[3].toLowerCase()]);
+};
+
+/** EDHREC cluster 481 — the life the madness cost adds, or 0. */
+export const madnessLifeOf = card => Number(madnessMatch(card)?.[2]) || 0;
 
 export const madnessTriggersFor = (state, event, makeId) => {
   if (event.type !== 'discard' || !event.subject) return { state, items: [] };
@@ -36,7 +49,7 @@ export const madnessTriggersFor = (state, event, makeId) => {
   const next = { ...state,
     [graveKey]: (state[graveKey] || []).filter(c => c.instanceId !== card.instanceId),
     [exileKey]: [...(state[exileKey] || []), { ...card, madnessId }],
-    logHistory: [...(state.logHistory || []), `[Madness] "${card.name}" is discarded into exile — ${labelFor(event.controller)} may cast it for ${cost}.`] };
+    logHistory: [...(state.logHistory || []), `[Madness] "${card.name}" is discarded into exile — ${labelFor(event.controller)} may cast it for ${cost}${madnessLifeOf(card) ? ` and ${madnessLifeOf(card)} life` : ''}.`] };
   const item = { instanceId: makeId('stack'), controller: event.controller, isTrigger: true,
     card: { instanceId: makeId('trigger'), name: `${card.name} Madness`, typeLine: 'Triggered Ability', manaCost: '', isTrigger: true,
       originalCard: card, madness: { cardId: card.instanceId, madnessId, cost, owner },

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster479';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480'] });
+const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -36,5 +36,22 @@ try {
   assert.equal(s.playerLife, 46, 'the human gains the Craw Wurm\'s 6');
   await shot('480-shadowgrange');
   console.log("PASS 480a: Shadowgrange Archfiend — AI's Hill Giant and AI2's Craw Wurm are sacrificed, and the human gains 6 life.");
+
+  // 481a — madness with life: Faithless Looting discards Shadowgrange
+  // Archfiend; the human casts it from the madness window for {2}{B} and 8 life.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Faithless Looting', 'Shadowgrange Archfiend'], battlefield: ['Mountain', 'Swamp', 'Swamp', 'Swamp'], library: ['Plains', 'Plains', ...Array(6).fill('Plains')] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] }, ai2: { battlefield: [], library: Array(8).fill('Island') }, ai3: { battlefield: [], library: Array(8).fill('Swamp') } });
+  await t.act("cast('Faithless Looting')");
+  await t.progress('!!s.pendingDiscardRequest', 'the discard choice');
+  await t.act("discard('Shadowgrange Archfiend','Plains')");
+  await t.progress(`!!s.pendingResolutionCast&&p?.kind==='resolutionCast'`, 'the madness cast window');
+  assert.ok((await t.cdp.evaluate('return document.body.innerText;')).includes('Cast Shadowgrange Archfiend for {2}{B} and 8 life'), 'the window names the life');
+  await shot('481-madness-life');
+  await t.act('chooseModes(0)');
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Shadowgrange Archfiend'))return true;const b=[...document.querySelectorAll('button')].find(b=>/^Pay (?:[0-9]+ life )?& Cast$/.test(b.innerText.trim()));if(b&&!b.disabled)b.click();if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the Archfiend');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerLife, 32, '8 life paid with the madness cost');
+  console.log("PASS 481a: madness with life — Faithless Looting discards Shadowgrange Archfiend, and the human casts it for {2}{B} and 8 life.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

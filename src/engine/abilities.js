@@ -95,7 +95,7 @@ import {sharedExilePlayable} from './sharedExile';
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
 import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
 import {faceDownKeywordLine} from './faceDown';
-import {madnessLine} from './madness';
+import { madnessLifeOf,madnessLine} from './madness';
 import {foretellLine} from './foretell';
 import {plotLine,PLOT_DISCOUNT_LINE} from './plot';
 import {buybackLine} from './buyback';
@@ -16771,8 +16771,12 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   // its mana value takes off once it is named (engine/emerge.js).
   const emerged = emergeCastAtoms(card, state, controller, selection);
   const targetLife = targetLifeCostFor(card, state, controller, selection);
+  // EDHREC cluster 481 — a madness cast's life (Shadowgrange Archfiend's 8),
+  // when this card is cast from the madness window.
+  const madLife = card?.madnessId && state?.pendingResolutionCast?.cleanup === 'madness' && (state.pendingResolutionCast.cardIds || []).includes(card.instanceId)
+    ? madnessLifeOf(card) : 0;
   let choiceIndex = 0;
-  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
+  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(madLife ? [{ kind: 'life', amount: madLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
     if (atom.kind !== 'choice') return [atom];
     const selected = choices?.[choiceIndex++];
     return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];

@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.88.0: cluster 481 — Madness with more than
+mana (2026-10-09).** [The milestone](milestones/edhrec-madness-life-481.md):
+Shadowgrange Archfiend is cast with madness for {2}{B} and 8 life, and
+Emrakul, the World Anew's madness cost of six {C} is read. Top 3,000
+unchanged; top 5,000 unchanged. 17,418 passing tests plus one expected failure
+across 1,038 files; the browser drive and a four-seat Practice game (143
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 482.
+
 **Development checkpoint after 0.88.0: cluster 480 — Life for the greatest
 sacrifice (2026-10-09).** [The milestone](milestones/edhrec-archfiend-480.md):
 Shadowgrange Archfiend's entry makes each opponent sacrifice their
