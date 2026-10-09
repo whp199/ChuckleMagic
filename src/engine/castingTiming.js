@@ -70,6 +70,9 @@ export const flashPermissionClause = card => {
   // (Liberator), "legendary spells and artifact spells" (Gandalf the White).
   // EDHREC cluster 455 — a colour AND a type ("green creature spells", Yeva,
   // Nature's Herald): the scope "green+creature", both read.
+  // EDHREC cluster 459 — "Creature cards you own that aren't on the
+  // battlefield have flash." (Teferi, Mage of Zhalfir): its creature spells.
+  if (/^Creature cards you own that aren'?t on the battlefield have flash\.$/i.test(text)) return 'creature';
   const colored = /^You may cast (white|blue|black|red|green) (creature|artifact|enchantment|instant|sorcery|planeswalker) spells as though they had flash\.$/i.exec(text);
   if (colored) return `${colored[1].toLowerCase()}+${colored[2].toLowerCase()}`;
   const match = /^You may cast (spells|(?:[\w-]+(?: spells)?(?:,? (?:and|or) )?)+ spells) (?:as though they had flash|any time you could cast an instant)\.$/i.exec(text);
@@ -82,6 +85,8 @@ export const flashPermissionClause = card => {
 // flash." (Quick Sliver): a permission for every player, read off any
 // battlefield. Returns the creature type, lowercased.
 export const anyPlayerFlashClause = card => {
+  // EDHREC cluster 459 — and every spell (Tidal Barracuda): 'spells'.
+  if (/^Any player may cast spells as though they had flash\.$/.test(String(card?.rulesText || '').trim())) return 'spells';
   const m = /^Any player may cast ([A-Z][a-z]+) spells as though they had flash\.$/.exec(String(card?.rulesText || '').trim());
   return m ? m[1].toLowerCase() : null;
 };
@@ -122,7 +127,7 @@ export const hasInstantTimingPermission = (card, state, side) => {
   const shared = liveSeats(state || {}).flatMap(seat => state?.[zoneKey(seat, 'Battlefield')] || []).filter(source =>
     !source.phasedOut && String(source.rulesText || '').split('\n').some(line => {
       const kind = anyPlayerFlashClause({ rulesText: line });
-      return !!kind && new RegExp(`\\b${kind}\\b`, 'i').test(type);
+      return !!kind && (kind === 'spells' || new RegExp(`\\b${kind}\\b`, 'i').test(type));
     }));
   if (!sources.length && !shared.length) return false;
   const statics = computeStatics(state);

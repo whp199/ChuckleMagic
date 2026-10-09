@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.86.0: cluster 459 — Flash for every spell,
+and for creature cards (2026-10-09).**
+[The milestone](milestones/edhrec-flash-459.md): Tidal Barracuda lets every
+player cast spells as though they had flash, and Teferi, Mage of Zhalfir gives
+its controller's creature cards flash. Top 3,000 unchanged; top 5,000 9,159 →
+9,161 served rows (4,532 executable, unchanged). 17,282 passing tests plus one
+expected failure across 1,016 files; the browser drive and a four-seat
+Practice game (135 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 460.
+
 **Release 0.86.0 — Mazes and Mutineers (2026-10-09).** [The release
 notes](milestones/mazes-and-mutineers-0860.md): clusters 449 (returning itself
 as a cost), 450 (revolt), 451 (Gates with different names), 452 (protection

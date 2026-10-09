@@ -1,0 +1,33 @@
+// The top-5,000 dead rows through the table (EDHREC clusters 459–468).
+import assert from 'node:assert/strict';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { openTable } from './lib/table-drive.mjs';
+const OUT = process.env.DRIVE_OUT || 'output/cluster459';
+await mkdir(OUT, { recursive: true });
+const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459'] });
+const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+try {
+  await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  let s;
+
+  // 459a — on AI2's turn, with AI's Tidal Barracuda and the human's Teferi,
+  // Mage of Zhalfir: the human casts Rampant Growth (a sorcery, by the
+  // Barracuda) and Grizzly Bears (a creature, by Teferi).
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Rampant Growth', 'Grizzly Bears'], battlefield: ['Teferi, Mage of Zhalfir'], mana: { G: 4 }, library: ['Forest', ...Array(7).fill('Plains')] },
+    { phase: 'main1', activePlayer: 'ai2', priority: 'player', ai: { ...t.base.ai, battlefield: ['Tidal Barracuda'] } });
+  await t.act(`cast("Grizzly Bears")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears');
+  await t.act(`cast("Rampant Growth")`);
+  await t.progress(`p?.kind==='librarySearch'||!!s.isSearchingLibrary||s.playerGraveyard.some(c=>c.name==='Rampant Growth')`, 'Rampant Growth');
+  if ((await t.prompt())?.kind === 'librarySearch' || (await t.raw()).isSearchingLibrary) {
+    await t.cdp.evaluate(`const c=[...document.querySelectorAll('.mtg-card-container')].find(e=>[...e.querySelectorAll('span')].some(n=>n.textContent.trim()==='Forest'));if(!c)throw Error('Forest unavailable');c.click();`);
+    await t.cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>/^Confirm Selection/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'the confirm');
+  }
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Rampant Growth')`, 'the land');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Forest'), 'Rampant Growth fetched a Forest on AI2\'s turn');
+  await shot('459-flash');
+  console.log("PASS 459a: Tidal Barracuda and Teferi, Mage of Zhalfir — on AI2's turn the human casts Grizzly Bears and Rampant Growth.");
+
+} catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
