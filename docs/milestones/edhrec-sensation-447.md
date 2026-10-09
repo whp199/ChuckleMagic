@@ -19,7 +19,7 @@ The browser drive `scripts/drive-keywords-439-448.mjs` (scenario
 `keywords-439-448`) adds one flow: the human's upkeep mills two Forests,
 and one Insect is created for the batch.
 
-The full suite passes 17,225 tests plus one expected failure across 1004
+The full suite passes 17,225 tests plus one expected failure across 1,004
 files. A fresh four-seat Practice game finishes in 145 seconds with zero
 stalls or validator refusals.
 

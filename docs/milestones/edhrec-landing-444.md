@@ -17,7 +17,7 @@ The browser drive `scripts/drive-keywords-439-448.mjs` (scenario
 Hill Giant and Llanowar Elves, and Legion's Landing becomes Adanto, the
 First Fort.
 
-The full suite passes 17,215 tests plus one expected failure across 1001
+The full suite passes 17,215 tests plus one expected failure across 1,001
 files. A fresh four-seat Practice game finishes in 109 seconds with zero
 stalls or validator refusals.
 

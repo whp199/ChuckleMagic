@@ -5,11 +5,28 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.85.0 — Walls and Wins (2026-10-09).** [The release
+notes](milestones/walls-and-wins-0850.md): clusters 439 (graveyards shuffled
+back), 440 (blockers' own triggers), 441 (damage dealt to you), 442 (artifacts
+to an opponent's graveyard), 443 (expend), 444 (attacking with three), 445
+(counters enough to win), 446 (artifact cards leaving the graveyard), 447
+(lands to the graveyard, once a turn) and 448 (monstrous by X). Validation:
+17,228 passing tests plus one expected failure across 1,005 files. All ten
+browser flows pass; every cluster's four-seat Practice game passed with zero
+stalls or validator refusals. Lint has no errors and one existing hook
+warning; build and included-precon checks pass. The coverage comparisons have
+no card or ability regressions. The top 5,000 goes from 4,524 to 4,529
+executable buckets and from 9,135 to 9,151 served rows. The fixed top 1,000
+has 995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000
+has 2,850/3,000 and 5,623/5,897; the presets 547/553 and 988/993; the supplied
+corpus 304/310 and 560/583. Publication status is in release/STATUS-0.85.0.md.
+Next: clusters 449–458 toward 0.86.0.
+
 **Development checkpoint after 0.84.0: cluster 448 — Monstrous by X
 (2026-10-09).** [The milestone](milestones/edhrec-broodmaster-448.md): Hydra
 Broodmaster makes X X/X Hydras when it becomes monstrous. Top 3,000 unchanged;
 top 5,000 9,150 → 9,151 served rows (4,529 executable, unchanged). 17,228
-passing tests plus one expected failure across 1005 files; the browser drive
+passing tests plus one expected failure across 1,005 files; the browser drive
 and a four-seat Practice game (123 seconds) pass with zero stalls or validator
 refusals; coverage has no regressions. Next: release 0.85.0.
 
@@ -28,7 +45,7 @@ the graveyard (2026-10-09).**
 [The milestone](milestones/edhrec-imotekh-446.md): Imotekh the Stormlord makes
 two Necron Warriors when artifact cards leave its controller's graveyard. Top
 3,000 unchanged; top 5,000 9,148 → 9,149 served rows (4,529 executable,
-unchanged). 17,222 passing tests plus one expected failure across 1003 files;
+unchanged). 17,222 passing tests plus one expected failure across 1,003 files;
 the browser drive and a four-seat Practice game (128 seconds) pass with zero
 stalls or validator refusals; coverage has no regressions. Next: cluster 447.
 
@@ -36,7 +53,7 @@ stalls or validator refusals; coverage has no regressions. Next: cluster 447.
 (2026-10-09).** [The milestone](milestones/edhrec-reactor-445.md): Darksteel
 Reactor wins the game once it has twenty or more charge counters. Top 3,000
 unchanged; top 5,000 9,147 → 9,148 served rows (4,529 executable, unchanged).
-17,219 passing tests plus one expected failure across 1002 files; the browser
+17,219 passing tests plus one expected failure across 1,002 files; the browser
 drive and a four-seat Practice game (196 seconds) pass with zero stalls or
 validator refusals; coverage has no regressions. Next: cluster 446.
 
@@ -44,7 +61,7 @@ validator refusals; coverage has no regressions. Next: cluster 446.
 (2026-10-09).** [The milestone](milestones/edhrec-landing-444.md): Legion's
 Landing transforms when its controller attacks with three or more creatures.
 Top 3,000 unchanged; top 5,000 9,143 → 9,147 served rows (4,529 executable,
-unchanged). 17,215 passing tests plus one expected failure across 1001 files;
+unchanged). 17,215 passing tests plus one expected failure across 1,001 files;
 the browser drive and a four-seat Practice game (109 seconds) pass with zero
 stalls or validator refusals; coverage has no regressions. Next: cluster 445.
 

@@ -18,7 +18,7 @@ The browser drive `scripts/drive-keywords-439-448.mjs` (scenario
 `keywords-439-448`) adds one flow: the human's Regrowth returns Sol Ring
 from their graveyard to their hand, and two Necron Warriors are created.
 
-The full suite passes 17,222 tests plus one expected failure across 1003
+The full suite passes 17,222 tests plus one expected failure across 1,003
 files. A fresh four-seat Practice game finishes in 128 seconds with zero
 stalls or validator refusals.
 

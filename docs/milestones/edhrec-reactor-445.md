@@ -18,7 +18,7 @@ The browser drive `scripts/drive-keywords-439-448.mjs` (scenario
 `keywords-439-448`) adds one flow: the human's upkeep puts the twentieth
 charge counter on their Darksteel Reactor, and the human wins the game.
 
-The full suite passes 17,219 tests plus one expected failure across 1002
+The full suite passes 17,219 tests plus one expected failure across 1,002
 files. A fresh four-seat Practice game finishes in 196 seconds with zero
 stalls or validator refusals.
 

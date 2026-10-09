@@ -10,7 +10,17 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.84.0 — Rings and Riots** brings counters put, damage dealt (All
+Version **0.85.0 — Walls and Wins** brings graveyards shuffled back (Perpetual
+Timepiece); blockers' own triggers (Wall of Frost, Shield Sphere); damage
+dealt to you (Darien, King of Kjeldor, Dissipation Field); artifacts to an
+opponent's graveyard (Viridian Revel); expend (Wandertale Mentor, Trailtracker
+Scout); attacking with three (Legion's Landing); counters enough to win
+(Darksteel Reactor); artifact cards leaving the graveyard (Imotekh the
+Stormlord); lands to the graveyard, once a turn (Crawling Sensation); and
+monstrous by X (Hydra Broodmaster) ([release
+notes](docs/milestones/walls-and-wins-0850.md)).
+
+Version 0.84.0 — Rings and Riots brought counters put, damage dealt (All
 Will Be One); damage that costs its source (Phyrexian Obliterator); creature
 types bid (Patriarch's Bidding); different names (Eerie Ultimatum); mana taps
 watched (Vorinclex, Voice of Hunger, Treasure Nabber); married opponents
@@ -427,9 +437,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.84.0 includes Commander rules clusters 109–438, the card menu, the
+Version 0.85.0 includes Commander rules clusters 109–448, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/rings-and-riots-0840.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/walls-and-wins-0850.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

@@ -17,7 +17,7 @@ The browser drive `scripts/drive-keywords-439-448.mjs` (scenario
 `keywords-439-448`) adds one flow: the human pays X=2 for monstrosity, the
 Broodmaster gets two +1/+1 counters, and two 2/2 Hydras are created.
 
-The full suite passes 17,228 tests plus one expected failure across 1005
+The full suite passes 17,228 tests plus one expected failure across 1,005
 files. A fresh four-seat Practice game finishes in 123 seconds with zero
 stalls or validator refusals.
 
