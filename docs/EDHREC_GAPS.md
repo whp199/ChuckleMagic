@@ -1,15 +1,15 @@
 # EDHREC gap audit
 
-The latest [0.86.0 audit](milestones/mazes-and-mutineers-0860.md) covers
-clusters 449–458: returning itself as a cost, revolt, Gates with different
-names, protection for an enchantment, a look at a random card, taps that hold,
-flash by colour, discard then draw eight, kept by a tap, and exiled for a
-Salamander. The fixed top 1,000 still serves every row: 1,822/1,822 served
-rows and 995/1,000 executable buckets. The historical inventory below is the
-cluster 148 checkpoint; use a fresh coverage report to select the next batch,
-459–468. Of the whole-pool keyword survey, mutate, craft and splice remain;
-the other batches come from the top-3,000 and top-5,000 dead rows grouped by
-mechanism.
+The latest [0.87.0 audit](milestones/beacons-and-brainstones-0870.md) covers
+clusters 459–468: flash for every spell and for creature cards, one more
+counter by type, a Liliana's triumph, triggers for the rest of the turn, a
+keyword of your choice, cards put back, back from any graveyard, exalted
+granted, Treefolk and Forests, and lore for each Saga. The fixed top 1,000
+still serves every row: 1,822/1,822 served rows and 995/1,000 executable
+buckets. The historical inventory below is the cluster 148 checkpoint; use a
+fresh coverage report to select the next batch, 469–478. Of the whole-pool
+keyword survey, mutate, craft and splice remain; the other batches come from
+the top-3,000 and top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

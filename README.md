@@ -10,7 +10,18 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.86.0 — Mazes and Mutineers** brings returning itself as a cost
+Version **0.87.0 — Beacons and Brainstones** brings flash for every spell and
+for creature cards (Tidal Barracuda; Teferi, Mage of Zhalfir); one more
+counter, by type (Mauhúr, Uruk-hai Captain); a Liliana's triumph (Liliana's
+Triumph); triggers for the rest of the turn (Vizkopa Guildmage, Rite of
+Harmony); a keyword of your choice (Orcish Medicine, Angelic Skirmisher);
+cards put back (Brainstone; Aminatou, the Fateshifter's +1); back from any
+graveyard (Beacon of Unrest); exalted granted (Sublime Archangel; Rammas
+Echor, Ancient Shield); Treefolk and Forests (Sapling Nursery); and lore for
+each Saga (Satsuki, the Living Lore) ([release
+notes](docs/milestones/beacons-and-brainstones-0870.md)).
+
+Version 0.86.0 — Mazes and Mutineers brought returning itself as a cost
 (Shigeki, Jukai Visionary); revolt (Fatal Push); Gates with different names
 (Maze's End); protection for an enchantment (Alseid of Life's Bounty); a look
 at a random card (Urza's Bauble); taps that hold (Tamiyo, Field Researcher's
@@ -446,9 +457,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.86.0 includes Commander rules clusters 109–458, the card menu, the
+Version 0.87.0 includes Commander rules clusters 109–468, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/mazes-and-mutineers-0860.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/beacons-and-brainstones-0870.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
