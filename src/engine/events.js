@@ -354,6 +354,10 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
         infect:hasKeywordWithStatics(card,'infect',map),wither:hasKeywordWithStatics(card,'wither',map)},
       lastKnownChangeling: hasKeywordWithStatics(card, 'changeling', map) };
   }
+  // EDHREC cluster 450 — revolt (Fatal Push): a permanent left the
+  // battlefield under this seat's control this turn.
+  if (controller && !state.permanentLeftThisTurn?.[controller])
+    state = { ...state, permanentLeftThisTurn: { ...(state.permanentLeftThisTurn || {}), [controller]: true } };
   state = rememberTappedSource(rememberAttachmentDeparture(state, card, controller),card);
   if(card.permanentActivatedAbilities?.length||card.tempActivatedAbilities?.length||card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer||card.chosenCardName||card.tempKeywordGrants?.length){
     state={...state};

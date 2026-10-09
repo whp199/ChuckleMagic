@@ -351,6 +351,10 @@ const probeSubjectFor = (ability, engine, state, card) => engine.abilities.subje
 // over-strict lie the report exists to avoid, just in the other direction.
 // So the probe is a small, plausible board rather than an empty one.
 const PROBE_STATE = {
+  // EDHREC cluster 450 — a permanent left each seat's battlefield this turn,
+  // so revolt's cap (Fatal Push's 4) reaches the probe target's mana value 3:
+  // "would this emit once aimed", for a cap the game raises.
+  permanentLeftThisTurn: { player: true, ai: true },
   playerHand: [{ instanceId: 'probe_h1', name: 'Card', typeLine: 'Instant' },
     { instanceId: 'probe_h2', name: 'Card', typeLine: 'Instant' }],
   aiHand: [{ instanceId: 'probe_ah1', name: 'Card', typeLine: 'Instant' }],

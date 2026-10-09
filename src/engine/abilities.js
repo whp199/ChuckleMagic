@@ -15967,6 +15967,12 @@ const compilePrintedAbilities = (card) => {
   const threshold=/\b(?:instant|sorcery)\b/i.test(card.typeLine||'') && String(text(card)).trim().match(/^Add ((?:\{[WUBRGC]\})+)\.\s*Threshold — Add ((?:\{[WUBRGC]\})+) instead if there are (\w+) or more cards in your graveyard\.?$/i);
   if(threshold && Number.isInteger(toCount(threshold[3])))return [{id:`${card.instanceId||name(card)}#0`,source:card.instanceId??null,kind:'spell',costs:[],raw:text(card),
     effects:[{kind:'mana',produces:threshold[1],threshold:{min:toCount(threshold[3]),produces:threshold[2]}}],confidence:'exact'}];
+  // EDHREC cluster 450 — Fatal Push: the revolt line raises the first line's
+  // cap "instead", so the two lines are one destroy whose cap is read as it
+  // resolves (revolt's ledger: events.js emitPermanentLeft).
+  const revoltCap=/\b(?:instant|sorcery)\b/i.test(card.typeLine||'') && String(text(card)).trim().match(/^Destroy target (creature|artifact|permanent) if it has mana value (\d+) or less\.\s*Revolt — Destroy that \1 if it has mana value (\d+) or less instead if a permanent left the battlefield under your control this turn\.?$/i);
+  if(revoltCap)return [{id:`${card.instanceId||name(card)}#0`,source:card.instanceId??null,kind:'spell',costs:[],raw:text(card),
+    effects:[{kind:'destroy',target:revoltCap[1].toLowerCase(),ifTargetMvMax:Number(revoltCap[2]),revoltMvMax:Number(revoltCap[3]),raw:text(card)}],confidence:'exact'}];
   const sacrificeRoll=sacrificeRollShape(card);
   if(sacrificeRoll)return [{id:`${card.instanceId||name(card)}#0`,source:card.instanceId??null,kind:'spell',costs:[],
     raw:card.rulesText,effects:[sacrificeRoll],confidence:'exact'}];
@@ -23440,6 +23446,16 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         if(e.ifTargetColor && !cardColors(state && allOf(state,'Battlefield').find(c=>c.instanceId===targetId),state && computeStatics(state)).has(e.ifTargetColor))break;
+        // EDHREC cluster 450 — Fatal Push: "if it has mana value 2 or less",
+        // 4 with revolt, read as it resolves (a face-down permanent's is 0).
+        if (Number.isFinite(e.ifTargetMvMax)) {
+          const victim = state && findPermanent(state, targetId)?.card;
+          const cap = Number.isFinite(e.revoltMvMax) && state?.permanentLeftThisTurn?.[asSeat(controller, 'player')] ? e.revoltMvMax : e.ifTargetMvMax;
+          const mv = victim ? (victim.faceDown || victim.isFaceDown ? 0 : Number(victim.cmc) || 0) : null;
+          // Spared, it is still a resolution: said, never handed on as unread.
+          if (victim && mv > cap) out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The spell'}": "${victim.name}" has mana value ${mv}, more than ${cap} — it is not destroyed.` });
+          if (!victim || mv > cap) break;
+        }
         // EDHREC cluster 267 — an exile by a permanent is linked to it; "until
         // ~ leaves the battlefield" exiles nothing once the source has left
         // (CR 610.3c), and returns the card when it leaves (engine/linkedExile.js).

@@ -917,6 +917,8 @@ export const progressPhase = (state) => {
     updatedState.attackedWithThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     // EDHREC cluster 426 — the turn's land entries per seat (Smuggler's Share).
     delete updatedState.landsEnteredThisTurn;
+    // EDHREC cluster 450 — and revolt's departures.
+    delete updatedState.permanentLeftThisTurn;
     delete updatedState.attackedCreatureRefsThisTurn;
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)

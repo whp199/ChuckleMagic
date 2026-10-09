@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.85.0: cluster 450 — Revolt (2026-10-09).**
+[The milestone](milestones/edhrec-push-450.md): Fatal Push destroys a creature
+with mana value 2 or less, or 4 or less with revolt. Top 3,000 unchanged; top
+5,000 unchanged. 17,237 passing tests plus one expected failure across 1,007
+files; the browser drive and a four-seat Practice game (101 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+451.
+
 **Development checkpoint after 0.85.0: cluster 449 — Returning itself as a
 cost (2026-10-09).** [The milestone](milestones/edhrec-shigeki-449.md):
 Shigeki, Jukai Visionary returns itself to its owner's hand to pay for its

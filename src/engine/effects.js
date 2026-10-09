@@ -581,7 +581,10 @@ const buildRemovalSpec = (card) => {
   // graveyard-exile wrappers on their existing routing path.
   if (/^instant or sorcery card from a graveyard and copy it\.?$/i.test(m[2].trim())) return null;
   const verb = m[1].toLowerCase();            // destroy | exile
-  const clause = m[2].toLowerCase();          // e.g. "creature with power 3 or greater", "nonblack creature", "attacking creature"
+  // EDHREC cluster 450 — "Destroy target creature if it has mana value 2 or
+  // less" (Fatal Push): an "if it has …" is read as the spell resolves, never
+  // a limit on what it may target.
+  const clause = m[2].toLowerCase().replace(/\s+if it has\b.*$/, '');          // e.g. "creature with power 3 or greater", "nonblack creature", "attacking creature"
 
   // 0.7.6 V3 — a ZONE is not a permanent. "Exile target player's graveyard"
   // (Nautiloid Ship, Bojuka Bog) names a zone, and the TYPE_WORDS scan below

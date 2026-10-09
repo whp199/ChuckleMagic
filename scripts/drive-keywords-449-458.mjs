@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster449';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449'] });
+const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -28,5 +28,21 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Forest').tapped, s.playerGraveyard.map(c => c.name).sort()], [true, ['Grizzly Bears', 'Hill Giant', 'Plains']], 'the Forest tapped; the rest in the graveyard');
   console.log("PASS 449a: Shigeki, Jukai Visionary — returned to hand as its cost, it puts the Forest from the top four onto the battlefield tapped and the rest into the graveyard.");
+
+  // 450a — Fatal Push: the first, at AI's Hill Giant (mana value 4), does
+  // nothing; the second destroys the human's own Llanowar Elves, so a
+  // permanent of theirs has left (revolt); the third destroys the Giant.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Fatal Push', 'Fatal Push', 'Fatal Push'], battlefield: ['Llanowar Elves'], mana: { B: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  const push = async (name, side, label) => { await t.act(`cast("Fatal Push")`); await t.aimAt(name, side); await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.filter(c=>c.name==='Fatal Push').length===${label}`, `Fatal Push ${label}`); };
+  await push('Hill Giant', 'ai', 1);
+  assert.ok((await t.raw()).aiBattlefield.some(c => c.name === 'Hill Giant'), 'mana value 4: no revolt yet, the Giant stays');
+  await push('Llanowar Elves', 'player', 2);
+  await push('Hill Giant', 'ai', 3);
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiGraveyard.map(c => c.name), s.playerGraveyard.filter(c => c.name !== 'Fatal Push').map(c => c.name)], [['Hill Giant'], ['Llanowar Elves']], 'revolt: the Giant destroyed');
+  await shot('450-fatal-push');
+  console.log("PASS 450a: Fatal Push — the Giant survives the first; after the human's own Elves die to the second (revolt), the third destroys it.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
