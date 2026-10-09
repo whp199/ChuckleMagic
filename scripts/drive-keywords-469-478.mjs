@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster469';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472', 'edhrec-compleated-473', 'edhrec-treasure-474', 'edhrec-gitrog-475', 'edhrec-saga-476'] });
+const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472', 'edhrec-compleated-473', 'edhrec-treasure-474', 'edhrec-gitrog-475', 'edhrec-saga-476', 'edhrec-puzzle-477'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -118,5 +118,18 @@ try {
   assert.equal(s.aiBattlefield.find(c => c.name === 'Grizzly Bears').cantBlockWhile[0].controller, 'player', "locked while the human keeps the Saga");
   await shot('476-there-and-back-again');
   console.log("PASS 476a: There and Back Again — chapter I keeps AI's Grizzly Bears from blocking while the human keeps the Saga.");
+
+  // 477a — Teferi's Puzzle Box: on the human's draw step, their hand of three
+  // (after the turn's draw) goes to the bottom, and they draw three.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Grizzly Bears', 'Lightning Bolt'], battlefield: ["Teferi's Puzzle Box"], library: Array(8).fill('Island') },
+    { phase: 'upkeep', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate("window.__chuckle.do.nextStep();");
+  await t.progress(`!s.stack.length&&!p&&s.playerLibrary.slice(-3).some(c=>c.name==='Grizzly Bears')`, 'the box');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerHand.map(c => c.name), s.playerLibrary.slice(-3).map(c => c.name).sort()], [['Island', 'Island', 'Island'], ['Grizzly Bears', 'Island', 'Lightning Bolt']],
+    'three new cards; the old hand at the bottom');
+  await shot('477-puzzle-box');
+  console.log("PASS 477a: Teferi's Puzzle Box — on the human's draw step their hand goes to the bottom and they draw as many.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

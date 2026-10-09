@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.87.0: cluster 477 — A new hand every draw
+step (2026-10-09).** [The milestone](milestones/edhrec-puzzle-477.md):
+Teferi's Puzzle Box puts each player's hand on the bottom of their library on
+their draw step, and they draw as many cards. Top 3,000 2,852 → 2,853
+executable, 5,632 → 5,633 served rows; top 5,000 4,540 → 4,541 and 9,187 →
+9,188. 17,400 passing tests plus one expected failure across 1,034 files; the
+browser drive and a four-seat Practice game (116 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 478.
+
 **Development checkpoint after 0.87.0: cluster 476 — There and back again
 (2026-10-09).** [The milestone](milestones/edhrec-saga-476.md): There and Back
 Again's chapter I keeps a creature from blocking while its controller keeps

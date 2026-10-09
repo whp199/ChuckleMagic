@@ -9739,6 +9739,11 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 143 — "You get an emblem with "…"": taken only when the
   // engine reads the quote (quotedEmblemServed); otherwise the enactor's.
   // EDHREC cluster 336 — or an opponent's: one aimed ("target opponent gets"), or each opponent's.
+  // EDHREC cluster 477 — Teferi's Puzzle Box: "that player puts the cards in
+  // their hand on the bottom of their library in any order, then draws that
+  // many cards" — the step's player (Howling Mine's "that player").
+  if (/^that player puts the cards in their hand on the bottom of their library in any order, then draws that many cards\.?$/i.test(sentence.trim()))
+    return [{ kind: 'handToBottomRedraw', who: 'subjectController', raw: sentence }];
   // EDHREC cluster 475 — Thalia and The Gitrog Monster's attack: "sacrifice a
   // creature or land, then draw a card" — one of its controller's own, of
   // either type, then the draw (drawn whether or not one was sacrificed).
@@ -23778,6 +23783,17 @@ export const toMutations = (ability, ctx = {}) => {
       // 0.8.5 S19 — Oko's +1. The applier stamps the permanent
       // (engine/vanilla.js has the mechanism and the reasons); an unaimed
       // atom is silence, like every targeted kind here.
+      // EDHREC cluster 477 — Teferi's Puzzle Box: the hand to the bottom, in
+      // the order it is held, never named; then as many cards drawn.
+      case 'handToBottomRedraw': {
+        const side = sideFor(e);
+        if (!side || !state) break;
+        const hand = state[zoneKey(side, 'Hand')] || [];
+        out.push({ type: 'LOG_MESSAGE', message: `${labelFor(side)} puts ${hand.length} card${hand.length === 1 ? '' : 's'} from their hand on the bottom of their library.` });
+        hand.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library', position: 'bottom', unrevealed: true }));
+        if (hand.length) out.push({ type: 'DRAW_CARDS', controller: side, amount: hand.length });
+        break;
+      }
       // EDHREC cluster 476 — There and Back Again's chapter I.
       case 'cantBlockWhileControlled':
         if (targetId && sourceCard?.instanceId) out.push({ type: 'CANT_BLOCK_WHILE', cardId: targetId, sourceId: sourceCard.instanceId, controller: asSeat(controller, 'ai'), sourceName: sourceCard.name || null });
