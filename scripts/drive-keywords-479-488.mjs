@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster479';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479'] });
+const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -24,5 +24,17 @@ try {
   assert.ok(s.playerBattlefield.some(c => c.name === 'Gargos, Vicious Watcher'), 'Gargos survives the fight');
   await shot('479-gargos');
   console.log("PASS 479a: Gargos, Vicious Watcher — AI's Lightning Bolt at the human's Grizzly Bears sends Gargos to fight AI's Hill Giant.");
+
+  // 480a — Shadowgrange Archfiend: the human casts it; AI sacrifices its Hill
+  // Giant and AI2 its Craw Wurm, and the human gains 6 life.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Shadowgrange Archfiend'], battlefield: [], mana: { B: 1, C: 6 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] }, ai2: { battlefield: ['Craw Wurm'], library: Array(8).fill('Island') }, ai3: { battlefield: [], library: Array(8).fill('Swamp') } });
+  await t.act(`cast("Shadowgrange Archfiend")`);
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Hill Giant')&&s.ai2Graveyard.some(c=>c.name==='Craw Wurm'))return true;const b=[...document.querySelectorAll('button')].find(b=>/^Pay (?:[0-9]+ life )?& Cast$/.test(b.innerText.trim()));if(b&&!b.disabled)b.click();if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the edict');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerLife, 46, 'the human gains the Craw Wurm\'s 6');
+  await shot('480-shadowgrange');
+  console.log("PASS 480a: Shadowgrange Archfiend — AI's Hill Giant and AI2's Craw Wurm are sacrificed, and the human gains 6 life.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.88.0: cluster 480 — Life for the greatest
+sacrifice (2026-10-09).** [The milestone](milestones/edhrec-archfiend-480.md):
+Shadowgrange Archfiend's entry makes each opponent sacrifice their
+greatest-power creature, and its controller gains life equal to the greatest
+power sacrificed. Top 3,000 unchanged; top 5,000 4,541 → 4,542 and 9,190 →
+9,191. 17,411 passing tests plus one expected failure across 1,037 files; the
+browser drive and a four-seat Practice game (144 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 481.
+
 **Development checkpoint after 0.88.0: cluster 479 — A fight by name
 (2026-10-09).** [The milestone](milestones/edhrec-gargos-479.md): Gargos,
 Vicious Watcher fights up to one creature by its own name when a creature its

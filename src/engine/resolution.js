@@ -998,7 +998,9 @@ const keepSacrificeShapeOf = (request) => {
     // riders only, at most four; anything else a request carries is dropped.
     ...(Array.isArray(src?.after) && src.after.length <= 4 && src.after.every(m => isTransformRider(m) || isOwnDrawRider(m)) ? { after: src.after } : {}),
     // EDHREC cluster 139 — Rise of the Witch-king's return after the edict.
-    ...(validReturnAfter(src?.returnAfter) ? { returnAfter: validReturnAfter(src.returnAfter) } : {})
+    ...(validReturnAfter(src?.returnAfter) ? { returnAfter: validReturnAfter(src.returnAfter) } : {}),
+    // EDHREC cluster 480 — Shadowgrange Archfiend's life, for a seat at the table.
+    ...(src?.gainGreatestPower === true && isSeatId(src?.controller) ? { gainGreatestPower: true, controller: src.controller } : {})
   };
 };
 // EDHREC cluster 139 — the only return an edict may carry: "you may return
@@ -1038,8 +1040,12 @@ export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) =>
     : edictWithReturn([], { after, returnAfter: req.payload?.returnAfter }, spellController, req.sourceCardName))];
   // EDHREC cluster 316 — the riders every seat asked receives.
   const poison = Number(req.poison) > 0 ? Number(req.poison) : 0, lifeLoss = Number(req.lifeLoss) > 0 ? Number(req.lifeLoss) : 0;
+  // EDHREC cluster 480 — Shadowgrange Archfiend's controller gains the greatest power the human gave up.
+  const gained = req.gainGreatestPower === true && isSeatId(req.gainController) && req.gainController !== 'player' && doomed.length
+    ? Math.max(0, ...doomed.map(c => Number(effectiveStats(state, c).power) || 0)) : 0;
   const riders = [...(poison ? [{ type: 'ADD_PLAYER_COUNTER', target: 'player', counterType: 'poison', amount: poison }] : []),
-    ...(lifeLoss ? [{ type: 'CHANGE_LIFE', target: 'player', amount: -lifeLoss }] : [])];
+    ...(lifeLoss ? [{ type: 'CHANGE_LIFE', target: 'player', amount: -lifeLoss }] : []),
+    ...(gained > 0 ? [{ type: 'CHANGE_LIFE', target: req.gainController, amount: gained }] : [])];
   const riderText = [poison ? ` PLAYER gets ${poison} poison counter(s).` : '', lifeLoss ? ` PLAYER loses ${lifeLoss} life.` : ''].join('');
   return applyMutations(
     { ...state, pendingKeepSacrifice: null,
@@ -1126,6 +1132,8 @@ const keepSacrificeDecide = (shape, sourceCardName) => (state, seat) => {
     // for the table's two-seat completion too.
     ...(shape.poison > 0 ? { poison: shape.poison } : {}),
     ...(shape.lifeLoss > 0 ? { lifeLoss: shape.lifeLoss } : {}),
+    // EDHREC cluster 480 — and the life its controller gains from what was sacrificed.
+    ...(shape.gainGreatestPower && isSeatId(shape.controller) ? { gainGreatestPower: true, gainController: shape.controller } : {}),
     // EDHREC cluster 136 — what runs after the sacrifice (Kefka's transform),
     // for the table's two-seat completion.
     ...(shape.after?.length || shape.returnAfter ? { payload: { ...(shape.after?.length ? { after: shape.after } : {}),
@@ -1147,6 +1155,7 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
   // EDHREC cluster 111 — what the kept creatures receive, applied before the
   // sacrifice in the same batch.
   const extras = [];
+  const sacrificedPowers = [];
   for (const { seat, answer } of answers) {
     // A seat that has left the game between answering and the settle is
     // neither named nor acted on (CR 800.4a), the same filter the villainous
@@ -1216,6 +1225,13 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
     }
     clauses.push(`${labelFor(seat)} sacrifices ${doomed.map(c => `"${c.name}"`).join(', ')}.`);
     doomed.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: seat }));
+    // EDHREC cluster 480 — each sacrificed creature's power as it was.
+    if (shape.gainGreatestPower) doomed.forEach(c => sacrificedPowers.push(Math.max(0, Number(effectiveStats(state, c).power) || 0)));
+  }
+  // EDHREC cluster 480 — Shadowgrange Archfiend: the edict's controller gains the greatest of them.
+  if (shape.gainGreatestPower && sacrificedPowers.length && Math.max(...sacrificedPowers) > 0) {
+    extras.push({ type: 'CHANGE_LIFE', target: controller, amount: Math.max(...sacrificedPowers) });
+    clauses.push(`${labelFor(controller)} gains ${Math.max(...sacrificedPowers)} life.`);
   }
   const popped = pop(state);
   // Fix round 2, P1 — an EMPTY batch is not "nobody sacrificed anything", it
@@ -4894,7 +4910,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // 0.6.7 M2 — the shared pool answer, and the filter is not always
       // `creature`: Earth-Cult Elemental says `permanent`.
       const shape = { ...ks, filter: ks.filter || 'creature', ...(ks.another && card.originalCard?.instanceId ? { exceptId: card.originalCard.instanceId } : {}),
-        ...(thenDraw && !abilities.some(a => soleKeepSacrifice(a)) ? { after: toMutations({ effects: thenDraw.post }, { controller, sourceCard: card.originalCard, state }) } : {}) };
+        ...(thenDraw && !abilities.some(a => soleKeepSacrifice(a)) ? { after: toMutations({ effects: thenDraw.post }, { controller, sourceCard: card.originalCard, state }) } : {}),
+        // EDHREC cluster 480 — whose life the sacrificed power is.
+        ...(ks.gainGreatestPower ? { controller } : {}) };
       const sourceCardName = card.originalCard.name;
       // The PRINTED SUBJECT decides who answers — see the note above
       // `KEEP_SACRIFICE_KEY` for why it is read here and not off the atom's

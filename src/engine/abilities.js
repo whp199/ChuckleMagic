@@ -9741,6 +9741,11 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 143 — "You get an emblem with "…"": taken only when the
   // engine reads the quote (quotedEmblemServed); otherwise the enactor's.
   // EDHREC cluster 336 — or an opponent's: one aimed ("target opponent gets"), or each opponent's.
+  // EDHREC cluster 480 — Shadowgrange Archfiend: "You gain life equal to the
+  // greatest power among creatures sacrificed this way." A rider of the edict
+  // before it (folded in parseEffectAtoms), read off what was sacrificed.
+  if (/^you gain life equal to the greatest power among creatures sacrificed this way\.?$/i.test(sentence.trim()))
+    return [{ kind: 'sacrificedGreatestPowerLife', raw: sentence }];
   // EDHREC cluster 477 — Teferi's Puzzle Box: "that player puts the cards in
   // their hand on the bottom of their library in any order, then draws that
   // many cards" — the step's player (Howling Mine's "that player").
@@ -12833,6 +12838,18 @@ export const parseEffectAtoms = (right) => {
         ? [...atoms.slice(0, drawAt), { ...draw, legendaryInstead: atoms[insteadAt].amount }, ...atoms.slice(insteadAt + 1)]
         : atoms;
       atoms = atoms.map(a => a.kind === 'sacrificedLegendaryInstead' ? { kind: 'unparsed', raw: a.raw } : a);
+    }
+  }
+  // EDHREC cluster 480 — the greatest sacrificed power's life rides the edict
+  // before it (Shadowgrange Archfiend); with no edict before it, unparsed.
+  {
+    const lifeAt = atoms.findIndex(a => a.kind === 'sacrificedGreatestPowerLife');
+    if (lifeAt !== -1) {
+      const edictAt = lifeAt - 1;
+      atoms = atoms[edictAt]?.kind === 'keepSacrifice' && Number.isFinite(atoms[edictAt].sacrifice) && !atoms[edictAt].counter && atoms[edictAt].scope !== 'own'
+        ? [...atoms.slice(0, edictAt), { ...atoms[edictAt], gainGreatestPower: true }, ...atoms.slice(lifeAt + 1)]
+        : atoms;
+      atoms = atoms.map(a => a.kind === 'sacrificedGreatestPowerLife' ? { kind: 'unparsed', raw: a.raw } : a);
     }
   }
   // EDHREC cluster 139 — "If you sacrificed a creature this way, you may
