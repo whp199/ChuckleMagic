@@ -6673,6 +6673,13 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 172 — a subtype's grant: "All Zombies gain menace until end
   // of turn" (Lord of the Accursed, every player's) or "Zombies you control
   // gain …" (the controller's).
+  // EDHREC cluster 485 — the card by name and a creature type, sized by a
+  // count: "Alandra and Drakes you control each get +X/+X until end of turn,
+  // where X is the number of cards in your hand" (Alandra, Sky Dreamer).
+  {
+    re: /^([A-Z][\w'-]*(?:,? [A-Z][\w'-]*)*) and ([A-Z][a-z]+s) you control each get \+X\/\+X until end of turn, where X is (.+?)\.?$/,
+    build: (m) => { const xFrom = parseXDescriptor(m[3]); return xFrom ? { kind: 'massPump', filter: null, subtypes: [m[2]], selfName: m[1], power: 'X', toughness: 'X', xFrom } : { kind: 'unparsed' }; }
+  },
   // EDHREC cluster 467 — two types, one of them a land type: "Treefolk and
   // Forests you control gain indestructible until end of turn" (Sapling
   // Nursery) — every permanent of either type, its Forests too.
@@ -15024,7 +15031,8 @@ const classifyClause = (clause, card, index) => {
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
       ...(/^whenever one or more artifact creatures you control enter$/i.test(split?.trigger || '') ? { artifactCreatureEntry: true } : {}),
       // EDHREC — the opponent-draw qualifiers (see abilityTriggers.js).
-      ...(/\b(?:draws their|draw your) second card each turn$/i.test(split?.trigger || '') ? { drawOrdinal: 2 } : {}),
+      // EDHREC cluster 485 — and the third to the fifth (Alandra, Sky Dreamer's fifth).
+      ...((m => m ? { drawOrdinal: { second: 2, third: 3, fourth: 4, fifth: 5 }[m[1].toLowerCase()] } : {})(/\b(?:draws their|draw your) (second|third|fourth|fifth) card each turn$/i.exec(split?.trigger || ''))),
       // EDHREC cluster 185 — The Council of Four: "… their second card
       // during their turn" and "… their second spell during their turn".
       ...(/^whenever a player draws their second card during their turn$/i.test(split?.trigger || '') ? { drawOrdinal: 2, duringOwnTurn: true } : {}),
@@ -22287,6 +22295,8 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC — a subtype list (Valley Floodcaller): any one of them,
           // each plural read as its singular type word.
           // EDHREC cluster 172 — "Zombies" is Zombie, not "Zomby": both singulars are tried.
+          // EDHREC cluster 485 — and the card itself, named (Alandra and Drakes).
+          if (e.selfName && c.instanceId === sourceCard?.instanceId && namesCard(e.selfName, sourceCard)) return true;
           if (e.subtypes) return e.subtypes.some(t => [singularTypeWord(t), String(t).replace(/s$/, '')].some(w => new RegExp(`\\b${w}\\b`, 'i').test(tl)));
           // EDHREC cluster 325 — "Each creature you control gains …" reads its
           // filter as "each", which named no creature at all (and "each other"

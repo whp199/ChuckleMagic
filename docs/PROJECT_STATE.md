@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.88.0: cluster 485 — The fifth card each turn
+(2026-10-09).** [The milestone](milestones/edhrec-alandra-485.md): Alandra,
+Sky Dreamer pumps itself and its controller's Drakes by the cards in hand when
+its controller draws their fifth card each turn. Top 3,000 5,636 → 5,637
+served rows (2,853 executable, unchanged); top 5,000 9,199 → 9,200 served rows
+(4,543 executable, unchanged). 17,446 passing tests plus one expected failure
+across 1,042 files; the browser drive and a four-seat Practice game (274
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 486.
+
 **Development checkpoint after 0.88.0: cluster 484 — A party of eight
 (2026-10-09).** [The milestone](milestones/edhrec-party-484.md): Champions
 from Beyond's Full Party gives each of eight or more attacking creatures

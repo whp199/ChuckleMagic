@@ -237,7 +237,7 @@ const EVENT_PATTERNS = [
   // same event with an ordinal the matcher reads off the payload.
   // EDHREC cluster 161 — and "whenever you draw your second card each turn"
   // (Homunculus Horde, Alandra, Jolrael).
-  [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) (?:a card|their second card each turn|their second card during their turn|your second card each turn)/i, 'draw'],
+  [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) (?:a card|their second card each turn|their second card during their turn|your (?:second|third|fourth|fifth) card each turn)/i, 'draw'],
   [/\bwhen(?:ever)? (?:you|an opponent|each opponent|a player|another player) loses? life\b/i, 'lifeLost'],
   // EDHREC — the gain's mirror (Sanguine Bond, Vito, Enduring Tenacity,
   // Ajani's Pridemate). Beside lifeLost for the same reason: the sentence

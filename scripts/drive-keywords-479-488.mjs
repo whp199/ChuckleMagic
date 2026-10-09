@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster479';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482', 'edhrec-azcanta-483', 'edhrec-party-484'] });
+const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482', 'edhrec-azcanta-483', 'edhrec-party-484', 'edhrec-alandra-485'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -98,5 +98,21 @@ try {
   assert.deepEqual(PARTY.map(n => Number(s.playerBattlefield.find(c => c.name === n)?.tempPower) || 0), Array(8).fill(4), 'each attacker gets +4/+4');
   await shot('484-champions-from-beyond');
   console.log('PASS 484a: Champions from Beyond — the human attacks with eight creatures: Light Party scries 2 and draws, and Full Party gives each +4/+4.');
+
+  // 485a — Alandra, Sky Dreamer: the human casts three Divinations; the second
+  // card makes a Drake, and the fifth gives Alandra and the Drake +6/+6 for
+  // the six cards in hand.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Divination', 'Divination', 'Divination'], battlefield: ['Alandra, Sky Dreamer'], mana: { U: 9 }, library: Array(10).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  for (let i = 0; i < 3; i++) {
+    await t.act("cast('Divination')");
+    await t.progress(`!s.stack.length&&!p&&s.playerHand.length===${4 + i}`, `Divination ${i + 1}`);
+  }
+  s = await t.raw(); t.noFallback(s);
+  const statOf = n => { const c = s.playerBattlefield.find(x => x.name === n); return [Number(c?.tempPower) || 0, Number(c?.tempToughness) || 0]; };
+  assert.deepEqual([statOf('Alandra, Sky Dreamer'), statOf('Drake Token')], [[6, 6], [6, 6]], 'Alandra and the Drake each get +6/+6');
+  await shot('485-alandra');
+  console.log('PASS 485a: Alandra, Sky Dreamer — three Divinations: the second card makes a Drake, and the fifth gives Alandra and the Drake +6/+6.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
