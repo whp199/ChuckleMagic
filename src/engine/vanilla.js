@@ -129,6 +129,27 @@ export const applyVanillaCreature = (card, { color, subtype, power, toughness })
   return next;
 };
 
+// EDHREC cluster 474 — Vraska, Betrayal's Sting's −2: "Target creature
+// becomes a Treasure artifact with '{T}, Sacrifice this artifact: Add one
+// mana of any color' and loses all other card types and abilities." The same
+// stamp and record as the Elk (restored on any zone change, CR 400.7): an
+// artifact — Treasure with the Treasure's ability and nothing else, no power
+// or toughness, its colours kept (the effect sets none), out of combat (CR
+// 506.4) since it is no creature now.
+export const TREASURE_TEXT = '{T}, Sacrifice this artifact: Add one mana of any color.';
+export const applyBecomeTreasure = (card) => {
+  const elk = applyVanillaCreature(card, { color: '', subtype: 'Treasure', power: 0, toughness: 0 });
+  const line = String(card.originalTypeLine ?? card.typeLine ?? '');
+  const head = line.split(/\s[—–-]\s|—/)[0] || '';
+  const token = card.isToken || /^token\b/i.test(head) ? 'Token ' : '';
+  const supers = SUPERTYPES.filter(s => new RegExp(`\\b${s}\\b`, 'i').test(head));
+  const next = { ...elk, typeLine: `${token}${supers.length ? `${supers.join(' ')} ` : ''}Artifact — Treasure`, rulesText: TREASURE_TEXT,
+    attacking: false, blocking: false, attackingPlayer: null, blockedBy: [] };
+  delete next.power; delete next.toughness;
+  ['color', 'colors', 'setColors'].forEach(k => { if (card[k] === undefined) delete next[k]; else next[k] = card[k]; });
+  return next;
+};
+
 /** The card with its pre-stamp values back (a no-op without a stamp). */
 export const restorePrinted = (card) => {
   if (!card?.vanillaOf) return card;

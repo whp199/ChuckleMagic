@@ -54,8 +54,9 @@ export const atomPolarity = (e) => {
   switch (e?.kind) {
     // 0.8.5 S19 — `becomeVanillaCreature` is Oko's +1: a permanent that
     // loses everything it printed.
+    // EDHREC cluster 474 — and a creature made a Treasure (Vraska's −2).
     case 'destroy': case 'destroyAndLoseStats': case 'destroyOrExileType': case 'exileTarget': case 'bounce': case 'tuckTarget':
-    case 'gainControl': case 'wipe': case 'becomeVanillaCreature':
+    case 'gainControl': case 'wipe': case 'becomeVanillaCreature': case 'becomeTreasure':
       return POLARITY.HARM;
     // The compiler writes `untap` as a BOOLEAN on the same atom kind, and
     // reading the kind alone gets Thousand-Year Elixir ("Untap target

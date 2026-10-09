@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.87.0: cluster 474 — A creature made a
+Treasure (2026-10-09).** [The milestone](milestones/edhrec-treasure-474.md):
+Vraska, Betrayal's Sting's −2 turns a creature into a Treasure that loses its
+other card types and abilities. Top 3,000 5,629 → 5,630 served rows (2,852
+executable, unchanged); top 5,000 9,183 → 9,184 served rows (4,540 executable,
+unchanged). 17,381 passing tests plus one expected failure across 1,031 files;
+the browser drive and a four-seat Practice game (216 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 475.
+
 **Development checkpoint after 0.87.0: cluster 473 — Compleated
 (2026-10-09).** [The milestone](milestones/edhrec-compleated-473.md): Nissa,
 Ascended Animist enters with two less loyalty for each Phyrexian mana paid

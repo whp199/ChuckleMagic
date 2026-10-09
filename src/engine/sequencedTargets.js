@@ -285,7 +285,8 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
       (wants(b) - wants(a)) || (Number(b.owner !== seat) - Number(a.owner !== seat)) || ((b.cmc || 0) - (a.cmc || 0)));
     return ranked[0] ? { targetCardId: ranked[0].instanceId } : null;
   }
-  if (!(ability?.effects || []).some(e => e.kind === 'becomeVanillaCreature')) return {};
+  // EDHREC cluster 474 — Vraska's −2 is aimed as Oko's +1 is.
+  if (!(ability?.effects || []).some(e => ['becomeVanillaCreature', 'becomeTreasure'].includes(e.kind))) return {};
   const spec = triggerTargetSpec(ability);
   if (!spec) return {};
   const id = aiVanillaTarget(state, seat, spec, source);

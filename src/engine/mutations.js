@@ -126,7 +126,7 @@ import { searchLimitOf, searchableCards, searchLimitLine, searchAgentOf, agentPe
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
 // stamp (Oko's +1) and its restore; imports only seats.js.
-import { applyVanillaCreature, restorePrinted } from './vanilla';
+import { applyVanillaCreature, applyBecomeTreasure, restorePrinted } from './vanilla';
 import { applyEarthbend, restoreEarthbent } from './earthbend';
 import { restoreReconfigured } from './reconfigure';
 import { devourOf, devourCandidates, aiDevourPick } from './devour';
@@ -7459,6 +7459,20 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // for good. engine/vanilla.js owns the stamp and the reasons a stamp
         // (not a statics record) is the mechanism. Found on whichever seat's
         // field holds it; a permanent not in play is silence.
+        // EDHREC cluster 474 — a creature becomes a Treasure (Vraska, Betrayal's Sting's −2).
+        case 'BECOME_TREASURE': {
+          const found = findPermanent(updated, mut.cardId);
+          if (!found) break;
+          const key = zoneKey(found.seat, 'Battlefield');
+          const timestamp = nextEffectTimestamp(updated); updated.entryOrdinal = timestamp;
+          updated[key] = updated[key].map(c => {
+            if (c.instanceId !== mut.cardId) return c;
+            const next = applyBecomeTreasure(c);
+            return { ...next, vanillaOf: { ...next.vanillaOf, abilityLossAt: timestamp } };
+          });
+          logs.push(`"${found.card.name}" becomes a Treasure artifact and loses all other card types and abilities.`);
+          break;
+        }
         case 'BECOME_VANILLA_CREATURE': {
           const found = findPermanent(updated, mut.cardId);
           if (!found) break;

@@ -5743,6 +5743,12 @@ const EFFECT_TEMPLATES = [
   // effect (CR 400.7; engine/vanilla.js). Anchored at both ends, so the
   // until-end-of-turn siblings (Turn to Frog, Ovinize) refuse honestly rather
   // than strand a permanent as a Frog for good.
+  // EDHREC cluster 474 — Vraska, Betrayal's Sting's −2: a creature becomes a
+  // Treasure for good (engine/vanilla.js applyBecomeTreasure).
+  {
+    re: /^target creature becomes a Treasure artifact with ["“]\{T\}, Sacrifice this artifact: Add one mana of any color["”] and loses all other card types and abilities\.?$/i,
+    build: () => ({ kind: 'becomeTreasure', target: 'creature' })
+  },
   {
     re: /^target (artifact or creature|creature or artifact|creature|artifact|nonland permanent|permanent) loses all abilities and becomes an? (colorless|white|blue|black|red|green) ([A-Z][\w-]*) creature with base power and toughness (\d+)\/(\d+)$/i,
     build: (m) => ({
@@ -17536,6 +17542,7 @@ const TARGETING_KINDS = {
   // becomes a green Elk creature …"). The emitter refuses an unaimed atom, so
   // this is the P4 case: aimed, it emits the whole effect.
   becomeVanillaCreature: specFor,
+  becomeTreasure: specFor,
   destroy: specFor,
   // 0.7.5 U3 — the thresholded wipe carries a real target ref. Plain wipes
   // (Day of Judgment) compile with NO e.target field, and the `!e.target`
@@ -23737,6 +23744,10 @@ export const toMutations = (ability, ctx = {}) => {
       // 0.8.5 S19 — Oko's +1. The applier stamps the permanent
       // (engine/vanilla.js has the mechanism and the reasons); an unaimed
       // atom is silence, like every targeted kind here.
+      // EDHREC cluster 474 — Vraska, Betrayal's Sting's −2.
+      case 'becomeTreasure':
+        if (targetId) out.push({ type: 'BECOME_TREASURE', cardId: targetId, sourceName: sourceCard?.name || null });
+        break;
       case 'becomeVanillaCreature':
         if (targetId) {
           out.push({

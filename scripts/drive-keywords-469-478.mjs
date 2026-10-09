@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster469';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472', 'edhrec-compleated-473'] });
+const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472', 'edhrec-compleated-473', 'edhrec-treasure-474'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -78,5 +78,19 @@ try {
   assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Nissa, Ascended Animist').counters.loyalty, s.playerLife], [3, 36], 'loyalty 3 after 4 life paid');
   await shot('473-nissa');
   console.log('PASS 473a: Nissa, Ascended Animist — paid with 4 life for both {G/P}, she enters with 3 loyalty.');
+
+  // 474a — Vraska, Betrayal's Sting: the human's −2 turns AI's Grizzly Bears
+  // into a Treasure artifact.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: "Vraska, Betrayal's Sting", counters: { loyalty: 6 } }], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.cdp.evaluate(`window.__chuckle.do.activate("Vraska, Betrayal's Sting");`);
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='targeting'||!!window.__chuckleFlags?.targeting)return true;if(p?.kind!=='abilityPicker')return false;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/becomes a Treasure/i.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, 'the −2 target');
+  await t.aimAt('Grizzly Bears', 'ai');
+  await t.progress(`!s.stack.length&&!p&&/Treasure/.test(s.aiBattlefield.find(c=>c.name==='Grizzly Bears')?.typeLine||'')`, 'the Treasure');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiBattlefield.find(c => c.name === 'Grizzly Bears').typeLine, s.playerBattlefield[0].counters.loyalty], ['Artifact — Treasure', 4], "a Treasure; Vraska at 4");
+  await shot('474-vraska');
+  console.log("PASS 474a: Vraska, Betrayal's Sting — the human's −2 turns AI's Grizzly Bears into a Treasure artifact.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

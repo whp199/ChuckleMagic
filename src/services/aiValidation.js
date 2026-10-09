@@ -1625,6 +1625,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      (engine/vanilla.js); the compiled rung serves the
       //                      printing, and a model naming it would be turning
       //                      any permanent into a 3/3 with no abilities.
+      //   BECOME_TREASURE    added by EDHREC cluster 474 for Vraska, Betrayal's
+      //                      Sting's −2: the same permanent stamp, a creature
+      //                      made a Treasure for good; a model naming it would
+      //                      be turning any creature into a mana rock.
       //   EXCHANGE_CONTROL   added by 0.8.5 S19 for Oko's −5. A two-way
       //                      control change the sequenced target session aims
       //                      and the compiled rung re-checks per target (CR
