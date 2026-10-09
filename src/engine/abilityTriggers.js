@@ -288,7 +288,8 @@ const EVENT_PATTERNS = [
   // see "die".
   [/\bwhenever one or more[^,]*\bdie\b/i, 'dies'],
   // EDHREC cluster 403 — "is put into your graveyard from the battlefield" (Nim Deathmantle) too.
-  [/\bdies\b|is put into (?:a|your) graveyard from the battlefield/i, 'dies'],
+  // EDHREC cluster 442 — and "into an opponent's graveyard" (Viridian Revel).
+  [/\bdies\b|is put into (?:a|your|an opponent['’]s) graveyard from the battlefield/i, 'dies'],
   // EDHREC cluster 310 — "Whenever a permanent you control is put into a
   // graveyard" (Aetherworks Marvel): a permanent goes there only from the
   // battlefield, so it is the same leaving.

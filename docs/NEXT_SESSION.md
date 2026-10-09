@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.84.0: cluster 442 — Artifacts to an
+opponent's graveyard (2026-10-09).**
+[The milestone](milestones/edhrec-revel-442.md): Viridian Revel offers a draw
+for an artifact an opponent owns going to their graveyard. Top 3,000
+unchanged; top 5,000 4,528 → 4,529 and 9,140 → 9,141. 17,205 passing tests
+plus one expected failure across 999 files; the browser drive and a four-seat
+Practice game (162 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 443.
+
 **Development checkpoint after 0.84.0: cluster 441 — Damage dealt to you
 (2026-10-09).** [The milestone](milestones/edhrec-damaged-441.md): Darien,
 King of Kjeldor and Dissipation Field hear damage dealt to their controller.
