@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster459';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462', 'edhrec-keyword-choice-463'] });
+const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462', 'edhrec-keyword-choice-463', 'edhrec-brainstone-464'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -84,5 +84,22 @@ try {
   assert.deepEqual(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').tempGrants, ['indestructible'], 'the Bears gained indestructible, not lifelink');
   assert.ok(s.playerBattlefield.some(c => /Army/.test(c.name) && (c.counters || {})['+1/+1'] === 1), 'an Orc Army with a +1/+1 counter');
   console.log('PASS 463a: Orcish Medicine — the human picks indestructible for their Grizzly Bears and amasses Orcs 1.');
+
+  // 464a — Brainstone: the human sacrifices it, draws three, and puts Grizzly
+  // Bears then the Shivan Dragon back — the Dragon on top.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Grizzly Bears'], battlefield: ['Brainstone'], mana: { C: 2 }, library: ['Shivan Dragon', ...Array(7).fill('Island')] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`activate("Brainstone")`);
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='drawAfterPutBack'`, 'the put-back');
+  await shot('464-brainstone');
+  // Clicked in that order on the picker's tiles: the click order is the order put back.
+  for (const name of ['Grizzly Bears', 'Shivan Dragon'])
+    await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;const el=document.getElementById('cost-pick-'+q.cards.find(c=>c.name===${JSON.stringify(name)}).instanceId);if(!el)throw Error('no tile');el.click();return true;`);
+  await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'the confirm');
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&s.playerGraveyard.some(c=>c.name==='Brainstone')`, 'the cards back');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerLibrary.slice(0, 2).map(c => c.name), s.playerHand.map(c => c.name)], [['Shivan Dragon', 'Grizzly Bears'], ['Island', 'Island']], 'the Dragon on top, the Bears under it, two Islands kept');
+  console.log('PASS 464a: Brainstone — the human draws three and puts Grizzly Bears, then the Shivan Dragon, back on top.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

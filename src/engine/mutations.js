@@ -2982,10 +2982,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
                 logs.push(`"${foundCard.name}" is put into ${labelFor(destController)}'s library beneath the top ${at} card(s).`);
               } else if (to === 'library' && position !== 'bottom') {
                 updated[destKey] = [placedCard, ...(updated[destKey] || [])];
-                logs.push(`"${foundCard.name}" moves to top of ${labelFor(destController)}'s library.`);
+                // EDHREC cluster 464 — a hidden card put back (Brainstorm's,
+                // Brainstone's) is not named: the log feeds every seat.
+                logs.push(mut.unrevealed ? `A card moves to top of ${labelFor(destController)}'s library.` : `"${foundCard.name}" moves to top of ${labelFor(destController)}'s library.`);
               } else if (to === 'library') {
                 updated[destKey] = [...(updated[destKey] || []), placedCard];
-                logs.push(`"${foundCard.name}" moves to bottom of ${labelFor(destController)}'s library.`);
+                logs.push(mut.unrevealed ? `A card moves to bottom of ${labelFor(destController)}'s library.` : `"${foundCard.name}" moves to bottom of ${labelFor(destController)}'s library.`);
               } else {
                 updated[destKey] = [...(updated[destKey] || []), placedCard];
                 logs.push(mut.unrevealed&&fromZone?.zone==='Library'&&to==='hand'

@@ -20,6 +20,7 @@ import { canTarget } from './targeting';
 import { seatsOf, zoneKey, asSeat, allOf, seatOfPermanent, opponentsOf, seatIsAi, seatIsHuman, labelFor } from './seats';
 import { chooseOpponent } from './threat';
 import { searchableCards, searchAgentOf } from './searchHosers';
+import { putBackChoice } from './putBackPolicy';
 
 // Four-seat series, step 1D: every zone below is reached through the seat
 // vocabulary, every human/AI fork asks the seat RECORD (`seatIsHuman`, never
@@ -931,31 +932,14 @@ export const EFFECT_REGISTRY = [
       const library = state[zoneKey(seat, 'Library')] || [];
       const drawCount = Math.min(draws, library.length);
       const futureHand = [...(state[zoneKey(seat, 'Hand')] || []), ...library.slice(0, drawCount)];
-      const landsOnBattlefield = (state[zoneKey(seat, 'Battlefield')] || [])
-        .filter(x => (x.typeLine || '').toLowerCase().includes('land')).length;
-
-      const scored = futureHand.map(c => {
-        let score = 10;
-        const typeLower = (c.typeLine || '').toLowerCase();
-        if (typeLower.includes('land')) {
-          if (landsOnBattlefield >= 4) score -= 4;
-          if (futureHand.filter(x => x.name === c.name).length > 1) score -= 2;
-        } else {
-          const cmc = c.cmc || 0;
-          if (cmc > 5) score -= 3;
-          if (cmc > 7) score -= 2;
-          if (landsOnBattlefield < cmc - 1) score -= Math.min(3, cmc - landsOnBattlefield);
-        }
-        return { card: c, score };
-      });
-      scored.sort((a, b) => a.score - b.score);
-      const putBack = scored.slice(0, Math.min(2, futureHand.length)).map(x => x.card);
+      const putBack = putBackChoice(state, seat, futureHand, 2);
 
       const mutations = [
         { type: 'LOG_MESSAGE', message: `${labelFor(controller)}'s "${name}" resolves: draw ${draws}, put 2 back.` },
         { type: 'DRAW_CARDS', controller, amount: drawCount }
       ];
-      putBack.forEach(c => mutations.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library', controller, position: 'top' }));
+      // EDHREC cluster 464 — the cards put back are not named.
+      putBack.forEach(c => mutations.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library', controller, position: 'top', unrevealed: true }));
       return { mutations };
     }
   },

@@ -2221,6 +2221,13 @@ const EFFECT_TEMPLATES = [
     re: /^draw a card, then you lose life equal to the number of cards in your hand\.?$/i,
     build:()=>({kind:'drawAfter',draw:1,handSizeLifeLoss:true})
   },
+  // EDHREC cluster 464 — "Draw three cards, then put two cards from your hand
+  // on top of your library in any order" on an ability (Brainstone; Aminatou,
+  // the Fateshifter's +1): drawn, then the cards put back are chosen.
+  {
+    re: new RegExp(`^draw ${COUNT_RE} cards?, then put ${COUNT_RE} cards? from your hand on top of your library(?: in any order)?\\.?$`,'i'),
+    build:m=>({kind:'drawAfter',draw:toCount(m[1]),putBack:toCount(m[2])})
+  },
   {
     re: new RegExp(`^target player draws ${COUNT_RE} cards?, then discards ${COUNT_RE} cards?\\.?$`,'i'),
     build:m=>({kind:'drawAfter',target:true,draw:toCount(m[1]),discard:toCount(m[2])})

@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.86.0: cluster 464 — Cards put back
+(2026-10-09).** [The milestone](milestones/edhrec-brainstone-464.md):
+Brainstone and Aminatou, the Fateshifter's +1 draw, then put cards from their
+controller's hand back on top; the log no longer names the cards Brainstorm
+puts back. Top 3,000 unchanged; top 5,000 4,537 → 4,538 and 9,167 → 9,170.
+17,312 passing tests plus one expected failure across 1,021 files; the browser
+drive and a four-seat Practice game (200 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 465.
+
 **Development checkpoint after 0.86.0: cluster 463 — A keyword of your choice
 (2026-10-09).** [The milestone](milestones/edhrec-keyword-choice-463.md):
 Orcish Medicine and Angelic Skirmisher grant a keyword of their controller's

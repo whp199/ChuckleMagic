@@ -6439,9 +6439,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       updated.playerLibrary = [...putBackReversed, ...updated.playerLibrary];
       updated.playerHand = finalHand;
 
-      cardsToPutBack.forEach(c => {
-        logs.push(`PLAYER puts "${c.name}" from hand on top of their library.`);
-      });
+      // EDHREC cluster 464 — counted, never named: the log feeds every seat.
+      if (cardsToPutBack.length) logs.push(`PLAYER puts ${cardsToPutBack.length} card${cardsToPutBack.length === 1 ? '' : 's'} from hand on top of their library.`);
 
       // Move Brainstorm to graveyard — 0.8.4 S16: unless it is a COPY, which
       // ceases to exist (CR 707.10a).
