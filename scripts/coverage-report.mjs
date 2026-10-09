@@ -1529,6 +1529,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && (a.effects || []).some(e => e.kind === 'dividedDamage') && A.spellDivisionShape?.(card)) return {text,served:true,by:'announced targets'};
     // EDHREC cluster 417 — a number chosen as the spell resolves (engine/numberChoice.js).
     if (a.kind === 'spell' && (a.effects || []).length === 1 && a.effects[0].kind === 'chooseNumberWipe' && A.compiledSpellEffects(card).length === 1) return {text,served:true,by:'decision'};
+    // EDHREC cluster 463 — a keyword of the caster's choice, asked as it resolves (engine/keywordChoice.js).
+    if (a.kind === 'spell' && A.keywordChoiceShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
     // EDHREC cluster 432 — the cards with different names, picked as it resolves (engine/distinctReturn.js).
     if (a.kind === 'spell' && (a.effects || []).length === 1 && a.effects[0].kind === 'distinctReturn' && A.compiledSpellEffects(card).length === 1) return {text,served:true,by:'decision'};
     // EDHREC cluster 431 — every player's creature type, asked in turn order (engine/typeBidding.js).

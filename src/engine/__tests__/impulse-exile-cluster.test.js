@@ -369,6 +369,10 @@ describe('0.7.19 — Apex is the FIRST real card to reach the chooseOne channel'
         // tap, Sejiri Shelter's spell) has behavioral coverage of a real
         // spell's colour choice in edhrec-protection-color.test.js.
         if (/soleChosenColorProtection\(compiledSpellEffects\(card\)\)/.test(src[j])) return false;
+        // EDHREC cluster 463 — the keyword-choice rung (Orcish Medicine's
+        // spell) has behavioral coverage of a real spell's keyword choice in
+        // edhrec-keyword-choice-463.test.js and the 463a browser flow.
+        if (/keywordChoiceShape\(compiledSpellEffects\(card\)\)/.test(src[j])) return false;
         // Wave-4 4B — a rung whose request BUILDER is hoisted to module scope
         // (the villainous walk's `decide`, which the resumer rebuilds from a
         // serialised request and so cannot live inside the rung) has no

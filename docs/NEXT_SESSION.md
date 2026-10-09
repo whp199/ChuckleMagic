@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.86.0: cluster 463 — A keyword of your choice
+(2026-10-09).** [The milestone](milestones/edhrec-keyword-choice-463.md):
+Orcish Medicine and Angelic Skirmisher grant a keyword of their controller's
+choice. Top 3,000 unchanged; top 5,000 4,535 → 4,537 and 9,165 → 9,167. 17,305
+passing tests plus one expected failure across 1,020 files; the browser drive
+and a four-seat Practice game (115 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 464.
+
 **Development checkpoint after 0.86.0: cluster 462 — Triggers for the rest of
 the turn (2026-10-09).** [The milestone](milestones/edhrec-turn-462.md):
 Vizkopa Guildmage and Rite of Harmony give their controller a trigger for the

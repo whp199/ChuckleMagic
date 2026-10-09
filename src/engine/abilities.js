@@ -199,6 +199,8 @@ import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServ
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { emblemStaticServed, staticFreeCastFor, firstEquipIsFree, ownsStaticGrant, freeCastStaticOf } from './statics';
 import { quotedEmblemGrant, EMBLEM_STORM_RE } from './quotedEmblem';
+import { keywordChoiceShape } from './keywordChoice';
+export { keywordChoiceShape } from './keywordChoice';
 import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
 import { nthResolutionClause, nthResolutionAbility } from './nthResolution';
 import { manaRetentionOf } from './manaRetention';
@@ -9691,6 +9693,11 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 143 — "You get an emblem with "…"": taken only when the
   // engine reads the quote (quotedEmblemServed); otherwise the enactor's.
   // EDHREC cluster 336 — or an opponent's: one aimed ("target opponent gets"), or each opponent's.
+  // EDHREC cluster 463 — "Target creature gains your choice of lifelink or
+  // indestructible until end of turn" (Orcish Medicine; engine/keywordChoice.js).
+  { const pick = sentence.trim().match(/^target creature gains your choice of ([a-z ]+?) or ([a-z ]+?) until end of turn\.?$/i);
+    const opts = pick && [pick[1], pick[2]].map(k => k.trim().toLowerCase());
+    if (opts && opts.every(k => (parseKeywordList(k)?.keywords || []).length === 1)) return [{ kind: 'keywordChoice', target: 'creature', options: opts, raw: sentence }]; }
   // EDHREC cluster 462 — a delayed trigger for the rest of the turn (CR
   // 603.7): "Whenever you gain life this turn, each opponent loses that much
   // life" (Vizkopa Guildmage), "Whenever a creature or enchantment you control
@@ -11302,6 +11309,12 @@ export const parseEffectAtoms = (right) => {
   // (engine/graveyardShuffle.js).
   { const shuffleBack = wholeText.match(/^shuffle (any number of|up to (one|two|three|four|five)) target cards? from your graveyard into your library\.?$/i);
     if (shuffleBack) return [{ kind: 'graveyardShuffle', max: shuffleBack[2] ? toCount(shuffleBack[2]) : null, raw: wholeText }]; }
+  // EDHREC cluster 463 — "choose first strike, vigilance, or lifelink.
+  // Creatures you control gain that ability until end of turn." (Angelic
+  // Skirmisher; engine/keywordChoice.js).
+  { const mass = wholeText.match(/^choose ([a-z ]+?), ([a-z ]+?),? or ([a-z ]+?)\. Creatures you control gain that ability until end of turn\.?$/i);
+    const opts = mass && [mass[1], mass[2], mass[3]].map(k => k.trim().toLowerCase());
+    if (opts && opts.every(k => (parseKeywordList(k)?.keywords || []).length === 1)) return [{ kind: 'keywordChoice', mass: true, options: opts, raw: wholeText }]; }
   // EDHREC cluster 432 — Eerie Ultimatum (engine/distinctReturn.js).
   if (/^return any number of permanent cards with different names from your graveyard to the battlefield\.?$/i.test(wholeText))
     return [{ kind: 'distinctReturn', raw: wholeText }];
@@ -17013,6 +17026,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'graveyardAuraReturn',
   // EDHREC — the chosen-colour protection grant (Mother of Runes, Sejiri Shelter).
   'chosenColorProtection',
+  // EDHREC cluster 463 — the keyword choice (engine/keywordChoice.js).
+  'keywordChoice',
   'choosePerOpponent', 'destroyChosenRandom', 'destroyPerPlayer', 'ownCasualtyCounters',
   'searchTwoSplit', 'revealChosen', 'opponentChoosesOne', 'splitChosenHandGrave',
   'villainousChoice', 'putFromHand', 'gyExileGate', 'whenYouDo', 'gyToTop', 'gyToHandLesser',
@@ -17303,6 +17318,8 @@ export const compiledSpellEffects = (card) => {
   // EDHREC — the chosen-colour protection spell (Sejiri Shelter) escapes for its rung.
   // EDHREC cluster 398 — and with its caster's plain riders (Shelter, Gods Willing).
   if (soleChosenColorProtection(abilities) || chosenColorProtectionWithRiders(abilities)) return abilities;
+  // EDHREC cluster 463 — and the keyword choice with its riders (Orcish Medicine's amass).
+  if (keywordChoiceShape(abilities)) return abilities;
   // EDHREC — the hand-renewal spell (Wheel of Fortune) escapes for the renewal rung.
   if (soleHandRenewal(abilities)) return abilities;
   if (soleOpponentNonlandCast(abilities)) return abilities;
@@ -17563,6 +17580,7 @@ const TARGETING_KINDS = {
   grantTextUntilEOT:e=>e.subject==='target'?{...specFor(e),battlefieldIdentity:true}:null,
   // EDHREC — aimed like targetGrant; the colour is chosen at resolution.
   chosenColorProtection: specFor,
+  keywordChoice: e => (e.mass ? null : specFor(e)),
   // 0.7.19 — `targetGrant`'s pump-and-grant sibling, added the day its template
   // learned to carry a filter. Same argument P4 made for the two atoms above:
   // the EMITTER has worked all along (`case 'targetPumpGrant'` emits GRANT_TEMP
@@ -19605,6 +19623,8 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
   (mode?.effects?.length === 1 && mode.effects[0].kind === 'rummageUpTo' && Number.isInteger(mode.effects[0].max) ? { kind: 'numberThenDraw', action: 'discard', max: mode.effects[0].max, raw: mode.text || '' } : null);
 
 export const decisionServedTrigger = (ability) => {
+  // EDHREC cluster 463 — Angelic Skirmisher's keyword, asked as it resolves (engine/keywordChoice.js).
+  if (ability?.kind === 'triggered' && keywordChoiceShape([ability])) return true;
   if (enchantedAttackReward(ability)) return true;
   // EDHREC cluster 441 — Dissipation Field: the permanent that dealt the
   // damage is the event's subject, returned while it is on the battlefield.

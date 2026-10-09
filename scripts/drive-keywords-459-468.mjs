@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster459';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462'] });
+const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462', 'edhrec-keyword-choice-463'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -68,5 +68,21 @@ try {
   assert.deepEqual(s.playerHand.map(c => c.name), ['Plains'], 'one card drawn for the Bears');
   await shot('462-rite-of-harmony');
   console.log('PASS 462a: Rite of Harmony — the human casts it, then Grizzly Bears, and draws a card as the Bears enter.');
+
+  // 463a — Orcish Medicine: the human aims it at their Grizzly Bears, picks
+  // indestructible over lifelink, and amasses Orcs 1.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Orcish Medicine'], battlefield: ['Grizzly Bears'], mana: { B: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Orcish Medicine")`);
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`p?.kind==='chooseOne'&&/Orcish Medicine/.test(p.source||'')`, 'the keyword');
+  await shot('463-orcish-medicine');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.findIndex(l=>/indestructible/i.test(l));if(i<0)throw Error('no indestructible: '+p.labels.join('|'));window.__chuckle.do.choose(i);`);
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Orcish Medicine')`, 'the grant');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').tempGrants, ['indestructible'], 'the Bears gained indestructible, not lifelink');
+  assert.ok(s.playerBattlefield.some(c => /Army/.test(c.name) && (c.counters || {})['+1/+1'] === 1), 'an Orc Army with a +1/+1 counter');
+  console.log('PASS 463a: Orcish Medicine — the human picks indestructible for their Grizzly Bears and amasses Orcs 1.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

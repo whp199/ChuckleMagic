@@ -264,6 +264,7 @@ import { resolveTypeBidding } from './typeBidding';
 import { resolveDistinctReturn } from './distinctReturn';
 import { resolveGraveyardShuffle, graveyardShuffleSpec } from './graveyardShuffle';
 import { resolveTapOrSacrifice } from './tapOrSacrifice';
+import { keywordChoiceShape, keywordChoiceRecipients, policyKeyword, keywordGrantMutations } from './keywordChoice';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
 // 0.7.19 — EVERY roll site in this file goes through performRoll, the table
@@ -7846,6 +7847,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // whatever on the stack is aimed at the creature, else the colour most
   // present among its opponents' permanents). A target gone by resolution
   // fizzles the whole thing, as any single-target effect does.
+  // EDHREC cluster 463 — a keyword of the controller's choice (Orcish
+  // Medicine's target, Angelic Skirmisher's creatures): the keyword asked of a
+  // human, chosen for an engine seat, then the spell's riders.
+  { const shape = card.isTrigger || card.isAbility ? keywordChoiceShape(card.ability ? [card.ability] : []) : keywordChoiceShape(compiledSpellEffects(card));
+    if (shape) {
+      const name = card.originalCard?.name || card.name;
+      const ids = keywordChoiceRecipients(state, item, shape.choice);
+      if (!ids) return { handled: true, state: { ...popStack(state), logHistory: [...state.logHistory, `"${name}" fizzles — its target is gone.`] } };
+      const riders = shape.riders.length ? toMutations({ effects: shape.riders }, { controller, sourceCard: card.originalCard || card, state }) : [];
+      const options = shape.choice.options.map(keyword => ({ keyword, mutations: [...keywordGrantMutations(ids, keyword), ...riders] }));
+      if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player', sourceCardName: name, choiceKind: 'keyword',
+        labels: options.map(o => o.keyword[0].toUpperCase() + o.keyword.slice(1)), min: 1, max: 1, optionMutations: options.map(o => o.mutations) }] };
+      const keyword = policyKeyword(state, item, shape.choice, ids);
+      return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, `${labelFor(controller)} chooses ${keyword} for "${name}".`] },
+        options.find(o => o.keyword === keyword).mutations, controller, { ...ctx, resolvingCard: card }) };
+    } }
   if (!card.isTrigger) {
     // EDHREC cluster 398 — and a spell's riders after the grant (Shelter's draw, Gods Willing's scry).
     const withRiders = !card.isAbility ? chosenColorProtectionWithRiders(compiledSpellEffects(card)) : null;
