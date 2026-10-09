@@ -691,6 +691,8 @@ const freshOnEntry = (card) => {
   ['attacksThisTurn', 'attackedSeatsThisTurn', 'attackedPlayersThisTurn', 'discoveredTurn', 'nthResolutions', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'mustAttackSeat', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
     // EDHREC cluster 110 — a grant that lasts until its controller's next turn ends with the zone change too (CR 400.7).
     'nextTurnGrants',
+    // EDHREC cluster 476 — and a block lock tied to a source (There and Back Again).
+    'cantBlockWhile',
     // EDHREC cluster 380 — a new object is not prepared (engine/prepare.js).
     'prepared', 'preparedSerial',
     // EDHREC cluster 389 — nor carries an exchanged toughness (the Trees).
@@ -7459,6 +7461,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // for good. engine/vanilla.js owns the stamp and the reasons a stamp
         // (not a statics record) is the mechanism. Found on whichever seat's
         // field holds it; a permanent not in play is silence.
+        // EDHREC cluster 476 — a creature that can't block while its source's
+        // controller keeps the source (There and Back Again); the statics read the link.
+        case 'CANT_BLOCK_WHILE': {
+          const found = findPermanent(updated, mut.cardId);
+          if (!found || !mut.sourceId) break;
+          const key = zoneKey(found.seat, 'Battlefield');
+          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, cantBlockWhile: [...(c.cantBlockWhile || []), { sourceId: mut.sourceId, controller: mut.controller }] } : c);
+          logs.push(`"${found.card.name}" can't block for as long as ${labelFor(mut.controller)} controls "${mut.sourceName || 'its source'}".`);
+          break;
+        }
         // EDHREC cluster 474 — a creature becomes a Treasure (Vraska, Betrayal's Sting's −2).
         case 'BECOME_TREASURE': {
           const found = findPermanent(updated, mut.cardId);

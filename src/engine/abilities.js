@@ -6445,6 +6445,13 @@ const EFFECT_TEMPLATES = [
     re: /^up to one target creature( you control)? can't be blocked this turn\.?$/i,
     build: m => ({kind:'targetGrant',target:'creature'+(m[1]||''),targetMin:0,keywords:['unblockable'],protection:[]})
   },
+  // EDHREC cluster 476 — There and Back Again's chapter I: "Up to one target
+  // creature can't block for as long as you control this Saga." A link to the
+  // source, read by the statics while its controller keeps it.
+  {
+    re: /^up to one target creature can't block for as long as you control this (?:saga|enchantment|artifact|creature|permanent)\.?$/i,
+    build: () => ({ kind: 'cantBlockWhileControlled', target: 'creature', targetMin: 0 })
+  },
   {
     re: /^target creature can't block this turn\.?$/i,
     build: () => ({ kind: 'targetGrant', target: 'creature', keywords: ['cantBlock'], protection: [] })
@@ -9674,8 +9681,12 @@ const parseSentence = (sentence, depth = 0) => {
         then: [{ kind: 'winGame', raw: sentence }], raw: sentence }]; }
   // EDHREC cluster 179 — a NAMED token: "create Marit Lage, a legendary
   // 20/20 black Avatar creature token with flying and indestructible".
-  { const named = sentence.match(/^create ([A-Z][\w'-]+(?: [A-Z][\w'-]+)*), an? (legendary )?([^.]+ creature token[^.]*)\.?$/);
-    const spec = named && parseTokenSpec(`create a ${named[3]}`);
+  // EDHREC cluster 476 — and a quoted ability with a period of its own
+  // (There and Back Again's Smaug: "… and \"When Smaug dies, create fourteen
+  // Treasure tokens.\""), a name with a comma or "of" in it.
+  { const named = sentence.match(/^[Cc]reate ([A-Z][\w'-]+(?:,? (?:[A-Z][\w'-]+|of|the))*), an? (legendary )?((?:[^."]|"[^"]*")+? creature token(?:[^."]|"[^"]*")*)\.?$/);
+    // The token's name in its quoted ability is the token itself ("When Smaug dies").
+    const spec = named && parseTokenSpec(`create a ${named[3].replace(/"[^"]*"/g, q => q.split(named[1]).join('this creature'))}`);
     if (spec?.kind === 'token' && spec.subtype && spec.amount === 1)
       return [{ ...spec, name: named[1], ...(named[2] ? { typeLine: `Legendary Token Creature — ${spec.subtype}` } : {}), raw: sentence }]; }
   // EDHREC cluster 177 — Orim's Chant: "Target player can't cast spells this
@@ -17549,6 +17560,7 @@ const TARGETING_KINDS = {
   // this is the P4 case: aimed, it emits the whole effect.
   becomeVanillaCreature: specFor,
   becomeTreasure: specFor,
+  cantBlockWhileControlled: specFor,
   destroy: specFor,
   // 0.7.5 U3 — the thresholded wipe carries a real target ref. Plain wipes
   // (Day of Judgment) compile with NO e.target field, and the `!e.target`
@@ -23766,6 +23778,10 @@ export const toMutations = (ability, ctx = {}) => {
       // 0.8.5 S19 — Oko's +1. The applier stamps the permanent
       // (engine/vanilla.js has the mechanism and the reasons); an unaimed
       // atom is silence, like every targeted kind here.
+      // EDHREC cluster 476 — There and Back Again's chapter I.
+      case 'cantBlockWhileControlled':
+        if (targetId && sourceCard?.instanceId) out.push({ type: 'CANT_BLOCK_WHILE', cardId: targetId, sourceId: sourceCard.instanceId, controller: asSeat(controller, 'ai'), sourceName: sourceCard.name || null });
+        break;
       // EDHREC cluster 474 — Vraska, Betrayal's Sting's −2.
       case 'becomeTreasure':
         if (targetId) out.push({ type: 'BECOME_TREASURE', cardId: targetId, sourceName: sourceCard?.name || null });

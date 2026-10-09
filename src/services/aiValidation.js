@@ -1629,6 +1629,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      Sting's −2: the same permanent stamp, a creature
       //                      made a Treasure for good; a model naming it would
       //                      be turning any creature into a mana rock.
+      //   CANT_BLOCK_WHILE   added by EDHREC cluster 476 for There and Back
+      //                      Again's chapter I: a block lock tied to a source
+      //                      the statics watch; a model naming it would lock
+      //                      any creature for as long as anything stays.
       //   EXCHANGE_CONTROL   added by 0.8.5 S19 for Oko's −5. A two-way
       //                      control change the sequenced target session aims
       //                      and the compiled rung re-checks per target (CR

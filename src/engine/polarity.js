@@ -56,7 +56,7 @@ export const atomPolarity = (e) => {
     // loses everything it printed.
     // EDHREC cluster 474 — and a creature made a Treasure (Vraska's −2).
     case 'destroy': case 'destroyAndLoseStats': case 'destroyOrExileType': case 'exileTarget': case 'bounce': case 'tuckTarget':
-    case 'gainControl': case 'wipe': case 'becomeVanillaCreature': case 'becomeTreasure':
+    case 'gainControl': case 'wipe': case 'becomeVanillaCreature': case 'becomeTreasure': case 'cantBlockWhileControlled':
       return POLARITY.HARM;
     // The compiler writes `untap` as a BOOLEAN on the same atom kind, and
     // reading the kind alone gets Thousand-Year Elixir ("Untap target

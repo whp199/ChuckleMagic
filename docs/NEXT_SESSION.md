@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.87.0: cluster 476 — There and back again
+(2026-10-09).** [The milestone](milestones/edhrec-saga-476.md): There and Back
+Again's chapter I keeps a creature from blocking while its controller keeps
+the Saga, and chapter III creates Smaug. Top 3,000 5,630 → 5,632 served rows
+(2,852 executable, unchanged); top 5,000 9,185 → 9,187 served rows (4,540
+executable, unchanged). 17,394 passing tests plus one expected failure across
+1,033 files; the browser drive and a four-seat Practice game (231 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 477.
+
 **Development checkpoint after 0.87.0: cluster 475 — Sacrifice, then draw
 (2026-10-09).** [The milestone](milestones/edhrec-gitrog-475.md): Thalia and
 The Gitrog Monster's controller sacrifices a creature or land as it attacks,

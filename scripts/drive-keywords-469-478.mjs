@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster469';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472', 'edhrec-compleated-473', 'edhrec-treasure-474', 'edhrec-gitrog-475'] });
+const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472', 'edhrec-compleated-473', 'edhrec-treasure-474', 'edhrec-gitrog-475', 'edhrec-saga-476'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -104,5 +104,19 @@ try {
   assert.deepEqual([s.playerGraveyard.map(c => c.name), s.playerHand.length], [['Forest'], 1], 'the Forest sacrificed, a card drawn');
   await shot('475-gitrog');
   console.log('PASS 475a: Thalia and The Gitrog Monster — attacking, the human sacrifices their Forest and draws a card.');
+
+  // 476a — There and Back Again: the human casts it, and chapter I keeps AI's
+  // Grizzly Bears from blocking while the Saga stays.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['There and Back Again'], battlefield: [], mana: { R: 2, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.act(`cast("There and Back Again")`);
+  await t.progress(`p?.kind==='castModalChoice'||p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||s.aiBattlefield.some(c=>(c.cantBlockWhile||[]).length)`, 'chapter I');
+  if (!(await t.raw()).aiBattlefield.some(c => (c.cantBlockWhile || []).length)) await t.aimAt('Grizzly Bears', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.name==='Grizzly Bears'&&(c.cantBlockWhile||[]).length)`, 'the lock');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiBattlefield.find(c => c.name === 'Grizzly Bears').cantBlockWhile[0].controller, 'player', "locked while the human keeps the Saga");
+  await shot('476-there-and-back-again');
+  console.log("PASS 476a: There and Back Again — chapter I keeps AI's Grizzly Bears from blocking while the human keeps the Saga.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -3462,6 +3462,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
     const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||state.noAttacksThisTurn.source||'this turn';
   }
+  // EDHREC cluster 476 — There and Back Again: a creature can't block for as
+  // long as the link's controller controls its source, phased in.
+  for(const side of seatsOf(state))for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(c.phasedOut||!(c.cantBlockWhile||[]).length)continue;
+    if(c.cantBlockWhile.some(l=>(state?.[zoneKey(l.controller,'Battlefield')]||[]).some(s=>s.instanceId===l.sourceId&&!s.phasedOut)))ensure(c.instanceId).cantBlock=true;
+  }
   // EDHREC cluster 302 — Bothersome Quasit: "Goaded creatures your opponents control can't block."
   for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
     if(source.phasedOut||out.get(source.instanceId)?.losesAbilities||!printedLines(source).some(line=>GOADED_CANT_BLOCK_RE.test(line.replace(/\([^)]*\)/g,'').trim())))continue;
