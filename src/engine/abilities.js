@@ -1334,6 +1334,12 @@ const parseCostSegment = (segment, card) => {
   // Return <filter> you control to its owner's hand
   m = seg.match(/^return (.+?) you control to (?:its|their) owner'?s? hand$/i);
   if (m) return [{ kind: 'returnToHand', filter: m[1].trim() }];
+  // EDHREC cluster 449 — the source returning ITSELF ("Return Shigeki to its
+  // owner's hand", Shigeki, Jukai Visionary): no pick, paid as exileSelf is.
+  { const self = seg.match(/^return (this (?:land|artifact|creature|permanent|enchantment)|~|.+?) to its owner'?s hand$/i);
+    const short = name(card) ? name(card).split(',')[0].split(/\s+the\s+/i)[0].trim().toLowerCase() : '';
+    if (self && (/^(?:this |~)/i.test(self[1]) || (name(card) && [name(card).toLowerCase(), short].includes(self[1].toLowerCase()))))
+      return [{ kind: 'returnToHand', self: true, filter: 'this' }]; }
 
   return null;
 };
@@ -20487,7 +20493,7 @@ export const describeCost = (ability) =>
       case 'removeCounter': return `Remove ${c.amount} ${c.counterType} counter(s)`;
       case 'removeCounterFrom': return `Remove a counter from a ${c.filter} you control`;
       case 'tapOther': return `Tap ${c.amount} untapped ${c.filter}`;
-      case 'returnToHand': return `Return ${c.filter} to hand`;
+      case 'returnToHand': return c.self ? 'Return this to hand' : `Return ${c.filter} to hand`;
       case 'exile': return `Exile ${c.filter} from your graveyard`;
       case 'exileSelf': return 'Exile this';
       case 'exert': return 'Exert this';

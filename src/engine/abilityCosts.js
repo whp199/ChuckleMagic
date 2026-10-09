@@ -279,7 +279,7 @@ export const costNeeds = (ability, source) =>
     (atom.kind === 'discard' && !atom.self) ||
     atom.kind === 'tapOther' ||
     atom.kind === 'exile' ||
-    atom.kind === 'returnToHand' ||
+    (atom.kind === 'returnToHand' && !atom.self) ||
     atom.kind === 'crew' ||
     atom.kind === 'collectEvidence' ||
     atom.kind === 'removeCounterFrom'
@@ -795,6 +795,8 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
       }
 
       case 'returnToHand': {
+        // EDHREC cluster 449 — the source itself (Shigeki): always payable, as exileSelf is.
+        if (atom.self) break;
         const available = candidatesFor(state, side, atom, source);
         if (available.length < 1) return { ok: false, reason: `You control no ${atom.filter} to return.` };
         break;
@@ -1067,6 +1069,12 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       }
 
       case 'returnToHand': {
+        // EDHREC cluster 449 — the source returns itself, consuming no choice slot.
+        if (atom.self) {
+          mutations.push({ type: 'MOVE_CARD', cardId: source.instanceId, to: 'hand', controller: side });
+          logs.push(`[Cost] ${who} returns "${source.name}" to hand.`);
+          break;
+        }
         const ids = takeChoice(atom).picked;
         const going = (next[fKey] || []).filter(c => ids.has(c.instanceId));
         // EDHREC cluster 124 — whom the returned attacker was attacking, for

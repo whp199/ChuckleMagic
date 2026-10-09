@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.85.0: cluster 449 — Returning itself as a
+cost (2026-10-09).** [The milestone](milestones/edhrec-shigeki-449.md):
+Shigeki, Jukai Visionary returns itself to its owner's hand to pay for its
+dig. Top 3,000 5,623 → 5,624 served rows (2,850 executable, unchanged); top
+5,000 9,151 → 9,152 served rows (4,529 executable, unchanged). 17,233 passing
+tests plus one expected failure across 1,006 files; the browser drive and a
+four-seat Practice game (180 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 450.
+
 **Release 0.85.0 — Walls and Wins (2026-10-09).** [The release
 notes](milestones/walls-and-wins-0850.md): clusters 439 (graveyards shuffled
 back), 440 (blockers' own triggers), 441 (damage dealt to you), 442 (artifacts
