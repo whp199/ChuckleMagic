@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.84.0: cluster 446 — Artifact cards leaving
+the graveyard (2026-10-09).**
+[The milestone](milestones/edhrec-imotekh-446.md): Imotekh the Stormlord makes
+two Necron Warriors when artifact cards leave its controller's graveyard. Top
+3,000 unchanged; top 5,000 9,148 → 9,149 served rows (4,529 executable,
+unchanged). 17,222 passing tests plus one expected failure across 1003 files;
+the browser drive and a four-seat Practice game (128 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 447.
+
 **Development checkpoint after 0.84.0: cluster 445 — Counters enough to win
 (2026-10-09).** [The milestone](milestones/edhrec-reactor-445.md): Darksteel
 Reactor wins the game once it has twenty or more charge counters. Top 3,000

@@ -3535,7 +3535,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   if (stackItem.castFrom !== 'graveyard') return castResult;
   const owner = ownerOf(stackItem.card, side);
   const left = emitEvent(castResult.state, { type: 'graveyardLeft', controller: owner,
-    payload: { count: 1, creatureCount: /\bcreature\b/i.test(stackItem.card?.typeLine || '') ? 1 : 0 } }, { ...ctx, forceStackTriggers: true });
+    payload: { count: 1, creatureCount: /\bcreature\b/i.test(stackItem.card?.typeLine || '') ? 1 : 0,
+      artifactCount: /\bartifact\b/i.test(stackItem.card?.typeLine || '') ? 1 : 0 } }, { ...ctx, forceStackTriggers: true });
   return { ...castResult, state: left.state, fired: [...(castResult.fired || []), ...(left.fired || [])], stacked: [...(castResult.stacked || []), ...(left.stacked || [])] };
 };
 

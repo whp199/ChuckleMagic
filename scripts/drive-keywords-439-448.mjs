@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster439';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441', 'edhrec-revel-442', 'edhrec-expend-443', 'edhrec-landing-444', 'edhrec-reactor-445'] });
+const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441', 'edhrec-revel-442', 'edhrec-expend-443', 'edhrec-landing-444', 'edhrec-reactor-445', 'edhrec-imotekh-446'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -115,5 +115,19 @@ try {
   assert.deepEqual([s.gameOver.winner, s.playerBattlefield.find(c => c.name === 'Darksteel Reactor').counters.charge], ['player', 20], 'the twentieth counter wins');
   await shot('445-darksteel-reactor');
   console.log('PASS 445a: Darksteel Reactor — the upkeep puts the twentieth charge counter on it, and the human wins the game.');
+
+  // 446a — Imotekh the Stormlord: the human's Regrowth returns Sol Ring from
+  // their graveyard to their hand, and two Necron Warriors are created.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Regrowth'], battlefield: ['Imotekh the Stormlord'], graveyard: ['Sol Ring'], mana: { G: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Regrowth")`);
+  await t.progress(`p?.kind==='graveyardPick'`, "Regrowth's pick");
+  await t.cdp.evaluate(`const hit=[...document.querySelectorAll('div')].filter(d=>(d.getAttribute('style')||'').includes('2px solid rgba(167, 139, 250, 0.5)')).find(d=>d.textContent.startsWith('Sol Ring'));if(!hit)throw new Error('no pickable Sol Ring');hit.click();return true;`);
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Sol Ring')&&s.playerBattlefield.filter(c=>/Necron Warrior/.test(c.name)).length===2`, 'the Warriors');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => /Necron Warrior/.test(c.name)).length, 2, 'two Necron Warriors');
+  await shot('446-imotekh');
+  console.log("PASS 446a: Imotekh the Stormlord — the human's Regrowth returns Sol Ring from their graveyard, and two Necron Warriors are created.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

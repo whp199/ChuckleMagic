@@ -2346,7 +2346,9 @@ export const announceGraveyardLeft = (before, after, ctx = {}) => {
     const now = new Set((after?.[zoneKey(seat, 'Graveyard')] || []).map(c => c.instanceId));
     const gone = (before[zoneKey(seat, 'Graveyard')] || []).filter(c => !now.has(c.instanceId));
     if (gone.length) next = emitEvent(next, { type: 'graveyardLeft', controller: seat,
-      payload: { count: gone.length, creatureCount: gone.filter(c => /\bcreature\b/i.test(c.typeLine || '')).length } }, { ...ctx, forceStackTriggers: true }).state;
+      payload: { count: gone.length, creatureCount: gone.filter(c => /\bcreature\b/i.test(c.typeLine || '')).length,
+        // EDHREC cluster 446 — and the artifact cards (Imotekh the Stormlord).
+        artifactCount: gone.filter(c => /\bartifact\b/i.test(c.typeLine || '')).length } }, { ...ctx, forceStackTriggers: true }).state;
   }
   return next;
 };

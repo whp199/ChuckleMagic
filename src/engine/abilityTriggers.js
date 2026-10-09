@@ -85,7 +85,8 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 168 — "Whenever one or more [creature] cards leave your
   // graveyard" (Teval, Insidious Roots): one event per batch per graveyard.
   // EDHREC cluster 329 — "… during your turn" (Kheru Goldkeeper).
-  [/^whenever one or more (?:creature )?cards leave your graveyard(?: during your turn)?$/i, 'graveyardLeft'],
+  // EDHREC cluster 446 — and "artifact cards" (Imotekh the Stormlord).
+  [/^whenever one or more (?:creature |artifact )?cards leave your graveyard(?: during your turn)?$/i, 'graveyardLeft'],
   // EDHREC cluster 131 — the Ring (CR 701.54).
   [/^when(?:ever)? the ring tempts you$/i,'ringTempts'],
   // EDHREC cluster 279 — Selfless Squire (the replacement layer reports it).
@@ -1178,6 +1179,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 168 — your graveyard, and "creature cards" when it says so.
   if (eventType === 'graveyardLeft') return subjectController === controller &&
     (!/\bcreature cards\b/i.test(ability.trigger || '') || (ctx.creatureCount ?? ctx.payload?.creatureCount ?? 0) > 0) &&
+    // EDHREC cluster 446 — Imotekh's "artifact cards".
+    (!/\bartifact cards\b/i.test(ability.trigger || '') || (ctx.artifactCount ?? ctx.payload?.artifactCount ?? 0) > 0) &&
     // EDHREC cluster 329 — Kheru Goldkeeper's "during your turn".
     (!/\bduring your turn\b/i.test(ability.trigger || '') || !ctx.state?.activePlayer || ctx.state.activePlayer === controller);
   // EDHREC cluster 329 — Jolene: any player's attack on one or more of the
