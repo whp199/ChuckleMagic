@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster479';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482'] });
+const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482', 'edhrec-azcanta-483'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -67,5 +67,23 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(!(s.playerBattlefield.find(c => c.name === 'Primal Wellspring').counters || {}).charge, 'the counters removed');
   console.log('PASS 482a: Primal Amulet — the fourth charge counter comes with Lightning Bolt, and the human transforms it into Primal Wellspring.');
+
+  // 483a — Search for Azcanta with six cards in the human's graveyard: at
+  // their upkeep they surveil Hill Giant into it, and with seven they choose
+  // to transform it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Search for Azcanta // Azcanta, the Sunken Ruin'], graveyard: Array(6).fill('Island'), library: ['Hill Giant', ...Array(7).fill('Plains')] },
+    { phase: 'untap', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate("window.__chuckle.do.nextStep();");
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.pendingResolutionChoice?.resumeKey==='lookOrder')return true;if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 20000, 'the surveil');
+  await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([q.cards[0].instanceId]);return true;`);
+  await t.cdp.until(`const s=window.__chuckle.state,q=s.pendingResolutionChoice;if(q?.resumeKey==='acceptOffer')return true;if(q?.resumeKey==='lookOrder'){window.__chuckle.do.resolutionChoice(q.cards.map(c=>c.instanceId));return false;}return false;`, 20000, 'the transform offer');
+  assert.ok((await t.cdp.evaluate('return document.body.innerText;')).includes('Transform into Azcanta, the Sunken Ruin'), 'the offer names the face');
+  await shot('483-search-for-azcanta');
+  await t.cdp.evaluate('window.__chuckle.do.resolutionChoice(0);');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Azcanta, the Sunken Ruin')`, 'the transform');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerGraveyard.length, s.playerGraveyard.some(c => c.name === 'Hill Giant')], [7, true], 'Hill Giant surveilled into the graveyard');
+  console.log('PASS 483a: Search for Azcanta — the human surveils Hill Giant into a graveyard of six, and with seven transforms it into Azcanta, the Sunken Ruin.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -6537,6 +6537,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if(!found)break;
           const changed=transformPermanent(found.card,mut);
           if(changed===found.card)break;
+          // EDHREC cluster 483 — "you may transform" asked as it applies (Search
+          // for Azcanta, once its graveyard holds seven): a human answers (the
+          // 'acceptOffer' resumer, the rest of the batch parked behind it); an
+          // engine seat transforms.
+          if(mut.optional&&mut.accepted===undefined&&seatIsHuman(updated,found.seat)&&!updated.pendingCardPick&&!updated.pendingResolutionChoice&&!updated.pendingAsEntersChoice){
+            const name=mut.sourceName||found.card.name;
+            updated.pendingResolutionChoice={type:'resolutionChoice',kind:'options',controller:found.seat,who:found.seat,audience:found.seat,sourceCardName:name,
+              choiceLabel:'Transform?',choiceNote:`"${String(found.card.name).split(' // ')[0]}": you may transform it into "${changed.name}".`,labels:[`Transform into ${changed.name}`,'Leave it'],
+              min:1,max:1,resumeKey:'acceptOffer',remainingSeats:[],answers:[],
+              payload:{controller:found.seat,mutation:{...mut},continuations:[],previousStack:state.stack||[],sourceName:name}};
+            break;
+          }
+          if(mut.accepted===false){logs.push(`"${found.card.name}" does not transform.`);break;}
           updated[zoneKey(found.seat,'Battlefield')]=updated[zoneKey(found.seat,'Battlefield')].map(c=>c===found.card?changed:c);
           logs.push(`[Transform] "${found.card.name}" transforms into "${changed.name}".`);
           break;

@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.88.0: cluster 483 — A transform once the
+graveyard holds seven (2026-10-09).**
+[The milestone](milestones/edhrec-azcanta-483.md): Search for Azcanta
+surveils, then may transform once its controller's graveyard holds seven
+cards, counted after the surveil. Top 3,000 unchanged; top 5,000 4,542 → 4,543
+and 9,194 → 9,198. 17,433 passing tests plus one expected failure across 1,040
+files; the browser drive and a four-seat Practice game (106 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+484.
+
 **Development checkpoint after 0.88.0: cluster 482 — A transform at four
 charge counters (2026-10-09).**
 [The milestone](milestones/edhrec-amulet-482.md): Primal Amulet may transform

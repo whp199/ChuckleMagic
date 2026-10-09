@@ -10228,20 +10228,28 @@ const parseSentence = (sentence, depth = 0) => {
     const condition = handOrPowers[1] !== undefined ? { kind: 'handAtLeast', min: n } : { kind: 'differentPowersAtLeast', min: n };
     return [{ kind: 'conditional', condition, then, raw: sentence, ...(then.every(a => a.optional) ? { optional: true } : {}) }];
   }
-  const cond = sentence.match(/^(?:[\w'\s]+\s*—\s*)?(?:then\s+)?if (?:you control\s+([^,]+)|there are\s+([^,]+?)\s+in (your|their|an opponent's) graveyard),\s*(.+)$/i);
+  // EDHREC cluster 483 — and "if you have seven or more cards in your
+  // graveyard" (Search for Azcanta), the same graveyard count.
+  const cond = sentence.match(/^(?:[\w'\s]+\s*—\s*)?(?:then\s+)?if (?:you control\s+([^,]+)|there are\s+([^,]+?)\s+in (your|their|an opponent's) graveyard|you have\s+([^,]+?)\s+in your graveyard),\s*(.+)$/i);
   if (cond) {
     const condition = cond[1]
       ? parseControlCondition(cond[1])
-      : parseGraveyardCondition(cond[2], cond[3]);
+      : parseGraveyardCondition(cond[2] ?? cond[4], cond[3] ?? 'your');
     // EDHREC cluster 461 — "each opponent also discards a card": the "also"
     // only joins it to the sentence before.
-    const then = condition ? parseSentence(cond[4].trim().replace(/^(each opponent|each player|target player|you) also /i, '$1 '), depth + 1) : null;
+    const then = condition ? parseSentence(cond[5].trim().replace(/^(each opponent|each player|target player|you) also /i, '$1 '), depth + 1) : null;
     if (condition && then && !then.some(a => a.kind === 'unparsed')) {
       // 0.7.7 H1 — "if X, you may Y" IS an optional effect, and saying so is
       // what lets the may-gate see a contiguous optional tail. Only when EVERY
       // then-atom is optional: "if you control three artifacts, exile that
       // creature" stays mandatory, as printed.
       const allOptional = then.length > 0 && then.every(a => a.optional);
+      // EDHREC cluster 483 — "Then if you have seven or more cards in your
+      // graveyard, you may transform Search for Azcanta": read live, after the
+      // surveil before it, and offered only then (an engine seat transforms).
+      if (condition.kind === 'graveyardCount' && then.length === 1 && then[0].kind === 'transformSelf' && then[0].optional && !then[0].untap) {
+        return [{ kind: 'conditional', live: true, condition, then: [{ ...then[0], optional: false, offer: true }], raw: sentence }];
+      }
       return [{ kind: 'conditional', condition, then, raw: sentence, ...(allOptional ? { optional: true } : {}) }];
     }
     return [{ kind: 'unparsed', raw: sentence }];
@@ -24964,7 +24972,8 @@ export const toMutations = (ability, ctx = {}) => {
           amount: -e.amount, isDamage: true, sourceCard: ctx.subject, sourceSide: ctx.subjectController });
         break;
       case 'transformSelf':
-        if(sourceCard?.instanceId)out.push({type:'TRANSFORM',cardId:sourceCard.instanceId,enteredAt:sourceCard.enteredAt??null,count:sourceCard.transformCount||0});
+        // EDHREC cluster 483 — an offered transform asks as it applies (Search for Azcanta).
+        if(sourceCard?.instanceId)out.push({type:'TRANSFORM',cardId:sourceCard.instanceId,enteredAt:sourceCard.enteredAt??null,count:sourceCard.transformCount||0,...(e.offer?{optional:true}:{})});
         // EDHREC cluster 136 — Westvale's untap, for the same object only.
         if(e.untap&&sourceCard?.instanceId)out.push({type:'TAP_UNTAP_CARD',cardId:sourceCard.instanceId,tapped:false,enteredAt:sourceCard.enteredAt??null});
         break;
