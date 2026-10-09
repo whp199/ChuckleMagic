@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.86.0: cluster 467 — Treefolk and Forests
+(2026-10-09).** [The milestone](milestones/edhrec-nursery-467.md): Sapling
+Nursery makes its controller's Treefolk and Forests indestructible until end
+of turn. Top 3,000 unchanged; top 5,000 9,172 → 9,173 served rows (4,539
+executable, unchanged). 17,331 passing tests plus one expected failure across
+1,024 files; the browser drive and a four-seat Practice game (153 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 468.
+
 **Development checkpoint after 0.86.0: cluster 466 — Exalted granted
 (2026-10-09).** [The milestone](milestones/edhrec-exalted-466.md): Sublime
 Archangel and Rammas Echor, Ancient Shield grant exalted; reminder text is no

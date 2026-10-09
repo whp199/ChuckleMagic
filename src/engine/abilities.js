@@ -6647,6 +6647,16 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 172 — a subtype's grant: "All Zombies gain menace until end
   // of turn" (Lord of the Accursed, every player's) or "Zombies you control
   // gain …" (the controller's).
+  // EDHREC cluster 467 — two types, one of them a land type: "Treefolk and
+  // Forests you control gain indestructible until end of turn" (Sapling
+  // Nursery) — every permanent of either type, its Forests too.
+  {
+    re: /^([A-Z][a-z]+) and ([A-Z][a-z]+s) you control gain (.+?) until end of turn\.?$/,
+    build: (m) => {
+      const parsed = parseKeywordList(m[3]);
+      return parsed ? { kind: 'massGrant', subtypes: [m[1].toLowerCase(), m[2].toLowerCase()], keywords: parsed.keywords, protection: parsed.protection, scope: 'permanent' } : { kind: 'unparsed' };
+    }
+  },
   {
     re: /^(?:[Aa]ll ([A-Z][a-z]+s)|([A-Z][a-z]+s) you control) gain (.+?) until end of turn\.?$/,
     build: (m) => {
