@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster479';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482', 'edhrec-azcanta-483'] });
+const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482', 'edhrec-azcanta-483', 'edhrec-party-484'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -85,5 +85,18 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([s.playerGraveyard.length, s.playerGraveyard.some(c => c.name === 'Hill Giant')], [7, true], 'Hill Giant surveilled into the graveyard');
   console.log('PASS 483a: Search for Azcanta — the human surveils Hill Giant into a graveyard of six, and with seven transforms it into Azcanta, the Sunken Ruin.');
+
+  // 484a — Champions from Beyond: the human attacks AI with eight creatures;
+  // Light Party scries 2 and draws, and Full Party gives each +4/+4.
+  const PARTY = ['Grizzly Bears', 'Hill Giant', 'Llanowar Elves', 'Craw Wurm', 'Serra Angel', 'Savannah Lions', 'Elvish Mystic', 'Shivan Dragon'];
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Champions from Beyond', ...PARTY], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`attack(${PARTY.map(n => JSON.stringify(n)).join(',')},"ai")`);
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt(),q=s.pendingResolutionChoice;if(q?.resumeKey==='lookOrder'){window.__chuckle.do.resolutionChoice(q.min===0?[]:q.cards.map(c=>c.instanceId));return false;}if(!s.stack.length&&!p&&s.playerHand.length===1)return true;if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 30000, 'the party');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(PARTY.map(n => Number(s.playerBattlefield.find(c => c.name === n)?.tempPower) || 0), Array(8).fill(4), 'each attacker gets +4/+4');
+  await shot('484-champions-from-beyond');
+  console.log('PASS 484a: Champions from Beyond — the human attacks with eight creatures: Light Party scries 2 and draws, and Full Party gives each +4/+4.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -193,7 +193,7 @@ const EVENT_PATTERNS = [
   // opponents or a planeswalker they control" (Frontier Warmonger).
   [/^whenever one or more creatures attack one of your opponents or a planeswalker they control$/i, 'attackDeclared'],
   // EDHREC cluster 333 — battalion (eventAmount.js attackDeclarationOf).
-  [/^whenever this creature and at least (?:one|two|three|four|five|\d+) other creatures? attack$/i, 'attackDeclared'],
+  [/^whenever this creature and at least (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) other creatures? attack$/i, 'attackDeclared'],
   // 0.4.3 Z5 — "whenever a land YOU CONTROL enters" must match too, and this
   // is a shipped bug rather than a new wording. 0.4.2 Y1a strips the italic
   // ability word before classification, which removed the literal "Landfall"
@@ -329,8 +329,8 @@ const EVENT_PATTERNS = [
   // scan cannot qualify. "One or more creatures attack" stays on that row.
   // EDHREC cluster 444 — and "When you attack with three or more creatures"
   // (Legion's Landing, which transforms the first time).
-  [/^[Ww]hen you attack with (?:one|two|three|four|five|\d+) or more creatures$/, 'attackDeclared'],
-  [/^[Ww]henever (?:you attack with (?:one|two|three|four|five|\d+) or more (?:non-[A-Z][a-z]+ )?creatures|another player attacks with (?:one|two|three|four|five|\d+) or more creatures|one or more [A-Z][a-z]+ you control attack|one or more creatures you control with power \d+ or greater attack|one or more modified creatures you control attack|an opponent attacks with creatures|you attack with this creature and\/or your commander|you attack with one or more [A-Z][a-z]+s|you attack with [A-Z][^,]*? and another legendary creature)$/, 'attackDeclared'],
+  [/^[Ww]hen you attack with (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more creatures$/, 'attackDeclared'],
+  [/^[Ww]henever (?:you attack with (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more (?:non-[A-Z][a-z]+ )?creatures|another player attacks with (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more creatures|one or more [A-Z][a-z]+ you control attack|one or more creatures you control with power \d+ or greater attack|one or more modified creatures you control attack|an opponent attacks with creatures|you attack with this creature and\/or your commander|you attack with one or more [A-Z][a-z]+s|you attack with [A-Z][^,]*? and another legendary creature)$/, 'attackDeclared'],
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
   // EDHREC cluster 61 — "Whenever you attack" (Karlach): once per declaration.
   [/^whenever you attack$/i, 'attackDeclared'],

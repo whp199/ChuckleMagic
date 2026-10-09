@@ -27,7 +27,8 @@ export const namesRecipient = (ability) =>
 //   "Whenever an opponent attacks with creatures"          (Mangara)
 //   "Whenever you attack with this creature and/or your commander" (Ainok)
 // `counts`: the event's "that many" is the number of qualifying attackers.
-const COUNT_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+// EDHREC cluster 484 — up to ten (Champions from Beyond's Full Party: eight).
+const COUNT_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const countOf = w => COUNT_WORDS[String(w).toLowerCase()] ?? Number(w);
 // "Dragons" → dragon, "Elves" → elf, "Foxes" → fox.
 const singular = w => String(w).toLowerCase().replace(/ves$/, 'f').replace(/(ch|sh|x|ss)es$/, '$1').replace(/s$/, '');
@@ -36,11 +37,11 @@ export const attackDeclarationOf = (trigger) => {
   let m;
   // EDHREC cluster 239 — "create that many" (Rabble Rousing): every creature declared.
   // EDHREC cluster 444 — "When …" too (Legion's Landing).
-  if ((m = t.match(/^when(?:ever)? you attack with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'you', min: countOf(m[1]), counts: true };
+  if ((m = t.match(/^when(?:ever)? you attack with (one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more creatures$/i))) return { who: 'you', min: countOf(m[1]), counts: true };
   // EDHREC cluster 333 — battalion: "Whenever this creature and at least two
   // other creatures attack" (Legion Loyalist): it among the declared, and N more.
-  if ((m = t.match(/^whenever this creature and at least (one|two|three|four|five|\d+) other creatures? attack$/i))) return { who: 'you', min: countOf(m[1]) + 1, withSelf: true };
-  if ((m = t.match(/^whenever another player attacks with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'other', min: countOf(m[1]) };
+  if ((m = t.match(/^whenever this creature and at least (one|two|three|four|five|six|seven|eight|nine|ten|\d+) other creatures? attack$/i))) return { who: 'you', min: countOf(m[1]) + 1, withSelf: true };
+  if ((m = t.match(/^whenever another player attacks with (one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more creatures$/i))) return { who: 'other', min: countOf(m[1]) };
   if ((m = t.match(/^[Ww]henever you attack with one or more non-([A-Z][a-z]+) creatures$/))) return { who: 'you', min: 1, notSubtype: m[1].toLowerCase() };
   if ((m = t.match(/^[Ww]henever one or more ([A-Z][a-z]+) you control attack$/))) return { who: 'you', min: 1, subtype: singular(m[1]), counts: true };
   if ((m = t.match(/^whenever one or more creatures you control with power (\d+) or greater attack$/i))) return { who: 'you', min: 1, minPower: Number(m[1]), counts: true };

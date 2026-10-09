@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.88.0: cluster 484 — A party of eight
+(2026-10-09).** [The milestone](milestones/edhrec-party-484.md): Champions
+from Beyond's Full Party gives each of eight or more attacking creatures
++4/+4. Top 3,000 unchanged; top 5,000 9,198 → 9,199 served rows (4,543
+executable, unchanged). 17,441 passing tests plus one expected failure across
+1,041 files; the browser drive and a four-seat Practice game (125 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 485.
+
 **Development checkpoint after 0.88.0: cluster 483 — A transform once the
 graveyard holds seven (2026-10-09).**
 [The milestone](milestones/edhrec-azcanta-483.md): Search for Azcanta

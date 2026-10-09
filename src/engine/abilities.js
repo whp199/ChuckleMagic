@@ -14832,6 +14832,13 @@ const classifyClause = (clause, card, index) => {
       const those = /^those creatures gain (.+?) until end of turn\.?$/i.exec(effectText), parsed = those && parseKeywordList(those[1]);
       if (parsed && !parsed.protection.length) triggeredEffects = [{ kind: 'attackersGrant', keywords: parsed.keywords, defenders: 'opponents', raw: effectText }];
     }
+    // EDHREC cluster 484 — Champions from Beyond's Full Party: "Whenever you
+    // attack with eight or more creatures, those creatures get +4/+4 until end
+    // of turn" — every creature that declaration attacked with.
+    if (/^whenever you attack with (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more creatures$/i.test(split?.trigger || '')) {
+      const pump = /^those creatures get \+(\d+)\/\+(\d+) until end of turn\.?$/i.exec(effectText);
+      if (pump) triggeredEffects = [{ kind: 'attackersGrant', keywords: [], power: Number(pump[1]), toughness: Number(pump[2]), defenders: 'any', raw: effectText }];
+    }
     // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
     // owner's control [with N <kind> counters on it]" on a death trigger: the
     // card that died — this one (Unstoppable Slasher) or the one an observer
@@ -22373,8 +22380,10 @@ export const toMutations = (ability, ctx = {}) => {
       // in the declaration that fired it (Frontier Warmonger's menace).
       case 'attackersGrant': {
         const attacks = ctx.attacks || [];
-        const ids = attacks.filter(a => a.defender && a.defender !== asSeat(controller, 'ai')).map(a => a.cardId).filter(Boolean);
-        if (ids.length) out.push({ type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords });
+        // EDHREC cluster 484 — or every attacker of the declaration, pumped.
+        const ids = attacks.filter(a => e.defenders === 'any' || (a.defender && a.defender !== asSeat(controller, 'ai'))).map(a => a.cardId).filter(Boolean);
+        if (ids.length) out.push({ type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords,
+          ...(e.power || e.toughness ? { tempPower: e.power || 0, tempToughness: e.toughness || 0 } : {}) });
         break;
       }
       case 'grantCountedCreatures': {
