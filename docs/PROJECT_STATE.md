@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.84.0: cluster 440 — Blockers' own triggers
+(2026-10-09).** [The milestone](milestones/edhrec-blocks-440.md): Wall of
+Frost and Shield Sphere hear their own blocks; every power/toughness counter
+counts on each axis. Top 3,000 unchanged; top 5,000 4,524 → 4,526 and 9,136 →
+9,138. 17,196 passing tests plus one expected failure across 997 files; the
+browser drive and a four-seat Practice game (146 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 441.
+
 **Development checkpoint after 0.84.0: cluster 439 — Graveyards shuffled back
 (2026-10-09).** [The milestone](milestones/edhrec-timepiece-439.md): Perpetual
 Timepiece shuffles any number of its controller's graveyard cards into their

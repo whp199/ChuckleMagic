@@ -428,6 +428,10 @@ export const triggerEventsOf = (condition) => {
   // four times in the round-2 showcase pod while the target half was served.
   // The subject is left to the scope gate, as "enters or attacks" is.
   if (/^whenever .+? attacks or becomes the target of a spell(?: or ability)?$/i.test(text)) return ['attack', 'becameTarget'];
+  // EDHREC cluster 440 — a blocker's own trigger: "Whenever this creature
+  // blocks" (Shield Sphere) and "… blocks a creature" (Wall of Frost), one
+  // event per blocker when blocks are declared (combatDeclarations.js).
+  if (/^whenever this creature blocks(?: a creature)?$/i.test(text)) return ['block'];
   // EDHREC cluster 252 — bushido: "Whenever this creature blocks or becomes blocked".
   if (/^whenever (?:this creature|[^,]+?) blocks or becomes blocked$/i.test(text)) return ['block', 'becomesBlocked'];
   // EDHREC cluster 125 — Giggling Skitterspike: "Whenever this creature
@@ -1692,6 +1696,9 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // EDHREC cluster 142 — the permanent a damage event hit, for "exile
       // that creature" (Kaldra Compleat).
       ...(ctx.damagedId !== undefined ? { damagedId: ctx.damagedId, damagedEnteredAt: ctx.damagedEnteredAt ?? null } : {}),
+      // EDHREC cluster 440 — the creature a blocker blocks, for Wall of
+      // Frost's "that creature" (the block event's attacker).
+      ...(eventType === 'block' && ctx.attackerId ? { blockedAttackerId: ctx.attackerId } : {}),
       // EDHREC cluster 333 — the declaration's attacks, for "those creatures"
       // (Frontier Warmonger).
       ...(Array.isArray(ctx.attacks) ? { attacks: ctx.attacks } : {})

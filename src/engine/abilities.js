@@ -14818,6 +14818,10 @@ const classifyClause = (clause, card, index) => {
       // EDHREC cluster 140 — nor an exact X from a sacrifice no trigger pays.
       e.filter?.mvExact === 'X')
       ? { kind: 'unparsed', raw: e.raw } : e);
+    // EDHREC cluster 440 — Wall of Frost: "that creature" is the creature it
+    // blocks (the block event's attacker).
+    if (/^whenever this creature blocks a creature$/i.test(split?.trigger || '') && triggeredEffects.length === 1 && triggeredEffects[0].kind === 'skipNextUntap')
+      triggeredEffects = [{ kind: 'skipNextUntapBlocked', raw: triggeredEffects[0].raw }];
     const conditionalWin=/^if\b/i.test(effectText) && triggeredEffects.length===1 && triggeredEffects[0].kind==='conditional' &&
       triggeredEffects[0].then?.length===1 && triggeredEffects[0].then[0].kind==='winGame';
     // EDHREC cluster 158 — in a trigger that targets nothing, "that
@@ -19533,6 +19537,9 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
 
 export const decisionServedTrigger = (ability) => {
   if (enchantedAttackReward(ability)) return true;
+  // EDHREC cluster 440 — Wall of Frost: the creature it blocks, handed over by
+  // the block event (abilityTriggers.js compiledTriggerMutations).
+  if (/^whenever this creature blocks a creature$/i.test(ability?.trigger || '') && ability.effects?.length === 1 && ability.effects[0].kind === 'skipNextUntapBlocked') return true;
   // EDHREC cluster 433 — an opponent's mana tap, its effect on the permanent
   // tapped (the tapped-trigger rung hands it over: resolution.js).
   if (manaTapWatcher(ability) && ability.effects.every(e => ['skipNextUntapSubject', 'gainControlSubject'].includes(e.kind))) return true;
@@ -25456,6 +25463,14 @@ export const toMutations = (ability, ctx = {}) => {
       // Consumed by the atom above; on its own it names no permanents.
       case 'skipNextUntap':
         break;
+      // EDHREC cluster 440 — Wall of Frost: the creature it blocks (the block
+      // event's attacker) stays tapped through its controller's next untap
+      // step, while it is that object and tapped.
+      case 'skipNextUntapBlocked': {
+        const blocked = ctx.blockedAttackerId && state ? findPermanent(state, ctx.blockedAttackerId)?.card : null;
+        if (blocked?.tapped) out.push({ type: 'TAP_UNTAP_CARD', cardId: blocked.instanceId, tapped: true, skipNextUntap: true });
+        break;
+      }
 
       // 0.8.4 S18 — winning and losing (Mechanized Production, Hellkite
       // Tyrant, Biovisionary). Emitted even with no state: the applier is

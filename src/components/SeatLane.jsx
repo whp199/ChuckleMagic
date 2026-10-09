@@ -7,7 +7,7 @@ import KeywordBadges from './KeywordBadges';
 import AttachmentFan from './AttachmentFan';
 import PlayerNameplate from './PlayerNameplate';
 import { PLAYER_COUNTER_NOTES, otherPlayerCounters } from './playerCounterChips';
-import { MANA_COLORS, normalizeCounters, counterTypeMeta } from '../services/rules';
+import { MANA_COLORS, normalizeCounters, counterTypeMeta, counterChipLabel } from '../services/rules';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { stackPermanents } from '../services/stackPermanents';
 import { isAura } from '../engine/auras';
@@ -223,7 +223,7 @@ function LiteCard({ card, live, onHover }) {
               const meta = counterTypeMeta(type);
               return (
                 <div key={type} title={`${n} ${type} counter(s)`} style={{ backgroundColor: meta.color, border: `1.5px solid ${meta.border}`, borderRadius: '6px', padding: '2px 4px', color: 'white', fontSize: '0.68rem', fontWeight: 800, fontFamily: 'Outfit' }}>
-                  {type === '+1/+1' ? `+${n}` : `${meta.abbrev} ${n}`}
+                  {counterChipLabel(type, n)}
                 </div>
               );
             })}

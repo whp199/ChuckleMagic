@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster439';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439'] });
+const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -27,5 +27,22 @@ try {
   assert.deepEqual([s.playerGraveyard.map(c => c.name), s.playerExile.map(c => c.name), s.playerLibrary.filter(c => c.name !== 'Plains').map(c => c.name).sort()],
     [['Forest'], ['Perpetual Timepiece'], ['Grizzly Bears', 'Lightning Bolt']], 'the two cards shuffled in; the Timepiece exiled');
   console.log('PASS 439a: Perpetual Timepiece — exiled for {2}, it shuffles Grizzly Bears and Lightning Bolt into the library; the Forest stays.');
+
+  // 440a — AI's Hill Giant and Grizzly Bears attack the human: their Wall of
+  // Frost blocks the Giant, which won't untap during AI's next untap step,
+  // and their Shield Sphere blocks the Bears and takes a -0/-1 counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Wall of Frost', 'Shield Sphere'], library: Array(8).fill('Plains') },
+    { phase: 'declareBlockers', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [{ name: 'Hill Giant', attacking: 'player', tapped: true }, { name: 'Grizzly Bears', attacking: 'player', tapped: true }] } });
+  for (const [blocker, attacker] of [['Wall of Frost', 'Hill Giant'], ['Shield Sphere', 'Grizzly Bears']]) {
+    await t.cdp.evaluate(`window.__chuckle.do.block(${JSON.stringify(blocker)},${JSON.stringify(attacker)});`); await t.sleep(150);
+    assert.ok((await t.raw()).playerBattlefield.find(c => c.name === blocker)?.blocking, `${blocker} blocks ${attacker}`);
+  }
+  await t.cdp.evaluate('window.__chuckle.do.confirmBlocks();');
+  await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.name==='Hill Giant'&&c.skipNextUntap)&&s.playerBattlefield.some(c=>c.name==='Shield Sphere'&&(c.counters||{})['-0/-1']===1)`, 'the block triggers');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiBattlefield.find(c => c.name === 'Grizzly Bears')?.skipNextUntap, s.playerBattlefield.find(c => c.name === 'Wall of Frost')?.counters?.['-0/-1']], [undefined, undefined], 'only the Giant locked; only the Sphere shrinks');
+  await shot('440-wall-of-frost');
+  console.log("PASS 440a: Wall of Frost and Shield Sphere — the Wall's blocked Hill Giant won't untap next untap step; the Sphere takes a -0/-1 counter.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

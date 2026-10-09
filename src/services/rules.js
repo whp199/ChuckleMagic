@@ -66,6 +66,19 @@ export const counterNet = (card) => {
   return toNumber(counters['+1/+1']) - toNumber(counters['-1/-1']);
 };
 
+// EDHREC cluster 440 — every power/toughness counter ("-0/-1" on Shield
+// Sphere and Wall of Roots, "+1/+0", "+2/+2"), each axis on its own.
+const PT_COUNTER = /^([+-]\d+)\/([+-]\d+)$/;
+/** Net power and toughness from every P/T counter on the card. */
+export const counterPT = (card) => {
+  let power = 0, toughness = 0;
+  for (const [type, n] of Object.entries(normalizeCounters(card))) {
+    const m = PT_COUNTER.exec(type);
+    if (m) { power += Number(m[1]) * toNumber(n); toughness += Number(m[2]) * toNumber(n); }
+  }
+  return { power, toughness };
+};
+
 /** Known counter types → display metadata for chips/log lines. */
 export const COUNTER_TYPES = {
   '+1/+1': { color: '#10b981', border: '#34d399', abbrev: '+1/+1' },
@@ -79,6 +92,11 @@ export const COUNTER_TYPES = {
 };
 export const counterTypeMeta = (type) =>
   COUNTER_TYPES[type] || { color: '#64748b', border: '#94a3b8', abbrev: type };
+// EDHREC cluster 440 — a chip's label: the count follows its type, set apart
+// with "×" for a P/T counter other than +1/+1 and -1/-1 ("-0/-1 ×1", never
+// "-0/-1 1", which reads as -0/-11).
+export const counterChipLabel = (type, n) => type === '+1/+1' ? `+${n}`
+  : `${counterTypeMeta(type).abbrev} ${type !== '-1/-1' && PT_COUNTER.test(type) ? '×' : ''}${n}`;
 
 /**
  * Effective power/toughness: printed stats plus net counters plus temporary
@@ -98,15 +116,15 @@ export const counterTypeMeta = (type) =>
  */
 export const getStats = (card, statics) => {
   if (!card) return { power: 0, toughness: 0 };
-  const net = counterNet(card);
+  const net = counterPT(card);
   const delta = statics || {};
   const starPower = /\*/.test(String(card.power ?? ''));
   const starToughness = /\*/.test(String(card.toughness ?? ''));
   const basePower = delta.basePower ?? (starPower ? 0 : toNumber(card.power));
   const baseToughness = delta.baseToughness ?? (starToughness ? 1 : toNumber(card.toughness));
   return {
-    power: basePower + net + toNumber(card.tempPower) + toNumber(delta.powerDelta),
-    toughness: baseToughness + net + toNumber(card.tempToughness) + toNumber(delta.toughnessDelta)
+    power: basePower + net.power + toNumber(card.tempPower) + toNumber(delta.powerDelta),
+    toughness: baseToughness + net.toughness + toNumber(card.tempToughness) + toNumber(delta.toughnessDelta)
   };
 };
 

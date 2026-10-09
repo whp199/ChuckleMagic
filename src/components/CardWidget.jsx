@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { RotateCw, Plus, Minus, Shield, Swords } from 'lucide-react';
-import { normalizeCounters, counterTypeMeta } from '../services/rules';
+import { normalizeCounters, counterTypeMeta, counterChipLabel } from '../services/rules';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import {classLevelOf,isClass} from '../engine/classLevels';
 import {modalLandFaces} from '../engine/modalFaces';
@@ -552,7 +552,7 @@ export default function CardWidget({
                   fontWeight: 800,
                   fontFamily: 'Outfit'
                 }} title={`${n} ${type} counter(s)`}>
-                  {type === '+1/+1' ? `+${n}` : `${meta.abbrev} ${n}`}
+                  {counterChipLabel(type, n)}
                   {type === '+1/+1' && sandbox && onAddCounter && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
                       <button onClick={handleIncrement} style={{ background: 'none', border: 'none', color: 'white', padding: 0, cursor: 'pointer', display: 'flex' }}>
