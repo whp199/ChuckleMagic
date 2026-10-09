@@ -1,0 +1,44 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Hydra Broodmaster",
+      "typeLine": "Creature — Hydra",
+      "rulesText": "{X}{X}{G}: Monstrosity X. (If this creature isn't monstrous, put X +1/+1 counters on it and it becomes monstrous.)\nWhen this creature becomes monstrous, create X X/X green Hydra creature tokens.",
+      "manaCost": "{4}{G}{G}",
+      "cmc": 6,
+      "power": "7",
+      "toughness": "7",
+      "loyalty": null,
+      "keywords": [
+        "Monstrosity"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

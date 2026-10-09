@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.84.0: cluster 448 — Monstrous by X
+(2026-10-09).** [The milestone](milestones/edhrec-broodmaster-448.md): Hydra
+Broodmaster makes X X/X Hydras when it becomes monstrous. Top 3,000 unchanged;
+top 5,000 9,150 → 9,151 served rows (4,529 executable, unchanged). 17,228
+passing tests plus one expected failure across 1005 files; the browser drive
+and a four-seat Practice game (123 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.85.0.
+
 **Development checkpoint after 0.84.0: cluster 447 — Lands to the graveyard,
 once a turn (2026-10-09).**
 [The milestone](milestones/edhrec-sensation-447.md): Crawling Sensation makes

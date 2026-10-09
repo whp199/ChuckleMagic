@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster439';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441', 'edhrec-revel-442', 'edhrec-expend-443', 'edhrec-landing-444', 'edhrec-reactor-445', 'edhrec-imotekh-446', 'edhrec-sensation-447'] });
+const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441', 'edhrec-revel-442', 'edhrec-expend-443', 'edhrec-landing-444', 'edhrec-reactor-445', 'edhrec-imotekh-446', 'edhrec-sensation-447', 'edhrec-broodmaster-448'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -141,5 +141,18 @@ try {
   assert.equal(s.playerBattlefield.filter(c => c.isToken && /Insect/.test(c.typeLine || c.name)).length, 1, 'one Insect for the batch');
   await shot('447-crawling-sensation');
   console.log("PASS 447a: Crawling Sensation — the human's upkeep mills two Forests, and one Insect is created.");
+
+  // 448a — Hydra Broodmaster: the human pays X=2 for monstrosity, it gets two
+  // +1/+1 counters, and two 2/2 green Hydras are created.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Hydra Broodmaster'], mana: { G: 1, C: 4 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("activate('Hydra Broodmaster')");
+  await t.cdp.until("try{window.__chuckle.do.payX(2);return true;}catch(e){return false;}", 8000, 'X = 2');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&/Hydra/.test(c.name)).length===2`, 'the Hydras');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Hydra Broodmaster').counters['+1/+1'], s.playerBattlefield.filter(c => c.isToken && /Hydra/.test(c.name)).map(c => `${c.power}/${c.toughness}`)], [2, ['2/2', '2/2']], 'two counters, two 2/2 Hydras');
+  await shot('448-hydra-broodmaster');
+  console.log('PASS 448a: Hydra Broodmaster — monstrosity with X=2 gives it two counters and makes two 2/2 Hydras.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
