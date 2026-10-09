@@ -10073,6 +10073,14 @@ const parseSentence = (sentence, depth = 0) => {
       { kind: 'massGrant', keywords: ['hexproof', 'indestructible'], protection: [], filter: null, scope: 'permanent', raw: sentence }
     ];
   }
+  // EDHREC cluster 438 — Swarmyard Massacre: "each creature that isn't an
+  // Insect, Rat, Spider, or Squirrel gets -1/-1 until end of turn for each
+  // creature you control that's an Insect, Rat, Spider, or Squirrel" — read
+  // live, after the Squirrels it just made.
+  { const swarm = sentence.match(/^(?:then )?each creature that isn['’]t an? ((?:[A-Z][a-z]+, )*(?:[A-Z][a-z]+,? or )?[A-Z][a-z]+) gets -(\d+)\/-(\d+) until end of turn for each creature you control that['’]s an? ((?:[A-Z][a-z]+, )*(?:[A-Z][a-z]+,? or )?[A-Z][a-z]+)\.?$/);
+    const types = list => list.split(/,? or |, /).map(s => s.trim()).filter(Boolean);
+    if (swarm && types(swarm[1]).join() === types(swarm[4]).join())
+      return [{ kind: 'massPumpExceptTypes', types: types(swarm[1]), power: -Number(swarm[2]), toughness: -Number(swarm[3]), raw: sentence }]; }
   // EDHREC cluster 435 — Nissa, Who Shakes the World's +1: the land it put the
   // counters on becomes a 0/0 Elemental creature with haste (awaken's
   // becoming, engine/awaken.js) and, printed, vigilance.
@@ -25240,6 +25248,20 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         out.push({ type: 'MOVE_CARD', cardId: link.cardId, to: 'hand' });
+        break;
+      }
+      // EDHREC cluster 438 — Swarmyard Massacre: every creature without those
+      // types, once for each creature its controller controls with one,
+      // counted after what came before it in the spell.
+      case 'massPumpExceptTypes': {
+        if (!state) break;
+        if (!e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
+        const statics = computeStatics(state), wanted = e.types.map(x => x.toLowerCase());
+        const hasType = c => creatureTypeNames(c, statics).some(x => wanted.includes(String(x).toLowerCase()));
+        const isCreature = c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics));
+        const n = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => isCreature(c) && hasType(c)).length;
+        const hit = allOf(state, 'Battlefield').filter(c => isCreature(c) && !hasType(c)).map(c => c.instanceId);
+        if (n > 0 && hit.length) out.push({ type: 'GRANT_TEMP', cardIds: hit, tempPower: e.power * n, tempToughness: e.toughness * n });
         break;
       }
       // EDHREC cluster 435 — the targeted land becomes a 0/0 Elemental creature

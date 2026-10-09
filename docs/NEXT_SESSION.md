@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.83.0: cluster 438 — A massacre counted live
+(2026-10-08).** [The milestone](milestones/edhrec-swarmyard-438.md): Swarmyard
+Massacre shrinks every other creature by the Insects, Rats, Spiders and
+Squirrels its caster controls. Top 3,000 2,849 → 2,850 executable, 5,621 →
+5,622 served rows; top 5,000 4,523 → 4,524 and 9,134 → 9,135. 17,183 passing
+tests plus one expected failure across 995 files; the browser drive and a
+four-seat Practice game (126 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.84.0.
+
 **Development checkpoint after 0.83.0: cluster 437 — A graveyard window by
 type (2026-10-08).** [The milestone](milestones/edhrec-zul-437.md): Zul Ashur,
 Lich Lord opens a graveyard cast window on a Zombie creature card. Top 3,000
