@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster459';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462', 'edhrec-keyword-choice-463', 'edhrec-brainstone-464'] });
+const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462', 'edhrec-keyword-choice-463', 'edhrec-brainstone-464', 'edhrec-beacon-465'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -101,5 +101,20 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([s.playerLibrary.slice(0, 2).map(c => c.name), s.playerHand.map(c => c.name)], [['Shivan Dragon', 'Grizzly Bears'], ['Island', 'Island']], 'the Dragon on top, the Bears under it, two Islands kept');
   console.log('PASS 464a: Brainstone — the human draws three and puts Grizzly Bears, then the Shivan Dragon, back on top.');
+
+  // 465a — Beacon of Unrest: the human aims it at the Sol Ring in AI's
+  // graveyard, puts it onto their battlefield, and the Beacon shuffles into
+  // their library.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Beacon of Unrest'], battlefield: [], mana: { B: 2, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [], graveyard: ['Sol Ring'] } });
+  await t.act(`cast("Beacon of Unrest")`);
+  await t.aimAt('Sol Ring', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Sol Ring')`, 'the return');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiGraveyard.length, s.playerGraveyard.length, s.playerLibrary.filter(c => c.name === 'Beacon of Unrest').length, s.playerLibrary.length], [0, 0, 1, 9],
+    'the Sol Ring left AI\'s graveyard; the Beacon is in its owner\'s library, not the graveyard');
+  await shot('465-beacon-of-unrest');
+  console.log("PASS 465a: Beacon of Unrest — the human takes the Sol Ring from AI's graveyard; the Beacon shuffles into their library.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

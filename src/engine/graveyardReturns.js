@@ -30,6 +30,10 @@ export const graveyardReturnShape=ability=>{
  // EDHREC cluster 326 — Elspeth Conquers Death III: the counter its type takes.
  if(paired.length===2&&paired[0].kind==='graveyardReturn'&&paired[1].kind==='returnedCounterByType'&&ability.kind!=='spell')
   return {...paired[0],destination:paired[0].destination||'battlefield',entryCounterByType:paired[1].byType};
+ // EDHREC cluster 465 — Beacon of Unrest: the spell shuffles itself into its
+ // owner's library after the return, a rider like the ones above.
+ if(ability.kind==='spell'&&paired.length===2&&paired[0].kind==='graveyardReturn'&&paired[1].kind==='shuffleSelfIntoLibrary')
+  return {...paired[0],destination:paired[0].destination||'battlefield',riders:[paired[1]]};
  if(ability.effects?.length!==1)return null;
  const atom=ability.effects[0];
  // EDHREC cluster 326 — "another" is never the source's own card.

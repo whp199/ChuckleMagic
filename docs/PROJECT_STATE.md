@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.86.0: cluster 465 — Back from any graveyard
+(2026-10-09).** [The milestone](milestones/edhrec-beacon-465.md): Beacon of
+Unrest puts an artifact or creature card from any graveyard onto the
+battlefield, then shuffles itself into its owner's library. Top 3,000
+unchanged; top 5,000 4,538 → 4,539 and 9,170 → 9,171. 17,319 passing tests
+plus one expected failure across 1,022 files; the browser drive and a
+four-seat Practice game (172 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 466.
+
 **Development checkpoint after 0.86.0: cluster 464 — Cards put back
 (2026-10-09).** [The milestone](milestones/edhrec-brainstone-464.md):
 Brainstone and Aminatou, the Fateshifter's +1 draw, then put cards from their

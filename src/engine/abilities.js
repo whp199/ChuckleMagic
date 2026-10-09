@@ -3674,7 +3674,8 @@ const EFFECT_TEMPLATES = [
     build: m => ({ kind: 'massPump', audience: 'all', filter: m[1] ? m[1].trim().toLowerCase() : null, power: Number(m[2]), toughness: Number(m[3]) }) },
   {
     // EDHREC cluster 328 — "… creature or planeswalker card …" (The Eldest Reborn III).
-    re: /^put target (creature|creature or planeswalker) card from a graveyard onto the battlefield under your control\.?$/i,
+    // EDHREC cluster 465 — "… artifact or creature card …" (Beacon of Unrest).
+    re: /^put target (creature|creature or planeswalker|artifact or creature) card from a graveyard onto the battlefield under your control\.?$/i,
     build: m => ({kind:'graveyardReturn',filter:m[1].toLowerCase(),anyGraveyard:true,optional:false})
   },
   // EDHREC cluster 326 — a targeted return to the battlefield, "up to one"
