@@ -7031,7 +7031,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             updated[zone] = (updated[zone] || []).map(c => {
               if (c.instanceId !== mut.cardId || c.phasedOut || !/\bland\b/i.test(c.typeLine || '')) return c;
               named = c.name;
-              return applyEarthbend(c, timestamp, { returns: 0, subtypes: ['Elemental'], awaken: true });
+              const awakened = applyEarthbend(c, timestamp, { returns: 0, subtypes: ['Elemental'], awaken: true });
+              // EDHREC cluster 435 — "with vigilance and haste" (Nissa, Who Shakes the World).
+              return mut.extraKeywords?.length ? { ...awakened, permanentKeywords: [...new Set([...(awakened.permanentKeywords || []), ...mut.extraKeywords])] } : awakened;
             });
           }
           if (named) logs.push(`[Awaken] "${named}" becomes a 0/0 Elemental creature with haste that's still a land` +

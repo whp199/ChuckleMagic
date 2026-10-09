@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster429';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431', 'edhrec-distinct-432', 'edhrec-mana-taps-433', 'edhrec-wedding-434'] });
+const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431', 'edhrec-distinct-432', 'edhrec-mana-taps-433', 'edhrec-wedding-434', 'edhrec-nissa-435'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -98,5 +98,19 @@ try {
   assert.deepEqual([s.aiLife, s.playerLife], [43, 43], 'AI gains 3; the human gains that much');
   await shot('434-wedding-ring');
   console.log("PASS 434a: Wedding Ring — on AI's turn AI gains 3 life from Swords to Plowshares, and the human gains that much.");
+
+  // 435a — Nissa, Who Shakes the World: the human's +1 on their tapped Forest
+  // untaps it, and it becomes a 3/3 Elemental creature land.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Nissa, Who Shakes the World', { name: 'Forest', tapped: true }], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/Put three [+]1[/][+]1 counters/i.test(b.textContent));if(!b)throw Error('no +1 ability');b.click();return true;}if(!window.__chuckle.state.stack.length&&!window.__chuckleFlags?.targeting)window.__chuckle.do.activate("Nissa, Who Shakes the World");return !!window.__chuckle.state.stack.length||!!window.__chuckleFlags?.targeting||p?.kind==='targeting'||p?.kind==='zoneTarget';`, 8000, "Nissa's +1");
+  if (!(await t.raw()).stack.length) await t.aimAt('Forest', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Forest'&&!c.tapped&&(c.counters||{})['+1/+1']===3)`, 'the Elemental');
+  s = await t.raw(); t.noFallback(s);
+  const forest = s.playerBattlefield.find(c => c.name === 'Forest');
+  assert.ok(/Creature/.test(forest.typeLine) && /Elemental/.test(forest.typeLine) && (forest.permanentKeywords || []).includes('vigilance'), 'a vigilant Elemental creature land');
+  await shot('435-nissa');
+  console.log('PASS 435a: Nissa, Who Shakes the World — the +1 untaps the Forest, and it becomes a 3/3 Elemental creature land with vigilance and haste.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

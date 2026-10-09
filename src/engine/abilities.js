@@ -10073,6 +10073,11 @@ const parseSentence = (sentence, depth = 0) => {
       { kind: 'massGrant', keywords: ['hexproof', 'indestructible'], protection: [], filter: null, scope: 'permanent', raw: sentence }
     ];
   }
+  // EDHREC cluster 435 — Nissa, Who Shakes the World's +1: the land it put the
+  // counters on becomes a 0/0 Elemental creature with haste (awaken's
+  // becoming, engine/awaken.js) and, printed, vigilance.
+  { const awakens = sentence.match(/^it becomes a 0\/0 Elemental creature with (vigilance and haste|haste) that['’]s still a land\.?$/i);
+    if (awakens) return [{ kind: 'awakenIt', keywords: /vigilance/i.test(awakens[1]) ? ['vigilance'] : [], raw: sentence }]; }
   // EDHREC cluster 422 — Kambal, Profiteering Mayor: a tapped copy of each
   // token of the batch (tokenEntry.js names them).
   { const kambal = sentence.match(/^for each of them, create a (tapped )?token that['’]s a copy of it\.?$/i);
@@ -25229,6 +25234,14 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         out.push({ type: 'MOVE_CARD', cardId: link.cardId, to: 'hand' });
+        break;
+      }
+      // EDHREC cluster 435 — the targeted land becomes a 0/0 Elemental creature
+      // with haste (and vigilance), its counters making it bigger.
+      case 'awakenIt': {
+        const id = targetId || ctx.subject?.instanceId;
+        const land = id && state ? findPermanent(state, id)?.card : null;
+        if (land && /\bland\b/i.test(land.typeLine || '')) out.push({ type: 'AWAKEN', cardId: id, amount: 0, ...(e.keywords?.length ? { extraKeywords: e.keywords } : {}) });
         break;
       }
       // EDHREC cluster 433 — the tapped land stays tapped through its

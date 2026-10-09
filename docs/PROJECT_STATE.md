@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.83.0: cluster 435 — A land awakens
+(2026-10-08).** [The milestone](milestones/edhrec-nissa-435.md): Nissa, Who
+Shakes the World's +1 untaps a land and awakens it. Top 3,000 5,619 → 5,620
+served rows (2,848 executable, unchanged); top 5,000 9,132 → 9,133 served rows
+(4,522 executable, unchanged). 17,173 passing tests plus one expected failure
+across 992 files; the browser drive and a four-seat Practice game (174
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 436.
+
 **Development checkpoint after 0.83.0: cluster 434 — Married opponents
 (2026-10-08).** [The milestone](milestones/edhrec-wedding-434.md): Wedding
 Ring draws and gains life alongside a married opponent on their turn. Top
