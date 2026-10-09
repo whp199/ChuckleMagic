@@ -12409,6 +12409,12 @@ export const parseEffectAtoms = (right) => {
   // tokens fights a different one of those creatures." Rung-only (fight.js).
   const predation=wholeText.match(/^for each creature your opponents control, (create an? .+? creature token)\. each of those tokens fights a different one of those creatures\.?$/i);
   if(predation){const token=parseTokenSpec(predation[1]);if(token&&token.amount===1)return [{kind:'tokensFightOpponents',token,raw:wholeText}];}
+  // EDHREC cluster 486 — the chosen colour for every creature its caster
+  // controls: "Choose a color. Creatures you control gain protection from the
+  // chosen color until end of turn." (Akroma's Blessing), and only the white
+  // ones (Brave the Elements). The colour is the resolution rung's question.
+  { const blessing=wholeText.match(/^choose a color\. (white |blue |black |red |green )?creatures you control gain protection from the chosen color until end of turn\.?$/i);
+    if(blessing)return [{kind:'massChosenColorProtection',...(blessing[1]?{color:blessing[1].trim().toLowerCase()}:{}),raw:wholeText}]; }
   // EDHREC cluster 125 — the one-sided "bite": "Target creature you control
   // deals damage equal to its power to target creature [or planeswalker] you
   // don't control" (Rabid Bite, Stump Stomp, Bite Down), with Ram Through's
@@ -17148,6 +17154,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'graveyardAuraReturn',
   // EDHREC — the chosen-colour protection grant (Mother of Runes, Sejiri Shelter).
   'chosenColorProtection',
+  // EDHREC cluster 486 — and for every creature its caster controls (Akroma's Blessing).
+  'massChosenColorProtection',
   // EDHREC cluster 463 — the keyword choice (engine/keywordChoice.js).
   'keywordChoice',
   'choosePerOpponent', 'destroyChosenRandom', 'destroyPerPlayer', 'ownCasualtyCounters',
@@ -17440,6 +17448,8 @@ export const compiledSpellEffects = (card) => {
   // EDHREC — the chosen-colour protection spell (Sejiri Shelter) escapes for its rung.
   // EDHREC cluster 398 — and with its caster's plain riders (Shelter, Gods Willing).
   if (soleChosenColorProtection(abilities) || chosenColorProtectionWithRiders(abilities)) return abilities;
+  // EDHREC cluster 486 — and the mass grant (Akroma's Blessing, Brave the Elements).
+  if (soleMassChosenColorProtection(abilities)) return abilities;
   // EDHREC cluster 463 — and the keyword choice with its riders (Orcish Medicine's amass).
   if (keywordChoiceShape(abilities)) return abilities;
   // EDHREC — the hand-renewal spell (Wheel of Fortune) escapes for the renewal rung.
@@ -18912,6 +18922,11 @@ export const soleChooseTypeEffect = abilities => {
 export const soleChosenColorProtection = abilities => {
   const effects = (abilities || []).flatMap(a => a.effects || []);
   return effects.length === 1 && effects[0].kind === 'chosenColorProtection' ? effects[0] : null;
+};
+/** EDHREC cluster 486 — the chosen colour for every creature its caster controls (Akroma's Blessing). */
+export const soleMassChosenColorProtection = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  return effects.length === 1 && effects[0].kind === 'massChosenColorProtection' ? effects[0] : null;
 };
 /** EDHREC cluster 398 — the grant, then plain riders of its caster's (Shelter's "Draw a card.", Gods Willing's "Scry 1."). */
 export const chosenColorProtectionWithRiders = abilities => {

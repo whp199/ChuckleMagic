@@ -13,11 +13,14 @@ import { zoneKey, seatsOf } from './seats';
 
 const label = (color) => color[0].toUpperCase() + color.slice(1);
 
-export const protectionColorOptions = (state, controller, target, shape, { resolvingId = null } = {}) => {
+// EDHREC cluster 486 — `ids`: the creatures a mass grant reaches (Akroma's
+// Blessing), each of them weighed as an aimed-at target.
+export const protectionColorOptions = (state, controller, target, shape, { resolvingId = null, ids = null } = {}) => {
+  const recipients = ids || [target?.instanceId];
   const score = Object.fromEntries(COLOR_WORDS.map(c => [c, 0]));
   for (const item of state?.stack || []) {
     if (!item || item.instanceId === resolvingId || item.controller === controller) continue;
-    const aimed = [item.targetCardId, ...(item.targetCardIds || [])].includes(target?.instanceId);
+    const aimed = [item.targetCardId, ...(item.targetCardIds || [])].some(id => id && recipients.includes(id));
     if (!aimed) continue;
     for (const c of cardColors(item.card?.originalCard || item.card)) score[c] += 100;
   }
@@ -36,7 +39,7 @@ export const protectionColorOptions = (state, controller, target, shape, { resol
     score.colorless = 0;
     for (const item of state?.stack || []) {
       if (!item || item.instanceId === resolvingId || item.controller === controller) continue;
-      if ([item.targetCardId, ...(item.targetCardIds || [])].includes(target?.instanceId) && cardColors(item.card?.originalCard || item.card).size === 0) score.colorless += 100;
+      if ([item.targetCardId, ...(item.targetCardIds || [])].some(id => id && recipients.includes(id)) && cardColors(item.card?.originalCard || item.card).size === 0) score.colorless += 100;
     }
     for (const seat of seatsOf(state)) {
       if (seat === controller) continue;
@@ -47,6 +50,6 @@ export const protectionColorOptions = (state, controller, target, shape, { resol
   const order = [...pool].sort((a, b) => score[b] - score[a] || pool.indexOf(a) - pool.indexOf(b));
   return order.map(color => ({
     color, label: label(color),
-    mutations: [{ type: 'GRANT_TEMP', cardIds: [target.instanceId], flags: shape?.keywords || [], protection: [color] }]
+    mutations: recipients.length ? [{ type: 'GRANT_TEMP', cardIds: recipients, flags: shape?.keywords || [], protection: [color] }] : []
   }));
 };

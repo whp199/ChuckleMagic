@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.88.0: cluster 486 — A colour of your choice
+for every creature (2026-10-09).**
+[The milestone](milestones/edhrec-blessing-486.md): Akroma's Blessing and
+Brave the Elements give their caster's creatures, or the white ones,
+protection from a colour chosen as they resolve. Top 3,000 unchanged; top
+5,000 4,543 → 4,544 and 9,200 → 9,201. 17,454 passing tests plus one expected
+failure across 1,043 files; the browser drive and a four-seat Practice game
+(152 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 487.
+
 **Development checkpoint after 0.88.0: cluster 485 — The fifth card each turn
 (2026-10-09).** [The milestone](milestones/edhrec-alandra-485.md): Alandra,
 Sky Dreamer pumps itself and its controller's Drakes by the cards in hand when

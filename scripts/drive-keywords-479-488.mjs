@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster479';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482', 'edhrec-azcanta-483', 'edhrec-party-484', 'edhrec-alandra-485'] });
+const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482', 'edhrec-azcanta-483', 'edhrec-party-484', 'edhrec-alandra-485', 'edhrec-blessing-486'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -114,5 +114,20 @@ try {
   assert.deepEqual([statOf('Alandra, Sky Dreamer'), statOf('Drake Token')], [[6, 6], [6, 6]], 'Alandra and the Drake each get +6/+6');
   await shot('485-alandra');
   console.log('PASS 485a: Alandra, Sky Dreamer — three Divinations: the second card makes a Drake, and the fifth gives Alandra and the Drake +6/+6.');
+
+  // 486a — Brave the Elements: AI controls Shivan Dragon; the human chooses
+  // red, and only their white Savannah Lions gains protection from it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Brave the Elements'], battlefield: ['Savannah Lions', 'Grizzly Bears'], mana: { W: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Shivan Dragon'] } });
+  await t.act("cast('Brave the Elements')");
+  await t.progress(`p?.kind==='chooseOne'&&/Brave the Elements/.test(p.source||'')`, 'the colour');
+  await shot('486-brave-the-elements');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.findIndex(l=>/^red$/i.test(l));if(i<0)throw Error('no red: '+p.labels.join('|'));window.__chuckle.do.choose(i);`);
+  await t.progress(`!s.stack.length&&!p`, 'the protection');
+  s = await t.raw(); t.noFallback(s);
+  const prot = n => (s.playerBattlefield.find(c => c.name === n)?.tempKeywordGrants || []).map(g => g.keyword).filter(k => k.startsWith('protection:'));
+  assert.deepEqual([prot('Savannah Lions'), prot('Grizzly Bears')], [['protection:red'], []], 'only the white creature is protected');
+  console.log('PASS 486a: Brave the Elements — the human chooses red, and only their white Savannah Lions gains protection from it.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

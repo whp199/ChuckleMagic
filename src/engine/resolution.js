@@ -41,6 +41,7 @@ import {counterGrowthAbility} from './counterGrowthShape';
 import {resolveCounterGrowth} from './counterGrowthResolution';
 import {resolveGraveyardPile} from './graveyardPileResolution';
 import { protectionColorOptions } from './protectionColor';
+import { cardColors } from './colors';
 import {sameDrawnCard} from './drawReveals';
 import {resolveSharedExile} from './sharedExileResolution';
 import {frenzyShape} from './frenzyShape';
@@ -217,7 +218,7 @@ import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCand
 import {
   toMutations, evaluateCondition, resolveXAmount, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
-  overloadEffects, soleReorderSpec, soleChosenColorProtection, chosenColorProtectionWithRiders, soleHandRenewal,
+  overloadEffects, soleReorderSpec, soleChosenColorProtection, chosenColorProtectionWithRiders, soleMassChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
   soleKeepSacrifice, ownSacrificeThenDrawShape, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
@@ -7912,6 +7913,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       [...options[0].mutations, ...riderMutations], controller, { ...ctx, resolvingCard: card }) };
     }
   }
+  // EDHREC cluster 486 — the chosen colour for every creature its caster
+  // controls (Akroma's Blessing), or every white one (Brave the Elements),
+  // read as it resolves.
+  { const mass = !card.isTrigger && !card.isAbility ? soleMassChosenColorProtection(compiledSpellEffects(card)) : null;
+    if (mass) {
+      const name = card.originalCard?.name || card.name, statics = computeStatics(state);
+      const ids = (state[zoneKey(controller, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+        (!mass.color || cardColors(c, statics).has(mass.color))).map(c => c.instanceId);
+      const options = protectionColorOptions(state, controller, null, mass, { resolvingId: item.instanceId, ids });
+      if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player',
+        sourceCardName: name, choiceKind: 'color', labels: options.map(o => o.label),
+        min: 1, max: 1, optionMutations: options.map(o => o.mutations) }] };
+      return { handled: true, state: applyMutations({ ...popStack(state),
+        logHistory: [...state.logHistory, `${labelFor(controller)} chooses ${options[0].label} for "${name}".`] },
+      options[0].mutations, controller, { ...ctx, resolvingCard: card }) };
+    } }
   // EDHREC — and an ACTIVATED ability whose whole effect is the reorder
   // (Sensei's Divining Top's {1}), on the same terms: the same request for a
   // human, the same printed order for an AI seat.
