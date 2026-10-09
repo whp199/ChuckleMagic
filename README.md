@@ -10,7 +10,18 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.88.0 — Sculptors and Survivors** brings the Mind Sculptor (Jace,
+Version **0.89.0 — Amulets and Archfiends** brings a fight by name (Gargos,
+Vicious Watcher); life for the greatest sacrifice (Shadowgrange Archfiend);
+madness with more than mana (Shadowgrange Archfiend; Emrakul, the World Anew);
+a transform at four charge counters (Primal Amulet); a transform once the
+graveyard holds seven (Search for Azcanta); a party of eight (Champions from
+Beyond); the fifth card each turn (Alandra, Sky Dreamer); a colour of your
+choice for every creature (Akroma's Blessing, Brave the Elements);
+non-Phyrexian (Phyrexian Censor); and a creature type of your choice, on entry
+(Selfless Safewright) ([release
+notes](docs/milestones/amulets-and-archfiends-0890.md)).
+
+Version 0.88.0 — Sculptors and Survivors brought the Mind Sculptor (Jace,
 the Mind Sculptor's +2 and −12); two to the X (Mathemagics); stronger against
 the land-rich (Elturel Survivors); exiled instead, and a token for it
 (Kalitas, Traitor of Ghet; Nemata, Primeval Warden); compleated (Vraska,
@@ -467,9 +478,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.88.0 includes Commander rules clusters 109–478, the card menu, the
+Version 0.89.0 includes Commander rules clusters 109–488, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/sculptors-and-survivors-0880.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/amulets-and-archfiends-0890.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

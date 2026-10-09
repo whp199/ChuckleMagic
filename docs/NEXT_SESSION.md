@@ -5,6 +5,24 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.89.0 — Amulets and Archfiends (2026-10-09).** [The release
+notes](milestones/amulets-and-archfiends-0890.md): clusters 479 (a fight by
+name), 480 (life for the greatest sacrifice), 481 (madness with more than
+mana), 482 (a transform at four charge counters), 483 (a transform once the
+graveyard holds seven), 484 (a party of eight), 485 (the fifth card each
+turn), 486 (a colour of your choice for every creature), 487 (non-Phyrexian)
+and 488 (a creature type of your choice, on entry). Validation: 17,464 passing
+tests plus one expected failure across 1,045 files. All ten browser flows
+pass; every cluster's four-seat Practice game passed with zero stalls or
+validator refusals. Lint has no errors and one existing hook warning; build
+and included-precon checks pass. The coverage comparisons have no card or
+ability regressions. The top 5,000 goes from 4,541 to 4,545 executable buckets
+and from 9,189 to 9,204 served rows. The fixed top 1,000 has 995/1,000
+executable buckets and 1,822/1,822 served rows; the top 3,000 has 2,853/3,000
+and 5,637/5,895; the presets 547/553 and 988/993; the supplied corpus 304/310
+and 560/583. Publication status is in release/STATUS-0.89.0.md. Next: clusters
+489–498 toward 0.90.0.
+
 **Development checkpoint after 0.88.0: cluster 488 — A creature type of your
 choice, on entry (2026-10-09).**
 [The milestone](milestones/edhrec-safewright-488.md): Selfless Safewright
