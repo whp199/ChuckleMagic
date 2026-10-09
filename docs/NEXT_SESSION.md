@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.87.0: cluster 473 — Compleated
+(2026-10-09).** [The milestone](milestones/edhrec-compleated-473.md): Nissa,
+Ascended Animist enters with two less loyalty for each Phyrexian mana paid
+with life, makes an X/X Horror for her loyalty, and her −7 pumps for each
+Forest. Top 3,000 5,628 → 5,629 served rows (2,852 executable, unchanged); top
+5,000 9,179 → 9,183 served rows (4,540 executable, unchanged). 17,378 passing
+tests plus one expected failure across 1,030 files; the browser drive and a
+four-seat Practice game (285 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 474.
+
 **Development checkpoint after 0.87.0: cluster 472 — Exiled instead, and a
 token for it (2026-10-09).**
 [The milestone](milestones/edhrec-kalitas-472.md): Kalitas, Traitor of Ghet

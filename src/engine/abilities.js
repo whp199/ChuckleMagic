@@ -465,6 +465,9 @@ export const parseXDescriptor = (definition) => {
   // other permanent's tally, which this descriptor cannot read).
   // EDHREC cluster 386 — and every kind at once ("the number of counters on
   // this creature", Warden of the Grove).
+  // EDHREC cluster 473 — "Nissa's loyalty": the loyalty counters on the source, named.
+  const loyaltyOfSelf = /^(?:([A-Z][\w' ,-]*?)['’]s|its) loyalty$/.exec(t);
+  if (loyaltyOfSelf) return { kind: 'selfCounters', counterType: 'loyalty', ...(loyaltyOfSelf[1] ? { on: loyaltyOfSelf[1].trim() } : {}) };
   const selfCounters = /^the number of (?:([\w+/-]+) )?counters on (?:(this creature|this permanent|this artifact|this enchantment|this land|it)|([A-Z][\w' ,-]*?))$/.exec(t);
   if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1] || '*', ...(selfCounters[3] ? { on: selfCounters[3].trim() } : {}), ...(/^it$/i.test(selfCounters[2] || '') ? { pronoun: true } : {}) };
   // EDHREC cluster 386 — every counter of every kind on the seat's creatures
@@ -9719,6 +9722,14 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 143 — "You get an emblem with "…"": taken only when the
   // engine reads the quote (quotedEmblemServed); otherwise the enactor's.
   // EDHREC cluster 336 — or an opponent's: one aimed ("target opponent gets"), or each opponent's.
+  // EDHREC cluster 473 — Nissa, Ascended Animist's −7: "Until end of turn,
+  // creatures you control get +1/+1 for each Forest you control and gain
+  // trample." The count read as it resolves, then the grant.
+  { const each = sentence.trim().match(/^until end of turn, creatures you control get \+1\/\+1 for each ([A-Z][a-z]+) you control and gain ([a-z ,]+?)\.?$/i);
+    const xFrom = each && (parseXDescriptor(`the number of ${each[1]}s you control`) || parseXDescriptor(`the number of ${each[1]} you control`));
+    const grant = each && parseKeywordList(each[2]);
+    if (xFrom && grant && !grant.protection.length) return [{ kind: 'massPump', filter: null, power: 'X', toughness: 'X', xFrom, raw: sentence },
+      { kind: 'massGrant', keywords: grant.keywords, protection: [], filter: null, scope: 'creature', raw: sentence }]; }
   // EDHREC cluster 463 — "Target creature gains your choice of lifelink or
   // indestructible until end of turn" (Orcish Medicine; engine/keywordChoice.js).
   { const pick = sentence.trim().match(/^target creature gains your choice of ([a-z ]+?) or ([a-z ]+?) until end of turn\.?$/i);

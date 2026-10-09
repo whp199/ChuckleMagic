@@ -434,6 +434,8 @@ const KEYWORDS = new Set([
   // Annihilator is scored by its actual triggered-ability resolver below.
   'persist', 'undying', 'exalted', 'battle cry', 'melee',
   'partner', 'myriad', 'horsemanship', 'banding', 'changeling', 'devoid',
+  // EDHREC cluster 473 — compleated: the walker's entering loyalty (engine/planeswalkers.js).
+  'compleated',
   // 0.8.0 S9 — basic landwalk: enforced at block time by services/combat.js
   // (blockPairError reads the defending field), off Scryfall's keyword list.
   'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'nonbasic landwalk',

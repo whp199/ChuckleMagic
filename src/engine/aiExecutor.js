@@ -321,6 +321,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
     case 'CAST_SPELL': {
       let pendingCostSacrifices = [];
       const pendingLifeCosts = [];
+      // EDHREC cluster 473 — the Phyrexian symbols this cast paid with life (compleated).
+      let castPhyrexianLife = 0;
       const pendingDiscards = [];
       const cardId = action.cardId;
       let card = updated.aiHand.find(c => c.instanceId === cardId);
@@ -777,6 +779,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if (payment.lifePaid > 0) {
             logs.push(`[Mana] AI pays ${payment.lifePaid} life for Phyrexian mana.`);
             pendingLifeCosts.push({ type: 'CHANGE_LIFE', target: 'ai', amount: -payment.lifePaid });
+            castPhyrexianLife = payment.lifePaid / 2;
           }
           // 0.7.3 review — consumed sources are NOT sacrificed here: they
           // wait for the stack push below, so their dies triggers sit ABOVE
@@ -888,6 +891,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
     stampCastCopies(castCard, card, updated, 'ai', action.additionalCostChoices);
     // EDHREC cluster 238 — "if evidence was collected" reads this cast's stamp.
     delete castCard.evidenceCollected; if ((castPayment.evidenceIds || []).length) castCard.evidenceCollected = true;
+    delete castCard.phyrexianLifePaid; if (castPhyrexianLife > 0) castCard.phyrexianLifePaid = castPhyrexianLife;
     if (parseZoneKey(fromZone)?.zone === 'Exile') castCard.castFromExile = true;
     if (card.castPermission?.foretell) castCard.foretold = true;
         delete castCard.linkedExile;

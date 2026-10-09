@@ -77,8 +77,14 @@ export const withStartingLoyalty = (card) => {
   const counters = { ...normalizeCounters(card) };
   const start = startingLoyalty(card);
   if (!start) return card;
-  counters.loyalty = start;
-  return { ...card, counters };
+  // EDHREC cluster 473 — compleated (CR 702.150): two fewer for each
+  // Phyrexian symbol its cast paid with life (Vraska, Betrayal's Sting;
+  // Nissa, Ascended Animist). The record is the cast's, used up as it enters.
+  const paidWithLife = /(?:^|\n)compleated\b/i.test(String(card.rulesText || '')) ? Math.max(0, Number(card.phyrexianLifePaid) || 0) : 0;
+  counters.loyalty = Math.max(0, start - 2 * paidWithLife);
+  const entered = { ...card, counters };
+  delete entered.phyrexianLifePaid;
+  return entered;
 };
 
 /**

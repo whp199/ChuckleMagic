@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster469';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472'] });
+const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472', 'edhrec-compleated-473'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -66,5 +66,17 @@ try {
   assert.deepEqual([s.aiGraveyard.length, s.playerBattlefield.filter(c => c.isToken && /Zombie/.test(c.typeLine || '')).length], [0, 1], 'exiled, not dead; one Zombie');
   await shot('472-kalitas');
   console.log("PASS 472a: Kalitas, Traitor of Ghet — the human's Lightning Bolt exiles AI's Grizzly Bears instead, and the human gets a 2/2 Zombie.");
+
+  // 473a — compleated: the human casts Nissa, Ascended Animist with five
+  // mana, paying 4 life for both {G/P}; she enters with 3 loyalty, not 7.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Nissa, Ascended Animist'], battlefield: [], mana: { G: 2, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Nissa, Ascended Animist")`);
+  await t.cdp.until(`const s=window.__chuckle.state;if(s.playerBattlefield.some(c=>c.name==='Nissa, Ascended Animist'))return true;const b=[...document.querySelectorAll('button')].find(b=>/^Pay (?:[0-9]+ life )?& Cast$/.test(b.innerText.trim()));if(b&&!b.disabled)b.click();if(s.stack.length&&s.priorityPlayer==='player'&&!window.__chuckle.do.prompt())window.__chuckle.do.pass();return false;`, 20000, 'Nissa');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Nissa, Ascended Animist').counters.loyalty, s.playerLife], [3, 36], 'loyalty 3 after 4 life paid');
+  await shot('473-nissa');
+  console.log('PASS 473a: Nissa, Ascended Animist — paid with 4 life for both {G/P}, she enters with 3 loyalty.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

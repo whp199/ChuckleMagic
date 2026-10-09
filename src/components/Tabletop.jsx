@@ -6926,6 +6926,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (payment.lifePaid > 0) {
           logs.push(`[Mana] PLAYER pays ${payment.lifePaid} life for Phyrexian mana.`);
           sacrificeMutations.push({ type: 'CHANGE_LIFE', target: 'player', amount: -payment.lifePaid });
+          // EDHREC cluster 473 — the symbols paid with life ride the card (compleated).
+          stackItem.card = { ...stackItem.card, phyrexianLifePaid: payment.lifePaid / 2 };
         }
       }
 
