@@ -11249,6 +11249,11 @@ export const parseEffectAtoms = (right) => {
   { const zul = wholeText.match(/^[Yy]ou may cast target ([A-Z][a-z]+) creature card from your graveyard this turn\.?$/);
     if (zul) return [{ kind: 'chooseGraveyardCard', filterTypes: ['creature'], subtypes: [zul[1]], raw: wholeText },
       { kind: 'playExiledWindow', duration: 'endOfTurn', verb: 'cast', free: false, optional: true, raw: wholeText }]; }
+  // EDHREC cluster 439 — Perpetual Timepiece: "Shuffle any number of target
+  // cards from your graveyard into your library." — picked as it resolves
+  // (engine/graveyardShuffle.js).
+  { const shuffleBack = wholeText.match(/^shuffle (any number of|up to (one|two|three|four|five)) target cards? from your graveyard into your library\.?$/i);
+    if (shuffleBack) return [{ kind: 'graveyardShuffle', max: shuffleBack[2] ? toCount(shuffleBack[2]) : null, raw: wholeText }]; }
   // EDHREC cluster 432 — Eerie Ultimatum (engine/distinctReturn.js).
   if (/^return any number of permanent cards with different names from your graveyard to the battlefield\.?$/i.test(wholeText))
     return [{ kind: 'distinctReturn', raw: wholeText }];
@@ -17022,7 +17027,9 @@ const RUNG_ONLY_EFFECT_KINDS = [
   //
   // They are the first entries here a rung serves by OPENING A PICKER rather
   // than by emitting, which is what MAY_GATE_PICKER_KINDS below is for.
-  'regrowth', 'reanimate', 'graveyardReturn'
+  'regrowth', 'reanimate', 'graveyardReturn',
+  // EDHREC cluster 439 — the graveyard shuffle's pick (engine/graveyardShuffle.js).
+  'graveyardShuffle'
 ];
 
 /**
@@ -18935,6 +18942,8 @@ export const decisionServedActivated = (ability) => {
   if (['activated', 'loyalty'].includes(ability?.kind) && survivorWipeShape(ability)) return true;
   // EDHREC cluster 153 — Magus of the Wheel: the hand renewal resolves through its rung.
   if (ability?.kind === 'activated' && ability.effects?.length === 1 && ability.effects[0].kind === 'handRenewal') return true;
+  // EDHREC cluster 439 — Perpetual Timepiece's shuffle, picked as it resolves (engine/graveyardShuffle.js).
+  if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'graveyardShuffle') return true;
   // EDHREC cluster 386 — Spymaster's Vault's connive N on a target (engine/connive.js).
   if (ability?.kind === 'activated' && soleConnive(ability)) return true;
   // EDHREC cluster 136 — Kefka's edict, then its transform.

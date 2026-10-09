@@ -5,7 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
-**Release 0.84.0 — Rings and Riots (2026-10-08).** [The release
+**Development checkpoint after 0.84.0: cluster 439 — Graveyards shuffled back
+(2026-10-09).** [The milestone](milestones/edhrec-timepiece-439.md): Perpetual
+Timepiece shuffles any number of its controller's graveyard cards into their
+library. Top 3,000 5,622 → 5,623 served rows (2,850 executable, unchanged);
+top 5,000 9,135 → 9,136 served rows (4,524 executable, unchanged). 17,189
+passing tests plus one expected failure across 996 files; the browser drive
+and a four-seat Practice game (161 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 440.
+
+**Release 0.84.0 — Rings and Riots (2026-10-09).** [The release
 notes](milestones/rings-and-riots-0840.md): clusters 429 (counters put, damage
 dealt), 430 (damage that costs its source), 431 (creature types bid), 432
 (different names), 433 (mana taps watched), 434 (married opponents), 435 (a
@@ -23,7 +32,7 @@ buckets and 1,822/1,822 served rows; the top 3,000 has 2,850/3,000 and
 439–448 toward 0.85.0.
 
 **Development checkpoint after 0.83.0: cluster 438 — A massacre counted live
-(2026-10-08).** [The milestone](milestones/edhrec-swarmyard-438.md): Swarmyard
+(2026-10-09).** [The milestone](milestones/edhrec-swarmyard-438.md): Swarmyard
 Massacre shrinks every other creature by the Insects, Rats, Spiders and
 Squirrels its caster controls. Top 3,000 2,849 → 2,850 executable, 5,621 →
 5,622 served rows; top 5,000 4,523 → 4,524 and 9,134 → 9,135. 17,183 passing
@@ -32,7 +41,7 @@ four-seat Practice game (126 seconds) pass with zero stalls or validator
 refusals; coverage has no regressions. Next: release 0.84.0.
 
 **Development checkpoint after 0.83.0: cluster 437 — A graveyard window by
-type (2026-10-08).** [The milestone](milestones/edhrec-zul-437.md): Zul Ashur,
+type (2026-10-09).** [The milestone](milestones/edhrec-zul-437.md): Zul Ashur,
 Lich Lord opens a graveyard cast window on a Zombie creature card. Top 3,000
 2,848 → 2,849 executable, 5,620 → 5,621 served rows; top 5,000 4,522 → 4,523
 and 9,133 → 9,134. 17,180 passing tests plus one expected failure across 994
@@ -41,7 +50,7 @@ zero stalls or validator refusals; coverage has no regressions. Next: cluster
 438.
 
 **Development checkpoint after 0.83.0: cluster 436 — A cast that waits for
-blood (2026-10-08).** [The milestone](milestones/edhrec-rakdos-436.md):
+blood (2026-10-09).** [The milestone](milestones/edhrec-rakdos-436.md):
 Rakdos, Lord of Riots can't be cast until an opponent has lost life this turn.
 Its cast restriction leaves the counted rows: top 3,000 5,898 → 5,897 rows,
 top 5,000 10,091 → 10,090; served rows and executable buckets unchanged.
@@ -50,7 +59,7 @@ drive and a four-seat Practice game (141 seconds) pass with zero stalls or
 validator refusals; coverage has no regressions. Next: cluster 437.
 
 **Development checkpoint after 0.83.0: cluster 435 — A land awakens
-(2026-10-08).** [The milestone](milestones/edhrec-nissa-435.md): Nissa, Who
+(2026-10-09).** [The milestone](milestones/edhrec-nissa-435.md): Nissa, Who
 Shakes the World's +1 untaps a land and awakens it. Top 3,000 5,619 → 5,620
 served rows (2,848 executable, unchanged); top 5,000 9,132 → 9,133 served rows
 (4,522 executable, unchanged). 17,173 passing tests plus one expected failure
@@ -59,7 +68,7 @@ seconds) pass with zero stalls or validator refusals; coverage has no
 regressions. Next: cluster 436.
 
 **Development checkpoint after 0.83.0: cluster 434 — Married opponents
-(2026-10-08).** [The milestone](milestones/edhrec-wedding-434.md): Wedding
+(2026-10-09).** [The milestone](milestones/edhrec-wedding-434.md): Wedding
 Ring draws and gains life alongside a married opponent on their turn. Top
 3,000 5,617 → 5,619 served rows (2,848 executable, unchanged); top 5,000 9,130
 → 9,132 served rows (4,522 executable, unchanged). 17,170 passing tests plus

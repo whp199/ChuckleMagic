@@ -262,6 +262,7 @@ import { adNauseamShape, resolveAdNauseam } from './adNauseam';
 import { resolveEachPlayerCounters } from './eachPlayerCounters';
 import { resolveTypeBidding } from './typeBidding';
 import { resolveDistinctReturn } from './distinctReturn';
+import { resolveGraveyardShuffle, graveyardShuffleSpec } from './graveyardShuffle';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
 // 0.7.19 — EVERY roll site in this file goes through performRoll, the table
@@ -3200,6 +3201,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       state,controller,sourceCard:card.originalCard,targetId:item.targetCardId
     }):[],controller,{...ctx,resolvingCard:card})};
   }
+  // EDHREC cluster 439 — Perpetual Timepiece: the graveyard cards picked as it resolves.
+  if (card.isAbility && graveyardShuffleSpec(card.ability)) return { handled: true, state: resolveGraveyardShuffle(state, item, graveyardShuffleSpec(card.ability), ctx) };
   if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='revealEntrySelfDamage')
     return {handled:true,state:resolveRevealEntry(state,item,card.ability.effects[0],ctx)};
   if(card.isTrigger && card.ability?.imprintCharacteristics){
