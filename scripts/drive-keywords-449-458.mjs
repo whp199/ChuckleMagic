@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster449';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452'] });
+const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452', 'edhrec-bauble-453'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -75,5 +75,25 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Rhystic Study').tempProtection, s.playerGraveyard.map(c => c.name)], [['red'], ["Alseid of Life's Bounty"]], 'protection from red; Alseid sacrificed');
   console.log("PASS 452a: Alseid of Life's Bounty — sacrificed, it gives the human's Rhystic Study protection from red.");
+
+  // 453a — Urza's Bauble: the human looks at a card at random in AI's hand in
+  // a view-only choice; the upkeep draw is scheduled; the log never names it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ["Urza's Bauble"], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [], hand: ['Shivan Dragon'] } });
+  await t.act(`activate("Urza's Bauble")`);
+  await t.progress(`p?.kind==='castModalChoice'||p?.kind==='zoneTarget'||s.pendingResolutionChoice?.resumeKey==='peekTop'`, 'the player target');
+  { const kind = (await t.prompt())?.kind;
+    if (kind === 'castModalChoice') await t.act('chooseModes(1)');
+    else if (kind === 'zoneTarget') await t.act("zoneTarget('AI','ai')"); }
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='peekTop'`, 'the look');
+  s = await t.raw();
+  assert.deepEqual([s.pendingResolutionChoice.cards.map(c => c.name), s.pendingResolutionChoice.prompt], [['Shivan Dragon'], "A card at random in AI's hand."], 'the random card is shown');
+  await shot('453-urzas-bauble');
+  await t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled)b.click();`);
+  await t.progress(`!s.stack.length&&!s.pendingResolutionChoice&&s.playerGraveyard.some(c=>c.name==="Urza's Bauble")`, 'the Bauble finishes');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([(s.delayedDraws || []).length, s.logHistory.some(l => /Shivan Dragon/.test(l))], [1, false], 'the draw scheduled; the card never named');
+  console.log("PASS 453a: Urza's Bauble — the human sees a card at random in AI's hand privately, and the upkeep draw is scheduled.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

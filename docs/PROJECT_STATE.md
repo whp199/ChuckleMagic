@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.85.0: cluster 453 — A look at a random card
+(2026-10-09).** [The milestone](milestones/edhrec-bauble-453.md): Urza's
+Bauble shows its controller a card at random in a player's hand and draws a
+card at the next upkeep. Top 3,000 2,851 → 2,852 executable, 5,626 → 5,627
+served rows; top 5,000 4,530 → 4,531 and 9,154 → 9,155. 17,248 passing tests
+plus one expected failure across 1,010 files; the browser drive and a
+four-seat Practice game (129 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 454.
+
 **Development checkpoint after 0.85.0: cluster 452 — Protection for an
 enchantment (2026-10-09).** [The milestone](milestones/edhrec-alseid-452.md):
 Alseid of Life's Bounty gives a creature or an enchantment protection from a

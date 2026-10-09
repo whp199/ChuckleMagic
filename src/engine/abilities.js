@@ -3205,6 +3205,9 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'blinkTarget', target: 'another creature you control', targetMin: 0 }) },
   // EDHREC cluster 266 — Mishra's Bauble's look (engine/peekTop.js): rung-only.
   { re: /^look at the top card of target player['’]s library\.?$/i, build: () => ({ kind: 'peekTopTargetPlayer' }) },
+  // EDHREC cluster 453 — Urza's Bauble: "Look at a card at random in target
+  // player's hand." The same private look (engine/peekTop.js).
+  { re: /^look at a card at random in target player['’]s hand\.?$/i, build: () => ({ kind: 'peekTopTargetPlayer', zone: 'hand' }) },
   // EDHREC cluster 270 — "When you next cast …" (engine/nextCast.js): a
   // one-shot record the next matching cast this turn consumes.
   // EDHREC cluster 271 — and Twinferno's "When you cast your next instant or
@@ -10501,7 +10504,8 @@ const parseSentence = (sentence, depth = 0) => {
   if (/^target player shuffles their graveyard into their library\.?$/i.test(sentence)) return [{ kind: 'shuffleGraveyardIn', withSelf: false, targetPlayer: true, raw: sentence }];
   // EDHREC cluster 172 — Mishra's Bauble: "Draw a card at the beginning of
   // the next turn's upkeep", and its look at the top card (information only).
-  if (/^draw a card at the beginning of the next turn'?s upkeep\.?$/i.test(sentence)) return [{ kind: 'delayedUpkeepDraw', amount: 1, nextTurn: true, raw: sentence }];
+  // EDHREC cluster 453 — and "You draw …" (Urza's Bauble).
+  if (/^(?:you )?draw a card at the beginning of the next turn'?s upkeep\.?$/i.test(sentence)) return [{ kind: 'delayedUpkeepDraw', amount: 1, nextTurn: true, raw: sentence }];
   // EDHREC cluster 171 — "Each player loses 1 life and draws a card" (Rankle):
   // both halves addressed to every player.
   const eachLoseDraw = sentence.match(/^each player loses (\d+) life and draws (a|one|two|three|\d+) cards?\.?$/i);

@@ -18,11 +18,20 @@ export const peekTopShape = (ability) => {
     ? { rest: effects.slice(1) } : null;
 };
 
+// EDHREC cluster 453 — or a card at random in that player's hand (Urza's Bauble).
+const fromHand = item => item?.card?.ability?.effects?.[0]?.zone === 'hand';
+const whose = (seat, item) => seat === item.controller ? 'your' : `${labelFor(seat)}'s`;
+const peekedCard = (state, item, seat) => {
+  if (!fromHand(item)) return (state[zoneKey(seat, 'Library')] || [])[0];
+  const hand = state[zoneKey(seat, 'Hand')] || [];
+  return hand.length ? hand[Math.floor(Math.random() * hand.length)] : undefined;
+};
+
 export const peekTopRequest = (state, item, seat) => {
-  const top = (state[zoneKey(seat, 'Library')] || [])[0];
+  const seen = peekedCard(state, item, seat);
   return { type: 'resolutionChoice', kind: 'cards', controller: item.controller, who: item.controller, audience: item.controller,
-    sourceCardName: item.card.originalCard?.name || item.card.name, cards: top ? [top] : [], min: 0, max: 0,
-    prompt: `The top card of ${seat === item.controller ? 'your' : `${labelFor(seat)}'s`} library.`,
+    sourceCardName: item.card.originalCard?.name || item.card.name, cards: seen ? [seen] : [], min: 0, max: 0,
+    prompt: fromHand(item) ? `A card at random in ${whose(seat, item)} hand.` : `The top card of ${whose(seat, item)} library.`,
     resumeKey: PEEK_TOP_KEY, remainingSeats: [], answers: [], payload: { itemId: item.instanceId, seat } };
 };
 
@@ -30,7 +39,8 @@ export const peekTopRequest = (state, item, seat) => {
 export const finishPeekTop = (state, item, seat, ctx = {}) => {
   const shape = peekTopShape(item.card.ability), controller = item.controller;
   const popped = { ...state, stack: (state.stack || []).filter(i => i.instanceId !== item.instanceId) };
-  const line = `"${item.card.originalCard?.name || item.card.name}": ${labelFor(controller)} looks at the top card of ${seat === controller ? 'their' : `${labelFor(seat)}'s`} library.`;
+  const theirs = seat === controller ? 'their' : `${labelFor(seat)}'s`;
+  const line = `"${item.card.originalCard?.name || item.card.name}": ${labelFor(controller)} looks at ${fromHand(item) ? `a card at random in ${theirs} hand` : `the top card of ${theirs} library`}.`;
   const rest = shape?.rest?.length ? toMutations({ effects: shape.rest }, { controller, sourceCard: item.card.originalCard || item.card, state: popped }) : [];
   return applyMutations({ ...popped, logHistory: [...popped.logHistory, line] }, rest, controller, { ...ctx, resolvingCard: item.card });
 };
@@ -39,7 +49,7 @@ export const finishPeekTop = (state, item, seat, ctx = {}) => {
 export const resolvePeekTop = (state, item, ctx, { seatIsHuman }) => {
   const seat = item.targetCardId && liveSeats(state).includes(item.targetCardId) ? item.targetCardId : null;
   if (!seat) return null;
-  if (seatIsHuman(state, item.controller) && (state[zoneKey(seat, 'Library')] || []).length)
+  if (seatIsHuman(state, item.controller) && (state[zoneKey(seat, fromHand(item) ? 'Hand' : 'Library')] || []).length)
     return { ...state, pendingResolutionChoice: peekTopRequest(state, item, seat) };
   return finishPeekTop(state, item, seat, ctx);
 };
