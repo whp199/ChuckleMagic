@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.84.0: cluster 445 — Counters enough to win
+(2026-10-09).** [The milestone](milestones/edhrec-reactor-445.md): Darksteel
+Reactor wins the game once it has twenty or more charge counters. Top 3,000
+unchanged; top 5,000 9,147 → 9,148 served rows (4,529 executable, unchanged).
+17,219 passing tests plus one expected failure across 1002 files; the browser
+drive and a four-seat Practice game (196 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 446.
+
 **Development checkpoint after 0.84.0: cluster 444 — Attacking with three
 (2026-10-09).** [The milestone](milestones/edhrec-landing-444.md): Legion's
 Landing transforms when its controller attacks with three or more creatures.

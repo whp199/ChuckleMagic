@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster439';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441', 'edhrec-revel-442', 'edhrec-expend-443', 'edhrec-landing-444'] });
+const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441', 'edhrec-revel-442', 'edhrec-expend-443', 'edhrec-landing-444', 'edhrec-reactor-445'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -103,5 +103,17 @@ try {
   assert.ok(/Land/.test(s.playerBattlefield.find(c => c.name === 'Adanto, the First Fort').typeLine), 'a land now');
   await shot('444-legions-landing');
   console.log("PASS 444a: Legion's Landing — the human attacks with three creatures, and it transforms into Adanto, the First Fort.");
+
+  // 445a — Darksteel Reactor with nineteen charge counters: the human's
+  // upkeep puts the twentieth on it, and the human wins the game.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Darksteel Reactor', counters: { charge: 19 } }], library: Array(8).fill('Plains') },
+    { phase: 'untap', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate("window.__chuckle.do.nextStep();");
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.pendingResolutionChoice?.resumeKey==='counterChange'&&/Darksteel Reactor/.test(s.pendingResolutionChoice.sourceCardName||'')){window.__chuckle.do.resolutionChoice(0);return false;}if(s.gameOver?.over)return true;if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 20000, 'the win');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.gameOver.winner, s.playerBattlefield.find(c => c.name === 'Darksteel Reactor').counters.charge], ['player', 20], 'the twentieth counter wins');
+  await shot('445-darksteel-reactor');
+  console.log('PASS 445a: Darksteel Reactor — the upkeep puts the twentieth charge counter on it, and the human wins the game.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

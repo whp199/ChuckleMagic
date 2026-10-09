@@ -40,7 +40,7 @@ import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, staticsFor, legendRuleExemptionOf, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType } from './events';
+import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
@@ -519,6 +519,12 @@ const raiseStateTriggers = (state, ctx) => {
       if (kind && !(normalizeCounters(card)[kind] > 0) && !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${NO_COUNTERS_SUFFIX}`) &&
         !staticsFor(computeStatics(next), card).losesAbilities)
         next = emitEvent(next, { type: 'noCounters', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
+      // EDHREC cluster 445 — Darksteel Reactor with twenty or more charge counters.
+      const threshold = !card.phasedOut && counterThresholdOf(card);
+      if (threshold && (normalizeCounters(card)[threshold.type] || 0) >= threshold.n &&
+        !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${COUNTER_THRESHOLD_SUFFIX}`) &&
+        !staticsFor(computeStatics(next), card).losesAbilities)
+        next = emitEvent(next, { type: 'counterThreshold', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
       if (card.phasedOut || ownerOf(card, seat) === seat || !EVENT_CATALOG.nonOwnerControl.selfMatches(card)) continue;
       if ((next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${NON_OWNER_CONTROL_SUFFIX}`)) continue;
       next = emitEvent(next, { type: 'nonOwnerControl', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;

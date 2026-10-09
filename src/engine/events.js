@@ -1258,6 +1258,21 @@ export const noCountersTriggerType = card => {
   return null;
 };
 
+// EDHREC cluster 445 — Darksteel Reactor's state trigger: "When this
+// artifact has twenty or more charge counters on it" (engine/sba.js).
+export const COUNTER_THRESHOLD_SUFFIX = '_counter_threshold';
+const THRESHOLD_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100 };
+/** The printed threshold: how many counters of which kind. */
+export const counterThresholdOf = card => {
+  for (const line of String(card?.rulesText || '').split('\n')) {
+    const m = /^when (?:this (?:creature|permanent|artifact|land|enchantment)|.+?) has (\d+|[a-z]+) or more ([\w+/-]+) counters on it,/i.exec(line.trim());
+    const n = m && (/^\d+$/.test(m[1]) ? Number(m[1]) : THRESHOLD_WORDS[m[1].toLowerCase()]);
+    if (n) return { n, type: m[2].toLowerCase() };
+  }
+  return null;
+};
+
 export const EVENT_CATALOG = {
   // EDHREC cluster 131 — "Whenever the Ring tempts you" (Nazgûl, Ringwraiths)
   // and "Whenever you choose a creature as your Ring-bearer" (Call of the Ring).
@@ -2201,6 +2216,18 @@ export const EVENT_CATALOG = {
     stackName: card => `${card.name} State Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] "${event.subject?.name}" has no ${noCountersTriggerType(event.subject) || ''} counters — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // EDHREC cluster 445 — Darksteel Reactor: "When this artifact has twenty
+  // or more charge counters on it" (CR 603.8), raised by the state-based
+  // check while it has that many and its trigger is not already on the stack.
+  counterThreshold: {
+    mode: 'observed', checkSubject: true, forceStack: true,
+    selfMatches: card => !!counterThresholdOf(card),
+    observes: () => false,
+    idSuffix: COUNTER_THRESHOLD_SUFFIX,
+    stackName: card => `${card.name} State Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" has ${counterThresholdOf(event.subject)?.n || ''} or more ${counterThresholdOf(event.subject)?.type || ''} counters — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
   // …and Coveted Jewel's "Whenever one or more creatures an opponent controls
   // attack you and aren't blocked": once per defending player once blocks are

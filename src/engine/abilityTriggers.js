@@ -79,6 +79,8 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 179 — Dark Depths' state trigger: "When Dark Depths has
   // no ice counters on it" (engine/sba.js raises it).
   [/^[Ww]hen (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?) has no [\w+/-]+ counters on it$/, 'noCounters'],
+  // EDHREC cluster 445 — Darksteel Reactor: "has twenty or more charge counters on it".
+  [/^[Ww]hen (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?) has (?:\d+|[a-z]+) or more [\w+/-]+ counters on it$/, 'counterThreshold'],
   [/^whenever one or more creatures an opponent controls attack you and aren['’]?t blocked$/i, 'unblockedOnYou'],
   // EDHREC cluster 168 — "Whenever one or more [creature] cards leave your
   // graveyard" (Teval, Insidious Roots): one event per batch per graveyard.
@@ -914,6 +916,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return (ctx.departureZone??ctx.payload?.departureZone)==='exile'&&!!subject&&/\bcreature\b/i.test(subject.lastKnownTypeLine||typeOf(subject,ctx.state));
   // EDHREC cluster 179 — Dark Depths: its own counters ran out.
   if(eventType==='noCounters')return subject?.instanceId===card.instanceId;
+  if(eventType==='counterThreshold')return subject?.instanceId===card.instanceId;
   if((eventType==='combatDamageBatch'||eventType==='combatDamageBatchAll')&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;
   // EDHREC cluster 215 — only the creature that became monstrous.
   if(eventType==='becameMonstrous')return !!subject&&subject.instanceId===card.instanceId;
