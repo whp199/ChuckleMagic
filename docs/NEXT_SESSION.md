@@ -5,6 +5,23 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.84.0 — Rings and Riots (2026-10-08).** [The release
+notes](milestones/rings-and-riots-0840.md): clusters 429 (counters put, damage
+dealt), 430 (damage that costs its source), 431 (creature types bid), 432
+(different names), 433 (mana taps watched), 434 (married opponents), 435 (a
+land awakens), 436 (a cast that waits for blood), 437 (a graveyard window by
+type) and 438 (a massacre counted live). Validation: 17,183 passing tests plus
+one expected failure across 995 files. All ten browser flows pass; every
+cluster's four-seat Practice game passed with zero stalls or validator
+refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. The coverage comparisons have no card or ability
+regressions. The top 5,000 goes from 4,517 to 4,524 executable buckets and
+from 9,124 to 9,135 served rows. The fixed top 1,000 has 995/1,000 executable
+buckets and 1,822/1,822 served rows; the top 3,000 has 2,850/3,000 and
+5,622/5,897; the presets 547/553 and 988/993; the supplied corpus 304/310 and
+559/583. Publication status is in release/STATUS-0.84.0.md. Next: clusters
+439–448 toward 0.85.0.
+
 **Development checkpoint after 0.83.0: cluster 438 — A massacre counted live
 (2026-10-08).** [The milestone](milestones/edhrec-swarmyard-438.md): Swarmyard
 Massacre shrinks every other creature by the Insects, Rats, Spiders and

@@ -10,7 +10,16 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.83.0 — Renewals and Returns** brings what a discarded card was
+Version **0.84.0 — Rings and Riots** brings counters put, damage dealt (All
+Will Be One); damage that costs its source (Phyrexian Obliterator); creature
+types bid (Patriarch's Bidding); different names (Eerie Ultimatum); mana taps
+watched (Vorinclex, Voice of Hunger, Treasure Nabber); married opponents
+(Wedding Ring); a land awakens (Nissa, Who Shakes the World's +1); a cast that
+waits for blood (Rakdos, Lord of Riots); a graveyard window by type (Zul
+Ashur, Lich Lord); and a massacre counted live (Swarmyard Massacre) ([release
+notes](docs/milestones/rings-and-riots-0840.md)).
+
+Version 0.83.0 — Renewals and Returns brought what a discarded card was
 (Grab the Prize, Reckless Handling); repeated processes (Ad Nauseam, Grist,
 the Hunger Tide's +1, Sphinx's Tutelage); upkeep payoffs (Twilight Prophet,
 Defense of the Heart); token and death batches (Kambal, Profiteering Mayor,
@@ -418,9 +427,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.83.0 includes Commander rules clusters 109–428, the card menu, the
+Version 0.84.0 includes Commander rules clusters 109–438, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/renewals-and-returns-0830.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/rings-and-riots-0840.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
