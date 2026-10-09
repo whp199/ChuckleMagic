@@ -4756,6 +4756,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         e.amount==='thatMany'&&Number.isFinite(mctx.eventAmount)&&!canChooseDraw(state,controller,mctx.eventAmount))))
         return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
           `[Draw limit] "${original.name}": the optional draw cannot be chosen.`]},preMutations,controller,{...ctx,resolvingCard:card})};
+      // EDHREC cluster 482 — a may that is all "then if …" (Primal Amulet's
+      // transform at four charge counters) is asked only when it is due: its
+      // condition read after what comes before it, and not asked otherwise.
+      if (shape.may.every(e => e.kind === 'conditional' && e.live)) {
+        const preState = applyMutations(state, preMutations, controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true });
+        if (!shape.may.some(e => evaluateCondition(preState, e.condition, controller, findPermanent(preState, original.instanceId)?.card || original)))
+          return { handled: true, state: applyMutations(popStack(state), preMutations, controller, { ...ctx, resolvingCard: card }) };
+      }
       // EDHREC cluster 141 — the number an event-sized may reads, shown with it.
       const effectText = `${mgAbility.effectText || mgAbility.raw || ''}${readsEventAmount(mgAbility) && Number.isFinite(mctx.eventAmount) ? ` (that many: ${mctx.eventAmount})` : ''}${
         // EDHREC cluster 144 (review) — and who "that player" is, in a pod.

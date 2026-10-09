@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster479';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481'] });
+const t = await openTable({ scenario: 'keywords-479-488', fixtures: ['edhrec-gargos-479', 'edhrec-archfiend-480', 'edhrec-madness-life-481', 'edhrec-amulet-482'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -53,5 +53,19 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerLife, 32, '8 life paid with the madness cost');
   console.log("PASS 481a: madness with life — Faithless Looting discards Shadowgrange Archfiend, and the human casts it for {2}{B} and 8 life.");
+
+  // 482a — Primal Amulet with three charge counters: the human's Lightning
+  // Bolt puts the fourth on it, and they choose to transform it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: [{ name: 'Primal Amulet // Primal Wellspring', counters: { charge: 3 } }], mana: { R: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Lightning Bolt")`);
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(p?.kind==='mayGate'&&/Primal Amulet/.test(p.source||''))return true;if(p?.kind==='zoneTarget'||p?.kind==='targeting'||window.__chuckleFlags?.targeting){window.__chuckle.do.zoneTarget?.('AI','ai');return false;}if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 20000, 'the transform offer');
+  await shot('482-primal-amulet');
+  await t.cdp.evaluate('window.__chuckle.do.chooseModes(0);');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Primal Wellspring')`, 'the transform');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!(s.playerBattlefield.find(c => c.name === 'Primal Wellspring').counters || {}).charge, 'the counters removed');
+  console.log('PASS 482a: Primal Amulet — the fourth charge counter comes with Lightning Bolt, and the human transforms it into Primal Wellspring.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

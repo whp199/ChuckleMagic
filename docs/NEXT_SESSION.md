@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.88.0: cluster 482 — A transform at four
+charge counters (2026-10-09).**
+[The milestone](milestones/edhrec-amulet-482.md): Primal Amulet may transform
+once its fourth charge counter is on it, and is asked only then. Top 3,000
+5,633 → 5,636 served rows (2,853 executable, unchanged); top 5,000 9,191 →
+9,194 served rows (4,542 executable, unchanged). 17,425 passing tests plus one
+expected failure across 1,039 files; the browser drive and a four-seat
+Practice game (127 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 483.
+
 **Development checkpoint after 0.88.0: cluster 481 — Madness with more than
 mana (2026-10-09).** [The milestone](milestones/edhrec-madness-life-481.md):
 Shadowgrange Archfiend is cast with madness for {2}{B} and 8 life, and

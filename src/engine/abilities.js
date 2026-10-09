@@ -9612,13 +9612,15 @@ const parseSentence = (sentence, depth = 0) => {
   // it." (Edgar Markov's Coffin), "Then if it has ten or more point counters on
   // it, remove them all and that player loses the game." (Strixhaven Stadium):
   // read live, after the counter this ability just put on it.
-  { const tally = sentence.match(/^[Tt]hen if (?:there are|it has) (\w+) or more ([\w+/-]+) counters on it, remove (?:those counters|them all|all of them)(?:,| and) (.+?)\.?$/);
+  // EDHREC cluster 482 — and "you may remove those counters and transform it"
+  // (Primal Amulet): the whole payoff optional, asked only once it is due.
+  { const tally = sentence.match(/^[Tt]hen if (?:there are|it has) (\w+) or more ([\w+/-]+) counters on it, (you may )?remove (?:those counters|them all|all of them)(?:,| and) (.+?)\.?$/);
     if (tally && Number.isFinite(toCount(tally[1])) && depth < 6) {
-      const then = tally[3].split(/,? and (?=transform|create|that player|you )|, (?=transform|create|that player|you )/i).flatMap(piece =>
+      const then = tally[4].split(/,? and (?=transform|create|that player|you )|, (?=transform|create|that player|you )/i).flatMap(piece =>
         /^transform (?:it|this (?:artifact|creature|enchantment|land|permanent))$/i.test(piece.trim()) ? [{ kind: 'transformSelf', subjectName: 'it', raw: piece.trim() }] : parseSentence(piece.trim(), depth + 1));
       if (then.length && !then.some(a => a.kind === 'unparsed' || (TARGETING_KINDS[a.kind] && a.target)))
         return [{ kind: 'conditional', live: true, condition: { kind: 'selfCountersAtLeast', counterType: tally[2].toLowerCase(), min: toCount(tally[1]) },
-          then: [{ kind: 'removeAllOwnCounters', counterType: tally[2].toLowerCase(), raw: 'remove those counters' }, ...then], raw: sentence }];
+          then: [{ kind: 'removeAllOwnCounters', counterType: tally[2].toLowerCase(), raw: 'remove those counters' }, ...then], ...(tally[3] ? { optional: true } : {}), raw: sentence }];
     } }
   // EDHREC cluster 324 — "Then if it has four or more quest counters on it,
   // draw a card." (Waterbender Ascension): read live, after its counter.
