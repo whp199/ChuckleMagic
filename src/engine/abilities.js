@@ -11180,9 +11180,11 @@ export const parseEffectAtoms = (right) => {
   { const untapMany = wholeText.match(/^untap ((?:up to )?(?:one or two|two|three|four|five|six|\d+)) target ([a-z ,/]+?)\.?$/i);
     const types = untapMany && multiTargetTypes(untapMany[2]);
     if (types) return [{ kind: 'fixedTargets', action: 'untap', ...multiTargetRange(untapMany[1]), types, raw: wholeText }]; }
-  { const tapMany = wholeText.match(/^tap ((?:up to )?(?:one or two|two|three|four|five|six|\d+)) target ([a-z ,/]+?)(\.\s*put a stun counter on each of them)?\.?$/i);
+  // EDHREC cluster 454 — and "They don't untap during their controller's next
+  // untap step." (Tamiyo, Field Researcher's −2), the flag riding each tap.
+  { const tapMany = wholeText.match(/^tap ((?:up to )?(?:one or two|two|three|four|five|six|\d+)) target ([a-z ,/]+?)(\.\s*put a stun counter on each of them)?(\.\s*they don['’]t untap during their controllers?['’]?s? next untap step)?\.?$/i);
     const types = tapMany && multiTargetTypes(tapMany[2]);
-    if (types) return [{ kind: 'fixedTargets', action: 'tap', ...multiTargetRange(tapMany[1]), types, ...(tapMany[3] ? { stun: 1 } : {}), raw: wholeText }]; }
+    if (types) return [{ kind: 'fixedTargets', action: 'tap', ...multiTargetRange(tapMany[1]), types, ...(tapMany[3] ? { stun: 1 } : {}), ...(tapMany[4] ? { skipNextUntap: true } : {}), raw: wholeText }]; }
   // EDHREC cluster 212 — "<effect>. If this spell was cast from exile (was
   // foretold), <effect> instead." (Delayed Blast Fireball): the rider in
   // place of the effect when the cast came that way, else the effect.
@@ -19851,6 +19853,19 @@ export const untapTargetsSpec = (ability) => {
     hint: `${e.min === 0 ? 'up to ' : ''}${e.max} ${e.types.map(t => `${t}s`).join(' or ')}`, legal: admits };
 };
 
+// EDHREC cluster 454 — and a tap of several targets on an activation (Tamiyo,
+// Field Researcher's −2, "up to two target nonland permanents", each kept
+// tapped through its controller's next untap step).
+export const tapTargetsSpec = (ability) => {
+  const e = ['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets' &&
+    ability.effects[0].action === 'tap' && !ability.effects[0].stun ? ability.effects[0] : null;
+  if (!e) return null;
+  const admits = (card, statics) => { const line = effectiveTypeLine(card, statics); return e.types.some(t => t === 'permanent' ||
+    (t === 'nonland permanent' ? !/\bland\b/i.test(line) : new RegExp(`\\b${t}\\b`, 'i').test(line))); };
+  return { zone: 'battlefield', min: e.min, max: e.max, tapping: true,
+    hint: `${e.min === 0 ? 'up to ' : ''}${e.max} ${e.types.map(t => `${t}s`).join(' or ')}`, legal: admits };
+};
+
 // EDHREC cluster 313 — Tataru Taru offers a draw to the opponent it targets.
 export const offeredDrawPlayerSpec = ability => (ability?.effects || []).some(x => x.kind === 'offeredDraw')
   ? { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false } : null;
@@ -19890,6 +19905,7 @@ export const triggerTargetSpec = (ability, source = null) => {
   if(counterStorageShape(ability)?.kind==='moveSelfCounters')return {hint:'creature',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
   const distribute = distributeCountersSpec(ability); if (distribute) return distribute;
   const untapping = untapTargetsSpec(ability); if (untapping) return untapping;
+  const tapping = tapTargetsSpec(ability); if (tapping) return tapping;
   const copy = targetedCopySpec(ability); if (copy) return copy;
   const drawAfter=drawAfterTargetSpec(ability);if(drawAfter)return drawAfter;
   const reveal=revealedHandTargetSpec(ability);if(reveal)return reveal;
@@ -22296,7 +22312,7 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 334 — an untap of several targets (Tezzeret the Seeker).
         if(e.action==='untap'&&targetIds.length)out.push(...targetIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:false})));
         // EDHREC cluster 317 — a mode's taps (Amazing Acrobatics).
-        if(e.action==='tap'&&!e.stun&&targetIds.length)out.push(...targetIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:true})));
+        if(e.action==='tap'&&!e.stun&&targetIds.length)out.push(...targetIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:true,...(e.skipNextUntap?{skipNextUntap:true}:{})})));
         break;
       case 'targetGrant':
         // EDHREC cluster 333 — The Black Gate: a player with the most life,

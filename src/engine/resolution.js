@@ -3411,7 +3411,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // puts a stun counter on each as well.
       // EDHREC cluster 334 — an untap of several targets.
       : fixedTargets.action==='untap' ? ids.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:false}))
-      : fixedTargets.action==='tap' ? ids.flatMap(cardId=>[{type:'TAP_UNTAP_CARD',cardId,tapped:true},
+      // EDHREC cluster 454 — and kept tapped through the next untap step (Tamiyo's −2).
+      : fixedTargets.action==='tap' ? ids.flatMap(cardId=>[{type:'TAP_UNTAP_CARD',cardId,tapped:true,...(fixedTargets.skipNextUntap?{skipNextUntap:true}:{})},
         ...(fixedTargets.stun?[{type:'ADD_COUNTER',cardId,amount:fixedTargets.stun,counterType:'stun'}]:[])])
       // EDHREC cluster 331 — Deepglow Skate: each kind of counter on each target, doubled.
       : fixedTargets.action==='doubleCounters' ? ids.flatMap(cardId=>Object.entries(normalizeCounters(findPermanent(state,cardId)?.card||{}))

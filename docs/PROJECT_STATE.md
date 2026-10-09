@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.85.0: cluster 454 — Taps that hold
+(2026-10-09).** [The milestone](milestones/edhrec-tamiyo-454.md): Tamiyo,
+Field Researcher's −2 taps two nonland permanents that don't untap during
+their controller's next untap step. Top 3,000 5,627 → 5,628 served rows (2,852
+executable, unchanged); top 5,000 9,155 → 9,156 served rows (4,531 executable,
+unchanged). 17,255 passing tests plus one expected failure across 1,011 files;
+the browser drive and a four-seat Practice game (135 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 455.
+
 **Development checkpoint after 0.85.0: cluster 453 — A look at a random card
 (2026-10-09).** [The milestone](milestones/edhrec-bauble-453.md): Urza's
 Bauble shows its controller a card at random in a player's hand and draws a

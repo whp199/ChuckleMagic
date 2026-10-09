@@ -369,6 +369,16 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     const ids=pool.sort((a,b)=>permanentValue(b.card,statics)-permanentValue(a.card,statics)).slice(0,zoneSpec.max).map(x=>x.card.instanceId);
     return {targetCardIds:ids,targetCardId:ids[0]};
   }
+  // EDHREC cluster 454 — a tap of several targets (Tamiyo, Field
+  // Researcher's −2): the opponents' untapped permanents, the most valuable
+  // first; with none to tap there is nothing to activate it for.
+  if(zoneSpec?.tapping){
+    const statics=staticsMap||computeStatics(state);
+    const pool=legalSequencedTargets(state,zoneSpec,source,seat,statics).filter(x=>x.seat!==seat&&!x.card.tapped);
+    if(!pool.length)return null;
+    const ids=pool.sort((a,b)=>permanentValue(b.card,statics)-permanentValue(a.card,statics)).slice(0,zoneSpec.max).map(x=>x.card.instanceId);
+    return {targetCardIds:ids,targetCardId:ids[0]};
+  }
   if(zoneSpec?.max>1&&zoneSpec.ownSideOnly){
     const statics=staticsMap||computeStatics(state);
     const pool=legalSequencedTargets(state,zoneSpec,source,seat,statics);
