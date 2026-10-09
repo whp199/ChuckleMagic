@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.87.0: cluster 475 — Sacrifice, then draw
+(2026-10-09).** [The milestone](milestones/edhrec-gitrog-475.md): Thalia and
+The Gitrog Monster's controller sacrifices a creature or land as it attacks,
+then draws a card. Top 3,000 unchanged; top 5,000 9,184 → 9,185 served rows
+(4,540 executable, unchanged). 17,388 passing tests plus one expected failure
+across 1,032 files; the browser drive and a four-seat Practice game (171
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 476.
+
 **Development checkpoint after 0.87.0: cluster 474 — A creature made a
 Treasure (2026-10-09).** [The milestone](milestones/edhrec-treasure-474.md):
 Vraska, Betrayal's Sting's −2 turns a creature into a Treasure that loses its

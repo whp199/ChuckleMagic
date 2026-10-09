@@ -9728,6 +9728,12 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 143 — "You get an emblem with "…"": taken only when the
   // engine reads the quote (quotedEmblemServed); otherwise the enactor's.
   // EDHREC cluster 336 — or an opponent's: one aimed ("target opponent gets"), or each opponent's.
+  // EDHREC cluster 475 — Thalia and The Gitrog Monster's attack: "sacrifice a
+  // creature or land, then draw a card" — one of its controller's own, of
+  // either type, then the draw (drawn whether or not one was sacrificed).
+  { const own = sentence.trim().match(/^sacrifice an? (land|creature|artifact|enchantment)(?: or (land|creature|artifact|enchantment))?, then draw (a card|two cards)\.?$/i);
+    if (own) return [{ kind: 'keepSacrifice', sacrifice: 1, filter: own[2] ? `${own[1].toLowerCase()} or ${own[2].toLowerCase()}` : own[1].toLowerCase(), scope: 'own', raw: sentence },
+      { kind: 'draw', amount: /^two/i.test(own[3]) ? 2 : 1, who: 'you', raw: sentence }]; }
   // EDHREC cluster 473 — Nissa, Ascended Animist's −7: "Until end of turn,
   // creatures you control get +1/+1 for each Forest you control and gain
   // trample." The count read as it resolves, then the grant.
@@ -18184,6 +18190,20 @@ export const isTransformRider = m => m?.type === 'TRANSFORM' && typeof m.cardId 
   (m.enteredAt === null || Number.isFinite(m.enteredAt)) && Number.isInteger(m.count) && m.count >= 0 &&
   Object.keys(m).every(k => ['type', 'cardId', 'enteredAt', 'count'].includes(k));
 
+// EDHREC cluster 475 — its controller's own sacrifice, then a draw (Thalia
+// and The Gitrog Monster): the walk's sacrifice, the draw as its `after`.
+export const ownSacrificeThenDrawShape = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length < 2 || effects[0].kind !== 'keepSacrifice' || effects[0].scope !== 'own') return null;
+  const post = effects.slice(1);
+  return post.every(e => e.kind === 'draw' && Number.isInteger(e.amount) && (!e.who || e.who === 'you')) ? { ks: effects[0], post } : null;
+};
+
+// EDHREC cluster 475 — and a draw after its own sacrifice (Thalia and The
+// Gitrog Monster's): one or two cards for one seat, and nothing else.
+export const isOwnDrawRider = m => m?.type === 'DRAW_CARDS' && typeof m.controller === 'string' && Number.isInteger(m.amount) && m.amount >= 1 && m.amount <= 2 &&
+  Object.keys(m).every(k => ['type', 'controller', 'amount'].includes(k));
+
 export const soleKeepSacrifice = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1 || effects[0].kind !== 'keepSacrifice') return null;
@@ -19813,6 +19833,8 @@ export const decisionServedTrigger = (ability) => {
   // "dead" and the baseline falsely drops (the Q2/Q4 trap).
   if (soleMayGateShape(ability)) return true;
   if (soleKeepSacrifice(ability)) return true;
+  // EDHREC cluster 475 — and its own sacrifice, then a draw (Thalia and The Gitrog Monster).
+  if (ability?.kind === 'triggered' && ownSacrificeThenDrawShape(ability)) return true;
   if (soleHandPeekPick(ability)) return true;
   if (solePunisher(ability)) return true;
   if (soleChooseDestroy(ability)) return true;

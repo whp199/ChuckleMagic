@@ -190,7 +190,7 @@ import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginLookCastResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast, beginCastTopOrBurn } from './resolutionCast';
 import { awakenLandNow } from './awaken';
 import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
-import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, subjectBackReference } from './abilities';
+import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, isOwnDrawRider, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
 import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
@@ -219,7 +219,7 @@ import {
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, chosenColorProtectionWithRiders, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
-  soleKeepSacrifice, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
+  soleKeepSacrifice, ownSacrificeThenDrawShape, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
@@ -996,7 +996,7 @@ const keepSacrificeShapeOf = (request) => {
     ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 }),
     // EDHREC cluster 136 — Kefka's transform after the edict: TRANSFORM
     // riders only, at most four; anything else a request carries is dropped.
-    ...(Array.isArray(src?.after) && src.after.length <= 4 && src.after.every(isTransformRider) ? { after: src.after } : {}),
+    ...(Array.isArray(src?.after) && src.after.length <= 4 && src.after.every(m => isTransformRider(m) || isOwnDrawRider(m)) ? { after: src.after } : {}),
     // EDHREC cluster 139 — Rise of the Witch-king's return after the edict.
     ...(validReturnAfter(src?.returnAfter) ? { returnAfter: validReturnAfter(src.returnAfter) } : {})
   };
@@ -1030,7 +1030,7 @@ export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) =>
   // 0.6.7 M2 — Archfiend's picks what stays; "sacrifices a creature of their
   // choice" picks what goes, and reading one as the other sacrifices the board.
   const doomed = Number.isFinite(req.sacrifice) ? pool.filter(c => picked.has(c.instanceId)) : pool.filter(c => !picked.has(c.instanceId));
-  const after = Array.isArray(req.payload?.after) && req.payload.after.length <= 4 && req.payload.after.every(isTransformRider) ? req.payload.after : [];
+  const after = Array.isArray(req.payload?.after) && req.payload.after.length <= 4 && req.payload.after.every(m => isTransformRider(m) || isOwnDrawRider(m)) ? req.payload.after : [];
   // EDHREC cluster 139 — the return after the edict reads what its controller sacrificed.
   const spellController = isSeatId(req.payload?.controller) ? req.payload.controller : 'player';
   const muts = [...(doomed.length ? edictWithReturn(doomed.map(c => ({ cardId: c.instanceId })), { after, returnAfter: req.payload?.returnAfter }, spellController, req.sourceCardName)
@@ -4878,7 +4878,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       controller, subjectController:item.triggerContext.subjectController,
       subject:item.triggerContext.subject || card.originalCard, state, ...item.triggerContext.payload
     });
-    const ksAbility = abilities.find(a => soleKeepSacrifice(a));
+    // EDHREC cluster 475 — or its own sacrifice, then a draw (Thalia and The Gitrog Monster).
+    const thenDraw = abilities.map(a => ownSacrificeThenDrawShape(a)).find(Boolean) || null;
+    const ksAbility = abilities.find(a => soleKeepSacrifice(a)) || (thenDraw ? { ...abilities.find(a => ownSacrificeThenDrawShape(a)), effects: [thenDraw.ks] } : null);
     if (ksAbility) {
       // EDHREC cluster 153 — "sacrifice that many permanents" (Phyrexian
       // Negator): the number the event carried (the damage it was dealt).
@@ -4891,7 +4893,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           : printedKs;
       // 0.6.7 M2 — the shared pool answer, and the filter is not always
       // `creature`: Earth-Cult Elemental says `permanent`.
-      const shape = { ...ks, filter: ks.filter || 'creature', ...(ks.another && card.originalCard?.instanceId ? { exceptId: card.originalCard.instanceId } : {}) };
+      const shape = { ...ks, filter: ks.filter || 'creature', ...(ks.another && card.originalCard?.instanceId ? { exceptId: card.originalCard.instanceId } : {}),
+        ...(thenDraw && !abilities.some(a => soleKeepSacrifice(a)) ? { after: toMutations({ effects: thenDraw.post }, { controller, sourceCard: card.originalCard, state }) } : {}) };
       const sourceCardName = card.originalCard.name;
       // The PRINTED SUBJECT decides who answers — see the note above
       // `KEEP_SACRIFICE_KEY` for why it is read here and not off the atom's
