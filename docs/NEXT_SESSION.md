@@ -5,6 +5,23 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.86.0 — Mazes and Mutineers (2026-10-09).** [The release
+notes](milestones/mazes-and-mutineers-0860.md): clusters 449 (returning itself
+as a cost), 450 (revolt), 451 (Gates with different names), 452 (protection
+for an enchantment), 453 (a look at a random card), 454 (taps that hold), 455
+(flash by colour), 456 (discard, then draw eight), 457 (kept by a tap) and 458
+(exiled for a Salamander). Validation: 17,274 passing tests plus one expected
+failure across 1,015 files. All ten browser flows pass; every cluster's
+four-seat Practice game passed with zero stalls or validator refusals. Lint
+has no errors and one existing hook warning; build and included-precon checks
+pass. The coverage comparisons have no card or ability regressions. The top
+5,000 goes from 4,529 to 4,532 executable buckets and from 9,151 to 9,159
+served rows. The fixed top 1,000 has 995/1,000 executable buckets and
+1,822/1,822 served rows; the top 3,000 has 2,852/3,000 and 5,628/5,896; the
+presets 547/553 and 988/993; the supplied corpus 304/310 and 560/583.
+Publication status is in release/STATUS-0.86.0.md. Next: clusters 459–468
+toward 0.87.0.
+
 **Development checkpoint after 0.85.0: cluster 458 — Exiled for a Salamander
 (2026-10-09).** [The milestone](milestones/edhrec-mutineer-458.md): Amphin
 Mutineer's entry exiles a non-Salamander creature, and its controller creates

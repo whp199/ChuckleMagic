@@ -10,7 +10,16 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.85.0 — Walls and Wins** brings graveyards shuffled back (Perpetual
+Version **0.86.0 — Mazes and Mutineers** brings returning itself as a cost
+(Shigeki, Jukai Visionary); revolt (Fatal Push); Gates with different names
+(Maze's End); protection for an enchantment (Alseid of Life's Bounty); a look
+at a random card (Urza's Bauble); taps that hold (Tamiyo, Field Researcher's
+−2); flash by colour (Yeva, Nature's Herald); discard, then draw eight (Blood
+for the Blood God!); kept by a tap (Command Bridge); and exiled for a
+Salamander (Amphin Mutineer) ([release
+notes](docs/milestones/mazes-and-mutineers-0860.md)).
+
+Version 0.85.0 — Walls and Wins brought graveyards shuffled back (Perpetual
 Timepiece); blockers' own triggers (Wall of Frost, Shield Sphere); damage
 dealt to you (Darien, King of Kjeldor, Dissipation Field); artifacts to an
 opponent's graveyard (Viridian Revel); expend (Wandertale Mentor, Trailtracker
@@ -437,9 +446,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.85.0 includes Commander rules clusters 109–448, the card menu, the
+Version 0.86.0 includes Commander rules clusters 109–458, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/walls-and-wins-0850.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/mazes-and-mutineers-0860.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
