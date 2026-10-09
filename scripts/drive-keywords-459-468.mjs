@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster459';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462', 'edhrec-keyword-choice-463', 'edhrec-brainstone-464', 'edhrec-beacon-465', 'edhrec-exalted-466', 'edhrec-nursery-467'] });
+const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462', 'edhrec-keyword-choice-463', 'edhrec-brainstone-464', 'edhrec-beacon-465', 'edhrec-exalted-466', 'edhrec-nursery-467', 'edhrec-satsuki-468'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -141,5 +141,18 @@ try {
     'the Treefolk and the Forest, not the Bears');
   await shot('467-sapling-nursery');
   console.log('PASS 467a: Sapling Nursery — exiled, it makes the human\'s Treefolk Harbinger and Forest indestructible, not their Grizzly Bears.');
+
+  // 468a — Satsuki, the Living Lore: the human taps it, History of Benalia
+  // gets its second lore counter, and chapter II makes a Knight.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Satsuki, the Living Lore', { name: 'History of Benalia', counters: { lore: 1 } }], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`activate("Satsuki, the Living Lore")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>/Knight/.test(c.name||''))`, 'the chapter');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([(s.playerBattlefield.find(c => c.name === 'History of Benalia').counters || {}).lore, s.playerBattlefield.filter(c => /Knight/.test(c.name || '')).length], [2, 1],
+    'a second lore counter, and one Knight');
+  await shot('468-satsuki');
+  console.log('PASS 468a: Satsuki, the Living Lore — the human puts a lore counter on History of Benalia, and chapter II makes a Knight.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -18013,7 +18013,8 @@ const counterSweepOf = target => {
   // EDHREC cluster 185 — and "legendary" (Aerith Gainsborough's "each
   // legendary creature you control"), a type-line word the emitter matches.
   // EDHREC cluster 382 — and the artifact subtypes a sweep names (Iron Spider's Vehicles).
-  const cardTypes=['permanent','artifact','creature','enchantment','planeswalker','land','battle','legendary','vehicle','equipment'];
+  // EDHREC cluster 468 — and Sagas (Satsuki, the Living Lore's lore counters).
+  const cardTypes=['permanent','artifact','creature','enchantment','planeswalker','land','battle','legendary','vehicle','equipment','saga'];
   // EDHREC cluster 175 — "each attacking creature you control" (Drana).
   const attackingQ=/^attacking /i.test(m[2]);
   const bare=attackingQ?m[2].replace(/^attacking /i,''):m[2];

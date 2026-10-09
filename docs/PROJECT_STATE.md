@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.86.0: cluster 468 — Lore for each Saga
+(2026-10-09).** [The milestone](milestones/edhrec-satsuki-468.md): Satsuki,
+the Living Lore puts a lore counter on each Saga its controller controls, and
+each triggers that Saga's chapter. Top 3,000 unchanged; top 5,000 9,173 →
+9,174 served rows (4,539 executable, unchanged). 17,337 passing tests plus one
+expected failure across 1,025 files; the browser drive and a four-seat
+Practice game (205 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: release 0.87.0.
+
 **Development checkpoint after 0.86.0: cluster 467 — Treefolk and Forests
 (2026-10-09).** [The milestone](milestones/edhrec-nursery-467.md): Sapling
 Nursery makes its controller's Treefolk and Forests indestructible until end
