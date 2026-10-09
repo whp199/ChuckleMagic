@@ -731,8 +731,10 @@ const observesDraw = (listener, listenerController, event, state) => {
   // Bowmasters' draw-step exception) is asked the matcher's question here:
   // an observer that says yes when no ability matches stacks a phantom
   // trigger for the enactor, which is the over-fire this bus exists to stop.
+  // EDHREC cluster 434 — and Wedding Ring's married opponent, on their turn.
   if (compileAbilities(listener).some(a => a.drawOrdinal || a.entersOrOpponentDraw || a.opponentSecondEvent ||
-    /^whenever you draw your first card during each of your draw steps$/i.test(a.trigger || ''))) return matchTriggeredAbilities(listener, 'draw', {
+    /^whenever you draw your first card during each of your draw steps$/i.test(a.trigger || '') ||
+    /^whenever an opponent who controls an artifact named .+? draws a card during their turn$/i.test(a.trigger || ''))) return matchTriggeredAbilities(listener, 'draw', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state, ...event.payload
   }).length > 0;
   // EDHREC — EVERY draw clause on the card, not the first: Sheoldred, the

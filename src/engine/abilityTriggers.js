@@ -408,6 +408,10 @@ export const triggerEventsOf = (condition) => {
   // EDHREC cluster 396 — "Whenever you copy an instant spell" (Kalamax).
   if(/^whenever you copy an? (?:instant|sorcery|instant or sorcery) spell$/i.test(text))return ['spellCopied'];
   if(/^whenever you create or sacrifice a token$/i.test(text))return ['tokenCreated','sacrificed'];
+  // EDHREC cluster 434 — Wedding Ring: an opponent who controls an artifact
+  // with that name, drawing or gaining life on their own turn.
+  { const ring = /^whenever an opponent who controls an artifact named .+? (draws a card|gains life) during their turn$/i.exec(text);
+    if (ring) return [/^draws/i.test(ring[1]) ? 'draw' : 'lifeGained']; }
   // EDHREC cluster 429 — All Will Be One: counters its controller puts on a
   // permanent, or on a player (playerCountersPlaced, mutations.js).
   if (/^whenever you put one or more counters on a permanent or player$/i.test(text)) return ['countersPlaced', 'playerCountersPlaced'];
@@ -802,6 +806,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (ability.exertGate && card?.exertedThisTurn) return false;
 
   const { controller, subjectController, subject } = ctx;
+  // EDHREC cluster 434 — Wedding Ring: the drawing or gaining player is an
+  // opponent, it is their turn, and they control an artifact of that name.
+  { const ring = /^whenever an opponent who controls an artifact named (.+?) (?:draws a card|gains life) during their turn$/i.exec(ability.trigger || '');
+    if (ring) {
+      if (!subjectController || subjectController === controller || ctx.state?.activePlayer !== subjectController) return false;
+      return (ctx.state?.[`${subjectController}Battlefield`] || []).some(c => !c.phasedOut && c.name === ring[1] && /\bartifact\b/i.test(c.typeLine || ''));
+    } }
   // EDHREC cluster 252 — a blocker blocking THIS creature (the block event's
   // attacker): flanking's only when the blocker lacks flanking.
   if (eventType === 'block' && /^whenever (?:a creature without flanking blocks this creature|this creature becomes blocked by a creature)$/i.test(ability.trigger || '')) {

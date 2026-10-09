@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster429';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431', 'edhrec-distinct-432', 'edhrec-mana-taps-433'] });
+const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431', 'edhrec-distinct-432', 'edhrec-mana-taps-433', 'edhrec-wedding-434'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -85,5 +85,18 @@ try {
   assert.deepEqual(s.playerBattlefield.filter(c => c.name === 'Forest').map(c => [c.tapped, c.skipNextUntap]), [[true, true], [true, true]], 'both Forests locked');
   await shot('433-vorinclex');
   console.log("PASS 433a: Vorinclex, Voice of Hunger — the human's two Forests tapped for Grizzly Bears don't untap during their next untap step.");
+
+  // 434a — Wedding Ring: on AI's turn the human's Swords to Plowshares exiles
+  // AI's Hill Giant; AI, married, gains 3 life, and so does the human.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Swords to Plowshares'], battlefield: ['Wedding Ring'], mana: { W: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: ['Wedding Ring', 'Hill Giant'] } });
+  await t.act(`cast("Swords to Plowshares")`);
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Hill Giant')&&s.playerLife===43`, 'the shared life');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiLife, s.playerLife], [43, 43], 'AI gains 3; the human gains that much');
+  await shot('434-wedding-ring');
+  console.log("PASS 434a: Wedding Ring — on AI's turn AI gains 3 life from Swords to Plowshares, and the human gains that much.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

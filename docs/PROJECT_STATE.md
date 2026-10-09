@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.83.0: cluster 434 — Married opponents
+(2026-10-08).** [The milestone](milestones/edhrec-wedding-434.md): Wedding
+Ring draws and gains life alongside a married opponent on their turn. Top
+3,000 5,617 → 5,619 served rows (2,848 executable, unchanged); top 5,000 9,130
+→ 9,132 served rows (4,522 executable, unchanged). 17,170 passing tests plus
+one expected failure across 991 files; the browser drive and a four-seat
+Practice game (123 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 435.
+
 **Development checkpoint after 0.83.0: cluster 433 — Mana taps watched
 (2026-10-08).** [The milestone](milestones/edhrec-mana-taps-433.md):
 Vorinclex, Voice of Hunger and Treasure Nabber watch an opponent's mana taps.
