@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster449';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452', 'edhrec-bauble-453', 'edhrec-tamiyo-454', 'edhrec-yeva-455', 'edhrec-blood-456', 'edhrec-bridge-457'] });
+const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452', 'edhrec-bauble-453', 'edhrec-tamiyo-454', 'edhrec-yeva-455', 'edhrec-blood-456', 'edhrec-bridge-457', 'edhrec-mutineer-458'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -149,5 +149,20 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([!!s.playerBattlefield.find(c => c.name === 'Command Bridge'), s.playerBattlefield.find(c => c.name === 'Sol Ring').tapped], [true, false], 'the Bridge kept; the Ring untouched');
   console.log("PASS 457a: Command Bridge — the human taps their Forest to keep it.");
+
+  // 458a — Amphin Mutineer: the human casts it, its entry exiles AI's Hill
+  // Giant, and AI creates a 4/3 blue Salamander Warrior.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Amphin Mutineer'], battlefield: [], mana: { U: 2, C: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act(`cast("Amphin Mutineer")`);
+  await t.progress(`p?.kind==='targeting'||p?.kind==='zoneTarget'||!!s.pendingZoneTarget`, 'the entry target');
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Hill Giant')&&s.aiBattlefield.some(c=>c.isToken)`, 'the exile and the token');
+  s = await t.raw(); t.noFallback(s);
+  { const token = s.aiBattlefield.find(c => c.isToken);
+    assert.deepEqual([token.name, Number(token.power), Number(token.toughness)], ['Salamander Warrior Token', 4, 3], "AI's 4/3 Salamander Warrior"); }
+  await shot('458-amphin-mutineer');
+  console.log("PASS 458a: Amphin Mutineer — its entry exiles AI's Hill Giant, and AI creates a 4/3 Salamander Warrior.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

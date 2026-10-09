@@ -5288,8 +5288,9 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 120 — Solitude's entry: "exile up to one other target
   // creature" — the same exile, choosing none legal, never the source.
   {
-    re: /^exile up to one (other )?target (creature|artifact|enchantment|planeswalker|nonland permanent)\.?$/i,
-    build: (m) => ({ kind: 'exileTarget', target: `${m[1] ? 'another ' : ''}${m[2].toLowerCase()}`, targetMin: 0 })
+    // EDHREC cluster 458 — and "non-<type>" (Amphin Mutineer's "non-Salamander creature").
+    re: /^exile up to one (other )?target (non-[A-Z][a-z]+ )?(creature|artifact|enchantment|planeswalker|nonland permanent)\.?$/i,
+    build: (m) => ({ kind: 'exileTarget', target: `${m[1] ? 'another ' : ''}${m[2] || ''}${m[3].toLowerCase()}`, targetMin: 0 })
   },
   {
     re: /^exile target (.+?)\.?$/i,

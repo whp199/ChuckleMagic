@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.85.0: cluster 458 — Exiled for a Salamander
+(2026-10-09).** [The milestone](milestones/edhrec-mutineer-458.md): Amphin
+Mutineer's entry exiles a non-Salamander creature, and its controller creates
+a 4/3 Salamander Warrior. Top 3,000 unchanged; top 5,000 9,158 → 9,159 served
+rows (4,532 executable, unchanged). 17,274 passing tests plus one expected
+failure across 1,015 files; the browser drive and a four-seat Practice game
+(114 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: release 0.86.0.
+
 **Development checkpoint after 0.85.0: cluster 457 — Kept by a tap
 (2026-10-09).** [The milestone](milestones/edhrec-bridge-457.md): Command
 Bridge is kept when its controller taps an untapped permanent they control,
