@@ -11877,6 +11877,12 @@ export const parseEffectAtoms = (right) => {
       const first = parseEffectAtoms(createThenPut[1]), second = parseEffectAtoms(createThenPut[2]);
       if (first.length === 1 && first[0].kind === 'token' && second.length === 1 && second[0].kind !== 'unparsed') return [{ ...first[0], raw: wholeText }, { ...second[0], raw: wholeText }];
     } }
+  // EDHREC cluster 478 — Brimaz, King of Oreskos's block: "create a 1/1 white
+  // Cat Soldier creature token with vigilance that's blocking that creature" —
+  // the creature the trigger's blocker blocks (engine/tokenEntry.js).
+  { const blocker = wholeText.match(/^(create an? .+? creature token(?: with [^.]+?)?) that['’]s blocking that creature\.?$/i);
+    const token = blocker && parseTokenSpec(blocker[1]);
+    if (token?.kind === 'token' && token.amount === 1) return [{ ...token, blockingThat: true, raw: wholeText }]; }
   // EDHREC cluster 286 — and untapped ("with vigilance that's attacking",
   // Brimaz, Parhelion II: the trigger's defender is only the default, so a
   // human controller chooses, CR 508.4), and "attacking that player" (Soaring
@@ -23500,6 +23506,8 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 286 — "attacking that player" names it outright.
           ...(e.attacking ? { attacking: true, ...(typeof ctx.defender === 'string' && liveSeats(state || {}).includes(ctx.defender) ? { [e.thatPlayer ? 'defender' : 'defaultDefender']: ctx.defender } : {}) } : {}),
           ...(e.mustAttackThisCombat ? { mustAttackThisCombat: true } : {}),
+          // EDHREC cluster 478 — blocking the creature the trigger's blocker blocks (Brimaz).
+          ...(e.blockingThat && ctx.blockedAttackerId ? { blockingAttackerId: ctx.blockedAttackerId } : {}),
           ...(e.tapped ? { tapped: true } : {}),
           ...(e.delayedDeparture ? {delayedDeparture:{...e.delayedDeparture,sourceName:sourceCard?.name||'Mobilize'}} : {}),
           // A printed token name ("… token named Koma's Coil") wins over the

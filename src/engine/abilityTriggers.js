@@ -446,6 +446,9 @@ export const triggerEventsOf = (condition) => {
   // blocks" (Shield Sphere) and "… blocks a creature" (Wall of Frost), one
   // event per blocker when blocks are declared (combatDeclarations.js).
   if (/^whenever this creature blocks(?: a creature)?$/i.test(text)) return ['block'];
+  // EDHREC cluster 478 — and by its name ("Whenever Brimaz blocks a creature").
+  { const named = String(text).match(/^[Ww]henever ([A-Z][^,]*?) blocks(?: a creature)?$/);
+    if (named && !/^(?:A|An|Another|Each|One)\b/.test(named[1])) return ['block']; }
   // EDHREC cluster 252 — bushido: "Whenever this creature blocks or becomes blocked".
   if (/^whenever (?:this creature|[^,]+?) blocks or becomes blocked$/i.test(text)) return ['block', 'becomesBlocked'];
   // EDHREC cluster 125 — Giggling Skitterspike: "Whenever this creature

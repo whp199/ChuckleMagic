@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.87.0: cluster 478 — A token that enters
+blocking (2026-10-09).** [The milestone](milestones/edhrec-brimaz-478.md):
+Brimaz, King of Oreskos makes a Cat Soldier token that enters blocking the
+creature Brimaz blocks. Top 3,000 unchanged; top 5,000 9,188 → 9,189 served
+rows (4,541 executable, unchanged). 17,403 passing tests plus one expected
+failure across 1,035 files; the browser drive and a four-seat Practice game
+(287 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: release 0.88.0.
+
 **Development checkpoint after 0.87.0: cluster 477 — A new hand every draw
 step (2026-10-09).** [The milestone](milestones/edhrec-puzzle-477.md):
 Teferi's Puzzle Box puts each player's hand on the bottom of their library on

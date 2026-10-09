@@ -17,7 +17,7 @@ import {attackingDefenders,attackingAnswer,validAttackingDefender,defaultAttacki
 
 const countOf=recipe=>Math.max(0,Math.ceil(Number(recipe.amount??1)||0));
 const battlefieldKeys=state=>seatsOf(state).map(side=>zoneKey(side,'Battlefield'));
-const riders=['tapped','attacking','defender','chooseDefender','defaultDefender','atNextEndStep','delayedDeparture','grantedKeywords','temporaryKeywords','permanentKeywords','mustAttackSeat'];
+const riders=['tapped','attacking','defender','chooseDefender','defaultDefender','atNextEndStep','delayedDeparture','grantedKeywords','temporaryKeywords','permanentKeywords','mustAttackSeat','blockingAttackerId'];
 const contextOf=ctx=>({...entryTransactionContext(ctx),castEntry:false});
 const transaction=(payload,controller,answerKey,ctx)=>({resumeKey:'tokenEntry',payload,controller,answerKey,
  context:contextOf(ctx),eligibleHosts:payload.eligibleHosts});
@@ -163,6 +163,17 @@ export const completeTokenCreation=(state,data,ctx={})=>{
   if(recipe.attacking)card=withAttackingDefender(next,card,arrival.controller,arrival.defender);
   // EDHREC cluster 63 — "attacks this combat if able" (Legion Warboss's token).
   if(recipe.mustAttackThisCombat)card={...card,mustAttackThisTurn:true};
+  // EDHREC cluster 478 — a token that enters blocking (Brimaz): it blocks the
+  // attacker if that creature is still attacking, never declared as a blocker
+  // (no block trigger, CR 509.1), last in the attacker's damage order.
+  if(recipe.blockingAttackerId&&/\bcreature\b/i.test(card.typeLine||'')){
+   const attacker=allOf(next,'Battlefield').find(c=>c.instanceId===recipe.blockingAttackerId&&c.attacking&&!c.phasedOut);
+   if(attacker){
+    card={...card,blocking:attacker.instanceId};
+    for(const seat of seatsOf(next)){const k=zoneKey(seat,'Battlefield');
+     if((next[k]||[]).some(c=>c.instanceId===attacker.instanceId))next={...next,[k]:next[k].map(c=>c.instanceId===attacker.instanceId?{...c,blockedBy:[...(c.blockedBy||[]),card.instanceId]}:c)};}
+   }
+  }
   // EDHREC cluster 218 — encore's "attacks that opponent this turn if able".
   if(recipe.mustAttackSeat)card={...card,mustAttackThisTurn:true,mustAttackSeat:recipe.mustAttackSeat};
   card={...card,counters:Object.keys(card.counters||{}).length?card.counters:0,

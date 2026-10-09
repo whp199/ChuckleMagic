@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster469';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472', 'edhrec-compleated-473', 'edhrec-treasure-474', 'edhrec-gitrog-475', 'edhrec-saga-476', 'edhrec-puzzle-477'] });
+const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471', 'edhrec-kalitas-472', 'edhrec-compleated-473', 'edhrec-treasure-474', 'edhrec-gitrog-475', 'edhrec-saga-476', 'edhrec-puzzle-477', 'edhrec-brimaz-478'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -131,5 +131,19 @@ try {
     'three new cards; the old hand at the bottom');
   await shot('477-puzzle-box');
   console.log("PASS 477a: Teferi's Puzzle Box — on the human's draw step their hand goes to the bottom and they draw as many.");
+
+  // 478a — Brimaz, King of Oreskos: the human blocks AI's attacking Craw Wurm
+  // with Brimaz, and a Cat Soldier token enters blocking it too.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Brimaz, King of Oreskos'], library: Array(8).fill('Plains') },
+    { phase: 'declareBlockers', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [{ name: 'Craw Wurm', attacking: 'player', tapped: true }] } });
+  await t.cdp.evaluate("window.__chuckle.do.block('Brimaz, King of Oreskos','Craw Wurm');");
+  await t.cdp.evaluate("const b=[...document.querySelectorAll('button')].find(b=>/Confirm Blocks|Declare Blockers/i.test(b.textContent)&&!b.disabled);if(b)b.click();return b?.textContent||null;");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Cat Soldier/.test(c.typeLine||c.name||'')&&c.blocking)`, 'the Cat');
+  s = await t.raw(); t.noFallback(s);
+  const wurm = s.aiBattlefield.find(c => c.name === 'Craw Wurm');
+  assert.equal((wurm?.blockedBy || []).length, 2, 'Brimaz and the Cat Soldier both block the Wurm');
+  await shot('478-brimaz');
+  console.log("PASS 478a: Brimaz, King of Oreskos — blocking AI's Craw Wurm, Brimaz makes a Cat Soldier that blocks it too.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
