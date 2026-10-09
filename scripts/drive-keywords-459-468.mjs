@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster459';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459'] });
+const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -29,5 +29,17 @@ try {
   assert.ok(s.playerBattlefield.some(c => c.name === 'Forest'), 'Rampant Growth fetched a Forest on AI2\'s turn');
   await shot('459-flash');
   console.log("PASS 459a: Tidal Barracuda and Teferi, Mage of Zhalfir — on AI2's turn the human casts Grizzly Bears and Rampant Growth.");
+
+  // 460a — Mauhúr, Uruk-hai Captain: the human's Battlegrowth on their Goblin
+  // Guide puts two +1/+1 counters on it, one more than printed.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Battlegrowth'], battlefield: ['Mauhúr, Uruk-hai Captain', 'Goblin Guide'], mana: { G: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Battlegrowth")`);
+  await t.aimAt('Goblin Guide', 'player');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Goblin Guide')?.counters||{})['+1/+1']===2`, 'the counters');
+  s = await t.raw(); t.noFallback(s);
+  await shot('460-mauhur');
+  console.log("PASS 460a: Mauhúr, Uruk-hai Captain — the human's Battlegrowth puts two +1/+1 counters on their Goblin Guide.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

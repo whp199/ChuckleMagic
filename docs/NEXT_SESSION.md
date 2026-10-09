@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.86.0: cluster 460 — One more counter, by type
+(2026-10-09).** [The milestone](milestones/edhrec-mauhur-460.md): Mauhúr,
+Uruk-hai Captain puts one more +1/+1 counter on an Army, Goblin or Orc its
+controller controls. Top 3,000 unchanged; top 5,000 4,532 → 4,533 and 9,161 →
+9,162. 17,285 passing tests plus one expected failure across 1,017 files; the
+browser drive and a four-seat Practice game (163 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 461.
+
 **Development checkpoint after 0.86.0: cluster 459 — Flash for every spell,
 and for creature cards (2026-10-09).**
 [The milestone](milestones/edhrec-flash-459.md): Tidal Barracuda lets every

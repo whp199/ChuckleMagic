@@ -144,6 +144,10 @@ const lineLevelOf = (text, re) => {
 // those kinds") and "another" leaves the source itself out (Benevolent Hydra).
 const COUNTER_PLUS =
   /if one or more (?:([\w+/-]+) )?counters would be put on (an? |another )(artifact or creature|[a-z]+) you control, that many plus (one|two|\d+)/i;
+// EDHREC cluster 460 — a list of creature types ("on an Army, Goblin, or Orc
+// you control", Mauhúr, Uruk-hai Captain): any one of them.
+const TYPED_COUNTER_PLUS =
+  /[Ii]f one or more (?:([\w+/-]+) )?counters would be put on an? ([A-Z][a-z]+(?:, [A-Z][a-z]+)*,? or [A-Z][a-z]+) you control, that many plus (one|two|\d+)/;
 
 // EDHREC cluster 159 — the counter and token replacements the shapes above did
 // not read, each on its whole printed sentence.
@@ -463,6 +467,12 @@ export const collectReplacements = (state) => {
           });
         }
       }
+      const typedPlusM = text.match(TYPED_COUNTER_PLUS);
+      if (typedPlusM && Number.isFinite(toN(typedPlusM[3]))) out.push({
+        id: `${source.instanceId}:typedCounterPlus`, source: source.name, side,
+        event: 'counter', mode: 'add', amount: toN(typedPlusM[3]), counterType: typedPlusM[1] || null,
+        filter: typedPlusM[2].split(/,? or |, /).map(w => w.trim().toLowerCase()).filter(Boolean).join(' or ')
+      });
       // EDHREC cluster 159 — see the shapes above TOKEN_MULTIPLY_ANY.
       const anyTokenM = text.match(TOKEN_MULTIPLY_ANY);
       if (anyTokenM) out.push({ id: `${source.instanceId}:anyToken`, source: source.name, side, anySide: true,
@@ -1525,7 +1535,7 @@ export const hasReplacementEffect = (card) => {
   if ([TOKEN_MULTIPLY_ANY, PLUS_COUNTER_MULTIPLY_ANY, PLAYER_COUNTER_PLUS, PUTTER_OWN_COUNTER_PLUS, OPPONENT_PUTTER_COUNTER_HALF,
     TOKEN_PLUS_THAT_MANY, TOKEN_EXTRA_CREATURE, TOKEN_REPLACE_CREATURE].some(re => re.test(text))) return true;
   return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(staticTokenText(text)) || COUNTER_MULTIPLY.test(text) || TYPED_COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) || PUTTER_COUNTER_MULTIPLY.test(text) ||
-    COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
+    COUNTER_PLUS.test(text) || TYPED_COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
     text.split('\n').some(line=>powerTriggerDoublerOf(line.trim())) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) || staticPreventionLines(text, card).length > 0 ||
