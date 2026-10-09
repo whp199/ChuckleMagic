@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.88.0: cluster 488 — A creature type of your
+choice, on entry (2026-10-09).**
+[The milestone](milestones/edhrec-safewright-488.md): Selfless Safewright
+gives the other permanents of a chosen creature type hexproof and
+indestructible until end of turn. Top 3,000 unchanged; top 5,000 9,203 → 9,204
+served rows (4,545 executable, unchanged). 17,464 passing tests plus one
+expected failure across 1,045 files; the browser drive and a four-seat
+Practice game (163 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: release 0.89.0.
+
 **Development checkpoint after 0.88.0: cluster 487 — Non-Phyrexian
 (2026-10-09).** [The milestone](milestones/edhrec-censor-487.md): Phyrexian
 Censor limits each player to one non-Phyrexian spell a turn, and non-Phyrexian

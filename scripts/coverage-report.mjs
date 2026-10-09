@@ -1514,7 +1514,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && A.handResolutionCastShape?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };
     }
-    if (a.kind === 'spell' && A.soleCreatureTypePump?.(A.compiledSpellEffects(card))) {
+    // EDHREC cluster 488 — and on a trigger (Selfless Safewright's entry).
+    if ((a.kind === 'spell' && A.soleCreatureTypePump?.(A.compiledSpellEffects(card))) || (a.kind === 'triggered' && A.soleCreatureTypePump?.([a]))) {
       return { text, served: true, by: 'decision' };
     }
     if (a.kind === 'spell' && A.soleChooseTypeEffect?.(A.compiledSpellEffects(card))) {

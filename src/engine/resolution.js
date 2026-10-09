@@ -3790,17 +3790,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const renewal = soleHandRenewal(compiledSpellEffects(card));
     if (renewal) return resolveHandRenewal(state, item, renewal, ctx);
   }
-  const typePump = soleCreatureTypePump(compiledSpellEffects(card));
+  // EDHREC cluster 488 — and on a trigger (Selfless Safewright's entry).
+  const typePump = soleCreatureTypePump(compiledSpellEffects(card)) || (card.isTrigger && card.ability ? soleCreatureTypePump([card.ability]) : null);
   // EDHREC — the same question ahead of a mass effect (Kindred Dominance,
   // Raise the Palisade, Distant Melody): the same request, the same AI policy.
   const typeEffect = typePump ? null : soleChooseTypeEffect(compiledSpellEffects(card));
   if (typePump || typeEffect) {
-    const options = typePump ? creatureTypePumpOptions(state, controller, typePump) : creatureTypeEffectOptions(state, controller, typeEffect);
+    const typeSource = card.originalCard?.name || card.name;
+    const options = typePump ? creatureTypePumpOptions(state, controller, typePump, { sourceId: card.originalCard?.instanceId ?? null }) : creatureTypeEffectOptions(state, controller, typeEffect);
     if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player',
-      sourceCardName: card.name, choiceKind: 'creatureType', labels: options.map(o => o.type),
+      sourceCardName: typeSource, choiceKind: 'creatureType', labels: options.map(o => o.type),
       min: 1, max: 1, optionMutations: options.map(o => o.mutations) }] };
     return { handled: true, state: applyMutations({ ...popStack(state),
-      logHistory: [...state.logHistory, `${labelFor(controller)} chooses ${options[0].type} for "${card.name}".`] },
+      logHistory: [...state.logHistory, `${labelFor(controller)} chooses ${options[0].type} for "${typeSource}".`] },
     options[0].mutations, controller, { ...ctx, resolvingCard: card }) };
   }
   if (isRealCard && !isPermanentCard(card) && spellHasNoResolutionEffects(card)) {

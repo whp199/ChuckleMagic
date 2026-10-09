@@ -12754,6 +12754,12 @@ export const parseEffectAtoms = (right) => {
   if (/^choose a creature type\. creatures that aren't of the chosen type get -3\/-3 until end of turn\.?$/i.test(wholeText)) {
     return [{ kind: 'chooseTypePump', scope: 'otherTypes', power: -3, toughness: -3, flags: [], raw: wholeText }];
   }
+  // EDHREC cluster 488 — Selfless Safewright's entry: "choose a creature type.
+  // Other permanents you control of that type gain hexproof and indestructible
+  // until end of turn." Every permanent of the type but the source.
+  { const safe = wholeText.match(/^choose a creature type\. other permanents you control of that type gain (.+?) until end of turn\.?$/i);
+    const grant = safe && parseKeywordList(safe[1]);
+    if (grant && !grant.protection.length) return [{ kind: 'chooseTypePump', scope: 'ownTypeOthers', power: 0, toughness: 0, flags: grant.keywords, raw: wholeText }]; }
   if (/^choose a creature type\. creatures you control of the chosen type get \+1\/\+0 and gain indestructible until end of turn\.?$/i.test(wholeText)) {
     return [{ kind: 'chooseTypePump', scope: 'ownType', power: 1, toughness: 0, flags: ['indestructible'], raw: wholeText }];
   }
