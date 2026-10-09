@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster449';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452', 'edhrec-bauble-453', 'edhrec-tamiyo-454'] });
+const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452', 'edhrec-bauble-453', 'edhrec-tamiyo-454', 'edhrec-yeva-455'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -109,5 +109,19 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Tamiyo, Field Researcher').counters.loyalty, s.aiBattlefield.find(c => c.name === 'Island').tapped], [2, false], 'loyalty 2; the Island untouched');
   console.log("PASS 454a: Tamiyo, Field Researcher — the human's −2 taps AI's Sol Ring and Hill Giant, which skip AI's next untap step.");
+
+  // 455a — Yeva, Nature's Herald: on AI's turn the human's Goblin Guide is
+  // refused, and their Grizzly Bears (a green creature) is cast and resolves.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Goblin Guide', 'Grizzly Bears'], battlefield: ["Yeva, Nature's Herald"], mana: { G: 2, R: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Goblin Guide")`); await t.sleep(300);
+  s = await t.raw();
+  assert.ok(s.playerHand.some(c => c.name === 'Goblin Guide') && !s.stack.length, 'a red creature has no flash');
+  await t.act(`cast("Grizzly Bears")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears');
+  s = await t.raw(); t.noFallback(s);
+  await shot('455-yeva');
+  console.log("PASS 455a: Yeva, Nature's Herald — on AI's turn the human's Goblin Guide is refused and their Grizzly Bears is cast as though it had flash.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

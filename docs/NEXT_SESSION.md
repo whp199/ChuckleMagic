@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.85.0: cluster 455 — Flash by colour
+(2026-10-09).** [The milestone](milestones/edhrec-yeva-455.md): Yeva, Nature's
+Herald lets its controller cast green creature spells as though they had
+flash. Top 3,000 unchanged; top 5,000 9,156 → 9,157 served rows (4,531
+executable, unchanged). 17,259 passing tests plus one expected failure across
+1,012 files; the browser drive and a four-seat Practice game (155 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 456.
+
 **Development checkpoint after 0.85.0: cluster 454 — Taps that hold
 (2026-10-09).** [The milestone](milestones/edhrec-tamiyo-454.md): Tamiyo,
 Field Researcher's −2 taps two nonland permanents that don't untap during

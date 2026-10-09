@@ -68,6 +68,10 @@ export const flashPermissionClause = card => {
   const text = String(card?.rulesText || '').trim();
   // EDHREC cluster 176 — and "colorless spells and artifact spells"
   // (Liberator), "legendary spells and artifact spells" (Gandalf the White).
+  // EDHREC cluster 455 — a colour AND a type ("green creature spells", Yeva,
+  // Nature's Herald): the scope "green+creature", both read.
+  const colored = /^You may cast (white|blue|black|red|green) (creature|artifact|enchantment|instant|sorcery|planeswalker) spells as though they had flash\.$/i.exec(text);
+  if (colored) return `${colored[1].toLowerCase()}+${colored[2].toLowerCase()}`;
   const match = /^You may cast (spells|(?:[\w-]+(?: spells)?(?:,? (?:and|or) )?)+ spells) (?:as though they had flash|any time you could cast an instant)\.$/i.exec(text);
   if (!match) return null;
   const words = match[1].toLowerCase().replace(/ spells/g, '').split(/,? (?:and|or) |, /).filter(w => w && w !== 'spells');
@@ -86,7 +90,10 @@ export const anyPlayerFlashClause = card => {
 // scope excludes that word; a list admits any of its words.
 // EDHREC cluster 176 — "colorless" is read off the card's colours, not its type line.
 const scopeAdmits = (scope, type, card = null) => scope === 'spells' || scope.split(' and ').some(word =>
-  word === 'colorless' ? !!card && cardColors(card).size === 0
+  // EDHREC cluster 455 — "green+creature": a green creature spell.
+  word.includes('+') ? word.split('+').every(part => ['white', 'blue', 'black', 'red', 'green'].includes(part)
+    ? !!card && cardColors(card).has(part) : new RegExp(`\\b${part}\\b`, 'i').test(type))
+  : word === 'colorless' ? !!card && cardColors(card).size === 0
     : /^non/.test(word) ? !new RegExp(`\\b${word.slice(3)}\\b`, 'i').test(type) : new RegExp(`\\b${word}\\b`, 'i').test(type));
 
 // EDHREC — Necromancy's "You may cast this spell as though it had flash."
