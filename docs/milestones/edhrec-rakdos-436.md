@@ -21,9 +21,11 @@ The full suite passes 17,176 tests plus one expected failure across 993 files.
 A fresh four-seat Practice game finishes in 141 seconds with zero stalls or
 validator refusals.
 
-Coverage has no regressions. The fixed top 1,000, the top 3,000, the presets
-and the supplied corpus are unchanged. The top 5,000 goes from 9,133 to 9,133
-served rows; its 4,522 executable buckets are unchanged.
+Coverage has no regressions. Rakdos's cast restriction is read as a casting
+property now, so it leaves the counted rows instead of standing as a dead one:
+the top 3,000 goes from 5,898 to 5,897 rows with 5,620 served, and the top
+5,000 from 10,091 to 10,090 rows with 9,133 served. Executable buckets are
+unchanged, as are the fixed top 1,000, the presets and the supplied corpus.
 
 Not yet served: Ancient Cellarspawn's life loss equal to the mana a spell
 was cast for below its mana value — the cast does not yet record how much

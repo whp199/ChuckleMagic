@@ -6212,8 +6212,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const PERMANENT = /\b(?:artifact|creature|enchantment|planeswalker|land|battle)\b/i;
       const matches = (c) => graveWindow.filterTypes.some(t => t === 'nonland permanent' ? PERMANENT.test(c.typeLine || '') && !/\bland\b/i.test(c.typeLine || '')
         : t === 'permanent' ? PERMANENT.test(c.typeLine || '') : String(c.typeLine || '').toLowerCase().includes(t));
-      const candidates = (state[gyKey] || []).filter(matches);
-      const what = graveWindow.filterTypes.join(' or ');
+      // EDHREC cluster 437 — and its creature type (Zul Ashur's Zombie).
+      const candidates = (state[gyKey] || []).filter(c => matches(c) && (!graveWindow.subtypes ||
+        graveWindow.subtypes.some(s => creatureTypeNames(c).some(t => t.toLowerCase() === s.toLowerCase()))));
+      const what = `${graveWindow.subtypes ? `${graveWindow.subtypes.join(' or ')} ` : ''}${graveWindow.filterTypes.join(' or ')}`;
       if (candidates.length === 0) {
         const popped = popStack(state);
         const next = applyMutations(
@@ -6236,7 +6238,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           handled: true,
           requests: [{
             type: 'cardPick', zone: gyKey,
-            filterTypes: graveWindow.filterTypes, count: 1, min: 1,
+            filterTypes: graveWindow.filterTypes, ...(graveWindow.subtypes ? { candidateIds: candidates.map(c => c.instanceId) } : {}), count: 1, min: 1,
             action,
             label: `choose ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} card in your graveyard — you may ${graveWindow.verb} it this turn${graveWindow.lockCastsAfter ? ' (as your only spell this turn)' : ''}`,
             sourceCardName: source.name

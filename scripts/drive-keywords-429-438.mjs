@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster429';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431', 'edhrec-distinct-432', 'edhrec-mana-taps-433', 'edhrec-wedding-434', 'edhrec-nissa-435', 'edhrec-rakdos-436'] });
+const t = await openTable({ scenario: 'keywords-429-438', fixtures: ['edhrec-counters-429', 'edhrec-obliterator-430', 'edhrec-bidding-431', 'edhrec-distinct-432', 'edhrec-mana-taps-433', 'edhrec-wedding-434', 'edhrec-nissa-435', 'edhrec-rakdos-436', 'edhrec-zul-437'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -129,5 +129,21 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('436-rakdos');
   console.log('PASS 436a: Rakdos, Lord of Riots — refused until AI loses life to Lightning Bolt; then cast.');
+
+  // 437a — Zul Ashur, Lich Lord: the human taps it, picks Diregraf Ghoul (the
+  // Grizzly Bears is not offered) and casts the Ghoul from their graveyard.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Zul Ashur, Lich Lord'], graveyard: ['Grizzly Bears', 'Diregraf Ghoul'], mana: { B: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`activate("Zul Ashur, Lich Lord")`);
+  await t.progress(`p?.kind==='cardPick'||!!s.pendingCardPick`, 'the graveyard pick');
+  await shot('437-zul-ashur');
+  await t.act(`pickCards('Diregraf Ghoul')`);
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Diregraf Ghoul'&&c.castPermission)`, 'the window');
+  await t.act(`cast("Diregraf Ghoul")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Diregraf Ghoul')`, 'the Ghoul');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerGraveyard.map(c => c.name), ['Grizzly Bears'], 'the Bears stays');
+  console.log('PASS 437a: Zul Ashur, Lich Lord — the human picks Diregraf Ghoul and casts it from their graveyard.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

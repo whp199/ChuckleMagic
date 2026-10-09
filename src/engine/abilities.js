@@ -11235,6 +11235,12 @@ export const parseEffectAtoms = (right) => {
   // Hunger's lock, Treasure Nabber's theft.
   if (/^that land doesn['’]t untap during its controller['’]s next untap step\.?$/i.test(wholeText)) return [{ kind: 'skipNextUntapSubject', raw: wholeText }];
   if (/^gain control of that artifact until the end of your next turn\.?$/i.test(wholeText)) return [{ kind: 'gainControlSubject', duration: 'endOfYourNextTurn', raw: wholeText }];
+  // EDHREC cluster 437 — Zul Ashur, Lich Lord: "You may cast target Zombie
+  // creature card from your graveyard this turn." Emry's pick and window
+  // (soleGraveyardCastWindow), narrowed to the creature type.
+  { const zul = wholeText.match(/^[Yy]ou may cast target ([A-Z][a-z]+) creature card from your graveyard this turn\.?$/);
+    if (zul) return [{ kind: 'chooseGraveyardCard', filterTypes: ['creature'], subtypes: [zul[1]], raw: wholeText },
+      { kind: 'playExiledWindow', duration: 'endOfTurn', verb: 'cast', free: false, optional: true, raw: wholeText }]; }
   // EDHREC cluster 432 — Eerie Ultimatum (engine/distinctReturn.js).
   if (/^return any number of permanent cards with different names from your graveyard to the battlefield\.?$/i.test(wholeText))
     return [{ kind: 'distinctReturn', raw: wholeText }];
@@ -18822,7 +18828,7 @@ export const soleGraveyardCastWindow = (ability) => {
   if (pick.kind !== 'chooseGraveyardCard' || window.kind !== 'playExiledWindow') return null;
   if (window.duration !== 'endOfTurn' || window.free) return null;
   // EDHREC cluster 109 — Conduit of Worlds' two riders ride the shape.
-  return { filterTypes: pick.filterTypes, verb: window.verb,
+  return { filterTypes: pick.filterTypes, verb: window.verb, ...(pick.subtypes?.length ? { subtypes: pick.subtypes } : {}),
     ...(window.onlyIfNoSpellsCastThisTurn ? { onlyIfNoSpellsCastThisTurn: true } : {}),
     ...(window.lockCastsAfter ? { lockCastsAfter: true } : {}) };
 };
