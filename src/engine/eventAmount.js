@@ -35,7 +35,8 @@ export const attackDeclarationOf = (trigger) => {
   const t = String(trigger || '').trim().replace(/\.$/, '');
   let m;
   // EDHREC cluster 239 — "create that many" (Rabble Rousing): every creature declared.
-  if ((m = t.match(/^whenever you attack with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'you', min: countOf(m[1]), counts: true };
+  // EDHREC cluster 444 — "When …" too (Legion's Landing).
+  if ((m = t.match(/^when(?:ever)? you attack with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'you', min: countOf(m[1]), counts: true };
   // EDHREC cluster 333 — battalion: "Whenever this creature and at least two
   // other creatures attack" (Legion Loyalist): it among the declared, and N more.
   if ((m = t.match(/^whenever this creature and at least (one|two|three|four|five|\d+) other creatures? attack$/i))) return { who: 'you', min: countOf(m[1]) + 1, withSelf: true };

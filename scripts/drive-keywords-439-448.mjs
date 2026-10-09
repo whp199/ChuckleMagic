@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster439';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441', 'edhrec-revel-442', 'edhrec-expend-443'] });
+const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441', 'edhrec-revel-442', 'edhrec-expend-443', 'edhrec-landing-444'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -91,5 +91,17 @@ try {
   assert.equal(s.playerBattlefield.find(c => c.name === 'Wandertale Mentor')?.counters?.['+1/+1'], 1, 'the fourth mana: one counter');
   await shot('443-wandertale-mentor');
   console.log("PASS 443a: Wandertale Mentor — the human's Grizzly Bears and Hill Giant spend six mana; the fourth puts one +1/+1 counter on the Mentor.");
+
+  // 444a — Legion's Landing: the human attacks AI with Grizzly Bears, Hill
+  // Giant and Llanowar Elves, and it transforms into Adanto, the First Fort.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ["Legion's Landing // Adanto, the First Fort", 'Grizzly Bears', 'Hill Giant', 'Llanowar Elves'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act('attack("Grizzly Bears","Hill Giant","Llanowar Elves","ai")');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Adanto, the First Fort')`, 'the transform');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(/Land/.test(s.playerBattlefield.find(c => c.name === 'Adanto, the First Fort').typeLine), 'a land now');
+  await shot('444-legions-landing');
+  console.log("PASS 444a: Legion's Landing — the human attacks with three creatures, and it transforms into Adanto, the First Fort.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
