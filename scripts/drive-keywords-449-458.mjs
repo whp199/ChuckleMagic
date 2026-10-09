@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster449';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452', 'edhrec-bauble-453', 'edhrec-tamiyo-454', 'edhrec-yeva-455'] });
+const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452', 'edhrec-bauble-453', 'edhrec-tamiyo-454', 'edhrec-yeva-455', 'edhrec-blood-456'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -123,5 +123,17 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('455-yeva');
   console.log("PASS 455a: Yeva, Nature's Herald — on AI's turn the human's Goblin Guide is refused and their Grizzly Bears is cast as though it had flash.");
+
+  // 456a — Blood for the Blood God!: the human discards Grizzly Bears and
+  // Hill Giant, draws eight, deals 8 to each opponent, and exiles the spell.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Blood for the Blood God!', 'Grizzly Bears', 'Hill Giant'], battlefield: [], mana: { B: 2, R: 1, C: 8 }, library: Array(12).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Blood for the Blood God!")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Blood for the Blood God!')`, 'the spell');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerHand.length, s.playerGraveyard.map(c => c.name).sort(), [s.aiLife, s.ai2Life, s.ai3Life]], [8, ['Grizzly Bears', 'Hill Giant'], [32, 32, 32]], 'eight drawn, the hand discarded, 8 to each opponent');
+  await shot('456-blood-for-the-blood-god');
+  console.log('PASS 456a: Blood for the Blood God! — the human discards their hand, draws eight, deals 8 to each opponent, and exiles it.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

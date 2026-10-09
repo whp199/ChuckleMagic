@@ -10502,6 +10502,13 @@ const parseSentence = (sentence, depth = 0) => {
     return [{ kind: 'shuffleGraveyardIn', withSelf: /^shuffle this/i.test(sentence), raw: sentence }];
   // EDHREC cluster 347 — "Target player shuffles their graveyard into their library" (Blessed Respite).
   if (/^target player shuffles their graveyard into their library\.?$/i.test(sentence)) return [{ kind: 'shuffleGraveyardIn', withSelf: false, targetPlayer: true, raw: sentence }];
+  // EDHREC cluster 456 — "Discard your hand, then draw eight cards" (Blood
+  // for the Blood God!): the two instructions in order, as written apart.
+  { const renew = sentence.match(/^discard your hand, then draw (\w+) cards?\.?$/i);
+    if (renew && Number.isInteger(toCount(renew[1]))) {
+      const atoms = [...parseEffectAtoms('Discard your hand.'), ...parseEffectAtoms(`Draw ${renew[1]} cards.`)];
+      if (atoms.length === 2 && atoms[0].kind === 'discardHands' && atoms[1].kind === 'draw') return atoms.map(a => ({ ...a, raw: sentence }));
+    } }
   // EDHREC cluster 172 — Mishra's Bauble: "Draw a card at the beginning of
   // the next turn's upkeep", and its look at the top card (information only).
   // EDHREC cluster 453 — and "You draw …" (Urza's Bauble).

@@ -4875,6 +4875,10 @@ export const selfCostClauseServed = text => {
 // basic lands (Hagra Mauling). Matched whole; the count or the condition is
 // read on the board as the spell is paid for.
 const SELF_METRIC_RES = [
+  // EDHREC cluster 456 — "for each creature that died this turn" (Blood for
+  // the Blood God!): the turn's deaths, any player's. Read before the noun
+  // forms, which took "creature" alone and counted the caster's creatures.
+  [/^this spell costs \{(\d+)\} less to cast for each creature that died this turn\.?$/i, (m, state) => Number(state?.creaturesDiedThisTurn) || 0],
   [/^this spell costs \{(\d+)\} less to cast for each attacking creature( you control)?\.?$/i, (m, state, side) => {
     const map = computeStatics(state);
     return seatsOf(state).filter(seat => !m[2] || seat === asSeat(side, 'ai')).flatMap(seat => state[zoneKey(seat, 'Battlefield')] || [])
