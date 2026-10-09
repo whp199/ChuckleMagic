@@ -143,6 +143,10 @@ const EVENT_PATTERNS = [
   [/^whenever a creature you control becomes renowned$/i,'becameRenowned'],
   // EDHREC cluster 256 — "Whenever you win a clash" (Marvo).
   [/^whenever you win a clash$/i,'clashWon'],
+  // EDHREC cluster 443 — "Whenever you expend N" (Wandertale Mentor,
+  // Trailtracker Scout): the cast that spends the Nth total mana on spells
+  // this turn (events.js emits the threshold crossings).
+  [/^whenever you expend \d+$/i,'expend'],
   // EDHREC cluster 287 — a won coin flip, yours or anyone's.
   [/^whenever (?:you win|a player wins) a coin flip$/i,'coinFlipWon'],
   // EDHREC cluster 293 — a crime, yours or an opponent's.
@@ -837,6 +841,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   // EDHREC cluster 256 — "Whenever you win a clash": its controller's.
   if (eventType === 'clashWon') return subjectController === controller;
+  // EDHREC cluster 443 — the Nth mana: this cast took the seat's spell mana
+  // this turn from below N to N or more.
+  if (eventType === 'expend') {
+    const n = Number(/^whenever you expend (\d+)$/i.exec(ability.trigger || '')?.[1]);
+    const from = Number(ctx.expendFrom ?? ctx.payload?.expendFrom), to = Number(ctx.expendTo ?? ctx.payload?.expendTo);
+    return subjectController === controller && Number.isFinite(n) && from < n && to >= n;
+  }
   // EDHREC cluster 355 — an activation: whose it is, what it is an ability of
   // (a permanent on the battlefield), and its keyword.
   if (eventType === 'abilityActivated') {

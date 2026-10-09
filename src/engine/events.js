@@ -1873,6 +1873,17 @@ export const EVENT_CATALOG = {
     fallbackRules: card => card.rulesText,
     stackLog: (names) => `[Trigger] A clash is won — ${names.join(', ')} trigger(s) go on the Stack.`
   },
+  // EDHREC cluster 443 — "Whenever you expend N": a cast that spent mana,
+  // the caster's mana spent on spells this turn before and after it.
+  expend: {
+    mode: 'observed', forceStack: true, checkSubject: false,
+    selfMatches: () => false,
+    observes: (card, side, event, state) => !!event && matchTriggeredAbilities(card, 'expend', { controller: side, subjectController: event.controller, subject: null, state, ...event.payload }).length > 0,
+    patterns: [/\bwhenever you expend \d+\b/i],
+    idSuffix: '_expend_trigger', stackName: card => `${card.name} Expend Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} expends ${event.payload?.expendTo} — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   // EDHREC cluster 295 — "Whenever you discard one or more cards" (Inti,
   // Magmakin Artillerist, Cryptcaller Chariot): once per discard, with how
   // many cards it discarded (emitDiscardBatch).
@@ -3408,6 +3419,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   }
   const isCreature = /\bcreature\b/i.test(stackItem.card?.typeLine || '');
   const isArtifact = /\bartifact\b/i.test(stackItem.card?.typeLine || '');
+  // EDHREC cluster 443 — what this cast spent (aiExecutor and Tabletop stamp it).
+  const spentMana = stackItem.card?.isCopy ? 0 : Math.max(0, Number(stackItem.card?.castManaSpent) || 0);
   // EDHREC cluster 136 — Urabrask counts instants and sorceries (the stack
   // card is the cast face, so a split half or an Adventure counts as cast).
   const isInstantSorcery = /\b(?:instant|sorcery)\b/i.test(stackItem.card?.typeLine || '');
@@ -3436,6 +3449,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
         ...(castColors.length || counts[side]?.colors?.length ? { colors: [...new Set([...(counts[side]?.colors || []), ...castColors])] } : {}),
         all: (counts[side]?.all || 0) + 1,
         noncreature: (counts[side]?.noncreature || 0) + (isCreature ? 0 : 1),
+        // EDHREC cluster 443 — the mana spent on spells this turn (expend).
+        ...(spentMana || counts[side]?.mana ? { mana: (counts[side]?.mana || 0) + spentMana } : {}),
         ...((fromExile || counts[side]?.fromExile) ? { fromExile: (counts[side]?.fromExile || 0) + (fromExile ? 1 : 0) } : {}),
         // EDHREC cluster 132 — Ethersworn Canonist counts the nonartifact spells.
         ...((isArtifact || counts[side]?.artifact) ? { artifact: (counts[side]?.artifact || 0) + (isArtifact ? 1 : 0) } : {}),
@@ -3476,6 +3491,15 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
       ...(isMulticolored ? { multicoloredOrdinal: counted.spellsCastThisTurn[side].multicolored } : {})
     }
   }, ctx);
+  // EDHREC cluster 443 — and the expend thresholds it crossed.
+  if (spentMana > 0) {
+    const to = castResult.state.spellsCastThisTurn?.[side]?.mana || 0;
+    const expended = emitEvent(castResult.state, { type: 'expend', controller: side, subject: null,
+      payload: { expendFrom: to - spentMana, expendTo: to } }, { ...ctx, forceStackTriggers: true });
+    castResult.state = expended.state;
+    castResult.fired = [...(castResult.fired || []), ...(expended.fired || [])];
+    castResult.stacked = [...(castResult.stacked || []), ...(expended.stacked || [])];
+  }
   // EDHREC cluster 413 — a divided-damage spell announces its targets and
   // their division now, before any player has priority.
   if (!stackItem.card?.isCopy && announcedItemSpec(castResult.state.stack?.find(i => i.instanceId === stackItem.instanceId)))

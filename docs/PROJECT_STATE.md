@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.84.0: cluster 443 — Expend (2026-10-09).**
+[The milestone](milestones/edhrec-expend-443.md): Wandertale Mentor and
+Trailtracker Scout expend on the fourth and eighth mana spent on spells in a
+turn. Top 3,000 unchanged; top 5,000 9,141 → 9,143 served rows (4,529
+executable, unchanged). 17,212 passing tests plus one expected failure across
+1000 files; the browser drive and a four-seat Practice game (129 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 444.
+
 **Development checkpoint after 0.84.0: cluster 442 — Artifacts to an
 opponent's graveyard (2026-10-09).**
 [The milestone](milestones/edhrec-revel-442.md): Viridian Revel offers a draw

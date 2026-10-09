@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster439';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441', 'edhrec-revel-442'] });
+const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441', 'edhrec-revel-442', 'edhrec-expend-443'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -76,5 +76,20 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([s.aiGraveyard.map(c => c.name), s.playerHand.map(c => c.name)], [['Sol Ring'], ['Plains']], 'the Ring destroyed; a card drawn');
   console.log("PASS 442a: Viridian Revel — the human's Shatter destroys AI's Sol Ring, and the human draws a card.");
+
+  // 443a — Wandertale Mentor: the human's Grizzly Bears spend two mana,
+  // then Hill Giant the fourth, and the Mentor gets a +1/+1 counter once.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Grizzly Bears', 'Hill Giant'], battlefield: ['Wandertale Mentor'], mana: { G: 2, R: 4 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Grizzly Bears")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears');
+  assert.equal(((await t.raw()).playerBattlefield.find(c => c.name === 'Wandertale Mentor')?.counters || {})['+1/+1'] || 0, 0, 'two mana: no expend yet');
+  await t.act(`cast("Hill Giant")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the Giant and the expend');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Wandertale Mentor')?.counters?.['+1/+1'], 1, 'the fourth mana: one counter');
+  await shot('443-wandertale-mentor');
+  console.log("PASS 443a: Wandertale Mentor — the human's Grizzly Bears and Hill Giant spend six mana; the fourth puts one +1/+1 counter on the Mentor.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
