@@ -6311,7 +6311,8 @@ const EFFECT_TEMPLATES = [
     // from claiming "Target creature you control gains …"; this is the
     // template that actually owns that shape.
     // EDHREC cluster 383 — or any counter (Hidden Hideout's "with a counter on it").
-    re: /^(another )?target (attacking |legendary )?(creature|permanent)( you control)?( with an? (?:\+1\/\+1 )?counter on it)? gains? (.+?) until end of turn\.?$/i,
+    // EDHREC cluster 452 — and "creature or enchantment" (Alseid of Life's Bounty).
+    re: /^(another )?target (attacking |legendary )?(creature or enchantment|creature|permanent)( you control)?( with an? (?:\+1\/\+1 )?counter on it)? gains? (.+?) until end of turn\.?$/i,
     build: (m) => {
       const parsed = parseKeywordList(m[6], { allowChosen: true });
       // 0.7.0 P4 — carry the FILTER. Without `target` the atom is invisible to

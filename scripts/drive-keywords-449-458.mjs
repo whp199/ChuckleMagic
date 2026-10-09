@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster449';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451'] });
+const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451', 'edhrec-alseid-452'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -60,5 +60,20 @@ try {
   assert.deepEqual([s.gameOver.winner, s.playerHand.map(c => c.name)], ['player', ["Maze's End"]], "ten Gates with different names: the human wins; Maze's End back in hand");
   await shot('451-mazes-end');
   console.log("PASS 451a: Maze's End — returned to hand as its cost, it fetches Simic Guildgate, the tenth Gate name, and the human wins the game.");
+
+  // 452a — Alseid of Life's Bounty: the human pays {1}, sacrifices it, aims
+  // at their Rhystic Study (an enchantment) and gives it protection from red.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ["Alseid of Life's Bounty", 'Rhystic Study'], mana: { C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`activate("Alseid of Life's Bounty")`);
+  await t.aimAt('Rhystic Study', 'player');
+  await t.progress(`p?.kind==='chooseOne'&&/Alseid/.test(p.source||'')`, 'the color');
+  await shot('452-alseid');
+  await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.findIndex(l=>/red/i.test(l));if(i<0)throw Error('no red: '+p.labels.join('|'));window.__chuckle.do.choose(i);`);
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Rhystic Study')?.tempProtection||[]).length===1`, 'the protection');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Rhystic Study').tempProtection, s.playerGraveyard.map(c => c.name)], [['red'], ["Alseid of Life's Bounty"]], 'protection from red; Alseid sacrificed');
+  console.log("PASS 452a: Alseid of Life's Bounty — sacrificed, it gives the human's Rhystic Study protection from red.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

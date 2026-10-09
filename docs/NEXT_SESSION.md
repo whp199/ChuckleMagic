@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.85.0: cluster 452 — Protection for an
+enchantment (2026-10-09).** [The milestone](milestones/edhrec-alseid-452.md):
+Alseid of Life's Bounty gives a creature or an enchantment protection from a
+colour. Top 3,000 2,850 → 2,851 executable, 5,625 → 5,626 served rows; top
+5,000 4,529 → 4,530 and 9,153 → 9,154. 17,243 passing tests plus one expected
+failure across 1,009 files; the browser drive and a four-seat Practice game
+(351 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 453.
+
 **Development checkpoint after 0.85.0: cluster 451 — Gates with different
 names (2026-10-09).** [The milestone](milestones/edhrec-maze-451.md): Maze's
 End wins the game once its controller controls ten Gates with different names.
