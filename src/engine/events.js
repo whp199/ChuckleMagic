@@ -150,6 +150,8 @@ const hasSelfTrigger = (card, verb) => {
   const text = String(card.rulesText || '').replace(/\(as an additional cost to cast this spell[^)]*\)/gi, '')
     .replace(/\bundying\s*\([^)]*\)/gi,'Undying')
     .replace(/\bannihilator\s+(\d+)\s*\([^)]*\)/gi,'Annihilator $1')
+    // EDHREC cluster 471 — myriad's "(Whenever this creature attacks, …)" is myriadTriggersFor's.
+    .replace(/\bmyriad\s*\([^)]*\)/gi,'Myriad')
     .replace(/"[^"]*"|“[^”]*”/g,'');
   const fullName = escapeRe(String(card.name||'').split(' // ')[0]);
   const shortName = escapeRe((card.name || '').split(' // ')[0].split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"

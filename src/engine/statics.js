@@ -3856,8 +3856,9 @@ export const parseCountPhrase = (phrase) => {
 // Anchored on the whole sentence, and BOTH subject forms are spelled out
 // rather than made optional prose, because the difference decides whether the
 // bestow host is boosted too.
+// EDHREC cluster 471 — and "+X/+0" (Elturel Survivors).
 const SELF_COUNT_BOOST_RE =
-  /^this creature (?:and enchanted creature each )?gets? \+X\/\+X, where X is (.+)$/i;
+  /^this creature (?:and enchanted creature each )?gets? \+X\/\+(X|0), where X is (.+)$/i;
 
 // 0.8.0 S5 — "This creature gets +1/+0 for each artifact you control."
 // (Storm-Kiln Artist), "+1/+1 for each color among permanents you control"
@@ -3893,12 +3894,14 @@ export const relativeCountOf = (tail) => {
   const onNamed = t.match(/^([\w+/-]+) counters? on ([A-Z][\w',. -]*)$/);
   if (onNamed && !/^(?:It|Them|This)\b/.test(onNamed[2])) return { kind: 'count', metric: 'sourceCounters', counter: onNamed[1] };
   if (/^other creatures? you control that shares? a creature type with it$/i.test(t)) return { kind: 'count', metric: 'sharesTypeWithSubject' };
+  // EDHREC cluster 471 — the lands of the player the creature attacks (Elturel Survivors).
+  if (/^the number of lands defending player controls$/i.test(t)) return { kind: 'count', metric: 'defendingPlayerLands' };
   const baseStat = t.match(/^creatures? you control with base power or toughness (\d+)$/i);
   if (baseStat) return { kind: 'count', metric: 'baseStatCreatures', n: Number(baseStat[1]) };
   return null;
 };
 
-const RELATIVE_METRICS = new Set(['attachedToSubject', 'subjectCounters', 'sourceCounters', 'sameNameAsSubject', 'sharesTypeWithSubject', 'baseStatCreatures']);
+const RELATIVE_METRICS = new Set(['attachedToSubject', 'subjectCounters', 'sourceCounters', 'sameNameAsSubject', 'sharesTypeWithSubject', 'baseStatCreatures', 'defendingPlayerLands']);
 
 /**
  * EDHREC cluster 138 — what an attach sentence says that no arm reads: its
@@ -4017,6 +4020,9 @@ export const evaluateStaticCount = (count, state, side, { statics = null, selfId
   if (count.metric === 'baseStatCreatures') return (state[zoneKey(side, 'Battlefield')] || []).filter(c => !c.phasedOut &&
     /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && (Number(c.power) === count.n || Number(c.toughness) === count.n)).length;
   if (!host) return null;
+  // EDHREC cluster 471 — none while it is not attacking a player.
+  if (count.metric === 'defendingPlayerLands') return host.attacking && host.attackingPlayer
+    ? (state[zoneKey(host.attackingPlayer, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bland\b/i.test(effectiveTypeLine(c, statics))).length : 0;
   if (count.metric === 'subjectCounters') return count.counter === '*'
     ? Object.values(normalizeCounters(host)).reduce((n, v) => n + Math.max(0, Number(v) || 0), 0)
     : normalizeCounters(host)[count.counter] || 0;
@@ -4045,8 +4051,8 @@ const selfCountBoostOf = (sentence, card = null) => {
   if (names.length) s = s.replace(new RegExp(`^(?:${names.join('|')}) gets? `, 'i'), 'This creature gets ');
   const m = s.match(SELF_COUNT_BOOST_RE);
   if (m) {
-    const count = parseCountPhrase(m[1]);
-    return count ? { count, alsoHost: /and enchanted creature each/i.test(s), perPower: 1, perToughness: 1 } : null;
+    const count = parseCountPhrase(m[2]) || relativeCountOf(m[2]);
+    return count ? { count, alsoHost: /and enchanted creature each/i.test(s), perPower: 1, perToughness: m[1] === '0' ? 0 : 1 } : null;
   }
   const each = s.match(SELF_FOR_EACH_RE);
   if (!each) return null;

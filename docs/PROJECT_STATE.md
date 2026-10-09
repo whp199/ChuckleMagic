@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.87.0: cluster 471 — Stronger against the
+land-rich (2026-10-09).** [The milestone](milestones/edhrec-survivors-471.md):
+Elturel Survivors gets +X/+0 while it attacks, X the lands the defending
+player controls. Top 3,000 unchanged; top 5,000 9,177 → 9,178 served rows
+(4,540 executable, unchanged). 17,357 passing tests plus one expected failure
+across 1,028 files; the browser drive and a four-seat Practice game (117
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 472.
+
 **Development checkpoint after 0.87.0: cluster 470 — Two to the X
 (2026-10-09).** [The milestone](milestones/edhrec-mathemagics-470.md):
 Mathemagics draws 2ˣ cards. Top 3,000 unchanged; top 5,000 4,539 → 4,540 and

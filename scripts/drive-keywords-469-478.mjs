@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster469';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470'] });
+const t = await openTable({ scenario: 'keywords-469-478', fixtures: ['edhrec-jace-469', 'edhrec-mathemagics-470', 'edhrec-survivors-471'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -39,5 +39,19 @@ try {
   assert.deepEqual([s.playerHand.length, s.playerLibrary.length], [4, 4], 'four cards drawn: two to the second');
   await shot('470-mathemagics');
   console.log('PASS 470a: Mathemagics — the human casts it with X = 2 and draws four cards.');
+
+  // 471a — Elturel Survivors: the human attacks AI, who controls three
+  // Forests; the 0/4 shows 3/4 while it attacks.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Elturel Survivors'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: ['Forest', 'Forest', 'Forest'] } });
+  await t.act('attack("Elturel Survivors","ai")');
+  // Its myriad copies are declined: the Survivors alone attacks.
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.pendingResolutionChoice?.resumeKey==='myriad'){window.__chuckle.do.resolutionChoice([]);return false;}if(!s.stack.length&&!p)return true;if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 30000, 'the attack');
+  const shown = await t.cdp.evaluate(`const c=[...document.querySelectorAll('.mtg-card-container')].find(e=>e.textContent.includes('Elturel Survivors')&&!e.closest('[role=dialog]'));return c?(c.textContent.match(/(\\d+)\\/(\\d+)/)||[])[0]||null:null;`);
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(shown, '3/4', `the attacking Survivors shows 3/4 (saw ${shown})`);
+  await shot('471-elturel-survivors');
+  console.log("PASS 471a: Elturel Survivors — attacking AI, who controls three Forests, the 0/4 shows 3/4.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
