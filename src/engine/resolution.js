@@ -219,7 +219,7 @@ import {
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, chosenColorProtectionWithRiders, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
-  soleKeepSacrifice, castBranchEdict, edictAfterEffectsShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
+  soleKeepSacrifice, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
@@ -4993,6 +4993,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (rider) {
       ksAbility = { ...card.ability, effects: [rider.edict] };
       after = toMutations({ effects: rider.after }, { controller, sourceCard: card.originalCard || card, state });
+    }
+    // EDHREC cluster 461 — Liliana's Triumph: the edict, then the discard.
+    const thenDiscard = !ksAbility && !card.isAbility && !card.isTrigger && compiledSpellEffects(card).length === 1 ? edictThenDiscardShape(compiledSpellEffects(card)[0]) : null;
+    if (thenDiscard) {
+      ksAbility = { ...compiledSpellEffects(card)[0], effects: [thenDiscard.edict] };
+      after = toMutations({ effects: thenDiscard.post }, { controller, sourceCard: card, state });
     }
     const walked = ksAbility ? keepSacrificeSpellArm({ state: edictState, card, controller, ctx, popStack, ksAbility, after, item }) : null;
     if (walked) return walked;

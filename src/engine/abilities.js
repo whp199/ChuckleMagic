@@ -8054,6 +8054,10 @@ const parseControlCondition = (text) => {
   // happen — with nothing in the log to notice.
   if (/\bor\b|\band\b/.test(t)) return null;
 
+  // EDHREC cluster 461 — "a Liliana planeswalker" (Liliana's Triumph): the
+  // subtype, which only a planeswalker carries.
+  m = t.match(/^an? ([a-z]+) planeswalker$/i);
+  if (m) return { filter: m[1], min: 1, another: false };
   m = t.match(/^(another|an|a)\s+([\w-]+?)s?$/i);
   if (m) return { filter: m[2], min: 1, another: m[1].toLowerCase() === 'another' };
   return null;
@@ -10139,7 +10143,9 @@ const parseSentence = (sentence, depth = 0) => {
     const condition = cond[1]
       ? parseControlCondition(cond[1])
       : parseGraveyardCondition(cond[2], cond[3]);
-    const then = condition ? parseSentence(cond[4].trim(), depth + 1) : null;
+    // EDHREC cluster 461 — "each opponent also discards a card": the "also"
+    // only joins it to the sentence before.
+    const then = condition ? parseSentence(cond[4].trim().replace(/^(each opponent|each player|target player|you) also /i, '$1 '), depth + 1) : null;
     if (condition && then && !then.some(a => a.kind === 'unparsed')) {
       // 0.7.7 H1 — "if X, you may Y" IS an optional effect, and saying so is
       // what lets the may-gate see a contiguous optional tail. Only when EVERY
@@ -17249,7 +17255,7 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length === 1 && (soleKeepSacrifice(abilities[0]) || castBranchEdict(abilities[0]))) return abilities;
   // EDHREC cluster 155 — and after an untargeted effect (Crackling Doom);
   // the survivor wipes (Single Combat) escape for their rung.
-  if (abilities.length === 1 && (edictAfterEffectsShape(abilities[0]) || survivorWipeShape(abilities[0]))) return abilities;
+  if (abilities.length === 1 && (edictAfterEffectsShape(abilities[0]) || edictThenDiscardShape(abilities[0]) || survivorWipeShape(abilities[0]))) return abilities;
   // EDHREC cluster 59 — the hand-to-battlefield put SPELL (Through the
   // Breach) escapes for the put rung, which asks or answers which card and
   // hands the riders to the entry; cluster 60 — a typed graveyard exile with
@@ -18125,6 +18131,18 @@ export const castBranchEdict = (ability, card = null) => {
 // alike (Crackling Doom: "deals 2 damage to each opponent. Each opponent
 // sacrifices …"): the untargeted damage or life atoms first, then the edict's
 // walk. Anything targeted or decided keeps the spell off this shape.
+// EDHREC cluster 461 — and the edict FIRST, then each opponent's discard,
+// plain or under a "you control" condition read as the spell resolves
+// (Liliana's Triumph: "If you control a Liliana planeswalker, each opponent
+// also discards a card"). The discard follows the sacrifices, as printed.
+export const edictThenDiscardShape = (ability) => {
+  const [edict, ...post] = ability?.effects || [];
+  if (!post.length || edict?.kind !== 'keepSacrifice' || edict.targetPlayer || !/^each opponent\b/i.test(String(edict.raw || '').trim())) return null;
+  const eachDiscard = e => e.kind === 'discard' && e.who === 'opponent' && e.scope === 'each' && Number.isFinite(e.amount);
+  return post.every(e => eachDiscard(e) || (e.kind === 'conditional' && e.condition?.filter && !e.condition.kind && (e.then || []).length && e.then.every(eachDiscard)))
+    ? { edict, post } : null;
+};
+
 export const edictAfterEffectsShape = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length < 2) return null;

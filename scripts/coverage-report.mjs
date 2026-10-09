@@ -689,7 +689,7 @@ const classify = (card, engine) => {
     }
     // EDHREC cluster 155 — the edict after an untargeted effect (Crackling
     // Doom), and the survivor wipes (Single Combat): their rungs'.
-    if (impulse.length === 1 && (engine.abilities.edictAfterEffectsShape?.(impulse[0]) || engine.abilities.survivorWipeShape?.(impulse[0]))) {
+    if (impulse.length === 1 && (engine.abilities.edictAfterEffectsShape?.(impulse[0]) || engine.abilities.edictThenDiscardShape?.(impulse[0]) || engine.abilities.survivorWipeShape?.(impulse[0]))) {
       return { bucket: 'spellExecutes', executable: true };
     }
     // EDHREC — the change-the-target spell (Bolt Bend, Deflecting Swat): rung-only.
@@ -1489,7 +1489,7 @@ const classifyFaceAbilities = (card, engine) => {
     // EDHREC — the edict spell (Blasphemous Edict).
     if (a.kind === 'spell' && (A.soleKeepSacrifice?.(A.compiledSpellEffects(card)?.[0]) || A.castBranchEdict?.(A.compiledSpellEffects(card)?.[0]))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 155 — and after an untargeted effect (Crackling Doom).
-    if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && (A.edictAfterEffectsShape?.(A.compiledSpellEffects(card)[0]) || A.survivorWipeShape?.(A.compiledSpellEffects(card)[0]))) return { text, served: true, by: 'decision' };
+    if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && (A.edictAfterEffectsShape?.(A.compiledSpellEffects(card)[0]) || A.edictThenDiscardShape?.(A.compiledSpellEffects(card)[0]) || A.survivorWipeShape?.(A.compiledSpellEffects(card)[0]))) return { text, served: true, by: 'decision' };
     // EDHREC — the change-the-target spell.
     if (a.kind === 'spell' && (A.consultationShape?.(A.compiledSpellEffects(card)) || A.soleChangeTarget?.(A.compiledSpellEffects(card)) || A.soleBeseech?.(A.compiledSpellEffects(card)) || A.soleTimeWipe?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && (A.soleChosenColorProtection?.(A.compiledSpellEffects(card)) || A.chosenColorProtectionWithRiders?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };

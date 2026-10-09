@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.86.0: cluster 461 — A Liliana's triumph
+(2026-10-09).** [The milestone](milestones/edhrec-triumph-461.md): Liliana's
+Triumph makes each opponent sacrifice a creature, then discard a card while
+its caster controls a Liliana planeswalker. Top 3,000 unchanged; top 5,000
+4,533 → 4,534 and 9,162 → 9,163. 17,288 passing tests plus one expected
+failure across 1,018 files; the browser drive and a four-seat Practice game
+(175 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 462.
+
 **Development checkpoint after 0.86.0: cluster 460 — One more counter, by type
 (2026-10-09).** [The milestone](milestones/edhrec-mauhur-460.md): Mauhúr,
 Uruk-hai Captain puts one more +1/+1 counter on an Army, Goblin or Orc its
