@@ -7920,7 +7920,9 @@ export const soleSearchSpec = (abilities) => {
   // EDHREC cluster 309 — and Dark Petition's spell mastery mana, its
   // condition read once the card is in hand.
   const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell','scheduleUpkeepPayment','massPump','passControlToOpponent','randomDiscardDamage'].includes(e.kind) ||
-    (e.kind === 'conditional' && e.condition?.kind === 'graveyardCount' && (e.then || []).length > 0 && e.then.every(x => x.kind === 'mana' && x.produces && !x.variable)));
+    (e.kind === 'conditional' && e.condition?.kind === 'graveyardCount' && (e.then || []).length > 0 && e.then.every(x => x.kind === 'mana' && x.produces && !x.variable)) ||
+    // EDHREC cluster 451 — and Maze's End's win, read once the Gate is on the battlefield.
+    (e.kind === 'conditional' && e.condition?.distinctNames && (e.then || []).length === 1 && e.then[0].kind === 'winGame'));
   if (afterSearchEffects.some(e => all.indexOf(e) < all.indexOf(searches[0]))) return null;
   // EDHREC cluster 314 — a search that replaces this one when its condition
   // holds (Demonic Counsel's delirium), printed after it.
@@ -8013,6 +8015,10 @@ const parseControlCondition = (text) => {
   // "three or more artifacts" FIRST — the "or" here is part of the count, not
   // a compound condition. Checking the compound guard before this rejected
   // every metalcraft/threshold card, Dispatch included.
+  // EDHREC cluster 451 — "ten or more Gates with different names" (Maze's
+  // End): the permanents of that type, counted once per name.
+  const distinctNamed = t.match(new RegExp(`^${COUNT_RE} or more ([\\w-]+?)s? with different names$`, 'i'));
+  if (distinctNamed) { const n = toCount(distinctNamed[1]); return n === null || n === 'X' ? null : { filter: distinctNamed[2], min: n, another: false, distinctNames: true }; }
   let m = t.match(new RegExp(`^${COUNT_RE} or more ([\\w-]+?)s?$`, 'i'));
   if (m) {
     const n = toCount(m[1]);
@@ -8982,11 +8988,13 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   const want = String(condition.filter || '').toLowerCase();
   if (!want) return false;
   const statics=state && computeStatics(state);
-  const count = (state?.[fieldKey] || []).filter(c => {
+  const matching = (state?.[fieldKey] || []).filter(c => {
     if (c.phasedOut) return false;
     if (condition.another && sourceCard && c.instanceId === sourceCard.instanceId) return false;
     return effectiveTypeLine(c,statics).toLowerCase().includes(want);
-  }).length;
+  });
+  // EDHREC cluster 451 — "with different names": once per name (Maze's End).
+  const count = condition.distinctNames ? new Set(matching.map(c => c.name)).size : matching.length;
   return count >= (condition.min ?? 1);
 };
 

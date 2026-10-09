@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster449';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450'] });
+const t = await openTable({ scenario: 'keywords-449-458', fixtures: ['edhrec-shigeki-449', 'edhrec-push-450', 'edhrec-maze-451'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -44,5 +44,21 @@ try {
   assert.deepEqual([s.aiGraveyard.map(c => c.name), s.playerGraveyard.filter(c => c.name !== 'Fatal Push').map(c => c.name)], [['Hill Giant'], ['Llanowar Elves']], 'revolt: the Giant destroyed');
   await shot('450-fatal-push');
   console.log("PASS 450a: Fatal Push — the Giant survives the first; after the human's own Elves die to the second (revolt), the third destroys it.");
+
+  // 451a — Maze's End with nine Guildgates: the human pays {3}, taps it and
+  // returns it to their hand, fetches Simic Guildgate — the tenth name — and
+  // wins the game.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ["Maze's End", ...['Azorius', 'Boros', 'Dimir', 'Golgari', 'Gruul', 'Izzet', 'Orzhov', 'Rakdos', 'Selesnya'].map(g => `${g} Guildgate`)],
+    mana: { C: 3 }, library: ['Simic Guildgate', 'Plains', 'Plains', 'Plains'] }, { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("activate(\"Maze's End\")");
+  await t.progress(`p?.kind==='librarySearch'||!!s.isSearchingLibrary`, 'the search');
+  await t.cdp.evaluate(`const c=[...document.querySelectorAll('.mtg-card-container')].find(e=>[...e.querySelectorAll('span')].some(n=>n.textContent.trim()==='Simic Guildgate'));if(!c)throw Error('Simic Guildgate unavailable');c.click();`);
+  await t.cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>/^Confirm Selection/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'the confirm');
+  await t.cdp.until(`return !!window.__chuckle.state.gameOver?.over;`, 15000, 'the win');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.gameOver.winner, s.playerHand.map(c => c.name)], ['player', ["Maze's End"]], "ten Gates with different names: the human wins; Maze's End back in hand");
+  await shot('451-mazes-end');
+  console.log("PASS 451a: Maze's End — returned to hand as its cost, it fetches Simic Guildgate, the tenth Gate name, and the human wins the game.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

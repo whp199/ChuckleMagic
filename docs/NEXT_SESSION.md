@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.85.0: cluster 451 — Gates with different
+names (2026-10-09).** [The milestone](milestones/edhrec-maze-451.md): Maze's
+End wins the game once its controller controls ten Gates with different names.
+Top 3,000 5,624 → 5,625 served rows (2,850 executable, unchanged); top 5,000
+9,152 → 9,153 served rows (4,529 executable, unchanged). 17,240 passing tests
+plus one expected failure across 1,008 files; the browser drive and a
+four-seat Practice game (94 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 452.
+
 **Development checkpoint after 0.85.0: cluster 450 — Revolt (2026-10-09).**
 [The milestone](milestones/edhrec-push-450.md): Fatal Push destroys a creature
 with mana value 2 or less, or 4 or less with revolt. Top 3,000 unchanged; top
