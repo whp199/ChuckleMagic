@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.84.0: cluster 441 — Damage dealt to you
+(2026-10-09).** [The milestone](milestones/edhrec-damaged-441.md): Darien,
+King of Kjeldor and Dissipation Field hear damage dealt to their controller.
+Top 3,000 unchanged; top 5,000 4,526 → 4,528 and 9,138 → 9,140. 17,202 passing
+tests plus one expected failure across 998 files; the browser drive and a
+four-seat Practice game (216 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 442.
+
 **Development checkpoint after 0.84.0: cluster 440 — Blockers' own triggers
 (2026-10-09).** [The milestone](milestones/edhrec-blocks-440.md): Wall of
 Frost and Shield Sphere hear their own blocks; every power/toughness counter

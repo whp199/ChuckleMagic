@@ -265,6 +265,9 @@ const EVENT_PATTERNS = [
   [/deals combat damage to a player or planeswalker/i, 'damageDealt'],
   [/deals combat damage to a player/i, 'combatDamageToPlayer'],
   [/\bdeals combat damage\b/i, 'damageDealt'],
+  // EDHREC cluster 441 — "Whenever you're dealt damage" (Darien, King of
+  // Kjeldor): a source dealing damage to its controller, the player.
+  [/^whenever you(?:'|’)re dealt damage$/i, 'damageDealt'],
   [/\bis dealt damage\b/i, 'damageReceived'],
   [/\bdeals (?:\d+ or more )?damage\b/i, 'damageDealt'],
   // EDHREC cluster 141 — "deals noncombat damage to an opponent" (Niv-Mizzet,
@@ -1208,7 +1211,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // EDHREC cluster 142 — "… to a creature" (Kaldra Compleat): a creature hit.
     const toCreature = /deals (?:combat |noncombat )?damage to a creature\b(?! or\b)/i.test(ability.trigger || '');
     if (toCreature && (ctx.targetKind === 'player' || (ctx.targetTypeLine && !/\bcreature\b/i.test(ctx.targetTypeLine)))) return false;
-    const recipientNamed = toSelf || toCreature || /deals (?:combat |noncombat )?damage to (?:a player|an opponent|one of your opponents|you)\b(?! or planeswalker)/i.test(ability.trigger || '');
+    const recipientNamed = toSelf || toCreature || /deals (?:combat |noncombat )?damage to (?:a player|an opponent|one of your opponents|you)\b(?! or planeswalker)/i.test(ability.trigger || '') ||
+      // EDHREC cluster 441 — "Whenever you're dealt damage" names its recipient too.
+      /^whenever you(?:'|’)re dealt damage$/i.test(ability.trigger || '');
     // A trigger that names who was hit fires once per source AND recipient (a
     // trampler's blocker hit does not spend its hit on the player); one that
     // names nobody, once per source.
@@ -1220,7 +1225,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // payload. Refused only when the payload names what was hit — a payload
     // without `targetKind` matches as it always did — and "a player or
     // planeswalker" keeps its own arm above.
-    const toPlayer = String(ability.trigger || '').match(/deals (?:\d+ or more )?(?:combat |noncombat )?damage to (a player|an opponent|one of your opponents|you)\b(?! or planeswalker)/i);
+    // EDHREC cluster 441 — "you're dealt damage" is "a source deals damage to you".
+    const toPlayer = String(ability.trigger || '').replace(/^whenever you(?:'|’)re dealt damage$/i, 'whenever a source deals damage to you')
+      .match(/deals (?:\d+ or more )?(?:combat |noncombat )?damage to (a player|an opponent|one of your opponents|you)\b(?! or planeswalker)/i);
     if (toPlayer && ctx.targetKind && ctx.targetKind !== 'player') return false;
     if (toPlayer && ctx.defender && controller && (toPlayer[1].toLowerCase() === 'you' ? ctx.defender !== controller : toPlayer[1].toLowerCase() !== 'a player' && ctx.defender === controller)) return false;
   }
@@ -1234,6 +1241,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (eventType === 'damageDealt' || eventType === 'damageReceived' || eventType === 'combatDamageToPlayer') {
     const head = damageSubjectOf(ability.trigger || '');
     if (/^when(?:ever)? (?:a|another) commander\b/i.test(head) && !(subject?.isCommander)) return false;
+    // EDHREC cluster 441 — "a permanent deals damage" (Dissipation Field): never an instant's or a sorcery's.
+    if (/^when(?:ever)? a permanent$/i.test(head) && /\b(?:instant|sorcery)\b/i.test(subject?.typeLine || '')) return false;
     const typed = /^when(?:ever)? (?:a|an|another) ([a-z][\w-]*)(?: you control| an opponent controls)?$/i.exec(head);
     if (typed && !['creature', 'permanent', 'artifact', 'token', 'source', 'commander', 'player', 'opponent', 'enchantment', 'planeswalker', 'land'].includes(typed[1].toLowerCase()) &&
         !(subject && creatureTypeNames(subject, ctx.state && computeStatics(ctx.state)).some(n => n.toLowerCase() === typed[1].toLowerCase())))

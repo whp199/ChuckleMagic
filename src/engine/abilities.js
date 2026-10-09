@@ -19537,6 +19537,9 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
 
 export const decisionServedTrigger = (ability) => {
   if (enchantedAttackReward(ability)) return true;
+  // EDHREC cluster 441 — Dissipation Field: the permanent that dealt the
+  // damage is the event's subject, returned while it is on the battlefield.
+  if (/^whenever a permanent deals damage to you$/i.test(ability?.trigger || '') && ability.effects?.length === 1 && ability.effects[0].kind === 'returnSubjectHand') return true;
   // EDHREC cluster 440 — Wall of Frost: the creature it blocks, handed over by
   // the block event (abilityTriggers.js compiledTriggerMutations).
   if (/^whenever this creature blocks a creature$/i.test(ability?.trigger || '') && ability.effects?.length === 1 && ability.effects[0].kind === 'skipNextUntapBlocked') return true;

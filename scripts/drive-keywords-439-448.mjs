@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster439';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440'] });
+const t = await openTable({ scenario: 'keywords-439-448', fixtures: ['edhrec-timepiece-439', 'edhrec-blocks-440', 'edhrec-damaged-441'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -44,5 +44,22 @@ try {
   assert.deepEqual([s.aiBattlefield.find(c => c.name === 'Grizzly Bears')?.skipNextUntap, s.playerBattlefield.find(c => c.name === 'Wall of Frost')?.counters?.['-0/-1']], [undefined, undefined], 'only the Giant locked; only the Sphere shrinks');
   await shot('440-wall-of-frost');
   console.log("PASS 440a: Wall of Frost and Shield Sphere — the Wall's blocked Hill Giant won't untap next untap step; the Sphere takes a -0/-1 counter.");
+
+  // 441a — AI's Hill Giant attacks the human unblocked: Darien, King of
+  // Kjeldor offers three Soldiers for the 3 damage, the human takes them, and
+  // Dissipation Field returns the Giant to AI's hand.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Darien, King of Kjeldor', 'Dissipation Field'], library: Array(8).fill('Plains') },
+    { phase: 'declareBlockers', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [{ name: 'Hill Giant', attacking: 'player', tapped: true }] } });
+  await t.cdp.evaluate('window.__chuckle.do.confirmBlocks();');
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(p?.kind==='mayGate'&&/Darien/.test(p.source||''))return true;if(s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 20000, "Darien's offer");
+  s = await t.raw();
+  assert.equal(s.playerLife, 37, 'the Giant dealt 3');
+  await shot('441-darien');
+  await t.cdp.evaluate('window.__chuckle.do.chooseModes(0);');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>/Soldier/.test(c.name)).length===3&&s.aiHand.some(c=>c.name==='Hill Giant')`, 'the Soldiers and the return');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.filter(c => /Soldier/.test(c.name)).length, s.aiBattlefield.some(c => c.name === 'Hill Giant')], [3, false], 'three Soldiers; the Giant returned');
+  console.log("PASS 441a: Darien and Dissipation Field — AI's Hill Giant deals the human 3: three Soldiers, and the Giant returns to AI's hand.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
