@@ -10,7 +10,17 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.87.0 — Beacons and Brainstones** brings flash for every spell and
+Version **0.88.0 — Sculptors and Survivors** brings the Mind Sculptor (Jace,
+the Mind Sculptor's +2 and −12); two to the X (Mathemagics); stronger against
+the land-rich (Elturel Survivors); exiled instead, and a token for it
+(Kalitas, Traitor of Ghet; Nemata, Primeval Warden); compleated (Vraska,
+Betrayal's Sting; Nissa, Ascended Animist); a creature made a Treasure
+(Vraska's −2); sacrifice, then draw (Thalia and The Gitrog Monster); there and
+back again (There and Back Again); a new hand every draw step (Teferi's Puzzle
+Box); and a token that enters blocking (Brimaz, King of Oreskos) ([release
+notes](docs/milestones/sculptors-and-survivors-0880.md)).
+
+Version 0.87.0 — Beacons and Brainstones brought flash for every spell and
 for creature cards (Tidal Barracuda; Teferi, Mage of Zhalfir); one more
 counter, by type (Mauhúr, Uruk-hai Captain); a Liliana's triumph (Liliana's
 Triumph); triggers for the rest of the turn (Vizkopa Guildmage, Rite of
@@ -457,9 +467,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.87.0 includes Commander rules clusters 109–468, the card menu, the
+Version 0.88.0 includes Commander rules clusters 109–478, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/beacons-and-brainstones-0870.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/sculptors-and-survivors-0880.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

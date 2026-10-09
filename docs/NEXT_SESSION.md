@@ -5,6 +5,23 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.88.0 — Sculptors and Survivors (2026-10-09).** [The release
+notes](milestones/sculptors-and-survivors-0880.md): clusters 469 (the Mind
+Sculptor), 470 (two to the X), 471 (stronger against the land-rich), 472
+(exiled instead, and a token for it), 473 (compleated), 474 (a creature made a
+Treasure), 475 (sacrifice, then draw), 476 (there and back again), 477 (a new
+hand every draw step) and 478 (a token that enters blocking). Validation:
+17,403 passing tests plus one expected failure across 1,035 files. All ten
+browser flows pass; every cluster's four-seat Practice game passed with zero
+stalls or validator refusals. Lint has no errors and one existing hook
+warning; build and included-precon checks pass. The coverage comparisons have
+no card or ability regressions. The top 5,000 goes from 4,539 to 4,541
+executable buckets and from 9,174 to 9,189 served rows. The fixed top 1,000
+has 995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000
+has 2,853/3,000 and 5,633/5,896; the presets 547/553 and 988/993; the supplied
+corpus 304/310 and 560/583. Publication status is in release/STATUS-0.88.0.md.
+Next: clusters 479–488 toward 0.89.0.
+
 **Development checkpoint after 0.87.0: cluster 478 — A token that enters
 blocking (2026-10-09).** [The milestone](milestones/edhrec-brimaz-478.md):
 Brimaz, King of Oreskos makes a Cat Soldier token that enters blocking the

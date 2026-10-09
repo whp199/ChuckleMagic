@@ -1,15 +1,15 @@
 # EDHREC gap audit
 
-The latest [0.87.0 audit](milestones/beacons-and-brainstones-0870.md) covers
-clusters 459–468: flash for every spell and for creature cards, one more
-counter by type, a Liliana's triumph, triggers for the rest of the turn, a
-keyword of your choice, cards put back, back from any graveyard, exalted
-granted, Treefolk and Forests, and lore for each Saga. The fixed top 1,000
-still serves every row: 1,822/1,822 served rows and 995/1,000 executable
-buckets. The historical inventory below is the cluster 148 checkpoint; use a
-fresh coverage report to select the next batch, 469–478. Of the whole-pool
-keyword survey, mutate, craft and splice remain; the other batches come from
-the top-3,000 and top-5,000 dead rows grouped by mechanism.
+The latest [0.88.0 audit](milestones/sculptors-and-survivors-0880.md) covers
+clusters 469–478: the Mind Sculptor, two to the X, stronger against the
+land-rich, exiled instead and a token for it, compleated, a creature made a
+Treasure, sacrifice then draw, there and back again, a new hand every draw
+step, and a token that enters blocking. The fixed top 1,000 still serves every
+row: 1,822/1,822 served rows and 995/1,000 executable buckets. The historical
+inventory below is the cluster 148 checkpoint; use a fresh coverage report to
+select the next batch, 479–488. Of the whole-pool keyword survey, mutate,
+craft and splice remain; the other batches come from the top-3,000 and
+top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 
