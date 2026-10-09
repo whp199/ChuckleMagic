@@ -1534,7 +1534,8 @@ const EMBLEM_TRIGGER_RES = [
   /^whenever a creature you control deals combat damage to a player$/i,
   /^at the beginning of (?:combat on your turn|your (?:upkeep|draw step|end step)|each (?:upkeep|end step)|each opponent['’]s (?:upkeep|end step))$/i,
   /^whenever (?:you cast|a player casts) (?:a|an) (?:[a-z]+(?: or [a-z]+)? )?spell$/i,
-  /^whenever (?:a|an) (?:creature|artifact|enchantment|land|plains|island|swamp|mountain|forest) you control enters$/i,
+  // EDHREC cluster 462 — and two types (Rite of Harmony's "a creature or enchantment").
+  /^whenever (?:a|an) (?:creature|artifact|enchantment|land|plains|island|swamp|mountain|forest)(?: or (?:creature|artifact|enchantment|land))? you control enters$/i,
   /^whenever you (?:draw a card|gain life)$/i
 ];
 export const quotedEmblemServed = (text) => {
@@ -9690,6 +9691,14 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 143 — "You get an emblem with "…"": taken only when the
   // engine reads the quote (quotedEmblemServed); otherwise the enactor's.
   // EDHREC cluster 336 — or an opponent's: one aimed ("target opponent gets"), or each opponent's.
+  // EDHREC cluster 462 — a delayed trigger for the rest of the turn (CR
+  // 603.7): "Whenever you gain life this turn, each opponent loses that much
+  // life" (Vizkopa Guildmage), "Whenever a creature or enchantment you control
+  // enters this turn, draw a card" (Rite of Harmony). An emblem whose quote is
+  // the trigger without "this turn", gone as the turn ends.
+  { const turnTrigger = sentence.trim().match(/^(whenever .+?) this turn, (.+?)\.?$/i);
+    const text = turnTrigger && `${turnTrigger[1][0].toUpperCase()}${turnTrigger[1].slice(1)}, ${turnTrigger[2]}.`;
+    if (text && quotedEmblemServed(text)) return [{ kind: 'quotedEmblem', text, thisTurn: true, raw: sentence }]; }
   const emblem = quotedEmblemGrant(sentence);
   if (emblem) return [quotedEmblemServed(emblem.text) ? { kind: 'quotedEmblem', text: emblem.text,
     ...(emblem.who === 'targetOpponent' ? { who: 'targetOpponent', target: 'target opponent' } : emblem.who === 'eachOpponent' ? { who: 'eachOpponent' } : {}), raw: sentence } : { kind: 'unparsed', raw: sentence }];
@@ -14559,7 +14568,8 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 301 — and "At the beginning of each combat this turn, …" (Full Throttle).
   if (/^(?:whenever\b[^,]*\bthis turn|at the beginning of each combat this turn),/i.test(triggerText) && /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && !/\bcreature\b/i.test(card?.typeLine || '')) {
     const delayed = parseEffectAtoms(triggerText);
-    if (delayed.length && delayed.every(e => ['combatMonarchThisTurn', 'combatUntapThisTurn'].includes(e.kind)))
+    // EDHREC cluster 462 — and the turn's emblem triggers (Rite of Harmony).
+    if (delayed.length && delayed.every(e => ['combatMonarchThisTurn', 'combatUntapThisTurn'].includes(e.kind) || (e.kind === 'quotedEmblem' && e.thisTurn)))
       return { ...base, kind: 'spell', costs: [], effects: delayed, timing: null, targetSpec: null, confidence: 'exact' };
     return { ...base, kind: 'spell', costs: [], effects: [{ kind: 'unparsed', raw: clause }], timing: null, targetSpec: null, confidence: 'unparsed' };
   }
@@ -24748,7 +24758,9 @@ export const toMutations = (ability, ctx = {}) => {
         const name = `${sourceCard?.name || 'Planeswalker'} Emblem`;
         const owners = e.who === 'targetOpponent' ? (state && liveSeats(state).includes(targetId) ? [targetId] : [])
           : e.who === 'eachOpponent' ? othersOf() : [controller];
-        owners.forEach(seat => out.push({ type: 'ADD_QUOTED_EMBLEM', controller: seat, text: e.text, name }));
+        // EDHREC cluster 462 — a trigger for this turn only: named for its source, gone as the turn ends.
+        owners.forEach(seat => out.push({ type: 'ADD_QUOTED_EMBLEM', controller: seat, text: e.text,
+          ...(e.thisTurn ? { name: `${sourceCard?.name || 'Effect'} (this turn)`, thisTurn: true } : { name }) }));
         break;
       }
       // EDHREC cluster 131 — the Ring tempts the ability's controller.

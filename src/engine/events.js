@@ -246,7 +246,9 @@ const observesEtb = (listener, listenerController, event, state) => {
     // control".
     const wantType = subjectTypeOf(c.split(',')[0]);
     const subjectTypes = effectiveTypeLine(event.subject,state&&computeStatics(state)).toLowerCase();
-    if (wantType && !subjectTypes.includes(wantType)) return false;
+    // EDHREC cluster 462 — "a creature or enchantment you control enters" (Rite of Harmony): either type.
+    const eitherTypes = c.split(',')[0].match(/\b(creature|artifact|enchantment|land|planeswalker) or (creature|artifact|enchantment|land|planeswalker) you control enters\b/);
+    if (eitherTypes ? !eitherTypes.slice(1).some(type => subjectTypes.includes(type)) : (wantType && !subjectTypes.includes(wantType))) return false;
     // `an?\b` — without the boundary, "an artifact" matched only the "a" and
     // the captured noun became "n artifact", whose word-check ("n") no type
     // line passes. Golbez, Crystal Collector never surveiled off an entering
@@ -278,6 +280,8 @@ const observesEtb = (listener, listenerController, event, state) => {
         return false;
       }
     }
+    // EDHREC cluster 462 — the two types were read above; no noun is left to check.
+    if (eitherTypes) return true;
     // "you control" sits on either side of the qualifier ("a creature you
     // control with power 3 or greater", "a creature with flying you control").
     const nounM = c.match(/^whenever\s+(?:another\s+)?(?:an?\b|one or more)?\s*([\w' -]{0,28}?)\s*(?:you control\s+)?(?:with\s+[^,]+?\s+)?(?:you control\s+)?enters?\b/i);

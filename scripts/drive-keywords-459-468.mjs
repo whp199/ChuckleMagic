@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster459';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461'] });
+const t = await openTable({ scenario: 'keywords-459-468', fixtures: ['edhrec-flash-459', 'edhrec-mauhur-460', 'edhrec-triumph-461', 'edhrec-turn-462'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -54,5 +54,19 @@ try {
   assert.deepEqual(['ai', 'ai2', 'ai3'].map(x => s[x + 'Hand'].length), [1, 1, 1], 'each AI discarded a card');
   await shot('461-lilianas-triumph');
   console.log("PASS 461a: Liliana's Triumph — with the human's Liliana of the Veil, each AI sacrifices its Grizzly Bears and discards a card.");
+
+  // 462a — Rite of Harmony: the human casts it, then Grizzly Bears, and draws
+  // a card as the Bears enter this turn.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Rite of Harmony', 'Grizzly Bears'], battlefield: [], mana: { G: 2, W: 1, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Rite of Harmony")`);
+  await t.progress(`!s.stack.length&&!p&&(s.emblems||[]).some(e=>e.thisTurn)`, 'the turn trigger');
+  await t.act(`cast("Grizzly Bears")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')&&s.playerHand.length===1`, 'the draw');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerHand.map(c => c.name), ['Plains'], 'one card drawn for the Bears');
+  await shot('462-rite-of-harmony');
+  console.log('PASS 462a: Rite of Harmony — the human casts it, then Grizzly Bears, and draws a card as the Bears enter.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

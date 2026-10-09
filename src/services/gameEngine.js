@@ -919,6 +919,8 @@ export const progressPhase = (state) => {
     delete updatedState.landsEnteredThisTurn;
     // EDHREC cluster 450 — and revolt's departures.
     delete updatedState.permanentLeftThisTurn;
+    // EDHREC cluster 462 — this turn's delayed triggers (emblems marked thisTurn) end with it.
+    if ((updatedState.emblems || []).some(e => e.thisTurn)) updatedState.emblems = updatedState.emblems.filter(e => !e.thisTurn);
     delete updatedState.attackedCreatureRefsThisTurn;
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)

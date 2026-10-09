@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.86.0: cluster 462 — Triggers for the rest of
+the turn (2026-10-09).** [The milestone](milestones/edhrec-turn-462.md):
+Vizkopa Guildmage and Rite of Harmony give their controller a trigger for the
+rest of the turn. Top 3,000 unchanged; top 5,000 4,534 → 4,535 and 9,163 →
+9,165. 17,294 passing tests plus one expected failure across 1,019 files; the
+browser drive and a four-seat Practice game (140 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 463.
+
 **Development checkpoint after 0.86.0: cluster 461 — A Liliana's triumph
 (2026-10-09).** [The milestone](milestones/edhrec-triumph-461.md): Liliana's
 Triumph makes each opponent sacrifice a creature, then discard a card while

@@ -6443,7 +6443,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (!text || !seatsOf(updated).includes(seat) || isEliminated(updated, seat)) break;
           const timestamp = nextEffectTimestamp(updated), name = mut.name || 'Emblem';
           updated = { ...updated, entryOrdinal: timestamp,
-            emblems: [...(updated.emblems || []), { id: generateInstanceId('emblem'), controller: seat, kind: 'quoted', name, text, enteredAt: timestamp }] };
+            emblems: [...(updated.emblems || []), { id: generateInstanceId('emblem'), controller: seat, kind: 'quoted', name, text, enteredAt: timestamp,
+              // EDHREC cluster 462 — a delayed trigger for this turn (gameEngine clears it as the turn ends).
+              ...(mut.thisTurn ? { thisTurn: true } : {}) }] };
           logs.push(`${labelFor(seat)} gets an emblem (${name}): "${text}"`);
           break;
         }
