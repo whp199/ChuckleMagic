@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster489';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492', 'edhrec-pemmin-493'] });
+const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492', 'edhrec-pemmin-493', 'edhrec-sisay-494'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -89,5 +89,24 @@ try {
   { const bears = s.playerBattlefield.find(c => c.name === 'Grizzly Bears');
     assert.deepEqual([Number(bears.tempPower) || 0, Number(bears.tempToughness) || 0], [-1, 1], 'the Bears get -1/+1'); }
   console.log("PASS 493a: Pemmin's Aura — the human pays {1} and chooses -1/+1 for the enchanted Grizzly Bears.");
+
+  // 494a — Sisay, Weatherlight Captain beside Isamaru (white) and Ragavan
+  // (red) is 4/4; the human pays {W}{U}{B}{R}{G} and finds Thalia, Guardian of
+  // Thraben (mana value 2), Emrakul not offered.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Sisay, Weatherlight Captain', 'Isamaru, Hound of Konda', 'Ragavan, Nimble Pilferer'], mana: { W: 1, U: 1, B: 1, R: 1, G: 1 },
+    library: ['Emrakul, the Aeons Torn', 'Thalia, Guardian of Thraben', 'Grizzly Bears', ...Array(5).fill('Island')] },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`activate("Sisay, Weatherlight Captain")`);
+  await t.progress(`p?.kind==='librarySearch'`, 'the search');
+  await shot('494-sisay');
+  assert.equal(await t.cdp.evaluate(`return [...document.querySelectorAll('.mtg-card-container')].some(e=>/Emrakul/.test(e.textContent));`), false, 'Emrakul is not offered');
+  await t.cdp.evaluate(`const c=[...document.querySelectorAll('.mtg-card-container')].find(e=>[...e.querySelectorAll('span')].some(n=>n.textContent.trim()==='Thalia, Guardian of Thraben'));if(!c)throw Error('Thalia unavailable');c.click();`);
+  await t.sleep(200);
+  await t.cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>/Confirm Selection \\(1 card\\)/.test(b.textContent));if(!b||b.disabled)throw Error('no confirm');b.click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Thalia, Guardian of Thraben')`, 'Thalia');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerLibrary.some(c => c.name === 'Emrakul, the Aeons Torn'), 'Emrakul stays in the library');
+  console.log('PASS 494a: Sisay, Weatherlight Captain — at 4/4 the human finds Thalia, Guardian of Thraben; Emrakul is not offered.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

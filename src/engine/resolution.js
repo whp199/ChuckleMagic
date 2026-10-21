@@ -7686,6 +7686,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (spec.filter.mvFromSacrifice == null || paid?.length !== 1 || !Number.isFinite(mv)) return {handled:false};
       spec = {...spec,filter:{...spec.filter,mvExact:Math.max(0,mv + spec.filter.mvFromSacrifice)}};
     }
+    // EDHREC cluster 494 — "less than Sisay's power": its power now, or as it
+    // last existed; the cap one below it.
+    if (spec?.filter?.mvBelowSourcePower) {
+      const src = card.originalCard || card, live = findPermanent(state, src.instanceId)?.card;
+      const power = live ? effectiveStats(state, live).power : Number(src.power) || 0;
+      spec = { ...spec, filter: { ...spec.filter, mvBelowSourcePower: undefined, mvMax: Math.max(-1, power - 1) } };
+    }
     // EDHREC cluster 314 — a cap counted as it resolves (Beseech the Queen's
     // lands, Grim Servant's devotion to black).
     if (spec?.filter?.mvMaxCount) spec = { ...spec, filter: { ...spec.filter, mvMaxCount: undefined,

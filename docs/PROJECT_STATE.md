@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.89.0: cluster 494 — Colours among the legends
+(2026-10-21).** [The milestone](milestones/edhrec-sisay-494.md): Sisay,
+Weatherlight Captain counts the colours among its controller's other legendary
+permanents and searches for a legendary permanent below its power. Top 3,000
+unchanged; top 5,000 4,547 → 4,548 and 9,209 → 9,211. 17,501 passing tests
+plus one expected failure across 1,051 files; the browser drive and a
+four-seat Practice game (147 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 495.
+
 **Development checkpoint after 0.89.0: cluster 493 — One pump or the other
 (2026-10-21).** [The milestone](milestones/edhrec-pemmin-493.md): Pemmin's
 Aura gives the enchanted creature +1/-1 or -1/+1, chosen as the ability

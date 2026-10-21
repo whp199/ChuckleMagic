@@ -7519,8 +7519,12 @@ function parseSearchSpec(filterPhrase, sentence) {
     // (Beseech the Queen), "… to your devotion to black" (Grim Servant).
     const countedCap = valueRestriction[1].trim().match(/^less than or equal to (?:the number of )?(.+)$/);
     const capCount = countedCap ? parseCountPhrase(countedCap[1]) : null;
-    if (!maximum&&!exact&&!minimum&&!paidExact&&!capCount) return null;
-    if(paidExact)filter.mvExact='X';
+    // EDHREC cluster 494 — "less than Sisay's power" (Sisay, Weatherlight
+    // Captain): the source's power as the search resolves, the cap one below it.
+    const belowPower = /^less than (?:this creature|[a-z][\w'’ ,-]*?)['’]s power$/i.test(valueRestriction[1].trim());
+    if (!maximum&&!exact&&!minimum&&!paidExact&&!capCount&&!belowPower) return null;
+    if(belowPower)filter.mvBelowSourcePower=true;
+    else if(paidExact)filter.mvExact='X';
     else if(exact)filter.mvExact=Number(exact[1]);
     else if(minimum)filter.mvMin=Number(minimum[1]);
     else if(capCount)filter.mvMaxCount=capCount;

@@ -3731,6 +3731,9 @@ export const parseCountPhrase = (phrase) => {
   // Faeburrow Elder): how many of the five colours the permanents you control
   // span, read off each card's printed colours. A named metric, like devotion.
   if (/^colou?rs? among permanents you control$/i.test(p)) return { kind: 'count', metric: 'colorsAmong' };
+  // EDHREC cluster 494 — and among the OTHER legendary permanents (Sisay,
+  // Weatherlight Captain: "for each color among other legendary permanents you control").
+  if (/^colou?rs? among other legendary permanents you control$/i.test(p)) return { kind: 'count', metric: 'colorsAmong', legendary: true, other: true };
   // EDHREC cluster 138 — "the greatest mana value among artifacts you
   // control" (Karn, Legacy Reforged): a max over one battlefield, a metric.
   // EDHREC cluster 273 — "the total mana value of other permanents you
@@ -4250,7 +4253,8 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
   if (count.metric === 'tribalMax') return tribalMaxFor(state, own);
   if (count.metric === 'sameNameMax') return sameNameMaxFor(state, own, count.filter);
   if (count.metric === 'devotion') return devotionOf(state[zoneKey(own, 'Battlefield')], count.color);
-  if (count.metric === 'colorsAmong') return colorsAmong(state[zoneKey(own, 'Battlefield')],statics);
+  if (count.metric === 'colorsAmong') return colorsAmong((state[zoneKey(own, 'Battlefield')] || []).filter(c =>
+    (!count.legendary || /\blegendary\b/i.test(effectiveTypeLine(c, statics))) && (!count.other || c.instanceId !== selfId)),statics);
   // EDHREC cluster 180 — a printed number plus a count; the card types among
   // the cards in a set of graveyards (a split card counts both halves).
   if (count.metric === 'plus') {
