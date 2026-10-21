@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.89.0: cluster 492 — Unspent green mana
+(2026-10-21).** [The milestone](milestones/edhrec-omnath-492.md): Omnath,
+Locus of Mana gets +1/+1 for each unspent green mana its controller has. Top
+3,000 unchanged; top 5,000 4,546 → 4,547 and 9,207 → 9,208. 17,489 passing
+tests plus one expected failure across 1,049 files; the browser drive and a
+four-seat Practice game (306 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 493.
+
 **Development checkpoint after 0.89.0: cluster 491 — Toughness drawn, power
 discarded (2026-10-21).** [The milestone](milestones/edhrec-felothar-491.md):
 Felothar the Steadfast draws cards equal to the sacrificed creature's

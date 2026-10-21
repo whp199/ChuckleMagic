@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster489';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491'] });
+const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -58,5 +58,21 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([s.playerHand.map(c => c.name), s.playerGraveyard.map(c => c.name).sort()], [['Plains'], ['Grizzly Bears', 'Island', 'Island']], 'the Plains kept');
   console.log('PASS 491a: Felothar the Steadfast — sacrificing Grizzly Bears, the human draws two and discards two.');
+
+  // 492a — Omnath, Locus of Mana: with three green mana floating the human's
+  // 1/1 shows 4/4, and still does after the step ends.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Omnath, Locus of Mana'], mana: { G: 3 }, library: Array(8).fill('Forest') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  const omnathShows = () => t.cdp.evaluate(`const c=[...document.querySelectorAll('.mtg-card-container')].find(e=>e.textContent.includes('Omnath, Locus of Mana')&&!e.closest('[role=dialog]'));return c?(c.textContent.match(/(\\d+)\\/(\\d+)/)||[])[0]||null:null;`);
+  await t.sleep(300);
+  assert.equal(await omnathShows(), '4/4', 'three green mana: 4/4');
+  await shot('492-omnath');
+  await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+  await t.progress(`s.currentPhase!=='main1'`, 'the next step');
+  await t.sleep(300);
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerManaPool.G, await omnathShows()], [3, '4/4'], 'the green mana stays, and Omnath with it');
+  console.log('PASS 492a: Omnath, Locus of Mana — three green mana floating make it 4/4, through the end of the step.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -3920,12 +3920,16 @@ export const relativeCountOf = (tail) => {
   if (/^other creatures? you control that shares? a creature type with it$/i.test(t)) return { kind: 'count', metric: 'sharesTypeWithSubject' };
   // EDHREC cluster 471 — the lands of the player the creature attacks (Elturel Survivors).
   if (/^the number of lands defending player controls$/i.test(t)) return { kind: 'count', metric: 'defendingPlayerLands' };
+  // EDHREC cluster 492 — the mana of a colour left in its controller's pool
+  // (Omnath, Locus of Mana: "for each unspent green mana you have").
+  const unspent = t.match(/^unspent (white|blue|black|red|green|colorless) mana you have$/i);
+  if (unspent) return { kind: 'count', metric: 'unspentMana', color: { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', colorless: 'C' }[unspent[1].toLowerCase()] };
   const baseStat = t.match(/^creatures? you control with base power or toughness (\d+)$/i);
   if (baseStat) return { kind: 'count', metric: 'baseStatCreatures', n: Number(baseStat[1]) };
   return null;
 };
 
-const RELATIVE_METRICS = new Set(['attachedToSubject', 'subjectCounters', 'sourceCounters', 'sameNameAsSubject', 'sharesTypeWithSubject', 'baseStatCreatures', 'defendingPlayerLands']);
+const RELATIVE_METRICS = new Set(['attachedToSubject', 'subjectCounters', 'sourceCounters', 'sameNameAsSubject', 'sharesTypeWithSubject', 'baseStatCreatures', 'defendingPlayerLands', 'unspentMana']);
 
 /**
  * EDHREC cluster 138 — what an attach sentence says that no arm reads: its
@@ -4040,6 +4044,8 @@ export const evaluateStaticCount = (count, state, side, { statics = null, selfId
   if (!count) return null;
   if (!RELATIVE_METRICS.has(count.metric)) return evaluateCount(count, state, side, { statics, selfId });
   if (count.metric === 'sourceCounters') return source ? (normalizeCounters(source)[count.counter] || 0) : null;
+  // EDHREC cluster 492 — the source's controller's unspent mana of the colour.
+  if (count.metric === 'unspentMana') return Math.max(0, Number(state[zoneKey(side, 'ManaPool')]?.[count.color]) || 0);
   // EDHREC cluster 305 — the printed base of the creatures on the source's side (Sword of the Squeak).
   if (count.metric === 'baseStatCreatures') return (state[zoneKey(side, 'Battlefield')] || []).filter(c => !c.phasedOut &&
     /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && (Number(c.power) === count.n || Number(c.toughness) === count.n)).length;
