@@ -11740,6 +11740,12 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'sacrificeGate', optional: !!sacrificeGate[1], ...gateFilter, then, raw: wholeText }];
     return [{ kind: 'unparsed', raw: wholeText }];
   }
+  // EDHREC cluster 491 — Felothar the Steadfast: "Draw cards equal to the
+  // sacrificed creature's toughness, then discard cards equal to its power."
+  // Both read the creature its cost sacrificed, as it was.
+  if (/^draw cards equal to the sacrificed creature['’]s toughness, then discard cards equal to its power\.?$/i.test(wholeText))
+    return [{ kind: 'draw', who: 'you', amount: 'X', xFrom: { kind: 'costPaid.sacrificedToughness' }, raw: wholeText },
+      { kind: 'discard', who: 'you', amount: 'X', xFrom: { kind: 'costPaid.sacrificedPower' }, raw: wholeText }];
   // EDHREC cluster 140 — Momentous Fall: "You draw cards equal to the
   // sacrificed creature's power, then you gain life equal to its toughness."
   // "Its" is the sacrificed creature: both halves read the paid record.

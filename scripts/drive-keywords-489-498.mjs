@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster489';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490'] });
+const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -42,5 +42,21 @@ try {
   assert.deepEqual(s.playerBattlefield.map(c => c.name).sort(), ['Dinosaur Egg Token', 'Dinosaur Token', "Palani's Hatcher"], 'an Egg for a Dinosaur');
   await shot('490-palanis-hatcher');
   console.log("PASS 490a: Palani's Hatcher — at the beginning of combat the human sacrifices an Egg for a 3/3 Dinosaur.");
+
+  // 491a — Felothar the Steadfast: the human pays {3}, taps it and sacrifices
+  // Grizzly Bears, draws two (its toughness) and discards two (its power).
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Plains'], battlefield: ['Felothar the Steadfast', 'Grizzly Bears'], mana: { C: 3 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("activate('Felothar the Steadfast')");
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.pendingDiscardRequest)return true;const f=s.playerBattlefield.find(c=>c.name==='Grizzly Bears');const el=f&&document.getElementById('cost-pick-'+f.instanceId);if(el&&!el.dataset.picked){el.click();el.dataset.picked='1';return false;}const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 20000, 'the discard');
+  s = await t.raw();
+  assert.deepEqual([s.playerHand.length, s.pendingDiscardRequest.count], [3, 2], 'two drawn, two to discard');
+  await shot('491-felothar');
+  await t.act("discard('Island','Island')");
+  await t.progress(`!s.stack.length&&!p&&!s.pendingDiscardRequest`, 'the discard');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerHand.map(c => c.name), s.playerGraveyard.map(c => c.name).sort()], [['Plains'], ['Grizzly Bears', 'Island', 'Island']], 'the Plains kept');
+  console.log('PASS 491a: Felothar the Steadfast — sacrificing Grizzly Bears, the human draws two and discards two.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.89.0: cluster 491 — Toughness drawn, power
+discarded (2026-10-21).** [The milestone](milestones/edhrec-felothar-491.md):
+Felothar the Steadfast draws cards equal to the sacrificed creature's
+toughness, then discards cards equal to its power. Top 3,000 unchanged; top
+5,000 4,545 → 4,546 and 9,206 → 9,207. 17,483 passing tests plus one expected
+failure across 1,048 files; the browser drive and a four-seat Practice game
+(130 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 492.
+
 **Development checkpoint after 0.89.0: cluster 490 — An Egg for a Dinosaur
 (2026-10-21).** [The milestone](milestones/edhrec-hatcher-490.md): Palani's
 Hatcher sacrifices an Egg at the beginning of combat on its controller's turn,
