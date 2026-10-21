@@ -8837,6 +8837,15 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     const live = condition.host ? (holder?.attachedTo ? findPermanent(state, holder.attachedTo)?.card : null) : findPermanent(state, sourceCard.instanceId)?.card;
     return !!live && !live.phasedOut && (Number(effectiveStats(state, live).power) || 0) >= condition.min;
   }
+  // EDHREC cluster 495 — Marauding Raptor's Dinosaur: on the battlefield with
+  // damage marked, or in a graveyard (it died of it); of the type either way.
+  if (condition.kind === 'dealtDamageThisWayType') {
+    if (!state || !condition.subjectId) return false;
+    const statics = computeStatics(state), live = findPermanent(state, condition.subjectId)?.card;
+    const dead = live ? null : seatsOf(state).map(s => (state[zoneKey(s, 'Graveyard')] || []).find(c => c.instanceId === condition.subjectId)).find(Boolean);
+    const hit = live ? ((Number(live.damageMarked) || 0) > 0 ? live : null) : dead;
+    return !!hit && creatureTypeNames(hit, statics).some(n => n.toLowerCase() === String(condition.type).toLowerCase());
+  }
   // EDHREC cluster 361 — no counters of a kind on the source, as it is now.
   if (condition.kind === 'sourceNoCounters') {
     const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
@@ -9777,6 +9786,14 @@ const parseSentence = (sentence, depth = 0) => {
   { const own = sentence.trim().match(/^sacrifice an? (land|creature|artifact|enchantment)(?: or (land|creature|artifact|enchantment))?, then draw (a card|two cards)\.?$/i);
     if (own) return [{ kind: 'keepSacrifice', sacrifice: 1, filter: own[2] ? `${own[1].toLowerCase()} or ${own[2].toLowerCase()}` : own[1].toLowerCase(), scope: 'own', raw: sentence },
       { kind: 'draw', amount: /^two/i.test(own[3]) ? 2 : 1, who: 'you', raw: sentence }]; }
+  // EDHREC cluster 495 — Marauding Raptor: "If a Dinosaur is dealt damage
+  // this way, this creature gets +2/+0 until end of turn." Read live, after
+  // the damage before it: the creature it entered as, of the type, and dealt
+  // the damage (marked on it, or dead of it).
+  { const typed = sentence.trim().match(/^[Ii]f an? ([A-Z][a-z]+) is dealt damage this way, (.+?)\.?$/);
+    const then = typed ? parseSentence(typed[2].trim(), depth + 1) : null;
+    if (then?.length && then.every(a => a.kind !== 'unparsed'))
+      return [{ kind: 'conditional', live: true, condition: { kind: 'dealtDamageThisWayType', type: typed[1] }, then, raw: sentence }]; }
   // EDHREC cluster 490 — Palani's Hatcher: "sacrifice an Egg, then create a
   // 3/3 green Dinosaur creature token" — one of its controller's own of the
   // type, then the token (made whether or not one was sacrificed).
@@ -14879,6 +14896,11 @@ const classifyClause = (clause, card, index) => {
     // "that creature" is the blocker, the block event's subject.
     if (/^whenever this creature becomes blocked by a creature$/i.test(split?.trigger || ''))
       triggeredEffects = triggeredEffects.map(e => e.kind === 'damage' && /^that creature$/i.test(String(e.target || '')) ? { ...e, target: 'subject' } : e);
+    // EDHREC cluster 495 — Marauding Raptor: "Whenever another creature you
+    // control enters, this creature deals 2 damage to it" — "it" is the
+    // creature that entered, the entry event's subject.
+    if (/^whenever another creature you control enters$/i.test(split?.trigger || ''))
+      triggeredEffects = triggeredEffects.map(e => e.kind === 'damage' && /^it$/i.test(String(e.target || '')) && Number.isFinite(e.amount) ? { ...e, target: 'subject' } : e);
     // EDHREC cluster 333 — Frontier Warmonger: "those creatures" are the ones
     // attacking the controller's opponents (and their planeswalkers).
     if (/^whenever one or more creatures attack one of your opponents or a planeswalker they control$/i.test(split?.trigger || '')) {
@@ -21222,7 +21244,9 @@ export const toMutations = (ability, ctx = {}) => {
         // atoms before it (Jace, Wielder of Mysteries' empty library).
         if (e.live) {
           const thenMuts = toMutations({ effects: e.then || [] }, ctx);
-          const condition = e.condition.kind === 'playerMost' ? { ...e.condition, defender: ctx.defender ?? ctx.damaged ?? null } : e.condition;
+          const condition = e.condition.kind === 'playerMost' ? { ...e.condition, defender: ctx.defender ?? ctx.damaged ?? null }
+            // EDHREC cluster 495 — which creature was dealt the damage: the event's.
+            : e.condition.kind === 'dealtDamageThisWayType' ? { ...e.condition, subjectId: ctx.subject?.instanceId ?? null } : e.condition;
           if (thenMuts.length) out.push({ type: 'CONDITIONAL', condition, controller,
             sourceCardId: sourceCard?.instanceId ?? null, sourceName: sourceCard?.name ?? null, then: thenMuts });
           break;

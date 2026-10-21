@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.89.0: cluster 495 — A Dinosaur dealt damage
+(2026-10-21).** [The milestone](milestones/edhrec-raptor-495.md): Marauding
+Raptor deals 2 damage to each other creature entering under its controller and
+gets +2/+0 when a Dinosaur is dealt that damage. Top 3,000 unchanged; top
+5,000 9,211 → 9,212 served rows (4,548 executable, unchanged). 17,506 passing
+tests plus one expected failure across 1,052 files; the browser drive and a
+four-seat Practice game (535 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 496.
+
 **Development checkpoint after 0.89.0: cluster 494 — Colours among the legends
 (2026-10-21).** [The milestone](milestones/edhrec-sisay-494.md): Sisay,
 Weatherlight Captain counts the colours among its controller's other legendary

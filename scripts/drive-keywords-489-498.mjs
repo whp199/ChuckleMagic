@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster489';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492', 'edhrec-pemmin-493', 'edhrec-sisay-494'] });
+const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492', 'edhrec-pemmin-493', 'edhrec-sisay-494', 'edhrec-raptor-495'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -108,5 +108,18 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(s.playerLibrary.some(c => c.name === 'Emrakul, the Aeons Torn'), 'Emrakul stays in the library');
   console.log('PASS 494a: Sisay, Weatherlight Captain — at 4/4 the human finds Thalia, Guardian of Thraben; Emrakul is not offered.');
+
+  // 495a — Marauding Raptor: the human casts Colossal Dreadmaw for {1} less;
+  // the Raptor deals it 2 damage and gets +2/+0.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Colossal Dreadmaw'], battlefield: ['Marauding Raptor'], mana: { G: 5 }, library: Array(8).fill('Forest') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Colossal Dreadmaw')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Colossal Dreadmaw')`, 'the Dreadmaw');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Colossal Dreadmaw').damageMarked, Number(s.playerBattlefield.find(c => c.name === 'Marauding Raptor').tempPower) || 0, s.playerManaPool.G], [2, 2, 0],
+    'the Dreadmaw takes 2, the Raptor gets +2/+0, five green paid');
+  await shot('495-marauding-raptor');
+  console.log('PASS 495a: Marauding Raptor — the human casts Colossal Dreadmaw for {1} less; it takes 2 damage and the Raptor gets +2/+0.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
