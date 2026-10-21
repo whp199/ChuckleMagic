@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.89.0: cluster 490 — An Egg for a Dinosaur
+(2026-10-21).** [The milestone](milestones/edhrec-hatcher-490.md): Palani's
+Hatcher sacrifices an Egg at the beginning of combat on its controller's turn,
+then makes a 3/3 green Dinosaur. Top 3,000 unchanged; top 5,000 9,205 → 9,206
+served rows (4,545 executable, unchanged). 17,478 passing tests plus one
+expected failure across 1,047 files; the browser drive and a four-seat
+Practice game (148 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 491.
+
 **Development checkpoint after 0.89.0: cluster 489 — Pain for all
 (2026-10-21).** [The milestone](milestones/edhrec-pain-489.md): Pain for All's
 entry makes the creature it enchants deal damage equal to its power to any

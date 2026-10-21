@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster489';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489'] });
+const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -28,5 +28,19 @@ try {
   assert.equal([s.aiLife, s.ai2Life, s.ai3Life].filter(l => l === 34).length, 1, 'an opponent takes 6');
   assert.equal(s.playerBattlefield.find(c => c.name === 'Pain for All')?.attachedTo, s.playerBattlefield.find(c => c.name === 'Craw Wurm').instanceId, 'Pain for All enchants the Wurm');
   console.log('PASS 489a: Pain for All — the human enchants Craw Wurm, which deals 6 to an opponent; the Wurm itself is not offered as a target.');
+
+  // 490a — Palani's Hatcher: the human casts it (two Eggs), and at the
+  // beginning of combat sacrifices an Egg for a 3/3 Dinosaur.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Palani's Hatcher"], battlefield: [], mana: { R: 1, G: 1, C: 3 }, library: Array(8).fill('Forest') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act(`cast("Palani's Hatcher")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>/Egg/.test(c.name)).length===2`, 'the two Eggs');
+  await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.playerBattlefield.some(c=>c.name==='Dinosaur Token')&&!s.stack.length)return true;const f=s.playerBattlefield.find(c=>/Egg/.test(c.name));const el=f&&document.getElementById('cost-pick-'+f.instanceId);if(el&&!el.dataset.picked){el.click();el.dataset.picked='1';return false;}const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 20000, 'the Dinosaur');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.map(c => c.name).sort(), ['Dinosaur Egg Token', 'Dinosaur Token', "Palani's Hatcher"], 'an Egg for a Dinosaur');
+  await shot('490-palanis-hatcher');
+  console.log("PASS 490a: Palani's Hatcher — at the beginning of combat the human sacrifices an Egg for a 3/3 Dinosaur.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

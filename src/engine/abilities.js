@@ -9773,6 +9773,13 @@ const parseSentence = (sentence, depth = 0) => {
   { const own = sentence.trim().match(/^sacrifice an? (land|creature|artifact|enchantment)(?: or (land|creature|artifact|enchantment))?, then draw (a card|two cards)\.?$/i);
     if (own) return [{ kind: 'keepSacrifice', sacrifice: 1, filter: own[2] ? `${own[1].toLowerCase()} or ${own[2].toLowerCase()}` : own[1].toLowerCase(), scope: 'own', raw: sentence },
       { kind: 'draw', amount: /^two/i.test(own[3]) ? 2 : 1, who: 'you', raw: sentence }]; }
+  // EDHREC cluster 490 — Palani's Hatcher: "sacrifice an Egg, then create a
+  // 3/3 green Dinosaur creature token" — one of its controller's own of the
+  // type, then the token (made whether or not one was sacrificed).
+  { const egg = sentence.trim().match(/^sacrifice an? ([A-Z][a-z]+), then (create an? .+? creature token)\.?$/);
+    const made = egg ? parseEffectAtoms(egg[2]) : null;
+    if (made?.length === 1 && made[0].kind === 'token' && made[0].amount === 1 && !made[0].xFrom)
+      return [{ kind: 'keepSacrifice', sacrifice: 1, filter: egg[1].toLowerCase(), scope: 'own', raw: sentence }, { ...made[0], raw: sentence }]; }
   // EDHREC cluster 473 — Nissa, Ascended Animist's −7: "Until end of turn,
   // creatures you control get +1/+1 for each Forest you control and gain
   // trample." The count read as it resolves, then the grant.
@@ -18290,13 +18297,23 @@ export const ownSacrificeThenDrawShape = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length < 2 || effects[0].kind !== 'keepSacrifice' || effects[0].scope !== 'own') return null;
   const post = effects.slice(1);
-  return post.every(e => e.kind === 'draw' && Number.isInteger(e.amount) && (!e.who || e.who === 'you')) ? { ks: effects[0], post } : null;
+  // EDHREC cluster 490 — or a plain token (Palani's Hatcher's Dinosaur).
+  return post.every(e => (e.kind === 'draw' && Number.isInteger(e.amount) && (!e.who || e.who === 'you')) ||
+    (e.kind === 'token' && e.amount === 1 && !e.xFrom && !e.tapped && !e.attacking)) ? { ks: effects[0], post } : null;
 };
 
 // EDHREC cluster 475 — and a draw after its own sacrifice (Thalia and The
 // Gitrog Monster's): one or two cards for one seat, and nothing else.
 export const isOwnDrawRider = m => m?.type === 'DRAW_CARDS' && typeof m.controller === 'string' && Number.isInteger(m.amount) && m.amount >= 1 && m.amount <= 2 &&
   Object.keys(m).every(k => ['type', 'controller', 'amount'].includes(k));
+
+// EDHREC cluster 490 — and a plain creature token after it (Palani's
+// Hatcher's 3/3 Dinosaur): one token for one seat, its printed fields only.
+export const isOwnTokenRider = m => m?.type === 'CREATE_TOKEN' && typeof m.controller === 'string' && m.amount === 1 &&
+  typeof m.name === 'string' && m.name.length <= 60 && typeof m.typeLine === 'string' && m.typeLine.length <= 80 &&
+  Number.isInteger(m.power) && m.power >= 0 && m.power <= 20 && Number.isInteger(m.toughness) && m.toughness >= 0 && m.toughness <= 20 &&
+  (m.keywords === undefined || (Array.isArray(m.keywords) && m.keywords.every(k => typeof k === 'string'))) &&
+  Object.keys(m).every(k => ['type', 'controller', 'name', 'typeLine', 'power', 'toughness', 'color', 'amount', 'rulesText', 'custom', 'keywords'].includes(k));
 
 export const soleKeepSacrifice = (ability) => {
   const effects = ability?.effects || [];

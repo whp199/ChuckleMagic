@@ -191,7 +191,7 @@ import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginLookCastResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast, beginCastTopOrBurn } from './resolutionCast';
 import { awakenLandNow } from './awaken';
 import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
-import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, isOwnDrawRider, subjectBackReference } from './abilities';
+import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, isOwnDrawRider, isOwnTokenRider, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
 import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
@@ -997,7 +997,7 @@ const keepSacrificeShapeOf = (request) => {
     ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 }),
     // EDHREC cluster 136 — Kefka's transform after the edict: TRANSFORM
     // riders only, at most four; anything else a request carries is dropped.
-    ...(Array.isArray(src?.after) && src.after.length <= 4 && src.after.every(m => isTransformRider(m) || isOwnDrawRider(m)) ? { after: src.after } : {}),
+    ...(Array.isArray(src?.after) && src.after.length <= 4 && src.after.every(m => isTransformRider(m) || isOwnDrawRider(m) || isOwnTokenRider(m)) ? { after: src.after } : {}),
     // EDHREC cluster 139 — Rise of the Witch-king's return after the edict.
     ...(validReturnAfter(src?.returnAfter) ? { returnAfter: validReturnAfter(src.returnAfter) } : {}),
     // EDHREC cluster 480 — Shadowgrange Archfiend's life, for a seat at the table.
@@ -1033,7 +1033,7 @@ export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) =>
   // 0.6.7 M2 — Archfiend's picks what stays; "sacrifices a creature of their
   // choice" picks what goes, and reading one as the other sacrifices the board.
   const doomed = Number.isFinite(req.sacrifice) ? pool.filter(c => picked.has(c.instanceId)) : pool.filter(c => !picked.has(c.instanceId));
-  const after = Array.isArray(req.payload?.after) && req.payload.after.length <= 4 && req.payload.after.every(m => isTransformRider(m) || isOwnDrawRider(m)) ? req.payload.after : [];
+  const after = Array.isArray(req.payload?.after) && req.payload.after.length <= 4 && req.payload.after.every(m => isTransformRider(m) || isOwnDrawRider(m) || isOwnTokenRider(m)) ? req.payload.after : [];
   // EDHREC cluster 139 — the return after the edict reads what its controller sacrificed.
   const spellController = isSeatId(req.payload?.controller) ? req.payload.controller : 'player';
   const muts = [...(doomed.length ? edictWithReturn(doomed.map(c => ({ cardId: c.instanceId })), { after, returnAfter: req.payload?.returnAfter }, spellController, req.sourceCardName)
