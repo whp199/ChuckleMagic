@@ -4133,6 +4133,13 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'damageSubjectPower', ...(m[1].toLowerCase() === 'this creature' ? { sourceSelf: true } : {}),
       ...(m[2].toLowerCase() === 'target player or planeswalker' ? { playersAndWalkers: true } : {}) })
   },
+  // EDHREC cluster 489 — an Aura's entry: "enchanted creature deals damage
+  // equal to its power to any other target" (Pain for All). The creature it
+  // enchants deals it, and is not among the targets.
+  {
+    re: /^enchanted creature deals damage equal to its power to any other target\.?$/i,
+    build: () => ({ kind: 'damageSubjectPower', sourceEnchanted: true, otherTarget: true })
+  },
   // EDHREC — the activated fight (Brash Taunter's "{2}{R}, {T}: This creature
   // fights another target creature"). Rung-only: engine/fight.js reads the
   // announced target and deals both creatures' damage at once (CR 701.12).

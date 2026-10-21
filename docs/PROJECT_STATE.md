@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.89.0: cluster 489 — Pain for all
+(2026-10-21).** [The milestone](milestones/edhrec-pain-489.md): Pain for All's
+entry makes the creature it enchants deal damage equal to its power to any
+other target. Top 3,000 5,637 → 5,638 served rows (2,853 executable,
+unchanged); top 5,000 9,204 → 9,205 served rows (4,545 executable, unchanged).
+17,470 passing tests plus one expected failure across 1,046 files; the browser
+drive and a four-seat Practice game (106 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 490.
+
 **Release 0.89.0 — Amulets and Archfiends (2026-10-09).** [The release
 notes](milestones/amulets-and-archfiends-0890.md): clusters 479 (a fight by
 name), 480 (life for the greatest sacrifice), 481 (madness with more than

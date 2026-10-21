@@ -1899,7 +1899,7 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
   return null;
 };
 
-const anyTargetDamageOptions = (state, { source, controller, amount, targetingSource = source, playersAndWalkers = false, sourceSide = controller, excludeType = null, opponentsOnly = false }) => {
+const anyTargetDamageOptions = (state, { source, controller, amount, targetingSource = source, playersAndWalkers = false, sourceSide = controller, excludeType = null, opponentsOnly = false, excludeId = null }) => {
   // 3E — every LIVE opponent's face leads the menu, in turn order after the
   // controller; in a pod each face is labelled by its persona short and its
   // log name is the seat's token. At one opponent the label, the `who` and
@@ -1932,6 +1932,8 @@ const anyTargetDamageOptions = (state, { source, controller, amount, targetingSo
     if (excludeType && creatureTypeNames(c, statics).some(t => t.toLowerCase() === String(excludeType).toLowerCase())) return false;
     // EDHREC cluster 429 — "a creature an opponent controls, or planeswalker an opponent controls" (All Will Be One).
     if (opponentsOnly && sideOf(c) === controller) return false;
+    // EDHREC cluster 489 — "any other target": never the creature dealing it (Pain for All).
+    if (excludeId && c.instanceId === excludeId) return false;
     return canTarget(targetingSource, controller, c, sideOf(c), statics);
   });
   // All three options are DAMAGE (the clause says "deals N damage"), so each
@@ -5254,9 +5256,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
 
       if (atom.kind === 'damageSubjectPower') {
-        const liveSubject = findPermanent(state, subj?.instanceId)?.card;
+        // EDHREC cluster 489 — Pain for All: the creature the Aura enchants as
+        // it resolves deals it (none, once the Aura or its creature is gone).
+        const aura = atom.sourceEnchanted ? findPermanent(state, original.instanceId)?.card : null;
+        const host = aura?.attachedTo ? findPermanent(state, aura.attachedTo)?.card : null;
+        const liveSubject = atom.sourceEnchanted ? host : findPermanent(state, subj?.instanceId)?.card;
         const amount = liveSubject ? effectiveStats(state, liveSubject).power
-          : item.triggerContext.payload?.subjectPower ?? parseInt(subj?.power, 10);
+          : atom.sourceEnchanted ? 0 : item.triggerContext.payload?.subjectPower ?? parseInt(subj?.power, 10);
         if (!Number.isFinite(amount) || amount <= 0) {
           const popped = popStack(state);
           const next = applyMutations(
@@ -5273,7 +5279,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           source: damageSource, controller, amount, targetingSource: original,
           sourceSide: seatOfPermanent(state, damageSource.instanceId) ||
             (atom.sourceSelf ? controller : item.triggerContext.subjectController || controller),
-          playersAndWalkers: !!atom.playersAndWalkers
+          playersAndWalkers: !!atom.playersAndWalkers,
+          ...(atom.otherTarget ? { excludeId: damageSource.instanceId } : {})
         });
         if (seatIsHuman(state, controller)) {
           return {
