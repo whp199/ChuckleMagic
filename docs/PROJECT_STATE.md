@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.89.0: cluster 493 — One pump or the other
+(2026-10-21).** [The milestone](milestones/edhrec-pemmin-493.md): Pemmin's
+Aura gives the enchanted creature +1/-1 or -1/+1, chosen as the ability
+resolves. Top 3,000 5,638 → 5,639 served rows (2,853 executable, unchanged);
+top 5,000 9,208 → 9,209 served rows (4,547 executable, unchanged). 17,494
+passing tests plus one expected failure across 1,050 files; the browser drive
+and a four-seat Practice game (135 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 494.
+
 **Development checkpoint after 0.89.0: cluster 492 — Unspent green mana
 (2026-10-21).** [The milestone](milestones/edhrec-omnath-492.md): Omnath,
 Locus of Mana gets +1/+1 for each unspent green mana its controller has. Top

@@ -8058,14 +8058,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // The AI answers deterministically and says which it took. Option 0 is
       // the first printed mode — not clever, but reproducible, which is what a
       // scripted game needs.
-      const mutations = choiceOptionMutations(choice, 0, ctxFor);
+      // EDHREC cluster 493 — Pemmin's Aura: the strongest pump that leaves the
+      // enchanted creature alive (its toughness past the damage on it).
+      const host = choice.pickBy === 'hostSurvives' ? (() => { const aura = findPermanent(state, source.instanceId)?.card;
+        return aura?.attachedTo ? findPermanent(state, aura.attachedTo)?.card : null; })() : null;
+      const lives = i => { const pump = choice.options[i]?.[0]; const stats = effectiveStats(state, host);
+        return stats.toughness + (Number(pump?.toughness) || 0) - (Number(host.damageMarked) || 0) > 0; };
+      const pick = host ? ([0, 1].filter(lives).sort((a, b) => (Number(choice.options[b][0].power) || 0) - (Number(choice.options[a][0].power) || 0))[0] ?? 0) : 0;
+      const mutations = choiceOptionMutations(choice, pick, ctxFor);
       const popped = popStack(state);
       const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: null });
       return {
         handled: true,
         state: {
           ...next,
-          logHistory: [...next.logHistory, `[${card.isAbility ? 'Ability' : 'Trigger'}] "${source.name}": ${labelFor(controller)} chooses “${labels[0]}”.`]
+          logHistory: [...next.logHistory, `[${card.isAbility ? 'Ability' : 'Trigger'}] "${source.name}": ${labelFor(controller)} chooses “${labels[pick]}”.`]
         }
       };
     }

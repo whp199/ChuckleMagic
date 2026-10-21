@@ -11297,6 +11297,16 @@ export const parseEffectAtoms = (right) => {
       if (atoms.length && atoms.every(a => a.kind !== 'unparsed') && atoms.some(a => a.amount === 'X'))
         return atoms.map(a => a.amount === 'X' && !a.xFrom ? { ...a, xFrom } : a);
     } }
+  // EDHREC cluster 493 — Pemmin's Aura: "Enchanted creature gets +1/-1 or
+  // -1/+1 until end of turn" — one pump or the other, chosen as it resolves
+  // (the chooseOne rung); an engine seat keeps the creature alive.
+  { const either = wholeText.match(/^enchanted creature gets ([+-]\d+)\/([+-]\d+) or ([+-]\d+)\/([+-]\d+) until end of turn\.?$/i);
+    if (either) {
+      const pumps = [[either[1], either[2]], [either[3], either[4]]];
+      const options = pumps.map(([pw, th]) => parseEffectAtoms(`Enchanted creature gets ${pw}/${th} until end of turn.`));
+      if (options.every(o => o.length === 1 && o[0].kind === 'hostPumpGrant'))
+        return [{ kind: 'chooseOne', options, labels: pumps.map(([pw, th]) => `${pw}/${th}`), pickBy: 'hostSurvives', raw: wholeText }];
+    } }
   // EDHREC cluster 247 — Lunar Avenger: "This creature gains your choice of
   // flying, first strike, or haste until end of turn" — a choice made as the
   // ability resolves (the chooseOne rung), one grant per keyword.
