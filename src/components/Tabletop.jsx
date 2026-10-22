@@ -18,7 +18,7 @@ import ResolutionChoiceModal from './ResolutionChoiceModal';
 import { answerResolutionChoice } from '../engine/resolutionChoices';
 import {defaultDamageAssignments} from '../engine/combatDistribution';
 import { beginOpeningHandActions, advanceOpeningHandActions, chooseOpeningHandAction, openingHandCards, openingHandExile } from '../engine/openingHand';
-import { modalSelectionLegal, stampModalTargets } from '../engine/modalTargets';
+import { modalSelectionLegal, stampModalTargets, modalTargetQueue, modalQueueSpec } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
 import { allocateMana, automaticManaAllocation, requestCounterMana, requestAllocatedMana } from '../engine/manaAllocation';
 import {counterManaShape} from '../engine/counterMana';
@@ -3535,7 +3535,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const ids = Array.isArray(targetCard) ? targetCard : [targetCard.instanceId];
     const collected = [...m.collected, ...stampModalTargets(gameStateRef.current, ids.map(targetId => ({mode:modeIndex,targetId})))];
     if (nextIndex < m.queue.length) {
-      const nextSpec = m.specs[m.queue[nextIndex]];
+      const nextSpec = modalQueueSpec(m.specs, m.queue, nextIndex);
       if (nextSpec.max !== undefined || ['graveyard','players','damageTargets'].includes(nextSpec.zone) || (nextSpec.zone === 'stack' && nextSpec.counterFilter)) {
         setTargeting(null); setZoneTargetChoice({card:t.card,spec:{...nextSpec,sourceCard:t.card},modalSession:{...t,modal:{...m,collected,queueIndex:nextIndex}}}); return;
       }
@@ -3581,11 +3581,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // permanent gets — opening the ward prompt instead charges real mana for
     // a target the spell can never use.
     if (targeting.modal) {
-      const m = targeting.modal;
-      const spec = m.specs[m.queue[m.queueIndex ?? m.collected.length]];
+      const m = targeting.modal, at = m.queueIndex ?? m.collected.length;
+      const spec = modalQueueSpec(m.specs, m.queue, at);
       if (spec && !spec.legal(targetCard, targetStatics, gameStateRef.current || gameState)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — this mode targets ${spec.hint}.`);
         return;
+      }
+      // EDHREC cluster 509 — a fight mode's slot names a side, and one object
+      // is one target of that mode.
+      if (m.specs[m.queue[at]]?.slots) {
+        if (spec?.ownSideOnly && targetSide !== 'player') { notifyRule(`${targeting.card.name} targets ${spec.hint} — choose one of your own.`); return; }
+        if (spec?.opponentOnly && targetSide === 'player') { notifyRule(`${targeting.card.name} targets ${spec.hint} — choose an opponent's creature.`); return; }
+        if (m.collected.some(r => r.mode === m.queue[at] && r.targetId === targetCard.instanceId)) { notifyRule(`"${targetCard.name}" is already a target — choose a different creature.`); return; }
       }
     } else if (targeting.multi) {
       if (!targeting.multi.spec.legal(targetCard, targetStatics)) {
@@ -5826,20 +5833,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setCastModalChoice(null);
     const chosenModes = selectedIndices || [];
     const specs = modalTargetSpecs(pending.card) || [];
-    const queue = chosenModes.filter(i => specs[i]);
+    // EDHREC cluster 509 — a fight mode takes one place per target.
+    const queue = modalTargetQueue(specs, chosenModes), first = modalQueueSpec(specs, queue, 0);
     if (queue.length === 0 || queue.some(i => specs[i].max === 'X')) {
       executeCastSpell({ ...pending.card, chosenModes, modeTargets: [] }, pending.isKicked);
       return;
     }
-    if (specs[queue[0]].max !== undefined || ['graveyard','players','damageTargets'].includes(specs[queue[0]].zone) || (specs[queue[0]].zone === 'stack' && specs[queue[0]].counterFilter)) {
-      setZoneTargetChoice({card:pending.card,spec:specs[queue[0]],modalSession:{card:pending.card,isKicked:pending.isKicked,
+    if (first.max !== undefined || ['graveyard','players','damageTargets'].includes(first.zone) || (first.zone === 'stack' && first.counterFilter)) {
+      setZoneTargetChoice({card:pending.card,spec:first,modalSession:{card:pending.card,isKicked:pending.isKicked,
         modal:{chosenModes,queue,specs,collected:[]}}}); return;
     }
     setTargeting({
       card: pending.card, isKicked: pending.isKicked,
       modal: { chosenModes, queue, specs, collected: [] }
     });
-    toast(`${pending.card.name}: choose a target — ${specs[queue[0]].hint} (1/${queue.length}). Esc to cancel.`, 'info', { tag: 'targeting' });
+    toast(`${pending.card.name}: choose a target — ${first.hint} (1/${queue.length}). Esc to cancel.`, 'info', { tag: 'targeting' });
   };
 
   // 0.7.3 S7 — the player answered a may. Option 0 = take it. The subject
@@ -7970,9 +7978,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // EDHREC cluster 277 — and exactly X (Heliod's Intervention).
       const specs = modalSpecs.map(spec => spec?.max === 'X' ? {...spec,max:xValue,...(spec.min === 'X' ? {min:xValue} : {}),
         hint:`${spec.min === 'X' ? '' : 'up to '}${xValue} artifacts and/or enchantments`,sourceCard:card} : spec);
-      const queue = card.chosenModes.filter(i => specs[i] && specs[i].max !== 0);
+      const queue = modalTargetQueue(specs, card.chosenModes).filter(i => specs[i].max !== 0);
       if (!queue.length) {castWithPayment({...card,modeTargets:[]},pendingCast);return;}
-      setZoneTargetChoice({card,spec:{...specs[queue[0]],sourceCard:card},modalSession:{card,isKicked,
+      setZoneTargetChoice({card,spec:{...modalQueueSpec(specs, queue, 0),sourceCard:card},modalSession:{card,isKicked,
         modal:{chosenModes:card.chosenModes,queue,specs,collected:[],queueIndex:0,pendingCast}}});
       return;
     }

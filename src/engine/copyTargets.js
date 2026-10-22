@@ -1,4 +1,4 @@
-import {fixedSpellTargetSpec,compiledSpellEffects,compiledSpellTargetSpec,triggerTargetSpec,sequencedTargetSpecs,modalTargetSpecs,modalAbilityTargetSpecs,soleAnyTargetDamage,soleTargetPlayerDrawLose} from './abilities';
+import {fixedSpellTargetSpec,compiledSpellEffects,compiledSpellTargetSpec,triggerTargetSpec,sequencedTargetSpecs,modalTargetSpecs,modalAbilityTargetSpecs,modeSlotSpec,soleAnyTargetDamage,soleTargetPlayerDrawLose} from './abilities';
 import {announcedTargetSpec,announcedTriggerSpec,zoneTargetCandidates} from './zoneTargets';
 import {graveyardAuraTargetSpec} from './reanimationAura';
 import {groupedTargetSpecs} from './groupedTargets';
@@ -26,7 +26,8 @@ export const copyTargetSlots = original => {
  if(original.chosenModes){
   const specs=ability?.announcedModes?ability.modes.map((_,mode)=>announcedTriggerSpec({...original,chosenModes:[mode]})):
    ability?modalAbilityTargetSpecs(ability):modalTargetSpecs(card);
-  if(original.modeTargets)return original.modeTargets.map(t=>({spec:specs?.[t.mode],id:t.targetId,mode:t.mode,
+  // EDHREC cluster 509 — a slotted mode's record keeps its slot's spec.
+  if(original.modeTargets)return original.modeTargets.map((t,i)=>({spec:modeSlotSpec(specs?.[t.mode],original.modeTargets.slice(0,i).filter(o=>o.mode===t.mode).length),id:t.targetId,mode:t.mode,
    ...(specs?.[t.mode]?.max==='X'||specs?.[t.mode]?.max>1?{distinctMode:t.mode}:{})}));
   return original.chosenModes.filter(i=>specs?.[i]).map((mode,index)=>({spec:specs[mode],id:ids[index],mode}));
  }

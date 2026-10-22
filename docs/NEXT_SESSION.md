@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.91.0: cluster 509 — Choose one: the fight
+(2026-10-22).** [The milestone](milestones/edhrec-bushwhack-509.md): Bushwhack
+and Decisive Denial let their caster choose the fight mode, aimed as the spell
+is cast at a creature they control and then a creature they don't control,
+which deal damage equal to their power to each other as it resolves. Top 3,000
+2,853 → 2,854 executable, 5,640 → 5,641 served rows; top 5,000 4,557 → 4,559
+and 9,226 → 9,228. 17,597 passing tests plus one expected failure across 1,066
+files; the browser drive and a four-seat Practice game (112 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+510.
+
 **Release 0.91.0 — Bridges and Baneslayers (2026-10-22).** [The release
 notes](milestones/bridges-and-baneslayers-0910.md): clusters 499 (back into
 the library from the graveyard), 500 (cheaper and uncounterable at five), 501

@@ -78,7 +78,7 @@ import { compiledSpellTargetSpec, compiledSpellEffects, survivorWipeShape } from
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
-import { aiPolicyTargetsFor, aiSingleTargetFor, playersEachPicks } from '../engine/sequencedTargets';
+import { aiPolicyTargetsFor, aiSingleTargetFor, playersEachPicks, aiFightPair } from '../engine/sequencedTargets';
 // EDHREC — the fight spell and the target-power sweep policies (engine/fight.js).
 import { aiFightSpellTargets, aiPowerSweepTarget } from '../engine/fight';
 import { imprintedCards } from '../engine/imprintHand';
@@ -1603,6 +1603,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             // trades a hand for as many cards: no gain this seat can judge.
             if (modeAdapterShape(modal.modes[i])?.kind === 'wheel') return;
             if (!spec) { viable.push({ index: i, targetId: null }); return; }
+            // EDHREC cluster 509 — a fight mode: the fight spell's pair policy
+            // (a kill its creature survives), or the mode is not viable.
+            if (spec.slots) {
+              const fight = modeAdapterShape(modal.modes[i])?.kind === 'fight' && aiFightPair(gameState, 'ai', card, modeAdapterShape(modal.modes[i]).e, spec.slots, modalStatics);
+              if (fight) viable.push({ index: i, targetIds: fight });
+              return;
+            }
             if (spec.max !== undefined) {
               const ids = aimSeats(spec,modal.modes[i].effects,'ai',gameState).flatMap(side => (gameState[zoneKey(side,'Battlefield')] || [])
                 .filter(c => !c.phasedOut && spec.legal(c,modalStatics,gameState) && canTarget(card,'ai',c,side,modalStatics)))

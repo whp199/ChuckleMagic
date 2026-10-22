@@ -217,7 +217,7 @@ import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
   toMutations, evaluateCondition, resolveXAmount, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
-  soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
+  soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs, modeSlotSpec,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, chosenColorProtectionWithRiders, soleMassChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
   soleKeepSacrifice, ownSacrificeThenDrawShape, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
@@ -1737,7 +1737,9 @@ const allTargetsInvalid = (state, item) => {
   if (Array.isArray(item.chosenModes)) {
     const specs = modalTargetSpecs(item.card) || [];
     const targets = (item.modeTargets || []).filter(t => item.chosenModes.includes(t.mode) && specs[t.mode]);
-    return targets.length > 0 && targets.every(t => !modalRecordLegal(state, specs[t.mode], item.card, item.controller, t));
+    // EDHREC cluster 509 — a slotted mode's record by its place in that mode.
+    return targets.length > 0 && targets.every(t => !modalRecordLegal(state,
+      modeSlotSpec(specs[t.mode], targets.filter(o => o.mode === t.mode).indexOf(t)), item.card, item.controller, t));
   }
   const ids = item.targetCardIds && item.targetCardIds.length > 0
     ? item.targetCardIds
@@ -7555,6 +7557,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           const spec = specs[i];
           if (!spec) { live.push(i); return; }       // untargeted mode
           const chosen = (item.modeTargets || []).filter(t => t.mode === i);
+          // EDHREC cluster 509 — a slotted mode (a fight) keeps each target in
+          // its printed place, null where it is no longer legal.
+          if (spec.slots) {
+            const kept = chosen.map((t, k) => modalRecordLegal(state, modeSlotSpec(spec, k), card, controller, t) ? t.targetId : null);
+            targetsByMode[i] = kept;
+            if (kept.some(Boolean)) live.push(i); else droppedTexts.push(modal.modes[i]?.text || `mode ${i + 1}`);
+            return;
+          }
           const legal = chosen.filter(t => modalRecordLegal(state, spec, card, controller, t)).map(t => t.targetId);
           targetsByMode[i] = spec.max !== undefined ? legal : legal[0];
           if (legal.length || (!chosen.length && spec.min === 0)) live.push(i);

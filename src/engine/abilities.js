@@ -7747,6 +7747,11 @@ export const modeAdapterShape = (mode) => {
   if (e.kind === 'targetPlayerTokens' && e.token) return { kind: 'playerTokens', e };
   if (e.kind === 'drawAfter' && e.target === true && Number.isInteger(e.draw) && Number.isInteger(e.discard)) return { kind: 'loot', e };
   if (e.kind === 'targetPlayerWheel') return { kind: 'wheel', e };
+  // EDHREC cluster 509 — "Target creature you control fights target creature
+  // you don't control." (Bushwhack, Decisive Denial): the bare fight, no pump,
+  // both targets announced with the mode (CR 700.2, 601.2c).
+  if (e.kind === 'fightPump' && e.targets?.length === 2 && e.targets[0] === 'creature you control' && !e.power && !e.toughness && !e.secondOptional &&
+      Object.keys(e).every(k => ['kind', 'targets', 'power', 'toughness', 'secondOptional', 'raw'].includes(k))) return { kind: 'fight', e };
   const search = modeSearchSpec(mode);
   return search ? { kind: 'search', spec: search } : null;
 };
@@ -7772,6 +7777,17 @@ export const modeAdapterMutations = (shape, ctx) => {
       // A human searches for themselves (resolution.js asks); only an engine
       // seat's cast searches by policy.
       return ctx.policySearch ? toMutations({ effects: [{ kind: 'searchPolicy', spec: shape.spec, sourceName: sourceCard?.name }] }, ctx) : [];
+    // EDHREC cluster 509 — the fight mode's targets in printed order, null
+    // where one is no longer legal (resolution.js): then no damage is dealt
+    // at all (CR 701.14b). FIGHT sizes both hits as it applies.
+    case 'fight': {
+      const [firstId, secondId] = ctx.targetIds || [];
+      const a = firstId && state ? findPermanent(state, firstId) : null, b = secondId && state ? findPermanent(state, secondId) : null;
+      const name = sourceCard?.name || 'The spell';
+      if (!a || !b) return [{ type: 'LOG_MESSAGE', message: `[Spell] "${name}": a fighter is no longer a legal target — no fight.` }];
+      return [{ type: 'LOG_MESSAGE', message: `[Spell] "${name}": "${a.card.name}" fights "${b.card.name}".` },
+        { type: 'FIGHT', firstId, secondId, firstEnteredAt: a.card.enteredAt ?? null, secondEnteredAt: b.card.enteredAt ?? null, oneSided: false, sourceName: name }];
+    }
     default:
       return [];
   }
@@ -7802,6 +7818,13 @@ export const modalTargetSpecs = (card) => {
   // checks protection against it, as the cast's own legality check does.
   return modal ? modeTargetSpecs(modal, { spell: true }).map(spec => spec?.zone === 'damageTargets' ? { ...spec, sourceCard: card } : spec) : null;
 };
+
+/**
+ * EDHREC cluster 509 — the spec the k-th record of a mode is checked against:
+ * a slotted mode's k-th slot (a fight's "creature you control", then
+ * "creature you don't control"), any other mode's own spec.
+ */
+export const modeSlotSpec = (spec, k) => spec?.slots ? spec.slots[k] || null : spec;
 
 /** The same per-mode specs for a modal ABILITY (0.6.2 G4). */
 export const modalAbilityTargetSpecs = (ability) => {
@@ -7855,6 +7878,10 @@ const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode 
   // modals only: the resolution-time ability path reads battlefields alone.
   if (spell) {
     const adapter = modeAdapterShape(mode);
+    // EDHREC cluster 509 — the fight mode's two targets, one slot each in
+    // printed order (modeSlotSpec): the mode itself aims at nothing alone.
+    if (adapter?.kind === 'fight') return { zone: 'battlefield', min: 2, max: 2, hint: adapter.e.targets.join(', then '), legal: () => false,
+      slots: adapter.e.targets.map(target => ({ ...specFor({ target }), label: target })) };
     if (adapter && ['drawLose', 'playerTokens', 'loot', 'wheel'].includes(adapter.kind))
       return { zone: 'players', hint: 'player', legal: () => false, beneficialTarget: true, ...(adapter.e.opponentOnly ? { opponentOnly: true, beneficialTarget: false, hint: 'opponent' } : {}) };
     const mana = mode.effects?.length === 1 && mode.effects[0].kind === 'mana' && mode.effects[0].targetPlayer;

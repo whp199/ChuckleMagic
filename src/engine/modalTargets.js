@@ -1,4 +1,4 @@
-import { modalChoiceRange, modalTargetSpecs, soleModalClause } from './abilities';
+import { modalChoiceRange, modalTargetSpecs, soleModalClause, modeSlotSpec } from './abilities';
 import { zoneTargetLegal } from './zoneTargets';
 import { computeStatics } from './statics';
 import { findPermanent } from './seats';
@@ -38,7 +38,7 @@ export const stampModalTargets = (state, records) => records.map(record => {
 });
 
 export const modalRecordLegal = (state, spec, source, controller, record) =>
-  modalTargetLegal(state, spec, source, controller, record.targetId) &&
+  !!spec && modalTargetLegal(state, spec, source, controller, record.targetId) &&
   (!Object.prototype.hasOwnProperty.call(record, 'targetEnteredAt') ||
     (findPermanent(state, record.targetId)?.card.enteredAt ?? null) === record.targetEnteredAt);
 
@@ -60,6 +60,12 @@ export const modalSelectionLegal = (state, card, controller, modes, ids, options
     const max = spec.max === 'X' ? x : spec.max ?? 1, min = spec.min === 'X' ? x : spec.min ?? 1;
     return Number.isInteger(max) && max >= 0 && chosen.length >= min && chosen.length <= max &&
       new Set(chosen.map(r => r.targetId)).size === chosen.length &&
-      chosen.every(r => modalRecordLegal(state, spec, card, controller, r));
+      chosen.every((r, k) => modalRecordLegal(state, modeSlotSpec(spec, k), card, controller, r));
   });
 };
+
+// EDHREC cluster 509 — the cast-time click queue: one place per target, so a
+// slotted mode (a fight) is asked once per slot, in printed order, and the
+// spec at a place is that slot's.
+export const modalTargetQueue = (specs, modes) => modes.flatMap(i => specs[i]?.slots ? specs[i].slots.map(() => i) : specs[i] ? [i] : []);
+export const modalQueueSpec = (specs, queue, at) => modeSlotSpec(specs[queue[at]], queue.slice(0, at).filter(i => i === queue[at]).length);
