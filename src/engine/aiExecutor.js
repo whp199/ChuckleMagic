@@ -1266,7 +1266,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // for whichever side activated it, or the rule binds one side only.
           costPaid: abilityPaid.paid,
           ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(updated,action.targetCardId)?.card.enteredAt??null}:{}),
-          ...(ability.effects?.some(e=>e.kind==='moveCounter') && Array.isArray(action.targetCardIds)
+          // EDHREC cluster 512 — and Secret Tunnel's pair, each followed by its entry.
+          ...(ability.effects?.some(e=>e.kind==='moveCounter'||e.sharedCreatureType) && Array.isArray(action.targetCardIds)
             ? {fixedTargetRefs:action.targetCardIds.map(cardId=>({cardId,enteredAt:findPermanent(updated,cardId)?.card.enteredAt??null}))}:{}),
           targetCardId: action.targetCardId || null,
           ...(ability.effects?.some(e=>['targetGrant','targetTypeGrant','targetAnimation','combatShield','fight'].includes(e.kind)) && action.targetCardId

@@ -2,7 +2,7 @@ import {canCastFromTop} from '../engine/libraryCasting';
 import {hasLandFace,landFaceForPlay} from '../engine/modalFaces';
 import {commanderIdentity,commanderEntry,commandersInZone} from '../engine/commandZone';
 import { playableExiledLands } from '../engine/abilities';
-import { zoneTargetLegal, zoneTargetCandidates } from '../engine/zoneTargets';
+import { zoneTargetLegal, zoneTargetCandidates, shareCreatureType } from '../engine/zoneTargets';
 import { targetedReanimateSpell, reanimateCandidates } from '../engine/effects';
 import { canCastAtInstantSpeed,printedCastTimingProblem } from '../engine/castingTiming';
 import {suspendActionError} from '../engine/suspendAction';
@@ -894,6 +894,8 @@ export const validateAiAction = (state, action) => {
           const hit = findOnBattlefield(state, bad);
           return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint}, and ${hit ? `"${hit.card.name}"` : bad} is not one (or can't be targeted).`, action };
         }
+        // EDHREC cluster 512 — and one creature type the targets share (Secret Tunnel).
+        if (abilitySpec.sharedCreatureType && !shareCreatureType(state, ids)) return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s targets must share a creature type.`, action };
         return { ok: true, action: { ...action, abilityId: ability.id, targetCardIds: ids, targetCardId: action.targetCardId || ids[0] } };
       }
       if (['graveyard','players','damageTargets','stack'].includes(abilitySpec?.zone)) return zoneTargetLegal(state,{...abilitySpec,sourceCard:found.card},'ai',action.targetCardId)

@@ -2,6 +2,7 @@ import {counterMovementShape,counterUtility} from './counterMovementShape';
 import {normalizeCounters} from '../services/rules';
 import {canAttachEquipment} from './equipment';
 import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from './zoneTargets';
+import { creatureTypeNames } from './creatureTypeEffects';
 // 0.8.5 S19 — an ability whose targets have DIFFERENT specs, in printed
 // order (Oko, Thief of Crowns' −5: "target artifact or creature you control"
 // and then "target creature an opponent controls with power 3 or less"), and
@@ -389,6 +390,21 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     if(!pool.length)return null;
     const ids=pool.sort((a,b)=>permanentValue(b.card,statics)-permanentValue(a.card,statics)).slice(0,zoneSpec.max).map(x=>x.card.instanceId);
     return {targetCardIds:ids,targetCardId:ids[0]};
+  }
+  // EDHREC cluster 512 — two of its creatures that share a creature type
+  // (Secret Tunnel): the pair that could attack, then the pair worth the
+  // most; with no such pair there is nothing to activate it for.
+  if(zoneSpec?.sharedCreatureType){
+    const statics=staticsMap||computeStatics(state);
+    const pool=zoneTargetCandidates(state,zoneSpec,seat).map(card=>({card,types:new Set(creatureTypeNames(card,statics)),
+      ready:!card.tapped&&(!card.summoningSickness||hasKeywordWithStatics(card,'haste',statics)),value:permanentValue(card,statics)}));
+    let best=null;
+    pool.forEach((a,i)=>pool.slice(i+1).forEach(b=>{
+      if(![...a.types].some(type=>b.types.has(type)))return;
+      const score=[Number(a.ready)+Number(b.ready),a.value+b.value];
+      if(!best||score[0]>best.score[0]||(score[0]===best.score[0]&&score[1]>best.score[1]))best={score,ids:[a.card.instanceId,b.card.instanceId]};
+    }));
+    return best?{targetCardIds:best.ids,targetCardId:best.ids[0]}:null;
   }
   if(zoneSpec?.max>1&&zoneSpec.ownSideOnly){
     const statics=staticsMap||computeStatics(state);

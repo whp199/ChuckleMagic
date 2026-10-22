@@ -114,7 +114,7 @@ import {resolveTemptingOfferEffects} from './temptingOffers';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget,sameNameTargetSpec,triggeredFlatDamageTargetSpec} from './zoneTargets';
-import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
+import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec, shareCreatureType } from './zoneTargets';
 import {dividedDamageShape,dividedCountersShape,validDamageDivision} from './damageDivision';
 import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
@@ -200,7 +200,7 @@ import { resolveChosenSourceShield } from './chosenSourceShield';
 import { soleChosenSourceShield } from './abilities';
 import { exileHandMutations } from './emerge';
 import { modalRecordLegal } from './modalTargets';
-import { fixedSpellTargetSpec, compileAbilities } from './abilities';
+import { fixedSpellTargetSpec, compileAbilities, sharedTypeGrantSpec } from './abilities';
 import { endBestow } from './bestow';
 import { resolveSacrificeGain } from './sacrificeGain';
 import { reboundsOnResolution, reboundCard } from './rebound';
@@ -3310,7 +3310,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   { const shield = !card.isTrigger && !card.isAbility && soleChosenSourceShield(compiledSpellEffects(card));
     if (shield) return resolveChosenSourceShield(state, item, shield, ctx); }
   // EDHREC cluster 407 — Baral's Expertise's bounce is the hand-cast rung's (below).
-  const fixedTargets = (card.isTrigger && fixedAbilityTargets(card.ability)) || [fixedSpellTargetSpec(card, state, controller, item)].find(spec => spec && !spec.handCastAfter) || null;
+  // EDHREC cluster 512 — and Secret Tunnel's activation, its pair of targets.
+  const fixedTargets = ((card.isTrigger || (card.isAbility && sharedTypeGrantSpec(card.ability))) && fixedAbilityTargets(card.ability)) ||
+    [fixedSpellTargetSpec(card, state, controller, item)].find(spec => spec && !spec.handCastAfter) || null;
   // EDHREC cluster 276 — per-opponent targets in graveyards (Sepulchral Primordial).
   if (fixedTargets?.zone === 'graveyard') return resolvePerOpponentGraveyard(state, item, fixedTargets, ctx);
   if (fixedTargets) {
@@ -3320,9 +3322,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // EDHREC cluster 400 — a player is the same player still (Drakuseth's
     // any target): the refs follow permanents, and a seat's ref is not swapped
     // with the seats when an engine seat's view is mirrored back.
-    const ids = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets) &&
+    const legalIds = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets) &&
       (!item.fixedTargetRefs || (fixedTargets.anyTarget && liveSeats(state).includes(id)) || item.fixedTargetRefs.some(ref => ref.cardId === id && (findPermanent(state,id)?.card.enteredAt ?? null) === ref.enteredAt &&
         (!ref.seat || findPermanent(state,id)?.seat === ref.seat))));
+    // EDHREC cluster 512 — each of Secret Tunnel's targets is checked alone
+    // (CR 608.2b: one gone, the other is still made unblockable), and two that
+    // no longer share a creature type are both illegal.
+    const ids = fixedTargets.sharedCreatureType && legalIds.length > 1 && !shareCreatureType(state, legalIds) ? [] : legalIds;
     if (!ids.length && (chosenIds.length || fixedTargets.min > 0)) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
     if (fixedTargets.action === 'exileStack') return { handled: true, state: applyMutations(popStack(state),
       [{ type: 'EXILE_STACK_SPELLS', stackItemIds: ids }], controller, { ...ctx, resolvingCard: card }) };

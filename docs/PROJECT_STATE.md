@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.91.0: cluster 512 — Two of a kind, unblocked
+(2026-10-22).** [The milestone](milestones/edhrec-tunnel-512.md): Secret
+Tunnel makes two target creatures its controller controls that share a
+creature type unblockable this turn. Top 3,000 5,643 → 5,644 served rows
+(2,856 executable, unchanged); top 5,000 9,231 → 9,232 served rows (4,562
+executable, unchanged). 17,630 passing tests plus one expected failure across
+1,069 files; the browser drive and a four-seat Practice game (200 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 513.
+
 **Development checkpoint after 0.91.0: cluster 511 — A creature's power at any
 target (2026-10-22).** [The milestone](milestones/edhrec-soulsfire-511.md):
 Soul's Fire has a creature you control deal damage equal to its power to any

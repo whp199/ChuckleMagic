@@ -24,7 +24,7 @@ import { allocateMana, automaticManaAllocation, requestCounterMana, requestAlloc
 import {counterManaShape} from '../engine/counterMana';
 import { payManaPool, applyManaTapPlan, manaSpentFor, spentHasteMana } from '../engine/manaPool';
 import { castRidersFor } from '../engine/castRiders';
-import { rememberAbilityGraveyardTarget, graveyardTargetSpec, playerMillTargetSpec, announcedItemSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
+import { rememberAbilityGraveyardTarget, graveyardTargetSpec, playerMillTargetSpec, announcedItemSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision, shareCreatureType, sharedTypeTargetSteps } from '../engine/zoneTargets';
 import DamageDivisionModal from './DamageDivisionModal';
 import {defaultDamageDivision} from '../engine/damageDivision';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
@@ -8402,6 +8402,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (abilitySpec?.min===0 && !targetCardId) {
       setZoneTargetChoice({card,ability,spec:{...abilitySpec,sourceCard:card},payment,cost,chosen,xValue});return;
     }
+    // EDHREC cluster 512 — Secret Tunnel's two creatures that share a creature
+    // type, picked one at a time: the second is offered only beside the first.
+    if (abilitySpec?.sharedCreatureType && !targetCardId) {
+      const steps=sharedTypeTargetSteps({...abilitySpec,sourceCard:card});
+      if(!zoneTargetCandidates(state,steps[0],'player').length){notifyRule(`"${card.name}": there is no legal target for that ability — it needs ${abilitySpec.hint}.`);return;}
+      setZoneTargetChoice({card,ability,spec:steps[0],seqSpecs:steps,seqIds:[],payment,cost,chosen,xValue});return;
+    }
     // EDHREC cluster 108 — an ability that takes SEVERAL targets of one spec
     // ("one or two target creatures you control", The Earth Crystal): the
     // zone-target choice collects them; the activation carries the list.
@@ -8587,6 +8594,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if(['damageTargets','stack'].includes(optionalSpec?.zone)&&!zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)){
       notifyRule('Choose a legal target.');return;
     }
+    if(optionalSpec?.sharedCreatureType&&(!Array.isArray(targetCardIds)||targetCardIds.length!==optionalSpec.max||new Set(targetCardIds).size!==targetCardIds.length||
+      !targetCardIds.every(id=>zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',id))||!shareCreatureType(gameStateRef.current,targetCardIds))){
+      notifyRule(`Choose ${optionalSpec.hint}.`);return;
+    }
     if (optionalSpec?.min===0 && targetCardId && !zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)) {
       notifyRule('The selected creature is no longer a legal target.');return;
     }
@@ -8687,7 +8698,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // card and no scan can find it.
         costPaid: paid.paid,
         ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null}:{}),
-          ...(ability.effects?.some(e=>e.kind==='moveCounter') && Array.isArray(targetCardIds)
+          // EDHREC cluster 512 — and Secret Tunnel's pair, each followed by its entry.
+          ...(ability.effects?.some(e=>e.kind==='moveCounter'||e.sharedCreatureType) && Array.isArray(targetCardIds)
             ? {fixedTargetRefs:targetCardIds.map(cardId=>({cardId,enteredAt:findPermanent(prev,cardId)?.card.enteredAt??null}))}:{}),
         ...(ability.effects?.some(e=>['targetGrant','targetTypeGrant','targetAnimation','combatShield','fight'].includes(e.kind)) && targetCardId
           ? {targetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null} : {}),

@@ -397,12 +397,20 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     const admitsType=(card,type)=>type==='permanent'?true:type==='nonland permanent'?!/\bland\b/i.test(effectiveTypeLine(card,statics))
       :type==='noncreature permanent'?!/\bcreature\b/i.test(effectiveTypeLine(card,statics)):new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(card,statics));
     // EDHREC cluster 302 — and only the seat the event named ("target creature that player controls", Alela).
-    return liveSeats(state).filter(side=>(!spec.opponentOnly||side!==controller)&&(!spec.ownSideOnly||side===controller)&&(!spec.targetSeat||side===spec.targetSeat)).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=> !card.phasedOut &&
+    const legal=liveSeats(state).filter(side=>(!spec.opponentOnly||side!==controller)&&(!spec.ownSideOnly||side===controller)&&(!spec.targetSeat||side===spec.targetSeat)).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=> !card.phasedOut &&
       !(spec.excludeSelf&&spec.sourceCard?.instanceId&&card.instanceId===spec.sourceCard.instanceId) &&
       (spec.types ? spec.types.some(type=>admitsType(card,type)) : spec.legal(card,statics,state)) &&
       // EDHREC cluster 276 — "with an even mana value" (zero is even; face down is zero).
       (!spec.evenManaValue||(card.faceDown||card.isFaceDown?0:spellManaValue({...card,xValue:0}))%2===0) &&
       canTarget(source,controller,card,side,statics)).map(card=>({...card,owner:side})));
+    // EDHREC cluster 512 — "that share a creature type" (Secret Tunnel): with
+    // picks made (`excludeIds`), a creature sharing a type with each of them;
+    // before any, one sharing a type with another candidate.
+    if(!spec.sharedCreatureType)return legal;
+    const picks=(spec.excludeIds||[]).map(id=>findPermanent(state,id)?.card).filter(Boolean);
+    const typeSets=new Map(),typesOf=c=>typeSets.get(c.instanceId)||typeSets.set(c.instanceId,new Set(creatureTypeNames(c,statics))).get(c.instanceId);
+    const shares=(a,b)=>{const theirs=typesOf(b);return [...typesOf(a)].some(type=>theirs.has(type));};
+    return legal.filter(card=>!spec.excludeIds?.includes(card.instanceId)&&(picks.length?picks.every(pick=>shares(card,pick)):legal.some(other=>other.instanceId!==card.instanceId&&shares(card,other))));
   }
   if (spec?.zone === 'damageTargets') {
     const statics = computeStatics(state);
@@ -430,6 +438,18 @@ export const zoneTargetCandidates = (state,spec,controller) => {
 };
 export const zoneTargetLegal = (state,spec,controller,id) =>
   zoneTargetCandidates(state,spec,controller).some(card=>card.instanceId===id);
+
+// EDHREC cluster 512 — one creature type every permanent in `ids` has (a
+// Changeling has each, CR 702.73a), read on the board as it is now.
+export const shareCreatureType = (state,ids,statics=computeStatics(state)) => {
+  const cards=ids.map(id=>findPermanent(state,id)?.card);
+  return cards.length>0&&cards.every(Boolean)&&creatureTypeNames(cards[0],statics).some(type=>cards.every(c=>creatureTypeNames(c,statics).includes(type)));
+};
+// EDHREC cluster 512 — the human's two picks for Secret Tunnel, one at a time
+// (the zone choice's sequenced session): the second spec is read with the
+// first pick as its `excludeIds`.
+export const sharedTypeTargetSteps = spec => [{...spec,min:1,max:1,hint:`${spec.hint} (1/2)`},
+  {...spec,min:1,max:1,hint:'creature you control that shares a creature type with the first (2/2)'}];
 
 // Give a graveyard card an object identity when an effect needs to follow
 // that exact visit to the zone. Leaving the graveyard clears this stamp.

@@ -11639,6 +11639,11 @@ export const parseEffectAtoms = (right) => {
   const blockingTargets=wholeText.match(/^(one or two|(?:up to )?(?:two|three|four)) target creatures can't (block|be blocked) this turn\.?$/i);
   if(blockingTargets)return [{kind:'fixedTargets',action:'grantKeywords',types:['creature'],...multiTargetRange(blockingTargets[1]),
     keywords:[blockingTargets[2].toLowerCase()==='block'?'cantBlock':'unblockable'],raw:wholeText}];
+  // EDHREC cluster 512 — Secret Tunnel: "Two target creatures you control that
+  // share a creature type can't be blocked this turn." The shared type is a
+  // restriction between the two targets (sharedTypeGrantSpec, zoneTargets.js).
+  if(/^two target creatures you control that share a creature type can['’]t be blocked this turn\.?$/i.test(wholeText))
+    return [{kind:'fixedTargets',action:'grantKeywords',types:['creature'],min:2,max:2,ownSideOnly:true,sharedCreatureType:true,keywords:['unblockable'],raw:wholeText}];
   const attackRequirement=attackRequirementOf(wholeText);
   if(attackRequirement)return [{kind:'attackRequirement',...attackRequirement}];
   const consultation = parseConsultation(wholeText); if (consultation) return [{...consultation,raw:wholeText}];
@@ -20293,6 +20298,17 @@ export const tapTargetsSpec = (ability) => {
     hint: `${e.min === 0 ? 'up to ' : ''}${e.max} ${e.types.map(t => `${t}s`).join(' or ')}`, legal: admits };
 };
 
+// EDHREC cluster 512 — Secret Tunnel's activation: two creatures its
+// controller controls that share a creature type (a Changeling shares every
+// one, CR 702.73a), each unblockable this turn. zoneTargetCandidates offers a
+// second pick only beside the first; the pair is checked again on resolution.
+export const sharedTypeGrantSpec = (ability) => {
+  const e = ['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets' &&
+    ability.effects[0].action === 'grantKeywords' && ability.effects[0].sharedCreatureType ? ability.effects[0] : null;
+  return e ? { zone: 'battlefield', min: e.min, max: e.max, ownSideOnly: true, beneficialTarget: true, sharedCreatureType: true,
+    hint: 'two creatures you control that share a creature type', legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) } : null;
+};
+
 // EDHREC cluster 313 — Tataru Taru offers a draw to the opponent it targets.
 export const offeredDrawPlayerSpec = ability => (ability?.effects || []).some(x => x.kind === 'offeredDraw')
   ? { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false } : null;
@@ -20333,6 +20349,7 @@ export const triggerTargetSpec = (ability, source = null) => {
   const distribute = distributeCountersSpec(ability); if (distribute) return distribute;
   const untapping = untapTargetsSpec(ability); if (untapping) return untapping;
   const tapping = tapTargetsSpec(ability); if (tapping) return tapping;
+  const sharedType = sharedTypeGrantSpec(ability); if (sharedType) return sharedType;
   const copy = targetedCopySpec(ability); if (copy) return copy;
   const drawAfter=drawAfterTargetSpec(ability);if(drawAfter)return drawAfter;
   const reveal=revealedHandTargetSpec(ability);if(reveal)return reveal;

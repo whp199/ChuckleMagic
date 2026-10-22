@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster509';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511'] });
+const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -81,5 +81,26 @@ try {
   assert.deepEqual([s.aiLife, s.aiBattlefield.find(c => c.name === 'Grizzly Bears')?.damageMarked || 0, s.playerBattlefield.map(c => c.name)], [34, 0, ['Craw Wurm']], 'AI takes 6');
   assert.ok(s.logHistory.some(l => /"Craw Wurm" deals 6 damage to AI\b/.test(l)), 'the Wurm deals it');
   console.log("PASS 511a: Soul's Fire — the human's Craw Wurm deals 6 damage to AI's face, chosen from the any-target picker.");
+
+  // 512a — Secret Tunnel: the human pays {4} and taps it, picks Grizzly
+  // Bears, is offered only Woodland Changeling beside it (a Changeling shares
+  // every creature type), and neither can be blocked this turn.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Secret Tunnel', 'Llanowar Elves', 'Grizzly Bears', 'Woodland Changeling', 'Hill Giant'], mana: { C: 4 }, library: Array(8).fill('Forest') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Craw Wurm'] } });
+  await t.cdp.evaluate(`window.__chuckle.do.activate('Secret Tunnel');`);
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='zoneTarget')return true;if(p?.kind!=='abilityPicker')return false;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/Two target creatures you control/i.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, 'the first target');
+  assert.deepEqual([...(await t.prompt()).candidates].sort(), ['Grizzly Bears', 'Hill Giant', 'Llanowar Elves', 'Woodland Changeling'], 'each shares a type with another');
+  await t.act(`zoneTarget('Grizzly Bears')`);
+  await t.cdp.until(`const p=window.__chuckle.do.prompt();return p?.kind==='zoneTarget'&&p.candidates.length===1;`, 5000, 'the second target');
+  assert.deepEqual((await t.prompt()).candidates, ['Woodland Changeling'], 'only the Changeling shares a type with the Bears');
+  await shot('512-tunnel');
+  await t.act(`zoneTarget('Woodland Changeling')`);
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.tempGrants||[]).includes('unblockable')`, 'the grant');
+  s = await t.raw(); t.noFallback(s);
+  const grants = name => (s.playerBattlefield.find(c => c.name === name).tempGrants || []).includes('unblockable');
+  assert.deepEqual(['Grizzly Bears', 'Woodland Changeling', 'Llanowar Elves', 'Hill Giant'].map(grants), [true, true, false, false], 'the pair only');
+  assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Secret Tunnel').tapped, s.playerManaPool.C], [true, 0], '{4} paid and the Tunnel tapped');
+  console.log('PASS 512a: Secret Tunnel — the human picks Grizzly Bears, is offered only Woodland Changeling beside it, and neither can be blocked this turn.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
