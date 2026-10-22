@@ -315,6 +315,21 @@ export const aiGiftPromise = (state, card) => {
   const lowestLife = seats => [...seats].sort((a, b) => (state[zoneKey(a, 'Life')] || 0) - (state[zoneKey(b, 'Life')] || 0))[0];
   const candidatesFor = spec => spec && (!spec.zone || spec.zone === 'battlefield')
     ? zoneTargetCandidates(state, { ...spec, zone: 'battlefield', sourceCard: card }, 'ai').filter(c => c.owner !== 'ai') : [];
+  // EDHREC cluster 524 — a promised form that destroys (or exiles) a counted
+  // set of targets where the printed one takes one (Wear Down's two
+  // artifacts and/or enchantments): promised only when that many opposing
+  // targets are there — the second removal is worth the card it hands an
+  // opponent — to the poorest opponent controlling neither of the cast's picks
+  // (the greatest mana values, as the cast takes them), else the poorest.
+  const counted = fixedSpellTargetSpec(promised, state, 'ai');
+  if (counted && ['destroy', 'exile'].includes(counted.action) && Number.isSafeInteger(counted.min) && counted.min > 1 && !fixedSpellTargetSpec(card, state, 'ai')) {
+    const picks = fixedTargetCandidates(state, promised, 'ai').filter(c => seatOfPermanent(state, c.instanceId) !== 'ai')
+      .sort((a, b) => (b.cmc || 0) - (a.cmc || 0)).slice(0, counted.max);
+    if (picks.length < counted.min) return false;
+    const owners = new Set(picks.map(c => seatOfPermanent(state, c.instanceId)));
+    const others = recipients.filter(seat => !owners.has(seat));
+    return lowestLife(others.length ? others : recipients);
+  }
   const baseSpec = compiledSpellTargetSpec(card), promisedSpec = compiledSpellTargetSpec(promised);
   if (promisedSpec && promisedSpec.hint !== baseSpec?.hint) {
     const base = candidatesFor(baseSpec);

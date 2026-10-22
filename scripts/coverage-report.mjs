@@ -1200,6 +1200,11 @@ const classifyFaceAbilities = (card, engine) => {
 
   const giftHonest = (ability, count) => {
     if (!ability?.effects?.some(e => e.kind === 'giftGate')) return true;
+    // EDHREC cluster 524 — an `instead` gate whose promised spell is the
+    // announced-target session (Wear Down's two artifacts and/or
+    // enchantments) emits on that rung, which delivers the gift first.
+    if (ability.kind === 'spell' && ability.effects.every(e => e.kind !== 'giftGate' || e.instead) &&
+      A.fixedSpellTargetSpec?.({ ...card, giftPromised: 'ai' }, { activePlayer: 'player', currentPhase: 'main1' }, 'player')) return true;
     const promised = count(engine.gift.resolveGiftGates(ability, true));
     if (promised === 0) return false;
     // EDHREC cluster 240 — an unpromised gate ("If the gift wasn't promised")

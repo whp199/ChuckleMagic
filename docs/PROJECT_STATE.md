@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.92.0: cluster 524 — Two for a gift
+(2026-10-22).** [The milestone](milestones/edhrec-weardown-524.md): Wear Down
+destroys an artifact or enchantment, or, with the gift promised, two of them
+after the promised opponent draws a card. Top 3,000 2,860 → 2,861 executable,
+5,650 → 5,651 served rows; top 5,000 4,571 → 4,572 and 9,245 → 9,246. 17,815
+passing tests plus one expected failure across 1,081 files; the browser drive
+and a four-seat Practice game (98 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 525.
+
 **Development checkpoint after 0.92.0: cluster 523 — What it leaves behind
 (2026-10-22).** [The milestone](milestones/edhrec-exoskeleton-523.md): Grafted
 Exoskeleton makes its controller sacrifice the permanent it was attached to

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster519';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522', 'edhrec-exoskeleton-523'] });
+const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522', 'edhrec-exoskeleton-523', 'edhrec-weardown-524'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -176,6 +176,37 @@ try {
       [['Hill Giant', 'Grafted Exoskeleton'], ['Grizzly Bears'], giant], 'the Bears are sacrificed; the Giant wears it');
     assert.ok(s.logHistory.some(l => /"Grafted Exoskeleton" becomes unattached from "Grizzly Bears"/.test(l)), 'the unattaching is logged');
     console.log("PASS 523a: Grafted Exoskeleton — the human equips it from their Grizzly Bears to their Hill Giant for {2}; it becomes unattached from the Bears and its trigger sacrifices them.");
+  }
+
+  // 524a — Wear Down: the human promises the gift to AI2, which turns the
+  // spell's one target into two; AI's Grizzly Bears is refused (no artifact
+  // or enchantment) and AI's Propaganda and Sol Ring are picked. AI2 draws
+  // first, then both are destroyed; the Bears and the human's own Sol Ring stay.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Wear Down'], battlefield: ['Sol Ring'], mana: { G: 2 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Propaganda', 'Sol Ring', 'Grizzly Bears'] }, ai2: { ...t.base.ai2, battlefield: ['Craw Wurm'] } });
+    s = await t.raw();
+    const ai2Hand = s.ai2Hand.length;
+    await t.act("cast('Wear Down')");
+    await t.progress(`p?.kind==='giftChoice'`, 'the gift prompt');
+    assert.deepEqual((await t.prompt()).recipients, ['ai', 'ai2', 'ai3'], 'any opponent may be promised the gift');
+    await shot('524-weardown');
+    await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Promise to AI2').click();`);
+    await t.progress(`p?.kind==='targeting'&&p.count===2&&p.min===2`, 'the two targets');
+    await t.act("target('Grizzly Bears','ai')");
+    assert.equal((await t.prompt()).selected, 0, 'a creature is refused');
+    await t.act("target('Propaganda','ai')");
+    await t.progress(`p?.kind==='targeting'&&p.selected===1`, 'the second target');
+    await t.act("target('Sol Ring','ai')");
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Wear Down'))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'Wear Down resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name).sort(), s.playerBattlefield.map(c => c.name), s.playerManaPool.G],
+      [['Grizzly Bears'], ['Propaganda', 'Sol Ring'], ['Sol Ring'], 0], "AI's Propaganda and Sol Ring destroyed; the Bears and the human's Sol Ring stay; {1}{G} paid");
+    assert.equal(s.ai2Hand.length, ai2Hand + 1, 'AI2 drew its gift');
+    const gift = s.logHistory.findIndex(l => /\[Gift\] "Wear Down": PLAYER promised AI2 a gift/.test(l));
+    assert.ok(gift > -1 && s.logHistory.findIndex(l => /Propaganda/.test(l) && /graveyard/i.test(l)) > gift, 'the gift comes before the destruction');
+    console.log("PASS 524a: Wear Down — the human promises AI2 the gift and picks AI's Propaganda and Sol Ring (its Grizzly Bears refused); AI2 draws, then both are destroyed.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

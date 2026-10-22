@@ -2285,6 +2285,11 @@ const EFFECT_TEMPLATES = [
     build: m => { const types = multiTargetTypes(m[3]); return types ? { kind: 'fixedTargets', action: 'phaseOut', ...multiTargetRange(m[1]), types, ownSideOnly: true, ...(m[2] ? { excludeSelf: true } : {}) } : { kind: 'unparsed' }; } },
   { re: /^(exile|destroy) up to (one|two|three|four|\d+) target artifacts and\/or enchantments\.?$/i,
     build: m => ({kind:'fixedTargets',action:m[1].toLowerCase(),types:['artifact','enchantment'],min:0,max:toCount(m[2])}) },
+  // EDHREC cluster 524 — the exact count, every target required (CR 601.2c):
+  // Wear Down's promised "instead destroy two target artifacts and/or
+  // enchantments", on the same counted-target session.
+  { re: /^(exile|destroy) (two|three|four) target artifacts and\/or enchantments\.?$/i,
+    build: m => ({kind:'fixedTargets',action:m[1].toLowerCase(),types:['artifact','enchantment'],min:toCount(m[2]),max:toCount(m[2])}) },
   { re: /^creatures target player controls get ([+-]\d+)\/([+-]\d+) until end of turn\.?$/i,
     build: m => ({kind:'massPump',targetPlayer:true,power:Number(m[1]),toughness:Number(m[2])}) },
   // EDHREC cluster 348 — "loses all abilities" until end of turn, with a base

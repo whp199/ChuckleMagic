@@ -3350,7 +3350,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // no longer share a creature type are both illegal.
     const ids = fixedTargets.sharedCreatureType && legalIds.length > 1 && !shareCreatureType(state, legalIds) ? [] : legalIds;
     if (!ids.length && (chosenIds.length || fixedTargets.min > 0)) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
-    if (fixedTargets.action === 'exileStack') return { handled: true, state: applyMutations(popStack(state),
+    // EDHREC cluster 524 — a promised gift is delivered before the spell's
+    // other effects (engine/gift.js), here as on the spell rung: Wear Down's
+    // promised form is this session's. Every outcome below applies through it;
+    // a spell whose targets are all gone does not resolve, so gives nothing.
+    const gift = card.isAbility || card.isTrigger ? { mutations: [], logs: [] } : giftMutations(state, card, controller);
+    const applyGifted = (s, mutations, ...more) => applyMutations(gift.logs.length ? { ...s, logHistory: [...s.logHistory, ...gift.logs] } : s, [...gift.mutations, ...mutations], ...more);
+    if (fixedTargets.action === 'exileStack') return { handled: true, state: applyGifted(popStack(state),
       [{ type: 'EXILE_STACK_SPELLS', stackItemIds: ids }], controller, { ...ctx, resolvingCard: card }) };
     // EDHREC cluster 62 — the multi-target blink: every target leaves, then
     // every one returns (under the caster for Ghostly Flicker, its owner for
@@ -3364,16 +3370,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const named = ids.map(id => ({ id, card: findPermanent(state, id)?.card, seat: seatOfPermanent(state, id) }));
       const ownerFor = (t) => ownerOf(t.card, t.seat || controller);
       const list = named.map(t => `"${t.card?.name}"`).join(', ');
-      if (fixedTargets.action === 'phaseOut') return { handled: true, state: applyMutations(popped,
+      if (fixedTargets.action === 'phaseOut') return { handled: true, state: applyGifted(popped,
         ids.length ? [{ type: 'PHASE_OUT', cardIds: ids, sourceName }] : [{ type: 'LOG_MESSAGE', message: `"${sourceName}" resolves with nothing to phase out.` }],
         controller, { ...ctx, resolvingCard: card }) };
-      if (fixedTargets.action === 'blink') return { handled: true, state: applyMutations(popped, ids.length ? [
+      if (fixedTargets.action === 'blink') return { handled: true, state: applyGifted(popped, ids.length ? [
         { type: 'LOG_MESSAGE', message: `"${sourceName}" blinks ${list} — they leave and return.` },
         ...named.map(t => ({ type: 'MOVE_CARD', cardId: t.id, to: 'exile', controller: ownerFor(t) })),
         ...named.map(t => ({ type: 'MOVE_CARD', cardId: t.id, to: 'battlefield', controller: fixedTargets.returnControl === 'you' ? controller : ownerFor(t), summoningSickness: true }))
       ] : [{ type: 'LOG_MESSAGE', message: `"${sourceName}" resolves with nothing to blink.` }], controller, { ...ctx, resolvingCard: card }) };
       const records = named.map(t => ({ controller, cardId: t.id, owner: ownerFor(t), action: 'returnFromExile', sourceName, after: endStepKeyOf(state, controller) }));
-      return { handled: true, state: applyMutations(
+      return { handled: true, state: applyGifted(
         { ...popped, delayedDepartures: [...(popped.delayedDepartures || []), ...records] },
         ids.length ? [
           { type: 'LOG_MESSAGE', message: `"${sourceName}" exiles ${list} — they return at the beginning of the next end step.` },
@@ -3388,7 +3394,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (fixedTargets.action === 'destroy' && fixedTargets.perCasualtyToken) {
       const source = card.originalCard || card, key = `${card.instanceId || source.instanceId}:casualties`;
       const unit = toMutations({ effects: [{ ...fixedTargets.perCasualtyToken, amount: 1 }] }, { controller, sourceCard: source, state });
-      return { handled: true, state: applyMutations(popStack(state), ids.length ? [
+      return { handled: true, state: applyGifted(popStack(state), ids.length ? [
         { type: 'DESTROY_ALL', filter: { cardIds: ids }, casualtyKey: key },
         { type: 'COUNT_SIZED', perSeat: true, controller, sourceCard: { instanceId: source.instanceId, name: source.name },
           xFrom: { kind: 'casualties', key, zone: 'graveyard', types: ['permanent'] },
@@ -3401,7 +3407,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const rest = fixedTargets.rest ? [{ type: 'EMIT_ATOMS_LIVE', effects: fixedTargets.rest, controller,
       sourceCard: { instanceId: (card.originalCard || card).instanceId, name: (card.originalCard || card).name,
         ...(card.xValue != null ? { xValue: card.xValue, manaCost: card.manaCost, typeLine: card.typeLine } : {}) } }] : [];
-    if (rest.length && fixedTargets.action === 'counter') return { handled: true, state: applyMutations(popStack(state), [
+    if (rest.length && fixedTargets.action === 'counter') return { handled: true, state: applyGifted(popStack(state), [
       ...ids.map(cardId => ({ type: 'ADD_COUNTER', cardId, amount: fixedTargets.amount, counterType: fixedTargets.counterType })), ...rest],
       controller, { ...ctx, resolvingCard: card }) };
     // EDHREC cluster 276 — the per-opponent actions. "Until this enchantment
@@ -3415,7 +3421,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // (Crackle with Power), a player's face as well as a permanent.
     if (['copyTokens', 'damage'].includes(fixedTargets.action)) {
       const source = card.originalCard || card, x = Math.max(0, Number(card.xValue) || 0);
-      const done = mutations => ({ handled: true, state: applyMutations(popStack(state), [...mutations, ...rest], controller, { ...ctx, resolvingCard: card }) });
+      const done = mutations => ({ handled: true, state: applyGifted(popStack(state), [...mutations, ...rest], controller, { ...ctx, resolvingCard: card }) });
       if (!ids.length) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets.` }]);
       // EDHREC cluster 300 — a fixed count with the copy's exceptions and departure (Twinflame).
       const copies = Number.isSafeInteger(fixedTargets.copies) ? fixedTargets.copies : x;
@@ -3442,7 +3448,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // EDHREC cluster 521 — a target may be a spell on the stack (Commit).
       const spellOf = id => (state.stack || []).find(i => i.instanceId === id);
       const source = card.originalCard || card, named = ids.map(id => `"${findPermanent(state, id)?.card.name ?? spellOf(id)?.card?.name}"`).join(', ');
-      const done = mutations => ({ handled: true, state: applyMutations(popStack(state), [...mutations, ...rest], controller, { ...ctx, resolvingCard: card }) });
+      const done = mutations => ({ handled: true, state: applyGifted(popStack(state), [...mutations, ...rest], controller, { ...ctx, resolvingCard: card }) });
       if (!ids.length) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets.` }]);
       if (fixedTargets.action === 'exileUntilLeaves') {
         if (!exilingObjectPresent(state, exiledByStamp(source))) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" has already left the battlefield — nothing is exiled.` }]);
@@ -3468,7 +3474,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         ...(others.length || fixedTargets.annihilator ? [{ type: 'GRANT_TEMP', cardIds: ids, flags: others, ...(fixedTargets.annihilator ? { annihilator: fixedTargets.annihilator } : {}) }] : [])
       ]);
     }
-    return { handled: true, state: applyMutations(popStack(state), [...(ids.length ? fixedTargets.action==='counter'
+    return { handled: true, state: applyGifted(popStack(state), [...(ids.length ? fixedTargets.action==='counter'
       ? ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount,counterType:fixedTargets.counterType}))
       : fixedTargets.action==='grantKeywords' ? [{type:'GRANT_TEMP',cardIds:ids,flags:fixedTargets.keywords}]
       : fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}]
