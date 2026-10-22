@@ -40,6 +40,9 @@ export const blockLimitOf = line => {
  */
 export const keywordAttackRestrictionOf = line => {
   const s = norm(line);
+  // EDHREC cluster 502 — Ensnaring Bridge: "Creatures with power greater than
+  // the number of cards in your hand can't attack." (its controller's hand).
+  if (/^creatures with power greater than the number of cards in your hand can't attack$/i.test(s)) return { kind: 'powerOverHand' };
   const without = /^creatures without ([a-z ]+?) can't attack$/i.exec(s);
   if (without) return { kind: 'without', keywords: without[1].toLowerCase().split(/\s+or\s+/).map(k => k.trim()).filter(Boolean) };
   const withKw = /^creatures with ([a-z ]+?) can't attack you or planeswalkers you control$/i.exec(s);

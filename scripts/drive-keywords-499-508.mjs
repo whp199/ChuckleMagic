@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster499';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501'] });
+const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // A hand card's own button (channel and its kind): the card clicked, then its button.
 const handButton = async name => {
@@ -60,5 +60,18 @@ try {
   assert.equal(s.playerBattlefield.filter(c => c.name === 'Thrull Token').length, 8, 'eight Thrulls');
   await shot('501-endrek-sahr');
   console.log('PASS 501a: Endrek Sahr, Master Breeder — Craw Wurm and Grizzly Bears make eight Thrulls, and with seven or more Endrek Sahr is sacrificed.');
+
+  // 502a — Ensnaring Bridge: AI holds two cards; the human's Hill Giant is
+  // refused as an attacker, Grizzly Bears attacks.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Hill Giant', 'Grizzly Bears'], library: Array(8).fill('Island') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: ['Ensnaring Bridge'], hand: ['Island', 'Island'] } });
+  await t.act('attack("Hill Giant","Grizzly Bears","ai")');
+  await t.progress(`s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.attacking`, 'the Bears attack');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.find(c => c.name === 'Hill Giant').attacking, 'Hill Giant is refused');
+  assert.ok(s.logHistory.some(l => /"Hill Giant" can't attack \("Ensnaring Bridge"\)/.test(l)), 'the refusal names the Bridge');
+  await shot('502-ensnaring-bridge');
+  console.log("PASS 502a: Ensnaring Bridge — with two cards in AI's hand, the human's Hill Giant is refused and Grizzly Bears attacks.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

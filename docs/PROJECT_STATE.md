@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.90.0: cluster 502 — The hand that holds the
+bridge (2026-10-22).** [The milestone](milestones/edhrec-bridge-502.md):
+Ensnaring Bridge stops creatures with power greater than the cards in its
+controller's hand from attacking. Top 3,000 unchanged; top 5,000 4,552 → 4,553
+and 9,219 → 9,220. 17,551 passing tests plus one expected failure across 1,059
+files; the browser drive and a four-seat Practice game (199 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+503.
+
 **Development checkpoint after 0.90.0: cluster 501 — Seven Thrulls
 (2026-10-22).** [The milestone](milestones/edhrec-endrek-501.md): Endrek Sahr,
 Master Breeder is sacrificed once its controller controls seven or more

@@ -3419,6 +3419,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     for(const shape of printedLines(source).map(keywordAttackRestrictionOf).filter(Boolean)){
       for(const other of seatsOf(state))for(const c of state?.[zoneKey(other,'Battlefield')]||[]){
         if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
+        // EDHREC cluster 502 — Ensnaring Bridge: a creature of any seat whose
+        // power is greater than the cards in the Bridge's controller's hand.
+        if(shape.kind==='powerOverHand'){
+          if(getStats(c,staticsFor(out,c)).power>(state?.[zoneKey(side,'Hand')]||[]).length){const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||source.name;}
+          continue;
+        }
         // EDHREC cluster 391 — or its creature type, its name, an Aura of the
         // restriction's controller on it.
         const has=shape.keywords?shape.keywords.some(k=>hasKeywordWithStatics(c,k,out))
