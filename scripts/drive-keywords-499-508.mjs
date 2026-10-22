@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster499';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503', 'edhrec-mandate-504', 'edhrec-reflector-505', 'edhrec-slinn-506'] });
+const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503', 'edhrec-mandate-504', 'edhrec-reflector-505', 'edhrec-slinn-506', 'edhrec-nogi-507'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // A hand card's own button (channel and its kind): the card clicked, then its button.
 const handButton = async name => {
@@ -131,5 +131,17 @@ try {
   assert.deepEqual([s.playerBattlefield.map(c => c.name).sort(), s.aiBattlefield.map(c => c.name)], [['Coral Merfolk', 'Slinn Voda, the Rising Deep'], ['Changeling Outcast']], 'all but the excepted types go home');
   await shot('506-slinn-voda');
   console.log("PASS 506a: Slinn Voda, the Rising Deep — kicked, it returns AI's Grizzly Bears; the Merfolk and the Changeling stay.");
+
+  // 507a — Nogi, Draco-Zealot: beside three Shivan Dragons, the human's Nogi
+  // attacks and becomes a 5/5 flying Dragon until end of turn.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Nogi, Draco-Zealot', 'Shivan Dragon', 'Shivan Dragon', 'Shivan Dragon'], library: Array(8).fill('Mountain') },
+    { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act('attack("Nogi, Draco-Zealot","ai")');
+  await t.progress(`!s.stack.length&&!p&&/Dragon/.test(s.playerBattlefield.find(c=>/^Nogi/.test(c.name))?.typeLine||'')`, 'the Dragon');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => /^Nogi/.test(c.name)).typeLine, 'Legendary Creature — Dragon', 'a Dragon, a Kobold Shaman no more');
+  await shot('507-nogi');
+  console.log('PASS 507a: Nogi, Draco-Zealot — beside three Dragons it attacks and becomes a 5/5 flying Dragon until end of turn.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

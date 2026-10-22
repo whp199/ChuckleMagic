@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.90.0: cluster 507 — Becomes a Dragon
+(2026-10-22).** [The milestone](milestones/edhrec-nogi-507.md): Nogi,
+Draco-Zealot becomes a 5/5 flying Dragon until end of turn when it attacks
+beside three or more Dragons. Top 3,000 unchanged; top 5,000 9,224 → 9,225
+served rows (4,557 executable, unchanged). 17,573 passing tests plus one
+expected failure across 1,064 files; the browser drive and a four-seat
+Practice game (101 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 508.
+
 **Development checkpoint after 0.90.0: cluster 506 — Everything but the sea
 (2026-10-22).** [The milestone](milestones/edhrec-slinn-506.md): Slinn Voda,
 the Rising Deep, kicked, returns every creature to its owner's hand except

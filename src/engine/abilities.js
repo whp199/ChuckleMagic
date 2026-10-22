@@ -10037,6 +10037,14 @@ const parseSentence = (sentence, depth = 0) => {
   // plus the attacking qualifier; owners' hands, one MOVE_CARD each.
   // EDHREC cluster 130 — "all creature tokens" and "all nontoken creatures"
   // (Perplexing Test's two modes).
+  // EDHREC cluster 507 — Nogi, Draco-Zealot: "until end of turn, Nogi becomes
+  // a Dragon with base power and toughness 5/5 and gains flying" — the
+  // source, its creature types replaced (CR 205.1b), until end of turn.
+  { const becomes = sentence.trim().match(/^until end of turn, (this creature|[A-Z][\w'’,-]*(?: [A-Z][\w'’,-]*)*) becomes an? ([A-Z][a-z]+) with base power and toughness (\d+)\/(\d+)(?: and gains ([a-z ,]+?))?\.?$/);
+    const grant = becomes?.[5] ? parseKeywordList(becomes[5]) : null;
+    if (becomes && CREATURE_TYPES.includes(becomes[2]) && (!becomes[5] || (grant && !grant.protection.length)))
+      return [{ kind: 'animateSelf', power: Number(becomes[3]), toughness: Number(becomes[4]), subtypes: [becomes[2]], replaceSubtypes: true,
+        keywords: grant ? grant.keywords : [], ...(/^this creature$/i.test(becomes[1]) ? {} : { subjectName: becomes[1] }), raw: sentence }]; }
   // EDHREC cluster 506 — Slinn Voda, the Rising Deep: "return all creatures
   // to their owners' hands except for Merfolk, Krakens, Leviathans, Octopuses,
   // and Serpents" — every creature but those of the listed types (a
@@ -16338,6 +16346,8 @@ const compilePrintedAbilities = (card) => {
         (kind==='transformSelf'&&/^this token$/i.test(String(phrase||'').trim())&&(!!card?.isToken||/\btoken\b/i.test(card?.typeLine||'')));
       // EDHREC cluster 501 — a sacrifice by name must name this card (Endrek Sahr).
       const invalidSelf=(e.kind==='sacrificeSelf'&&e.subjectName&&!selfNamed(e.subjectName,e.kind)) ||
+        // EDHREC cluster 507 — and an animation by name must name this card (Nogi).
+        (e.kind==='animateSelf'&&e.subjectName&&!selfNamed(e.subjectName,e.kind)) ||
         ['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf','delayedBounceSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
         // EDHREC cluster 182 — "Exile Nezahal": only the card's own name.
         e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
@@ -22959,6 +22969,8 @@ export const toMutations = (ability, ctx = {}) => {
             cardIds: [ctx.sourceCard.instanceId],
             power: e.xFrom ? size : e.power, toughness: e.xFrom ? size : e.toughness,
             subtypes: e.subtypes || [],
+            // EDHREC cluster 507 — "becomes a Dragon": its creature types replaced (Nogi).
+            ...(e.replaceSubtypes ? { replaceSubtypes: true } : {}),
             ...(e.cardTypes ? {cardTypes:e.cardTypes} : {}),
             ...(e.colors ? {colors:e.colors} : {}),
             ...(e.triggeredAbilities ? { triggeredAbilities: e.triggeredAbilities.map(grant => ({ ...grant, sourceName: ctx.sourceCard.name })) } : {}),

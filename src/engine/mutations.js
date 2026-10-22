@@ -7115,7 +7115,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               };
               if (subtypes.length) {
                 const [head,tail=''] = next.typeLine.split('—');
-                next.typeLine = `${head.trim()} — ${[...new Set([...tail.trim().split(/\s+/).filter(Boolean),...subtypes])].join(' ')}`;
+                // EDHREC cluster 507 — "becomes a Dragon": the creature types replaced, not added to (Nogi).
+                next.typeLine = `${head.trim()} — ${[...new Set([...(mut.replaceSubtypes ? [] : tail.trim().split(/\s+/).filter(Boolean)),...subtypes])].join(' ')}`;
               }
               if (Array.isArray(mut.colors)) next.tempColors = mut.colors.filter(c=>['W','U','B','R','G'].includes(c));
               if (mut.hexproofColors?.length) next.tempHexproofColors = [...(c.tempHexproofColors || []), ...mut.hexproofColors.map(color => ({ color, timestamp }))];
