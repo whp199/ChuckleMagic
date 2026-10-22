@@ -7881,6 +7881,27 @@ export const modalAbilityTargetSpecs = (ability) => {
   return modal ? modeTargetSpecs(modal, { spell: false }) : null;
 };
 
+/**
+ * EDHREC cluster 519 — a mode of an ACTIVATED modal ability that a rung
+ * serves when it is the whole ability: a land put from the hand after a
+ * readable draw (Insidious Fungus's "Draw a card. Then you may put a land card
+ * from your hand onto the battlefield tapped."), or cards put from the
+ * graveyard on the bottom of the library (Bow of Nylea). `modeRungAbility` is
+ * the chosen mode as that ability, which the modal rung resolves in its place
+ * (resolution.js), so the rung asks the human and picks for an engine seat.
+ */
+export const modeRungShape = (effects) => {
+  if (solePutLandShape({ kind: 'activated', effects })) return 'putLand';
+  return effects?.length === 1 && effects[0].kind === 'graveyardShuffle' && effects[0].bottom ? 'graveyardBottom' : null;
+};
+export const modeRungAbility = (ability, index) => {
+  const mode = ability?.kind === 'activated' ? ability.modes?.[index] : null;
+  if (!mode || !modeRungShape(mode.effects)) return null;
+  const asAbility = { ...ability, effects: mode.effects, effectText: mode.text, raw: mode.text };
+  delete asAbility.modes;
+  return asAbility;
+};
+
 export const soleRevealPiles = abilities => abilities?.length===1 && abilities[0].effects?.length===1 && abilities[0].effects[0].kind==='revealPiles'
   ? abilities[0].effects[0] : null;
 
@@ -10139,6 +10160,10 @@ const parseSentence = (sentence, depth = 0) => {
   // Bath Song's chapter III: "… into your library. Add {U}{U}.").
   { const back = sentence.trim().match(/^shuffle (any number of|up to (one|two|three|four|five)) target cards? from your graveyard into your library\.?$/i);
     if (back) return [{ kind: 'graveyardShuffle', max: back[2] ? toCount(back[2]) : null, raw: sentence }]; }
+  // EDHREC cluster 519 — the same pick to the bottom of the library, in the
+  // order chosen (Bow of Nylea's fourth mode).
+  { const bottom = sentence.trim().match(/^put up to (one|two|three|four|five) target cards? from your graveyard on the bottom of your library in any order\.?$/i);
+    if (bottom) return [{ kind: 'graveyardShuffle', max: toCount(bottom[1]), bottom: true, raw: sentence }]; }
   // EDHREC cluster 507 — Nogi, Draco-Zealot: "until end of turn, Nogi becomes
   // a Dragon with base power and toughness 5/5 and gains flying" — the
   // source, its creature types replaced (CR 205.1b), until end of turn.
@@ -16807,6 +16832,9 @@ const classifyModal = (clause, card, index) => {
   const renewalFirst = !clause.condition && !clause.repeatModes && modes[0]?.effects?.length === 1 && modes[0].effects[0].kind === 'handRenewal' &&
     !modes[0].effects[0].drawOnly && !modes[0].effects[0].damageRenewers;
   const modeReadable = m => (adapted(m) && (adapted(m).kind !== 'search' || searchCredited)) || (renewalFirst && m === modes[0]) ||
+    // EDHREC cluster 519 — an ACTIVATED ability's mode a rung serves whole
+    // (modeRungShape), when exactly one mode is chosen.
+    (/:$/.test(clause.condition || '') && clause.choose === 1 && !clause.upTo && !clause.bothIfCommander && !clause.modeBonus && !!modeRungShape(m.effects)) ||
     m.effects.every(e => !['unparsed','revealPiles','groupedGraveyardReturn'].includes(e.kind) && modeAtomEmits(e));
   let allReadable = supportedRestricted && modes.every(modeReadable) &&
     (!decisionModes.length || (!clause.condition && (clause.choose === 1 || clause.spree) && !clause.bothIfCommander && !clause.modeBonus && !clause.repeatModes &&
@@ -18029,7 +18057,9 @@ const TARGETING_KINDS = {
   damage: e => (Number.isFinite(e.amount) || (e.amount === 'X' && !!e.xFrom) || e.amount === 'thatMuch') &&
     // EDHREC cluster 173 — and whose ("… an opponent controls": Annie Joins Up,
     // Skysovereign); specFor narrows the side.
-    /^target (?:attacking creature|blocking creature|attacking or blocking creature|creature|planeswalker|creature or planeswalker)(?: you control| an opponent controls| you don'?t control)?$/i.test(e.target || '')
+    // EDHREC cluster 519 — and "target creature with flying" (Bow of Nylea),
+    // the keyword read by legalForFilter.
+    /^target (?:attacking creature|blocking creature|attacking or blocking creature|creature|planeswalker|creature or planeswalker|creature with flying)(?: you control| an opponent controls| you don'?t control)?$/i.test(e.target || '')
     ? specFor(e)
     // EDHREC cluster 517 — Tinder Wall's "target creature it's blocking": a
     // question about the SOURCE, which only triggerTargetSpec is handed. Until
@@ -18070,6 +18100,10 @@ const legalForFilter = (filter) => {
   const eitherCap = want.match(/\bwith power or toughness (\d+) or less\b/);
   // EDHREC cluster 267 — "with mana value N or less" (Skyclave Apparition).
   const mvCap = want.match(/\bwith mana value (\d+) or (less|greater)\b/);
+  // EDHREC cluster 519 — "with flying" / "without flying" (Bow of Nylea's
+  // "target creature with flying", Plummet's): the keyword the creature has
+  // now. It used to restrict nothing.
+  const flying = want.match(/\bwith(out)? flying\b/);
   const scan = want.replace(/\bnon-?(artifact|creature|enchantment|planeswalker|land|battle)\b/g, ' ')
     .replace(/\bwith power or toughness \d+ or less\b/g, ' ').replace(/\bwith power \d+ or (?:less|greater)\b/g, ' ')
     .replace(/\bwith mana value \d+ or (?:less|greater)\b/g, ' ');
@@ -18139,6 +18173,7 @@ const legalForFilter = (filter) => {
     if (/\bwith an? counter on it\b/.test(want) && !Object.values(normalizeCounters(c)).some(n => n > 0)) return false;
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
     if (tokenOnly && !(c?.isToken || /^token\b/.test(tl))) return false;
+    if (flying && hasKeywordWithStatics(c, 'flying', staticsMap) === !!flying[1]) return false;
     if (/\blegendary\b/.test(want) && !/\blegendary\b/.test(tl)) return false;
     if (subtypeWord && !new RegExp(`\\b${subtypeWord}\\b`).test(tl.split('—')[1] || '')) return false;
     // EDHREC cluster 178 — "target commander" (Witch's Clinic): the stamp, not a type.

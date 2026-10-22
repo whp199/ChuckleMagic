@@ -81,6 +81,7 @@ import {resolveTapAttack} from './tapAttackResolution';
 import {sharedDrawShape,sharedDrawTargetSpec} from './sharedDrawShape';
 import {discardDrawShape,resolveDiscardDraw} from './discardDraw';
 import {apnapSort} from './seats';
+import { aimSeats, aimedPolarity, POLARITY } from './polarity';
 import {milledIdsBetween,pickerPool,pickerMove} from './millPicks';
 import {resolveUndying} from './undying';
 import {resolveEarthbendReturn} from './earthbendReturn';
@@ -224,7 +225,7 @@ import {
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
-  soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
+  soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs, modeRungAbility,
   soleAnyTargetDamage, soleTargetPlayerDrawLose, drawLoseAmountsFor, soleSplitSearch, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana, punisherShape, zonePutShape,
   soleTapXPump, soleDamageScryX,
@@ -548,6 +549,25 @@ export const legalTargetsForSpec = (state, spec, source, controller) => {
   const statics = computeStatics(state);
   return sides.flatMap(side => (state[zoneKey(side, 'Battlefield')] || [])
     .filter(c => spec.legal(c, statics, state) && canTarget(source, controller, c, side, statics)));
+};
+
+/**
+ * EDHREC cluster 519 — an engine seat aims a modal ability's mode by the aim
+ * policy (polarity.js): a gift at its own permanents only, harm at an
+ * opponent's only (its own artifact is never destroyed for a mode it can
+ * skip), anything else an opponent's first. Other zones take the first legal.
+ */
+const modeAim = (state, spec, effects, source, controller) => {
+  const legal = legalTargetsForSpec(state, spec, source, controller);
+  if ((spec.zone || 'battlefield') !== 'battlefield') return legal[0] || null;
+  const polarity = aimedPolarity(effects);
+  const seats = aimSeats(spec, effects, controller, state)
+    .filter(seat => polarity === POLARITY.GIFT ? seat === controller : polarity !== POLARITY.HARM || seat !== controller);
+  for (const seat of seats) {
+    const pick = legal.find(c => seatOfPermanent(state, c.instanceId) === seat);
+    if (pick) return pick;
+  }
+  return null;
 };
 
 /** Applies a modal ability's chosen modes; one place, both sides. */
@@ -6444,12 +6464,32 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // EDHREC cluster 401 — a mode that puts a card from a hand or graveyard
       // (Kastral, the Windcrested) resolves through the put's rung.
       const modePut = i => { const shape = zonePutShape({ effects: modal.modes[i]?.effects || [] }); return shape && !shape.pre.length ? shape.atom : null; };
+      // EDHREC cluster 519 — a mode a rung serves whole (Insidious Fungus's
+      // draw and land, Bow of Nylea's graveyard to the bottom): the item
+      // becomes that mode and resolves again, through the rung.
+      const asMode = (from, i) => {
+        const chosen = { ...item, chosenModes: [i], card: { ...card, ability: modeRungAbility(modal, i), rulesText: modal.modes[i].text } };
+        return resolveScriptedItem({ ...from, stack: (from.stack || []).map(entry => entry.instanceId === item.instanceId ? chosen : entry),
+          logHistory: [...from.logHistory, `[Modal] "${original.name}": ${modal.modes[i].text}`] }, chosen, rawCtx);
+      };
       // Step 2: modes already chosen, now resolve them.
       if (Array.isArray(item.chosenModes) && item.chosenModes.length === 1 && modePut(item.chosenModes[0]))
         return resolveZonePut(state, item, modePut(item.chosenModes[0]), { ctx });
+      if (Array.isArray(item.chosenModes) && item.chosenModes.length === 1 && modeRungAbility(modal, item.chosenModes[0])) return asMode(state, item.chosenModes[0]);
       if (Array.isArray(item.chosenModes)) {
         const needsTarget = item.chosenModes.find(i => specs[i]);
-        const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+        const chosenTarget = item.targetCardIds?.[0] || item.targetCardId || null;
+        // EDHREC cluster 519 — a permanent the human named is held to the
+        // chosen mode's spec ("target creature with flying"); one it does not
+        // fit is no target, and that mode does nothing (CR 608.2b).
+        const misfit = needsTarget !== undefined && chosenTarget && (specs[needsTarget].zone || 'battlefield') === 'battlefield' &&
+          !legalTargetsForSpec(state, specs[needsTarget], original, controller).some(c => c.instanceId === chosenTarget);
+        if (misfit) {
+          const rest = item.chosenModes.filter(i => i !== needsTarget), skipped = { ...state, logHistory: [...state.logHistory,
+            `[Fizzle] "${original.name}" mode “${modal.modes[needsTarget].text}” has no legal target and is skipped.`] };
+          return { handled: true, state: rest.length ? applyModalAbility(skipped, modal, rest, {}, original, controller, ctx, card, popStack, modalEventCtx(item)) : popStack(skipped) };
+        }
+        const targetId = chosenTarget;
         if (needsTarget !== undefined && !targetId) {
           const spec = specs[needsTarget];
           const candidates = legalTargetsForSpec(state, spec, original, controller);
@@ -6466,7 +6506,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           }
           if (seatIsHuman(state, controller) && !ctx.skipTargeting) return { handled: false };
           if (seatIsAi(state, controller)) {
-            const pick = candidates[0];
+            const pick = modeAim(state, spec, modal.modes[needsTarget].effects, original, controller) || candidates[0];
             return { handled: true, state: applyModalAbility(state, modal, item.chosenModes,
               { [needsTarget]: pick.instanceId }, original, controller, ctx, card, popStack, modalEventCtx(item)) };
           }
@@ -6499,12 +6539,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         for (let i = 0; i < modal.modes.length && chosen.length < max; i++) {
           const spec = specs[i];
           if (spec) {
-            const pick = legalTargetsForSpec(state, spec, original, controller)[0];
+            const pick = modeAim(state, spec, modal.modes[i].effects, original, controller);
             if (!pick) continue;
             byMode[i] = pick.instanceId;
             chosen.push(i);
           } else if (modePut(i)) {
             if (zonePutPool(state, controller, modePut(i), original).length) chosen.push(i);
+          } else if (modeRungAbility(modal, i)) {
+            // EDHREC cluster 519 — a draw always acts; cards to put need a graveyard.
+            if (modal.modes[i].effects[0].kind !== 'graveyardShuffle' || (state[zoneKey(controller, 'Graveyard')] || []).length) chosen.push(i);
           } else {
             const muts = toMutations({ effects: modal.modes[i].effects },
               { ...modalEventCtx(item), controller, sourceCard: original, targetId: null, state });
@@ -6526,6 +6569,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         }
         if (chosen.length === 1 && modePut(chosen[0])) return resolveZonePut({ ...state, logHistory: [...state.logHistory,
           `[Modal] "${original.name}": ${modal.modes[chosen[0]].text}`] }, item, modePut(chosen[0]), { ctx });
+        if (chosen.length === 1 && modeRungAbility(modal, chosen[0])) return asMode(state, chosen[0]);
         return { handled: true, state: applyModalAbility(state, modal, chosen, byMode,
           original, controller, ctx, card, popStack, modalEventCtx(item)) };
       }

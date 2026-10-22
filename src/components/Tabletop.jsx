@@ -3722,7 +3722,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return;
         }
       }
-      const rtSpec = wrapperCard ? (wrapperCard.ability &&
+      // EDHREC cluster 519 — a modal ability's chosen mode is asked of that
+      // mode's own spec (Bow of Nylea's "target creature with flying").
+      const modal = Array.isArray(targeting.resolveItem.chosenModes) && wrapperCard?.ability ? modalAbilityClause(wrapperCard.ability) : null;
+      const modeSpecs = modal ? modalAbilityTargetSpecs(modal) || [] : [];
+      const modeIndex = modal ? targeting.resolveItem.chosenModes.find(i => modeSpecs[i]) : undefined;
+      const rtSpec = modeIndex !== undefined ? modeSpecs[modeIndex] : wrapperCard ? (wrapperCard.ability &&
         triggerTargetSpec(wrapperCard.ability, wrapperCard.originalCard || wrapperCard)) || getEffectTargetSpec(wrapperCard) : null;
       if (rtSpec) {
         if (rtSpec.targetSeat && targetSide !== rtSpec.targetSeat) {

@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.92.0: cluster 519 — Every mode of a Fungus
+and a Bow (2026-10-22).** [The milestone](milestones/edhrec-fungus-519.md):
+Insidious Fungus destroys an artifact or an enchantment, or draws a card and
+puts a land from the hand onto the battlefield tapped, and Bow of Nylea puts a
++1/+1 counter on a creature, deals 2 damage to a flier, gains 3 life or puts
+up to four graveyard cards on the bottom of the library. Top 3,000 2,858 →
+2,859 executable, 5,647 → 5,649 served rows; top 5,000 4,568 → 4,569 and 9,239
+→ 9,242. 17,738 passing tests plus one expected failure across 1,076 files;
+the browser drive and a four-seat Practice game (196 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 520.
+
 **Release 0.92.0 — Charms and Daggers (2026-10-22).** [The release
 notes](milestones/charms-and-daggers-0920.md): clusters 509 (choose one: the
 fight), 510 (lands for lands), 511 (a creature's power at any target), 512
