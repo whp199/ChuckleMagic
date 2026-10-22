@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster509';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513', 'edhrec-naya-514', 'edhrec-mages-515'] });
+const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513', 'edhrec-naya-514', 'edhrec-mages-515', 'edhrec-dismissal-516'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -201,5 +201,27 @@ try {
     assert.deepEqual(['player', 'ai', 'ai2', 'ai3'].map(x => s[x + 'Life']), lives.map((n, i) => n - (i === 0 ? 2 : 1)), 'each opponent takes 1');
     console.log("PASS 515a: Cornered by Black Mages — the human aims it at AI, which sacrifices Grizzly Bears and keeps Craw Wurm; the human's Wizard deals 1 damage to each opponent for Night's Whisper.");
   }
+
+  // 516a — Galadriel's Dismissal: the human pays the kicker, picks AI from
+  // the player picker (no creature is asked for), and every creature AI
+  // controls phases out, Rancor with its Bears; AI's Sol Ring, AI2's Hill
+  // Giant and the human's own Hill Giant stay.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Galadriel's Dismissal"], battlefield: ['Hill Giant'], mana: { W: 2, C: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', { name: 'Rancor', attachedToName: 'Grizzly Bears' }, 'Craw Wurm', 'Sol Ring'] },
+      ai2: { ...t.base.ai2, battlefield: ['Hill Giant'] } });
+  await t.act(`cast(${JSON.stringify("Galadriel's Dismissal")})`);
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/^Pay Kicker/.test(b.textContent.trim()));`, 10000, 'the kicker');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>/^Pay Kicker/.test(b.textContent.trim())).click();`);
+  await t.progress(`p?.kind==='castModalChoice'`, 'the player picker');
+  assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Target you/, 'the players are offered, the human first');
+  await shot('516-dismissal');
+  await t.act('chooseModes(1)');
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==="Galadriel's Dismissal"))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the phase-out');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiBattlefield.map(c => c.name), (s.aiPhasedOut || []).map(c => c.name).sort()], [['Sol Ring'], ['Craw Wurm', 'Grizzly Bears', 'Rancor']], "AI's creatures and the Rancor on its Bears phase out");
+  assert.deepEqual([s.ai2Battlefield.map(c => c.name), s.playerBattlefield.map(c => c.name), s.playerManaPool.W + s.playerManaPool.C], [['Hill Giant'], ['Hill Giant'], 0], 'nothing else; {W} and {2}{W} paid');
+  assert.ok(s.logHistory.some(l => /casts "Galadriel's Dismissal" onto the Stack \[Kicked\]/.test(l)), 'cast kicked');
+  console.log("PASS 516a: Galadriel's Dismissal — kicked, the human picks AI from the player picker; AI's Grizzly Bears (with its Rancor) and Craw Wurm phase out, its Sol Ring stays.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

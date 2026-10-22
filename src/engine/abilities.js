@@ -5374,6 +5374,14 @@ const EFFECT_TEMPLATES = [
       : { kind: 'kickedInstead', target: m[1].trim() }
   },
   {
+    // EDHREC cluster 516 — "If this spell was kicked, each creature target
+    // player controls phases out instead" (Galadriel's Dismissal): the kicked
+    // cast aims at a PLAYER and no creature (CR 601.2c — the targets follow
+    // the text the kick selects). Folded onto the phase-out before it.
+    re: /^if this spell was kicked, each creature target player controls phases out instead\.?$/i,
+    build: () => ({ kind: 'kickedInstead', playerCreatures: true })
+  },
+  {
     // 0.8.1 — "Exile X target creatures" (Curse of the Swine): X targets
     // chosen by the caster after X is paid; the stack item carries them all.
     re: /^exile x target (creatures?|artifacts?|enchantments?|nonland permanents?|permanents?)\.?$/i,
@@ -13477,6 +13485,16 @@ export const parseEffectAtoms = (right) => {
       return folded;
     } }
   const kickIdx = atoms.findIndex(a => a.kind === 'kickedInstead');
+  if (kickIdx !== -1 && atoms[kickIdx].playerCreatures) {
+    // EDHREC cluster 516 — onto the one-creature phase-out before it
+    // (Galadriel's Dismissal); with no such atom the sentence is unparsed.
+    const phaseIdx = atoms.findIndex((a, i) => i < kickIdx && a.kind === 'phaseOut' && a.target === 'target creature' && !a.optional);
+    if (phaseIdx === -1) return atoms.map(a => a.kind === 'kickedInstead' ? { kind: 'unparsed', raw: a.raw } : a);
+    const folded = atoms.slice();
+    folded[phaseIdx] = { ...folded[phaseIdx], kickedPlayerCreatures: true };
+    folded.splice(kickIdx, 1);
+    return folded;
+  }
   if (kickIdx !== -1 && atoms[kickIdx].target) {
     // EDHREC cluster 105 — the target form (Tear Asunder) folds onto the
     // exile atom before it; with no such atom the sentence is unparsed.
@@ -20562,6 +20580,9 @@ const spellTargetSpecOf = (card) => {
     const arms = (ability.effects || []).flatMap(atom => atom.kind === 'conditional' && ['bargained', 'castFromExile', 'foretold', 'evidenceCollected'].includes(atom.condition?.kind)
       && Array.isArray(atom.otherwise) ? atom.otherwise : [atom]);
     for (const atom of arms) {
+      // EDHREC cluster 516 — kicked, Galadriel's Dismissal aims at a player
+      // instead of the creature: the players' picker asks, legal per seat.
+      if (card?.isKicked && atom.kickedPlayerCreatures) return { zone: 'players', hint: 'player', legal: () => false, kickedTarget: true };
       // EDHREC cluster 105 — a kicked cast aims at the wider target its
       // "If this spell was kicked, … instead" sentence names (Tear Asunder).
       // `isKicked` rides the cast card, so the hand card (and every seat
@@ -26148,6 +26169,16 @@ export const toMutations = (ability, ctx = {}) => {
       // a targeted form needs its target (an unaimed one emits nothing, the
       // ADD_COUNTER rule); "It phases out" is the sentence before it's target.
       case 'phaseOut':
+        // EDHREC cluster 516 — kicked, each creature the target player
+        // controls instead (Galadriel's Dismissal); what is attached to them
+        // phases out indirectly (CR 702.26g, phasing.js). A seat gone: nothing.
+        if (e.kickedPlayerCreatures && sourceCard?.isKicked) {
+          if (!state || !liveSeats(state).includes(targetId)) break;
+          const statics = computeStatics(state);
+          const ids = (state[zoneKey(targetId, 'Battlefield')] || []).filter(c => /\bcreature\b/i.test(effectiveTypeLine(c, statics))).map(c => c.instanceId);
+          if (ids.length) out.push({ type: 'PHASE_OUT', cardIds: ids, sourceName: sourceCard?.name });
+          break;
+        }
         if (e.all) out.push({ type: 'PHASE_OUT', all: controller, sourceName: sourceCard?.name });
         // EDHREC cluster 394 — Oubliette: held while its source stays; a
         // source already gone ends the duration before it starts.

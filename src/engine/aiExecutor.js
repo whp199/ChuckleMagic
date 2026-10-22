@@ -78,7 +78,7 @@ import { resolutionCastAllowed } from './resolutionCastPermission';
 import { createEmptyManaPool, generateInstanceId, moveCardBetweenZones } from '../services/gameEngine';
 import {
   parseManaCost, formatManaCost, solveManaPayment,
-  getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, squadMaxOf, getMultikickerCost, repeatCost, addCosts,
+  getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, squadMaxOf, getMultikickerCost, getKickerCost, repeatCost, addCosts,
   getManaProduction, canPlayLandNow, canActivateSorcerySpeed
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
@@ -487,6 +487,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if (!buybackCostOf(card) || card.castFaceDown) { logs.push(`[Validator] Blocked "${card.name}": it has no buyback cost to pay.`); break; }
           card = { ...card, buyback: true };
         }
+        // EDHREC cluster 516 — kicker, the same way: stamped before the target
+        // spec is read, since a kicked spell may aim elsewhere (Galadriel's Dismissal).
+        if (action.kicked) {
+          if (!getKickerCost(card) || card.castFaceDown) { logs.push(`[Validator] Blocked "${card.name}": it has no kicker cost to pay.`); break; }
+          card = { ...card, isKicked: true };
+        }
         // EDHREC cluster 57 — the gift promise rides the card (engine/gift.js).
         if (action.giftPromised !== undefined) {
           if (!giftOf(card) || (action.giftPromised !== false && !giftRecipients(updated, 'ai').includes(action.giftPromised))) {
@@ -639,7 +645,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const withAddlMana = base => { const extra = additionalCastManaCost(card, updated, 'ai', action.additionalCostChoices, action);
             // EDHREC cluster 214 — buyback is additional mana, like kicker.
             const withBuyback = card.buyback ? addCosts(base, parseManaCost(buybackCostOf(card))) : base;
-            return extra ? addCosts(withBuyback, extra) : withBuyback; };
+            // EDHREC cluster 516 — and the kicker.
+            const withKicker = card.isKicked ? addCosts(withBuyback, getKickerCost(card)) : withBuyback;
+            return extra ? addCosts(withKicker, extra) : withKicker; };
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card.emerged ? { ...card, manaCost: emergeOf(card, updated, 'ai')?.cost || card.manaCost } : card, commandEntry.taxCount)
             : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.emerged ? emergeCostOf(card, updated, 'ai') : card.cleaved ? parseManaCost(cleaveCostOf(card)) : card.prowled ? parseManaCost(prowlCostOf(card)) : card.freerun ? parseManaCost(freerunningCostOf(card)) : card.surged ? parseManaCost(surgeCostOf(card)) : card.spectacled ? parseManaCost(spectacleCostOf(card)) : card.awakened ? parseManaCost(awakenCostOf(card)) : card.castConverted ? parseManaCost(mtmteCostOf(card)) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
@@ -968,7 +976,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             .map(t => `"${everywhere.find(c => c.instanceId === t.targetId)?.name || t.targetId}"`);
           logs.push(`AI casts "${card.name}" onto the Stack (Modes: ${action.chosenModes.map(i => i + 1).join(', ')}${names.length > 0 ? `; Targeting ${names.join(', ')}` : ''}).`);
         } else {
-          logs.push(`AI casts "${card.name}" onto the Stack${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
+          logs.push(`AI casts "${card.name}" onto the Stack${card.isKicked ? ' [Kicked]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
           const flash=requiredFlashCost(card,state,'ai');
           if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
         }

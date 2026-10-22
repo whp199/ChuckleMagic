@@ -10,7 +10,7 @@ import {suspendActionError} from '../engine/suspendAction';
 // illegal moves; everything here re-checks them against the real rules before
 // the Tabletop appliers touch state.
 
-import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canPlayLandNow, canActivateSorcerySpeed, normalizeCounters } from './rules';
+import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canPlayLandNow, canActivateSorcerySpeed, normalizeCounters, getKickerCost } from './rules';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import {activationRestrictionError} from '../engine/namedActivations';
@@ -404,6 +404,12 @@ export const validateAiAction = (state, action) => {
       if (action.buyback) {
         if (!buybackCostOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no buyback cost.`, action };
         card = { ...card, buyback: true };
+      }
+      // EDHREC cluster 516 — kicker: only a card that prints a one-shot Kicker
+      // cost; stamped before the target spec is read (the kicked form may aim elsewhere).
+      if (action.kicked) {
+        if (!getKickerCost(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no kicker cost.`, action };
+        card = { ...card, isKicked: true };
       }
       // EDHREC cluster 58 — dash: only a card that prints it, never over a free
       // permission; the stamp rides the card so the applier charges the dash cost.

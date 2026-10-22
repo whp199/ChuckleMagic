@@ -28,7 +28,7 @@ import { resolutionCastCandidates, resolutionCastCost } from '../engine/resoluti
 // Zero network, deterministic enough for E2E tests, legal by construction
 // (its output passes the same validator as LLM output).
 
-import { parseManaCost, solveManaPayment, addCosts, getManaProduction, getCommanderCost, canDeclareAttacker, getStats, totalManaCost, normalizeCounters, manaRestrictionAllows } from './rules';
+import { parseManaCost, solveManaPayment, addCosts, getManaProduction, getCommanderCost, canDeclareAttacker, getStats, totalManaCost, normalizeCounters, manaRestrictionAllows, getKickerCost } from './rules';
 import {counterManaShape,bindCounterManaCosts} from '../engine/counterMana';
 import {allocatedManaShape} from '../engine/allocatedMana';
 import {requestAllocatedMana,automaticManaAllocation,manaAllocationYield} from '../engine/manaAllocation';
@@ -473,6 +473,22 @@ const fixedXPicks = (state, card, spec, x) => {
 };
 
 const RESPONSE_SPENDABLE = /counter target|destroy target|exile target/;
+
+// EDHREC cluster 516 — a spell whose kicked form takes a player's whole
+// board of creatures instead of one (Galadriel's Dismissal), and its aim:
+// kicked, the opponent who controls the most creatures; unkicked, the
+// opposing creature with the greatest power. None at all: null (held).
+const kickedBoardSpell = card => compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kickedPlayerCreatures));
+const kickedBoardAim = (state, card, kicked) => {
+  if (kicked) {
+    const creatures = side => (state[zoneKey(side, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine || '')).length;
+    return zoneTargetCandidates(state, compiledSpellTargetSpec({ ...card, isKicked: true }), 'ai').map(c => c.instanceId)
+      .filter(side => side !== 'ai' && creatures(side) > 0).sort((a, b) => creatures(b) - creatures(a))[0] || null;
+  }
+  return zoneTargetCandidates(state, { ...compiledSpellTargetSpec(card), zone: 'battlefield', sourceCard: card }, 'ai')
+    .filter(c => seatOfPermanent(state, c.instanceId) !== 'ai')
+    .sort((a, b) => effectiveStats(state, b).power - effectiveStats(state, a).power || (b.cmc || 0) - (a.cmc || 0))[0]?.instanceId || null;
+};
 
 const heldForResponse = (card) => {
   const typeLine = (card?.typeLine || '').toLowerCase();
@@ -1424,6 +1440,14 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             if (withBuyback.ok && validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: withBuyback }).ok)
               return { payment: withBuyback, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), buyback: true, ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
           }
+          // EDHREC cluster 516 — and the kick, whenever it pays, for a spell
+          // whose kicked form takes a whole board (Galadriel's Dismissal).
+          const kick = !card.castFaceDown && kickedBoardSpell(card) && getKickerCost(card);
+          if (kick) {
+            const withKick = solveManaPayment(addCosts(planCost, kick), aiManaPool, availableSources, proposedX, solveCtx);
+            if (withKick.ok && validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: withKick }).ok)
+              return { payment: withKick, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), kicked: true, ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
+          }
           const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
           if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
           return { payment: proposedPayment, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
@@ -1781,6 +1805,17 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             ['main1', 'beginCombat'].includes(normalizeStep(gameState.currentPhase)) && attackReady(gameState, sizedPump.kind === 'doublePower'))) {
             thoughts.push(`Holding ${card.name} for its own attack.`); continue;
           }
+        }
+        // EDHREC cluster 516 — cast in this seat's own main phase, so what
+        // phases out cannot block this turn's attack (kickedBoardAim).
+        // Kicked with no opposing player to aim at, it falls back to one creature.
+        if (kickedBoardSpell(card)) {
+          const { kicked, ...choices } = castChoices, kick = !!kicked && !!kickedBoardAim(gameState, card, true);
+          const aim = kickedBoardAim(gameState, card, kick);
+          if (!aim) continue;
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: aim, ...choices, ...(kick ? { kicked: true } : {}) });
+          thoughts.push(`Casting ${card.name}${kick ? ' kicked' : ''}.`);
+          break;
         }
         const singleSpec=compiledSpellTargetSpec(card);
         // EDHREC — the target-power sweep (Chandra's Ignition): its own

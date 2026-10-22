@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.91.0: cluster 516 — One creature, or all of a
+player's (2026-10-22).** [The milestone](milestones/edhrec-dismissal-516.md):
+Galadriel's Dismissal phases out one target creature, or, kicked, every
+creature a target player controls along with what is attached to them. Top
+3,000 2,856 → 2,857 executable, 5,645 → 5,646 served rows; top 5,000 4,565 →
+4,566 and 9,236 → 9,237. 17,687 passing tests plus one expected failure across
+1,073 files; the browser drive and a four-seat Practice game (139 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 517.
+
 **Development checkpoint after 0.91.0: cluster 515 — An edict, then a Wizard
 (2026-10-22).** [The milestone](milestones/edhrec-mages-515.md): Cornered by
 Black Mages makes its target opponent sacrifice a creature of their choice,
