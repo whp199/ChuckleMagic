@@ -40,7 +40,7 @@ import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COS
 import {permissionCastCost} from '../engine/castPermissionCost';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
 import {buybackCostOf} from '../engine/buyback';
-import { castBargained } from '../engine/bargain';
+import { castBargained, castLandBuyback } from '../engine/bargain';
 import { stampCastCopies } from '../engine/castCopies';
 import { hiddenAwayCard } from '../engine/hideaway';
 import { mayhemLandPlayable } from '../engine/mayhem';
@@ -6780,7 +6780,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // read off the spell at resolution; restoreCastFace strips both.
     delete castCard.castFromExile; delete castCard.foretold;
     // EDHREC cluster 214 — the buyback paid for THIS cast rides the spell.
-    delete castCard.castBuyback; if (card.buyback) castCard.castBuyback = true; delete castCard.buyback;
+    // EDHREC cluster 520 — a land sacrificed for it too (Constant Mists).
+    delete castCard.castBuyback; if (card.buyback || castLandBuyback(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.castBuyback = true; delete castCard.buyback;
     // EDHREC cluster 227 — the bargain branch this cast took.
     delete castCard.bargained; if (castBargained(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.bargained = true;
     // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.

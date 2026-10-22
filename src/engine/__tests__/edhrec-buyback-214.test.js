@@ -17,9 +17,10 @@ const resolveTop = s => resolveScriptedItem(s, s.stack.at(-1)).state;
 const lib = (who, n) => Array.from({ length: n }, () => card('Island', who));
 
 describe('buyback', () => {
-  it('reads a mana buyback cost; a non-mana one is not offered', () => {
+  it('reads a mana buyback cost; a land one is an additional-cost choice instead (cluster 520)', () => {
     expect(buybackCostOf(card('Whispers of the Muse', 'ai'))).toBe('{5}');
     expect(buybackCostOf(card('Constant Mists', 'ai'))).toBeNull();
+    expect(compileAbilities(card('Constant Mists', 'ai'))[0]).toMatchObject({ kind: 'additionalCost', keyword: 'buyback' });
     expect(compileAbilities(card('Capsize', 'ai')).find(a => a.keyword === 'buyback')).toMatchObject({ kind: 'property' });
   });
 

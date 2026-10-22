@@ -178,10 +178,16 @@ const additionalCastPlans = (card, state) => {
     for (const plan of plans) for (const option of group.options.filter(o => o.available)) {
       const lifeCost = option.lifeCost || 0;
       if (lifeCost && (state.aiLife || 0) <= lifeCost) continue;
+      // EDHREC cluster 520 — a land buyback (Constant Mists) only with lands
+      // to spare, one past this seat's seventh; it gives up a tapped land
+      // first (no more mana from it this turn), a basic before the rest.
+      if (group.buyback && option.optionIndex === 0 && landCount <= 7) continue;
+      const basic = c => /\bbasic\b/i.test(c.typeLine || '');
       const atom = option.costs.find(c => c.kind === 'sacrifice' || c.kind === 'discard');
       const candidates = [...(option.candidates || [])]
         .filter(c => c.instanceId !== card.instanceId)
-        .sort((a, b) => valueOf(a, atom?.kind) - valueOf(b, atom?.kind) || (b.cmc || 0) - (a.cmc || 0));
+        .sort(group.buyback ? (a, b) => Number(!!b.tapped) - Number(!!a.tapped) || Number(basic(b)) - Number(basic(a))
+          : (a, b) => valueOf(a, atom?.kind) - valueOf(b, atom?.kind) || (b.cmc || 0) - (a.cmc || 0));
       const count = atom ? atom.count ?? atom.amount ?? 1 : 0;
       const picks = atom ? (count === 1 ? candidates.map(c => [c]) : [candidates.slice(0, count)]) : [[]];
       for (const picked of picks) {
@@ -195,7 +201,9 @@ const additionalCastPlans = (card, state) => {
         // conspire taps two creatures, not before this seat's own combat.
         const beforeCombat = state.activePlayer === 'ai' && ['upkeep', 'draw', 'main1', 'beginCombat'].includes(normalizeStep(state.currentPhase));
         const copyBonus = group.copies && option.optionIndex === 0 ? (group.copies === 'conspire' && beforeCombat ? -2 : 6) : 0;
-        const score = plan.score + picked.reduce((n, c) => n + valueOf(c, atom.kind), 0) - copyBonus +
+        // EDHREC cluster 520 — and the card back is worth about a card too.
+        const buybackBonus = group.buyback && option.optionIndex === 0 ? 6 : 0;
+        const score = plan.score + picked.reduce((n, c) => n + valueOf(c, atom.kind), 0) - copyBonus - buybackBonus +
           (lifeCost ? lifeCost + ((state.aiLife || 0) - lifeCost < 12 ? 16 : 0) : 0);
         next.push({ selection, score });
       }

@@ -15,7 +15,7 @@ import { onceFreeCastSource } from './onceFreeCast';
 import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
-import { castBargained } from './bargain';
+import { castBargained, castLandBuyback } from './bargain';
 import { stampCastCopies } from './castCopies';
 import { prototypeOf, prototypeCard } from './prototype';
 import { cleaveCostOf, cleaveCard } from './cleave';
@@ -894,7 +894,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
     // EDHREC cluster 212 — "if this spell was cast from exile / was foretold".
     delete castCard.castFromExile; delete castCard.foretold;
     // EDHREC cluster 214 — the buyback paid for this cast rides the spell.
-    delete castCard.castBuyback; if (card.buyback) castCard.castBuyback = true; delete castCard.buyback;
+    // EDHREC cluster 520 — a land sacrificed for it too (Constant Mists).
+    delete castCard.castBuyback; if (card.buyback || castLandBuyback(card, updated, 'ai', action.additionalCostChoices)) castCard.castBuyback = true; delete castCard.buyback;
     // EDHREC cluster 227 — the bargain branch this cast took.
     delete castCard.bargained; if (castBargained(card, updated, 'ai', action.additionalCostChoices)) castCard.bargained = true;
     // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.

@@ -25,3 +25,13 @@ export const castBargained = (card, state, controller, choices) => {
   const chosen = choices ?? unnamedCostChoices(card, state, controller);
   return chosen?.[index] === 0;
 };
+
+// EDHREC cluster 520 — buyback's land (Constant Mists) is the same choice
+// shape: a cast that took its sacrifice branch stamps `castBuyback`.
+/** Whether a cast with these additional-cost choices sacrificed a land for buyback. */
+export const castLandBuyback = (card, state, controller, choices) => {
+  const index = additionalCastCosts(card, state, controller, []).filter(atom => atom.kind === 'choice').findIndex(atom => atom.buyback);
+  if (index < 0) return false;
+  const chosen = choices ?? unnamedCostChoices(card, state, controller);
+  return chosen?.[index] === 0;
+};

@@ -98,7 +98,7 @@ import {faceDownKeywordLine} from './faceDown';
 import { madnessLifeOf,madnessLine} from './madness';
 import {foretellLine} from './foretell';
 import {plotLine,PLOT_DISCOUNT_LINE} from './plot';
-import {buybackLine} from './buyback';
+import {buybackLine,landBuybackLine} from './buyback';
 import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity, commanderEntries} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
@@ -14742,6 +14742,14 @@ const classifyClause = (clause, card, index) => {
   if(plotLine(clause))return {...base,kind:'property',keyword:'plot',effects:[],confidence:'exact'};
   // EDHREC cluster 214 — "Buyback {3}": an additional cost and the return to hand (engine/buyback.js).
   if(buybackLine(clause))return {...base,kind:'property',keyword:'buyback',effects:[],confidence:'exact'};
+  // EDHREC cluster 520 — "Buyback—Sacrifice a land." (Constant Mists): the
+  // optional additional cost chosen as the spell is cast (CR 702.27a,
+  // 601.2b), bargain's choice shape; the sacrifice branch stamps `castBuyback`
+  // (engine/bargain.js castLandBuyback). An engine seat that names no choice declines.
+  if(landBuybackLine(clause))return {...base,kind:'additionalCost',keyword:'buyback',
+    costs:[{kind:'choice',buyback:true,declined:1,options:[[{kind:'sacrifice',self:false,count:1,filter:'land'}],[]],
+      labels:['Buyback — sacrifice a land (it returns to your hand as it resolves)',"Don't pay buyback"]}],
+    effects:[],timing:null,targetSpec:null,confidence:'exact'};
   // Doc Aurlock: "Plotting cards from your hand costs {2} less" — read by the plot payment.
   if(PLOT_DISCOUNT_LINE.test(clause.trim()))return {...base,kind:'property',property:'plotDiscount',effects:[],confidence:'exact'};
   const graveyardArrival=graveyardTriggerAbility(clause,card);
@@ -17296,6 +17304,8 @@ export const additionalCastCostOptions = (card, state, controller) => {
     choiceIndex,
     // EDHREC cluster 243 — a branch that copies the spell (casualty, conspire).
     ...(choice.casualty || choice.conspire ? { copies: choice.casualty ? 'casualty' : 'conspire' } : {}),
+    // EDHREC cluster 520 — a branch that buys the spell back (Constant Mists' land).
+    ...(choice.buyback ? { buyback: true } : {}),
     options: choice.options.map((costs, optionIndex) => {
       const result = validateCastCostAtoms(card, state, controller, costs);
       const candidates = costs.flatMap(atom => atom.kind === 'discard'

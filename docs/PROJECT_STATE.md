@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.92.0: cluster 520 — Bought back with a land
+(2026-10-22).** [The milestone](milestones/edhrec-mists-520.md): Constant
+Mists prevents all combat damage this turn and, when a land was sacrificed for
+its buyback as it was cast, returns to its owner's hand as it resolves. Top
+3,000 2,859 → 2,860 executable, 5,649 → 5,649 served rows; top 5,000 4,569 →
+4,570 and 9,242 → 9,242. 17,749 passing tests plus one expected failure across
+1,077 files; the browser drive and a four-seat Practice game (114 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 521.
+
 **Development checkpoint after 0.92.0: cluster 519 — Every mode of a Fungus
 and a Bow (2026-10-22).** [The milestone](milestones/edhrec-fungus-519.md):
 Insidious Fungus destroys an artifact or an enchantment, or draws a card and
