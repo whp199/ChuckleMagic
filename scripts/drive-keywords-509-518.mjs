@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster509';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513'] });
+const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513', 'edhrec-naya-514'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -125,5 +125,56 @@ try {
   assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.damageMarked || 0, s.playerGraveyard.length, s.playerLife], [0, 0, 40], 'the Bears take no damage');
   await shot('513-sting');
   console.log("PASS 513a: Sting, the Glinting Dagger — equipped for {2}, the human's Grizzly Bears block AI's Krenko, Mob Boss, strike first and kill the Goblin unharmed.");
+
+  // 514a — Naya Charm: the human chooses the return, is offered the cards of
+  // every graveyard, and takes their own Craw Wurm back to their hand. 514b —
+  // another taps every creature AI controls, its land and the human's Bears
+  // untouched. 514c — Thraben Charm exiles the graveyards of AI and AI2 only.
+  {
+    const naya = async (mode, label) => {
+      await t.act("cast('Naya Charm')");
+      await t.progress(`p?.kind==='castModalChoice'`, `${label}: the mode choice`);
+      await t.act(`chooseModes(${mode})`);
+      await t.progress(`p?.kind==='zoneTarget'`, `${label}: the target picker`);
+      return t.prompt();
+    };
+    const board = { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant', 'Llanowar Elves', 'Mountain'], graveyard: ['Lightning Bolt'] } };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Naya Charm'], battlefield: ['Grizzly Bears'], graveyard: ['Craw Wurm'], mana: { R: 1, G: 1, W: 1 }, library: Array(8).fill('Plains') }, board);
+    const offered = await naya(1, '514a');
+    assert.deepEqual([...offered.candidates].sort(), ['Craw Wurm', 'Lightning Bolt'], "every graveyard's cards are offered");
+    await shot('514-naya');
+    await t.act("zoneTarget('Craw Wurm')");
+    await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Craw Wurm')`, 'the return');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.map(c => c.name), s.playerGraveyard.map(c => c.name), s.aiGraveyard.map(c => c.name)],
+      [['Craw Wurm'], ['Naya Charm'], ['Lightning Bolt']], "the Wurm is back in its owner's hand");
+    console.log("PASS 514a: Naya Charm — the human is offered every graveyard's cards and returns their own Craw Wurm to their hand.");
+
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Naya Charm'], battlefield: ['Grizzly Bears'], mana: { R: 1, G: 1, W: 1 }, library: Array(8).fill('Plains') }, board);
+    const seats = await naya(2, '514b');
+    assert.deepEqual([...seats.candidates].sort(), ['AI', 'AI2', 'AI3', 'PLAYER'], 'any player, the caster too');
+    await t.act("zoneTarget('AI')");
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Naya Charm')`, 'the tap');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiBattlefield.map(c => [c.name, !!c.tapped]), s.playerBattlefield.map(c => [c.name, !!c.tapped])],
+      [[['Hill Giant', true], ['Llanowar Elves', true], ['Mountain', false]], [['Grizzly Bears', false]]], "AI's creatures only");
+    console.log("PASS 514b: Naya Charm — aimed at AI, every creature AI controls is tapped; its Mountain and the human's Grizzly Bears are not.");
+
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Thraben Charm'], battlefield: [], mana: { W: 1, C: 1 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, graveyard: ['Lightning Bolt'] }, ai2: { ...t.base.ai2, graveyard: ['Divination'] }, ai3: { ...t.base.ai3, graveyard: ['Craw Wurm'] } });
+    await t.act("cast('Thraben Charm')");
+    await t.progress(`p?.kind==='castModalChoice'`, '514c: the mode choice');
+    await t.act('chooseModes(2)');
+    await t.progress(`p?.kind==='zoneTarget'`, '514c: the players picker');
+    await t.act("zoneTargets('AI','AI2')");
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Thraben Charm')`, 'the exile');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiGraveyard.length, s.ai2Graveyard.length, s.ai3Graveyard.map(c => c.name), s.aiExile.map(c => c.name), s.ai2Exile.map(c => c.name)],
+      [0, 0, ['Craw Wurm'], ['Lightning Bolt'], ['Divination']], 'the two graveyards chosen');
+    console.log("PASS 514c: Thraben Charm — the human names AI and AI2; their graveyards are exiled and AI3's stays.");
+  }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

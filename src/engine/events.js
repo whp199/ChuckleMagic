@@ -89,7 +89,7 @@ import { extortTriggersFor } from './extort';
 import { myriadTriggersFor } from './myriad';
 import { COMMAND_ZONE_CONDITIONS } from './boardTriggerConditions';
 import { commandersInZone } from './commandZone';
-import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable, solePayGateShape } from './abilities';
+import { stripReminder, compileAbilities, compiledSpellTargetSpec, modalTargetSpecs, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable, solePayGateShape } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler,triggerIsSuppressed } from './replacements';
 import {hasScopedTriggerDoubler} from './triggerDoublerShape';
 import {spendOnceFreeCast} from './onceFreeCast';
@@ -3398,6 +3398,16 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   if(isCast&&compiledSpellTargetSpec(stackItem.card)?.graveyardIdentity){
     const remembered=rememberGraveyardTarget(state,stackItem.targetCardId,stackItem.instanceId);state=remembered.state;
     stackItem={...stackItem,targetGraveyardObjectId:remembered.objectId??null};
+  }
+  // EDHREC cluster 514 — a modal spell's graveyard card (Naya Charm's return)
+  // is followed by this visit to the graveyard, record by record (CR 400.7).
+  if(isCast&&stackItem.modeTargets?.length&&(modalTargetSpecs(stackItem.card)||[]).some(spec=>spec?.graveyardIdentity)){
+    const specs=modalTargetSpecs(stackItem.card);
+    stackItem={...stackItem,modeTargets:stackItem.modeTargets.map(record=>{
+      if(!specs[record.mode]?.graveyardIdentity)return record;
+      const remembered=rememberGraveyardTarget(state,record.targetId,stackItem.instanceId);state=remembered.state;
+      return {...record,targetGraveyardObjectId:remembered.objectId??null};
+    })};
   }
   // EDHREC cluster 380 — a prepared creature's copy: casting it unprepares the creature.
   if(stackItem.card?.preparedFrom&&!stackItem.isTrigger)state=unprepareOnCast(state,stackItem.card);

@@ -1574,6 +1574,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
               .sort((a, b) => (gameState[zoneKey(b.instanceId,'Hand')] || []).length - (gameState[zoneKey(a.instanceId,'Hand')] || []).length)
               .map(c => ({card:c,side:c.owner}))[0]
+            // EDHREC cluster 514 — a card back to its owner's hand (Naya
+            // Charm): the seat's own, the most expensive first.
+            : spec.zone === 'graveyard' && spec.beneficialTarget
+            ? zoneTargetCandidates(gameState,{...spec,ownSideOnly:true},'ai').sort((a, b) => (b.cmc || 0) - (a.cmc || 0)).map(c => ({card:c,side:'ai'}))[0]
             : (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter))
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
               .filter(c => !changeTargetSpec(modal.modes[i])||protectiveChangeTarget(gameState,gameState.stack.find(item=>item.instanceId===c.instanceId),'ai'))
@@ -1608,6 +1612,14 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             if (spec.slots) {
               const fight = modeAdapterShape(modal.modes[i])?.kind === 'fight' && aiFightPair(gameState, 'ai', card, modeAdapterShape(modal.modes[i]).e, spec.slots, modalStatics);
               if (fight) viable.push({ index: i, targetIds: fight });
+              return;
+            }
+            // EDHREC cluster 514 — several target players (Thraben Charm's
+            // graveyards): the several-players policy, its opponents.
+            if (spec.zone === 'players' && spec.max !== undefined) {
+              const many = modeAdapterShape(modal.modes[i])?.e;
+              const ids = many?.kind === 'targetPlayersEach' ? playersEachPicks(gameState, 'ai', many, zoneTargetCandidates(gameState, spec, 'ai').map(c => c.instanceId), modalStatics) : null;
+              if (ids) viable.push({ index: i, targetIds: ids });
               return;
             }
             if (spec.max !== undefined) {
@@ -2255,7 +2267,8 @@ export const generateDummyResponse = (gameState) => {
     const ids = top.targetCardIds?.length ? top.targetCardIds : [top.targetCardId];
     for (const { card } of options.spells) {
       const specs = modalTargetSpecs(card) || [];
-      const mode = specs.findIndex(spec => spec?.zone === 'graveyard' &&
+      // EDHREC cluster 514 — never by handing the card to its owner (Naya Charm).
+      const mode = specs.findIndex(spec => spec?.zone === 'graveyard' && !spec.beneficialTarget &&
         zoneTargetCandidates(gameState, spec, 'ai').some(c => ids.includes(c.instanceId)));
       if (mode < 0) continue;
       const target = zoneTargetCandidates(gameState, specs[mode], 'ai').find(c => ids.includes(c.instanceId));

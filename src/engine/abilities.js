@@ -3690,6 +3690,12 @@ const EFFECT_TEMPLATES = [
     re: /^put target card from a graveyard on top of its owner's library\.?$/i,
     build: () => ({kind:'graveyardReturn',filter:'card',anyGraveyard:true,destination:'library'})
   },
+  // EDHREC cluster 514 — and to its owner's hand (Naya Charm's second mode):
+  // any card in any graveyard, which goes to the hand of the player who owns it.
+  {
+    re: /^return target card from a graveyard to its owner['’]s hand\.?$/i,
+    build: () => ({kind:'graveyardReturn',filter:'card',anyGraveyard:true,destination:'hand'})
+  },
   // EDHREC cluster 384 — its own graveyard's card to the bottom (Barkform Harvester, Mistveil Plains).
   {
     re: /^put target card from your graveyard on the bottom of your library\.?$/i,
@@ -5544,6 +5550,9 @@ const EFFECT_TEMPLATES = [
     re: /^tap all (nonland permanents|creatures|permanents|artifacts) (?:your opponents control|you don'?t control)\.?$/i,
     build: (m) => ({ kind: 'tapAllTargetOpponent', filter: m[1].toLowerCase(), scope: 'each' })
   },
+  // EDHREC cluster 514 — any target player's, the caster too (Naya Charm's
+  // third mode): rung-only, a spell mode's adapter serves it (modeAdapterShape).
+  { re: /^tap all creatures target player controls\.?$/i, build: () => ({ kind: 'tapAllTargetPlayer', filter: 'creatures' }) },
   {
     // The possessive is the fiddly part and it is worth spelling out: Scryfall
     // prints "their controller's" (curly apostrophe, s AFTER it) and would print
@@ -7759,6 +7768,15 @@ export const modeAdapterShape = (mode) => {
   // both targets announced with the mode (CR 700.2, 601.2c).
   if (e.kind === 'fightPump' && e.targets?.length === 2 && e.targets[0] === 'creature you control' && !e.power && !e.toughness && !e.secondOptional &&
       Object.keys(e).every(k => ['kind', 'targets', 'power', 'toughness', 'secondOptional', 'raw'].includes(k))) return { kind: 'fight', e };
+  // EDHREC cluster 514 — Naya Charm's "Return target card from a graveyard to
+  // its owner's hand" and "Tap all creatures target player controls", and
+  // Thraben Charm's "Exile any number of target players' graveyards": each
+  // mode's targets announced with it (CR 700.2), a card or the players.
+  if (e.kind === 'graveyardReturn' && e.anyGraveyard && e.destination === 'hand' && e.filter === 'card' &&
+      Object.keys(e).every(k => ['kind', 'filter', 'anyGraveyard', 'destination', 'raw'].includes(k))) return { kind: 'graveyardToHand', e };
+  if (e.kind === 'tapAllTargetPlayer' && e.filter === 'creatures') return { kind: 'tapAll', e };
+  if (e.kind === 'targetPlayersEach' && e.min === 0 && Number.isInteger(e.max) && e.each?.length === 1 && e.each[0].kind === 'exileGraveyard' &&
+      Object.keys(e).every(k => ['kind', 'min', 'max', 'each', 'raw'].includes(k))) return { kind: 'graveyardsExile', e };
   const search = modeSearchSpec(mode);
   return search ? { kind: 'search', spec: search } : null;
 };
@@ -7795,6 +7813,22 @@ export const modeAdapterMutations = (shape, ctx) => {
       return [{ type: 'LOG_MESSAGE', message: `[Spell] "${name}": "${a.card.name}" fights "${b.card.name}".` },
         { type: 'FIGHT', firstId, secondId, firstEnteredAt: a.card.enteredAt ?? null, secondEnteredAt: b.card.enteredAt ?? null, oneSided: false, sourceName: name }];
     }
+    // EDHREC cluster 514 — the card, still that graveyard object as the spell
+    // resolves (resolution.js checks the record), goes to its owner's hand.
+    case 'graveyardToHand': {
+      const card = targetId && state ? liveSeats(state).flatMap(side => state[zoneKey(side, 'Graveyard')] || []).find(c => c.instanceId === targetId) : null;
+      return card ? [{ type: 'MOVE_CARD', cardId: card.instanceId, to: 'hand' }] : [];
+    }
+    // The chosen player's untapped creatures as it resolves (an animated land
+    // too); a creature already tapped stays as it is.
+    case 'tapAll': {
+      const statics = seat ? computeStatics(state) : null;
+      return seat ? (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && !c.tapped && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
+        .map(c => ({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: true })) : [];
+    }
+    // Each chosen player's graveyard still a legal target; none chosen, none exiled.
+    case 'graveyardsExile':
+      return (ctx.targetIds || []).filter(id => state && liveSeats(state).includes(id)).map(side => ({ type: 'EXILE_ZONE', zone: 'graveyard', side }));
     default:
       return [];
   }
@@ -7889,6 +7923,13 @@ const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode 
     // printed order (modeSlotSpec): the mode itself aims at nothing alone.
     if (adapter?.kind === 'fight') return { zone: 'battlefield', min: 2, max: 2, hint: adapter.e.targets.join(', then '), legal: () => false,
       slots: adapter.e.targets.map(target => ({ ...specFor({ target }), label: target })) };
+    // EDHREC cluster 514 — a card in any graveyard, followed by that visit to
+    // it (CR 400.7; pushSpellToStack stamps it): returning one's own is the
+    // gift an engine seat aims at. Any player, whose creatures are tapped. Any
+    // number of players, none included, whose graveyards are exiled.
+    if (adapter?.kind === 'graveyardToHand') return { zone: 'graveyard', hint: 'card in a graveyard', graveyardIdentity: true, beneficialTarget: true, legal: () => true };
+    if (adapter?.kind === 'tapAll') return { zone: 'players', hint: 'player', legal: () => false };
+    if (adapter?.kind === 'graveyardsExile') return { zone: 'players', min: 0, max: adapter.e.max, hint: 'players', legal: () => false };
     if (adapter && ['drawLose', 'playerTokens', 'loot', 'wheel'].includes(adapter.kind))
       return { zone: 'players', hint: 'player', legal: () => false, beneficialTarget: true, ...(adapter.e.opponentOnly ? { opponentOnly: true, beneficialTarget: false, hint: 'opponent' } : {}) };
     const mana = mode.effects?.length === 1 && mode.effects[0].kind === 'mana' && mode.effects[0].targetPlayer;
@@ -8588,6 +8629,11 @@ export const needsVariableTargets = (card) => {
   if (!/\binstant\b|\bsorcery\b/.test(tl)) return false;
   // EDHREC cluster 109 — a graveyard X session serves its "any number".
   if (graveyardVariableSpec(card)) return false;
+  // EDHREC cluster 514 — a served modal's mode whose spec carries the count
+  // (Thraben Charm's "any number of target players") is asked by the modal
+  // cast session; any other mode that says it still refuses.
+  const modal = soleModalClause(card), specs = modal ? modalTargetSpecs(card) || [] : null;
+  if (modal && modal.modes.every((m, i) => !/\bany number of target\b/i.test(m.text || '') || Number.isInteger(specs[i]?.max))) return false;
   return /\bany number of target\b/i.test(String(card?.rulesText || ''));
 };
 
@@ -17332,6 +17378,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   // EDHREC cluster 257 — the targeted wheel: a spell mode's adapter serves it.
   'targetPlayerWheel',
+  // EDHREC cluster 514 — a target player's creatures tapped, the same way.
+  'tapAllTargetPlayer',
   'changeTarget', 'counterUnlessPay', 'beseech', 'peekTopTargetPlayer', 'peekTopMayBottom', 'timeWipe', 'pumpOrShrinkX', 'attachedPayCopyElseToken',
   // EDHREC — the fight family and the target-power sweep (engine/fight.js).
   'fight', 'fightPump', 'targetPowerSweep', 'tokensFightOpponents',

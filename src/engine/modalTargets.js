@@ -1,7 +1,7 @@
 import { modalChoiceRange, modalTargetSpecs, soleModalClause, modeSlotSpec } from './abilities';
 import { zoneTargetLegal } from './zoneTargets';
 import { computeStatics } from './statics';
-import { findPermanent } from './seats';
+import { findPermanent, liveSeats, zoneKey } from './seats';
 import { canTarget } from './targeting';
 
 export const modalTargetLegal = (state, spec, source, controller, id) => {
@@ -40,7 +40,11 @@ export const stampModalTargets = (state, records) => records.map(record => {
 export const modalRecordLegal = (state, spec, source, controller, record) =>
   !!spec && modalTargetLegal(state, spec, source, controller, record.targetId) &&
   (!Object.prototype.hasOwnProperty.call(record, 'targetEnteredAt') ||
-    (findPermanent(state, record.targetId)?.card.enteredAt ?? null) === record.targetEnteredAt);
+    (findPermanent(state, record.targetId)?.card.enteredAt ?? null) === record.targetEnteredAt) &&
+  // EDHREC cluster 514 — a graveyard card is the object it was only while it
+  // stays in that graveyard (CR 400.7): the visit stamped as it was cast.
+  (!Object.prototype.hasOwnProperty.call(record, 'targetGraveyardObjectId') ||
+    liveSeats(state).some(side => (state[zoneKey(side, 'Graveyard')] || []).some(c => c.instanceId === record.targetId && c.graveyardObjectId === record.targetGraveyardObjectId)));
 
 export const modalSelectionLegal = (state, card, controller, modes, ids, options = {}) => {
   const modal = soleModalClause(card);

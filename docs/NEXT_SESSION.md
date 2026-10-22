@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.91.0: cluster 514 — Any graveyard, any player
+(2026-10-22).** [The milestone](milestones/edhrec-naya-514.md): Naya Charm
+deals 3 damage to a creature, returns a card from any graveyard to its owner's
+hand, or taps every creature a chosen player controls, and Thraben Charm
+exiles the graveyards of any number of chosen players. Top 3,000 unchanged;
+top 5,000 4,562 → 4,564 and 9,233 → 9,235. 17,661 passing tests plus one
+expected failure across 1,071 files; the browser drive and a four-seat
+Practice game (115 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 515.
+
 **Development checkpoint after 0.91.0: cluster 513 — First strike against
 Goblins and Orcs (2026-10-22).**
 [The milestone](milestones/edhrec-sting-513.md): Sting, the Glinting Dagger
