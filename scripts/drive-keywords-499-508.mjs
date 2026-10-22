@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster499';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503', 'edhrec-mandate-504', 'edhrec-reflector-505', 'edhrec-slinn-506', 'edhrec-nogi-507'] });
+const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503', 'edhrec-mandate-504', 'edhrec-reflector-505', 'edhrec-slinn-506', 'edhrec-nogi-507', 'edhrec-bathsong-508'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // A hand card's own button (channel and its kind): the card clicked, then its button.
 const handButton = async name => {
@@ -143,5 +143,19 @@ try {
   assert.equal(s.playerBattlefield.find(c => /^Nogi/.test(c.name)).typeLine, 'Legendary Creature — Dragon', 'a Dragon, a Kobold Shaman no more');
   await shot('507-nogi');
   console.log('PASS 507a: Nogi, Draco-Zealot — beside three Dragons it attacks and becomes a 5/5 flying Dragon until end of turn.');
+
+  // 508a — The Bath Song: its third lore counter after the draw step; the
+  // human shuffles Lightning Bolt back from their graveyard and adds {U}{U}.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'The Bath Song', counters: { lore: 2 } }], graveyard: ['Lightning Bolt', 'Island'], library: Array(8).fill('Island') },
+    { phase: 'draw', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.pendingResolutionChoice?.resumeKey==='graveyardShuffle')return true;if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 20000, 'the shuffle choice');
+  await shot('508-bath-song');
+  await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([q.cards.find(c=>c.name==='Lightning Bolt').instanceId]);return true;`);
+  await t.progress(`!s.stack.length&&!p&&!s.playerGraveyard.some(c=>c.name==='Lightning Bolt')`, 'the shuffle');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerManaPool.U, 2, '{U}{U} added');
+  console.log('PASS 508a: The Bath Song — chapter III shuffles Lightning Bolt back into the human\'s library and adds {U}{U}.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

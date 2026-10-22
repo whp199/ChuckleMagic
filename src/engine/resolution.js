@@ -3223,7 +3223,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }):[],controller,{...ctx,resolvingCard:card})};
   }
   // EDHREC cluster 439 — Perpetual Timepiece: the graveyard cards picked as it resolves.
-  if (card.isAbility && graveyardShuffleSpec(card.ability)) return { handled: true, state: resolveGraveyardShuffle(state, item, graveyardShuffleSpec(card.ability), ctx) };
+  // EDHREC cluster 508 — and a trigger's (The Bath Song's chapter III).
+  if ((card.isAbility || card.isTrigger) && graveyardShuffleSpec(card.ability)) return { handled: true, state: resolveGraveyardShuffle(state, item, graveyardShuffleSpec(card.ability), ctx) };
   if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='revealEntrySelfDamage')
     return {handled:true,state:resolveRevealEntry(state,item,card.ability.effects[0],ctx)};
   if(card.isTrigger && card.ability?.imprintCharacteristics){

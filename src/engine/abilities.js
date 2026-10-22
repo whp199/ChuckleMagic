@@ -10037,6 +10037,10 @@ const parseSentence = (sentence, depth = 0) => {
   // plus the attacking qualifier; owners' hands, one MOVE_CARD each.
   // EDHREC cluster 130 — "all creature tokens" and "all nontoken creatures"
   // (Perplexing Test's two modes).
+  // EDHREC cluster 508 — the same shuffle as one sentence of several (The
+  // Bath Song's chapter III: "… into your library. Add {U}{U}.").
+  { const back = sentence.trim().match(/^shuffle (any number of|up to (one|two|three|four|five)) target cards? from your graveyard into your library\.?$/i);
+    if (back) return [{ kind: 'graveyardShuffle', max: back[2] ? toCount(back[2]) : null, raw: sentence }]; }
   // EDHREC cluster 507 — Nogi, Draco-Zealot: "until end of turn, Nogi becomes
   // a Dragon with base power and toughness 5/5 and gains flying" — the
   // source, its creature types replaced (CR 205.1b), until end of turn.
@@ -19335,7 +19339,9 @@ export const decisionServedActivated = (ability) => {
   // EDHREC cluster 153 — Magus of the Wheel: the hand renewal resolves through its rung.
   if (ability?.kind === 'activated' && ability.effects?.length === 1 && ability.effects[0].kind === 'handRenewal') return true;
   // EDHREC cluster 439 — Perpetual Timepiece's shuffle, picked as it resolves (engine/graveyardShuffle.js).
-  if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'graveyardShuffle') return true;
+  // EDHREC cluster 508 — and a trigger's, with fixed mana after it (The Bath Song).
+  if (['activated', 'loyalty', 'triggered'].includes(ability?.kind) && ability.effects?.[0]?.kind === 'graveyardShuffle' &&
+      ability.effects.slice(1).every(e => e.kind === 'mana' && /^(?:\{[WUBRGC]\})+$/.test(String(e.produces || '')) && !e.variable && !e.anyColor)) return true;
   // EDHREC cluster 386 — Spymaster's Vault's connive N on a target (engine/connive.js).
   if (ability?.kind === 'activated' && soleConnive(ability)) return true;
   // EDHREC cluster 136 — Kefka's edict, then its transform.

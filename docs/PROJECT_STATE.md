@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.90.0: cluster 508 — Back into the library,
+and blue mana (2026-10-22).**
+[The milestone](milestones/edhrec-bathsong-508.md): The Bath Song's third
+chapter shuffles graveyard cards into its controller's library and adds
+{U}{U}. Top 3,000 unchanged; top 5,000 9,225 → 9,226 served rows (4,557
+executable, unchanged). 17,578 passing tests plus one expected failure across
+1,065 files; the browser drive and a four-seat Practice game (195 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: release 0.91.0.
+
 **Development checkpoint after 0.90.0: cluster 507 — Becomes a Dragon
 (2026-10-22).** [The milestone](milestones/edhrec-nogi-507.md): Nogi,
 Draco-Zealot becomes a 5/5 flying Dragon until end of turn when it attacks
