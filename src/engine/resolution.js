@@ -3439,7 +3439,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         : { type: 'DAMAGE_CREATURE', cardId: id, amount, sourceName: source.name, sourceCard: { ...source }, sourceSide: controller }));
     }
     if (['exileUntilLeaves', 'tuck', 'gainControl'].includes(fixedTargets.action)) {
-      const source = card.originalCard || card, named = ids.map(id => `"${findPermanent(state, id)?.card.name}"`).join(', ');
+      // EDHREC cluster 521 — a target may be a spell on the stack (Commit).
+      const spellOf = id => (state.stack || []).find(i => i.instanceId === id);
+      const source = card.originalCard || card, named = ids.map(id => `"${findPermanent(state, id)?.card.name ?? spellOf(id)?.card?.name}"`).join(', ');
       const done = mutations => ({ handled: true, state: applyMutations(popStack(state), [...mutations, ...rest], controller, { ...ctx, resolvingCard: card }) });
       if (!ids.length) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets.` }]);
       if (fixedTargets.action === 'exileUntilLeaves') {
@@ -3447,8 +3449,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const stamp = exiledByStamp(findPermanent(state, source.instanceId).card, { untilLeaves: true });
         return done(ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile', exiledBy: stamp })));
       }
+      // EDHREC cluster 521 — a spell leaves the stack without being countered
+      // (its copy ceases to exist, CR 707.10a), for its owner's library — the
+      // spell's controller is only the hint ownerOf falls back on; a token
+      // reaches the library and ceases to exist (CR 111.7). A commander goes to
+      // the command zone instead (CR 903.9b), Chaos Warp's declared policy:
+      // this engine cannot recover a commander from a library.
       if (fixedTargets.action === 'tuck') return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" puts ${named} into ${ids.length === 1 ? 'its owner\'s library' : 'their owners\' libraries'} ${['', 'on top', 'second from the top', 'third from the top', 'fourth from the top', 'fifth from the top'][fixedTargets.depth] || 'from the top'}.` },
-        ...ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'library', position: fixedTargets.depth - 1 }))]);
+        ...ids.flatMap(cardId => {
+          const target = findPermanent(state, cardId)?.card || spellOf(cardId)?.card;
+          return target?.isCommander ? [{ type: 'LOG_MESSAGE', message: `"${target.name}" goes to the Command Zone instead of the library (CR 903.9b).` }, { type: 'MOVE_CARD', cardId, to: 'commandZone' }]
+            : [{ type: 'MOVE_CARD', cardId, to: 'library', position: fixedTargets.depth - 1, ...(spellOf(cardId) ? { controller: spellOf(cardId).controller } : {}) }];
+        })]);
       const haste = (fixedTargets.keywords || []).includes('haste'), others = (fixedTargets.keywords || []).filter(k => k !== 'haste');
       return done([
         ...ids.map(cardId => ({ type: 'GAIN_CONTROL', cardId, controller, ...(fixedTargets.duration ? { duration: fixedTargets.duration } : {}),

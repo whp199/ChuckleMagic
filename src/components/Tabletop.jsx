@@ -7515,6 +7515,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           fixedSession: { isKicked, addlChoice, isOverloaded, skipOverload } });
         return;
       }
+      // EDHREC cluster 521 — "target spell or nonland permanent" (Commit): the
+      // stack's spells and the board's permanents in one picker.
+      if (fixedTargets.spells) {
+        setZoneTargetChoice({ card, spec: { zone: 'spellOrPermanent', min, max: count, types: fixedTargets.types, hint: `spell or ${fixedTargets.types.join(' or ')}`, sourceCard: card },
+          fixedSession: { isKicked, addlChoice, isOverloaded, skipOverload } });
+        return;
+      }
       setTargeting({card,isKicked,...(fixedTargets.zone ? {zone:fixedTargets.zone} : {}),multi:{count,min,collected:[],spec,
         pendingExecute:{isKicked,addlChoice}}});
       toast(`${card.name}: choose ${fixedTargets.eachRequired || fixedTargets.min === count ? count : `${fixedTargets.min}–${count}`} targets${seats !== null ? ', one for each opponent' : ''}.`, 'info', { tag: 'targeting' });
@@ -14584,7 +14591,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         onComplete={answers=>setGameState(prev=>chooseDamageDivision(prev,answers))} />}
       {zoneTargetPrompt() && zoneTargetPrompt().spec.zone!=='damageDivision' && <CostChoiceModal
         key={`${tableGenRef.current}:${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??zoneTargetPrompt().seqIds?.length??zoneTargetPrompt().modalSession?.modal.queueIndex??''}`}
-        need={zoneTargetNeed(zoneTargetPrompt())} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatPossessiveIn(gameState,c.owner)} battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatPossessiveIn(gameState,c.owner)} graveyard`}))}
+        need={zoneTargetNeed(zoneTargetPrompt())} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':zoneTargetPrompt().spec.zone==='stack'||c.onStack?`On the stack · ${seatShortIn(gameState,c.owner)}`:['damageTargets','battlefield','spellOrPermanent'].includes(zoneTargetPrompt().spec.zone)?`${seatPossessiveIn(gameState,c.owner)} battlefield`:`${seatPossessiveIn(gameState,c.owner)} graveyard`}))}
         sourceName={`${zoneTargetPrompt().card.name} — ${zoneTargetPrompt().spec.hint}`}
         onConfirm={handleZoneTargetChosen}
         onCancel={zoneTargetChoice?()=>setZoneTargetChoice(null):null} />}

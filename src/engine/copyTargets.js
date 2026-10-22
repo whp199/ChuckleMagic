@@ -36,7 +36,9 @@ export const copyTargetSlots = original => {
  const fixed = !ability && fixedSpellTargetSpec(card);
  // EDHREC cluster 276 — a per-opponent spell's copy keeps to its controller's
  // opponents' permanents (and Desecrate Reality's even mana values).
- if (fixed) return ids.map(id => ({id,distinct:true,spec:fixed.zone === 'stack'
+ // EDHREC cluster 521 — Commit's copy: a spell or a permanent of its types.
+ if (fixed) return ids.map(id => ({id,distinct:true,spec:fixed.spells ? {zone:'spellOrPermanent',excludeStackId:original.instanceId,types:fixed.types}
+   : fixed.zone === 'stack'
    ? {zone:'stack',excludeStackId:original.instanceId,legal:item=>matchesCounterFilter(item,{any:true})}
    : {zone:'battlefield',types:fixed.types,...(fixed.opponentOnly?{opponentOnly:true}:{}),...(fixed.evenManaValue?{evenManaValue:true}:{})}}));
  let spec=ability?specFor(ability):compiledSpellEffects(card).map(specFor).find(Boolean)||compiledSpellTargetSpec(card);
@@ -51,7 +53,7 @@ export const copyTargetCandidates = (state,original,controller,slot,{forCopy=fal
  const spec={zone:'battlefield',...slot.spec,sourceCard:source};
  // A retargeted original cannot target itself. Its new copy can target the
  // original; the copy has not been put onto the stack while choosing targets.
- if(forCopy&&spec.zone==='stack'&&spec.excludeStackId===original.instanceId)delete spec.excludeStackId;
+ if(forCopy&&['stack','spellOrPermanent'].includes(spec.zone)&&spec.excludeStackId===original.instanceId)delete spec.excludeStackId;
  if(spec.enchantAura)spec.legal=(card,statics)=>canEnchant(spec.enchantAura,card,statics,
   {state,auraController:controller,hostController:findPermanent(state,card.instanceId)?.seat});
  return zoneTargetCandidates(state,spec,controller).filter(c=>(!spec.ownSideOnly||

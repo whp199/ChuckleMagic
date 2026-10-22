@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster519';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520'] });
+const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -81,6 +81,33 @@ try {
     s = await t.raw(); t.noFallback(s);
     assert.deepEqual([s.playerLife, s.playerBattlefield.map(c => c.name).sort()], [40, ['Forest', 'Grizzly Bears']], 'no combat damage: the human stays at 40');
     console.log("PASS 520a: Constant Mists — attacked by AI's Craw Wurm and Hill Giant, the human pays buyback by sacrificing Island (only lands offered); it returns to their hand and the combat damage is prevented.");
+  }
+
+  // 521a — Commit // Memory: with AI's Craw Wurm on the stack, the human
+  // casts Commit; the picker offers the Wurm on the stack and AI's Hill
+  // Giant, not its Mountain. The Wurm goes under the top card of AI's
+  // library without being countered, and the Giant stays.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Commit // Memory'], battlefield: [], mana: { U: 1, C: 3 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: ['Hill Giant', 'Mountain'] },
+        stack: [{ card: 'Craw Wurm', controller: 'ai' }] });
+    s = await t.raw();
+    assert.deepEqual([s.stack.map(i => i.card.name), s.priorityPlayer], [['Craw Wurm'], 'player'], "AI's Craw Wurm waits on the stack");
+    await t.act(`cast(${JSON.stringify('Commit // Memory')})`);
+    await t.progress(`p?.kind==='zoneTarget'`, 'the spell-or-permanent picker');
+    assert.deepEqual([...(await t.prompt()).candidates].sort(), ['Craw Wurm', 'Hill Giant'], 'the spell on the stack and the nonland permanent, not the land');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Craw Wurm[^]*On the stack · [^]*Hill Giant[^]*'s battlefield/, 'the Wurm is labelled as on the stack, the Giant as on the battlefield');
+    await shot('521-commit');
+    await t.act("zoneTarget('Craw Wurm')");
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Commit // Memory')`, 'Commit resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiLibrary.slice(0, 3).map(c => c.name), s.aiLibrary.length, s.aiBattlefield.map(c => c.name), s.aiGraveyard.length],
+      [['Mountain', 'Craw Wurm', 'Mountain'], t.base.ai.library.length + 1, ['Hill Giant', 'Mountain'], 0], 'the Wurm is second from the top; the Giant stays');
+    assert.ok(s.logHistory.some(l => /"Commit" puts "Craw Wurm" into its owner's library second from the top/.test(l)), 'the tuck is logged');
+    assert.ok(!s.logHistory.some(l => /countered/i.test(l)), 'nothing is countered');
+    assert.equal(s.playerManaPool.U + s.playerManaPool.C, 0, '{3}{U} paid');
+    console.log("PASS 521a: Commit // Memory — the human picks AI's Craw Wurm on the stack over its Hill Giant; the Wurm goes second from the top of AI's library, not countered.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

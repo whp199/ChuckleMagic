@@ -9,7 +9,9 @@ import { matchesCounterFilter } from './counterTargets';
 import { spellManaValue } from './delayedMana';
 
 export const fixedTargetLegal = (state, card, controller, id, spec = fixedSpellTargetSpec(card, state, controller)) => {
-  if (spec?.zone === 'stack') {
+  // EDHREC cluster 521 — and "target spell or nonland permanent" (Commit):
+  // a stack object is judged as a spell, anything else as a permanent.
+  if (spec?.zone === 'stack' || (spec?.spells && state.stack?.some(i => i.instanceId === id))) {
     const item = state.stack?.find(i => i.instanceId === id);
     return !!item && item.card?.instanceId !== card.instanceId && matchesCounterFilter(item, { any: true });
   }
@@ -36,10 +38,13 @@ export const fixedTargetLegal = (state, card, controller, id, spec = fixedSpellT
   if (spec.colored && cardColors(host.card, statics).size === 0) return false;
   return spec.types.some(admits) && canTarget(card, controller, host.card, host.seat, statics);
 };
+const stackCandidates = (state, card, controller) => (state.stack || []).filter(i => fixedTargetLegal(state,card,controller,i.instanceId))
+  .map(i => ({ ...i.card, instanceId:i.instanceId, owner:i.controller }));
 export const fixedTargetCandidates = (state, card, controller) => fixedSpellTargetSpec(card,state,controller)?.zone === 'stack'
-  ? (state.stack || []).filter(i => fixedTargetLegal(state,card,controller,i.instanceId))
-    .map(i => ({ ...i.card, instanceId:i.instanceId, owner:i.controller }))
-  : [...(fixedSpellTargetSpec(card,state,controller)?.anyTarget || fixedSpellTargetSpec(card,state,controller)?.playersOnly ? liveSeats(state).filter(seat => fixedTargetLegal(state,card,controller,seat))
+  ? stackCandidates(state, card, controller)
+  // EDHREC cluster 521 — the spells on the stack (each marked `onStack`), then the permanents.
+  : [...(fixedSpellTargetSpec(card,state,controller)?.spells ? stackCandidates(state, card, controller).map(c => ({ ...c, onStack: true })) : []),
+    ...(fixedSpellTargetSpec(card,state,controller)?.anyTarget || fixedSpellTargetSpec(card,state,controller)?.playersOnly ? liveSeats(state).filter(seat => fixedTargetLegal(state,card,controller,seat))
       .map(seat => ({ instanceId:seat, owner:seat, name:labelFor(seat), typeLine:'Player', isPlayerTarget:true })) : []),
     ...(fixedSpellTargetSpec(card,state,controller)?.playersOnly ? [] : liveSeats(state).flatMap(side => (state[zoneKey(side,'Battlefield')] || []).filter(c => fixedTargetLegal(state,card,controller,c.instanceId))))];
 export const fixedTargetSelection = (state, card, controller, ids) => {

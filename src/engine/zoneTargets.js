@@ -9,7 +9,7 @@ import {isUnearthAbility} from './unearthShape';
 import {borrowedArtifactSpec} from './borrowedAbilities';
 import {targetRedirectionSpec} from './targetRedirectionSpec';
 import { liveSeats, opponentsOf, seatIsHuman, zoneKey, labelFor, findPermanent } from './seats';
-import { counterTargetSpec } from './counterTargets';
+import { counterTargetSpec, matchesCounterFilter } from './counterTargets';
 import { legalPlayerTargets } from './playerProtection';
 import { effectiveStats, computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
@@ -389,6 +389,12 @@ export const zoneTargetCandidates = (state,spec,controller) => {
       return !own||own.min===0||own.optional||zoneTargetCandidates(state,own,controller).length>0;};
     return spec.modes.map((name,index)=>({instanceId:`mode_${index}`,name,typeLine:'Mode',modeIndex:index})).filter(c=>!spent.includes(c.modeIndex)&&aimable(c.modeIndex));
   }
+  // EDHREC cluster 521 — "target spell or nonland permanent" (Commit's
+  // picker and its copy's new target): the spells on the stack, never an
+  // ability (each marked `onStack`), then the permanents of `types`.
+  if (spec?.zone === 'spellOrPermanent') return [
+    ...zoneTargetCandidates(state,{...spec,zone:'stack',legal:item=>matchesCounterFilter(item,{any:true})},controller).map(c=>({...c,onStack:true})),
+    ...zoneTargetCandidates(state,{...spec,zone:'battlefield'},controller)];
   if (spec?.zone === 'battlefield') {
     const statics=computeStatics(state),found=findPermanent(state,spec.sourceCard?.instanceId)?.card;
     const source=found&&(found.enteredAt??null)===(spec.sourceCard?.enteredAt??null)?found:spec.sourceCard;

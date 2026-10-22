@@ -182,7 +182,8 @@ export const responseWindowRelevant = (view, seat = 'ai') => {
   }
   if (top.controller === seat) return false;
   const { spells, abilities } = respondableOptions(view, seat);
-  if (spells.some(({ card }) => answersTop(String(card?.rulesText || ''), fixedSpellTargetSpec(card, view, seat)?.zone === 'stack', top))) return true;
+  // EDHREC cluster 521 — Commit's spell-or-permanent target is a stack answer too.
+  if (spells.some(({ card }) => { const fixed = fixedSpellTargetSpec(card, view, seat); return answersTop(String(card?.rulesText || ''), fixed?.zone === 'stack' || !!fixed?.spells, top); })) return true;
   return abilities.some(({ ability }) =>
     answersTop(String(ability?.raw || ability?.effectText || ''), triggerTargetSpec(ability)?.zone === 'stack', top));
 };

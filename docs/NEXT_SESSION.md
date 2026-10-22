@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.92.0: cluster 521 — Second from the top,
+spell or permanent (2026-10-22).**
+[The milestone](milestones/edhrec-commit-521.md): Commit puts a target spell
+or nonland permanent into its owner's library second from the top, the spell
+leaving the stack without being countered. Top 3,000 unchanged; top 5,000
+4,570 → 4,571 and 9,242 → 9,243. 17,767 passing tests plus one expected
+failure across 1,078 files; the browser drive and a four-seat Practice game
+(151 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 522.
+
 **Development checkpoint after 0.92.0: cluster 520 — Bought back with a land
 (2026-10-22).** [The milestone](milestones/edhrec-mists-520.md): Constant
 Mists prevents all combat damage this turn and, when a land was sacrificed for

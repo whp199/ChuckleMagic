@@ -51,8 +51,9 @@ export const pushPaidSpellToStack = (state, stackItem, {
   // toughness"); the emerge sacrifice is the cast's last.
   if (stackItem.card?.emerged && sacrificed.length) stackItem = {...stackItem, card:{...stackItem.card, emergeSacrificed:emergeSacrificedRecord(sacrificed.at(-1))}};
   // EDHREC cluster 276 — and a per-opponent spell's, with the seat each target was chosen from.
+  // EDHREC cluster 521 — and Commit's permanent, followed through this visit to the battlefield.
   const fixed = fixedSpellTargetSpec(stackItem.card,state,stackItem.controller);
-  if (fixed?.action === 'grantAttackToken' || fixed?.perOpponent) stackItem = {...stackItem,
+  if (fixed?.action === 'grantAttackToken' || fixed?.perOpponent || fixed?.spells) stackItem = {...stackItem,
     fixedTargetRefs:perOpponentRefs(state,fixed,stackItem.targetCardIds || [])};
   // Every single battlefield target follows the chosen object through this
   // visit to the battlefield, including copies that keep or change targets.

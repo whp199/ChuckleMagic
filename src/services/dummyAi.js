@@ -502,7 +502,9 @@ const heldForResponse = (card) => {
   const typeLine = (card?.typeLine || '').toLowerCase();
   if (!typeLine.includes('instant')) return false;
   if (soleModalClause(card)?.modes.some(opponentImpulseChoice)) return false;
-  return fixedSpellTargetSpec(card)?.zone === 'stack' || RESPONSE_SPENDABLE.test((card?.rulesText || '').toLowerCase());
+  // EDHREC cluster 521 — Commit's spell-or-permanent target answers a spell too.
+  const fixed = fixedSpellTargetSpec(card);
+  return fixed?.zone === 'stack' || !!fixed?.spells || RESPONSE_SPENDABLE.test((card?.rulesText || '').toLowerCase());
 };
 
 // Effects the practice opponent understands well enough to want. Equip is
@@ -1514,7 +1516,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         if (fixedTargets) {
           const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));
           const friendly = ['grantAttackToken','counter'].includes(fixedTargets.action)||(fixedTargets.action==='grantKeywords'&&!fixedTargets.keywords.includes('cantBlock'));
-          const ranked = fixedTargetCandidates(gameState,card,'ai').filter(c=>fixedTargets.zone==='stack' ? c.owner!=='ai' : friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
+          // EDHREC cluster 521 — a spell among the candidates (Commit's) is judged by its controller.
+          const ranked = fixedTargetCandidates(gameState,card,'ai').filter(c=>fixedTargets.zone==='stack'||c.onStack ? c.owner!=='ai' : friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
             .sort((a,b)=>(b.cmc||0)-(a.cmc||0));
           // EDHREC cluster 276 — for each opponent, that opponent's biggest one.
           // EDHREC cluster 428 — and "controlled by different players" (Run Away Together).
@@ -2191,10 +2194,13 @@ export const generateDummyResponse = (gameState) => {
   const top = stack[stack.length - 1];
   if (top && top.controller !== 'ai') {
     for (const option of options.spells) {
-      if (fixedSpellTargetSpec(option.card,gameState,'ai')?.zone !== 'stack') continue;
+      // EDHREC cluster 521 — Commit answers as a counter would: the topmost
+      // opposing spell, put into its owner's library.
+      const fixed = fixedSpellTargetSpec(option.card,gameState,'ai');
+      if (fixed?.zone !== 'stack' && !fixed?.spells) continue;
       const choices = option.pitched ? {pitched:true} : responseCastChoices(gameState,option.card);
-      const ids = fixedTargetCandidates(gameState,option.card,'ai').filter(c=>c.owner!=='ai').map(c=>c.instanceId);
-      if (choices !== null && ids.length) return {thoughtProcess:`Exiling ${ids.length} opposing spell(s) with ${option.card.name}.`,dialogue:'',
+      const ids = fixedTargetCandidates(gameState,option.card,'ai').filter(c=>c.owner!=='ai'&&(fixed.zone==='stack'||c.onStack)).map(c=>c.instanceId).slice(-fixed.max);
+      if (choices !== null && ids.length) return {thoughtProcess:fixed.spells?`Putting "${gameState.stack.find(i=>i.instanceId===ids[0])?.card?.name}" into its owner's library with ${option.card.name}.`:`Exiling ${ids.length} opposing spell(s) with ${option.card.name}.`,dialogue:'',
         actions:[{type:'CAST_SPELL',cardId:option.card.instanceId,...faceOf(option.card),targetCardIds:ids,...choices}]};
     }
   }
@@ -2354,8 +2360,9 @@ export const generateDummyResponse = (gameState) => {
     .map(card => ({ card, seat: seatOfPermanent(gameState, card.instanceId) }))
     .sort((a, b) => getStats(b.card, removalStatics.get(b.card.instanceId)).power - getStats(a.card, removalStatics.get(a.card.instanceId)).power);
   if (attackers.length > 0) {
+    // EDHREC cluster 521 — and Commit, whose permanent target goes into a library.
     const removal = options.spells.find(({ card }) =>
-      /destroy target|exile target/.test(text(card)));
+      /destroy target|exile target/.test(text(card)) || !!fixedSpellTargetSpec(card, gameState, 'ai')?.spells);
     if (removal) {
       // Round-3 pods (2026-09-16) — a FIXED-TARGET removal (Return to Dust:
       // "Exile target artifact or enchantment. If you cast this spell during

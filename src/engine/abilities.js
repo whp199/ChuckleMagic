@@ -11573,6 +11573,12 @@ export const parseEffectAtoms = (right) => {
     } }
   if (/^exile any number of target spells\.?$/i.test(wholeText))
     return [{ kind: 'fixedTargets', action: 'exileStack', zone: 'stack', types: ['spell'], min: 0, max: Number.MAX_SAFE_INTEGER, raw: wholeText }];
+  // EDHREC cluster 521 — Commit: "Put target spell or nonland permanent into
+  // its owner's library second from the top." One target, a spell on the
+  // stack or a permanent (`spells`, engine/fixedTargets.js); a spell so put
+  // leaves the stack without being countered.
+  if (/^put target spell or nonland permanent into its owner['’]s library second from the top\.?$/i.test(wholeText))
+    return [{ kind: 'fixedTargets', action: 'tuck', depth: 2, types: ['nonland permanent'], spells: true, min: 1, max: 1, raw: wholeText }];
   const putLife = wholeText.match(/^(.+)\. If you put an? ([A-Z][a-z-]+) onto the battlefield this way, you gain (\d+) life\.?$/);
   if (putLife) {
     const effects = parseEffectAtoms(putLife[1]);
