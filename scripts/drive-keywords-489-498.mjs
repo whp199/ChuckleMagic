@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster489';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492', 'edhrec-pemmin-493', 'edhrec-sisay-494', 'edhrec-raptor-495'] });
+const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492', 'edhrec-pemmin-493', 'edhrec-sisay-494', 'edhrec-raptor-495', 'edhrec-meteorite-496'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -121,5 +121,21 @@ try {
     'the Dreadmaw takes 2, the Raptor gets +2/+0, five green paid');
   await shot('495-marauding-raptor');
   console.log('PASS 495a: Marauding Raptor — the human casts Colossal Dreadmaw for {1} less; it takes 2 damage and the Raptor gets +2/+0.');
+
+  // 496a — Roxanne, Starfall Savant: the human casts it; a tapped Meteorite
+  // enters and deals 2 damage to the target the human chooses.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Roxanne, Starfall Savant'], battlefield: [], mana: { R: 1, G: 1, C: 3 }, library: Array(8).fill('Forest') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Roxanne, Starfall Savant')");
+  await t.progress(`p?.kind==='zoneTarget'&&/Meteorite/.test(p.card||'')`, "the Meteorite's target");
+  assert.ok(!(await t.prompt()).candidates.includes('Meteorite'), 'the Meteorite is not its own target');
+  await shot('496-meteorite');
+  await t.aimAt('AI', 'ai');
+  await t.progress(`!s.stack.length&&!p`, 'the damage');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, 38, 'AI takes 2');
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Meteorite')?.tapped, true, 'the Meteorite entered tapped');
+  console.log('PASS 496a: Roxanne, Starfall Savant — a tapped Meteorite enters and deals 2 damage to AI, the target the human chose.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

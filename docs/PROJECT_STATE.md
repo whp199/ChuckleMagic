@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.89.0: cluster 496 — Named artifact tokens
+(2026-10-22).** [The milestone](milestones/edhrec-meteorite-496.md): Roxanne,
+Starfall Savant and Weapons Manufacturing make named colorless artifact tokens
+with abilities of their own. Top 3,000 unchanged; top 5,000 4,548 → 4,550 and
+9,212 → 9,214. 17,513 passing tests plus one expected failure across 1,053
+files; the browser drive and a four-seat Practice game (136 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+497.
+
 **Development checkpoint after 0.89.0: cluster 495 — A Dinosaur dealt damage
 (2026-10-21).** [The milestone](milestones/edhrec-raptor-495.md): Marauding
 Raptor deals 2 damage to each other creature entering under its controller and

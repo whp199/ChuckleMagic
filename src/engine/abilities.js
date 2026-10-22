@@ -1689,6 +1689,20 @@ const tokenQuoteServed = (quote) => {
 
 export const parseTokenSpec = (sentence) => {
   let text = String(sentence || '');
+  // EDHREC cluster 496 — a named colorless artifact token with its own quoted
+  // abilities: "create a colorless artifact token named Munitions with "When
+  // this token leaves the battlefield, it deals 2 damage to any target.""
+  // (Weapons Manufacturing), "create a tapped colorless artifact token named
+  // Meteorite with "When this token enters, …" and "{T}: Add one mana of any
+  // color."" (Roxanne, Starfall Savant). Each quote is the token's own line,
+  // taken only when it compiles whole.
+  { const named = text.replace(/[“”]/g, '"').match(/^create (a|an|one|two|three) (tapped )?colorless artifact tokens? named ([A-Z][\w'’-]*(?: [A-Z][\w'’-]*)*) with "([^"]+)"(?: and "([^"]+)")?\.?$/);
+    if (named) {
+      const quotes = [named[4], named[5]].filter(Boolean).map(q => q.trim().replace(/\.?$/, '.'));
+      if (!quotes.every(tokenQuoteServed)) return null;
+      return { kind: 'token', amount: toCount(named[1]) ?? 1, name: named[3], subtype: named[3], typeLine: 'Token Artifact', color: null,
+        power: null, toughness: null, rulesText: quotes.join('\n'), ...(named[2] ? { tapped: true } : {}) };
+    } }
   // EDHREC cluster 142 — "create a 1/1 black and green Pest creature token with
   // "When this token dies, you gain 1 life."" (Beledros Witherbloom, Sedgemoor
   // Witch), "… Wizard … with "Whenever you cast a noncreature spell, this token
