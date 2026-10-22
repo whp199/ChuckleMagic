@@ -83,6 +83,9 @@ const EVENT_PATTERNS = [
   [/^[Ww]hen (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?) has (?:\d+|[a-z]+) or more [\w+/-]+ counters on it$/, 'counterThreshold'],
   // EDHREC cluster 501 — Endrek Sahr: "When you control seven or more Thrulls".
   [/^[Ww]hen you control (?:\d+|[a-z]+) or more [A-Z][a-z]+s$/, 'typeThreshold'],
+  // EDHREC cluster 523 — Grafted Exoskeleton: "Whenever this Equipment
+  // becomes unattached from a permanent" (engine/equipment.js notes it).
+  [/^whenever this equipment becomes unattached from a permanent$/i, 'unattached'],
   [/^whenever one or more creatures an opponent controls attack you and aren['’]?t blocked$/i, 'unblockedOnYou'],
   // EDHREC cluster 168 — "Whenever one or more [creature] cards leave your
   // graveyard" (Teval, Insidious Roots): one event per batch per graveyard.
@@ -924,6 +927,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if(eventType==='noCounters')return subject?.instanceId===card.instanceId;
   if(eventType==='counterThreshold')return subject?.instanceId===card.instanceId;
   if(eventType==='typeThreshold')return subject?.instanceId===card.instanceId;
+  // EDHREC cluster 523 — the Equipment's own unattaching.
+  if(eventType==='unattached')return subject?.instanceId===card.instanceId;
   if((eventType==='combatDamageBatch'||eventType==='combatDamageBatchAll')&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;
   // EDHREC cluster 215 — only the creature that became monstrous.
   if(eventType==='becameMonstrous')return !!subject&&subject.instanceId===card.instanceId;
@@ -1737,7 +1742,10 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       ...(eventType === 'block' && ctx.attackerId ? { blockedAttackerId: ctx.attackerId } : {}),
       // EDHREC cluster 333 — the declaration's attacks, for "those creatures"
       // (Frontier Warmonger).
-      ...(Array.isArray(ctx.attacks) ? { attacks: ctx.attacks } : {})
+      ...(Array.isArray(ctx.attacks) ? { attacks: ctx.attacks } : {}),
+      // EDHREC cluster 523 — the permanent an Equipment became unattached
+      // from, for Grafted Exoskeleton's "sacrifice that permanent".
+      ...(ctx.unattachedFrom ? { unattachedFrom: ctx.unattachedFrom } : {})
     });
     if (muts.length > 0) {
       out.push(

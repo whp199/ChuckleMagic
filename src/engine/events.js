@@ -112,6 +112,7 @@ import { departureItem, entryBatchShapeOf, leaveBatchShapeOf } from './battlefie
 import { cascadeTriggersFor, finishResolutionCast, cascadeGrantsFor, stormGrantsFor } from './resolutionCast';
 // Step 2B — whose objects leave when a seat leaves the game (CR 800.4a).
 import { ownerOf } from './ownership';
+import { UNATTACH_TRIGGER, unattachRecord } from './equipment';
 import {
   isLand, isShockLand, isCheckLand, isRevealLand,
   isFetchLand
@@ -427,6 +428,8 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       delete clean.blitzHaste; delete clean.blitzDraw; delete clean.blitzId;
       delete clean.controlEffects;
       delete clean.permanentAddedTypes;
+      // EDHREC cluster 523 — the unattachings this object owed (raised below).
+      delete clean.unattachedFrom;
       // EDHREC cluster 273 — a gained quoted ability was this object's.
       return restoreGainedText(clean);
     });
@@ -473,6 +476,13 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   // (applyMutations announces it once, as one leftBatch per controller).
   if (Array.isArray(updated.departureLedger) && !leftGame) updated = { ...updated, departureLedger: [...updated.departureLedger,
     departureItem(card, card.lastKnownTypeLine || card.typeLine || '', asSeat(controller, 'ai'), toGraveyard)] };
+  // EDHREC cluster 523 — an Equipment that leaves the battlefield attached
+  // becomes unattached, and its own trigger looks back (CR 603.10a).
+  if (!leftGame && UNATTACH_TRIGGER.test(card.rulesText || '') && (card.attachedTo || card.unattachedFrom?.length)) {
+    const host = card.attachedTo && ((previous && allOf(previous, 'Battlefield').find(c => c.instanceId === card.attachedTo)) ||
+      allOf(state, 'Battlefield').find(c => c.instanceId === card.attachedTo));
+    updated = emitUnattached(updated, card, controller, [...(card.unattachedFrom || []), ...(card.attachedTo ? [unattachRecord(card, host)] : [])], eventCtx);
+  }
   const res = emitEvent(updated, {
     type: 'leavesBattlefield', controller, subject: card, payload:departurePayload,
     ...(leftGame ? { leftGame: true, departed: departedSeat, payload: { leftGame: true } } : {})
@@ -481,6 +491,12 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   // working — dropping `fired` here silently loses every death-trigger toast.
   return { state: sacrificed?orderSimultaneousTriggers(res.state,previousStack):res.state, fired: [...fired, ...(res.fired || [])], stacked: [...stacked, ...(res.stacked || [])] };
 };
+
+// EDHREC cluster 523 — "Whenever this Equipment becomes unattached from a
+// permanent": one event for each permanent it left (equipment.js
+// unattachRecord), the Equipment its own listener.
+export const emitUnattached = (state, equipment, controller, records, ctx = {}) => records.reduce((next, from) =>
+  emitEvent(next, { type: 'unattached', controller, subject: equipment, payload: { unattachedFrom: from } }, { ...ctx, forceStackTriggers: true }).state, state);
 
 const EXILED_FROM_BATTLEFIELD = /^whenever a creature is exiled from the battlefield$/i;
 // EDHREC cluster 350 — the God-Eternals' "dies or is put into exile from the
@@ -2267,6 +2283,21 @@ export const EVENT_CATALOG = {
     stackName: card => `${card.name} State Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] ${typeThresholdOf(event.subject)?.n || ''} or more ${typeThresholdOf(event.subject)?.subtype || ''}s — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // EDHREC cluster 523 — Grafted Exoskeleton: "Whenever this Equipment
+  // becomes unattached from a permanent", raised by the state-based check
+  // (engine/sba.js) and by its own departure (emitPermanentLeft); the
+  // permanent it left rides the payload.
+  unattached: {
+    mode: 'observed', checkSubject: true, forceStack: true,
+    selfMatches: (card, event, state) => !!event && matchTriggeredAbilities(card, 'unattached', { controller: event.controller,
+      subjectController: event.controller, subject: card, state, ...event.payload }).length > 0,
+    observes: () => false,
+    patterns: [UNATTACH_TRIGGER],
+    idSuffix: '_unattached_trigger',
+    stackName: card => `${card.name} Unattach Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" becomes unattached from "${event.payload?.unattachedFrom?.name || 'a permanent'}" — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
   // …and Coveted Jewel's "Whenever one or more creatures an opponent controls
   // attack you and aren't blocked": once per defending player once blocks are

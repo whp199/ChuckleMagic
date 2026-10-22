@@ -15184,6 +15184,11 @@ const classifyClause = (clause, card, index) => {
     if(attachToIt&&new RegExp(`\\b${attachKind}\\b`,'i').test(card?.typeLine||'')&&(hostEntry||typedList&&typedList.every(t=>CREATURE_TYPES.includes(t))||anyEntry))
       triggeredEffects=[{kind:'attachEntryEquipment',scope:'subjectHost',optional:!!attachToIt[1],...(attachKind==='aura'?{aura:true}:{}),
         hostFilter:hostEntry?(hostEntry[2]?{subtype:hostEntry[2]}:{legendary:true,own:true}):typedList?{subtypes:typedList.map(t=>t.toLowerCase()),own:!!typedEntry[2]}:{},raw:effectText}];
+    // EDHREC cluster 523 — Grafted Exoskeleton: "Whenever this Equipment
+    // becomes unattached from a permanent, sacrifice that permanent." — the
+    // permanent it left (the unattached event's payload).
+    if(/^whenever this equipment becomes unattached from a permanent$/i.test(split?.trigger||'')&&/^sacrifice that permanent\.?$/i.test(effectText)&&/\bequipment\b/i.test(card?.typeLine||''))
+      triggeredEffects=[{kind:'sacrificeUnattachedPermanent',raw:effectText}];
     const selfEquipmentEntry=!!selfEntry&&/^this equipment$/i.test(selfEntry[1])&&/\bequipment\b/i.test(card?.typeLine||'');
     if(attachment&&(!attachment[3]||attachGrant&&!attachGrant.protection.length)&&(selfEntry&&(namesCard(selfEntry[1],card)||selfEquipmentEntry)||equipmentEntry||selfOrEquipment&&namesCard(selfOrEquipment[1],card)))
       triggeredEffects=[{kind:'attachEntryEquipment',scope:selfEntry?'self':selfOrEquipment?'selfOrEquipment':'equipment',
@@ -24625,6 +24630,17 @@ export const toMutations = (ability, ctx = {}) => {
         const live = allOf(state, 'Battlefield').find(c => c.instanceId === host.instanceId && !c.phasedOut);
         if (!live) break;
         out.push({ type: 'MOVE_CARD', cardId: live.instanceId, to: 'graveyard', sacrifice: true });
+        break;
+      }
+      // EDHREC cluster 523 — Grafted Exoskeleton's "sacrifice that permanent":
+      // the one it became unattached from, while it is that same object on the
+      // battlefield and its controller is the one told to sacrifice it (CR
+      // 701.21a). Gone, a new object, or another player's: nothing happens.
+      case 'sacrificeUnattachedPermanent': {
+        const from = ctx.unattachedFrom, live = from && !from.gone && state ? allOf(state, 'Battlefield').find(c => c.instanceId === from.instanceId) : null;
+        if (live && !live.phasedOut && (live.enteredAt ?? null) === (from.enteredAt ?? null) && seatOfPermanent(state, live.instanceId) === controller)
+          out.push({ type: 'MOVE_CARD', cardId: live.instanceId, to: 'graveyard', sacrifice: true });
+        else out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name}": ${from?.name ? `"${from.name}"` : 'that permanent'} is not there for ${labelFor(controller)} to sacrifice — nothing happens.` });
         break;
       }
       // 0.7.3 S3 — a copy of the permanent the SOURCE is attached to.

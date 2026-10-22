@@ -45,11 +45,27 @@ export const canEquip = (equipment, host, controller, hostController, statics = 
   host && controller === hostController && !hasProtectionFromSource(host, equipment, statics) &&
   (host.typeLine || '').toLowerCase().includes('creature');
 
+// EDHREC cluster 523 — "Whenever this Equipment becomes unattached from a
+// permanent" (Grafted Exoskeleton). The permanent it leaves is noted on the
+// Equipment where that happens — an equip or attach moving it, an unattach,
+// the state-based sweep — and the state-based check raises the trigger
+// (engine/sba.js); leaving the battlefield attached is announced where it
+// leaves, looking back (events.js emitPermanentLeft, CR 603.10a). `gone`: the
+// permanent had already left, so there is nothing for the trigger to find.
+export const UNATTACH_TRIGGER = /\bbecomes unattached from a permanent\b/i;
+export const unattachRecord = (equipment, host) => {
+  const here = !!host && host.instanceId === equipment.attachedTo;
+  return { instanceId: equipment.attachedTo, name: equipment.attachedToName || (here ? host.name : null),
+    enteredAt: here ? host.enteredAt ?? null : null, gone: !here };
+};
+const noteUnattach = (equipment, host) => !equipment?.attachedTo || !UNATTACH_TRIGGER.test(equipment.rulesText || '') ? equipment
+  : { ...equipment, unattachedFrom: [...(equipment.unattachedFrom || []), unattachRecord(equipment, host)] };
+
 /** Stamp attachment data onto the equipment (mirrors attachAuraOnResolve). */
 // EDHREC cluster 219 — a reconfigure Equipment stops being a creature while
 // attached (engine/reconfigure.js).
 export const attachEquipment = (equipment, host, state = null) => equipment.attachedTo === host.instanceId ? equipment : stampReconfigured({
-  ...equipment,
+  ...noteUnattach(equipment, state && equipment.attachedTo ? findPermanent(state, equipment.attachedTo)?.card : null),
   ...(state?{attachedAt:nextEffectTimestamp(state)}:{}),
   attachedTo: host.instanceId,
   attachedToName: host.name
@@ -107,9 +123,10 @@ export const resolveEquipAttachment = (state, source, targetId, controller, targ
 };
 
 /** Detach an equipment from its current host (host died, bounced, exiled). */
-export const detachEquipment = (equipment) => {
+// EDHREC cluster 523 — `host`: the permanent it leaves, while still there.
+export const detachEquipment = (equipment, host = null) => {
   // EDHREC cluster 219 — and a reconfigure Equipment is a creature again.
-  const clean = restoreReconfigured({ ...equipment });
+  const clean = restoreReconfigured(noteUnattach({ ...equipment }, host));
   delete clean.attachedTo;
   delete clean.attachedToName;
   delete clean.attachedAt;
@@ -175,7 +192,7 @@ export const sweepOrphanedEquipment = (state) => {
       changed = true;
       const ids = new Set(detaching.map(d => d.card.instanceId));
       updated[fKey] = updated[fKey].map(c =>
-        ids.has(c.instanceId) ? detachEquipment(c) : c);
+        ids.has(c.instanceId) ? detachEquipment(c, hosts.get(c.attachedTo)) : c);
       updated.logHistory = [
         ...updated.logHistory,
         ...detaching.map(d => `[Equipment] "${d.card.name}" detaches — ${d.why}.`)

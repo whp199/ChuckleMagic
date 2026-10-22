@@ -41,7 +41,7 @@ import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, staticsFor, legendRuleExemptionOf, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf } from './events';
+import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf, emitUnattached } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
@@ -515,6 +515,13 @@ const raiseStateTriggers = (state, ctx) => {
   for (const seat of seatsOf(state)) {
     if (isEliminated(state, seat)) continue;
     for (const card of state[zoneKey(seat, 'Battlefield')] || []) {
+      // EDHREC cluster 523 — an Equipment that became unattached
+      // (equipment.js noteUnattach): its trigger, once for each permanent it left.
+      if (card.unattachedFrom?.length) {
+        const key = zoneKey(seat, 'Battlefield'), cleared = c => { const clean = { ...c }; delete clean.unattachedFrom; return clean; };
+        next = { ...next, [key]: (next[key] || []).map(c => c.instanceId === card.instanceId ? cleared(c) : c) };
+        if (!card.phasedOut) next = emitUnattached(next, cleared(card), seat, card.unattachedFrom, ctx);
+      }
       // EDHREC cluster 179 — Dark Depths with no ice counters left.
       const kind = !card.phasedOut && noCountersTriggerType(card);
       if (kind && !(normalizeCounters(card)[kind] > 0) && !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${NO_COUNTERS_SUFFIX}`) &&

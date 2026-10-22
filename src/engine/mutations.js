@@ -2632,7 +2632,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const hit = findPermanent(updated, mut.cardId);
           if (!hit || hit.card.phasedOut || !hit.card.attachedTo || (mut.enteredAt !== undefined && (hit.card.enteredAt ?? null) !== mut.enteredAt)) break;
           const key = zoneKey(hit.seat, 'Battlefield');
-          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? detachEquipment(c) : c);
+          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? detachEquipment(c, findPermanent(updated, c.attachedTo)?.card) : c);
           logs.push(`[Equipment] "${hit.card.name}" becomes unattached${hit.card.reconfiguredOf ? ' and is a creature again' : ''}.`);
           break;
         }

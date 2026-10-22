@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.92.0: cluster 523 — What it leaves behind
+(2026-10-22).** [The milestone](milestones/edhrec-exoskeleton-523.md): Grafted
+Exoskeleton makes its controller sacrifice the permanent it was attached to
+whenever it becomes unattached from it, whether moved by an equip, unattached
+by the state-based check or destroyed. Top 3,000 5,649 → 5,650 served rows
+(2,860 executable, unchanged); top 5,000 9,244 → 9,245 served rows (4,571
+executable, unchanged). 17,795 passing tests plus one expected failure across
+1,080 files; the browser drive and a four-seat Practice game (149 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 524.
+
 **Development checkpoint after 0.92.0: cluster 522 — No more than your lands
 (2026-10-22).** [The milestone](milestones/edhrec-lavinia-522.md): Lavinia,
 Azorius Renegade stops each opponent from casting a noncreature spell whose

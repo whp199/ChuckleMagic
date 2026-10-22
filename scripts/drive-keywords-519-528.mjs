@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster519';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522'] });
+const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522', 'edhrec-exoskeleton-523'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -150,6 +150,32 @@ try {
     s = await t.raw(); t.noFallback(s);
     assert.deepEqual([s.playerHand.map(c => c.name), s.playerManaPool.U, s.playerLibrary.length], [['Plains'], 1, 7], 'X=1 (mana value 3): one card drawn');
     console.log("PASS 522a: Lavinia, Azorius Renegade — with three lands the human's Harmonize (4) is refused naming Lavinia and Craw Wurm (a creature) is cast; Mind Spring at X=2 (4) is refused at payment and at X=1 (3) draws a card.");
+  }
+
+  // 523a — Grafted Exoskeleton: on the human's Grizzly Bears, it is equipped
+  // to their Hill Giant for {2}; it becomes unattached from the Bears, its
+  // trigger goes on the stack, and the Bears are sacrificed.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Grizzly Bears', 'Hill Giant', { name: 'Grafted Exoskeleton', attachedToName: 'Grizzly Bears' }], mana: { C: 2 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+    s = await t.raw();
+    const id = name => s.playerBattlefield.find(c => c.name === name)?.instanceId;
+    const [bears, giant] = [id('Grizzly Bears'), id('Hill Giant')];
+    assert.equal(s.playerBattlefield.find(c => c.name === 'Grafted Exoskeleton')?.attachedTo, bears, 'the Exoskeleton starts on the Bears');
+    await t.act("activate('Grafted Exoskeleton')");
+    await t.aimAt('Hill Giant', 'player');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.stack.some(i=>i.card?.name==='Grafted Exoskeleton Unattach Trigger'))return true;if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 30000, 'the unattach trigger');
+    s = await t.raw();
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Grafted Exoskeleton')?.attachedTo, s.stack.map(i => i.card.name), s.playerManaPool.C],
+      [giant, ['Grafted Exoskeleton Unattach Trigger'], 0], 'on the Giant for {2}, its trigger waiting');
+    await shot('523-exoskeleton');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Grizzly Bears')`, 'the sacrifice');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => c.name), s.playerGraveyard.map(c => c.name), s.playerBattlefield.find(c => c.name === 'Grafted Exoskeleton')?.attachedTo],
+      [['Hill Giant', 'Grafted Exoskeleton'], ['Grizzly Bears'], giant], 'the Bears are sacrificed; the Giant wears it');
+    assert.ok(s.logHistory.some(l => /"Grafted Exoskeleton" becomes unattached from "Grizzly Bears"/.test(l)), 'the unattaching is logged');
+    console.log("PASS 523a: Grafted Exoskeleton — the human equips it from their Grizzly Bears to their Hill Giant for {2}; it becomes unattached from the Bears and its trigger sacrifices them.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
