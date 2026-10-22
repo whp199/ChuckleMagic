@@ -8066,6 +8066,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (collected.length < m.count) {
       // EDHREC — a sequenced spell session switches to the next spec.
       const nextSpec = m.specs?.[collected.length] || m.spec;
+      // EDHREC cluster 511 — "any target" (Soul's Fire): a face is a target
+      // too, so the zone picker asks it, the creature already chosen kept.
+      if (nextSpec.zone === 'damageTargets' && m.pendingExecute) {
+        setTargeting(null);
+        setZoneTargetChoice({ card: t.card, spec: { ...nextSpec, sourceCard: t.card, hint: `${nextSpec.hint} (${collected.length + 1}/${m.count})` },
+          seqCast: { collected, ...m.pendingExecute } });
+        return;
+      }
       setTargeting({ ...t, multi: { ...m, collected, spec: nextSpec } });
       const noun = nextSpec.label || nextSpec.hint;
       toast(`${t.card.name}: choose ${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun} (${collected.length + 1}/${m.count}).`, 'info', { tag: 'targeting' });
@@ -8478,6 +8486,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if(!graveyardVariableSelection(gameStateRef.current,choice.card,'player',ids,choice.variableSession.xValue)){notifyRule('Choose creature cards with different mana values, each X or less.');return;}
       setZoneTargetChoice(null);
       castWithPayment({...choice.card,multiTargets:ids},choice.variableSession.pendingCast);
+      return;
+    }
+    // EDHREC cluster 511 — Soul's Fire's second target ends the sequenced cast session.
+    if(choice.seqCast){
+      setZoneTargetChoice(null);
+      executeCastSpell({...choice.card,multiTargets:[...choice.seqCast.collected,id]},choice.seqCast.isKicked,null,choice.seqCast.addlChoice);
       return;
     }
     if(choice.seqSpecs){

@@ -248,7 +248,7 @@ import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalize
 import { audienceFor } from './decisions';
 import { matchTriggeredAbilities, compiledTriggerMutations, interveningConditionHolds } from './abilityTriggers';
 // EDHREC — the fight family and the target-power sweep (engine/fight.js).
-import { soleFight, fightSpellShape, targetPowerSweepShape, soleImprintFromHand, soleImprintCopyCast, spellDivisionShape, spellDivisionAmount } from './abilities';
+import { soleFight, fightSpellShape, targetPowerSweepShape, soleImprintFromHand, soleImprintCopyCast, spellDivisionShape, spellDivisionAmount, sequencedSpellTargetSpecs } from './abilities';
 import { resolveFightAbility, resolveFightSpell, resolveTargetPowerSweep, resolvePredation } from './fight';
 import { selfImpulseMutation } from './selfImpulse';
 // EDHREC — imprint from hand (Chrome Mox, Isochron Scepter; engine/imprintHand.js).
@@ -1782,6 +1782,10 @@ const allTargetsInvalid = (state, item) => {
     // that seat may still be targeted.
     if (isSeatId(id) && (item.card?.isTrigger || item.card?.isAbility) &&
         (item.card.ability ? triggerTargetSpec(item.card.ability) : null)?.zone === 'players') return !legalPlayerTargets(state, item.controller, item.card).includes(id);
+    // EDHREC cluster 511 — Soul's Fire's "any target" aimed at a player: legal
+    // while the damage zone still offers that seat (CR 608.2b reads each target).
+    { const anySpec = isSeatId(id) && !item.card?.isAbility && !item.card?.isTrigger ? sequencedSpellTargetSpecs(item.card)?.find(s => s.zone === 'damageTargets') : null;
+      if (anySpec) return !sequencedTargetLegal(state, anySpec, id, item.card, item.controller); }
     // Wave-1 1E — on ANY seat's battlefield, with the seat that holds it.
     const found = findPermanent(state, id);
     if (!found) return true;

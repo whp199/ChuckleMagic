@@ -56,7 +56,8 @@ const isToken = (c) => !!c?.isToken || /^token\b/i.test(String(c?.typeLine || ''
  */
 export const sequencedTargetLegal = (state, spec, id, source, controller, staticsMap = null) => {
   if (!spec || !id) return false;
-  if(spec.zone==='players')return zoneTargetCandidates(state,{...spec,sourceCard:source},controller).some(c=>c.instanceId===id);
+  // EDHREC cluster 511 — and "any target" (Soul's Fire): what the damage zone offers.
+  if(spec.zone==='players'||spec.zone==='damageTargets')return zoneTargetCandidates(state,{...spec,sourceCard:source},controller).some(c=>c.instanceId===id);
   const found = findPermanent(state, id);
   if (!found || found.card.phasedOut) return false;
   const statics = staticsMap || computeStatics(state);
@@ -74,6 +75,9 @@ export const sequencedTargetLegal = (state, spec, id, source, controller, static
 export const legalSequencedTargets = (state, spec, source, controller, staticsMap = null) => {
   if (!spec) return [];
   if(spec.zone==='players')return zoneTargetCandidates(state,{...spec,sourceCard:source},controller).map(card=>({card,seat:card.instanceId}));
+  // EDHREC cluster 511 — a face as the zone offers it, a permanent as it is on the battlefield.
+  if(spec.zone==='damageTargets')return zoneTargetCandidates(state,{...spec,sourceCard:source},controller)
+    .map(c=>c.isPlayerTarget?{card:c,seat:c.owner}:findPermanent(state,c.instanceId)).filter(Boolean);
   const statics = staticsMap || computeStatics(state);
   const out = [];
   const walk = spec.ownSideOnly ? [controller]
@@ -154,7 +158,7 @@ export const aiFightPair = (state, seat, source, shape, specs, staticsMap = null
   const theirs = legalSequencedTargets(state, specs[1], source, seat, statics).filter(({ card: c, seat: at }) => at !== seat && aiMayAim(c, at, seat, statics));
   let best = null;
   for (const m of mine) for (const t of theirs) {
-    if (m.card.instanceId === t.card.instanceId) continue;
+    if (m.card.instanceId === t.card.instanceId || t.card.isPlayerTarget) continue;
     const walker = /\bplaneswalker\b/i.test(effectiveTypeLine(t.card, statics)) && !isCreature(t.card);
     // EDHREC cluster 320 — a pump already resolved to a number (fight.js
     // fightShapeAt), and Ancient Animus's counter on a legendary fighter.
@@ -167,6 +171,12 @@ export const aiFightPair = (state, seat, source, shape, specs, staticsMap = null
     const value = permanentValue(t.card, statics);
     if (!best || value > best.value) best = { value, ids: [m.card.instanceId, t.card.instanceId] };
   }
+  // EDHREC cluster 511 — "any target" (Soul's Fire) with no kill: the first
+  // opponent's face in seat order, dealt by its biggest creature.
+  const face = !best && shape.oneSided && theirs.find(t => t.card.isPlayerTarget);
+  const biggest = face && mine.map(m => ({ id: m.card.instanceId, power: effectiveStats(state, m.card).power + (Number(shape.power) || 0) }))
+    .filter(m => m.power > 0).sort((a, b) => b.power - a.power)[0];
+  if (biggest) return [biggest.id, face.card.instanceId];
   return best ? best.ids : null;
 };
 

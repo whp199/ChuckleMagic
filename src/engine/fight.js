@@ -34,7 +34,7 @@ import { compiledSpellEffects, compiledSpellTargetSpec, fightSpellShape, sequenc
 import { computeStatics, effectiveStats } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
-import { findPermanent, liveSeats, opponentsOf, zoneKey, seatIsAi, seatIsHuman } from './seats';
+import { findPermanent, liveSeats, opponentsOf, zoneKey, seatIsAi, seatIsHuman, labelFor } from './seats';
 import { sequencedTargetLegal, legalSequencedTargets, aiFightTarget, aiFightPair, permanentValue } from './sequencedTargets';
 import { hasKeywordWithStatics } from '../services/rules';
 import { applyMutations } from './mutations';
@@ -197,6 +197,12 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
   const takesWalker = (i) => i === 1 && shape?.oneSided && /\bplaneswalker\b/i.test(String(shape?.targets?.[1] || ''));
   const legalAt = (i) => {
     if (!ids[i] || !specs[i]) return null;
+    // EDHREC cluster 511 — "any target" (Soul's Fire): a player the zone still
+    // offers, or the same creature or planeswalker.
+    if (specs[i].zone === 'damageTargets') {
+      if (!sequencedTargetLegal(state, specs[i], ids[i], source, controller, statics)) return null;
+      return findPermanent(state, ids[i]) ? liveObject(state, ids[i], i < stamped.length ? stamped[i] : undefined) : { seat: ids[i], player: true };
+    }
     const found = liveObject(state, ids[i], i < stamped.length ? stamped[i] : undefined);
     if (!found) return null;
     const walker = takesWalker(i) && /\bplaneswalker\b/i.test(effectiveTypeLine(found.card, statics));
@@ -223,7 +229,7 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
     ? [{ type: 'GRANT_TEMP', cardIds: [first.card.instanceId], tempPower: shape.power, tempToughness: shape.toughness }] : []),
   ...(legendaryCounter ? [{ type: 'ADD_COUNTER', cardId: first.card.instanceId, counterType: shape.counterIfLegendary, amount: 1 }] : [])];
   const bonus = (shape?.power || 0) + (legendaryCounter ? 1 : 0);
-  if (before.length && second) {
+  if (before.length && second && !second.player) {
     const fight = { type: 'FIGHT', firstId: first.card.instanceId, secondId: second.card.instanceId,
       firstEnteredAt: first.card.enteredAt ?? null, secondEnteredAt: second.card.enteredAt ?? null, oneSided: !!shape.oneSided, sourceName: card.name };
     return { handled: true, state: finish(state, item, controller, ctx, card, [...before, ...pump, fight, ...after],
@@ -236,8 +242,10 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
   }
   if (shape?.oneSided) {
     const power = Math.max(0, effectiveStats(state, first.card).power + bonus);
-    const hit = (amount) => ({ type: 'DAMAGE_CREATURE', cardId: second.card.instanceId, amount,
-      sourceCard: sourceSnapshot(first.card), sourceSide: first.seat, sourceName: first.card.name });
+    const hit = (amount) => second.player ? { type: 'CHANGE_LIFE', target: second.seat, amount: -amount, isDamage: true,
+      sourceCard: sourceSnapshot(first.card), sourceSide: first.seat, sourceName: first.card.name }
+      : { type: 'DAMAGE_CREATURE', cardId: second.card.instanceId, amount,
+        sourceCard: sourceSnapshot(first.card), sourceSide: first.seat, sourceName: first.card.name };
     const hits = [];
     let excess = 0;
     if (power > 0) {
@@ -260,7 +268,7 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
       }
     }
     return { handled: true, state: finish(state, item, controller, ctx, card, [...pump, ...hits, ...after],
-      [`${label}: "${first.card.name}" deals ${power} damage to "${second.card.name}"${excess > 0 ? (shape.excessTokens ? ` — ${excess} excess` : ` — ${excess} tramples over to its controller`) : ''}.`]) };
+      [`${label}: "${first.card.name}" deals ${power} damage to ${second.player ? labelFor(second.seat) : `"${second.card.name}"`}${excess > 0 ? (shape.excessTokens ? ` — ${excess} excess` : ` — ${excess} tramples over to its controller`) : ''}.`]) };
   }
   const hits = fightMutations(state, first, second, { bonusA: bonus });
   // EDHREC cluster 320 — The Last Agni Kai: the excess dealt to the
@@ -357,7 +365,9 @@ export const sequencedSpellSelection = (state, card, controller, ids) => {
   const chosen = Array.isArray(ids) ? ids : [];
   const required = specs.filter(s => s.min !== 0).length;
   if (chosen.length < required || chosen.length > specs.length) return false;
-  if (new Set(chosen).size !== chosen.length) return false;
+  // EDHREC cluster 511 — CR 601.2c: one object may answer each "target";
+  // Soul's Fire's creature may deal its damage to itself.
+  if (new Set(chosen).size !== chosen.length && !specs.some(s => s.zone === 'damageTargets')) return false;
   const statics = computeStatics(state);
   return chosen.every((id, i) => sequencedTargetLegal(state, specs[i], id, card, controller, statics));
 };

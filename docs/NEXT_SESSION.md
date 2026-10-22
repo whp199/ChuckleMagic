@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.91.0: cluster 511 — A creature's power at any
+target (2026-10-22).** [The milestone](milestones/edhrec-soulsfire-511.md):
+Soul's Fire has a creature you control deal damage equal to its power to any
+target, a player included. Top 3,000 2,855 → 2,856 executable, 5,642 → 5,643
+served rows; top 5,000 4,561 → 4,562 and 9,230 → 9,231. 17,620 passing tests
+plus one expected failure across 1,068 files; the browser drive and a
+four-seat Practice game (271 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 512.
+
 **Development checkpoint after 0.91.0: cluster 510 — Lands for lands
 (2026-10-22).** [The milestone](milestones/edhrec-scapeshift-510.md):
 Scapeshift sacrifices any number of its caster's lands and puts that many land

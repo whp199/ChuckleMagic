@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster509';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510'] });
+const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -65,5 +65,21 @@ try {
     assert.deepEqual([s.playerGraveyard.map(c => c.name).sort(), s.playerLibrary.map(c => c.name)], [['Command Tower', 'Island', 'Scapeshift'], ['Grizzly Bears', 'Grizzly Bears']]);
     console.log('PASS 510a: Scapeshift — the human sacrifices Island and Command Tower and puts Plains and Mountain onto the battlefield tapped.');
   }
+
+  // 511a — Soul's Fire: the human aims it at their Craw Wurm, then picks AI's
+  // face from the any-target picker; AI takes 6, its Grizzly Bears untouched.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Soul's Fire"], battlefield: ['Craw Wurm'], mana: { R: 1, C: 2 }, library: Array(8).fill('Mountain') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  await t.act(`cast(${JSON.stringify("Soul's Fire")})`);
+  await t.aimAt('Craw Wurm', 'player');
+  await t.progress(`p?.kind==='zoneTarget'&&p.candidates.includes('AI')&&p.candidates.includes('Grizzly Bears')`, 'the any-target picker');
+  await shot('511-soulsfire');
+  await t.act("zoneTarget('AI')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==="Soul's Fire")`, "Soul's Fire");
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiLife, s.aiBattlefield.find(c => c.name === 'Grizzly Bears')?.damageMarked || 0, s.playerBattlefield.map(c => c.name)], [34, 0, ['Craw Wurm']], 'AI takes 6');
+  assert.ok(s.logHistory.some(l => /"Craw Wurm" deals 6 damage to AI\b/.test(l)), 'the Wurm deals it');
+  console.log("PASS 511a: Soul's Fire — the human's Craw Wurm deals 6 damage to AI's face, chosen from the any-target picker.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -12591,6 +12591,11 @@ export const parseEffectAtoms = (right) => {
       targets:['creature you control',`${bite[2].toLowerCase()} ${bite[3].toLowerCase().replace(/’/g,"'")}`],
       power:0,toughness:0,secondOptional:!!bite[1],...(trampleExcess?{trampleExcess:true}:{}),...(excessTokens?{excessTokens}:{}),...(after.length?{after}:{}),raw:wholeText}];
   }
+  // EDHREC cluster 511 — and to "any target" (Soul's Fire): the second target
+  // a player, a creature or a planeswalker, both chosen as it is cast; the
+  // creature deals it, its power read as the spell resolves.
+  if(/^target creature you control deals damage equal to its power to any target\.?$/i.test(wholeText))
+    return [{kind:'fightPump',oneSided:true,targets:['creature you control','any target'],power:0,toughness:0,secondOptional:false,raw:wholeText}];
   // EDHREC — imprint from hand (Chrome Mox, Isochron Scepter): "you may exile a
   // <filter> card from your hand" as a trigger effect, and the Scepter's copy
   // window. Both rung-only (engine/imprintHand.js); the filter rides the atom.
@@ -19808,8 +19813,11 @@ export const targetPowerSweepShape = (abilities) =>
 export const sequencedSpellTargetSpecs = (card) => {
   const shape = fightSpellShape(compiledSpellEffects(card));
   if (!shape) return null;
-  return shape.targets.map((target, i) => ({ ...specFor({ target }), label: target,
-    ...(i > 0 && shape.secondOptional ? { min: 0 } : {}) }));
+  return shape.targets.map((target, i) => target === 'any target'
+    // EDHREC cluster 511 — Soul's Fire's "any target": the damage zone's
+    // faces, creatures and planeswalkers that the spell itself may target.
+    ? { zone: 'damageTargets', hint: target, label: target, sourceCard: card, legal: () => false }
+    : ({ ...specFor({ target }), label: target, ...(i > 0 && shape.secondOptional ? { min: 0 } : {}) }));
 };
 
 /**
