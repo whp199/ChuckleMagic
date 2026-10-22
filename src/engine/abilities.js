@@ -13043,6 +13043,12 @@ export const parseEffectAtoms = (right) => {
   if (/^choose a creature type\. draw a card for each permanent you control of that type\.?$/i.test(wholeText)) {
     return [{ kind: 'chooseTypeEffect', effect: 'drawPerOwn', raw: wholeText }];
   }
+  // EDHREC cluster 526 — Pact of the Serpent: Sign in Blood's atom, X the
+  // creatures the TARGET player controls of a type chosen as the spell
+  // resolves (CR 608.2c); the spell-side draw-and-lose rung asks it.
+  if (/^choose a creature type\. target player draws X cards and loses X life, where X is the number of creatures they control of the chosen type\.?$/i.test(wholeText)) {
+    return [{ kind: 'targetPlayerDrawLose', draw: 'chosenType', lose: 'chosenType', raw: wholeText }];
+  }
   // EDHREC cluster 156 — "Return all creature cards of the chosen type from
   // your graveyard to the battlefield." (Bloodline Bidding).
   if (/^choose a creature type\. return all creature cards of the chosen type from your graveyard to the battlefield\.?$/i.test(wholeText)) {
@@ -20640,7 +20646,9 @@ const spellTargetSpecOf = (card) => {
     // life" (Sign in Blood) aims at a PLAYER: without this arm the seat id a
     // model seat named was checked as a permanent, found nowhere, and the
     // spell fizzled; the rung then always drew for the caster anyway.
-    if (soleTargetPlayerDrawLose(ability)) return { zone: 'players', hint: 'player', legal: () => false, playerDrawLose: true };
+    // EDHREC cluster 526 — Pact of the Serpent's X waits on a type chosen as it resolves.
+    if (soleTargetPlayerDrawLose(ability)) return { zone: 'players', hint: 'player', legal: () => false, playerDrawLose: true,
+      ...(soleTargetPlayerDrawLose(ability).draw === 'chosenType' ? { chosenTypeDrawLose: true } : {}) };
     // EDHREC cluster 151 — "Target opponent chooses" (Intuition, Gifts Ungiven).
     if (soleSplitSearch(ability)?.chooser === 'targetOpponent') return { zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false };
     // EDHREC cluster 315 — Bribery and Praetor's Grasp search the target opponent's library.

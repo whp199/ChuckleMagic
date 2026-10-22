@@ -102,3 +102,37 @@ export const creatureTypeEffectOptions = (state, controller, shape) => {
       : [] };
   }).sort((a, b) => b.score - a.score || a.type.localeCompare(b.type));
 };
+
+/**
+ * EDHREC cluster 526 — Pact of the Serpent: X is the creatures the TARGET
+ * player controls of the type (a changeling is every type, CR 702.73a),
+ * counted as the spell resolves. Every type, the target's most numerous
+ * first, with that draw and loss. `pick` is an engine seat's answer: aimed at
+ * itself, the most numerous type it survives (X under its life, and no more
+ * than its library holds), else the least; aimed at another player, the type
+ * that costs that player the most life.
+ */
+export const creatureTypeDrawLoseOptions = (state, controller, target) => {
+  const statics = computeStatics(state);
+  const theirs = allOf(state, 'Battlefield').filter(c => !c.phasedOut && seatOfPermanent(state, c.instanceId) === target &&
+    /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
+  const options = CREATURE_TYPES.map(type => {
+    const x = theirs.filter(c => isType(c, type, statics)).length;
+    return { type, x, mutations: x ? [{ type: 'DRAW_CARDS', controller: target, amount: x }, { type: 'CHANGE_LIFE', target, amount: -x }] : [] };
+  }).sort((a, b) => b.x - a.x || a.type.localeCompare(b.type));
+  const survives = o => o.x < (Number(state[`${target}Life`]) || 0) && o.x <= (state[`${target}Library`] || []).length;
+  return { options, pick: target !== controller ? options[0] : options.find(survives) || options.at(-1), survives };
+};
+
+/**
+ * EDHREC cluster 526 — the player a practice seat aims Pact of the Serpent at
+ * as it casts: itself, when its pick draws it a card it survives; else the
+ * opponent its pick costs the most life; none (it holds the spell) when no
+ * candidate controls a creature.
+ */
+export const creatureTypeDrawLoseTarget = (state, controller, seats) => {
+  const own = seats.includes(controller) ? creatureTypeDrawLoseOptions(state, controller, controller) : null;
+  if (own && own.pick.x > 0 && own.survives(own.pick)) return controller;
+  return seats.filter(side => side !== controller).map(side => ({ side, x: creatureTypeDrawLoseOptions(state, controller, side).pick.x }))
+    .filter(o => o.x > 0).sort((a, b) => b.x - a.x)[0]?.side ?? null;
+};

@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.92.0: cluster 526 — Cards and life by
+creature type (2026-10-22).** [The milestone](milestones/edhrec-pact-526.md):
+Pact of the Serpent makes its target player draw a card and lose 1 life for
+each creature they control of a creature type chosen as it resolves. Top 3,000
+2,861 → 2,862 executable, 5,651 → 5,652 served rows; top 5,000 4,572 → 4,573
+and 9,247 → 9,248. 17,842 passing tests plus one expected failure across 1,083
+files; the browser drive and a four-seat Practice game (147 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+527.
+
 **Development checkpoint after 0.92.0: cluster 525 — A shield for a legend
 (2026-10-22).** [The milestone](milestones/edhrec-eiganjo-525.md): Eiganjo
 Castle prevents the next 2 damage that would be dealt to a target legendary

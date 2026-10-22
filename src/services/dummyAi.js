@@ -18,7 +18,7 @@ import { wipeTakes, isPermanentCard } from '../engine/mutations';
 import { casualtyMatches } from '../engine/lastKnown';
 import { sacrificePreference, drawsPastLibrary, sizedStat, sacrificedSize, WORTH } from '../engine/sacrificePreference';
 import { liveCountAtoms } from '../engine/countNotes';
-import { creatureTypeNames } from '../engine/creatureTypeEffects';
+import { creatureTypeNames, creatureTypeDrawLoseTarget } from '../engine/creatureTypeEffects';
 import { putCandidates, aiPutPick } from '../engine/handPuts';
 import {graveyardReturnShape,graveyardReturnTargetSpec} from '../engine/graveyardReturns';
 import {counterTargetSpec} from '../engine/counterTargets';
@@ -1893,6 +1893,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // so it waits for the response window of an opponent's combat.
           thoughts.push(`Holding ${card.name} for an opponent's attack.`);
           continue;
+        } else if (compiledSpellTargetSpec(card)?.chosenTypeDrawLose) {
+          // EDHREC cluster 526 — Pact of the Serpent: itself when its most
+          // numerous type draws it cards it survives, else the opponent losing the most.
+          const target = creatureTypeDrawLoseTarget(gameState, 'ai', zoneTargetCandidates(gameState, compiledSpellTargetSpec(card), 'ai').map(c => c.instanceId));
+          if (!target) continue;
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: target, ...castChoices });
         } else if (compiledSpellTargetSpec(card)?.zone === 'players') {
           const candidates = zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai').map(c=>c.instanceId).filter(side => side !== 'ai');
           // EDHREC cluster 347 — a hand pick (Duress, Thoughtseize) goes at the

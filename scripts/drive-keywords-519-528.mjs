@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster519';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522', 'edhrec-exoskeleton-523', 'edhrec-weardown-524', 'edhrec-eiganjo-525'] });
+const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522', 'edhrec-exoskeleton-523', 'edhrec-weardown-524', 'edhrec-eiganjo-525', 'edhrec-pact-526'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -239,6 +239,32 @@ try {
     assert.ok(s.logHistory.some(l => /\[Prevention\] "Eiganjo Castle": the next 2 damage that would be dealt to "Isamaru, Hound of Konda" this turn is prevented\./.test(l)), 'the shield is logged');
     assert.ok(s.logHistory.some(l => /"Eiganjo Castle": 3 damage becomes 1 \(2 prevented\)/.test(l)), 'the prevention is logged');
     console.log("PASS 525a: Eiganjo Castle — in response to AI's Lightning Bolt the human pays {W}, is refused the Grizzly Bears and shields Isamaru, Hound of Konda; the Bolt's 3 damage becomes 1 and Isamaru lives, the shield used up.");
+  }
+
+  // 526a — Pact of the Serpent: the human, beside two Llanowar Elves and a
+  // Grizzly Bears, aims it at AI (Changeling Outcast, two Grizzly Bears, Craw
+  // Wurm); as it resolves the type modal lists AI's types first, the human
+  // picks Bear, and the Changeling counts: AI draws 3 and loses 3 life.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Pact of the Serpent'], battlefield: ['Llanowar Elves', 'Llanowar Elves', 'Grizzly Bears'], mana: { B: 3 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Changeling Outcast', 'Grizzly Bears', 'Grizzly Bears', 'Craw Wurm'] } });
+    s = await t.raw();
+    const [aiHand, aiLibrary, aiLife] = [s.aiHand.length, s.aiLibrary.length, s.aiLife];
+    await t.act("cast('Pact of the Serpent')");
+    await t.progress(`p?.kind==='castModalChoice'`, 'the player target');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Target you/, 'every player is offered, the human first');
+    await t.act('chooseModes(1)');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(p?.kind==='chooseOne'&&/Pact of the Serpent/.test(p.source||''))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the creature type');
+    s = await t.raw();
+    assert.deepEqual([s.playerManaPool.B, s.aiHand.length - aiHand, (await t.prompt()).labels.slice(0, 2)], [0, 0, ['Bear', 'Wurm']], "{1}{B}{B} paid, nothing drawn yet, AI's types first");
+    await shot('526-pact');
+    await t.cdp.evaluate(`const p=window.__chuckle.do.prompt();const i=p.labels.findIndex(l=>l==='Bear');if(i<0)throw Error('no Bear: '+p.labels.slice(0,8).join('|'));window.__chuckle.do.choose(i);`);
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Pact of the Serpent')`, 'the draw and the loss');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiHand.length - aiHand, aiLibrary - s.aiLibrary.length, aiLife - s.aiLife, s.playerHand.length, s.playerLife],
+      [3, 3, 3, 0, 40], 'AI draws 3 and loses 3 (two Bears and the Changeling); the human neither draws nor loses');
+    console.log("PASS 526a: Pact of the Serpent — the human aims it at AI and picks Bear from the type modal (AI's types first); with its Changeling Outcast counting beside two Grizzly Bears, AI draws 3 and loses 3 life.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

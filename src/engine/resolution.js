@@ -209,7 +209,7 @@ import {suspendedCard,suspended} from './suspend';
 import {resolveSuspendRemoval} from './suspendResolution';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import { soleCreatureTypePump, soleChooseTypeEffect } from './abilities';
-import { creatureTypePumpOptions, creatureTypeEffectOptions, creatureTypeNames } from './creatureTypeEffects';
+import { creatureTypePumpOptions, creatureTypeEffectOptions, creatureTypeDrawLoseOptions, creatureTypeNames } from './creatureTypeEffects';
 import { grantsArtifactTypeWithCounters } from './statics';
 import { applyAiAction } from './aiExecutor';
 import { generateDummyActions } from '../services/dummyAi';
@@ -4295,6 +4295,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return { handled: true, state: next };
     }
     const drawLose = spell ? soleTargetPlayerDrawLose(spell) : null;
+    // EDHREC cluster 526 — Pact of the Serpent: the type is chosen as the
+    // spell resolves (CR 608.2c) and X counts the TARGET's creatures of it
+    // then. The player named as it was cast is the target (an item without
+    // one, its controller); a human picks the type from every type, the
+    // target's most numerous first; an engine seat takes the options' pick.
+    if (drawLose?.draw === 'chosenType') {
+      const target = item.targetCardId && legalPlayerTargets(state, controller, card).includes(item.targetCardId) ? item.targetCardId : controller;
+      const { options, pick } = creatureTypeDrawLoseOptions(state, controller, target);
+      if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player', sourceCardName: card.name,
+        choiceKind: 'creatureType', labels: options.map(o => o.type), min: 1, max: 1, optionMutations: options.map(o => o.mutations) }] };
+      const popped = popStack(state);
+      return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+        `[Stack Resolve] "${card.name}": ${labelFor(controller)} chooses ${pick.type} — ${labelFor(target)} draws ${pick.x} and loses ${pick.x} life.`] },
+      pick.mutations, controller, { ...ctx, resolvingCard: card }) };
+    }
     if (drawLose) {
       // EDHREC cluster 149 — the amounts are the chosen player's own when the
       // card halves them (Peer into the Abyss), read before anything is drawn.
