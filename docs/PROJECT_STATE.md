@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.91.0: cluster 517 — Burning what it blocks
+(2026-10-22).** [The milestone](milestones/edhrec-tinder-517.md): Tinder Wall
+can be sacrificed while it blocks to deal 2 damage to the creature it's
+blocking. Top 3,000 2,857 → 2,858 executable, 5,646 → 5,647 served rows; top
+5,000 4,566 → 4,567 and 9,237 → 9,238. 17,697 passing tests plus one expected
+failure across 1,074 files; the browser drive and a four-seat Practice game
+(204 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 518.
+
 **Development checkpoint after 0.91.0: cluster 516 — One creature, or all of a
 player's (2026-10-22).** [The milestone](milestones/edhrec-dismissal-516.md):
 Galadriel's Dismissal phases out one target creature, or, kicked, every

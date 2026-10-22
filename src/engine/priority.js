@@ -468,7 +468,9 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
       // this loop never did, so priority offered a stop for a play that then
       // dead-ended on H6's refusal. An UNREADABLE spec is not evidence of "no
       // target" — only a spec we can read may narrow.
-      const abilitySpec = triggerTargetSpec(ability);
+      // EDHREC cluster 517 — with the source, which Tinder Wall's "creature
+      // it's blocking" is read from.
+      const abilitySpec = triggerTargetSpec(ability, card);
       const zoneTarget=['damageTargets','players','graveyard','stack'].includes(abilitySpec?.zone);
       if(zoneTarget && abilitySpec.min!==0 && !zoneTargetCandidates(state,{...abilitySpec,sourceCard:card},side).length)continue;
       if (abilitySpec && !zoneTarget && abilitySpec.zone !== 'stack') {

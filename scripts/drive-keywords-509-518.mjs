@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster509';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513', 'edhrec-naya-514', 'edhrec-mages-515', 'edhrec-dismissal-516'] });
+const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513', 'edhrec-naya-514', 'edhrec-mages-515', 'edhrec-dismissal-516', 'edhrec-tinder-517'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -223,5 +223,32 @@ try {
   assert.deepEqual([s.ai2Battlefield.map(c => c.name), s.playerBattlefield.map(c => c.name), s.playerManaPool.W + s.playerManaPool.C], [['Hill Giant'], ['Hill Giant'], 0], 'nothing else; {W} and {2}{W} paid');
   assert.ok(s.logHistory.some(l => /casts "Galadriel's Dismissal" onto the Stack \[Kicked\]/.test(l)), 'cast kicked');
   console.log("PASS 516a: Galadriel's Dismissal — kicked, the human picks AI from the player picker; AI's Grizzly Bears (with its Rancor) and Craw Wurm phase out, its Sol Ring stays.");
+
+  // 517a — Tinder Wall: in AI's declare blockers step the human's Wall blocks
+  // AI's Grizzly Bears beside an unblocked Hill Giant. The human activates the
+  // damage ability; the Giant is refused as its target, the Bears are taken,
+  // the Wall is sacrificed and, gone, deals 2 damage to the Bears.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Tinder Wall'], mana: { R: 1 }, library: Array(8).fill('Plains') },
+      { activePlayer: 'ai', priority: 'player', phase: 'declareBlockers', blocksDeclared: true, blocksDeclaredBy: { ai: true, ai2: true, ai3: true, player: true },
+        ai: { ...t.base.ai, battlefield: [{ name: 'Grizzly Bears', attacking: 'player', tapped: true, blockedBy: ['Tinder Wall'] }, { name: 'Hill Giant', attacking: 'player', tapped: true }] } });
+    s = await t.raw();
+    assert.equal(s.playerBattlefield.find(c => c.name === 'Tinder Wall')?.blocking, s.aiBattlefield.find(c => c.name === 'Grizzly Bears')?.instanceId, 'the Wall blocks the Bears');
+    await t.cdp.evaluate(`window.__chuckle.do.activate('Tinder Wall');`);
+    await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='targeting'||window.__chuckleFlags?.targeting)return true;if(p?.kind!=='abilityPicker')return false;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/deals 2 damage to target creature it/i.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, "the Wall's target");
+    await shot('517-tinder');
+    // The unblocked Giant is no creature it's blocking: refused, nothing paid.
+    await t.act("target('Hill Giant','ai')");
+    s = await t.raw();
+    assert.ok(!s.stack.length && s.playerBattlefield.some(c => c.name === 'Tinder Wall') && s.playerManaPool.R === 1, 'the Giant is refused and nothing is paid');
+    await t.act("target('Grizzly Bears','ai')");
+    await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Grizzly Bears')`, "the Wall's 2 damage");
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerGraveyard.map(c => c.name), s.aiGraveyard.map(c => c.name), s.aiBattlefield.find(c => c.name === 'Hill Giant')?.damageMarked || 0, s.playerManaPool.R],
+      [['Tinder Wall'], ['Grizzly Bears'], 0, 0], 'the Wall sacrificed, the Bears dead, the Giant untouched, {R} spent');
+    assert.ok(s.logHistory.some(l => /"Tinder Wall" deals 2 damage to "Grizzly Bears"/.test(l)), 'the Wall deals it as it last existed');
+    console.log("PASS 517a: Tinder Wall — blocking AI's Grizzly Bears, the human pays {R} and sacrifices it; the unblocked Hill Giant is refused as its target and the Bears die to its 2 damage.");
+  }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

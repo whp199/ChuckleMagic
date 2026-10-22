@@ -18030,7 +18030,13 @@ const TARGETING_KINDS = {
     // EDHREC cluster 173 — and whose ("… an opponent controls": Annie Joins Up,
     // Skysovereign); specFor narrows the side.
     /^target (?:attacking creature|blocking creature|attacking or blocking creature|creature|planeswalker|creature or planeswalker)(?: you control| an opponent controls| you don'?t control)?$/i.test(e.target || '')
-    ? specFor(e) : null,
+    ? specFor(e)
+    // EDHREC cluster 517 — Tinder Wall's "target creature it's blocking": a
+    // question about the SOURCE, which only triggerTargetSpec is handed. Until
+    // it is, nothing is legal.
+    : Number.isFinite(e.amount) && /^target creature it['’]s blocking$/i.test(e.target || '')
+      ? { ...specFor({ ...e, target: 'creature' }), hint: "creature it's blocking", label: "creature it's blocking", blockedBySource: true, legal: () => false }
+      : null,
 };
 
 /** A permanent-type filter from oracle wording ("creature", "artifact you control"). */
@@ -20474,7 +20480,13 @@ export const triggerTargetSpec = (ability, source = null) => {
   return { ...spec, optional: !!targeted[0].optional,
     ...(targeted[0].targetMin===0?{min:0,max:1}:{}),
     ...(ability.targetSeat ? { targetSeat: ability.targetSeat } : {}),
-    ...(another && source ? { legal: (card, statics) => card?.instanceId !== source.instanceId && spec.legal(card, statics) } : {}) };
+    ...(another && source ? { legal: (card, statics) => card?.instanceId !== source.instanceId && spec.legal(card, statics) } : {}),
+    // EDHREC cluster 517 — the attacking creature the source blocks: the live
+    // source as the target is chosen, before its sacrifice is paid (CR 601.2c,
+    // 602.2b); the stack item's record of it, as it last existed, when the
+    // target is checked again on resolution (CR 113.7a, 608.2b, 608.2h).
+    ...(spec.blockedBySource ? { legal: (card, statics) => !!source?.blocking && card?.instanceId === source.blocking && !!card.attacking &&
+      /\bcreature\b/i.test(effectiveTypeLine(card, statics)) } : {}) };
 };
 
 /** 0.8.5 S19 — does this atom name several targets with DIFFERENT filters? */
