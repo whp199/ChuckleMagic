@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster489';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492', 'edhrec-pemmin-493', 'edhrec-sisay-494', 'edhrec-raptor-495', 'edhrec-meteorite-496', 'edhrec-garruk-497'] });
+const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492', 'edhrec-pemmin-493', 'edhrec-sisay-494', 'edhrec-raptor-495', 'edhrec-meteorite-496', 'edhrec-garruk-497', 'edhrec-nesting-498'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -152,5 +152,20 @@ try {
   assert.equal(s.playerBattlefield.find(c => /^Garruk/.test(c.name)).counters.loyalty, 6, 'Garruk gains a loyalty counter');
   await shot('497-garruk');
   console.log("PASS 497a: Garruk, Cursed Huntsman — a Wolf from its 0 dies to AI's Lightning Bolt, and Garruk gains a loyalty counter.");
+
+  // 498a — Nesting Dragon: the human plays a Mountain and gets a Dragon Egg;
+  // AI's Lightning Bolt kills the Egg, and a 2/2 flying Dragon hatches.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Mountain'], battlefield: ['Nesting Dragon'], library: Array(8).fill('Mountain') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Mountain'], hand: ['Lightning Bolt'] } });
+  await t.act('playLand("Mountain")');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Dragon Egg Token')`, 'the Egg');
+  { const st = await t.raw(); const egg = st.playerBattlefield.find(c => c.name === 'Dragon Egg Token');
+    await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:${JSON.stringify(st.aiHand[0].instanceId)},targetCardId:${JSON.stringify(egg.instanceId)}}])`); }
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Dragon Token')`, 'the Dragon');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.name === 'Dragon Egg Token'), 'the Egg is gone');
+  await shot('498-nesting-dragon');
+  console.log("PASS 498a: Nesting Dragon — the human's Mountain makes a Dragon Egg; it dies to AI's Lightning Bolt and a 2/2 flying Dragon hatches.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

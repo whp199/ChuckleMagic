@@ -5,6 +5,14 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.89.0: cluster 498 — A quote inside a quote
+(2026-10-22).** [The milestone](milestones/edhrec-nesting-498.md): Nesting
+Dragon's Dragon Eggs make a 2/2 flying Dragon with firebreathing when they
+die. Top 3,000 unchanged; top 5,000 4,550 → 4,551 and 9,215 → 9,216. 17,522
+passing tests plus one expected failure across 1,055 files; the browser drive
+and a four-seat Practice game (178 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.90.0.
+
 **Development checkpoint after 0.89.0: cluster 497 — A loyalty counter for
 each Garruk (2026-10-22).** [The milestone](milestones/edhrec-garruk-497.md):
 Garruk, Cursed Huntsman's Wolves put a loyalty counter on each Garruk their

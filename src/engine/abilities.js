@@ -1710,6 +1710,12 @@ export const parseTokenSpec = (sentence) => {
   // "{T}: Add {G}."" (Freyalise): the quote is the token's own printed line,
   // beside its keywords, so the bus and the mana solver read it as they read
   // any card, and a copy of the token has it too.
+  // EDHREC cluster 498 — a quote inside a quote is printed with single marks
+  // (Nesting Dragon's Egg: "… create a 2/2 red Dragon creature token with
+  // flying and '{R}: This token gets +1/+0 until end of turn.'"): the inner
+  // token reads it as the double-quoted line it is.
+  { const single = text.replace(/[‘’]/g, "'").match(/^(create (?:a|an|one|two|three|\d+) (?:(?!\bwith\b).)+? tokens?) with (?:([^'"]+?),? and )?'([^"]+)'\.?$/i);
+    if (single && /[.:]$/.test(single[3].trim().replace(/\.$/, '.')) && !single[3].includes("'")) return parseTokenSpec(`${single[1]} with ${single[2] ? `${single[2]} and ` : ''}"${single[3]}"`); }
   {
     const quoted = text.replace(/[“”]/g, '"').match(/^(create (?:a|an|one|two|three|four|five|\d+|X) (?:(?!\bwith\b).)+? tokens?) with (?:(.+?),? and )?"([^"]+)"\.?$/i);
     // A quote this reader does not serve falls through to the older shapes
@@ -1719,7 +1725,8 @@ export const parseTokenSpec = (sentence) => {
       if (!inner || inner.kind !== 'token' || inner.rulesText || inner.power === 'X') return null;
       const keywords = String(inner.keywords || '').trim();
       return { ...inner, keywords: '',
-        rulesText: [keywords && keywords[0].toUpperCase() + keywords.slice(1), quoted[3].trim().replace(/\.?$/, '.')].filter(Boolean).join('\n') };
+        // EDHREC cluster 498 — a line ending in an inner quote keeps its own end.
+        rulesText: [keywords && keywords[0].toUpperCase() + keywords.slice(1), /'$/.test(quoted[3].trim()) ? quoted[3].trim() : quoted[3].trim().replace(/\.?$/, '.')].filter(Boolean).join('\n') };
     }
   }
   // EDHREC cluster 284 — and beside keywords (The Raven Man's Bird "with
