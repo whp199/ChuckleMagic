@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.90.0: cluster 500 — Cheaper and uncounterable
+at five (2026-10-22).** [The milestone](milestones/edhrec-thryx-500.md):
+Thryx, the Sudden Storm makes its controller's spells of mana value 5 or
+greater cost {1} less and uncounterable, and Privileged Position's hybrid
+reminder is read as the fact it is. Top 3,000 unchanged; top 5,000 4,551 →
+4,552 and 9,217 → 9,218. 17,537 passing tests plus one expected failure across
+1,057 files; the browser drive and a four-seat Practice game (189 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 501.
+
 **Development checkpoint after 0.90.0: cluster 499 — Back into the library
 from the graveyard (2026-10-22).**
 [The milestone](milestones/edhrec-kogla-499.md): Kogla and Yidaro shuffles

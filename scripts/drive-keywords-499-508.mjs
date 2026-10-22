@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster499';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499'] });
+const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // A hand card's own button (channel and its kind): the card clicked, then its button.
 const handButton = async name => {
@@ -33,5 +33,17 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.deepEqual([s.playerGraveyard.length, s.playerHand.length, s.playerLibrary.length], [0, 1, 8], 'shuffled back, one drawn');
   console.log("PASS 499a: Kogla and Yidaro — discarded, it destroys AI's Sol Ring, is shuffled back into the human's library, and they draw a card.");
+
+  // 500a — Thryx, the Sudden Storm: the human casts Craw Wurm (mana value 6)
+  // with five mana.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Craw Wurm'], battlefield: ['Thryx, the Sudden Storm'], mana: { G: 2, C: 3 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Craw Wurm')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Craw Wurm')`, 'the Wurm');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerManaPool.G, s.playerManaPool.C], [0, 0], 'five mana paid for a six-mana creature');
+  await shot('500-thryx');
+  console.log('PASS 500a: Thryx, the Sudden Storm — the human casts Craw Wurm, mana value 6, for five mana.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

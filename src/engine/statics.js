@@ -4477,6 +4477,9 @@ export const spellCostClauseOf = (line) => {
   const turnGated = String(line || '').trim().replace(/\.$/, '').match(/^(.+? cast) during your turn( cost \{\d+\} (?:less|more) to cast)$/i);
   if (turnGated) { const inner = spellCostClauseOf(`${turnGated[1]}${turnGated[2]}`); return inner ? { ...inner, ownTurn: true } : null; }
   const t = String(line || '').trim().replace(/\.$/, '');
+  // EDHREC cluster 500 — Thryx: the discount, beside its can't-be-countered half.
+  const shielded = t.match(/^(spells you cast with mana value \d+ or greater cost \{\d+\} less to cast) and can'?t be countered$/i);
+  if (shielded) return spellCostClauseOf(shielded[1]);
   const m = t.match(/^(?:(.+?) )?spells (you|your opponents) cast( from (?:your graveyard|graveyards)(?: or from exile)?| from exile)?( with mana value (\d+) or (greater|less))? cost \{(\d+)\} (less|more) to cast$/i);
   if (m) {
     const types = m[1] ? m[1].toLowerCase().split(/,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+/).map(w => w.trim()).filter(Boolean) : [];

@@ -16,6 +16,11 @@ export const uncounterableSpellsOf = (sentence) => {
   if (/^spells can'?t be countered$/i.test(s)) return { types: null, everyone: true };
   // EDHREC cluster 389 — Spider-Punk: every spell and every ability.
   if (/^spells and abilities can'?t be countered$/i.test(s)) return { types: null, everyone: true, abilities: true };
+  // EDHREC cluster 500 — Thryx, the Sudden Storm: "Spells you cast with mana
+  // value 5 or greater cost {1} less to cast and can't be countered" — the
+  // shield half, for its controller's spells of that mana value.
+  const big = s.match(/^spells you cast with mana value (\d+) or greater cost \{\d+\} less to cast and can'?t be countered$/i);
+  if (big) return { types: null, mvMin: Number(big[1]) };
   const m = s.match(/^(?:(.+?)\s+)?spells you control can'?t be countered$/i);
   if (!m) return null;
   if (!m[1]) return { types: null };

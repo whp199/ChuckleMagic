@@ -11,6 +11,7 @@
 import { zoneKey, seatsOf } from './seats';
 import { computeStatics, staticClauses, hasLostAllAbilities } from './statics';
 import { uncounterableSpellsOf, printedCantBeCountered, uncounterableTypesMatch } from './uncounterableShape';
+import { spellManaValue } from './delayedMana';
 import { cardColors } from './colors';
 
 export const spellCantBeCountered = (state, item) => {
@@ -42,6 +43,8 @@ export const spellCantBeCountered = (state, item) => {
     if (!source || source.phasedOut) continue;
     const grant = staticClauses(source).map(uncounterableSpellsOf).find(Boolean);
     if (!grant || (side !== seat && !grant.everyone) || !uncounterableTypesMatch(grant.types, card.typeLine, cardColors(card))) continue;
+    // EDHREC cluster 500 — Thryx: only a spell of that mana value or greater.
+    if (grant.mvMin != null && spellManaValue(card) < grant.mvMin) continue;
     if (statics === null) statics = computeStatics(state);
     if (hasLostAllAbilities(statics, source)) continue;
     return { source: source.name, reason: 'static' };

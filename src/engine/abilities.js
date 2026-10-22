@@ -14442,7 +14442,10 @@ const classifyClause = (clause, card, index) => {
   // the cost, served by the solver, not an effect of the spell.
   // EDHREC cluster 314 — and the twobrid one ("{2/B} can be paid with any two
   // mana or with {B}. This card's mana value is 6.", Beseech the Queen).
-  if (/^\{[WUBRG]\/P\} can be paid with either \{[WUBRG]\} or 2 life\.?$/i.test(clause) ||
+  // EDHREC cluster 500 — and the hybrid one ("{G/W} can be paid with either
+  // {G} or {W}.", Privileged Position): the solver pays either colour.
+  if (/^\{([WUBRG])\/([WUBRG])\} can be paid with either \{\1\} or \{\2\}\.?$/i.test(clause) ||
+      /^\{[WUBRG]\/P\} can be paid with either \{[WUBRG]\} or 2 life\.?$/i.test(clause) ||
       /^\{2\/[WUBRG]\} can be paid with any two mana or with \{[WUBRG]\}\. This card['’]s mana value is \d+\.?$/i.test(clause)) {
     return { ...base, kind: 'property', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
