@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.91.0: cluster 510 — Lands for lands
+(2026-10-22).** [The milestone](milestones/edhrec-scapeshift-510.md):
+Scapeshift sacrifices any number of its caster's lands and puts that many land
+cards from the library onto the battlefield tapped, and Planar Engineering
+sacrifices two lands for four basic lands, tapped. Top 3,000 2,854 → 2,855
+executable, 5,641 → 5,642 served rows; top 5,000 4,559 → 4,561 and 9,228 →
+9,230. 17,612 passing tests plus one expected failure across 1,067 files; the
+browser drive and a four-seat Practice game (235 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 511.
+
 **Development checkpoint after 0.91.0: cluster 509 — Choose one: the fight
 (2026-10-22).** [The milestone](milestones/edhrec-bushwhack-509.md): Bushwhack
 and Decisive Denial let their caster choose the fight mode, aimed as the spell

@@ -264,6 +264,7 @@ import { resolveEachPlayerCounters } from './eachPlayerCounters';
 import { resolveTypeBidding } from './typeBidding';
 import { resolveDistinctReturn } from './distinctReturn';
 import { resolveGraveyardShuffle, graveyardShuffleSpec } from './graveyardShuffle';
+import { landSacrificeChoice } from './landSacrificeSearch';
 import { resolveTapOrSacrifice } from './tapOrSacrifice';
 import { keywordChoiceShape, keywordChoiceRecipients, policyKeyword, keywordGrantMutations } from './keywordChoice';
 import {orderNewControllerTriggers} from './triggerOrder';
@@ -7715,6 +7716,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // EDHREC cluster 229 — an ability's X rides the stack item (Tezzeret the Seeker's −X).
         ? Math.max(0,paid[0].manaValue + spec.filter.mvFromSacrifice) : Math.max(0,Number(card.isAbility ? item.xValue : card.xValue)||0)}};
     }
+    // EDHREC cluster 510 — the spell's own lands sacrificed before its search
+    // (Planar Engineering, Scapeshift; engine/landSacrificeSearch.js): chosen
+    // now, sacrificed as the search's first pre-atoms. Scapeshift's "that
+    // many" is how many went; none went is a search for none, then the shuffle.
+    let landSacrifice = [];
+    if (spec?.sacrificeFirst) {
+      const chosen = landSacrificeChoice(state, item, controller, { ...spec.sacrificeFirst, searchFilter: spec.filter });
+      if (chosen.state) return { handled: true, state: chosen.state };
+      landSacrifice = chosen.mutations;
+      if (spec.amount === 'thatMany' && !chosen.ids.length) return { handled: true, state: applyMutations(popStack(state),
+        [...landSacrifice, { type: 'LIBRARY_SEARCHED', controller }, { type: 'SHUFFLE_LIBRARY', controller }], controller, { ...ctx, resolvingCard: card }) };
+      if (spec.amount === 'thatMany') spec = { ...spec, amount: chosen.ids.length };
+    }
     // EDHREC cluster 166 — "up to that many" (The Earth King): the count the
     // trigger's event carried; none carried is no search.
     if (spec?.amount === 'thatMany') {
@@ -7806,7 +7820,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // EDHREC cluster 421 — a self-sacrifice names the permanent, not the
       // ability on the stack (Defense of the Heart).
       const selfSacrifice = (card.isTrigger || card.isAbility) && riderEffects.some(e => e.kind === 'sacrificeSelf');
-      const riderMutations = riderEffects.length > 0
+      const riderOwn = riderEffects.length > 0
         ? toMutations({ effects: riderEffects }, { controller, sourceCard: selfSacrifice ? card.originalCard || card : card, targetId, state })
         : [];
       // The 0.4.2 Y9 rule as code: a rider this rung CLAIMED must actually
@@ -7818,7 +7832,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // rider that failed; the removal riders still must have emitted.
       // EDHREC cluster 264 — nor is an "up to one" rider left without a target.
       // EDHREC cluster 421 — nor a self-sacrifice whose source is already gone.
-      if (riderEffects.some(e => e.kind !== 'massGrant' && e.kind !== 'sacrificeSelf' && !(e.targetMin === 0 && !targetId)) && riderMutations.length === 0) return { handled: false };
+      if (riderEffects.some(e => e.kind !== 'massGrant' && e.kind !== 'sacrificeSelf' && !(e.targetMin === 0 && !targetId)) && riderOwn.length === 0) return { handled: false };
+      // EDHREC cluster 510 — the sacrificed lands go first.
+      const riderMutations = [...landSacrifice, ...riderOwn];
 
       const sourceName = card.originalCard?.name || card.name;
       // EDHREC cluster 107 — Wishclaw Talisman's hand-over: the opponent who

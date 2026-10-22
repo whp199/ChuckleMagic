@@ -4708,6 +4708,13 @@ const EFFECT_TEMPLATES = [
     re: /^sacrifice (one|two|three|\d+) (land|creature|artifact|enchantment|permanent)s?\.?$/i,
     build:m=>({kind:'keepSacrifice',sacrifice:toCount(m[1]),filter:m[2].toLowerCase(),scope:'own'})
   },
+  // EDHREC cluster 510 — "Sacrifice any number of lands" (Scapeshift): its
+  // controller's own, as many as they choose. Served only before the search
+  // whose "that many" counts them (soleSearchSpec); anywhere else it refuses.
+  {
+    re: /^sacrifice any number of lands\.?$/i,
+    build:()=>({kind:'keepSacrifice',sacrifice:'any',filter:'land',scope:'own'})
+  },
   // EDHREC cluster 179 — "sacrifice another permanent" (Korvold, Fae-Cursed
   // King), "sacrifice a creature other than this creature" and the bare
   // "sacrifice a creature": one of its controller's own, never the source
@@ -8048,7 +8055,16 @@ export const soleSearchSpec = (abilities) => {
   if (insteads.length > 1 || insteads.some(e => all.indexOf(e) < all.indexOf(searches[0]))) return null;
   // EDHREC cluster 421 — a self-sacrifice is a rider only before the search.
   if (all.some((e, i) => e.kind === 'sacrificeSelf' && i > all.indexOf(searches[0]))) return null;
-  const others = all.filter(e => e.kind !== 'search' && e.kind !== 'shuffle' && e.kind !== 'searchInstead' && !afterSearchEffects.includes(e));
+  // EDHREC cluster 510 — a SPELL's own sacrifice of lands printed before its
+  // search of its caster's library (Planar Engineering's two, Scapeshift's
+  // any number): chosen as the spell resolves and sacrificed first by the
+  // rung (engine/landSacrificeSearch.js). Any other sacrifice refuses.
+  const ks = all.find(e => e.kind === 'keepSacrifice');
+  if (ks && (all.filter(e => e.kind === 'keepSacrifice').length > 1 || abilities.length !== 1 || abilities[0].kind !== 'spell' ||
+    all.indexOf(ks) > all.indexOf(searches[0]) || searches[0].who || searches[0].library || ks.scope !== 'own' || ks.filter !== 'land' ||
+    !(ks.sacrifice === 'any' || (Number.isInteger(ks.sacrifice) && ks.sacrifice >= 1)) ||
+    Object.keys(ks).some(k => !['kind', 'sacrifice', 'filter', 'scope', 'raw'].includes(k)))) return null;
+  const others = all.filter(e => e.kind !== 'search' && e.kind !== 'shuffle' && e.kind !== 'searchInstead' && !afterSearchEffects.includes(e) && e !== ks);
   // EDHREC cluster 139 — a mass exile is a rider only of the per-seat search
   // it sizes (Winds of Abandon overloaded, Settle the Wreckage).
   if (others.some(e => !SERVICEABLE_SEARCH_RIDERS.has(e.kind) && !(e.kind === 'wipe' && e.exile && searches[0].who === 'casualtyControllers'))) return null;
@@ -8061,6 +8077,7 @@ export const soleSearchSpec = (abilities) => {
     .reduce((n, e) => n + Math.abs(e.amount), 0);
   const riderEffects = others.filter(e => e.kind !== 'life');
   return { ...searches[0], lifeCost, riderEffects, ...(afterSearchEffects.length ? {afterSearchEffects} : {}),
+    ...(ks ? { sacrificeFirst: { count: ks.sacrifice, filter: 'land' } } : {}),
     ...(insteads.length ? { insteadIf: { condition: insteads[0].condition, spec: insteads[0].spec } } : {}) };
 };
 
@@ -17462,6 +17479,9 @@ export const compiledSpellEffects = (card) => {
   // for nothing. If the search rung will not take it, nobody may.
   const hasSearch = abilities.some(a => (a.effects || []).some(e => e.kind === 'search'));
   if (hasSearch && !soleSearchSpec(abilities)) return [];
+  // EDHREC cluster 510 — and after its caster's own sacrifice of lands
+  // (Planar Engineering, Scapeshift), which the search rung asks and applies.
+  if (hasSearch && soleSearchSpec(abilities).sacrificeFirst) return abilities;
 
   // 0.4.3 Z3 — identical rule for the reorder atom, and it is worth spelling
   // out because the failure is subtler than the tutor's. Ponder is
@@ -18441,7 +18461,7 @@ export const isTransformRider = m => m?.type === 'TRANSFORM' && typeof m.cardId 
 // and The Gitrog Monster): the walk's sacrifice, the draw as its `after`.
 export const ownSacrificeThenDrawShape = (ability) => {
   const effects = ability?.effects || [];
-  if (effects.length < 2 || effects[0].kind !== 'keepSacrifice' || effects[0].scope !== 'own') return null;
+  if (effects.length < 2 || effects[0].kind !== 'keepSacrifice' || effects[0].scope !== 'own' || effects[0].sacrifice === 'any') return null;
   const post = effects.slice(1);
   // EDHREC cluster 490 — or a plain token (Palani's Hatcher's Dinosaur).
   return post.every(e => (e.kind === 'draw' && Number.isInteger(e.amount) && (!e.who || e.who === 'you')) ||
@@ -18463,7 +18483,8 @@ export const isOwnTokenRider = m => m?.type === 'CREATE_TOKEN' && typeof m.contr
 
 export const soleKeepSacrifice = (ability) => {
   const effects = ability?.effects || [];
-  if (effects.length !== 1 || effects[0].kind !== 'keepSacrifice') return null;
+  // EDHREC cluster 510 — never "any number of lands": only the search rung serves it.
+  if (effects.length !== 1 || effects[0].kind !== 'keepSacrifice' || effects[0].sacrifice === 'any') return null;
   return effects[0];
 };
 
