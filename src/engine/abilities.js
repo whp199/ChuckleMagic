@@ -9807,6 +9807,11 @@ const parseSentence = (sentence, depth = 0) => {
   { const own = sentence.trim().match(/^sacrifice an? (land|creature|artifact|enchantment)(?: or (land|creature|artifact|enchantment))?, then draw (a card|two cards)\.?$/i);
     if (own) return [{ kind: 'keepSacrifice', sacrifice: 1, filter: own[2] ? `${own[1].toLowerCase()} or ${own[2].toLowerCase()}` : own[1].toLowerCase(), scope: 'own', raw: sentence },
       { kind: 'draw', amount: /^two/i.test(own[3]) ? 2 : 1, who: 'you', raw: sentence }]; }
+  // EDHREC cluster 499 — Kogla and Yidaro's discarded card: "Shuffle this
+  // card into your library from your graveyard, then draw a card" — shuffled
+  // only while it is still in its owner's graveyard; the draw either way.
+  if (/^shuffle this card into your library from your graveyard, then draw a card\.?$/i.test(sentence.trim()))
+    return [{ kind: 'shuffleSelfIntoLibrary', nameRef: 'this card', fromGraveyard: true, raw: sentence }, { kind: 'draw', amount: 1, who: 'you', raw: sentence }];
   // EDHREC cluster 495 — Marauding Raptor: "If a Dinosaur is dealt damage
   // this way, this creature gets +2/+0 until end of turn." Read live, after
   // the damage before it: the creature it entered as, of the type, and dealt
@@ -22818,6 +22823,8 @@ export const toMutations = (ability, ctx = {}) => {
       case 'shuffleSelfIntoLibrary': {
         if (!sourceCard?.instanceId) break;
         const ownerSide = asSeat(sourceCard.owner, controller);
+        // EDHREC cluster 499 — "from your graveyard": only while it is there.
+        if (e.fromGraveyard && !(state?.[zoneKey(ownerSide, 'Graveyard')] || []).some(c => c.instanceId === sourceCard.instanceId)) break;
         out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'library' });
         out.push({ type: 'SHUFFLE_LIBRARY', controller: ownerSide });
         break;

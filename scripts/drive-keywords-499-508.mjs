@@ -1,0 +1,37 @@
+// The top-5,000 dead rows through the table (EDHREC clusters 499–508).
+import assert from 'node:assert/strict';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { openTable } from './lib/table-drive.mjs';
+const OUT = process.env.DRIVE_OUT || 'output/cluster499';
+await mkdir(OUT, { recursive: true });
+const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499'] });
+const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+// A hand card's own button (channel and its kind): the card clicked, then its button.
+const handButton = async name => {
+  const id = await t.cdp.evaluate(`return window.__chuckle.state.playerHand.find(c=>c.name===${JSON.stringify(name)})?.instanceId;`);
+  assert.ok(id, `${name} is in hand`);
+  await t.cdp.until(`return [...document.querySelectorAll('.mtg-card-container')].some(c=>c.textContent.includes(${JSON.stringify(name)}));`, 5000, `the hand card ${name}`);
+  await t.cdp.evaluate(`[...document.querySelectorAll('.mtg-card-container')].find(c=>c.textContent.includes(${JSON.stringify(name)})).click();`);
+  await t.cdp.until(`return !!document.getElementById('btn-cycle-${id}');`, 5000, `the hand button for ${name}`);
+  await t.sleep(350);
+  return t.cdp.evaluate(`const b=document.getElementById('btn-cycle-${id}');const title=b.getAttribute('title');b.click();return title;`);
+};
+try {
+  await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  let s;
+
+  // 499a — Kogla and Yidaro: the human pays {2}{R}{G} and discards it,
+  // destroys AI's Sol Ring, shuffles it back from their graveyard and draws.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Kogla and Yidaro'], battlefield: [], mana: { R: 1, G: 1, C: 2 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Sol Ring'] } });
+  await handButton('Kogla and Yidaro');
+  await t.progress(`p?.kind==='targeting'||p?.kind==='zoneTarget'||!!window.__chuckleFlags?.targeting`, 'the target');
+  await shot('499-kogla');
+  await t.aimAt('Sol Ring', 'ai');
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Sol Ring')`, 'the destroy');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerGraveyard.length, s.playerHand.length, s.playerLibrary.length], [0, 1, 8], 'shuffled back, one drawn');
+  console.log("PASS 499a: Kogla and Yidaro — discarded, it destroys AI's Sol Ring, is shuffled back into the human's library, and they draw a card.");
+
+} catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

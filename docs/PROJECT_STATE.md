@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.90.0: cluster 499 — Back into the library
+from the graveyard (2026-10-22).**
+[The milestone](milestones/edhrec-kogla-499.md): Kogla and Yidaro shuffles
+itself from the graveyard into its owner's library after its discard ability,
+then its owner draws. Top 3,000 5,639 → 5,640 served rows (2,853 executable,
+unchanged); top 5,000 9,216 → 9,217 served rows (4,551 executable, unchanged).
+17,532 passing tests plus one expected failure across 1,056 files; the browser
+drive and a four-seat Practice game (188 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 500.
+
 **Release 0.90.0 — Hatchers and Huntsmen (2026-10-22).** [The release
 notes](milestones/hatchers-and-huntsmen-0900.md): clusters 489 (pain for all),
 490 (an Egg for a Dinosaur), 491 (toughness drawn, power discarded), 492
