@@ -220,7 +220,7 @@ import {
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs, modeSlotSpec,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, chosenColorProtectionWithRiders, soleMassChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
-  soleKeepSacrifice, ownSacrificeThenDrawShape, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
+  soleKeepSacrifice, ownSacrificeThenDrawShape, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, edictThenTokenShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
@@ -5048,6 +5048,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (thenDiscard) {
       ksAbility = { ...compiledSpellEffects(card)[0], effects: [thenDiscard.edict] };
       after = toMutations({ effects: thenDiscard.post }, { controller, sourceCard: card, state });
+    }
+    // EDHREC cluster 515 — Cornered by Black Mages: the target opponent's
+    // sacrifice, then its caster's Wizard, made with or without a casualty.
+    // An illegal target has already countered the whole spell (CR 608.2b).
+    const thenToken = !ksAbility && !card.isAbility && !card.isTrigger && compiledSpellEffects(card).length === 1 ? edictThenTokenShape(compiledSpellEffects(card)[0]) : null;
+    if (thenToken) {
+      ksAbility = { ...compiledSpellEffects(card)[0], effects: [thenToken.edict] };
+      after = toMutations({ effects: thenToken.post }, { controller, sourceCard: card, state });
     }
     const walked = ksAbility ? keepSacrificeSpellArm({ state: edictState, card, controller, ctx, popStack, ksAbility, after, item }) : null;
     if (walked) return walked;

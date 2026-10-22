@@ -17649,6 +17649,11 @@ export const compiledSpellEffects = (card) => {
   // EDHREC cluster 155 — and after an untargeted effect (Crackling Doom);
   // the survivor wipes (Single Combat) escape for their rung.
   if (abilities.length === 1 && (edictAfterEffectsShape(abilities[0]) || edictThenDiscardShape(abilities[0]) || survivorWipeShape(abilities[0]))) return abilities;
+  // EDHREC cluster 515 — and a targeted edict with its caster's token after
+  // it (Cornered by Black Mages): its two paragraphs read as one ability.
+  { const folded = abilities.length === 2 && soleKeepSacrifice(abilities[0]) && abilities[1].effects?.length === 1
+      ? [{ ...abilities[0], effects: [...abilities[0].effects, abilities[1].effects[0]] }] : abilities;
+    if (folded.length === 1 && edictThenTokenShape(folded[0])) return folded; }
   // EDHREC cluster 59 — the hand-to-battlefield put SPELL (Through the
   // Breach) escapes for the put rung, which asks or answers which card and
   // hands the riders to the entry; cluster 60 — a typed graveyard exile with
@@ -18537,6 +18542,8 @@ export const isOwnTokenRider = m => m?.type === 'CREATE_TOKEN' && typeof m.contr
   typeof m.name === 'string' && m.name.length <= 60 && typeof m.typeLine === 'string' && m.typeLine.length <= 80 &&
   Number.isInteger(m.power) && m.power >= 0 && m.power <= 20 && Number.isInteger(m.toughness) && m.toughness >= 0 && m.toughness <= 20 &&
   (m.keywords === undefined || (Array.isArray(m.keywords) && m.keywords.every(k => typeof k === 'string'))) &&
+  // EDHREC cluster 515 — and a quoted ability is a short line of text (Cornered by Black Mages' Wizard).
+  (m.rulesText === undefined || (typeof m.rulesText === 'string' && m.rulesText.length <= 200)) &&
   Object.keys(m).every(k => ['type', 'controller', 'name', 'typeLine', 'power', 'toughness', 'color', 'amount', 'rulesText', 'custom', 'keywords'].includes(k));
 
 export const soleKeepSacrifice = (ability) => {
@@ -18573,6 +18580,22 @@ export const edictThenDiscardShape = (ability) => {
   const eachDiscard = e => e.kind === 'discard' && e.who === 'opponent' && e.scope === 'each' && Number.isFinite(e.amount);
   return post.every(e => eachDiscard(e) || (e.kind === 'conditional' && e.condition?.filter && !e.condition.kind && (e.then || []).length && e.then.every(eachDiscard)))
     ? { edict, post } : null;
+};
+
+// EDHREC cluster 515 — a targeted edict, then its caster's plain creature
+// token (Cornered by Black Mages: "Target opponent sacrifices a creature of
+// their choice. Create a 0/1 black Wizard creature token with …"): the
+// edict's walk, the token its `after`, made whether or not anything was
+// sacrificed. The token's quoted ability is its own rules text. Only a token
+// the request's rider check takes (isOwnTokenRider), so the table's two-seat
+// completion never drops it.
+const EDICT_TOKEN_KEYS = ['kind', 'amount', 'subtype', 'color', 'power', 'toughness', 'keywords', 'rulesText', 'raw'];
+export const edictThenTokenShape = (ability) => {
+  const [edict, ...post] = ability?.effects || [];
+  if (!post.length || edict?.kind !== 'keepSacrifice' || !edict.targetPlayer || !Number.isInteger(edict.sacrifice) || edict.scope) return null;
+  if (!post.every(e => e.kind === 'token' && e.amount === 1 && Number.isInteger(e.power) && Number.isInteger(e.toughness) &&
+    Object.keys(e).every(k => EDICT_TOKEN_KEYS.includes(k)))) return null;
+  return toMutations({ effects: post }, { controller: 'player' }).every(isOwnTokenRider) ? { edict, post } : null;
 };
 
 export const edictAfterEffectsShape = (ability) => {

@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.91.0: cluster 515 — An edict, then a Wizard
+(2026-10-22).** [The milestone](milestones/edhrec-mages-515.md): Cornered by
+Black Mages makes its target opponent sacrifice a creature of their choice,
+then gives its caster a 0/1 Wizard that deals 1 damage to each opponent
+whenever they cast a noncreature spell. Top 3,000 unchanged; top 5,000 4,564 →
+4,565 and 9,235 → 9,236. 17,671 passing tests plus one expected failure across
+1,072 files; the browser drive and a four-seat Practice game (145 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 516.
+
 **Development checkpoint after 0.91.0: cluster 514 — Any graveyard, any player
 (2026-10-22).** [The milestone](milestones/edhrec-naya-514.md): Naya Charm
 deals 3 damage to a creature, returns a card from any graveyard to its owner's

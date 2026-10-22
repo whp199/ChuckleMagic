@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster509';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513', 'edhrec-naya-514'] });
+const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513', 'edhrec-naya-514', 'edhrec-mages-515'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -175,6 +175,31 @@ try {
     assert.deepEqual([s.aiGraveyard.length, s.ai2Graveyard.length, s.ai3Graveyard.map(c => c.name), s.aiExile.map(c => c.name), s.ai2Exile.map(c => c.name)],
       [0, 0, ['Craw Wurm'], ['Lightning Bolt'], ['Divination']], 'the two graveyards chosen');
     console.log("PASS 514c: Thraben Charm — the human names AI and AI2; their graveyards are exiled and AI3's stays.");
+  }
+
+  // 515a — Cornered by Black Mages: the human is offered only the opponents,
+  // aims it at AI, which gives up Grizzly Bears and keeps Craw Wurm; the
+  // human's 0/1 Wizard then deals 1 damage to each opponent for Night's Whisper.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Cornered by Black Mages', "Night's Whisper"], battlefield: [], mana: { B: 5 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Craw Wurm'] } });
+    await t.act("cast('Cornered by Black Mages')");
+    await t.progress(`p?.kind==='castModalChoice'`, 'the target opponent');
+    const offered = await t.cdp.evaluate(`return [...document.querySelectorAll('[role="dialog"] button')].map(b=>b.textContent.trim()).filter(x=>/^Target /.test(x));`);
+    assert.ok(offered.length === 3 && !offered.some(x => /^Target you$/i.test(x)), `only the three opponents: ${offered.join(' | ')}`);
+    await shot('515-mages');
+    await t.act('chooseModes(0)');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Cornered by Black Mages')`, 'the edict and the Wizard');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name), s.playerBattlefield.map(c => c.name)],
+      [['Craw Wurm'], ['Grizzly Bears'], ['Wizard Token']], 'AI gives up the Bears; the human gets the Wizard');
+    const lives = ['player', 'ai', 'ai2', 'ai3'].map(x => s[x + 'Life']);
+    await t.act(`cast(${JSON.stringify("Night's Whisper")})`);
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==="Night's Whisper")`, "Night's Whisper and the Wizard's trigger");
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual(['player', 'ai', 'ai2', 'ai3'].map(x => s[x + 'Life']), lives.map((n, i) => n - (i === 0 ? 2 : 1)), 'each opponent takes 1');
+    console.log("PASS 515a: Cornered by Black Mages — the human aims it at AI, which sacrifices Grizzly Bears and keeps Craw Wurm; the human's Wizard deals 1 damage to each opponent for Night's Whisper.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
