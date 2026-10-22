@@ -1385,6 +1385,11 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      (EDHREC cluster 182), the compiled atom's emission.
       //   LOCK_OPPONENTS_LIFE_GAIN  Roiling Vortex: the opponents can't gain
       //                      life this turn (EDHREC cluster 186).
+      //   LOCK_GAME_RESULT_THIS_TURN  Angel's Grace: its controller can't lose
+      //                      and their opponents can't win this turn (EDHREC
+      //                      cluster 527), the compiled atom's emission.
+      //   FLOOR_DAMAGE_LIFE_THIS_TURN  Angel's Grace: damage stops that
+      //                      player's life total at 1 this turn, the same.
       //   ADD_END_STEP       turn structure is the engine's alone (0.7.19,
       //                      Y'shtola's named registry entry emits it); a
       //                      model minting extra steps would let one bad

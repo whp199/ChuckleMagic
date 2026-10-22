@@ -688,6 +688,9 @@ export const clearCleanupEffects = (state) => {
   delete updatedState.noAttacksThisTurn;
   delete updatedState.hexproofStrippedBy;
   delete updatedState.lifeGainLocksThisTurn;
+  // EDHREC cluster 527 — Angel's Grace's "this turn" and "until end of turn".
+  delete updatedState.gameResultLocksThisTurn;
+  delete updatedState.lifeFloorsThisTurn;
   // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
   if(state.castLocksUntil?.length)updatedState.castLocksUntil=expireCastLocks(state.castLocksUntil,state.activePlayer,turnOrdinal(state));
   // EDHREC cluster 505 — Reflector Mage's lock ends as its controller's next turn begins.
@@ -847,6 +850,9 @@ export const progressPhase = (state) => {
     delete updatedState.noAttacksThisTurn;
     delete updatedState.hexproofStrippedBy;
     delete updatedState.lifeGainLocksThisTurn;
+    // EDHREC cluster 527 — Angel's Grace's "this turn" and "until end of turn".
+    delete updatedState.gameResultLocksThisTurn;
+    delete updatedState.lifeFloorsThisTurn;
     // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
     if (state.castLocksUntil?.length) updatedState.castLocksUntil = expireCastLocks(state.castLocksUntil, state.activePlayer, turnOrdinal(state));
     // EDHREC cluster 505 — Reflector Mage's lock ends as its controller's next turn begins.

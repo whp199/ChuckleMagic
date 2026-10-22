@@ -69,7 +69,7 @@ import { escapeCostOf, impendingOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters, isOffspring } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource, opponentLandEntersTappedSource, landsEnterUntappedSource, graveyardLibraryEntryLock } from './statics';
 import {enteringCreatureTypeLine} from './continuousTypes';
-import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss, cantGainLife } from './lifeGain';
+import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss, cantGainLife, floorDamageLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch } from './events';
@@ -3314,6 +3314,22 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`${labelFor(seat)}'s opponents can't gain life this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
+        // EDHREC cluster 527 — Angel's Grace: its controller can't lose and
+        // their opponents can't win until the turn ends (winLossPrevention.js
+        // reads the record), and damage that would take that player's life
+        // total below 1 takes it to 1 (lifeGain.js floorDamageLoss).
+        case 'LOCK_GAME_RESULT_THIS_TURN': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          updated.gameResultLocksThisTurn = [...(updated.gameResultLocksThisTurn || []), { seat, source: mut.sourceName || null }];
+          logs.push(`${labelFor(seat)} can't lose the game and ${labelFor(seat)}'s opponents can't win the game this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
+        case 'FLOOR_DAMAGE_LIFE_THIS_TURN': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          updated.lifeFloorsThisTurn = [...(updated.lifeFloorsThisTurn || []), { seat, source: mut.sourceName || null }];
+          logs.push(`Until end of turn, damage can't reduce ${labelFor(seat)}'s life total below 1${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         // EDHREC cluster 182 — Nezahal: "Return it to the battlefield tapped
         // under its owner's control at the beginning of the next end step" —
         // the delayed-departure record the end step raises (returnFromExile).
@@ -3564,6 +3580,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             const doubledLoss = replaceLifeLoss(updated, side, -amount);
             applied = -doubledLoss.amount;
             logs.push(...doubledLoss.lines);
+            // EDHREC cluster 527 — damage's loss stops at 1 (Angel's Grace);
+            // the hit recorded above is the damage dealt, unchanged.
+            if (mut.isDamage === true) {
+              const floored = floorDamageLoss(updated, side, -applied);
+              applied = -floored.amount;
+              logs.push(...floored.lines);
+            }
           }
           updated[lifeKey] = (updated[lifeKey] || 0) + applied;
           // 0.6.7 M3 — how much life each side has LOST this turn.

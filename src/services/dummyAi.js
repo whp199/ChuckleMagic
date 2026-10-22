@@ -513,9 +513,31 @@ const kickedBoardAim = (state, card, kicked) => {
     .sort((a, b) => effectiveStats(state, b).power - effectiveStats(state, a).power || (b.cmc || 0) - (a.cmc || 0))[0]?.instanceId || null;
 };
 
+// EDHREC cluster 527 — Angel's Grace: spent by the response rung below only
+// when this seat would otherwise lose — an opposing spell or ability on top
+// that deals or drains at least its life (aimed at it, or at each opponent or
+// each player), or, once blocks are declared, unblocked attackers aimed at it
+// whose power reaches its life. Commander damage, poison and trample over a
+// blocker are not foreseen.
+const graceSpell = card => compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kind === 'gameResultLockThisTurn'));
+const graceThreat = (state) => {
+  const life = Number(state.aiLife) || 0, top = (state.stack || []).at(-1);
+  if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.countered) {
+    const rules = String(top.card?.rulesText || '');
+    const aimed = [top.targetCardId, ...(top.targetCardIds || [])].includes('ai') || /\beach (?:opponent|player)\b/i.test(rules);
+    const amount = Math.max(0, ...[...rules.matchAll(/\b(?:deals?|loses?) (\d+) (?:damage|life)\b/gi)].map(m => Number(m[1])));
+    if (aimed && amount > 0 && amount >= life) return true;
+  }
+  if (normalizeStep(state.currentPhase) !== 'declareBlockers' || !(state.blocksDeclared || state.blocksDeclaredBy?.ai)) return false;
+  const incoming = attackersAimedAt(state, 'ai').filter(c => !(c.blockedBy || []).length)
+    .reduce((n, c) => n + Math.max(0, Number(effectiveStats(state, c).power) || 0), 0);
+  return incoming > 0 && incoming >= life;
+};
+
 const heldForResponse = (card) => {
   const typeLine = (card?.typeLine || '').toLowerCase();
   if (!typeLine.includes('instant')) return false;
+  if (graceSpell(card)) return true;
   if (soleModalClause(card)?.modes.some(opponentImpulseChoice)) return false;
   // EDHREC cluster 521 — Commit's spell-or-permanent target answers a spell too.
   const fixed = fixedSpellTargetSpec(card);
@@ -2333,6 +2355,14 @@ export const generateDummyResponse = (gameState) => {
         }]
       };
     }
+  }
+
+  // EDHREC cluster 527 — Angel's Grace against what would be lethal (graceThreat above).
+  {
+    const grace = options.spells.find(({ card }) => graceSpell(card));
+    const choices = grace && !(gameState.gameResultLocksThisTurn || []).some(l => l.seat === 'ai') && graceThreat(gameState) ? responseCastChoices(gameState, grace.card) : null;
+    if (choices) return { thoughtProcess: `Casting ${grace.card.name} — this would be lethal.`, dialogue: '',
+      actions: [{ type: 'CAST_SPELL', cardId: grace.card.instanceId, ...faceOf(grace.card), ...choices }] };
   }
 
   // Graveyard removal can interrupt an opponent's announced recursion target.

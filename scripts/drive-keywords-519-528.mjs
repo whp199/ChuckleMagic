@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster519';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522', 'edhrec-exoskeleton-523', 'edhrec-weardown-524', 'edhrec-eiganjo-525', 'edhrec-pact-526'] });
+const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522', 'edhrec-exoskeleton-523', 'edhrec-weardown-524', 'edhrec-eiganjo-525', 'edhrec-pact-526', 'edhrec-grace-527'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -265,6 +265,31 @@ try {
     assert.deepEqual([s.aiHand.length - aiHand, aiLibrary - s.aiLibrary.length, aiLife - s.aiLife, s.playerHand.length, s.playerLife],
       [3, 3, 3, 0, 40], 'AI draws 3 and loses 3 (two Bears and the Changeling); the human neither draws nor loses');
     console.log("PASS 526a: Pact of the Serpent — the human aims it at AI and picks Bear from the type modal (AI's types first); with its Changeling Outcast counting beside two Grizzly Bears, AI draws 3 and loses 3 life.");
+  }
+
+  // 527a — Angel's Grace: at 5 life, attacked in AI's turn by Craw Wurm and
+  // Hill Giant, the human casts it after blocks (split second, nothing to
+  // answer); the 9 combat damage leaves them at 1 and they stay in the game.
+  {
+    const grace = "Angel's Grace";
+    await t.act('holdAi(true)');
+    await t.load({ hand: [grace], battlefield: [], mana: { W: 1 }, life: 5, library: Array(8).fill('Plains') },
+      { activePlayer: 'ai', priority: 'player', phase: 'declareBlockers', blocksDeclared: true, blocksDeclaredBy: { ai: true, ai2: true, ai3: true, player: true },
+        ai: { ...t.base.ai, battlefield: [{ name: 'Craw Wurm', attacking: 'player', tapped: true }, { name: 'Hill Giant', attacking: 'player', tapped: true }] } });
+    s = await t.raw();
+    assert.deepEqual([s.playerLife, s.aiBattlefield.filter(c => c.attacking === 'player' || c.attackingPlayer === 'player').length], [5, 2], '9 power attacks the human at 5');
+    await t.act(`cast(${JSON.stringify(grace)})`);
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name===${JSON.stringify(grace)}))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, "Angel's Grace resolves");
+    s = await t.raw(); t.noFallback(s);
+    const record = [{ seat: 'player', source: grace }];
+    assert.deepEqual([s.gameResultLocksThisTurn, s.lifeFloorsThisTurn, s.playerManaPool.W, s.playerLife], [record, record, 0, 5], 'both records for the turn, {W} paid');
+    assert.ok(s.logHistory.some(l => /PLAYER can't lose the game and PLAYER's opponents can't win the game this turn \("Angel's Grace"\)/.test(l)), 'the lock is logged');
+    await shot('527-grace');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.currentPhase==='main2'||s.activePlayer!=='ai')return true;if(p)return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, 30000, 'combat completes');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerLife, !!s.seats?.player?.eliminated, s.gameOver?.over || false], [1, false, false], 'the 9 damage leaves the human at 1, still playing');
+    assert.ok(s.logHistory.some(l => /Combat: \[Replacement\] "Angel's Grace": damage reduces PLAYER's life total to 1 instead of -4\./.test(l)), 'the floor is logged');
+    console.log("PASS 527a: Angel's Grace — at 5 life the human casts it against AI's attacking Craw Wurm and Hill Giant; the 9 combat damage reduces them to 1, and they can't lose the game this turn.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

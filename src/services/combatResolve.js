@@ -50,7 +50,7 @@ import { computeStatics } from '../engine/statics';
 import { hasKeywordWithStatics,normalizeCounters } from './rules';
 import { collectReplacements,replaceCounterAmount } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
-import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from '../engine/lifeGain';
+import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss, floorDamageLoss } from '../engine/lifeGain';
 import { ownerOf } from '../engine/ownership';
 import { damagePlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { isCombatStep, turnOrdinal } from '../engine/phases';
@@ -263,8 +263,11 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
       }
     }
     const lifeDamage=damageTaken[seat]-poisonTaken[seat];
-    const loss = replaceLifeLoss(prev, seat, lifeDamage);
-    if (loss.amount !== lifeDamage) logs.push(...loss.lines.map(l => `Combat: ${l}`));
+    const doubled = replaceLifeLoss(prev, seat, lifeDamage);
+    if (doubled.amount !== lifeDamage) logs.push(...doubled.lines.map(l => `Combat: ${l}`));
+    // EDHREC cluster 527 — and stops at 1 (Angel's Grace), the damage dealt unchanged.
+    const loss = floorDamageLoss(prev, seat, doubled.amount);
+    logs.push(...loss.lines.map(l => `Combat: ${l}`));
     lifeLossBySeat[seat] = isLifeLocked(prev, seat) ? 0 : loss.amount;
     let after = Math.max(0, before + gains[seat] - loss.amount);
     // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):

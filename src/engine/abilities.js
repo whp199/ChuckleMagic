@@ -9731,6 +9731,13 @@ const parseSentence = (sentence, depth = 0) => {
     return [{ kind: 'targetGrant', target: 'creature with defender', keywords: ['haste', 'attacksDespiteDefender', 'assignsByToughness'], protection: [], raw: sentence }];
   // EDHREC cluster 186 — Roiling Vortex: "Your opponents can't gain life this turn".
   if (/^your opponents can['’]t gain life this turn\.?$/i.test(sentence)) return [{ kind: 'lockOpponentsLifeGain', raw: sentence }];
+  // EDHREC cluster 527 — Angel's Grace: its two sentences, each a record for
+  // the turn (CR 514.2: "this turn" and "until end of turn" end together) —
+  // the game-result lock winLossPrevention.js reads, and the damage floor the
+  // two damage appliers read (lifeGain.js). Life LOSS is not damage: it still
+  // takes the total below 1, and the lock is what keeps the game going.
+  if (/^you can['’]t lose the game this turn and your opponents can['’]t win the game this turn\.?$/i.test(sentence)) return [{ kind: 'gameResultLockThisTurn', raw: sentence }];
+  if (/^until end of turn, damage that would reduce your life total to less than 1 reduces it to 1 instead\.?$/i.test(sentence)) return [{ kind: 'damageLifeFloorThisTurn', raw: sentence }];
   // EDHREC cluster 186 — Ainok Strike Leader: "Creature tokens you control gain
   // indestructible until end of turn".
   { const tokens = sentence.match(/^creature tokens you control gain (.+?) until end of turn\.?$/i);
@@ -22161,6 +22168,13 @@ export const toMutations = (ability, ctx = {}) => {
       // EDHREC cluster 186 — Roiling Vortex's lock, and Ainok Strike Leader's token grant.
       case 'lockOpponentsLifeGain':
         out.push({ type: 'LOCK_OPPONENTS_LIFE_GAIN', controller, sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 527 — Angel's Grace's two records for the turn.
+      case 'gameResultLockThisTurn':
+        out.push({ type: 'LOCK_GAME_RESULT_THIS_TURN', controller, sourceName: sourceCard?.name || null });
+        break;
+      case 'damageLifeFloorThisTurn':
+        out.push({ type: 'FLOOR_DAMAGE_LIFE_THIS_TURN', controller, sourceName: sourceCard?.name || null });
         break;
       case 'tokenGrant': {
         if (!state) break;

@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.92.0: cluster 527 — Not this turn
+(2026-10-22).** [The milestone](milestones/edhrec-grace-527.md): Angel's Grace
+keeps its controller in the game and stops opponents winning until the turn
+ends, while damage can take their life total no lower than 1. Top 3,000 2,862
+→ 2,863 executable, 5,652 → 5,653 served rows; top 5,000 4,573 → 4,574 and
+9,248 → 9,249. 17,855 passing tests plus one expected failure across 1,084
+files; the browser drive and a four-seat Practice game (96 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+528.
+
 **Development checkpoint after 0.92.0: cluster 526 — Cards and life by
 creature type (2026-10-22).** [The milestone](milestones/edhrec-pact-526.md):
 Pact of the Serpent makes its target player draw a card and lose 1 life for

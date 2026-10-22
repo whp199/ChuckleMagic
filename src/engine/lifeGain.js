@@ -83,6 +83,23 @@ export const replaceLifeLoss = (state, side, amount) => {
   return { amount: result, lines };
 };
 
+/**
+ * EDHREC cluster 527 — Angel's Grace: "Until end of turn, damage that would
+ * reduce your life total to less than 1 reduces it to 1 instead." The life
+ * a DAMAGE event takes from `side` (after Bloodletter's doubling, the order
+ * that favours the affected player, CR 616.1): at most down to 1, and none
+ * from a total already below 1 (damage never raises it). The damage dealt is
+ * unchanged — lifelink, damage triggers and the trackers read the hit. Asked
+ * by the CHANGE_LIFE applier (isDamage) and the combat ledger.
+ */
+export const floorDamageLoss = (state, side, amount) => {
+  const floor = (state?.lifeFloorsThisTurn || []).find(r => r?.seat === side);
+  const life = Number(state?.[zoneKey(side, 'Life')]);
+  if (!floor || !(amount > 0) || !Number.isFinite(life) || life - amount >= 1) return { amount, lines: [] };
+  const kept = Math.max(0, life - 1);
+  return { amount: kept, lines: [`[Replacement] "${floor.source || 'Damage floor'}": damage reduces ${labelFor(side)}'s life total to ${Math.min(life, 1)} instead of ${life - amount}.`] };
+};
+
 export const replaceLifeGain = (state, side, amount) => {
   if (!(amount > 0) || !state || typeof state !== 'object' || !side) return { amount, lines: [] };
   const life = state[zoneKey(side, 'Life')] ?? 0;

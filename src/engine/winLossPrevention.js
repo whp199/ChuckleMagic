@@ -3,6 +3,9 @@ import {computeStatics,hasLostAllAbilities} from './statics';
 import {liveSeats,zoneKey} from './seats';
 
 export const gameResultPrevented = (state,seat,result) => {
+ // EDHREC cluster 527 — Angel's Grace's lock for the turn: its controller
+ // can't lose, every other player can't win (cleared with the turn).
+ if((state?.gameResultLocksThisTurn||[]).some(lock=>result==='lose'?lock?.seat===seat:!!lock?.seat&&lock.seat!==seat))return true;
  const sources=liveSeats(state).flatMap(controller=>(state[zoneKey(controller,'Battlefield')]||[])
   .filter(card=>!card.phasedOut&&String(card.rulesText||'').split('\n').some(line=>winLossRestrictionOf(line)?.[controller===seat?'self':'opponents']===result)));
  if(!sources.length)return false;
