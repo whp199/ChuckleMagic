@@ -5,6 +5,24 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.91.0 — Bridges and Baneslayers (2026-10-22).** [The release
+notes](milestones/bridges-and-baneslayers-0910.md): clusters 499 (back into
+the library from the graveyard), 500 (cheaper and uncounterable at five), 501
+(seven Thrulls), 502 (the hand that holds the bridge), 503 (protection from
+Demons and from Dragons), 504 (under the chosen creature's power), 505 (not
+that name again), 506 (everything but the sea), 507 (becomes a Dragon) and 508
+(back into the library, and blue mana). Validation: 17,578 passing tests plus
+one expected failure across 1,065 files. All ten browser flows pass; every
+cluster's four-seat Practice game passed with zero stalls or validator
+refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. The coverage comparisons have no card or ability
+regressions. The top 5,000 goes from 4,551 to 4,557 executable buckets and
+from 9,216 to 9,226 served rows. The fixed top 1,000 has 995/1,000 executable
+buckets and 1,822/1,822 served rows; the top 3,000 has 2,853/3,000 and
+5,640/5,895; the presets 547/553 and 988/993; the supplied corpus 304/310 and
+560/583. Publication status is in release/STATUS-0.91.0.md. Next: clusters
+509–518 toward 0.92.0.
+
 **Development checkpoint after 0.90.0: cluster 508 — Back into the library,
 and blue mana (2026-10-22).**
 [The milestone](milestones/edhrec-bathsong-508.md): The Bath Song's third

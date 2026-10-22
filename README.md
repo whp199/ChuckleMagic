@@ -10,7 +10,17 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.90.0 — Hatchers and Huntsmen** brings pain for all (Pain for All);
+Version **0.91.0 — Bridges and Baneslayers** brings back into the library from
+the graveyard (Kogla and Yidaro); cheaper and uncounterable at five (Thryx,
+the Sudden Storm; Privileged Position); seven Thrulls (Endrek Sahr, Master
+Breeder); the hand that holds the bridge (Ensnaring Bridge); protection from
+Demons and from Dragons (Baneslayer Angel); under the chosen creature's power
+(Mandate of Abaddon); not that name again (Reflector Mage); everything but the
+sea (Slinn Voda, the Rising Deep); becomes a Dragon (Nogi, Draco-Zealot); and
+back into the library, and blue mana (The Bath Song) ([release
+notes](docs/milestones/bridges-and-baneslayers-0910.md)).
+
+Version 0.90.0 — Hatchers and Huntsmen brought pain for all (Pain for All);
 an Egg for a Dinosaur (Palani's Hatcher); toughness drawn, power discarded
 (Felothar the Steadfast); unspent green mana (Omnath, Locus of Mana); one pump
 or the other (Pemmin's Aura); colours among the legends (Sisay, Weatherlight
@@ -487,9 +497,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.90.0 includes Commander rules clusters 109–498, the card menu, the
+Version 0.91.0 includes Commander rules clusters 109–508, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/hatchers-and-huntsmen-0900.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/bridges-and-baneslayers-0910.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

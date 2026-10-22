@@ -1,14 +1,15 @@
 # EDHREC gap audit
 
-The latest [0.90.0 audit](milestones/hatchers-and-huntsmen-0900.md) covers
-clusters 489–498: pain for all, an Egg for a Dinosaur, toughness drawn and
-power discarded, unspent green mana, one pump or the other, colours among the
-legends, a Dinosaur dealt damage, named artifact tokens, a loyalty counter for
-each Garruk, and a quote inside a quote. The fixed top 1,000 still serves
-every row: 1,822/1,822 served rows and 995/1,000 executable buckets. The
-historical inventory below is the cluster 148 checkpoint; use a fresh coverage
-report to select the next batch, 499–508. Of the whole-pool keyword survey,
-mutate, craft and splice remain; the other batches come from the top-3,000 and
+The latest [0.91.0 audit](milestones/bridges-and-baneslayers-0910.md) covers
+clusters 499–508: back into the library from the graveyard, cheaper and
+uncounterable at five, seven Thrulls, the hand that holds the bridge,
+protection from Demons and from Dragons, under the chosen creature's power,
+not that name again, everything but the sea, becomes a Dragon, and back into
+the library with blue mana. The fixed top 1,000 still serves every row:
+1,822/1,822 served rows and 995/1,000 executable buckets. The historical
+inventory below is the cluster 148 checkpoint; use a fresh coverage report to
+select the next batch, 509–518. Of the whole-pool keyword survey, mutate,
+craft and splice remain; the other batches come from the top-3,000 and
 top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
