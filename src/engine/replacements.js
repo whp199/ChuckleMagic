@@ -4,6 +4,7 @@ import {hasSpellTriggerDoubler} from './stackCopies';
 import {creatureTypeNames} from './creatureTypeEffects';
 import { hasDrawReplacement } from './drawReplacements';
 import {combatPreventionReplacements} from './combatPrevention';
+import { isShieldSpend } from './preventionRewards';
 import { lifeGainDoublerOf, lifeLossDoublerOf } from './lifeGainShape';
 import { turnOrdinal } from './phases';
 import {WARLOCK_EXILE_LINE} from './graveyardCollectorShape';
@@ -736,6 +737,8 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
   const applies = (r) => {
     if (r.event !== 'damage') return false;
     if (r.combatOnly && !event.isCombat) return false;
+    // EDHREC cluster 525 — a "prevent the next N" shield already used up.
+    if (r.mode === 'preventNext' && !(r.shield?.left > 0)) return false;
     // EDHREC — Solphim's noncombat-only, and Torbran's coloured source (an
     // event naming no source card cannot say its colour: it does not apply).
     if (r.noncombatOnly && event.isCombat) return false;
@@ -891,6 +894,9 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventAll'),
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventHalf'),
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventAllBut'),
+    // EDHREC cluster 525 — a shield of the next N damage after the other
+    // preventions: what they leave is what it spends itself on.
+    ...applicable.filter(r => !cannotPrevent && r.mode === 'preventNext'),
     ...applicable.filter(r => r.mode === 'redirect').slice(0, 1),
     ...applicable.filter(r => r.mode === 'multiply'),
     ...applicable.filter(r => r.mode === 'add'),
@@ -904,7 +910,7 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
   const chosen=choiceContext.choices?.find(c=>JSON.stringify(c.eventKey)===JSON.stringify(eventKey))?.order||[];
   const ask=reward&&choiceContext.humanSeats?.includes(event.targetSide);
   if(reward&&!ask)ordered=[...ordered.filter(r=>r.mode==='add'),...ordered.filter(r=>r.mode==='multiply'),
-    ...ordered.filter(r=>r.rewardToken),...ordered.filter(r=>!r.rewardToken&&['preventAll','preventHalf'].includes(r.mode))];
+    ...ordered.filter(r=>r.rewardToken),...ordered.filter(r=>!r.rewardToken&&['preventAll','preventHalf','preventNext'].includes(r.mode))];
   let amount = before, prevented = 0;
   const notes = [],preventionRewards=[],applied=[];
   // EDHREC cluster 279 — what a payoff reads of the damage it prevented.
@@ -919,12 +925,15 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
       sourceName:event.sourceCard?.name||'Combat damage',amount,
       effects:ordered.map(effect=>({id:effect.id,label:`${effect.source} — ${effect.mode==='preventAll'?
         `prevent ${amount} damage${effect.rewardToken?` and create ${amount} token${amount===1?'':'s'}`:''}`:
-        effect.mode==='preventHalf'?`prevent ${Math.ceil(amount/2)} damage`:effect.mode==='add'?`add ${effect.amount} damage`:`multiply damage by ${effect.factor||2}`}`}))}};
+        effect.mode==='preventHalf'?`prevent ${Math.ceil(amount/2)} damage`:effect.mode==='preventNext'?`prevent ${Math.min(amount,effect.shield.left)} damage`:effect.mode==='add'?`add ${effect.amount} damage`:`multiply damage by ${effect.factor||2}`}`}))}};
     r||=ordered[0];ordered=ordered.filter(effect=>effect!==r);applied.push(r.id);
     const was = amount;
     if (r.mode === 'preventAll') amount = 0;
     else if (r.mode === 'preventHalf') amount = Math.floor(amount / 2);
     else if (r.mode === 'preventAllBut') amount = Math.min(amount, r.keep ?? 1);
+    // EDHREC cluster 525 — the shield spends what it prevents from its ledger
+    // (the next event of the same batch sees the rest), and reports the use.
+    else if (r.mode === 'preventNext') { amount = Math.max(0, amount - r.shield.left); r.shield.left -= was - amount; }
     else if (r.mode === 'redirect') amount = 0;
     else if (r.mode === 'add') amount = amount + (r.amount || 0);
     else if (r.mode === 'raiseTo') amount = Math.max(amount, r.amount || 0);
@@ -932,10 +941,10 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
     if (amount !== was) {
       if(r.rewardToken&&amount<was)preventionRewards.push({controller:r.side,source:r.source,token:r.rewardToken,amount:was-amount});
       if(r.reward&&amount<was)preventionRewards.push({controller:r.side,source:r.source,sourceInstanceId:r.sourceInstanceId,reward:r.reward,effectId:r.id,amount:was-amount,event:rewardEvent});
-      if(['preventAll','preventHalf','preventAllBut'].includes(r.mode)&&amount<was)prevented+=was-amount;
+      if(['preventAll','preventHalf','preventAllBut','preventNext'].includes(r.mode)&&amount<was)prevented+=was-amount;
       notes.push(r.mode === 'redirect' ? `[Replacement] "${r.source}": ${was} damage is dealt to ${r.reward?.cardId === r.sourceInstanceId ? `"${r.source}"` : 'its creature'} instead.`
         : `[Replacement] "${r.source}": ${was} damage becomes ${amount}${
-        r.mode === 'preventHalf' || r.mode === 'preventAllBut' ? ` (${was - amount} prevented)` :
+        r.mode === 'preventHalf' || r.mode === 'preventAllBut' || r.mode === 'preventNext' ? ` (${was - amount} prevented)` :
         r.mode === 'preventAll' ? ' (all prevented)' : ''}.`);
     }
   }
@@ -952,6 +961,9 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
 const preventionPayoff = (left, res) => ({ type: 'PREVENTION_REWARDS',
   damage: Math.abs(Number(left.amount) || 0) > 0 ? { ...left, damageReplaced: true } : null,
   rewards: res.preventionRewards.filter(x => x.reward) });
+// EDHREC cluster 525 — with no payoff, a shield's uses ride the replaced
+// mutation, and its applier spends them from the state (mutations.js).
+const spentShieldsOf = res => { const spent = (res.preventionRewards || []).filter(isShieldSpend); return spent.length ? { spentShields: spent } : {}; };
 
 // 0.7.23 ZO — Esix, Fractal Bloom: "The first time you would create one or
 // more tokens during each of your turns, you may instead choose a creature
@@ -1011,10 +1023,10 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
       targetCard: cardById(state, mut.cardId),
       targetAttacking: false, isCombat: false, sourceDeathtouch: !!mut.deathtouch, ...(mut.unpreventable ? { unpreventable: true } : {})
     }, replacements);
-    if (res.preventionRewards?.some(x => x.reward)) return { mutation: preventionPayoff({ ...mut, amount: res.amount }, res), notes: res.notes };
+    if (res.preventionRewards?.some(x => x.reward && !isShieldSpend(x))) return { mutation: preventionPayoff({ ...mut, amount: res.amount }, res), notes: res.notes };
     return res.amount === mut.amount
       ? { mutation: mut, notes: [] }
-      : { mutation: { ...mut, amount: res.amount }, notes: res.notes };
+      : { mutation: { ...mut, amount: res.amount }, notes: res.notes, ...spentShieldsOf(res) };
   }
   if (mut && mut.type === 'CHANGE_LIFE' && mut.isDamage === true && (mut.amount || 0) < 0) {
     const res = replaceDamageAmount(state, {
@@ -1028,10 +1040,10 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
       targetSide: asSeat(mut.target, 'player'),
       targetCard: null, targetAttacking: false, isCombat: false, sourceDeathtouch: !!mut.deathtouch, ...(mut.unpreventable ? { unpreventable: true } : {})
     }, replacements);
-    if (res.preventionRewards?.some(x => x.reward)) return { mutation: preventionPayoff({ ...mut, amount: -res.amount }, res), notes: res.notes };
+    if (res.preventionRewards?.some(x => x.reward && !isShieldSpend(x))) return { mutation: preventionPayoff({ ...mut, amount: -res.amount }, res), notes: res.notes };
     return res.amount === -mut.amount
       ? { mutation: mut, notes: [] }
-      : { mutation: { ...mut, amount: -res.amount }, notes: res.notes };
+      : { mutation: { ...mut, amount: -res.amount }, notes: res.notes, ...spentShieldsOf(res) };
   }
 
   if (!mut || (mut.type !== 'CREATE_TOKEN' && mut.type !== 'ADD_COUNTER' && mut.type !== 'ADD_PLAYER_COUNTER')) {

@@ -8,11 +8,16 @@ export const combatPreventionReplacements=state=>(state?.combatPreventionEffects
   const card=findPermanent(state,effect.targetCardId)?.card;
   if(!card||card.phasedOut||(card.enteredAt??null)!==effect.targetEnteredAt)return [];
  }
+ // EDHREC cluster 525 — a shield of the next N damage (Eiganjo Castle): its
+ // own ledger, fresh with each collection, so the simultaneous damage of one
+ // batch shares what is left; each use is reported to be spent from the state.
+ if(effect.remaining!=null&&!(effect.remaining>0))return [];
+ const next=effect.remaining>0?{shield:{left:effect.remaining},reward:{kind:'spendShield'}}:{};
  // EDHREC cluster 118 — "all damage" rather than combat damage (Obscuring
  // Haze, Riot Control), and a source filter: creatures an opponent controls,
  // or creatures without a subtype (Arachnogenesis, Galadhrim Ambush).
  return [{id:effect.id,source:effect.source,sourceInstanceId:null,side:effect.controller,
-  event:'damage',mode:'preventAll',combatOnly:!effect.allDamage,
+  event:'damage',mode:next.shield?'preventNext':'preventAll',combatOnly:!effect.allDamage,
   // EDHREC cluster 279 — an explicit scope (Comeuppance, Deflecting Palm,
   // Mutational Advantage's shields), a payoff, and a chosen source.
   scope:effect.scope?effect.scope:effect.targetCardId?'fromOrToObject':effect.sourceScope?effect.sourceScope:effect.audience==='you'?'playerOnly':'all',
@@ -21,5 +26,5 @@ export const combatPreventionReplacements=state=>(state?.combatPreventionEffects
   // EDHREC cluster 258 — the seat whose creatures are silenced (Encircling Fissure).
   ...(effect.targetSeat?{targetSeat:effect.targetSeat}:{}),
   ...(effect.rewardToken?{rewardToken:effect.rewardToken}:{}),...(effect.sourceColors?{sourceColors:effect.sourceColors}:{}),
-  targetCardId:effect.targetCardId,targetEnteredAt:effect.targetEnteredAt}];
+  targetCardId:effect.targetCardId,targetEnteredAt:effect.targetEnteredAt,...next}];
 });

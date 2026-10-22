@@ -25,7 +25,7 @@ import {applyMutations} from './mutations';
 import {toMutations} from './abilities';
 import {propagateBandBlocks} from './banding';
 import {combatHitFacts} from './prowl';
-import {preventionRewardMutations,preventedEventsOf,consumedShieldsOf} from './preventionRewards';
+import {preventionRewardMutations,preventedEventsOf,consumedShieldsOf,isShieldSpend,spendShields} from './preventionRewards';
 
 registerResumer('combatPreventionOrder',(request,ctx)=>({decide:()=>0,settle:(state,answers)=>{
   const {options,choice}=request.payload,selected=choice.effects[answers.at(-1)?.answer];
@@ -110,6 +110,11 @@ const assignmentOptions=(state,options,continuation)=>{
 };
 
 export const applyCombatDamageBatch = (batch, ctx = {}) => {
+  // EDHREC cluster 525 — what this step's damage spent of a "prevent the next
+  // N" shield (Eiganjo Castle) is no payoff: spent from the state, the step
+  // goes on as any other.
+  if(batch.preventionRewards?.some(isShieldSpend))batch={...batch,state:{...batch.state,combatPreventionEffects:spendShields(batch.state.combatPreventionEffects,batch.preventionRewards)},
+    preventionRewards:batch.preventionRewards.filter(reward=>!isShieldSpend(reward))};
   if(batch.preventionRewards?.length){
     const deferred={...ctx,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
     // Damage has happened, but lethal creatures remain until the prevention

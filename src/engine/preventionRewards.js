@@ -53,3 +53,16 @@ export const preventedEventsOf = rewards => (rewards || []).filter(x => x.reward
 
 /** The one-shot shields these payoffs use up. */
 export const consumedShieldsOf = rewards => (rewards || []).filter(x => x.reward?.consume && x.effectId).map(x => x.effectId);
+
+// EDHREC cluster 525 — a "prevent the next N damage" shield (Eiganjo Castle)
+// reports what it prevented as a `spendShield` use: no payoff, only the
+// shield spent by that much, and gone once nothing is left (CR 615.7).
+export const isShieldSpend = x => x?.reward?.kind === 'spendShield' && !!x.effectId;
+
+/** The prevention effects once these uses are spent from their shields. */
+export const spendShields = (effects, rewards) => {
+  const spent = new Map();
+  (rewards || []).filter(isShieldSpend).forEach(x => spent.set(x.effectId, (spent.get(x.effectId) || 0) + (Number(x.amount) || 0)));
+  if (!spent.size) return effects;
+  return (effects || []).flatMap(e => !spent.has(e.id) ? [e] : (Number(e.remaining) || 0) - spent.get(e.id) > 0 ? [{ ...e, remaining: e.remaining - spent.get(e.id) }] : []);
+};

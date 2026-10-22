@@ -97,6 +97,9 @@ export const atomPolarity = (e) => {
     }
     case 'doublePower':
       return POLARITY.GIFT;
+    // EDHREC cluster 525 — a shield on damage dealt TO the target (Eiganjo Castle).
+    case 'combatShield':
+      return e.scope === 'toObject' ? POLARITY.GIFT : POLARITY.UNKNOWN;
     case 'damage':
       return POLARITY.HARM;
     // Rite of Replication's copy belongs to the CASTER, so the best aim is the

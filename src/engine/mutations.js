@@ -90,7 +90,7 @@ import {activeDamageGrants} from './grantedTriggers';
 import { ownerOf } from './ownership';
 import { untilLeavesDue } from './linkedExile';
 import { meetsDiscardUnless, discardUnlessLabel } from './discardUnless';
-import { preventionRewardMutations, preventedEventsOf, consumedShieldsOf } from './preventionRewards';
+import { preventionRewardMutations, preventedEventsOf, consumedShieldsOf, spendShields } from './preventionRewards';
 import { roomOnEntry, lockedDoors, unlockedDoors, doorFace, roomWithDoors } from './rooms';
 import { printedExileSelfCast } from './graveyardCasting';
 // Four-seat series, step 1A — every zone is reached through the seat
@@ -2549,6 +2549,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         ? replaceMutation(updated, withSource, controller, replacements)
         : { mutation: withSource, notes: [] };
       const mut = replaced.mutation;
+      // EDHREC cluster 525 — what a "prevent the next N" shield prevented of
+      // this damage is spent from it (CR 615.7).
+      if (replaced.spentShields) updated = { ...updated, combatPreventionEffects: spendShields(updated.combatPreventionEffects, replaced.spentShields) };
       const beforeGraveyard={...updated};
       const beforeLore=mut.type==='ADD_COUNTER'?allOf(updated,'Battlefield').filter(isSaga):[];
       const beforeUntap=['TAP_UNTAP_CARD','GAIN_CONTROL'].includes(mut.type)?{...updated}:null;
@@ -3969,6 +3972,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (mut.damage) next = applyMutations(next, [mut.damage], controller, { ...ctx, resolvingCard: null });
           const consumed = consumedShieldsOf(mut.rewards);
           if (consumed.length) next = { ...next, combatPreventionEffects: (next.combatPreventionEffects || []).filter(e => !consumed.includes(e.id)) };
+          // EDHREC cluster 525 — and what it spent of a "prevent the next N" shield.
+          if ((mut.rewards || []).some(r => r.reward?.kind === 'spendShield')) next = { ...next, combatPreventionEffects: spendShields(next.combatPreventionEffects, mut.rewards) };
           const payoff = (mut.rewards || []).flatMap(r => preventionRewardMutations(next, r));
           if (payoff.length) next = applyMutations(next, payoff, controller, { ...ctx, resolvingCard: null });
           for (const ev of preventedEventsOf(mut.rewards)) next = emitEvent(next, { type: 'damagePrevented', controller: ev.seat, payload: { amount: ev.amount } }, ctx).state;
@@ -3992,8 +3997,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ...(mut.scope?{scope:mut.scope}:{}),...(mut.reward?{reward:mut.reward}:{}),...(mut.chosenSourceId?{chosenSourceId:mut.chosenSourceId}:{}),
             // EDHREC cluster 118 — the prevention family's filters.
             ...(mut.allDamage?{allDamage:true}:{}),...(mut.sourceScope?{sourceScope:mut.sourceScope}:{}),...(mut.nonSubtype?{nonSubtype:mut.nonSubtype}:{}),
-            ...(mut.targetSeat?{targetSeat:mut.targetSeat}:{}),...(mut.sourceColors?{sourceColors:mut.sourceColors}:{})
+            ...(mut.targetSeat?{targetSeat:mut.targetSeat}:{}),...(mut.sourceColors?{sourceColors:mut.sourceColors}:{}),
+            // EDHREC cluster 525 — what is left of a shield of the next N damage.
+            ...(mut.next>0?{remaining:mut.next}:{})
           }]};
+          if(mut.next>0&&target){logs.push(`[Prevention] "${mut.source}": the next ${mut.next} damage that would be dealt to "${target.name}" this turn is prevented.`);break;}
           const what=mut.allDamage?'damage':'combat damage';
           const from=mut.sourceScope==='fromOpponentCreatures'?` from creatures ${labelFor(mut.controller||controller)}'s opponents control`:
             mut.sourceScope==='fromCreaturesNotOfSubtype'?` from non-${mut.nonSubtype} creatures`:

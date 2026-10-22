@@ -10754,6 +10754,11 @@ const parseSentence = (sentence, depth = 0) => {
   // deal to creatures you control this turn." (Surge of Salvation).
   { const by = sentence.match(/^prevent all combat damage that would be dealt by target (attacking creature|creature|attacking or blocking creature) this turn\.?$/i);
     if (by) return [{ kind: 'combatShield', target: by[1].toLowerCase(), scope: 'fromObject', raw: sentence }]; }
+  // EDHREC cluster 525 — "Prevent the next 2 damage that would be dealt to
+  // target legendary creature this turn." (Eiganjo Castle): a shield of that
+  // much on the object, from any source, used up by what it prevents (CR 615.7).
+  { const next = sentence.match(/^prevent the next (\d+) damage that would be dealt to target legendary creature this turn\.?$/i);
+    if (next && Number(next[1]) > 0) return [{ kind: 'combatShield', target: 'legendary creature', scope: 'toObject', allDamage: true, next: Number(next[1]), raw: sentence }]; }
   if (/^prevent all combat damage that would be dealt to you and planeswalkers you control this turn\.?$/i.test(sentence))
     return [{ kind: 'combatShield', scope: 'toYouAndPlaneswalkers', raw: sentence }];
   { const others = sentence.match(/^[Pp]revent all combat damage that would be dealt this turn by creatures other than ([A-Z][a-z]+) and ([A-Z][a-z]+)\.?$/);
@@ -25054,7 +25059,9 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 279 — a scope and a payoff (Comeuppance), the payoff's source its spell.
           ...(e.scope?{scope:e.scope}:{}),...(e.reward?{reward:{...e.reward,sourceCard:sourceCard?{instanceId:sourceCard.instanceId,name:sourceCard.name,typeLine:sourceCard.typeLine,colors:sourceCard.colors}:null}}:{}),
           ...(e.allDamage?{allDamage:true}:{}),...(e.sourceScope?{sourceScope:e.sourceScope}:{}),...(e.nonSubtype?{nonSubtype:e.nonSubtype}:{}),
-          ...(e.targetPlayer?{targetSeat:targetId}:{})});
+          ...(e.targetPlayer?{targetSeat:targetId}:{}),
+          // EDHREC cluster 525 — a shield of that much damage (Eiganjo Castle).
+          ...(e.next?{next:e.next}:{})});
         break;
       case 'tapTarget':
         // EDHREC cluster 167 — "It doesn't untap during its controller's next

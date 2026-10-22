@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.92.0: cluster 525 — A shield for a legend
+(2026-10-22).** [The milestone](milestones/edhrec-eiganjo-525.md): Eiganjo
+Castle prevents the next 2 damage that would be dealt to a target legendary
+creature this turn, its shield spent by the damage it prevents. Top 3,000
+unchanged; top 5,000 9,246 → 9,247 served rows (4,572 executable, unchanged).
+17,829 passing tests plus one expected failure across 1,082 files; the browser
+drive and a four-seat Practice game (147 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 526.
+
 **Development checkpoint after 0.92.0: cluster 524 — Two for a gift
 (2026-10-22).** [The milestone](milestones/edhrec-weardown-524.md): Wear Down
 destroys an artifact or enchantment, or, with the gift promised, two of them
