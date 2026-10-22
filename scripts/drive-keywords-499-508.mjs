@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster499';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503', 'edhrec-mandate-504', 'edhrec-reflector-505'] });
+const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503', 'edhrec-mandate-504', 'edhrec-reflector-505', 'edhrec-slinn-506'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // A hand card's own button (channel and its kind): the card clicked, then its button.
 const handButton = async name => {
@@ -117,5 +117,19 @@ try {
   assert.deepEqual((s.nameCastLocks || []).map(l => [l.seat, l.name]), [['ai', 'Grizzly Bears']], 'the lock is on AI');
   await shot('505-reflector-mage');
   console.log("PASS 505a: Reflector Mage — AI's Grizzly Bears returns to its hand, and AI can't cast it again until the human's next turn.");
+
+  // 506a — Slinn Voda, the Rising Deep: the human casts it kicked; AI's
+  // Grizzly Bears goes home, their Coral Merfolk and AI's Changeling stay.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Slinn Voda, the Rising Deep'], battlefield: ['Coral Merfolk'], mana: { U: 3, C: 7 }, library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Changeling Outcast'] } });
+  await t.act("cast('Slinn Voda, the Rising Deep')");
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/^Pay Kicker/.test(b.textContent.trim()));`, 10000, 'the kicker');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>/^Pay Kicker/.test(b.textContent.trim())).click();`);
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.aiHand.some(c=>c.name==='Grizzly Bears')&&!s.stack.length)return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the bounce');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.map(c => c.name).sort(), s.aiBattlefield.map(c => c.name)], [['Coral Merfolk', 'Slinn Voda, the Rising Deep'], ['Changeling Outcast']], 'all but the excepted types go home');
+  await shot('506-slinn-voda');
+  console.log("PASS 506a: Slinn Voda, the Rising Deep — kicked, it returns AI's Grizzly Bears; the Merfolk and the Changeling stay.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

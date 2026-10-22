@@ -10037,6 +10037,17 @@ const parseSentence = (sentence, depth = 0) => {
   // plus the attacking qualifier; owners' hands, one MOVE_CARD each.
   // EDHREC cluster 130 — "all creature tokens" and "all nontoken creatures"
   // (Perplexing Test's two modes).
+  // EDHREC cluster 506 — Slinn Voda, the Rising Deep: "return all creatures
+  // to their owners' hands except for Merfolk, Krakens, Leviathans, Octopuses,
+  // and Serpents" — every creature but those of the listed types (a
+  // changeling is each of them).
+  { const except = sentence.match(/^return all creatures to their owners['’] hands except for (.+?)\.?$/i);
+    if (except) {
+      const words = except[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map(w => w.trim()).filter(Boolean);
+      const singular = w => [w, w.replace(/es$/, ''), w.replace(/s$/, '')].map(x => CREATURE_TYPES.find(ct => ct.toLowerCase() === x.toLowerCase())).find(Boolean);
+      const types = words.map(singular);
+      return types.length && types.every(Boolean) ? [{ kind: 'massBounce', filter: 'creature', exceptSubtype: types, raw: sentence }] : [{ kind: 'unparsed', raw: sentence }];
+    } }
   const massBounce = sentence.match(/^return all (attacking )?((?:non-?[a-z]+ )*)(creature tokens|creatures|nonland permanents)( you control| you don'?t control| your opponents control)? to their owners?'s? hands?$/i);
   if (massBounce) {
     const head = massBounce[3].toLowerCase();

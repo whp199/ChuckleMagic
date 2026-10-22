@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.90.0: cluster 506 — Everything but the sea
+(2026-10-22).** [The milestone](milestones/edhrec-slinn-506.md): Slinn Voda,
+the Rising Deep, kicked, returns every creature to its owner's hand except
+Merfolk, Krakens, Leviathans, Octopuses and Serpents. Top 3,000 unchanged; top
+5,000 4,556 → 4,557 and 9,223 → 9,224. 17,570 passing tests plus one expected
+failure across 1,063 files; the browser drive and a four-seat Practice game
+(189 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 507.
+
 **Development checkpoint after 0.90.0: cluster 505 — Not that name again
 (2026-10-22).** [The milestone](milestones/edhrec-reflector-505.md): Reflector
 Mage returns an opponent's creature and stops its owner casting spells with
