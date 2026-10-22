@@ -110,7 +110,8 @@ import { fixedSpellTargetSpec, graveyardVariableSpec } from './abilities';
 import { graveyardVariableSelection } from './graveyardVariable';
 import { bestowCard } from './bestow';
 import { bestowCostOf, castExileSelection } from './abilities';
-import { activationLifePaymentContext, payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices } from './abilityCosts';
+import { activationLifePaymentContext, payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices, discardBoundX, bindDiscardX } from './abilityCosts';
+import { spellManaValue } from './delayedMana';
 import {activationRestrictionError} from './namedActivations';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from './fight';
@@ -1122,10 +1123,20 @@ export const applyAiAction = (state, action, ctx = {}) => {
       if (!source) break;
       if (activationRestrictionError(source, computeStatics(updated))) break;
       const abilities = manuallyActivatedAbilities(source, found.zone, computeStatics(updated));
-      const ability = abilities.find(a => a.id === action.abilityId) ||
+      let ability = abilities.find(a => a.id === action.abilityId) ||
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
           (!action.abilityId || !/\bClass\b/i.test(source.typeLine||'')&&!/#(?:equipGrant|granted|attached)\./.test(String(action.abilityId))) ? abilities[0] : null);
       if (!ability) break;
+      // EDHREC cluster 528 — Kozilek's X is its target spell's mana value,
+      // bound into the discard before the cost is chosen (CR 602.2b) and
+      // stamped on the stack item below.
+      let discardX = null;
+      if (discardBoundX(ability)) {
+        const aimed = (updated.stack || []).find(item => item.instanceId === action.targetCardId);
+        if (!aimed) break;
+        discardX = spellManaValue(aimed.card);
+        ability = bindDiscardX(ability, discardX);
+      }
       if(!sandboxMode&&ability.kind==='loyalty'&&!canActivateLoyalty(source).ok)break;
       if (!sandboxMode && ability.timing === 'sorcery' && !canActivateSorcerySpeed(updated, 'ai').ok) break;
       if(counterManaShape(ability)){
@@ -1293,6 +1304,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // 0.8.4 S16 — the X charged, for an effect that reads it back.
           ...(abilityCost?.x > 0 ? { xValue: abilityX } : {}),
           ...(loyaltyX !== null ? { xValue: loyaltyX } : {}),
+          ...(discardX !== null ? { xValue: discardX } : {}),
           countered: false,
           isAbility: true
         }];

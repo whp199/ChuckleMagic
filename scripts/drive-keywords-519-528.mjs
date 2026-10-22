@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster519';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522', 'edhrec-exoskeleton-523', 'edhrec-weardown-524', 'edhrec-eiganjo-525', 'edhrec-pact-526', 'edhrec-grace-527'] });
+const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522', 'edhrec-exoskeleton-523', 'edhrec-weardown-524', 'edhrec-eiganjo-525', 'edhrec-pact-526', 'edhrec-grace-527', 'edhrec-kozilek-528'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -290,6 +290,45 @@ try {
     assert.deepEqual([s.playerLife, !!s.seats?.player?.eliminated, s.gameOver?.over || false], [1, false, false], 'the 9 damage leaves the human at 1, still playing');
     assert.ok(s.logHistory.some(l => /Combat: \[Replacement\] "Angel's Grace": damage reduces PLAYER's life total to 1 instead of -4\./.test(l)), 'the floor is logged');
     console.log("PASS 527a: Angel's Grace — at 5 life the human casts it against AI's attacking Craw Wurm and Hill Giant; the 9 combat damage reduces them to 1, and they can't lose the game this turn.");
+  }
+
+  // 528a — Kozilek, the Great Distortion: with AI's Hill Giant (4) under its
+  // Craw Wurm (6) on the stack, the human activates Kozilek. The spell picker
+  // offers only the Giant (no card in hand has mana value 6); the discard
+  // then offers only the Hill Giant in hand (not the Grizzly Bears or the
+  // Forest). AI's Giant is countered and the Wurm resolves. With the Wurm
+  // alone on the stack, the activation is refused and nothing is discarded.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Hill Giant', 'Grizzly Bears', 'Forest'], battlefield: ['Kozilek, the Great Distortion'], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'main1', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [] },
+        stack: [{ card: 'Hill Giant', controller: 'ai' }, { card: 'Craw Wurm', controller: 'ai' }] });
+    s = await t.raw();
+    assert.deepEqual([s.stack.map(i => i.card.name), s.priorityPlayer], [['Hill Giant', 'Craw Wurm'], 'player'], "AI's Hill Giant and Craw Wurm wait on the stack");
+    await t.act(`activate(${JSON.stringify('Kozilek, the Great Distortion')})`);
+    await t.progress(`p?.kind==='zoneTarget'`, 'the spell picker');
+    assert.deepEqual((await t.prompt()).candidates, ['Hill Giant'], 'only the spell whose mana value a card in hand matches');
+    await shot('528-kozilek');
+    await t.act("zoneTarget('Hill Giant')");
+    await t.progress(`p?.kind==='abilityCost'`, 'the discard pick');
+    assert.deepEqual((await t.prompt()).candidates, ['Hill Giant'], 'only the card of mana value 4 is offered to discard');
+    await t.act("payCost('Hill Giant')");
+    await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.name==='Craw Wurm')`, 'the counter, then the Wurm');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiGraveyard.map(c => c.name), s.aiBattlefield.map(c => c.name), s.playerGraveyard.map(c => c.name), s.playerHand.map(c => c.name)],
+      [['Hill Giant'], ['Craw Wurm'], ['Hill Giant'], ['Grizzly Bears', 'Forest']], "AI's Giant countered, the Wurm resolved; the human's Giant discarded");
+    assert.ok(s.logHistory.some(l => /"Hill Giant" is countered and leaves the stack/.test(l)), 'the counter is logged');
+
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Hill Giant', 'Grizzly Bears'], battlefield: ['Kozilek, the Great Distortion'], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'main1', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [] }, stack: [{ card: 'Craw Wurm', controller: 'ai' }] });
+    await t.act(`activate(${JSON.stringify('Kozilek, the Great Distortion')})`);
+    await t.sleep(400);
+    s = await t.raw();
+    assert.ok(!(await t.prompt()), 'no picker opens');
+    assert.deepEqual([s.stack.map(i => i.card.name), s.playerHand.map(c => c.name), s.playerGraveyard.length], [['Craw Wurm'], ['Hill Giant', 'Grizzly Bears'], 0], 'refused: nothing discarded');
+    assert.ok(s.logHistory.some(l => /Kozilek, the Great Distortion": no spell on the stack has the mana value of a card in your hand/.test(l)), 'the refusal says why');
+    console.log("PASS 528a: Kozilek, the Great Distortion — with AI's Hill Giant and Craw Wurm on the stack, the human is offered only the Giant, discards their Hill Giant (the only mana value 4 card offered) and counters it; the Wurm resolves. Against the Wurm alone the activation is refused, nothing discarded.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

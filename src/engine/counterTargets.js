@@ -66,8 +66,18 @@ export const matchesCounterFilter = (item, filter = { any:true }, state = null, 
     if (filter.colorCount === 'multicolored' ? n < 2 : filter.colorCount === 'monocolored' ? n !== 1 : n !== 0) return false;
   }
   if (filter.controllerGraveyardCap && !withinControllerGraveyard(state, card, item.controller)) return false;
+  // EDHREC cluster 528 — Kozilek, the Great Distortion: "with mana value X",
+  // X the mana value of the card its cost discards. The target is chosen
+  // before that cost is paid (CR 602.2b), so a spell is a legal target while
+  // the activator's hand holds a card of exactly its mana value; the
+  // activation then binds X, and the counter applies with that number.
+  if (filter.mvExact === 'X') {
+    if (!filter.mvFromDiscard || !state || !counterController) return false;
+    const mv = spellManaValue(card);
+    if (!(state[zoneKey(counterController, 'Hand')] || []).some(c => spellManaValue({ ...c, xValue: 0 }) === mv)) return false;
+  }
   // EDHREC — "spell with mana value N" (Mental Misstep): an exact mana value.
-  if (filter.mvExact !== undefined && spellManaValue(card) !== filter.mvExact) return false;
+  else if (filter.mvExact !== undefined && spellManaValue(card) !== filter.mvExact) return false;
   // EDHREC cluster 177 — "with mana value 4 or greater" (Disdainful Stroke).
   if (filter.mvMin !== undefined && spellManaValue(card) < filter.mvMin) return false;
   if (filter.mvMax !== undefined && spellManaValue(card) > filter.mvMax) return false;

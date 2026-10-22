@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.92.0: cluster 528 — Like for like
+(2026-10-22).** [The milestone](milestones/edhrec-kozilek-528.md): Kozilek,
+the Great Distortion counters a spell by discarding a card of the same mana
+value. Top 3,000 5,653 → 5,654 served rows (2,863 executable, unchanged); top
+5,000 9,249 → 9,250 served rows (4,574 executable, unchanged). 17,867 passing
+tests plus one expected failure across 1,085 files; the browser drive and a
+four-seat Practice game (170 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.93.0.
+
 **Development checkpoint after 0.92.0: cluster 527 — Not this turn
 (2026-10-22).** [The milestone](milestones/edhrec-grace-527.md): Angel's Grace
 keeps its controller in the game and stops opponents winning until the turn

@@ -1263,6 +1263,10 @@ const parseCostSegment = (segment, card) => {
   // creature card"): the pick is limited to that type (abilityCosts.js).
   m = lower.match(/^discard an? (creature|land|artifact|enchantment|instant|sorcery|planeswalker) card$/i);
   if (m) return [{ kind: 'discard', amount: 1, filter: m[1].toLowerCase() }];
+  // EDHREC cluster 528 — "Discard a card with mana value X" (Kozilek, the
+  // Great Distortion): X is that card's mana value, bound by the activation
+  // to its target's (abilityCosts.js bindDiscardX).
+  if (/^discard a card with mana value x$/i.test(lower)) return [{ kind: 'discard', amount: 1, manaValueX: true }];
 
   // EDHREC cluster 361 — "Remove a counter from a creature you control" (Fain,
   // the Broker), "… a nonland permanent …" (O'aka), "… a permanent …" (Power
@@ -15896,6 +15900,14 @@ const classifyClause = (clause, card, index) => {
       // EDHREC cluster 383 — "Tap X untapped artifacts you control: Target creature gets +X/+0 until end of turn" (Secluded Starforge): the count the cost tapped.
       if (costs.some(c=>c.kind==='tapOther'&&c.amount==='X')) effects=effects.map(e=>e.kind==='unparsed'&&/^target creature gets \+X\/\+0 until end of turn$/i.test(String(e.raw||'').trim().replace(/\.$/,''))
         ?{kind:'pumpX',target:'creature',powerSign:1,toughnessSign:0,xFrom:{kind:'costPaid.tapped'},raw:e.raw}:e);
+      // EDHREC cluster 528 — Kozilek, the Great Distortion: "Counter target
+      // spell with mana value X" reads the X its discard cost binds (the
+      // activation stamps it as `xValue`). Any other effect beside such a
+      // cost has no X to read, and refuses.
+      if (costs.some(c => c.kind === 'discard' && c.manaValueX)) effects = effects.map(e => e.kind === 'unparsed' &&
+        /^counter target spell with mana value x\.?$/i.test(String(e.raw || '').trim())
+        ? { kind: 'counterSpell', filter: { any: true, mvExact: 'X', mvFromDiscard: true }, filterText: 'spell with mana value X', xFrom: { kind: 'activationX' }, raw: e.raw }
+        : { kind: 'unparsed', raw: e.raw });
       // 0.7.19 — a pumpX's X is the count the COST consumed; on an ability
       // whose cost list records no 'X' count there is nothing to read, so the
       // atom re-tags unparsed and the ability refuses whole downstream.
@@ -20508,6 +20520,10 @@ export const searchPlayerSpec = ability => {
 
 export const triggerTargetSpec = (ability, source = null) => {
   if (subjectBackReference(ability)) return null;
+  // EDHREC cluster 528 — Kozilek, the Great Distortion's counter aims at a
+  // spell as it is activated (CR 602.2b): its X, which the discard must
+  // match, is that spell's mana value (abilityCosts.js bindDiscardX).
+  if (ability?.kind === 'activated' && (ability.costs || []).some(c => c.kind === 'discard' && c.manaValueX)) return counterTargetSpec(ability);
   // EDHREC cluster 343 — several target players (Court of Cunning, Priest of
   // Forgotten Gods, Gleaming Splendor): the zone the fizzle check and the
   // announcement both read.
@@ -21153,7 +21169,9 @@ export const describeCost = (ability) =>
       // EDHREC cluster 136 — the count, when there is more than one
       // (Westvale Abbey's "Sacrifice five creatures" read "Sacrifice creatures").
       case 'sacrifice': return c.self ? 'Sacrifice this' : Number(c.count) > 1 ? `Sacrifice ${c.count} ${c.filter}` : `Sacrifice ${c.filter}`;
-      case 'discard': return c.self ? 'Discard this card' : c.amount === 'hand' ? 'Discard your hand' : `Discard ${c.amount} card(s)`;
+      case 'discard': return c.self ? 'Discard this card' : c.amount === 'hand' ? 'Discard your hand'
+        // EDHREC cluster 528 — Kozilek's, with the mana value its activation bound.
+        : c.manaValueX ? `Discard a card with mana value ${Number.isFinite(c.mvExact) ? c.mvExact : 'X'}` : `Discard ${c.amount} card(s)`;
       case 'removeCounter': return `Remove ${c.amount} ${c.counterType} counter(s)`;
       case 'removeCounterFrom': return `Remove a counter from a ${c.filter} you control`;
       case 'tapOther': return `Tap ${c.amount} untapped ${c.filter}`;
@@ -23343,11 +23361,15 @@ export const toMutations = (ability, ctx = {}) => {
       // of the stack, which by resolution time is the spell beneath this one.
       // The restriction travels with the mutation because only the applier can
       // see what is actually up there.
-      case 'counterSpell':
+      case 'counterSpell': {
+        // EDHREC cluster 528 — Kozilek's "with mana value X": the X its
+        // activation bound and stamped; none recorded, nothing is countered.
+        const boundMv = e.filter?.mvExact === 'X' ? resolveXAmount(e.xFrom, xctx) : null;
+        if (e.filter?.mvExact === 'X' && !Number.isSafeInteger(boundMv)) break;
         out.push({
           type: 'COUNTER_STACK_ITEM',
           stackItemId: targetId || null,
-          filter: e.filter || { any: true },
+          filter: boundMv !== null ? { ...e.filter, mvExact: boundMv } : e.filter || { any: true },
           filterText: e.filterText || 'spell',
           ...(e.ifTargetColor ? {ifTargetColor:e.ifTargetColor} : {}),
           ...(e.manaAtNextMain ? { manaAtNextMain: true, sourceName: sourceCard?.name || 'Counterspell', ...(e.manaIfSubtype ? { manaIfSubtype: e.manaIfSubtype } : {}) } : {}),
@@ -23370,6 +23392,7 @@ export const toMutations = (ability, ctx = {}) => {
             out.push({ type: 'PROLIFERATE', controller, sourceName: sourceCard?.name || 'Proliferate' });
         }
         break;
+      }
       // EDHREC cluster 334 — Teferi, Hero of Dominaria: the untap waits for
       // the next end step.
       case 'delayedUntapLands':

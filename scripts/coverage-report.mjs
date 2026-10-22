@@ -561,7 +561,8 @@ const classify = (card, engine) => {
         // answer): the game always records one before such an effect resolves.
         costPaid: probeCostPaidFor(ability, engine, card),
         // EDHREC cluster 229 — and an X loyalty cost's X, which the activator names.
-        ...(ability.costs?.some(c=>(c.kind==='mana'&&c.cost.x>0)||(c.kind==='loyalty'&&c.x))?{xValue:3}:{})
+        // EDHREC cluster 528 — and a discard's bound X (Kozilek), stamped as its target's mana value.
+        ...(ability.costs?.some(c=>(c.kind==='mana'&&c.cost.x>0)||(c.kind==='loyalty'&&c.x)||(c.kind==='discard'&&c.manaValueX))?{xValue:3}:{})
       }).length;
     } catch {
       return 0;
@@ -1231,7 +1232,8 @@ const classifyFaceAbilities = (card, engine) => {
         // 0.7.19 — see the card-level probe: only where the game records one.
         costPaid: probeCostPaidFor(ability, engine, card),
         // EDHREC cluster 229 — and an X loyalty cost's X, which the activator names.
-        ...(ability.costs?.some(c=>(c.kind==='mana'&&c.cost.x>0)||(c.kind==='loyalty'&&c.x))?{xValue:3}:{})
+        // EDHREC cluster 528 — and a discard's bound X (Kozilek), stamped as its target's mana value.
+        ...(ability.costs?.some(c=>(c.kind==='mana'&&c.cost.x>0)||(c.kind==='loyalty'&&c.x)||(c.kind==='discard'&&c.manaValueX))?{xValue:3}:{})
       }).length;
     } catch {
       return 0;

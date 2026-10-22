@@ -102,6 +102,7 @@ import { printedExileSelfCast } from './graveyardCasting';
 // `=== 'player'`), `labelFor` for the log token (the same string).
 import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated, liveSeats, staleAnswerReason, apnapOrder } from './seats';
 import { hiddenCardsOf } from './hideaway';
+import { shedOrder } from './shedOrder';
 // Wave-3 3E (§9.3, §0.4 M18) — "the opponent" here is a SET (`opponentsOf`:
 // proliferate's "their" permanents, a wipe's `'opponents'`) or a CHOICE:
 // `chooseOpponent` for an AI seat, a `choosePlayer` request parked in
@@ -4168,42 +4169,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // enumerated in the wave-1 step record. A human at the keyboard
           // sees no change.
           if (Array.isArray(mut.cardIds) || seatIsAi(updated, side)) {
-            // Heuristic: shed the least useful first — surplus lands once it
-            // has enough, then the most expensive spells (least likely to be
-            // castable soon). Mirrors the mulligan bottoming logic.
-            const isLand = (c) => (c.typeLine || '').toLowerCase().includes('land');
-            const landsInPlay = (updated[zoneKey(side, 'Battlefield')] || []).filter(isLand).length;
-
-            // 0.4.4 A2 — surplus is measured against the HAND as well as the
-            // board. The old rule was board-only ("shed lands once you have
-            // 5+ in play, otherwise keep every land"), which was harmless
-            // while this only ran on a forced discard, and became visibly
-            // wrong the moment the cleanup discard made it run every turn: an
-            // AI holding one land in play, seven lands in hand and three
-            // spells pitched all three spells and kept all seven lands.
-            //
-            // A land you cannot play for four more turns is not a resource,
-            // it is a card. Keep enough to hit the next few drops — the ones
-            // already in play count toward that — and everything past that is
-            // surplus, shed before any spell.
-            // A straight partition rather than a comparator, because the rule
-            // is an ORDER of three groups and not a per-pair comparison —
-            // expressing it as a sort needed a cap and a concat to stop a
-            // flooded hand pitching its whole mana base.
-            const lands = hand.filter(isLand);
-            const spells = hand.filter(c => !isLand(c));
-
-            // How many lands are worth holding: enough to keep hitting drops,
-            // counting what is already in play. Nothing, once flooded.
-            const landsWanted = landsInPlay >= 5 ? 0 : Math.max(0, 4 - landsInPlay);
-            const surplusLands = lands.slice(0, Math.max(0, lands.length - landsWanted));
-            const keptLands = lands.slice(surplusLands.length);
-
-            const ranked = [
-              ...surplusLands,                                       // shed first
-              ...[...spells].sort((a, b) => (b.cmc || 0) - (a.cmc || 0)),
-              ...keptLands                                           // last resort
-            ];
+            // Heuristic: shed the least useful first (engine/shedOrder.js) —
+            // surplus lands once it has enough, then the most expensive spells.
+            const ranked = shedOrder(updated, side, hand);
             // EDHREC cluster 278 — "… unless you discard a <type> card": an
             // engine seat holding one discards that one card instead.
             const instead = !Array.isArray(mut.cardIds) && mut.unless && n > 1 ? ranked.find(c => meetsDiscardUnless(mut.unless, c)) : null;

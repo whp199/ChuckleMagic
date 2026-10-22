@@ -38,6 +38,8 @@ import { activationRestrictionError } from './namedActivations';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { cardColors } from './colors';
 import { activeOpponentTargetOf } from './opponentReanimationShape';
+import { spellManaValue } from './delayedMana';
+import { shedOrder } from './shedOrder';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -245,7 +247,10 @@ export const candidatesFor = (state, side, atom, source) => {
     case 'discard':
       // EDHREC cluster 151 — a TYPED discard ("Discard a creature card",
       // Fauna Shaman) offers only the cards of that type.
-      return (state[handKey(side)] || []).filter(c => !atom.filter || matchesFilter(c, atom.filter, source, statics));
+      // EDHREC cluster 528 — and a bound one (Kozilek), the cards of exactly
+      // the mana value its activation bound.
+      return (state[handKey(side)] || []).filter(c => (!atom.filter || matchesFilter(c, atom.filter, source, statics)) &&
+        (!Number.isFinite(atom.mvExact) || spellManaValue({ ...c, xValue: 0 }) === atom.mvExact));
     // EDHREC cluster 269 — and from the battlefield ("Exile a creature you
     // control", The Soul Stone's harness), never the source itself.
     case 'exile':
@@ -335,8 +340,29 @@ export const exileCostX = (state, ability, source, side, chosen = {}) => {
   return picked ? Math.max(0, Number(picked.cmc) || 0) : null;
 };
 
+/**
+ * EDHREC cluster 528 — Kozilek, the Great Distortion: "Discard a card with
+ * mana value X: Counter target spell with mana value X." The target is
+ * chosen before the cost is paid (CR 602.2b), and the only X the sentence
+ * allows is that spell's mana value, so both activation flows take the
+ * target first and bind X into the discard (`mvExact`): the pick, the
+ * payment check and the AI's choice then read the one number, and the
+ * activation stamps it on the stack item as `xValue` for the counter.
+ */
+export const discardBoundX = (ability) => ability?.kind === 'activated' &&
+  (ability.costs || []).some(c => c.kind === 'discard' && c.manaValueX);
+export const bindDiscardX = (ability, mv) => ({ ...ability, costs: (ability.costs || []).map(c =>
+  c.kind === 'discard' && c.manaValueX ? { ...c, mvExact: mv } : c) });
+
 export const validExileCostChoices = (state, ability, source, side, chosen = {}) =>
   costNeeds(ability, source).every((need, index) => {
+    // EDHREC cluster 528 — a bound discard (Kozilek) is paid with exactly one
+    // card of that mana value from the hand; an unbound one is not payable.
+    if (need.atom.kind === 'discard' && need.atom.manaValueX) {
+      const picked = chosen[index] || [];
+      return Number.isFinite(need.atom.mvExact) && picked.length === 1 &&
+        candidatesFor(state, side, need.atom, source).some(c => c.instanceId === picked[0]);
+    }
     if (need.atom.kind !== 'exile') return true;
     const picked = chosen[index] || [];
     const candidates = candidatesFor(state, side, need.atom, source);
@@ -410,9 +436,15 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
     // EDHREC cluster 269 — a permanent exiled from the battlefield is given up as a sacrifice is.
     const givesUpPermanent = need.atom.kind === 'sacrifice' || (need.atom.kind === 'exile' && need.atom.zone === 'battlefield');
     const prefer = givesUpPermanent ? sacrificePreference(ability?.effects, state, side, { activated: true }) : null;
+    // EDHREC cluster 528 — a bound mana value (Kozilek): the cards of that
+    // mana value tie on cost, so the one the seat values least goes, in the
+    // order its forced discards shed (engine/shedOrder.js).
+    const shed = need.atom.kind === 'discard' && Number.isFinite(need.atom.mvExact)
+      ? shedOrder(state, side, state[handKey(side)] || []).map(c => c.instanceId) : null;
     const rest = candidates
       .filter(c => !legal.includes(c.instanceId))
-      .sort((a, b) => need.atom.kind === 'discard'
+      .sort((a, b) => shed ? shed.indexOf(a.instanceId) - shed.indexOf(b.instanceId)
+        : need.atom.kind === 'discard'
         ? (b.cmc || 0) - (a.cmc || 0)
         // EDHREC cluster 361 — the counter that costs least to lose (counterToRemove).
         : need.atom.kind === 'removeCounterFrom' ? COUNTER_LOSS_RANK(a) - COUNTER_LOSS_RANK(b)
@@ -768,6 +800,10 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
           break;
         }
         const need = atom.amount === 'hand' ? 0 : atom.amount;
+        // EDHREC cluster 528 — a bound mana value needs a card of exactly it.
+        if (Number.isFinite(atom.mvExact) && candidatesFor(state, side, atom, source).length < need) {
+          return { ok: false, reason: `You need a card with mana value ${atom.mvExact} in hand to discard.` };
+        }
         if (atom.filter) {
           const typed = candidatesFor(state, side, atom, source);
           if (typed.length < need) return { ok: false, reason: `You need ${need} ${atom.filter} card(s) in hand to discard (you have ${typed.length}).` };

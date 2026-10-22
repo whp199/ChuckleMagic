@@ -60,7 +60,7 @@ import { liveAttackLimits, attackLimitError } from '../engine/combatLimits';
 import { hasBanding } from '../engine/banding';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes, modeVeto } from './modeChoice';
-import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, costNeeds, candidatesFor as candidatesForCost } from '../engine/abilityCosts';
+import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, costNeeds, candidatesFor as candidatesForCost, discardBoundX } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { survivorWipeForecast } from '../engine/survivorWipe';
 import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
@@ -2306,6 +2306,19 @@ export const generateDummyResponse = (gameState) => {
     });
     if(exploiter)return {thoughtProcess:`Flashing in ${exploiter.card.name} to exploit and counter "${top.card?.name||'that object'}".`,
       dialogue:'',actions:[{type:'CAST_SPELL',cardId: exploiter.card.instanceId, ...faceOf(exploiter.card)}]};
+  }
+
+  // EDHREC cluster 528 — Kozilek, the Great Distortion: an opponent's spell
+  // (a real one that can be countered) is countered whenever this seat holds
+  // a card of exactly its mana value — the stack spec admits no other — and
+  // the cost discards the one of those it values least (autoCostChoices,
+  // engine/shedOrder.js). Ahead of the counterspells: it spends no mana.
+  if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.isAbility && !top.card?.isAbility &&
+      !top.isTrigger && !top.card?.isTrigger && !top.countered && !spellCantBeCountered(gameState, top)) {
+    const kozilek = options.abilities.find(({ card, ability }) => discardBoundX(ability) &&
+      zoneTargetCandidates(gameState, { ...triggerTargetSpec(ability, card), sourceCard: card }, 'ai').some(c => c.instanceId === top.instanceId));
+    if (kozilek) return { thoughtProcess: `Countering "${top.card?.name || 'that spell'}" with ${kozilek.card.name}.`, dialogue: '',
+      actions: [{ type: 'ACTIVATE_ABILITY', cardId: kozilek.card.instanceId, abilityId: kozilek.ability.id, targetCardId: top.instanceId }] };
   }
 
   // 1. Counter an opponent's spell (3C: any seat but this one — the spell of

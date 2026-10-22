@@ -131,7 +131,8 @@ import { legalSequencedTargets } from '../engine/sequencedTargets';
 import { searchSelectionLegal, activationSource, graveyardActivatableAbilities, manuallyActivatedAbilities } from '../engine/abilities';
 import { routeLandFinds } from '../engine/searchPolicy';
 import { searchLimitOf, searchableCards, searchLimitLine } from '../engine/searchHosers';
-import { activationLifePaymentContext, validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf, hasExileBoundX, exileCostX, validExileCostChoices } from '../engine/abilityCosts';
+import { activationLifePaymentContext, validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf, hasExileBoundX, exileCostX, validExileCostChoices, discardBoundX, bindDiscardX } from '../engine/abilityCosts';
+import { spellManaValue } from '../engine/delayedMana';
 import { milledIdsBetween, pickerPool } from '../engine/millPicks';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
@@ -8270,6 +8271,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
+    // EDHREC cluster 528 — Kozilek, the Great Distortion: the target spell
+    // is chosen first (CR 602.2b), among those whose mana value a card in
+    // hand matches; the click comes back here with the discard bound to that
+    // mana value (bindDiscardX), so the cost pick offers only those cards.
+    if (discardBoundX(ability) && !targetCardId) {
+      const spec = triggerTargetSpec(ability, card);
+      if (!spec || !zoneTargetCandidates(state, spec, 'player').length) {
+        notifyRule(`"${card.name}": no spell on the stack has the mana value of a card in your hand.`);
+        return;
+      }
+      setZoneTargetChoice({ card, ability, spec, chosen, discardX: true });
+      return;
+    }
+
     // Mana: solved with the same engine casting uses; unsolvable costs fall
     // back to the manual payment modal rather than silently failing.
     // EDHREC — with the board and the side, Channel's legendary discount applies.
@@ -8289,6 +8304,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const xFromExile = !!cost?.x && hasExileBoundX(ability);
     let xValue = xFromExile ? exileCostX(state, ability, card, 'player', chosen) : cost?.x>0 ? manualPayment?.xValue??null : null;
     if (loyaltyXAtom(ability)) xValue = chosen.loyaltyX;
+    if (discardBoundX(ability) && targetCardId) xValue = ability.costs.find(c => c.kind === 'discard' && c.manaValueX)?.mvExact ?? null;
     if(cost?.x>0 && !xFromTarget && !xFromExile && xValue===null){
       setManaPayment({card,cost,ability,chosen,needIndex});return;
     }
@@ -8370,7 +8386,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (needIndex < needs.length) {
       const need = needs[needIndex];
       setAbilityCostChoice({
-        card, ability, need, needIndex, chosen, payment,
+        card, ability, need, needIndex, chosen, payment, targetCardId,
         candidates: candidatesFor(state, 'player', need.atom, card)
       });
       return;
@@ -8526,14 +8542,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     setZoneTargetChoice(null);
     if(choice.modalSession){advanceModalTargeting(choice.modalSession,ids);return;}
+    // EDHREC cluster 528 — Kozilek's spell, then the discard of its mana value.
+    if(choice.discardX){const item=(gameStateRef.current?.stack||[]).find(i=>i.instanceId===id);
+      if(item)beginAbilityActivation(choice.card,bindDiscardX(choice.ability,spellManaValue(item.card)),choice.chosen||{},0,null,id);return;}
     if(choice.ability)finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardId:id,...(choice.spec.max>1?{targetCardIds:ids}:{})});
     else executeCastSpell(choice.card,choice.isKicked,id,choice.addlChoice,{isOverloaded:choice.isOverloaded,skipOverload:choice.skipOverload});
   };
 
   const handleAbilityCostChosen = (picked) => {
-    const { card, ability, needIndex, chosen, payment } = abilityCostChoice;
+    const { card, ability, needIndex, chosen, payment, targetCardId } = abilityCostChoice;
     setAbilityCostChoice(null);
-    beginAbilityActivation(card, ability, { ...chosen, [needIndex]: picked }, needIndex + 1, payment);
+    beginAbilityActivation(card, ability, { ...chosen, [needIndex]: picked }, needIndex + 1, payment, targetCardId ?? null);
   };
 
   // Pay everything, then put the ability on the stack. Card-moving costs go
