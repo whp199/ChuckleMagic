@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.91.0: cluster 513 — First strike against
+Goblins and Orcs (2026-10-22).**
+[The milestone](milestones/edhrec-sting-513.md): Sting, the Glinting Dagger
+gives the equipped creature first strike while it blocks or is blocked by a
+Goblin or Orc. Top 3,000 5,644 → 5,645 served rows (2,856 executable,
+unchanged); top 5,000 9,232 → 9,233 served rows (4,562 executable, unchanged).
+17,639 passing tests plus one expected failure across 1,070 files; the browser
+drive and a four-seat Practice game (206 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 514.
+
 **Development checkpoint after 0.91.0: cluster 512 — Two of a kind, unblocked
 (2026-10-22).** [The milestone](milestones/edhrec-tunnel-512.md): Secret
 Tunnel makes two target creatures its controller controls that share a

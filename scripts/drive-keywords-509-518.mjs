@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster509';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512'] });
+const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -102,5 +102,28 @@ try {
   assert.deepEqual(['Grizzly Bears', 'Woodland Changeling', 'Llanowar Elves', 'Hill Giant'].map(grants), [true, true, false, false], 'the pair only');
   assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Secret Tunnel').tapped, s.playerManaPool.C], [true, 0], '{4} paid and the Tunnel tapped');
   console.log('PASS 512a: Secret Tunnel — the human picks Grizzly Bears, is offered only Woodland Changeling beside it, and neither can be blocked this turn.');
+
+  // 513a — Sting, the Glinting Dagger: the human equips it to Grizzly Bears
+  // for {2}; then, wearing it, the Bears block AI's attacking Krenko, Mob
+  // Boss, strike first and kill the Goblin before it deals its damage.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Grizzly Bears', 'Sting, the Glinting Dagger'], mana: { C: 2 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("activate('Sting, the Glinting Dagger')");
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&!!s.playerBattlefield.find(c=>c.name==='Sting, the Glinting Dagger')?.attachedTo`, 'the equip');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Sting, the Glinting Dagger').attachedTo, s.playerBattlefield.find(c => c.name === 'Grizzly Bears').instanceId, 'Sting is on the Bears');
+  assert.equal(s.playerManaPool.C, 0, '{2} paid');
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Grizzly Bears', { name: 'Sting, the Glinting Dagger', attachedToName: 'Grizzly Bears' }], library: Array(8).fill('Plains') },
+    { phase: 'declareBlockers', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [{ name: 'Krenko, Mob Boss', attacking: 'player', tapped: true }] } });
+  await t.cdp.evaluate("window.__chuckle.do.block('Grizzly Bears','Krenko, Mob Boss');");
+  await t.cdp.evaluate("const b=[...document.querySelectorAll('button')].find(b=>/Confirm Blocks|Declare Blockers/i.test(b.textContent)&&!b.disabled);if(b)b.click();return b?.textContent||null;");
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.aiGraveyard.some(c=>c.name==='Krenko, Mob Boss')&&!s.stack.length&&!s.pendingCombatDamage)return true;if(p)return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, 30000, 'Krenko dies');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.damageMarked || 0, s.playerGraveyard.length, s.playerLife], [0, 0, 40], 'the Bears take no damage');
+  await shot('513-sting');
+  console.log("PASS 513a: Sting, the Glinting Dagger — equipped for {2}, the human's Grizzly Bears block AI's Krenko, Mob Boss, strike first and kill the Goblin unharmed.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -1597,9 +1597,29 @@ const pairGrantSources = (field) => (field || []).flatMap(source => {
     rulesText: text, keywords: [], pairGrantOf: source.instanceId }));
 });
 
-const attachGrantSentences = (source, host, state) => {
+// EDHREC cluster 513 — a trailing combat condition: "Equipped creature has
+// first strike as long as it's blocking or blocked by a Goblin or Orc." (Sting,
+// the Glinting Dagger). Each word must name a creature type. {subject, rest, types} or null.
+export const combatTypeGrantOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/\.$/, '').match(/^(equipped|enchanted) creature (.+?) as long as it['’]s blocking or blocked by an? (\w+(?: or \w+)*)$/i);
+  const types = m ? m[3].split(/ or /i).map(w => creatureTypeCatalog.types.find(t => t.toLowerCase() === w.toLowerCase())) : null;
+  return types?.every(Boolean) ? { subject: m[1].toLowerCase(), rest: m[2], types } : null;
+};
+// …read off the live combat: a creature still blocking the host, or an attacker
+// the host still blocks (CR 509.1h, 506.4), of a named type; a changeling is
+// every type. The damage step's statics read it as the step begins (CR 510.4).
+const combatTypeConditionHolds = (host, state, types, statics = null) => {
+  const field = allOf(state, 'Battlefield').filter(c => !c.phasedOut);
+  const blockers = host.attacking ? field.filter(c => c.blocking && (host.blockedBy || []).includes(c.instanceId)) : [];
+  const attackers = host.blocking ? field.filter(c => c.attacking && ((c.blockedBy || []).includes(host.instanceId) || c.instanceId === host.blocking)) : [];
+  return [...blockers, ...attackers].some(c => creatureTypeNames(c, statics).some(t => types.includes(t)));
+};
+
+const attachGrantSentences = (source, host, state, statics = null) => {
   const out = [];
   attachClauses(source).forEach(sentence => {
+    const combatTyped = combatTypeGrantOf(sentence);
+    if (combatTyped) { if (combatTypeConditionHolds(host, state, combatTyped.types, statics)) out.push(`${combatTyped.subject} creature ${combatTyped.rest}`); return; }
     // EDHREC cluster 305 — "During your turn, equipped creature has hexproof and
     // can't be blocked" (Bilbo's Ring): its controller's turn.
     const during = sentence.match(/^during your turn, (equipped|enchanted) creature (.+)$/i);
@@ -2743,7 +2763,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       // and Conqueror's Flail +1/+1 for zero colours. A magnitude nobody can
       // compute must grant NOTHING, which is 0.6.2's rule and was already
       // written down one function away.
-      const grantSentences = attachGrantSentences(source, host, state);
+      const grantSentences = attachGrantSentences(source, host, state, out);
       grantSentences.forEach(sentence => {
         ATTACH_RE.lastIndex = 0;
         const m = ATTACH_RE.exec(sentence);
@@ -5188,6 +5208,8 @@ export const ownsStaticGrant = (card) => {
   if (attachClauses(card).some(s => (attachXPumpOf(s) || /^during your turn, (?:equipped|enchanted) creature /i.test(s)) && attachClauseServed(s))) return true;
   // EDHREC cluster 354 — a controller's condition ahead of the grant (Caduceus's 30 life), asked the same way.
   if (attachClauses(card).some(s => attachControllerConditionOf(s) && attachClauseServed(s))) return true;
+  // EDHREC cluster 513 — a blocking-or-blocked-by condition (Sting's Goblin or Orc), asked the same way.
+  if (attachClauses(card).some(s => combatTypeGrantOf(s) && attachClauseServed(s))) return true;
   // EDHREC cluster 247 — MIRRORS the scan's own-counter attach pump (Opaline Bracers).
   if (attachClauses(card).some(s => attachOwnCounterPumpOf(s))) return true;
 
@@ -5575,7 +5597,10 @@ export const attachClauseServed = (sentence) => {
   // …and a creature the count can see: one sharing the host's type (Stoneforge Masterwork), a 1/1 (Sword of the Squeak).
   if (['sharesTypeWithSubject', 'baseStatCreatures'].includes(counted?.metric))
     land.push({ ...host, instanceId: '__probe_kin__', name: 'Probe Kin', typeLine: 'Creature — Soldier', power: '1', toughness: '1', attachedTo: undefined });
-  return grantsAnything(computeStatics({ playerBattlefield: [source, probedHost, ...extras, ...land], aiBattlefield: [], playerLife: 40, aiLife: 40, activePlayer: 'player' })
+  // EDHREC cluster 513 — and the host blocked by a creature of the first named type (Sting's Goblin).
+  const combatTyped = combatTypeGrantOf(s);
+  const foes = combatTyped ? [{ instanceId: '__probe_foe__', name: 'Probe Foe', typeLine: `Creature — ${combatTyped.types[0]}`, rulesText: '', counters: 0, power: '1', toughness: '1', blocking: host.instanceId }] : [];
+  return grantsAnything(computeStatics({ playerBattlefield: [source, combatTyped ? { ...probedHost, blockedBy: ['__probe_foe__'] } : probedHost, ...extras, ...land], aiBattlefield: foes, playerLife: 40, aiLife: 40, activePlayer: 'player' })
     .get(host.instanceId));
 };
 
