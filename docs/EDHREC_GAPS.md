@@ -1,16 +1,15 @@
 # EDHREC gap audit
 
-The latest [0.89.0 audit](milestones/amulets-and-archfiends-0890.md) covers
-clusters 479–488: a fight by name, life for the greatest sacrifice, madness
-with more than mana, a transform at four charge counters, a transform once the
-graveyard holds seven, a party of eight, the fifth card each turn, a colour of
-your choice for every creature, non-Phyrexian, and a creature type of your
-choice on entry. The fixed top 1,000 still serves every row: 1,822/1,822
-served rows and 995/1,000 executable buckets. The historical inventory below
-is the cluster 148 checkpoint; use a fresh coverage report to select the next
-batch, 489–498. Of the whole-pool keyword survey, mutate, craft and splice
-remain; the other batches come from the top-3,000 and top-5,000 dead rows
-grouped by mechanism.
+The latest [0.90.0 audit](milestones/hatchers-and-huntsmen-0900.md) covers
+clusters 489–498: pain for all, an Egg for a Dinosaur, toughness drawn and
+power discarded, unspent green mana, one pump or the other, colours among the
+legends, a Dinosaur dealt damage, named artifact tokens, a loyalty counter for
+each Garruk, and a quote inside a quote. The fixed top 1,000 still serves
+every row: 1,822/1,822 served rows and 995/1,000 executable buckets. The
+historical inventory below is the cluster 148 checkpoint; use a fresh coverage
+report to select the next batch, 499–508. Of the whole-pool keyword survey,
+mutate, craft and splice remain; the other batches come from the top-3,000 and
+top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

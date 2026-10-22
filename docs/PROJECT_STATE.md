@@ -1,5 +1,22 @@
 # ChuckleMagic — Project State
 
+**Release 0.90.0 — Hatchers and Huntsmen (2026-10-22).** [The release
+notes](milestones/hatchers-and-huntsmen-0900.md): clusters 489 (pain for all),
+490 (an Egg for a Dinosaur), 491 (toughness drawn, power discarded), 492
+(unspent green mana), 493 (one pump or the other), 494 (colours among the
+legends), 495 (a Dinosaur dealt damage), 496 (named artifact tokens), 497 (a
+loyalty counter for each Garruk) and 498 (a quote inside a quote). Validation:
+17,522 passing tests plus one expected failure across 1,055 files. All ten
+browser flows pass; every cluster's four-seat Practice game passed with zero
+stalls or validator refusals. Lint has no errors and one existing hook
+warning; build and included-precon checks pass. The coverage comparisons have
+no card or ability regressions. The top 5,000 goes from 4,545 to 4,551
+executable buckets and from 9,204 to 9,216 served rows. The fixed top 1,000
+has 995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000
+has 2,853/3,000 and 5,639/5,895; the presets 547/553 and 988/993; the supplied
+corpus 304/310 and 560/583. Publication status is in release/STATUS-0.90.0.md.
+Next: clusters 499–508 toward 0.91.0.
+
 **Development checkpoint after 0.89.0: cluster 498 — A quote inside a quote
 (2026-10-22).** [The milestone](milestones/edhrec-nesting-498.md): Nesting
 Dragon's Dragon Eggs make a 2/2 flying Dragon with firebreathing when they
