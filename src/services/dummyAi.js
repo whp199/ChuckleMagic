@@ -1438,10 +1438,11 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             if (fixedX?.xCount && fixedX.min === 'X') proposedX = Math.min(proposedX, fixedXPicks(castState, { ...card, xValue: proposedX }, fixedX, proposedX).length);
             if (!proposedX && !cloneShapeOf(card)?.maxManaSpent) continue;
             // EDHREC cluster 132 — an X that gives an even mana value under Void Winnower: one less.
-            if (printedCastTimingProblem({ ...card, xValue: proposedX, xChosen: true }, castState, 'ai')) {
-              if (proposedX > 1 && !printedCastTimingProblem({ ...card, xValue: proposedX - 1, xChosen: true }, castState, 'ai')) proposedX -= 1;
-              else continue;
-            }
+            // EDHREC cluster 522 — and one too great for the seat's lands under
+            // Lavinia, Azorius Renegade: as much less as it takes.
+            const refusedAt = x => printedCastTimingProblem({ ...card, xValue: x, xChosen: true }, castState, 'ai');
+            while (proposedX > 1 && refusedAt(proposedX)) proposedX -= 1;
+            if (refusedAt(proposedX)) continue;
           }
           const proposedPayment = solveManaPayment(planCost, aiManaPool, availableSources, proposedX, solveCtx);
           if (!proposedPayment.ok) continue;

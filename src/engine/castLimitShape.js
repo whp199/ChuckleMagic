@@ -30,4 +30,11 @@ export const evenManaValueCastLockOf = line => /^your opponents can't cast spell
 /** "Your opponents can't block with creatures with even mana values." (Void Winnower) */
 export const evenManaValueBlockLockOf = line => /^your opponents can't block with creatures with even mana values$/i.test(norm(line));
 
-export const castLimitClause = line => !!castCountLimitOf(line) || sorceryOnlyCastOf(line) || evenManaValueCastLockOf(line) || evenManaValueBlockLockOf(line);
+/**
+ * EDHREC cluster 522 — "Each opponent can't cast noncreature spells with mana
+ * value greater than the number of lands that player controls." (Lavinia,
+ * Azorius Renegade)
+ */
+export const landCountCastLockOf = line => /^each opponent can't cast noncreature spells with mana value greater than the number of lands that player controls$/i.test(norm(line));
+
+export const castLimitClause = line => !!castCountLimitOf(line) || sorceryOnlyCastOf(line) || evenManaValueCastLockOf(line) || evenManaValueBlockLockOf(line) || landCountCastLockOf(line);

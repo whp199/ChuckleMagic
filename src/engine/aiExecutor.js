@@ -741,15 +741,17 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // EDHREC cluster 132 — the final X (Void Winnower's even mana
           // value), keyed on the printed {X} so a free cast at X=0 is asked
           // too; a paid X steps down while that pays, as the clamp does.
+          // EDHREC cluster 522 — and Lavinia's lands, as far down as it takes.
           if (/\{X\}/i.test(card.manaCost || '') && !sandboxMode) {
             let withX = printedCastTimingProblem({ ...card, xValue, xChosen: true }, updated, 'ai');
+            const even = /even mana value/.test(withX || '');
             while (withX && cost.x > 0 && xValue > 0) {
               const retry = solveManaPayment(cost, updated.aiManaPool, updated.aiBattlefield, xValue - 1, solveCtx);
               if (!retry.ok) break;
               xValue -= 1;
               payment = retry;
               withX = printedCastTimingProblem({ ...card, xValue, xChosen: true }, updated, 'ai');
-              if (!withX) logs.push(`[Cost] AI casts "${card.name}" with X reduced to ${xValue} (an odd mana value).`);
+              if (!withX) logs.push(`[Cost] AI casts "${card.name}" with X reduced to ${xValue} (${even ? 'an odd mana value' : 'a mana value it may cast'}).`);
             }
             if (withX) { logs.push(`[Validator] Blocked "${card.name}": ${withX}`); break; }
           }

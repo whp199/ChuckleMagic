@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.92.0: cluster 522 — No more than your lands
+(2026-10-22).** [The milestone](milestones/edhrec-lavinia-522.md): Lavinia,
+Azorius Renegade stops each opponent from casting a noncreature spell whose
+mana value, its X counted, is greater than the number of lands that player
+controls. Top 3,000 unchanged; top 5,000 9,243 → 9,244 served rows (4,571
+executable, unchanged). 17,782 passing tests plus one expected failure across
+1,079 files; the browser drive and a four-seat Practice game (155 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 523.
+
 **Development checkpoint after 0.92.0: cluster 521 — Second from the top,
 spell or permanent (2026-10-22).**
 [The milestone](milestones/edhrec-commit-521.md): Commit puts a target spell

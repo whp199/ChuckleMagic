@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster519';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521'] });
+const t = await openTable({ scenario: 'keywords-519-528', fixtures: ['edhrec-fungus-519', 'edhrec-mists-520', 'edhrec-commit-521', 'edhrec-lavinia-522'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -108,6 +108,48 @@ try {
     assert.ok(!s.logHistory.some(l => /countered/i.test(l)), 'nothing is countered');
     assert.equal(s.playerManaPool.U + s.playerManaPool.C, 0, '{3}{U} paid');
     console.log("PASS 521a: Commit // Memory — the human picks AI's Craw Wurm on the stack over its Hill Giant; the Wurm goes second from the top of AI's library, not countered.");
+  }
+
+  // 522a — Lavinia, Azorius Renegade on AI; the human controls three
+  // (tapped) Islands. Harmonize (mana value 4) is refused naming Lavinia
+  // while Craw Wurm (a creature, 6) is cast; then the human answers Mind
+  // Spring's X: X=2 (4) is refused at payment, X=1 (3) resolves.
+  {
+    const lock = /AI's Lavinia, Azorius Renegade: you can't cast noncreature spells with mana value greater than the number of lands you control/;
+    const islands = Array(3).fill({ name: 'Island', tapped: true });
+    const board = { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Lavinia, Azorius Renegade'] } };
+    const payX = async x => {
+      await t.act("cast('Mind Spring')");
+      await t.cdp.until(`return !!document.querySelector('[role=dialog] input[type="number"]');`, 8000, 'the X input');
+      await t.cdp.evaluate(`const input=document.querySelector('[role=dialog] input[type="number"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(String(x))});input.dispatchEvent(new Event('input',{bubbles:true}));`);
+      await t.sleep(150);
+      await t.cdp.evaluate(`const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(!b||b.disabled)throw new Error('Payment unavailable');b.click();`);
+      await t.sleep(400);
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Harmonize', 'Craw Wurm'], battlefield: islands, mana: { G: 6 }, library: Array(8).fill('Plains') }, board);
+    await t.act("cast('Harmonize')");
+    await t.sleep(400);
+    s = await t.raw();
+    assert.ok(s.playerHand.some(c => c.name === 'Harmonize') && !s.stack.length && s.playerManaPool.G === 6, 'Harmonize is refused and nothing is paid');
+    assert.ok(s.logHistory.some(l => /Harmonize/.test(l) && lock.test(l) && /\(this one is 4; you control 3\)/.test(l)), 'the refusal names Lavinia, the mana value and the lands');
+    await shot('522-lavinia');
+    await t.act("cast('Craw Wurm')");
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Craw Wurm'))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'Craw Wurm resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.filter(c => c.name !== 'Island').map(c => c.name), s.playerHand.map(c => c.name), s.playerManaPool.G], [['Craw Wurm'], ['Harmonize'], 0], 'a creature spell is not limited');
+
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Mind Spring'], battlefield: islands, mana: { U: 4 }, library: Array(8).fill('Plains') }, board);
+    await payX(2);
+    s = await t.raw();
+    assert.ok(s.playerHand.some(c => c.name === 'Mind Spring') && !s.stack.length && s.playerManaPool.U === 4, 'X=2 (mana value 4) is refused at payment, nothing paid');
+    assert.ok(s.logHistory.some(l => /Mind Spring/.test(l) && lock.test(l) && /\(this one is 4; you control 3\)/.test(l)), 'the X counts toward it');
+    await payX(1);
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Mind Spring')`, 'Mind Spring resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.map(c => c.name), s.playerManaPool.U, s.playerLibrary.length], [['Plains'], 1, 7], 'X=1 (mana value 3): one card drawn');
+    console.log("PASS 522a: Lavinia, Azorius Renegade — with three lands the human's Harmonize (4) is refused naming Lavinia and Craw Wurm (a creature) is cast; Mind Spring at X=2 (4) is refused at payment and at X=1 (3) draws a card.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

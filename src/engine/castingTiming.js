@@ -11,7 +11,7 @@ import { cardColors } from './colors';
 
 // EDHREC — the three refusals castForbiddenBySource can name, as the rules
 // line every cast site logs.
-const castForbiddenReason=({name,controller,why,scope,self,mv,cardName})=>{
+const castForbiddenReason=({name,controller,why,scope,self,mv,cardName,lands})=>{
  const who=labelFor(controller);
  // EDHREC cluster 505 — Reflector Mage's name lock.
  if(why==='nameLock')return `${who}'s ${name}: you can't cast spells named "${cardName}" until ${who}'s next turn.`;
@@ -20,6 +20,8 @@ const castForbiddenReason=({name,controller,why,scope,self,mv,cardName})=>{
  if(why==='limit')return `${who}'s ${name}: you can't cast more than one ${scope==='noncreature'?'noncreature ':scope==='nonPhyrexian'?'non-Phyrexian ':''}spell each turn.`;
  if(why==='sorcery')return `${who}'s ${name}: you can cast spells only any time you could cast a sorcery (your own main phase, with an empty stack).`;
  if(why==='evenMv')return `${who}'s ${name}: you can't cast spells with even mana value (this one is ${mv}).`;
+ // EDHREC cluster 522 — Lavinia, Azorius Renegade.
+ if(why==='landMv')return `${who}'s ${name}: you can't cast noncreature spells with mana value greater than the number of lands you control (this one is ${mv}; you control ${lands}).`;
  if(why==='zone')return `${who}'s ${name}: you can't cast spells from anywhere other than your hand.`;
  // EDHREC cluster 260 — Megatron, Tyrant.
  if(why==='combat')return `${who}'s ${name}: you can't cast spells during combat.`;

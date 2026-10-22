@@ -461,6 +461,8 @@ const castLimitNote = (gameState) => {
     if (r.kind === 'limit') return `\n- ${who}: each player can't cast more than one ${r.scope === 'noncreature' ? 'noncreature ' : ''}spell each turn (you have cast ${r.scope === 'noncreature' ? (cast.noncreature || 0) : (cast.all || 0)} this turn).`;
     if (r.kind === 'sorcery') return `\n- ${who}: you may CAST_SPELL only in your own main phase with an empty stack; at any other time it is refused.`;
     if (r.kind === 'evenMv') return `\n- ${who}: you can't cast spells with an even mana value (0, 2, 4, …; X counts toward it).`;
+    // EDHREC cluster 522 — Lavinia, Azorius Renegade.
+    if (r.kind === 'landMv') return `\n- ${who}: you can't cast noncreature spells with mana value greater than the number of lands you control (you control ${r.lands}; X counts toward it).`;
     return `\n- ${who}: your creatures with an even mana value can't block.`;
   }).join('');
 };

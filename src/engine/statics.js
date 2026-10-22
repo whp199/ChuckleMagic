@@ -66,7 +66,7 @@ import {effectTimestamp} from './effectTimestamps';
 import {turnOrdinal, normalizeStep, isMainPhase, COMBAT_STEPS} from './phases';
 import { spellManaValue } from './delayedMana';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
-import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause, isPhyrexianSpell } from './castLimitShape';
+import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, landCountCastLockOf, castLimitClause, isPhyrexianSpell } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
 import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, commanderTriggerQuoteServed, compiledSpellTargetSpec, soleModalClause } from './abilities';
@@ -1152,7 +1152,8 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
       const limit = lines.map(castCountLimitOf).find(Boolean);
       const sorceryOnly = other !== seat && lines.some(sorceryOnlyCastOf);
       const evenLock = other !== seat && lines.some(evenManaValueCastLockOf);
-      if ((!limit && !sorceryOnly && !evenLock) || !live(source)) continue;
+      const landLock = other !== seat && !creature && lines.some(landCountCastLockOf);
+      if ((!limit && !sorceryOnly && !evenLock && !landLock) || !live(source)) continue;
       if (limit) {
         const cast = limit.scope === 'spells' ? (counts.all || 0)
           : limit.scope === 'noncreature' ? (creature ? 0 : (counts.noncreature || 0))
@@ -1173,10 +1174,23 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
         const mv = spellManaValue(card.xChosen ? card : { ...card, xValue: 0 });
         if (!(xs % 2 === 1 && !card.xChosen) && mv % 2 === 0) return { name: source.name, controller: other, why: 'evenMv', mv };
       }
+      // EDHREC cluster 522 — Lavinia, Azorius Renegade: a noncreature spell
+      // whose mana value (its X counted, CR 202.3e) is greater than the lands
+      // its caster controls as it is cast. An X not chosen yet is judged at
+      // X=0, the least it can be; the commit asks again with `xChosen`.
+      if (landLock) {
+        const mv = spellManaValue(card.xChosen ? card : { ...card, xValue: 0 });
+        const lands = landsControlledBy(state, seat, statics);
+        if (mv > lands) return { name: source.name, controller: other, why: 'landMv', mv, lands };
+      }
     }
   }
   return null;
 };
+
+/** EDHREC cluster 522 — the lands `seat` controls, by their effective types (Lavinia's count). */
+const landsControlledBy = (state, seat, statics) =>
+  (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bland\b/i.test(effectiveTypeLine(c, statics))).length;
 
 /**
  * EDHREC cluster 155 — "until the end of your next turn": a lock ends as its
@@ -1198,6 +1212,8 @@ export const castRestrictionsFor = (state, seat) => {
       if (other !== seat && sorceryOnlyCastOf(line)) out.push({ kind: 'sorcery', name: source.name, controller: other });
       if (other !== seat && evenManaValueCastLockOf(line)) out.push({ kind: 'evenMv', name: source.name, controller: other });
       if (other !== seat && evenManaValueBlockLockOf(line)) out.push({ kind: 'evenBlock', name: source.name, controller: other });
+      // EDHREC cluster 522 — Lavinia's lock, with the lands `seat` controls now.
+      if (other !== seat && landCountCastLockOf(line)) out.push({ kind: 'landMv', name: source.name, controller: other, lands: landsControlledBy(state, seat, statics) });
     }
   }
   return out;
