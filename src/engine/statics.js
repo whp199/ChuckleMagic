@@ -69,7 +69,8 @@ import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause, isPhyrexianSpell } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
 import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
-import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, commanderTriggerQuoteServed } from './abilities';
+import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, commanderTriggerQuoteServed, compiledSpellTargetSpec, soleModalClause } from './abilities';
+import { isAura, enchantScope } from './auras';
 import { commanderGrantQuotes, isTriggerQuote, commanderGrantView } from './commanderGrants';
 import { ENTERS_PREPARED_RE, isPrepareCard } from './prepare';
 import {classLevelOf,isClass} from './classLevels';
@@ -4551,9 +4552,53 @@ export const spellCostClauseOf = (line) => {
     if (!subtypes.every(w => creatureTypeCatalog.types.includes(w))) return null;
     return { types: [], subtypes, who: 'you', zones: null, amount: Number(tribal[2]), sign: -1 };
   }
+  // EDHREC cluster 518 — Killian, Ink Duelist: "Spells you cast that target a
+  // creature cost {2} less to cast." Read off the targets the caster announced
+  // (CR 601.2c), before the total cost is locked in (CR 601.2f).
+  const aimed = t.match(/^spells you cast that target a creature cost \{(\d+)\} less to cast$/i);
+  if (aimed) return { types: [], who: 'you', zones: null, targetsCreature: true, amount: Number(aimed[1]), sign: -1 };
   return null;
 };
-const spellCostClauseMatches = (clause, spell, state, side, map) => {
+/**
+ * EDHREC cluster 518 — the ids a spell being cast has targeted: its target, a
+ * multi-target or grouped selection, the targets of its CHOSEN modes only (an
+ * unchosen mode targets nothing), awaken's land. Only an instant, a sorcery
+ * or an Aura spell (CR 303.4a) targets in the supported casting paths; a
+ * creature spell's entry-target hint is not a target of that spell, and an
+ * overloaded spell has none.
+ */
+export const castTargetIdsOf = (card, selection = {}) => {
+  if (card?.isOverloaded || selection.isOverloaded || card?.isAbility || card?.isTrigger) return new Set();
+  if (card?.typeLine && !/\b(?:instant|sorcery|aura)\b/i.test(card.typeLine)) return new Set();
+  const list = value => Array.isArray(value) ? value : [];
+  return new Set([selection.targetCardId, ...list(selection.targetCardIds), ...list(selection.multiTargets || card?.multiTargets),
+    ...list(selection.modeTargets || card?.modeTargets).map(t => t?.targetId), ...list(selection.targetGroups || card?.targetGroups).map(t => t?.targetId),
+    card?.awakenTargetId].filter(Boolean));
+};
+// A spell that can't be cast without targeting a creature (CR 601.2c): an
+// Aura with "Enchant creature" (CR 303.4a), or an instant or sorcery whose
+// one required target is a creature — Murder, not Lightning Strike. Read
+// where its targets aren't chosen yet (an affordability check, a priority
+// stop); a modal, "up to" or overloaded spell is not one.
+const CREATURE_ONLY_TARGET = /^(?:target )?(?:non\w+ |tapped |untapped |attacking |blocking )*creature(?: you control| an opponent controls| you don['’]t control| your opponents control)?$/i;
+const castMustTargetCreature = spell => {
+  if (!spell || spell.isOverloaded || spell.castFaceDown) return false;
+  if (isAura(spell)) return enchantScope(spell) === 'creature';
+  if (!/\b(?:instant|sorcery)\b/i.test(spell.typeLine || '') || soleModalClause(spell)) return false;
+  const spec = compiledSpellTargetSpec(spell);
+  return !!spec && (!spec.zone || spec.zone === 'battlefield') && !spec.kickedTarget && CREATURE_ONLY_TARGET.test(String(spec.hint || '').trim());
+};
+// A creature on the battlefield is "a creature" (CR 109.2): a card in a
+// graveyard, a spell on the stack or a player is not. With no selection at
+// all (null), the targets are unknown and only a spell that must target a
+// creature counts.
+const castTargetsCreature = (spell, state, map, selection) => {
+  const ids = castTargetIdsOf(spell, selection || {});
+  if (!ids.size) return selection == null && castMustTargetCreature(spell);
+  return allOf(state, 'Battlefield').some(c => ids.has(c.instanceId) && !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, map)));
+};
+const spellCostClauseMatches = (clause, spell, state, side, map, selection = null) => {
+  if (clause.targetsCreature && !castTargetsCreature(spell, state, map, selection)) return false;
   if (clause.types.length) {
     const tl = effectiveTypeLine(spell, map).toLowerCase(), colors = cardColors(spell);
     const one = w => { const neg = w.startsWith('non'), word = neg ? w.slice(3) : w;
@@ -4750,7 +4795,11 @@ export const unclaimedStaticRestriction = (card) => {
   return null;
 };
 
-export const costAdjustmentFor = (spell, state, side) => {
+// EDHREC cluster 518 — `selection` is the cast's announced targets
+// (castTargetIdsOf); a caller that cannot know them yet passes none (null),
+// and a discount that needs them is taken only for a spell that must target
+// a creature.
+export const costAdjustmentFor = (spell, state, side, selection = null) => {
   if (!spell) return 0;
   let delta = 0;
   const temporary = state?.temporarySpellTaxes || [];
@@ -4762,7 +4811,7 @@ export const costAdjustmentFor = (spell, state, side) => {
   // Conquers Death II): its clause, read as a permanent's would be.
   temporary.forEach(({ seat, clause }) => {
     if (clause.who === 'opponents' ? seat === side : clause.who === 'you' ? seat !== side : false) return;
-    if (spellCostClauseMatches(clause, spell, state, side, map)) delta += clause.sign * clause.amount;
+    if (spellCostClauseMatches(clause, spell, state, side, map, selection)) delta += clause.sign * clause.amount;
   });
 
   seatsOf(state).forEach(owner => {
@@ -4790,7 +4839,7 @@ export const costAdjustmentFor = (spell, state, side) => {
         if (!clause) continue;
         if (clause.who === 'all' ? (clause.offTurn && state?.activePlayer === side) : clause.who === 'you' ? owner !== side : owner === side) continue;
         if (clause.ownTurn && state?.activePlayer !== owner) continue;
-        if (!spellCostClauseMatches(clause, spell, state, side, map)) continue;
+        if (!spellCostClauseMatches(clause, spell, state, side, map, selection)) continue;
         delta += clause.sign * (clause.amount === 'speed' ? speedOf(state, owner) : clause.amount);
       }
       COST_RE.lastIndex = 0;
@@ -5048,11 +5097,11 @@ export const selfCostReductionFor = (spell, state, side) => {
   return -per * field.filter(c=>!c.phasedOut&&counter({...c,typeLine:effectiveTypeLine(c,statics)})).length + 0;
 };
 
-/** parsed cost + every applicable cost modifier on the board. */
-export const effectiveCost = (spell, cost, state, side) => {
+/** parsed cost + every applicable cost modifier on the board; `selection` is the cast's targets, when known. */
+export const effectiveCost = (spell, cost, state, side, selection = null) => {
   const flash=requiredFlashCost(spell,state,side);
   const adjusted=adjustCost(flash?addCosts(cost,parseManaCost(flash)):cost,
-    costAdjustmentFor(spell, state, side) + selfCostReductionFor(spell, state, side));
+    costAdjustmentFor(spell, state, side, selection) + selfCostReductionFor(spell, state, side));
   // EDHREC cluster 410 — K'rrik's and a Defiler's pips, paid with life or mana.
   const paid=state&&side?lifeForManaCost(adjusted,state,side,computeStatics(state),spell):adjusted;
   return state?.nextSpellImprovise?.[side]?{...paid,improvise:true}:paid;
@@ -5690,13 +5739,9 @@ export const staticClauseServed = (card, sentence) => {
 export const boastLimitFor = (state, side) => state.activePlayer === side && (state[zoneKey(side, 'Battlefield')] || []).some(c => !c.phasedOut && !hasLostAllAbilities(computeStatics(state), c) && String(c.rulesText || '').split('\n').some(boastTwiceClause)) ? 2 : 1;
 
 export const targetLifeCostFor = (card, state, side, selection = {}) => {
-  if (!state || !side || card?.isOverloaded || selection.isOverloaded || card?.isAbility || card?.isTrigger) return 0;
-  // Only instant/sorcery and Aura spells target in the supported casting paths.
-  // A creature spell's entry-target hint is not a target of that spell.
-  if (card?.typeLine && !/\b(?:instant|sorcery|aura)\b/i.test(card.typeLine)) return 0;
-  const list = value => Array.isArray(value) ? value : [];
-  const ids = new Set([selection.targetCardId, ...list(selection.targetCardIds), ...list(selection.multiTargets || card?.multiTargets),
-    ...list(selection.modeTargets || card?.modeTargets).map(t => t?.targetId), ...list(selection.targetGroups || card?.targetGroups).map(t => t?.targetId)].filter(Boolean));
+  if (!state || !side) return 0;
+  // EDHREC cluster 518 — the announced targets, read as Killian's discount reads them.
+  const ids = castTargetIdsOf(card, selection);
   if (!ids.size) return 0;
   const map = computeStatics(state);
   return opponentsOf(state, side).reduce((total, who) => total + (state[zoneKey(who, 'Battlefield')] || []).reduce((n, c) =>

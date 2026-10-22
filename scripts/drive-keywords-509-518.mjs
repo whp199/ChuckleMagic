@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster509';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513', 'edhrec-naya-514', 'edhrec-mages-515', 'edhrec-dismissal-516', 'edhrec-tinder-517'] });
+const t = await openTable({ scenario: 'keywords-509-518', fixtures: ['edhrec-bushwhack-509', 'edhrec-scapeshift-510', 'edhrec-soulsfire-511', 'edhrec-tunnel-512', 'edhrec-sting-513', 'edhrec-naya-514', 'edhrec-mages-515', 'edhrec-dismissal-516', 'edhrec-tinder-517', 'edhrec-killian-518'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -249,6 +249,32 @@ try {
       [['Tinder Wall'], ['Grizzly Bears'], 0, 0], 'the Wall sacrificed, the Bears dead, the Giant untouched, {R} spent');
     assert.ok(s.logHistory.some(l => /"Tinder Wall" deals 2 damage to "Grizzly Bears"/.test(l)), 'the Wall deals it as it last existed');
     console.log("PASS 517a: Tinder Wall — blocking AI's Grizzly Bears, the human pays {R} and sacrifices it; the unblocked Hill Giant is refused as its target and the Bears die to its 2 damage.");
+  }
+
+  // 518a — Killian, Ink Duelist: the human casts Murder with only {B}{B} in
+  // the pool and aims it at AI's Craw Wurm; once the target is chosen the
+  // spell costs {B}{B}, the Wurm dies and the pool is spent. Lightning Strike
+  // at AI's face stays {1}{R}: on {R} alone the payment asks for more.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Murder', 'Lightning Strike'], battlefield: ['Killian, Ink Duelist'], mana: { B: 2, R: 1 }, library: Array(8).fill('Swamp') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Craw Wurm'] } });
+    await t.act("cast('Murder')");
+    await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the Murder target');
+    await shot('518-killian');
+    await t.act("target('Craw Wurm','ai')");
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Murder')`, 'Murder resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiGraveyard.map(c => c.name), s.aiBattlefield.length, s.playerManaPool.B, s.playerManaPool.R], [['Craw Wurm'], 0, 0, 1], '{B}{B} paid, the Wurm destroyed');
+    const aiLife = s.aiLife;
+    await t.act("cast('Lightning Strike')");
+    await t.aimAt('AI', 'ai', 1);
+    await t.progress(`p?.kind==='manaPayment'&&p.card==='Lightning Strike'`, 'the payment for {1}{R}');
+    s = await t.raw();
+    assert.deepEqual([s.aiLife, s.playerManaPool.R, s.stack.length, s.playerHand.map(c => c.name)], [aiLife, 1, 0, ['Lightning Strike']], 'nothing cast at the face on {R} alone');
+    await t.cdp.evaluate(`document.querySelector('[aria-label="Cancel payment"]').click();`);
+    await t.progress('!p', 'the payment closes');
+    console.log("PASS 518a: Killian, Ink Duelist — the human's Murder aimed at AI's Craw Wurm costs {B}{B} and destroys it; Lightning Strike at AI's face still costs {1}{R}.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

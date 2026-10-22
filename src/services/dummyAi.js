@@ -1387,7 +1387,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       const replicatePlans=replicateTapCost(card)?Array.from({length:replicateMax+1},(_,i)=>({tapIds:replicateIds.slice(0,replicateMax-i)})):[{}];
       const planPayment = (modeSelection = {}, targetIds = []) => {
         const plannedCost = striveCost(card) ? castCostUnderPermission(card,gameState,'ai',effectiveCost(card,
-          addStriveCost(card,parseManaCost(resolutionCardId ? (gameState.pendingResolutionCast?.ownCost ? card.manaCost : gameState.pendingResolutionCast?.alternativeCost || '') : card.castPermission?.free ? '' : card.manaCost),targetIds),gameState,'ai')) : cost;
+          addStriveCost(card,parseManaCost(resolutionCardId ? (gameState.pendingResolutionCast?.ownCost ? card.manaCost : gameState.pendingResolutionCast?.alternativeCost || '') : card.castPermission?.free ? '' : card.manaCost),targetIds),gameState,'ai',
+          // EDHREC cluster 518 — the planned targets, so a discount for targeting a creature is seen.
+          targetIds.length?{targetCardIds:targetIds}:null)) : cost;
         for (const repeat of replicatePlans) for (const plan of additionalCastPlans(card, castState)) {
           const selection = { ...plan.selection, ...repeat, ...modeSelection };
           if (!castDiscardSelection(card, castState, 'ai', selection.discardIds, selection.additionalCostChoices).ok) continue;

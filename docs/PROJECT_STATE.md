@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.91.0: cluster 518 — Cheaper when aimed at a
+creature (2026-10-22).** [The milestone](milestones/edhrec-killian-518.md):
+Killian, Ink Duelist makes its controller's spells that target a creature cost
+{2} less to cast. Top 3,000 unchanged; top 5,000 4,567 → 4,568 and 9,238 →
+9,239. 17,712 passing tests plus one expected failure across 1,075 files; the
+browser drive and a four-seat Practice game (138 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: release
+0.92.0.
+
 **Development checkpoint after 0.91.0: cluster 517 — Burning what it blocks
 (2026-10-22).** [The milestone](milestones/edhrec-tinder-517.md): Tinder Wall
 can be sacrificed while it blocks to deal 2 damage to the creature it's

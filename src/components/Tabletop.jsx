@@ -7149,7 +7149,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const ovCost = overloadCost(card);
       if (!graveAlternative && !freeOption && ovCost && !isOverloaded && !skipOverload && overloadEffects(card)) {
         const live = gameStateRef.current || gameState;
-        const ovPayment = solveManaPayment(effectiveCost(card, ovCost, live, 'player'),
+        // EDHREC cluster 518 — overloaded, it targets nothing (no Killian discount).
+        const ovPayment = solveManaPayment(effectiveCost(card, ovCost, live, 'player', { isOverloaded: true }),
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
         if (ovPayment.ok) {
           setOverloadChoice({ card, isKicked, explicitTargetId, addlChoice, cost: ovCost });
@@ -7830,7 +7831,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Cost reducers / taxers on either board (0.3.1 S4). Applied after the
     // kicker so "cost {1} less" discounts the whole cost, as printed.
     cost = addStriveCost(card, cost, card.multiTargets);
-    cost = effectiveCost(card, cost, state, 'player');
+    // EDHREC cluster 518 — with the targets chosen above, so a discount for
+    // targeting a creature (Killian, Ink Duelist) is taken (CR 601.2f).
+    cost = effectiveCost(card, cost, state, 'player', { targetCardId: explicitTargetId, isOverloaded });
     // 0.7.19 — "mana of any type can be spent to cast that spell" (Gonti),
     // "you may spend mana as though it were mana of any color" (Brainstealer
     // Dragon). LAST, so the discounts above are applied to the printed pips
