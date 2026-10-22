@@ -9886,6 +9886,10 @@ const parseSentence = (sentence, depth = 0) => {
   const diceCounters = sentence.match(/^if the result is greater than the damage dealt or the result is (\d+), double the number of \+1\/\+1 counters on that creature$/i);
   if (diceCounters) return [{ kind: 'resultDoubleSubjectCounters', alwaysOn: Number(diceCounters[1]), raw: sentence }];
   if (/^sacrifice (?:it|this (?:creature|permanent|token|artifact|enchantment|land|planeswalker|battle|aura))$/i.test(sentence)) return [{ kind: 'sacrificeSelf', raw: sentence }];
+  // EDHREC cluster 501 — and by its name ("sacrifice Endrek Sahr"), a name the
+  // compiler checks against the card (invalidSelf).
+  { const named = sentence.trim().match(/^sacrifice ([A-Z][\w'’-]*(?: [A-Z][\w'’-]*)*)\.?$/);
+    if (named && !/^(?:It|This|That|Each|All|Another|Target|An?)\b/.test(named[1])) return [{ kind: 'sacrificeSelf', subjectName: named[1], raw: sentence }]; }
   // EDHREC cluster 146 — "discard a card, then draw a card" (Ashling): the
   // rummage, the discard first — what follows it waits for a discard still
   // being chosen (toMutations marks it `afterDiscardOf`, mutations.js parks it).
@@ -16310,7 +16314,9 @@ const compilePrintedAbilities = (card) => {
         /\bequipment\b/i.test(card?.typeLine||''))||
         // EDHREC cluster 292 — the Incubator's "Transform this token".
         (kind==='transformSelf'&&/^this token$/i.test(String(phrase||'').trim())&&(!!card?.isToken||/\btoken\b/i.test(card?.typeLine||'')));
-      const invalidSelf=['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf','delayedBounceSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
+      // EDHREC cluster 501 — a sacrifice by name must name this card (Endrek Sahr).
+      const invalidSelf=(e.kind==='sacrificeSelf'&&e.subjectName&&!selfNamed(e.subjectName,e.kind)) ||
+        ['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf','delayedBounceSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
         // EDHREC cluster 182 — "Exile Nezahal": only the card's own name.
         e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
         // EDHREC cluster 381 — The Millennium Calendar's own time counters, by its name only.

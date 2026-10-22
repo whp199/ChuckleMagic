@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.90.0: cluster 501 — Seven Thrulls
+(2026-10-22).** [The milestone](milestones/edhrec-endrek-501.md): Endrek Sahr,
+Master Breeder is sacrificed once its controller controls seven or more
+Thrulls. Top 3,000 unchanged; top 5,000 9,218 → 9,219 served rows (4,552
+executable, unchanged). 17,546 passing tests plus one expected failure across
+1,058 files; the browser drive and a four-seat Practice game (113 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 502.
+
 **Development checkpoint after 0.90.0: cluster 500 — Cheaper and uncounterable
 at five (2026-10-22).** [The milestone](milestones/edhrec-thryx-500.md):
 Thryx, the Sudden Storm makes its controller's spells of mana value 5 or

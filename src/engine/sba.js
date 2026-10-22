@@ -24,6 +24,7 @@
 // Returns a new state. Pure; loops until stable (an SBA death can orphan an
 // aura, which is itself an SBA).
 
+import { creatureTypeNames } from './creatureTypeEffects';
 import { ringLevel, isRingBearer } from './theRing';
 import { isInstructionParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
@@ -40,7 +41,7 @@ import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, staticsFor, legendRuleExemptionOf, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf } from './events';
+import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
@@ -525,6 +526,14 @@ const raiseStateTriggers = (state, ctx) => {
         !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${COUNTER_THRESHOLD_SUFFIX}`) &&
         !staticsFor(computeStatics(next), card).losesAbilities)
         next = emitEvent(next, { type: 'counterThreshold', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
+      // EDHREC cluster 501 — Endrek Sahr with seven or more Thrulls beside it.
+      const typed = !card.phasedOut && typeThresholdOf(card);
+      if (typed && !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${TYPE_THRESHOLD_SUFFIX}`)) {
+        const statics = computeStatics(next);
+        const count = (next[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && creatureTypeNames(c, statics).includes(typed.subtype)).length;
+        if (count >= typed.n && !staticsFor(statics, card).losesAbilities)
+          next = emitEvent(next, { type: 'typeThreshold', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
+      }
       if (card.phasedOut || ownerOf(card, seat) === seat || !EVENT_CATALOG.nonOwnerControl.selfMatches(card)) continue;
       if ((next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${NON_OWNER_CONTROL_SUFFIX}`)) continue;
       next = emitEvent(next, { type: 'nonOwnerControl', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;

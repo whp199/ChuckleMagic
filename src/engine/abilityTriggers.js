@@ -81,6 +81,8 @@ const EVENT_PATTERNS = [
   [/^[Ww]hen (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?) has no [\w+/-]+ counters on it$/, 'noCounters'],
   // EDHREC cluster 445 — Darksteel Reactor: "has twenty or more charge counters on it".
   [/^[Ww]hen (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?) has (?:\d+|[a-z]+) or more [\w+/-]+ counters on it$/, 'counterThreshold'],
+  // EDHREC cluster 501 — Endrek Sahr: "When you control seven or more Thrulls".
+  [/^[Ww]hen you control (?:\d+|[a-z]+) or more [A-Z][a-z]+s$/, 'typeThreshold'],
   [/^whenever one or more creatures an opponent controls attack you and aren['’]?t blocked$/i, 'unblockedOnYou'],
   // EDHREC cluster 168 — "Whenever one or more [creature] cards leave your
   // graveyard" (Teval, Insidious Roots): one event per batch per graveyard.
@@ -921,6 +923,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 179 — Dark Depths: its own counters ran out.
   if(eventType==='noCounters')return subject?.instanceId===card.instanceId;
   if(eventType==='counterThreshold')return subject?.instanceId===card.instanceId;
+  if(eventType==='typeThreshold')return subject?.instanceId===card.instanceId;
   if((eventType==='combatDamageBatch'||eventType==='combatDamageBatchAll')&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;
   // EDHREC cluster 215 — only the creature that became monstrous.
   if(eventType==='becameMonstrous')return !!subject&&subject.instanceId===card.instanceId;

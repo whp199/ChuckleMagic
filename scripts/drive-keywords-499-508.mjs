@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster499';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500'] });
+const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // A hand card's own button (channel and its kind): the card clicked, then its button.
 const handButton = async name => {
@@ -45,5 +45,20 @@ try {
   assert.deepEqual([s.playerManaPool.G, s.playerManaPool.C], [0, 0], 'five mana paid for a six-mana creature');
   await shot('500-thryx');
   console.log('PASS 500a: Thryx, the Sudden Storm — the human casts Craw Wurm, mana value 6, for five mana.');
+
+  // 501a — Endrek Sahr, Master Breeder: Craw Wurm makes six Thrulls, Grizzly
+  // Bears two more; with seven or more, Endrek Sahr is sacrificed.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Craw Wurm', 'Grizzly Bears'], battlefield: ['Endrek Sahr, Master Breeder'], mana: { G: 8 }, library: Array(8).fill('Swamp') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Craw Wurm')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.name==='Thrull Token').length===6`, 'six Thrulls');
+  assert.ok((await t.raw()).playerBattlefield.some(c => /^Endrek/.test(c.name)), 'six Thrulls: Endrek stays');
+  await t.act("cast('Grizzly Bears')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>/^Endrek/.test(c.name))`, 'the sacrifice');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.name === 'Thrull Token').length, 8, 'eight Thrulls');
+  await shot('501-endrek-sahr');
+  console.log('PASS 501a: Endrek Sahr, Master Breeder — Craw Wurm and Grizzly Bears make eight Thrulls, and with seven or more Endrek Sahr is sacrificed.');
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -1287,6 +1287,19 @@ export const counterThresholdOf = card => {
   return null;
 };
 
+// EDHREC cluster 501 — Endrek Sahr, Master Breeder's state trigger: "When
+// you control seven or more Thrulls" (engine/sba.js raises it).
+export const TYPE_THRESHOLD_SUFFIX = '_type_threshold';
+/** The printed threshold: how many permanents of which subtype its controller controls. */
+export const typeThresholdOf = card => {
+  for (const line of String(card?.rulesText || '').split('\n')) {
+    const m = /^[Ww]hen you control (\d+|[a-z]+) or more ([A-Z][a-z]+?)s,/.exec(line.trim());
+    const n = m && (/^\d+$/.test(m[1]) ? Number(m[1]) : THRESHOLD_WORDS[m[1].toLowerCase()]);
+    if (n) return { n, subtype: m[2] };
+  }
+  return null;
+};
+
 export const EVENT_CATALOG = {
   // EDHREC cluster 131 — "Whenever the Ring tempts you" (Nazgûl, Ringwraiths)
   // and "Whenever you choose a creature as your Ring-bearer" (Call of the Ring).
@@ -2242,6 +2255,18 @@ export const EVENT_CATALOG = {
     stackName: card => `${card.name} State Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] "${event.subject?.name}" has ${counterThresholdOf(event.subject)?.n || ''} or more ${counterThresholdOf(event.subject)?.type || ''} counters — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // EDHREC cluster 501 — Endrek Sahr: "When you control seven or more
+  // Thrulls", raised by the state-based check while its controller does and
+  // its trigger is not already on the stack.
+  typeThreshold: {
+    mode: 'observed', checkSubject: true, forceStack: true,
+    selfMatches: card => !!typeThresholdOf(card),
+    observes: () => false,
+    idSuffix: TYPE_THRESHOLD_SUFFIX,
+    stackName: card => `${card.name} State Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${typeThresholdOf(event.subject)?.n || ''} or more ${typeThresholdOf(event.subject)?.subtype || ''}s — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
   // …and Coveted Jewel's "Whenever one or more creatures an opponent controls
   // attack you and aren't blocked": once per defending player once blocks are
