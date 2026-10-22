@@ -5,6 +5,23 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.93.0 — Graces and Grafts (2026-10-22).** [The release
+notes](milestones/graces-and-grafts-0930.md): clusters 519 (every mode of a
+Fungus and a Bow), 520 (bought back with a land), 521 (second from the top,
+spell or permanent), 522 (no more than your lands), 523 (what it leaves
+behind), 524 (two for a gift), 525 (a shield for a legend), 526 (cards and
+life by creature type), 527 (not this turn) and 528 (like for like).
+Validation: 17,867 passing tests plus one expected failure across 1,085 files.
+All ten browser flows pass; every cluster's four-seat Practice game passed
+with zero stalls or validator refusals. Lint has no errors and one existing
+hook warning; build and included-precon checks pass. The coverage comparisons
+have no card or ability regressions. The top 5,000 goes from 4,568 to 4,574
+executable buckets and from 9,239 to 9,250 served rows. The fixed top 1,000
+has 995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000
+has 2,863/3,000 and 5,654/5,894; the presets 547/553 and 988/993; the supplied
+corpus 304/310 and 560/583. Publication status is in release/STATUS-0.93.0.md.
+Next: clusters 529–538 toward 0.94.0.
+
 **Development checkpoint after 0.92.0: cluster 528 — Like for like
 (2026-10-22).** [The milestone](milestones/edhrec-kozilek-528.md): Kozilek,
 the Great Distortion counters a spell by discarding a card of the same mana
