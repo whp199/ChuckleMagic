@@ -11,8 +11,10 @@ import { cardColors } from './colors';
 
 // EDHREC — the three refusals castForbiddenBySource can name, as the rules
 // line every cast site logs.
-const castForbiddenReason=({name,controller,why,scope,self,mv})=>{
+const castForbiddenReason=({name,controller,why,scope,self,mv,cardName})=>{
  const who=labelFor(controller);
+ // EDHREC cluster 505 — Reflector Mage's name lock.
+ if(why==='nameLock')return `${who}'s ${name}: you can't cast spells named "${cardName}" until ${who}'s next turn.`;
  // EDHREC cluster 132 — the printed cast limits.
  if(why==='limit'&&scope==='nonartifact')return `${who}'s ${name}: you have cast a nonartifact spell this turn and can't cast another.`;
  if(why==='limit')return `${who}'s ${name}: you can't cast more than one ${scope==='noncreature'?'noncreature ':scope==='nonPhyrexian'?'non-Phyrexian ':''}spell each turn.`;

@@ -12496,6 +12496,12 @@ export const parseEffectAtoms = (right) => {
   // ones (Brave the Elements). The colour is the resolution rung's question.
   { const blessing=wholeText.match(/^choose a color\. (white |blue |black |red |green )?creatures you control gain protection from the chosen color until end of turn\.?$/i);
     if(blessing)return [{kind:'massChosenColorProtection',...(blessing[1]?{color:blessing[1].trim().toLowerCase()}:{}),raw:wholeText}]; }
+  // EDHREC cluster 505 — Reflector Mage: "return target creature an opponent
+  // controls to its owner's hand. That creature's owner can't cast spells with
+  // the same name as that creature until your next turn." The name and owner
+  // are read as the trigger resolves, before the creature leaves.
+  if(/^return target creature an opponent controls to its owner['’]s hand\. that creature['’]s owner can['’]t cast spells with the same name as that creature until your next turn\.?$/i.test(wholeText))
+    return [{kind:'bounce',target:'creature an opponent controls',raw:wholeText},{kind:'nameCastLockTarget',raw:wholeText}];
   // EDHREC cluster 504 — Mandate of Abaddon: "Choose target creature you
   // control. Destroy all creatures with power less than that creature's
   // power." The target's power as the spell resolves; every seat's creatures.
@@ -21904,6 +21910,14 @@ export const toMutations = (ability, ctx = {}) => {
       case 'addTypeToTarget': {
         const hit = state && targetId ? findPermanent(state, targetId) : null;
         if (hit) out.push({ type: 'ADD_PERMANENT_TYPES', controller: hit.seat, cardIds: [targetId], types: e.types, sourceName: sourceCard?.name || null });
+        break;
+      }
+      // EDHREC cluster 505 — Reflector Mage: the bounced creature's owner, by
+      // its name, until the controller's next turn.
+      case 'nameCastLockTarget': {
+        const hit = state && targetId ? findPermanent(state, targetId) : null;
+        if (!hit || hit.card.isToken) break;
+        out.push({ type: 'ADD_NAME_CAST_LOCK', seat: ownerOf(hit.card, hit.seat), name: String(hit.card.name || '').split(' // ')[0], until: controller, sourceName: sourceCard?.name || null });
         break;
       }
       // EDHREC cluster 504 — Mandate of Abaddon: every creature with power less

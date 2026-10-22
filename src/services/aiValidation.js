@@ -1629,6 +1629,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      Sting's −2: the same permanent stamp, a creature
       //                      made a Treasure for good; a model naming it would
       //                      be turning any creature into a mana rock.
+      //   ADD_NAME_CAST_LOCK added by EDHREC cluster 505 for Reflector Mage: a
+      //                      player's cast lock by a card name until a seat's
+      //                      next turn; a model naming it would forbid any
+      //                      card it liked to any player.
       //   CANT_BLOCK_WHILE   added by EDHREC cluster 476 for There and Back
       //                      Again's chapter I: a block lock tied to a source
       //                      the statics watch; a model naming it would lock

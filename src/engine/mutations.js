@@ -3265,6 +3265,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // EDHREC cluster 155 — Single Combat: no player may cast spells of
         // those types until the end of the caster's next turn (the first turn
         // of theirs to begin after this one; statics.js expireCastLocks).
+        // EDHREC cluster 505 — Reflector Mage: a player can't cast spells with
+        // a name until a seat's next turn begins (gameEngine.js clears it).
+        case 'ADD_NAME_CAST_LOCK': {
+          if (!isSeatId(mut.seat) || !isSeatId(mut.until) || !mut.name) break;
+          updated.nameCastLocks = [...(updated.nameCastLocks || []), { seat: mut.seat, name: String(mut.name), until: mut.until, source: mut.sourceName || null }];
+          logs.push(`${labelFor(mut.seat)} can't cast spells named "${mut.name}" until ${labelFor(mut.until)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         case 'ADD_CAST_LOCK': {
           const seat = asSeat(mut.controller || controller, 'player');
           const types = (Array.isArray(mut.types) ? mut.types : []).filter(t => ['creature', 'planeswalker', 'noncreature', 'artifact', 'enchantment', 'instant', 'sorcery'].includes(t));

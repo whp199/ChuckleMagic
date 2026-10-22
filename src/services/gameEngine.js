@@ -690,6 +690,8 @@ export const clearCleanupEffects = (state) => {
   delete updatedState.lifeGainLocksThisTurn;
   // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
   if(state.castLocksUntil?.length)updatedState.castLocksUntil=expireCastLocks(state.castLocksUntil,state.activePlayer,turnOrdinal(state));
+  // EDHREC cluster 505 — Reflector Mage's lock ends as its controller's next turn begins.
+  if(state.nameCastLocks?.length)updatedState.nameCastLocks=state.nameCastLocks.filter(l=>l.until!==nextActivePlayer);
   updatedState.nextSpellUncounterable={};
   updatedState.uncounterableThisTurn={};
   updatedState.tokenMultipliersThisTurn={};
@@ -847,6 +849,8 @@ export const progressPhase = (state) => {
     delete updatedState.lifeGainLocksThisTurn;
     // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
     if (state.castLocksUntil?.length) updatedState.castLocksUntil = expireCastLocks(state.castLocksUntil, state.activePlayer, turnOrdinal(state));
+    // EDHREC cluster 505 — Reflector Mage's lock ends as its controller's next turn begins.
+    if (state.nameCastLocks?.length) updatedState.nameCastLocks = state.nameCastLocks.filter(l => l.until !== nextActivePlayer);
     // EDHREC cluster 110 — "until your next turn" grants (Elspeth, Storm
     // Slayer's flying) end as the turn they name begins: every entry whose
     // recorded ordinal the new turn has reached is dropped, on every field.

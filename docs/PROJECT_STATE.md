@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.90.0: cluster 505 — Not that name again
+(2026-10-22).** [The milestone](milestones/edhrec-reflector-505.md): Reflector
+Mage returns an opponent's creature and stops its owner casting spells with
+that name until the Mage's controller's next turn. Top 3,000 unchanged; top
+5,000 4,555 → 4,556 and 9,222 → 9,223. 17,565 passing tests plus one expected
+failure across 1,062 files; the browser drive and a four-seat Practice game
+(178 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 506.
+
 **Development checkpoint after 0.90.0: cluster 504 — Under the chosen
 creature's power (2026-10-22).**
 [The milestone](milestones/edhrec-mandate-504.md): Mandate of Abaddon destroys

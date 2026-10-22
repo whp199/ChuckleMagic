@@ -1125,6 +1125,11 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
     if (lock.scope === 'creature' && !creature) continue;
     return { name: lock.source, controller: lock.seat, why: 'lock', scope: lock.scope, ...(lock.self ? { self: true } : {}) };
   }
+  // EDHREC cluster 505 — a name lock on one player (Reflector Mage).
+  for (const lock of state.nameCastLocks || []) {
+    if (lock?.seat !== seat || String(card.name || '').split(' // ')[0] !== lock.name) continue;
+    return { name: lock.source, controller: lock.until, why: 'nameLock', cardName: lock.name };
+  }
   // EDHREC cluster 155 — a lock on every player until the end of its
   // controller's next turn (Single Combat's creature and planeswalker spells).
   for (const lock of state.castLocksUntil || []) {

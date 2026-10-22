@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster499';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503', 'edhrec-mandate-504'] });
+const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503', 'edhrec-mandate-504', 'edhrec-reflector-505'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // A hand card's own button (channel and its kind): the card clicked, then its button.
 const handButton = async name => {
@@ -99,5 +99,23 @@ try {
   assert.deepEqual([s.playerBattlefield.map(c => c.name), s.aiBattlefield.map(c => c.name)], [['Hill Giant'], ['Craw Wurm']], 'power under 3 dies');
   await shot('504-mandate');
   console.log("PASS 504a: Mandate of Abaddon — aimed at the human's Hill Giant, Grizzly Bears and Llanowar Elves die; Craw Wurm stays.");
+
+  // 505a — Reflector Mage: the human's Mage returns AI's Grizzly Bears to its
+  // hand, and AI's attempt to cast Grizzly Bears again is refused.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Reflector Mage'], battlefield: [], mana: { W: 1, U: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Forest', 'Forest'], hand: [] } });
+  await t.act("cast('Reflector Mage')");
+  await t.progress(`p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||s.aiHand.some(c=>c.name==='Grizzly Bears')`, "the Mage's target");
+  if (!(await t.raw()).aiHand.some(c => c.name === 'Grizzly Bears')) await t.aimAt('Grizzly Bears', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiHand.some(c=>c.name==='Grizzly Bears')`, 'the bounce');
+  { const st = await t.raw();
+    await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:${JSON.stringify(st.aiHand.find(c => c.name === 'Grizzly Bears').instanceId)}}])`); }
+  await t.sleep(500);
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiHand.some(c => c.name === 'Grizzly Bears') && !s.aiBattlefield.some(c => c.name === 'Grizzly Bears'), 'the Bears stay in hand');
+  assert.deepEqual((s.nameCastLocks || []).map(l => [l.seat, l.name]), [['ai', 'Grizzly Bears']], 'the lock is on AI');
+  await shot('505-reflector-mage');
+  console.log("PASS 505a: Reflector Mage — AI's Grizzly Bears returns to its hand, and AI can't cast it again until the human's next turn.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
