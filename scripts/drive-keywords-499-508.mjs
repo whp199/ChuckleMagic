@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster499';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502'] });
+const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // A hand card's own button (channel and its kind): the card clicked, then its button.
 const handButton = async name => {
@@ -73,5 +73,18 @@ try {
   assert.ok(s.logHistory.some(l => /"Hill Giant" can't attack \("Ensnaring Bridge"\)/.test(l)), 'the refusal names the Bridge');
   await shot('502-ensnaring-bridge');
   console.log("PASS 502a: Ensnaring Bridge — with two cards in AI's hand, the human's Hill Giant is refused and Grizzly Bears attacks.");
+
+  // 503a — Baneslayer Angel blocks AI's attacking Shivan Dragon: the Dragon's
+  // 5 is prevented, Baneslayer's first strike kills it, and the human gains 5.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Baneslayer Angel'], library: Array(8).fill('Island') },
+    { phase: 'declareBlockers', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [{ name: 'Shivan Dragon', attacking: 'player', tapped: true }] } });
+  await t.cdp.evaluate("window.__chuckle.do.block('Baneslayer Angel','Shivan Dragon');");
+  await t.cdp.evaluate("const b=[...document.querySelectorAll('button')].find(b=>/Confirm Blocks|Declare Blockers/i.test(b.textContent)&&!b.disabled);if(b)b.click();return b?.textContent||null;");
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.aiGraveyard.some(c=>c.name==='Shivan Dragon')&&!s.stack.length)return true;if(p)return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, 30000, 'the Dragon dies');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Baneslayer Angel').damageMarked || 0, s.playerLife], [0, 45], 'no damage to the Angel; 5 life gained');
+  await shot('503-baneslayer');
+  console.log("PASS 503a: Baneslayer Angel — blocking AI's Shivan Dragon, its damage is prevented, first strike kills the Dragon and the human gains 5.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

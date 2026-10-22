@@ -464,7 +464,10 @@ const isKeywordLine = (text) => {
   // a COLOUR "and from" continuation is the same keyword (targeting.js reads
   // it); "… and from Wizards" or "… from permanents …" stays unread.
   // EDHREC cluster 333 — and a semicolon list ("Vigilance; menace", Abomination of Llanowar).
-  const parts = String(text || '').replace(/,? and from (white|blue|black|red|green)\b/gi, ' from $1').split(/[,;]|\band\b/).map(s => s.trim().toLowerCase()).filter(Boolean);
+  // EDHREC cluster 503 — and a creature type ("protection from Demons and
+  // from Dragons", Baneslayer Angel), which the row check below confirms the
+  // engine reads (targeting.js protectionFrom).
+  const parts = String(text || '').replace(/,? and from (white|blue|black|red|green)\b/gi, ' from $1').replace(/,? and from ([A-Z][a-z]+s)\b/g, ' from $1').split(/[,;]|\band\b/).map(s => s.trim().toLowerCase()).filter(Boolean);
   if (parts.length === 0) return false;
   return parts.every(p => KEYWORDS.has(p) || [...KEYWORDS].some(k => p === k || p.startsWith(`${k} `)));
 };
@@ -1273,6 +1276,13 @@ const classifyFaceAbilities = (card, engine) => {
     // EDHREC cluster 57 — the "Gift a …" line: asked at cast, delivered by the spell rung.
     if ((a.effects || []).length === 1 && a.effects[0].kind === 'gift') return { text, served: true, by: 'gift' };
     // A bare keyword line is an ability, and rules.js hasKeyword runs it.
+    // EDHREC cluster 503 — a protection from creature types only when the
+    // engine reads each of them.
+    if (isKeywordLine(a.raw) && /\band from [A-Z][a-z]+s\b/.test(a.raw || '')) {
+      const types = [...String(a.raw).matchAll(/\bfrom ([A-Z][a-z]+?)s\b/g)].map(m => m[1]);
+      const read = engine.targeting?.protectionFrom?.(clauseCard(a)) || [];
+      return types.every(type => read.includes(`creature type:${type}`)) ? { text, served: true, by: 'keywords' } : { text, served: false, by: null };
+    }
     if (isKeywordLine(a.raw)) return { text, served: true, by: 'keywords' };
     // EDHREC cluster 241 — a control Aura's static, applied by the SBA sweep.
     if (engine.controlAuras?.isControlAuraLine?.(a.raw)) return { text, served: true, by: 'controlAura' };

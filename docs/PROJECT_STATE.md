@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.90.0: cluster 503 — Protection from Demons
+and from Dragons (2026-10-22).**
+[The milestone](milestones/edhrec-baneslayer-503.md): Baneslayer Angel's
+protection from Demons and from Dragons is read off its keyword line. Top
+3,000 unchanged; top 5,000 4,553 → 4,554 and 9,220 → 9,221. 17,555 passing
+tests plus one expected failure across 1,060 files; the browser drive and a
+four-seat Practice game (133 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 504.
+
 **Development checkpoint after 0.90.0: cluster 502 — The hand that holds the
 bridge (2026-10-22).** [The milestone](milestones/edhrec-bridge-502.md):
 Ensnaring Bridge stops creatures with power greater than the cards in its
