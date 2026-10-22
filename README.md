@@ -10,7 +10,17 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.91.0 — Bridges and Baneslayers** brings back into the library from
+Version **0.92.0 — Charms and Daggers** brings choose one: the fight
+(Bushwhack; Decisive Denial); lands for lands (Scapeshift; Planar
+Engineering); a creature's power at any target (Soul's Fire); two of a kind,
+unblocked (Secret Tunnel); first strike against Goblins and Orcs (Sting, the
+Glinting Dagger); any graveyard, any player (Naya Charm; Thraben Charm); an
+edict, then a Wizard (Cornered by Black Mages); one creature, or all of a
+player's (Galadriel's Dismissal); burning what it blocks (Tinder Wall); and
+cheaper when aimed at a creature (Killian, Ink Duelist) ([release
+notes](docs/milestones/charms-and-daggers-0920.md)).
+
+Version 0.91.0 — Bridges and Baneslayers brought back into the library from
 the graveyard (Kogla and Yidaro); cheaper and uncounterable at five (Thryx,
 the Sudden Storm; Privileged Position); seven Thrulls (Endrek Sahr, Master
 Breeder); the hand that holds the bridge (Ensnaring Bridge); protection from
@@ -497,9 +507,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.91.0 includes Commander rules clusters 109–508, the card menu, the
+Version 0.92.0 includes Commander rules clusters 109–518, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/bridges-and-baneslayers-0910.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/charms-and-daggers-0920.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

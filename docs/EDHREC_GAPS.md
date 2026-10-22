@@ -1,16 +1,15 @@
 # EDHREC gap audit
 
-The latest [0.91.0 audit](milestones/bridges-and-baneslayers-0910.md) covers
-clusters 499–508: back into the library from the graveyard, cheaper and
-uncounterable at five, seven Thrulls, the hand that holds the bridge,
-protection from Demons and from Dragons, under the chosen creature's power,
-not that name again, everything but the sea, becomes a Dragon, and back into
-the library with blue mana. The fixed top 1,000 still serves every row:
-1,822/1,822 served rows and 995/1,000 executable buckets. The historical
-inventory below is the cluster 148 checkpoint; use a fresh coverage report to
-select the next batch, 509–518. Of the whole-pool keyword survey, mutate,
-craft and splice remain; the other batches come from the top-3,000 and
-top-5,000 dead rows grouped by mechanism.
+The latest [0.92.0 audit](milestones/charms-and-daggers-0920.md) covers
+clusters 509–518: choose one: the fight, lands for lands, a creature's power
+at any target, two of a kind, unblocked, first strike against Goblins and
+Orcs, any graveyard, any player, an edict, then a Wizard, one creature, or all
+of a player's, burning what it blocks, and cheaper when aimed at a creature.
+The fixed top 1,000 still serves every row: 1,822/1,822 served rows and
+995/1,000 executable buckets. The historical inventory below is the cluster
+148 checkpoint; use a fresh coverage report to select the next batch, 519–528.
+Of the whole-pool keyword survey, mutate, craft and splice remain; the other
+batches come from the top-3,000 and top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

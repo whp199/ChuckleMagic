@@ -5,6 +5,24 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.92.0 — Charms and Daggers (2026-10-22).** [The release
+notes](milestones/charms-and-daggers-0920.md): clusters 509 (choose one: the
+fight), 510 (lands for lands), 511 (a creature's power at any target), 512
+(two of a kind, unblocked), 513 (first strike against Goblins and Orcs), 514
+(any graveyard, any player), 515 (an edict, then a Wizard), 516 (one creature,
+or all of a player's), 517 (burning what it blocks) and 518 (cheaper when
+aimed at a creature). Validation: 17,712 passing tests plus one expected
+failure across 1,075 files. All twelve browser flows pass; every cluster's
+four-seat Practice game passed with zero stalls or validator refusals. Lint
+has no errors and one existing hook warning; build and included-precon checks
+pass. The coverage comparisons have no card or ability regressions. The top
+5,000 goes from 4,557 to 4,568 executable buckets and from 9,226 to 9,239
+served rows. The fixed top 1,000 has 995/1,000 executable buckets and
+1,822/1,822 served rows; the top 3,000 has 2,858/3,000 and 5,647/5,895; the
+presets 547/553 and 988/993; the supplied corpus 304/310 and 560/583.
+Publication status is in release/STATUS-0.92.0.md. Next: clusters 519–528
+toward 0.93.0.
+
 **Development checkpoint after 0.91.0: cluster 518 — Cheaper when aimed at a
 creature (2026-10-22).** [The milestone](milestones/edhrec-killian-518.md):
 Killian, Ink Duelist makes its controller's spells that target a creature cost
