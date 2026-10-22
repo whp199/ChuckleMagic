@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.89.0: cluster 497 — A loyalty counter for
+each Garruk (2026-10-22).** [The milestone](milestones/edhrec-garruk-497.md):
+Garruk, Cursed Huntsman's Wolves put a loyalty counter on each Garruk their
+controller controls when they die. Top 3,000 unchanged; top 5,000 9,214 →
+9,215 served rows (4,550 executable, unchanged). 17,517 passing tests plus one
+expected failure across 1,054 files; the browser drive and a four-seat
+Practice game (178 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 498.
+
 **Development checkpoint after 0.89.0: cluster 496 — Named artifact tokens
 (2026-10-22).** [The milestone](milestones/edhrec-meteorite-496.md): Roxanne,
 Starfall Savant and Weapons Manufacturing make named colorless artifact tokens

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster489';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492', 'edhrec-pemmin-493', 'edhrec-sisay-494', 'edhrec-raptor-495', 'edhrec-meteorite-496'] });
+const t = await openTable({ scenario: 'keywords-489-498', fixtures: ['edhrec-pain-489', 'edhrec-hatcher-490', 'edhrec-felothar-491', 'edhrec-omnath-492', 'edhrec-pemmin-493', 'edhrec-sisay-494', 'edhrec-raptor-495', 'edhrec-meteorite-496', 'edhrec-garruk-497'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -137,5 +137,20 @@ try {
   assert.equal(s.aiLife, 38, 'AI takes 2');
   assert.equal(s.playerBattlefield.find(c => c.name === 'Meteorite')?.tapped, true, 'the Meteorite entered tapped');
   console.log('PASS 496a: Roxanne, Starfall Savant — a tapped Meteorite enters and deals 2 damage to AI, the target the human chose.');
+
+  // 497a — Garruk, Cursed Huntsman: the human's 0 makes two Wolves; AI's
+  // Lightning Bolt kills one, and Garruk gains a loyalty counter.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Garruk, Cursed Huntsman', counters: { loyalty: 5 } }], library: Array(8).fill('Forest') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Mountain'], hand: ['Lightning Bolt'] } });
+  await t.act(`activate("Garruk, Cursed Huntsman")`);
+  await t.cdp.until(`const p=window.__chuckle.do.prompt(),s=window.__chuckle.state;if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[role="dialog"] button')].find(b=>/Create two 2\\/2/.test(b.textContent));if(!b)throw Error('no 0 ability');b.click();return false;}if(s.playerBattlefield.filter(c=>/Wolf/.test(c.name)).length===2&&!s.stack.length)return true;if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 20000, 'the Wolves');
+  { const st = await t.raw(); const wolf = st.playerBattlefield.find(c => /Wolf/.test(c.name));
+    await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:${JSON.stringify(st.aiHand[0].instanceId)},targetCardId:${JSON.stringify(wolf.instanceId)}}])`); }
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>/Wolf/.test(c.name)).length===1`, 'the Wolf dies');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => /^Garruk/.test(c.name)).counters.loyalty, 6, 'Garruk gains a loyalty counter');
+  await shot('497-garruk');
+  console.log("PASS 497a: Garruk, Cursed Huntsman — a Wolf from its 0 dies to AI's Lightning Bolt, and Garruk gains a loyalty counter.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -18211,7 +18211,11 @@ const counterSweepOf = target => {
   const notColor=bare.match(/^non(white|blue|black|red|green) (.+)$/i);
   const color=!notColor&&bare.match(/^(white|blue|black|red|green) (.+)$/i),phrase=notColor?notColor[2]:color?color[2]:bare;
   const words=phrase.toLowerCase().split(/\s+/).map(w=>cardTypes.includes(w.replace(/s$/,''))?w.replace(/s$/,''):w);
-  if(!words.length||words.some(w=>!cardTypes.includes(w)&&!CREATURE_TYPES.some(t=>t.toLowerCase()===w)))return null;
+  // EDHREC cluster 497 — or one capitalised subtype of another kind, read off
+  // the type line as the rest are ("each Garruk you control", Garruk, Cursed
+  // Huntsman's Wolves).
+  const printed=phrase.split(/\s+/);
+  if(!words.length||words.some((w,i)=>!cardTypes.includes(w)&&!CREATURE_TYPES.some(t=>t.toLowerCase()===w)&&!(words.length===1&&/^[A-Z][a-z]+$/.test(printed[i]))))return null;
   const others=/don't|opponents/i.test(m[4]||'');
   return {words,own:!!m[4]&&!others,...(others?{others:true}:{}),excludeSelf:!!m[1],enteredThisTurn:!!m[3],color:color?color[1].toLowerCase():undefined,...(notColor?{notColor:notColor[1].toLowerCase()}:{}),...(attackingQ?{attacking:true}:{})};
 };
