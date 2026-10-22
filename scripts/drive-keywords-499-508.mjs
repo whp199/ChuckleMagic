@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster499';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503'] });
+const t = await openTable({ scenario: 'keywords-499-508', fixtures: ['edhrec-kogla-499', 'edhrec-thryx-500', 'edhrec-endrek-501', 'edhrec-bridge-502', 'edhrec-baneslayer-503', 'edhrec-mandate-504'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // A hand card's own button (channel and its kind): the card clicked, then its button.
 const handButton = async name => {
@@ -86,5 +86,18 @@ try {
   assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Baneslayer Angel').damageMarked || 0, s.playerLife], [0, 45], 'no damage to the Angel; 5 life gained');
   await shot('503-baneslayer');
   console.log("PASS 503a: Baneslayer Angel — blocking AI's Shivan Dragon, its damage is prevented, first strike kills the Dragon and the human gains 5.");
+
+  // 504a — Mandate of Abaddon: the human aims it at their Hill Giant; AI's
+  // Grizzly Bears and their own Llanowar Elves die, AI's Craw Wurm stays.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Mandate of Abaddon'], battlefield: ['Hill Giant', 'Llanowar Elves'], mana: { B: 1, C: 3 }, library: Array(8).fill('Swamp') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Craw Wurm'] } });
+  await t.act("cast('Mandate of Abaddon')");
+  await t.aimAt('Hill Giant', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Mandate of Abaddon')`, 'the Mandate');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.playerBattlefield.map(c => c.name), s.aiBattlefield.map(c => c.name)], [['Hill Giant'], ['Craw Wurm']], 'power under 3 dies');
+  await shot('504-mandate');
+  console.log("PASS 504a: Mandate of Abaddon — aimed at the human's Hill Giant, Grizzly Bears and Llanowar Elves die; Craw Wurm stays.");
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

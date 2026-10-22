@@ -12496,6 +12496,11 @@ export const parseEffectAtoms = (right) => {
   // ones (Brave the Elements). The colour is the resolution rung's question.
   { const blessing=wholeText.match(/^choose a color\. (white |blue |black |red |green )?creatures you control gain protection from the chosen color until end of turn\.?$/i);
     if(blessing)return [{kind:'massChosenColorProtection',...(blessing[1]?{color:blessing[1].trim().toLowerCase()}:{}),raw:wholeText}]; }
+  // EDHREC cluster 504 — Mandate of Abaddon: "Choose target creature you
+  // control. Destroy all creatures with power less than that creature's
+  // power." The target's power as the spell resolves; every seat's creatures.
+  if(/^choose target creature you control\. destroy all creatures with power less than that creature['’]s power\.?$/i.test(wholeText))
+    return [{kind:'destroyPowerBelowTarget',target:'creature you control',raw:wholeText}];
   // EDHREC cluster 125 — the one-sided "bite": "Target creature you control
   // deals damage equal to its power to target creature [or planeswalker] you
   // don't control" (Rabid Bite, Stump Stomp, Bite Down), with Ram Through's
@@ -17653,6 +17658,8 @@ const targetedSpecFor = (e) =>
 const HELPFUL_COUNTER_RE = /^(?:\+1\/\+1|shield|flying|first strike|double strike|deathtouch|hexproof|indestructible|lifelink|menace|reach|trample|vigilance|flood)$/i;
 
 const TARGETING_KINDS = {
+  // EDHREC cluster 504 — the creature whose power is the line (Mandate of Abaddon).
+  destroyPowerBelowTarget: e => ({ ...specFor(e), beneficialTarget: true }),
   // EDHREC cluster 386 — the conniving target (Spymaster's Vault, Raffine).
   connive: e => targetedSpecFor(e),
   // EDHREC cluster 388 — the Vehicle animated (Mech Hangar), the creature the
@@ -21897,6 +21904,17 @@ export const toMutations = (ability, ctx = {}) => {
       case 'addTypeToTarget': {
         const hit = state && targetId ? findPermanent(state, targetId) : null;
         if (hit) out.push({ type: 'ADD_PERMANENT_TYPES', controller: hit.seat, cardIds: [targetId], types: e.types, sourceName: sourceCard?.name || null });
+        break;
+      }
+      // EDHREC cluster 504 — Mandate of Abaddon: every creature with power less
+      // than the target's, read as it resolves (the target itself never).
+      case 'destroyPowerBelowTarget': {
+        const hit = state && targetId ? findPermanent(state, targetId) : null;
+        if (!hit || hit.card.phasedOut) break;
+        const statics = computeStatics(state), line = effectiveStats(state, hit.card).power;
+        const ids = allOf(state, 'Battlefield').filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+          effectiveStats(state, c).power < line).map(c => c.instanceId);
+        out.push(ids.length ? { type: 'DESTROY_ALL', filter: { cardIds: ids } } : { type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The spell'}": no creature has power less than ${line}.` });
         break;
       }
       // EDHREC cluster 182 — Blast Zone: its counters as it was sacrificed.
