@@ -627,7 +627,12 @@ on the right.
   waits for you, on your turn and on opponents' turns — say at an opponent's
   upkeep or beginning of combat, to use a commander's {T} ability right
   then. During an opponent's turn you can also click a step on the ribbon.
-  A stop pauses only when you could act there.
+  A stop pauses only when you could act there. Being attacked always waits
+  when you could act, set or not: in the attacker's declare attackers step
+  (the last moment to remove an attacker before blocks) and again after you
+  confirm your blocks (the last before damage). Only auto-pass everything
+  turns that off. Spells and abilities wait until every defender has
+  declared blockers — nobody has priority before that.
 - **Battlefield icons**: creatures show flying, reach, double strike, first
   strike, deathtouch and trample, summoning sickness (or haste while it
   matters), and their live power and toughness — green when raised, red when

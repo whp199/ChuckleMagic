@@ -7,6 +7,7 @@
 import {parseManaCost,solveManaPayment,formatManaCost} from '../services/rules';
 import {zoneKey,liveSeats,labelFor} from './seats';
 import {declarationPending} from './phases';
+import {combatDeclarationProblem} from './declarationWindow';
 import {applyManaTapPlan,payManaPool} from './manaPool';
 import {applyMutations,applyTapPlanSacrifices} from './mutations';
 import {grantPriority} from './priorityCore';
@@ -39,6 +40,10 @@ export const foretellActionError = (state, card, side) => {
   if (!foretellCostOf(card)) return 'This card has no foretell cost.';
   if (state.gameOver || !liveSeats(state).includes(side)) return 'This player cannot act.';
   if (state.activePlayer !== side) return 'You may foretell a card only during your turn.';
+  // Play report 2026-10-27 — the active seat "holds" priority while the table
+  // waits for blocks; it has none (CR 509.1, engine/declarationWindow.js).
+  const owed = combatDeclarationProblem(state, side);
+  if (owed) return owed;
   if (state.priorityPlayer !== side || declarationPending(state, side)) return 'Wait until you have priority to foretell a card.';
   if (state.mulliganPhase || PENDING_REQUEST_SLOTS.some(slot => slot.list ? (state[slot.key] || []).length > 0 : !!state[slot.key]))
     return 'Finish the current choice before foretelling a card.';

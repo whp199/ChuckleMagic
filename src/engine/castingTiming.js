@@ -1,5 +1,6 @@
 import { hasKeyword } from '../services/rules';
 import {splitSecondProblem} from './splitSecond';
+import {combatDeclarationProblem} from './declarationWindow';
 import { computeStatics, hasLostAllAbilities, castForbiddenBySource } from './statics';
 import { labelFor } from './seats';
 import { zoneKey, liveSeats, opponentsOf } from './seats';
@@ -34,6 +35,10 @@ const castForbiddenReason=({name,controller,why,scope,self,mv,cardName,lands})=>
 export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
  if(/\bland\b/i.test(card?.typeLine||''))return 'A land cannot be cast as a spell. Play it as a land instead.';
  const split=splitSecondProblem(state);if(split)return split;
+ // Play report 2026-10-27 — CR 509.1: nothing is cast while a block
+ // declaration is owed (engine/declarationWindow.js); a cast offered during
+ // a resolution (cascade, discover) carries its own timing permission.
+ const owed=combatDeclarationProblem(state,side);if(owed&&!resolutionCastAllowed(state,card,side))return owed;
  // EDHREC — "Your opponents can't cast spells during your turn." (Kutzil,
  // Malamet Exemplar; Grand Abolisher's spell half), Drannith Magistrate's
  // hand-only rule and the turn's cast locks (Silence): asked of every cast

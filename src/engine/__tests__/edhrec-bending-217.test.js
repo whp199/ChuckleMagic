@@ -70,7 +70,7 @@ describe('firebending', () => {
     const bears = card('Grizzly Bears', 'ai');
     s.ai3Battlefield = [zuko]; s.ai3Hand = [bolt]; s.aiBattlefield = [bears];
     let n = fire(s, 'ai3', zuko);
-    n = { ...n, ai3ManaPool: emptyManaAtBoundary(n.ai3ManaPool, 1, null, 'declareBlockers'), currentPhase: 'declareBlockers' };
+    n = { ...n, ai3ManaPool: emptyManaAtBoundary(n.ai3ManaPool, 1, null, 'declareBlockers'), currentPhase: 'declareBlockers', blocksDeclared: true };
     n = drain(act(n, 'ai3', { type: 'CAST_SPELL', cardId: bolt.instanceId, targetCardId: bears.instanceId }));
     expect(n.aiGraveyard.map(c => c.name)).toEqual(['Grizzly Bears']);
     expect(n.ai3ManaPool.R).toBe(2);

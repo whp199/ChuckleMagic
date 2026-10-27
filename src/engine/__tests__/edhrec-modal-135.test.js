@@ -425,7 +425,7 @@ describe('135 review: fixes with tests', () => {
   });
   it("the practice seat's removal response casts Prismari Command with both its modes", () => {
     const cmd = card('Prismari Command', 'ai'), golem = card('Solemn Simulacrum', 'player', { attacking: true, attackingPlayer: 'ai' });
-    const s = board({ activePlayer: 'player', priorityPlayer: 'ai', currentPhase: 'declareBlockers', playerBattlefield: [golem], aiHand: [cmd], aiLibrary: library('ai'),
+    const s = board({ activePlayer: 'player', priorityPlayer: 'ai', currentPhase: 'declareBlockers', blocksDeclared: true, playerBattlefield: [golem], aiHand: [cmd], aiLibrary: library('ai'),
       aiBattlefield: [card('Island', 'ai'), card('Mountain', 'ai'), card('Mountain', 'ai')] });
     const cast = (generateDummyResponse(s).actions || []).find(a => a.type === 'CAST_SPELL');
     expect(cast).toBeTruthy();

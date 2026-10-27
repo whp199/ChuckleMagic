@@ -130,6 +130,8 @@ export const DEFAULT_STOPS = {
    * end steps. Until this row existed `steps.end` governed the opponents' end
    * step as well as your own, so the default keeps exactly that one stop and
    * `normalizeStops` carries a stored `steps.end` over into it.
+   * Play report 2026-10-27 — an attack aimed at you is not this row's to
+   * pass by: `attackedStop` waits in both declare steps, set or not.
    */
   opponentSteps: {
     upkeep: false,
@@ -472,6 +474,49 @@ export const endStepStopOwed = (state, side, settings) =>
   endStepOwed(state, side, normalizeStops(settings));
 
 /**
+ * Play report 2026-10-27 (debug-2026-10-27T01-52-29, entries 1753–1783) —
+ * the two ATTACKED stops. An opponent's combat aimed at `side` (or at a
+ * planeswalker it controls — `attackersAimedAt` reads the stored defender)
+ * waits for it at the two windows it has to answer an attacker, whatever the
+ * opponents' row says:
+ *
+ *   declare attackers, once the declaration is made (CR 508.2 — priority
+ *     exists there only after it): the LAST window before blocks;
+ *   declare blockers, after its own blocks (CR 509.2): the last window
+ *     before combat damage. Reached only with its blocks in —
+ *     `hasTurnBasedAction` answers first while they are owed, and nobody can
+ *     respond while ANY seat's are (engine/declarationWindow.js).
+ *
+ * Reported live: a pod opponent attacked the human with Chatterfang. The
+ * opponents' row leaves both steps off (`DEFAULT_STOPS`), so the declare
+ * attackers step auto-passed in ~0.3 s with Swords to Plowshares in hand
+ * and a white source up, and the human cast it in declare blockers BEFORE
+ * blocks — the one window nobody has priority in, which hung the table and
+ * is refused now. That refusal tells the player they get priority after
+ * blocks, before damage; the second stop is what makes it true by default —
+ * before it an armed defender's own blocks were followed by "no stop set
+ * for declareBlockers on an opponent's turn" and the damage.
+ *
+ * This reverses 0.51.0's "stop off: the round passes itself" for the
+ * attacked seat only (scripts/drive-ai-declare-round.mjs pins both now).
+ * Like the beginning-of-combat crew stop: owed whatever the toggle says,
+ * the toggle's own answer standing when it is on; never in NEVER (answered
+ * above it), the only mode that turns it off; and only once `canRespond`
+ * has proved a play, so an unarmed defender is never asked. Empty stack
+ * only — an attack trigger on the stack is the opponent-object stop's
+ * window — so the per-turn spell budget (4D) neither blocks it nor is spent
+ * by it: `isBudgetedSpellStop` is false on an empty stack.
+ */
+const attackedStop = (state, side, step, stops) => {
+  if (stops.opponentSteps[step]) return null;
+  if (step === 'declareAttackers' ? !state.attackersDeclared : step !== 'declareBlockers') return null;
+  const aimed = attackersAimedAt(state, side);
+  if (aimed.length === 0) return null;
+  const what = aimed.length === 1 ? `"${aimed[0].name}"` : `${aimed.length} creatures`;
+  return { stop: true, reason: `${labelFor(state.activePlayer)} attacks you with ${what} — the last window before ${step === 'declareAttackers' ? 'blocks' : 'combat damage'}` };
+};
+
+/**
  * Should the game stop and wait for `side` right now?
  * Returns `{ stop, reason }` — the reason is logged and shown, because a game
  * that pauses without saying why is indistinguishable from a game that hung.
@@ -653,6 +698,9 @@ export const shouldStop = (state, side, settings) => {
   // "Pass Priority" (PhaseTracker `playerHasPriority`), which renders
   // whenever the human holds priority, stack or no stack.
   if (state.activePlayer !== side) {
+    // Play report 2026-10-27 — being attacked waits, set or not (above).
+    const attacked = attackedStop(state, side, step, stops);
+    if (attacked) return attacked;
     if (!stops.opponentSteps[step]) {
       return { stop: false, reason: `no stop set for ${step} on an opponent's turn` };
     }

@@ -78,7 +78,7 @@ describe('Commit // Memory (EDHREC cluster 521)', () => {
   it.each(ENGINE)('%s puts the biggest creature attacking it second from the top of its library', who => {
     const { s: base, foe, giant } = table(who);
     const wurm = card('Craw Wurm', foe, { attacking: true, attackingPlayer: who, tapped: true });
-    const s = { ...base, currentPhase: 'declareBlockers', [foe + 'Battlefield']: [...base[foe + 'Battlefield'], wurm, { ...card('Grizzly Bears', foe), attacking: true, attackingPlayer: who, tapped: true }] };
+    const s = { ...base, currentPhase: 'declareBlockers', blocksDeclared: true, [foe + 'Battlefield']: [...base[foe + 'Battlefield'], wurm, { ...card('Grizzly Bears', foe), attacking: true, attackingPlayer: who, tapped: true }] };
     const action = respond(s, who);
     expect(action).toMatchObject({ type: 'CAST_SPELL', targetCardIds: [wurm.instanceId] });
     const done = drain(act(s, who, action));

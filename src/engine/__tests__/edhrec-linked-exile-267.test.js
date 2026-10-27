@@ -129,7 +129,7 @@ describe('a target filter with a mana value (EDHREC cluster 267)', () => {
     rulesText: "This spell can't be countered.\nDestroy target nonland permanent with mana value 3 or less." };
   const attacked = name => {
     const attacker = card(name, 'ai2', { attacking: true, tapped: true, attackingPlayer: 'ai', blockedBy: [] });
-    return { attacker, state: { ...fourSeatState({ activePlayer: 'ai2', priorityPlayer: 'ai', currentPhase: 'declareBlockers' }), aiHand: [decay], aiManaPool: pool({ B: 1, G: 1 }), ai2Battlefield: [attacker] } };
+    return { attacker, state: { ...fourSeatState({ activePlayer: 'ai2', priorityPlayer: 'ai', currentPhase: 'declareBlockers', blocksDeclared: true }), aiHand: [decay], aiManaPool: pool({ B: 1, G: 1 }), ai2Battlefield: [attacker] } };
   };
   it('holds Abrupt Decay against a Serra Angel and casts it at the Grizzly Bears', () => {
     expect(generateDummyResponse(attacked('Serra Angel').state).actions || []).toHaveLength(0);

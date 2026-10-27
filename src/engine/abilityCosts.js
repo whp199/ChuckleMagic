@@ -1,6 +1,7 @@
 import { isModified } from './modified';
 import {commanderIdentity} from './commandZone';
 import {splitSecondProblem} from './splitSecond';
+import {combatDeclarationProblem} from './declarationWindow';
 import {activationAbilityExists} from './borrowedAbilities';
 import { hasCityBlessing } from './ascend';
 // Activated-ability cost checking and payment (0.3.0 R2).
@@ -667,6 +668,11 @@ export const activationConditionHolds = (condition, state, side, source = null) 
 export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null, loyaltyX = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
   const split=splitSecondProblem(state,ability);if(split)return {ok:false,reason:split};
+  // Play report 2026-10-27 — CR 509.1: no nonmana activation while a block
+  // declaration is owed (engine/declarationWindow.js). Asked here and NOT in
+  // payNonManaCosts: no caller of that reads its `ok`, so a refusal there
+  // would skip the tap and sacrifice costs and still stack the ability.
+  const owed=combatDeclarationProblem(state,side,ability);if(owed)return {ok:false,reason:owed};
   const restriction = !activationAbilityExists(source,ability,computeStatics(state),state)
     ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state), ability);
   // EDHREC cluster 132 — the type locks and Grand Abolisher's ability half

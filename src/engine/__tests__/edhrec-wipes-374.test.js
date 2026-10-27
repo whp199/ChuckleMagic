@@ -83,7 +83,7 @@ describe('board wipes with riders (EDHREC cluster 374)', () => {
 
   it.each(ENGINE)("%s: Condemn tucks an attacker and its controller gains its toughness in life", who => {
     const [foe] = foesOf(who), giant = card('Hill Giant', foe, { attacking: true, attackingPlayer: who });
-    const s = board(who, { activePlayer: foe, currentPhase: 'declareBlockers', [foe + 'Battlefield']: [giant], [foe + 'Library']: [card('Swamp', foe)], [who + 'ManaPool']: pool({ W: 1 }) });
+    const s = board(who, { activePlayer: foe, currentPhase: 'declareBlockers', blocksDeclared: true, [foe + 'Battlefield']: [giant], [foe + 'Library']: [card('Swamp', foe)], [who + 'ManaPool']: pool({ W: 1 }) });
     const done = cast(s, who, card('Condemn', who), { targetCardId: giant.instanceId });
     expect(done[foe + 'Library'].at(-1).instanceId).toBe(giant.instanceId);
     expect(done[foe + 'Life']).toBe(43);

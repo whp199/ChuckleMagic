@@ -55,7 +55,7 @@ describe('activation conditions (EDHREC cluster 371)', () => {
   it.each(ENGINE)('%s: Goro-Goro makes a Dragon Spirit while a modified creature of its controller attacks', who => {
     const goro = card('Goro-Goro, Disciple of Ryusei', who), [foe] = foesOf(who);
     const plain = card('Grizzly Bears', who, { attacking: true, attackingPlayer: foe });
-    const s = board(who, { currentPhase: 'declareBlockers', [who + 'Battlefield']: [goro, plain], [who + 'ManaPool']: pool({ R: 2, C: 3 }) });
+    const s = board(who, { currentPhase: 'declareBlockers', blocksDeclared: true, [who + 'Battlefield']: [goro, plain], [who + 'ManaPool']: pool({ R: 2, C: 3 }) });
     const a = action(s, goro, x => x.effects?.[0]?.kind === 'token');
     expect(allowed(s, who, a)).toBe(false);
     const modified = { ...s, [who + 'Battlefield']: [goro, { ...plain, counters: { '+1/+1': 1 } }] };

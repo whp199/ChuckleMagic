@@ -351,11 +351,15 @@ export default function PhaseTracker({
             const label = isActive && (p.key === 'combat' && isCombatStep(currentPhase) || currentPhase === 'cleanup')
               ? labelOf(currentPhase)
               : p.label;
+            // Play report 2026-10-27 — an attack aimed at you waits in its
+            // declare attackers step (once declared) and after your blocks
+            // whatever the row says (engine/stops.js `attackedStop`), so the
+            // combat chip's title no longer lets the row sound like the last word.
             const title = clickable
               ? `Pass priority to ${p.label}${marked.length ? ' · a stop of yours is set here' : ''}`
               : toggleable
                 ? (chipSteps.length > 1
-                  ? "Choose the combat steps to stop at on opponents' turns"
+                  ? "Choose the combat steps to stop at on opponents' turns. An opponent attacking you always waits, set or not, while you could act — in declare attackers and again after your blocks; only auto-pass everything turns that off."
                   : `${marked.length ? 'Stop set' : 'Stop'} at ${p.label} on opponents' turns (only when you could act) — click to ${marked.length ? 'remove' : 'set'}`)
                 : undefined;
             return (

@@ -253,7 +253,7 @@ describe('139: Winds of Abandon and Settle the Wreckage', () => {
   it('Settle the Wreckage aims at a player, exiles that player\'s attackers, and that player may fetch that many', () => {
     const settle = card('Settle the Wreckage');
     expect(compiledSpellTargetSpec(settle)).toMatchObject({ zone: 'players' });
-    const s = board({ activePlayer: 'ai', currentPhase: 'declareBlockers', aiBattlefield: [card('Hill Giant', 'ai', { attacking: true, attackingPlayer: 'player' }),
+    const s = board({ activePlayer: 'ai', currentPhase: 'declareBlockers', blocksDeclared: true, aiBattlefield: [card('Hill Giant', 'ai', { attacking: true, attackingPlayer: 'player' }),
       card('Grizzly Bears', 'ai', { attacking: true, attackingPlayer: 'player' }), card('Grizzly Bears', 'ai')], ai2Battlefield: [card('Hill Giant', 'ai2', { attacking: true })],
       aiLibrary: plains('ai', 4) });
     const done = cast(s, settle, { targetCardId: 'ai' });
@@ -387,7 +387,7 @@ describe('139: the practice seat', () => {
   it('holds Settle the Wreckage in its own turn and casts it at the player attacking it', () => {
     const settle = card('Settle the Wreckage', 'ai');
     expect(casts(aiTurn({ aiHand: [settle], aiBattlefield: plains(4), playerBattlefield: many('Hill Giant', 2) }), settle)).toBeFalsy();
-    const attack = board({ activePlayer: 'player', priorityPlayer: 'ai', currentPhase: 'declareBlockers', aiHand: [settle], aiBattlefield: plains(4),
+    const attack = board({ activePlayer: 'player', priorityPlayer: 'ai', currentPhase: 'declareBlockers', blocksDeclared: true, aiHand: [settle], aiBattlefield: plains(4),
       playerBattlefield: many('Hill Giant', 2, 'player', { attacking: true, attackingPlayer: 'ai' }) });
     const response = generateDummyResponse(attack);
     expect(response.actions).toEqual([expect.objectContaining({ type: 'CAST_SPELL', cardId: settle.instanceId, targetCardId: 'player' })]);
@@ -439,7 +439,7 @@ describe('139: the review', () => {
   });
   it('Settle waits for a real attack, and never at a player it cannot target', () => {
     const settle = card('Settle the Wreckage', 'ai');
-    const lone = board({ activePlayer: 'player', priorityPlayer: 'ai', currentPhase: 'declareBlockers', aiHand: [settle], aiBattlefield: plains(4),
+    const lone = board({ activePlayer: 'player', priorityPlayer: 'ai', currentPhase: 'declareBlockers', blocksDeclared: true, aiHand: [settle], aiBattlefield: plains(4),
       playerBattlefield: [card('Llanowar Elves', 'player', { attacking: true, attackingPlayer: 'ai' })] });
     expect(generateDummyResponse(lone).actions.some(a => a.cardId === settle.instanceId)).toBe(false);
   });

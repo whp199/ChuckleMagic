@@ -880,7 +880,12 @@ describe('4D — "blockers to declare" is owed to the attacked seat only', () =>
     expect(hasTurnBasedAction(s, 'ai2')).toBe(true);
     expect(hasTurnBasedAction(s, 'player')).toBe(false);
     // And through `shouldStop`: an un-attacked armed human passes the step.
+    // Play report 2026-10-27 — while ai2's blocks are owed nothing can be
+    // cast at all (CR 509.1, engine/declarationWindow.js); once they are in,
+    // the opponents' row answers, and the attacked stop is not the human's.
     expect(shouldStop(s, 'player', DEFAULT_STOPS))
+      .toEqual({ stop: false, reason: 'nothing to respond with' });
+    expect(shouldStop({ ...s, blocksDeclaredBy: { ai2: true } }, 'player', DEFAULT_STOPS))
       .toEqual({ stop: false, reason: "no stop set for declareBlockers on an opponent's turn" });
   });
 

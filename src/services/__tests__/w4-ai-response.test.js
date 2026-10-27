@@ -111,7 +111,7 @@ describe('W4 — the practice opponent finally responds', () => {
       // Murder is {1}{B}{B}; three Islands cannot pay it, and canRespond is
       // right to say so. Real black sources here.
       aiBattlefield: [aiSwamp('s1'), aiSwamp('s2'), aiSwamp('s3')],
-      currentPhase: 'declareBlockers',
+      currentPhase: 'declareBlockers', blocksDeclared: true,
       playerBattlefield: [
         { instanceId: 'player_a', name: 'Grizzly Bears', typeLine: 'Creature — Bear', power: 2, toughness: 2, attacking: true },
         { instanceId: 'player_b', name: 'Serra Angel', typeLine: 'Creature — Angel', power: 4, toughness: 4, attacking: true }

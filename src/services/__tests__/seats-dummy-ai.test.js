@@ -81,7 +81,7 @@ const twoSeatBoards = () => ({
   }),
   // A response window: the player's attackers and removal in hand.
   removal: twoSeatState({
-    activePlayer: 'player', priorityPlayer: 'ai', currentPhase: 'declareBlockers', stack: [],
+    activePlayer: 'player', priorityPlayer: 'ai', currentPhase: 'declareBlockers', blocksDeclared: true, stack: [],
     aiHand: [murder('ai_murder', 'ai')],
     aiBattlefield: [swamp('ai_l1', 'ai'), swamp('ai_l2', 'ai'), swamp('ai_l3', 'ai')],
     playerBattlefield: [
@@ -262,7 +262,7 @@ describe('3C — the practice actor responds to any opponent', () => {
 
   it('removes the biggest creature attacking IT, not a bigger one attacking someone else', () => {
     const state = fourSeatState({
-      activePlayer: 'player', priorityPlayer: 'ai3', currentPhase: 'declareBlockers',
+      activePlayer: 'player', priorityPlayer: 'ai3', currentPhase: 'declareBlockers', blocksDeclared: true,
       ai3Hand: [murder('ai3_murder', 'ai3')],
       ai3Battlefield: [swamp('ai3_l1', 'ai3'), swamp('ai3_l2', 'ai3'), swamp('ai3_l3', 'ai3')],
       // The human's angel attacks Liliana; Jace's bear attacks Chandra.

@@ -4751,11 +4751,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const humanAttacked = attacked.some(s => seatIsHuman(real, s));
       // 0.51.0 — the control's real name: "Resolve Damage & Clash" is
       // the sandbox's; with the rules on the human confirms blocks.
+      // Play report 2026-10-27 — and with the rules on, the attacked human
+      // is now HELD here in declare attackers whenever they could answer an
+      // attacker (engine/stops.js `attackedStop`). Block… and the
+      // double-click blocker exist only in declare blockers, and a
+      // double-click here taps a mana creature, so the note says what this
+      // step is for and leaves the gestures to the combat bar of the next.
       const note = !humanAttacked
         ? `System: ${labelFor(seat)} attackers are declared! The defending AI declares blockers.`
         : sandboxMode
           ? 'System: AI attackers are declared! Declare your blockers (click a creature, then Block…), then press "Resolve Damage & Clash".'
-          : 'System: AI attackers are declared! Declare your blockers (double-click a creature, or click it → Block…, then click the attacker), then press "Confirm Blocks".';
+          : 'System: AI attackers are declared! Answer an attacker now if you can — an instant or an ability, before blocks — or pass. When the declare blockers step opens, choose your blockers, then press "Confirm Blocks".';
       // 0.51.0 fix pass — CR 508.2: once attackers are declared the
       // active player gets PRIORITY in the declare attackers step, and
       // the round goes the whole way round the table. This used to call
@@ -6705,9 +6711,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
     const card = castFaceOf(physicalCard, castZone);
+    // Play report 2026-10-27 — through notifyRule (toast + log), not the log
+    // alone: a double-click on a hand card and a drag to the lane end here,
+    // and a refusal only the log knew about read as a click that did
+    // nothing. The one that matters most is the block window's ("Declare
+    // your blockers first — click Confirm Blocks", engine/declarationWindow.js).
     const timing = !sandboxMode && printedCastTimingProblem(card, gameStateRef.current, 'player');
     if (timing) {
-      setGameState(prev => ({...prev, logHistory:[...prev.logHistory, `[Rules] ${card.name}: ${timing}`]}));
+      notifyRule(`${card.name}: ${timing}`);
       return;
     }
     // The shared target session handles recognized any-number spells.
@@ -6808,6 +6819,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       xValue = 0, explicitTargetId = null, addlChoice = null,
       freeCast = false, isOverloaded = false, exileOnResolve = false
     } = opts;
+    // Play report 2026-10-27 — the timing re-check with the chosen X (below,
+    // inside the updater) can only write a log line there; asked first here
+    // against the live state, its refusal reaches the toast as well, before
+    // an undo point is taken for a cast that never happens.
+    const xTiming = !sandboxMode && printedCastTimingProblem({ ...card, xValue, xChosen: true }, gameStateRef.current, 'player');
+    if (xTiming) { notifyRule(`${card.name}: ${xTiming}`); return; }
     recordHistory();
 
     // 0.5.2 — cast-time modal choice riding the card (Casualties of War).
@@ -6975,6 +6992,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!additionalPayment.ok) return { ...prev, logHistory: [...prev.logHistory,
         `[Rules] ${card.name}: ${additionalPayment.reason}`] };
       // EDHREC cluster 132 — with the chosen X (Void Winnower's even mana value).
+      // The guard on committed state; the toast was raised at the top (2026-10-27).
       if(!sandboxMode&&printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player')){const why=printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player');return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${card.name}: ${why}`] };}
       const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || [], addlChoice?.additionalCostChoices);
       const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || [], addlChoice?.additionalCostChoices);
@@ -13754,7 +13772,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   { row: 'mine', label: 'Your turn', values: stopSettings.steps,
                     titleOf: (step) => `Pause at ${labelOf(step)} whenever you have a legal play. Off, your own turn still waits while you have a land to play, a spell you can cast or creatures that can attack — the toggle governs windows with nothing to do.` },
                   { row: 'theirs', label: "Opponents' turns", values: stopSettings.opponentSteps,
-                    titleOf: (step) => `Pause at ${labelOf(step)} on every opponent's turn whenever you have an instant-speed play — an instant, a flash card, or an ability such as a commander's {T}. Hand abilities like cycling do not count; full control stops everywhere.${step === 'end' ? " Which opponents' end steps: 'Wait at end step of'." : ''}` }
+                    // Play report 2026-10-27 — being attacked waits in both
+                    // declare steps whatever this row says (engine/stops.js
+                    // `attackedStop`); the two titles say so.
+                    titleOf: (step) => `Pause at ${labelOf(step)} on every opponent's turn whenever you have an instant-speed play — an instant, a flash card, or an ability such as a commander's {T}. Hand abilities like cycling do not count; full control stops everywhere.${step === 'end' ? " Which opponents' end steps: 'Wait at end step of'." : ''}${step === 'declareAttackers' || step === 'declareBlockers' ? ` Off, an opponent attacking YOU still always waits here while you could act — ${step === 'declareAttackers' ? 'once attackers are declared, the last window before blocks' : 'after your blocks, the last window before combat damage'}; only auto-pass everything turns that off.` : ''}` }
                 ].map(({ row, label, values, titleOf }) => (
                   <div key={row} data-cm-stop-row={row} style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                     <span style={{ fontSize: '0.6rem', fontWeight: 700, color: 'var(--text-soft)', fontFamily: 'Outfit' }}>{label}</span>

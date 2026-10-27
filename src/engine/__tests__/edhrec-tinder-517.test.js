@@ -25,7 +25,7 @@ const combat = (who, attackers, { blocking = true } = {}) => {
   const foe = SEATS.find(s => s !== who), wall = card('Tinder Wall', who);
   const att = attackers.map(n => card(n, foe, { attacking: true, attackingPlayer: who, tapped: true, blockedBy: [] }));
   if (blocking) { wall.blocking = att[0].instanceId; att[0].blockedBy = [wall.instanceId]; }
-  return { foe, wall, att, s: { ...fourSeatState({ activePlayer: foe, priorityPlayer: who, currentPhase: 'declareBlockers' }),
+  return { foe, wall, att, s: { ...fourSeatState({ activePlayer: foe, priorityPlayer: who, currentPhase: 'declareBlockers', blocksDeclared: true }),
     [who + 'Battlefield']: [wall], [who + 'ManaPool']: pool({ R: 1 }), [foe + 'Battlefield']: att } };
 };
 const activate = (s, who, wall, targetCardId) => fromView(applyAiAction(viewFor(s, who),

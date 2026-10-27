@@ -8,6 +8,7 @@ import {faceUpOptions,isFaceDownObject,restoreFaceDown} from './faceDown';
 import {parseManaCost,solveManaPayment,formatManaCost} from '../services/rules';
 import {zoneKey,liveSeats,labelFor} from './seats';
 import {declarationPending} from './phases';
+import {combatDeclarationProblem} from './declarationWindow';
 import {applyManaTapPlan,payManaPool} from './manaPool';
 import {applyMutations,applyTapPlanSacrifices} from './mutations';
 import {grantPriority} from './priorityCore';
@@ -24,6 +25,12 @@ export const turnFaceUpError = (state, card, side) => {
   if (card.phasedOut) return 'A phased-out permanent cannot be turned face up.';
   if (!faceUpOptions(card).length) return 'This face-down permanent has no cost you can pay to turn it face up.';
   if (state.gameOver || !liveSeats(state).includes(side)) return 'This player cannot act.';
+  // Play report 2026-10-27 — while a block declaration is owed the loop
+  // parks priority on the ACTIVE seat, so the check below let it turn a
+  // permanent face up and stack Secret Plans' trigger where nothing could
+  // resolve it. Nobody has priority there (CR 509.1, declarationWindow.js).
+  const owed = combatDeclarationProblem(state, side);
+  if (owed) return owed;
   if (state.priorityPlayer !== side || declarationPending(state, side)) return 'Wait until you have priority to turn a permanent face up.';
   if (state.mulliganPhase || PENDING_REQUEST_SLOTS.some(slot => slot.list ? (state[slot.key] || []).length > 0 : !!state[slot.key]))
     return 'Finish the current choice before turning a permanent face up.';

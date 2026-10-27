@@ -49,7 +49,7 @@ describe('card draw variants (EDHREC cluster 376)', () => {
 
   it.each(ENGINE)('%s: Keep Watch draws one for each attacking creature, anyone\'s', who => {
     const [foe] = foesOf(who);
-    const s = board(who, { activePlayer: foe, currentPhase: 'declareBlockers', [foe + 'Battlefield']: [card('Grizzly Bears', foe, { attacking: true, attackingPlayer: who }), card('Hill Giant', foe, { attacking: true, attackingPlayer: who }), card('Craw Wurm', foe)],
+    const s = board(who, { activePlayer: foe, currentPhase: 'declareBlockers', blocksDeclared: true, [foe + 'Battlefield']: [card('Grizzly Bears', foe, { attacking: true, attackingPlayer: who }), card('Hill Giant', foe, { attacking: true, attackingPlayer: who }), card('Craw Wurm', foe)],
       [who + 'Library']: library(who), [who + 'ManaPool']: pool({ U: 1, C: 2 }) });
     expect(hand(cast(s, who, card('Keep Watch', who)), who)).toBe(2);
   });

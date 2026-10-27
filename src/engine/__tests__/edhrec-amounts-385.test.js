@@ -83,7 +83,7 @@ describe('counted and conditional amounts (EDHREC cluster 385)', () => {
   it.each(ENGINE)('%s: Labyrinth of Skophos removes an attacking creature from combat', who => {
     const [foe] = foesOf(who);
     const labyrinth = card('Labyrinth of Skophos', who), attacker = card('Hill Giant', foe, { attacking: true, attackingPlayer: who });
-    const s = board(who, { activePlayer: foe, currentPhase: 'declareBlockers', priorityPlayer: who, [who + 'Battlefield']: [labyrinth], [foe + 'Battlefield']: [attacker], [who + 'ManaPool']: pool({ C: 4 }) });
+    const s = board(who, { activePlayer: foe, currentPhase: 'declareBlockers', blocksDeclared: true, priorityPlayer: who, [who + 'Battlefield']: [labyrinth], [foe + 'Battlefield']: [attacker], [who + 'ManaPool']: pool({ C: 4 }) });
     const ability = activatableAbilities(labyrinth, computeStatics(s)).find(a => a.effects?.[0]?.kind === 'removeFromCombat');
     const done = act(s, who, { type: 'ACTIVATE_ABILITY', cardId: labyrinth.instanceId, abilityId: ability.id, targetCardId: attacker.instanceId });
     expect(live(done, attacker).attacking).toBeFalsy();

@@ -42,7 +42,7 @@ describe('pumps until end of turn (EDHREC cluster 383)', () => {
 
   it.each(ENGINE)("%s: Jazal Goldmane pumps each attacking creature by the number attacking", who => {
     const jazal = card('Jazal Goldmane', who), a = card('Grizzly Bears', who, { attacking: true }), b = card('Hill Giant', who, { attacking: true }), home = card('Grizzly Bears', who);
-    const s = board(who, { currentPhase: 'declareBlockers', [who + 'Battlefield']: [jazal, a, b, home], [who + 'ManaPool']: pool({ W: 2, C: 3 }) });
+    const s = board(who, { currentPhase: 'declareBlockers', blocksDeclared: true, [who + 'Battlefield']: [jazal, a, b, home], [who + 'ManaPool']: pool({ W: 2, C: 3 }) });
     const done = act(s, who, { type: 'ACTIVATE_ABILITY', cardId: jazal.instanceId, abilityId: abilityOf(s, jazal, 'massPump').id });
     expect(stats(done, a)).toMatchObject({ power: 4, toughness: 4 });
     expect(stats(done, b)).toMatchObject({ power: 5, toughness: 5 });
