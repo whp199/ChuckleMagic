@@ -10,7 +10,16 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.93.0 — Graces and Grafts** brings every mode of a Fungus and a Bow
+Version **0.93.1 — Blocks and Rewinds** fixes a four-seat game that hung when
+a spell was cast before blocks: Confirm Blocks is always on screen while your
+blocks are owed, nothing goes on the stack until every defender has declared,
+and an attack aimed at you waits for you before blocks and after them whenever
+you could act. Undo and the Judge's rewind now go back past an answered
+question, the AI seats never read the table's notices to you, and pod chat
+knows who said what ([release
+notes](docs/milestones/blocks-and-rewinds-0931.md)).
+
+Version 0.93.0 — Graces and Grafts brought every mode of a Fungus and a Bow
 (Insidious Fungus; Bow of Nylea); bought back with a land (Constant Mists);
 second from the top, spell or permanent (Commit // Memory); no more than your
 lands (Lavinia, Azorius Renegade); what it leaves behind (Grafted
@@ -516,9 +525,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.93.0 includes Commander rules clusters 109–528, the card menu, the
+Version 0.93.1 includes Commander rules clusters 109–528, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/graces-and-grafts-0930.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/blocks-and-rewinds-0931.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

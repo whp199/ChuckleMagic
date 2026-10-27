@@ -1,5 +1,24 @@
 # ChuckleMagic — Project State
 
+**Release 0.93.1 — Blocks and Rewinds (2026-10-27).** [The release
+notes](milestones/blocks-and-rewinds-0931.md): a fix release for a four-seat
+game that hung when a spell was cast before blocks. Confirm Blocks is always
+on screen while blocks are owed; nothing goes on the stack while a block
+declaration is owed; an attacked seat that could act gets a stop in the
+attacker's declare attackers step and after its blocks; Undo and the Judge's
+rewind walk past answered questions; the human's rule notices never reach a
+seat's prompt; pod chat knows its speakers, the turn, the stack and the
+blocks; the pre-run tap check plays a list's land drop. Validation: 17,972
+passing tests plus one expected failure across 1,090 files; the combat browser
+drivers pass with new legs for both attacked stops, and a four-seat Practice
+game passed with zero stalls or validator refusals. Lint has no errors and one
+existing hook warning; build and included-precon checks pass. The coverage
+comparisons have no card or ability regressions: the fixed top 1,000 has
+995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000 has
+2,863/3,000 and 5,654/5,894; the presets 547/553 and 988/993; the supplied
+corpus 304/310 and 560/583. Publication status is in release/STATUS-0.93.1.md.
+Next: clusters 529–538 toward 0.94.0.
+
 **Release 0.93.0 — Graces and Grafts (2026-10-22).** [The release
 notes](milestones/graces-and-grafts-0930.md): clusters 519 (every mode of a
 Fungus and a Bow), 520 (bought back with a land), 521 (second from the top,
