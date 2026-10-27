@@ -709,7 +709,10 @@ on the right.
 - Board wipes, targeted removal, and more resolve through a scripted effects
   engine — anything unscripted falls back to your connected LLM.
 - Made a mistake? **Undo** rolls back any action, and the **AI Judge** answers
-  rules questions mid-game (needs a connected LLM provider).
+  rules questions mid-game (needs a connected LLM provider). An action that
+  asked a question (a Rhystic Study tax, a choice, a search) is undone
+  together with its answer, and Undo or a Judge rewind that lands with
+  something on the stack gives you a window before it resolves.
 
 ---
 

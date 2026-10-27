@@ -29,6 +29,7 @@ import { normalizeStep, declarationPending, COMBAT_STEPS } from '../engine/phase
 import { viableAttackers, proposedAttackers, proposedBandCandidates, attackersAimedAt } from '../engine/attackers';
 import { blockWindowOf } from '../services/tableSeats';
 import { blockChooserFor } from '../engine/blockingControl';
+import { CONFIRM_BLOCKS_FIRST } from '../engine/declarationWindow';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -287,17 +288,24 @@ export const owedBlocksSeatOf = (state) => {
  * game logged nine "passes until the stack resolves" with nothing resolving,
  * while the table waited on a Confirm Blocks the stack panel had hidden.
  * Null for the human's own window in sandbox, whose bar has no Confirm
- * Blocks to point at.
+ * Blocks to point at; an AI window in sandbox names the button that
+ * declares it, because the automatic declaration is off there and a
+ * "Waiting for…" would never end. The human's text is the cast refusal's
+ * own first sentence (engine/declarationWindow.js `CONFIRM_BLOCKS_FIRST`).
  */
 export const blockWaitNoticeOf = (state, { sandbox = false, shortOf = labelFor } = {}) => {
   if (!state || normalizeStep(state.currentPhase) !== 'declareBlockers') return null;
   const pending = blockWindowOf(state).pendingSeat;
   if (!pending) return null;
-  if (!seatIsHuman(state, pending)) return `Waiting for ${shortOf(pending)} to declare blockers.`;
+  if (!seatIsHuman(state, pending)) return sandbox
+    ? `${shortOf(pending)} has not declared blockers — press AI Declare Blockers to declare them.`
+    : `Waiting for ${shortOf(pending)} to declare blockers.`;
   const chooser = blockChooserFor(state, pending);
   if (chooser !== pending) return `Waiting for ${shortOf(chooser)} to choose your blockers.`;
   if (sandbox) return null;
-  return 'Declare your blockers first: press Confirm Blocks. Nothing on the stack resolves until every defender has declared.';
+  return (state.stack || []).length > 0
+    ? `${CONFIRM_BLOCKS_FIRST} The stack resolves once every defender has declared.`
+    : CONFIRM_BLOCKS_FIRST;
 };
 
 /**

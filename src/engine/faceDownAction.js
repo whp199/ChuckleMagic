@@ -19,7 +19,7 @@ import {emitEvent} from './events';
 
 const fieldCard = (state, cardId, side) => (state[zoneKey(side, 'Battlefield')] || []).find(c => c.instanceId === cardId) || null;
 
-export const turnFaceUpError = (state, card, side) => {
+export const turnFaceUpError = (state, card, side, { sandbox = false } = {}) => {
   if (!card || !fieldCard(state, card.instanceId, side)) return 'Turn face up a face-down permanent you control.';
   if (!isFaceDownObject(card)) return 'This permanent is not face down.';
   if (card.phasedOut) return 'A phased-out permanent cannot be turned face up.';
@@ -29,7 +29,9 @@ export const turnFaceUpError = (state, card, side) => {
   // parks priority on the ACTIVE seat, so the check below let it turn a
   // permanent face up and stack Secret Plans' trigger where nothing could
   // resolve it. Nobody has priority there (CR 509.1, declarationWindow.js).
-  const owed = combatDeclarationProblem(state, side);
+  // Sandbox skips it, as it skips the cast and activation gates: nothing
+  // declares blocks automatically there, so the window never closes itself.
+  const owed = !sandbox && combatDeclarationProblem(state, side);
   if (owed) return owed;
   if (state.priorityPlayer !== side || declarationPending(state, side)) return 'Wait until you have priority to turn a permanent face up.';
   if (state.mulliganPhase || PENDING_REQUEST_SLOTS.some(slot => slot.list ? (state[slot.key] || []).length > 0 : !!state[slot.key]))

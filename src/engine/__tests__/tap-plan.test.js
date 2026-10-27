@@ -151,3 +151,25 @@ describe('a land played earlier in the same list',()=>{
   expect(s.aiHand).toHaveLength(2);expect(s.aiBattlefield.every(c=>!c.tapped)).toBe(true);
  });
 });
+
+// Review of the play report 2026-10-27 fix — two more ways the dry run read
+// a list wrongly: a land played in the list and cracked for free vouched for
+// a cast after it that nothing could pay, and a tap's own trigger (Manabarbs)
+// left on the copy's stack refused the sorcery-speed cast the real queue
+// makes once that trigger has resolved.
+const wilds=(id)=>land(id,'Evolving Wilds','Land','{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.');
+const manabarbs=()=>({instanceId:'ai2_mb',owner:'ai2',name:'Manabarbs',typeLine:'Enchantment',rulesText:'Whenever a player taps a land for mana, Manabarbs deals 1 damage to that player.',manaCost:'{3}{R}',cmc:4,counters:{},tapped:false,keywords:[],colors:['R']});
+describe('what counts as the taps paying for something',()=>{
+ it('a free crack of the land the list played is not what the taps were for: the unpayable cast after it still drops them',()=>{
+  const s={...landTurn([forest('ai_f1'),forest('ai_f2')],[elder(),wilds('ai_w')]),aiLibrary:[forest('ai_lib1')]};
+  const {actions,dropped}=pruneUnspentTaps(s,[play('ai_w'),{type:'ACTIVATE_ABILITY',cardId:'ai_w',abilityIndex:0},tap('ai_f1'),tap('ai_f2'),cast('ai_elder'),{type:'PASS_PHASE'}]);
+  expect(actions.map(a=>a.type)).toEqual(['PLAY_LAND','ACTIVATE_ABILITY','CAST_SPELL','PASS_PHASE']);
+  expect(dropped).toEqual(['Forest','Forest']);
+ });
+ it('Manabarbs on the table: its damage trigger is set aside after each tap, and the Bears the taps pay for keeps them',()=>{
+  const s={...setup(),ai2Battlefield:[manabarbs()]};
+  const list=[tap('ai_f1'),tap('ai_f2'),{type:'CAST_SPELL',cardId:'ai_bears',payMana:{G:2}},{type:'PASS_PHASE'}];
+  const {actions,dropped}=pruneUnspentTaps(s,list);
+  expect(actions).toBe(list);expect(dropped).toEqual([]);
+ });
+});

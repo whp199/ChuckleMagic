@@ -35,14 +35,15 @@ export const foretellCostOf = card => {
 /** Was this exiled card foretold (and may its owner cast it from exile)? */
 export const isForetold = card => !!card?.castPermission?.foretell;
 
-export const foretellActionError = (state, card, side) => {
+export const foretellActionError = (state, card, side, { sandbox = false } = {}) => {
   if (!card || !(state[zoneKey(side, 'Hand')] || []).some(c => c.instanceId === card.instanceId)) return 'Foretell requires a card in your hand.';
   if (!foretellCostOf(card)) return 'This card has no foretell cost.';
   if (state.gameOver || !liveSeats(state).includes(side)) return 'This player cannot act.';
   if (state.activePlayer !== side) return 'You may foretell a card only during your turn.';
   // Play report 2026-10-27 — the active seat "holds" priority while the table
   // waits for blocks; it has none (CR 509.1, engine/declarationWindow.js).
-  const owed = combatDeclarationProblem(state, side);
+  // Not in sandbox, whose window nothing closes automatically.
+  const owed = !sandbox && combatDeclarationProblem(state, side);
   if (owed) return owed;
   if (state.priorityPlayer !== side || declarationPending(state, side)) return 'Wait until you have priority to foretell a card.';
   if (state.mulliganPhase || PENDING_REQUEST_SLOTS.some(slot => slot.list ? (state[slot.key] || []).length > 0 : !!state[slot.key]))

@@ -32,6 +32,7 @@ import { applyAiAction } from './aiExecutor';
 
 const SPENDERS = new Set(['CAST_SPELL', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD', 'TURN_FACE_UP', 'FORETELL_CARD', 'PLOT_CARD', 'UNLOCK_DOOR']);
 const isManaTap = (a) => a?.type === 'TAP_CARD' && !!a.addMana;
+const floating = (state) => Object.values(state?.aiManaPool || {}).reduce((n, v) => n + (Number.isFinite(v) ? v : 0), 0);
 
 /**
  * `state` is the acting seat's VIEW (it acts as `ai`); `actions` the model's
@@ -68,8 +69,17 @@ export const pruneUnspentTaps = (state, actions, ctx = {}) => {
     // waste). The one case still judged short is a cast paid with a landfall
     // trigger's own mana (Lotus Cobra): set aside with the trigger, it drops
     // the taps and the run autopays, as it did before land plays were run.
+    // The same holds for anything a set-aside trigger would have made — a
+    // Treasure, an Amulet of Vigor untap.
     if (action.type === 'PLAY_LAND') {
       if ((r?.notes || []).length > 0 || s.pendingZoneTarget || s.pendingManaAllocation) { s = before; continue; }
+      if ((s.stack || []).length > (before.stack || []).length) s = { ...s, stack: before.stack || [] };
+      continue;
+    }
+    // A tap can trigger too (Manabarbs' damage), and the real queue parks on
+    // that stack exactly as it does on a landfall trigger: set it aside, or
+    // the copy refuses the sorcery-speed cast after it and drops every tap.
+    if (action.type === 'TAP_CARD') {
       if ((s.stack || []).length > (before.stack || []).length) s = { ...s, stack: before.stack || [] };
       continue;
     }
@@ -78,15 +88,20 @@ export const pruneUnspentTaps = (state, actions, ctx = {}) => {
       // 0.51.0 — fix pass 2: a refusal comes back as the result's `notes`
       // now (aiExecutor.js `PRIVATE_REFUSAL_RE`), no longer as a log line.
       const blocked = (r?.notes || []).length > 0 || added.some(l => /^\[Validator\]/.test(l));
-      if (!blocked && s !== before) { spent = true; break; }
+      // A spender that spent none of the floated mana is not what the taps
+      // were for: a land played in the list and cracked for free (Evolving
+      // Wilds, a fetch) would otherwise vouch for a cast after it that cannot
+      // be paid, and keep taps that float into nothing.
+      if (!blocked && s !== before && floating(s) < floating(before)) { spent = true; break; }
     }
   }
   if (spent) return { actions: list, dropped: [] };
-  // Play report 2026-10-27 — named from the board and the hand the seat came
-  // with, and from the copy's board after its land drop (a land played from
-  // a graveyard, exile or the library top): the battlefield alone printed
-  // the land played in the list as its raw instance id.
-  const named = [...(state.aiBattlefield || []), ...(state.aiHand || []), ...(s.aiBattlefield || [])];
+  // Play report 2026-10-27 — named from the board the seat came with, the
+  // copy's board after its land drop (a land played from a graveyard, exile
+  // or the library top; a modal land by the face that entered) and then the
+  // hand: the battlefield alone printed the land played in the list as its
+  // raw instance id.
+  const named = [...(state.aiBattlefield || []), ...(s.aiBattlefield || []), ...(state.aiHand || [])];
   const dropped = list.filter(isManaTap).map(a => named.find(c => c.instanceId === a.cardId)?.name || a.cardId);
   return { actions: list.filter(a => !isManaTap(a)), dropped };
 };

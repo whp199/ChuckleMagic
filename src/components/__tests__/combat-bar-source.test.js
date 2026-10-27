@@ -197,23 +197,32 @@ describe('a stack never hides the owed block declaration', () => {
   });
 
   it('the stack hint says the blocks come first', () => {
-    expect(PANEL).toContain('? `Declare your blockers first: the stack resolves after. ${combatBar.hint}`');
+    expect(PANEL).toContain("? `${owedBlocksSeatOf(gameState) ? 'Declare your blockers first' : 'Blockers first'}: the stack resolves after. ${combatBar.hint}`");
     expect(PANEL.indexOf('Declare your blockers first')).toBeLessThan(PANEL.indexOf("'Your priority: respond with an instant or ability, or pass.'"));
   });
 
   it('the hold is kept: the loop and every pass still wait for the declarations', () => {
-    expect(TABLETOP).toContain("return trace('waiting for blocker declarations')");
+    expect(TABLETOP).toContain("if (blockWindowHolds(gameState)) return trace('waiting for blocker declarations');");
     const pass = handler('passPriorityFor');
-    const gate = pass.indexOf("if (normalizeStep(live.currentPhase) === 'declareBlockers' && blockWindowOf(live).pendingSeat) return;");
+    const gate = pass.indexOf('if (blockWindowHolds(live)) return;');
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(pass.indexOf('foldPasses('));
+    // one predicate for both holds: declare blockers with a window open — and,
+    // in sandbox only, an empty stack (nothing declares an AI's blocks there,
+    // so a stack must be passable or the table parks on it)
+    const holds = handler('blockWindowHolds');
+    expect(holds).toContain("normalizeStep(s.currentPhase) === 'declareBlockers'");
+    expect(holds).toContain('!!blockWindowOf(s).pendingSeat');
+    expect(holds).toContain('!(sandboxMode && (s.stack || []).length > 0)');
   });
 
   it('a refused pass says why — from a table control only, once per window; the polled dev verb and the timers stay silent', () => {
     const note = handler('noteBlockWindowPass');
     expect(note).toContain('blockWaitNoticeOf(live, { sandbox: sandboxMode,');
     expect(note).toContain('if (!notice) return;');
-    expect(note).toContain('const key = `${live.turnNumber}:${live.combatOrdinal || 0}:${blockWindowOf(live).pendingSeat}`;');
+    expect(note).toContain('if (!blockWindowHolds(live)) return;');
+    // a scenario loaded at the same turn and combat is a new window: the table generation is in the key
+    expect(note).toContain('const key = `${tableGenRef.current}:${live.turnNumber}:${live.combatOrdinal || 0}:${blockWindowOf(live).pendingSeat}`;');
     expect(note).toContain('if (blockPassNotedRef.current === key) return;');
     expect(note).toContain('notifyRule(notice);');
     const table = handler('passFromTable');

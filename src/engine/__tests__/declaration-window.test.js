@@ -107,6 +107,8 @@ describe('CR 509.1 — nothing goes on the stack while blocks are owed', () => {
     expect(isFaceDownObject(next.ai3Battlefield.find(c => c.instanceId === angel.instanceId))).toBe(true);
     // After the blocks the special action is the active seat's again.
     expect(turnFaceUpError(blocked(s), angel, 'ai3')).toBeNull();
+    // sandbox keeps the special action, as it keeps casts and activations: nothing closes the window there
+    expect(turnFaceUpError(s, angel, 'ai3', { sandbox: true })).toBeNull();
   });
 
   it('nor foretell a card', () => {
@@ -114,6 +116,7 @@ describe('CR 509.1 — nothing goes on the stack while blocks are owed', () => {
     const s = pending({ ai3Hand: [doom], ai3ManaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 2 } });
     expect(foretellActionError(s, doom, 'ai3')).toMatch(/PLAYER has not declared blockers/);
     expect(foretellActionError(blocked(s), doom, 'ai3')).toBeNull();
+    expect(foretellActionError(s, doom, 'ai3', { sandbox: true })).toBeNull();
   });
 
   it('the card menu shows the refusal on the Cast item', () => {

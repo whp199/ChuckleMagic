@@ -1578,6 +1578,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const key = undoHoldKeyOf(target);
     undoHoldRef.current = key ? { key, gen: tableGenRef.current } : null;
     blockPassNotedRef.current = null;   // the rolled-back log no longer carries the block window's notice
+    // The snapshot may have been taken one pass short of resolving, with an
+    // AI the last to pass and priority on it: the restored pass would then
+    // resolve the object before the human ever held priority, and the hold
+    // never applies. A restored stack starts its round of passes again.
+    if (key) setGameState(prev => ((prev?.stack || []).length > 0 && prev.passedInSuccession ? { ...prev, passedInSuccession: 0 } : prev));
   };
   const undoHoldStands = (s) => {
     const hold = undoHoldRef.current;
@@ -1611,7 +1616,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const handleApplyJudgeCorrection = (steps) => {
     if (steps <= 0) return;
     const step = undoStepOf(stateHistory, steps);
-    if (!step) return;
+    if (!step) { addLog("System: No actions available to undo."); return; }
     aiSkipRef.current.passThrough = {};   // 0.51.0 — as undo does
     stopPokerFaces();
     setStateHistory(prev => prev.slice(0, step.remaining.length));
@@ -3003,7 +3008,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!gameState || gameState.gameOver || gameState.mulliganPhase) return trace('no live game');
     if (gameState.isSearchingLibrary || gameState.isBrainstorming || pendingDecisionOf(gameState)) return trace('modal');
     if (isAiThinking || isResolvingSpell || manaPayment || commanderChoice || targeting) return trace('flag');
-    if (normalizeStep(gameState.currentPhase) === 'declareBlockers' && blockWindowOf(gameState).pendingSeat) return trace('waiting for blocker declarations');
+    if (blockWindowHolds(gameState)) return trace('waiting for blocker declarations');
 
     const holder = gameState.priorityPlayer;
     if (!holder) return trace('nobody holds priority');
@@ -3148,7 +3153,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     const timer = setTimeout(() => passPriorityFor(holder), delay);
     return () => clearTimeout(timer);
-  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, gameState?.attackersDeclared, gameState?.blocksDeclared, gameState?.blocksDeclaredBy, gameState?.blockTriggersFired, gameState?.seats, stopSettings, passUntilEmpty, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingPlayerChoice, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, gameState?.attackersDeclared, gameState?.blocksDeclared, gameState?.blocksDeclaredBy, gameState?.blockTriggersFired, gameState?.seats, stopSettings, passUntilEmpty, sandboxMode, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingPlayerChoice, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 3A (§0.4 M11) — `spellStopsThisTurn`: how many times this turn the human
   // stopped on an OPPONENT's stack object. Counted once per object (the loop
@@ -3488,6 +3493,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const notifyRule = (message) => {
     addLog(`Rules: ${message}`);
     toast(message, 'warn');
+  };
+  // Review of the play report 2026-10-27 fix — a refused cast of a card from
+  // the human's HAND names the card in the toast only. The log is public:
+  // every AI seat reads it as recent moves, and "Rules: Swords to Plowshares:
+  // Declare your blockers first…" told the table what the human was holding
+  // before they had decided to cast it (the bluffing rule — no tells).
+  const notifyCastRefusal = (card, message) => {
+    addLog(`Rules: ${message}`);
+    toast(`${card.name}: ${message}`, 'warn');
   };
 
   // --- Click-to-target: specs come from the scripted-effects registry ---
@@ -4000,15 +4014,27 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     passPriorityFor(seat, { noteHolder: true });
   };
 
+  // CR 509.1 — every defender declares before anyone receives priority in
+  // declare blockers: the priority loop and every pass wait on the open
+  // window (`blockWindowOf().pendingSeat`). Sandbox keeps the wait while the
+  // stack is empty, but not over a stack: nothing declares an AI seat's
+  // blocks automatically there and its bar has no Confirm Blocks, so a trick
+  // cast before the declaration used to park the table on a stack the passes
+  // could not reach (review of the play report 2026-10-27 fix, step 2f). The
+  // step funnel (`advanceStepFrom`) keeps its own hold either way.
+  const blockWindowHolds = (s) => !!s && normalizeStep(s.currentPhase) === 'declareBlockers' &&
+    !!blockWindowOf(s).pendingSeat && !(sandboxMode && (s.stack || []).length > 0);
+
   // Play report 2026-10-27 — a pass pressed during an open block window is
   // told what the window waits for (`blockWaitNoticeOf`: the human's own
   // Confirm Blocks, or the seat still declaring), once per window — this
   // turn, this combat, that seat — so a run of presses writes one line.
   // Nothing outside an open window.
   const noteBlockWindowPass = (live) => {
+    if (!blockWindowHolds(live)) return;
     const notice = blockWaitNoticeOf(live, { sandbox: sandboxMode, shortOf: seat => seatShortIn(live, seat) });
     if (!notice) return;
-    const key = `${live.turnNumber}:${live.combatOrdinal || 0}:${blockWindowOf(live).pendingSeat}`;
+    const key = `${tableGenRef.current}:${live.turnNumber}:${live.combatOrdinal || 0}:${blockWindowOf(live).pendingSeat}`;
     if (blockPassNotedRef.current === key) return;
     blockPassNotedRef.current = key;
     notifyRule(notice);
@@ -4036,7 +4062,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // CR 509.1 — every defender declares before anything on the stack
     // resolves: the hold stands for every pass (a table control's press is
     // told why, `passFromTable`).
-    if (normalizeStep(live.currentPhase) === 'declareBlockers' && blockWindowOf(live).pendingSeat) return;
+    if (blockWindowHolds(live)) return;
     if (live.priorityPlayer !== side) return;
     // Play report 2026-10-27 — the human acting ends Undo's one-shot hold.
     if (manual) undoHoldRef.current = null;
@@ -4419,6 +4445,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }));
       return;
     }
+    // Review of the play report 2026-10-27 fix — the funnel will not leave
+    // declare blockers while a defender still owes its declaration, so this
+    // click did nothing and left a junk undo snapshot behind. Say what the
+    // window waits for instead, as the table's other pass controls do.
+    if (blockWindowHolds(state)) { noteBlockWindowPass(state); return; }
     recordHistory();
     // Same funnel as every other step exit (0.4.4 A1) — this used to fire
     // upkeep triggers with its own hand-rolled copy, which is the third list
@@ -5376,7 +5407,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         eliminated: seatsOf(st).filter(s => isEliminated(st, s)),
         acting: null
       }));
-    if (!target) return;
+    // The human's line is remembered even when nobody answers it (every AI
+    // seat muted): a seat unmuted later would otherwise have a hole where the
+    // human spoke. Not when an AI sits in the human's chair (the AI-vs-AI
+    // harness): the spectator's typing is not that persona's line, and its
+    // own transcript would show it as something it said.
+    const heardByTable = pod && !seatIsAi(st, 'player');
+    if (!target) { if (heardByTable) rememberTableTalk('player', text); return; }
     setTyping(target, true);
     try {
       noteLlmCall(target, 'chat');
@@ -5391,7 +5428,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // takes 18–39 s, and a play line remembered meanwhile must land after
       // it, not before). `args` keeps the transcript as it was — the memory
       // builds new arrays — so the line being answered is not printed twice.
-      if (pod) rememberTableTalk('player', text);
+      if (heardByTable) rememberTableTalk('player', text);
       const res = await queryAiChat(apiKey, ...args);
       if (pod) rememberTableTalk(target, res.reply);
       setChatHistory(prev => [...prev, chatEntry(target, res.reply, { kind: 'reply', to: 'player' })]);
@@ -5463,10 +5500,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     noteLlmCall(speakerSeat, 'chat');
     // Play report 2026-10-27 — `trigger: 'event'`: the seed is not a line
     // anyone said, and the prompt printed it under the human's name
-    // ("<HUMAN>: [event: …]"). A duel's prompt is left as it was.
+    // ("<HUMAN>: [event: …]"), at a duel as much as at a pod.
     const args = pod
       ? [promptViewOf(liveFor(speakerSeat), speakerSeat), seatChatRef.current[speakerSeat] || [], `[event: ${seed || eventKind}]`, persona, { others: othersFor(st, speakerSeat), seat: speakerSeat, persona, trigger: 'event', ...tableNowFor(st, speakerSeat) }]
-      : [st, chatHistory, `[event: ${seed || eventKind}]`, persona, { seat: speakerSeat, persona }];
+      : [st, chatHistory, `[event: ${seed || eventKind}]`, persona, { seat: speakerSeat, persona, trigger: 'event' }];
     queryAiChat(apiKey, ...args)
       .then(res => {
         setChatHistory(prev => [...prev, chatEntry(speakerSeat, res.reply, { kind: 'taunt', to })]);
@@ -6765,7 +6802,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // your blockers first — click Confirm Blocks", engine/declarationWindow.js).
     const timing = !sandboxMode && printedCastTimingProblem(card, gameStateRef.current, 'player');
     if (timing) {
-      notifyRule(`${card.name}: ${timing}`);
+      notifyCastRefusal(card, timing);
       return;
     }
     // The shared target session handles recognized any-number spells.
@@ -6814,7 +6851,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // modal resumes here with the chosen sources.
   const handlePlayerTurnFaceUp = (card, manualPayment = null, kind = null) => {
     const live = gameStateRef.current || gameState;
-    const reason = turnFaceUpError(live, card, 'player');
+    const reason = turnFaceUpError(live, card, 'player', { sandbox: sandboxMode });
     if (reason) { notifyRule(reason); return; }
     const option = (kind && faceUpOptions(card).find(o => o.kind === kind)) || payableFaceUpOptions(live, card, 'player')[0] || faceUpOptions(card)[0];
     const payment = manualPayment || turnFaceUpPayment(live, card, 'player', option);
@@ -6871,7 +6908,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // against the live state, its refusal reaches the toast as well, before
     // an undo point is taken for a cast that never happens.
     const xTiming = !sandboxMode && printedCastTimingProblem({ ...card, xValue, xChosen: true }, gameStateRef.current, 'player');
-    if (xTiming) { notifyRule(`${card.name}: ${xTiming}`); return; }
+    if (xTiming) { notifyCastRefusal(card, xTiming); return; }
     recordHistory();
 
     // 0.5.2 — cast-time modal choice riding the card (Casualties of War).
@@ -7040,7 +7077,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         `[Rules] ${card.name}: ${additionalPayment.reason}`] };
       // EDHREC cluster 132 — with the chosen X (Void Winnower's even mana value).
       // The guard on committed state; the toast was raised at the top (2026-10-27).
-      if(!sandboxMode&&printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player')){const why=printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player');return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${card.name}: ${why}`] };}
+      if(!sandboxMode&&printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player')){const why=printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player');return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${why}`] };}
       const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || [], addlChoice?.additionalCostChoices);
       const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || [], addlChoice?.additionalCostChoices);
       const exileCostLink=exileChoice.linked && exileChoice.ids.length ? stackItem.instanceId : null;
@@ -8332,7 +8369,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // from the pool and lands; the manual payment modal resumes here).
   const handlePlayerForetell = (card, manualPayment = null) => {
     const live = gameStateRef.current || gameState;
-    const reason = foretellActionError(live, card, 'player');
+    const reason = foretellActionError(live, card, 'player', { sandbox: sandboxMode });
     if (reason) { notifyRule(reason); return; }
     const payment = manualPayment || foretellPayment(live, card, 'player');
     if (!payment?.ok) { setManaPayment({ card, cost: parseManaCost(FORETELL_ACTION_COST), foretell: true, reasonHint: payment?.reason }); return; }
@@ -13215,7 +13252,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   {/* Play report 2026-10-27 — an open block window first:
                       nothing here resolves until every defender has declared. */}
                   {owedBlocks
-                    ? `Declare your blockers first: the stack resolves after. ${combatBar.hint}`
+                    ? `${owedBlocksSeatOf(gameState) ? 'Declare your blockers first' : 'Blockers first'}: the stack resolves after. ${combatBar.hint}`
                     : combatBar?.waitSeat && humanSeat(gameState)
                       ? `${combatBar.hint} The stack resolves after.`
                       : gameState.priorityPlayer === 'player'

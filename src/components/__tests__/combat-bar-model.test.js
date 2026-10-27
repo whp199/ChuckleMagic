@@ -10,6 +10,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { combatBarModel, attackAllEntries, tableSpaceOf, owedDeclarationOf, owedBlocksSeatOf, blockWaitNoticeOf } from '../combatBarModel';
+import { CONFIRM_BLOCKS_FIRST, DECLARE_BLOCKS_FIRST_RULE } from '../../engine/declarationWindow';
 import { declareAttackers, proposedDeclarationEntries } from '../../engine/attackers';
 import { recordBlocksDeclared } from '../../services/tableSeats';
 import { turnOrdinal } from '../../engine/phases';
@@ -415,8 +416,11 @@ describe('what a pass pressed in an open block window is told (blockWaitNoticeOf
   const blockWindow = (over = {}) => human(fourSeatState({ activePlayer: 'ai3', priorityPlayer: 'player', currentPhase: 'declareBlockers', attackersDeclared: true,
     ai3Battlefield: [bears('ai3', 'cf', { attacking: true, attackingPlayer: 'player', tapped: true })], ...over }), 'player');
 
-  it('the human\'s own window: press Confirm Blocks', () => {
-    expect(blockWaitNoticeOf(blockWindow(), short)).toBe('Declare your blockers first: press Confirm Blocks. Nothing on the stack resolves until every defender has declared.');
+  it('the human\'s own window: press Confirm Blocks — the cast refusal\'s own words, and the stack named only when there is one', () => {
+    expect(blockWaitNoticeOf(blockWindow(), short)).toBe(CONFIRM_BLOCKS_FIRST);
+    expect(DECLARE_BLOCKS_FIRST_RULE.startsWith(CONFIRM_BLOCKS_FIRST)).toBe(true);
+    expect(blockWaitNoticeOf(blockWindow({ stack: [{ instanceId: 'stp1', name: 'Swords to Plowshares', controller: 'player', target: 'ai3_cf' }] }), short))
+      .toBe(`${CONFIRM_BLOCKS_FIRST} The stack resolves once every defender has declared.`);
   });
   it('an AI seat still declaring: it is named', () => {
     const s = blockWindow({ ai3Battlefield: [bears('ai3', 'cf', { attacking: true, attackingPlayer: 'ai', tapped: true })] });
@@ -431,6 +435,10 @@ describe('what a pass pressed in an open block window is told (blockWaitNoticeOf
     expect(blockWaitNoticeOf({ ...s, ...recordBlocksDeclared(s, 'player') }, short)).toBeNull();
     expect(blockWaitNoticeOf(blockWindow({ currentPhase: 'declareAttackers' }), short)).toBeNull();
     expect(blockWaitNoticeOf(s, { ...short, sandbox: true })).toBeNull();
+  });
+  it('sandbox: an AI window names the button that declares it, since nothing declares it automatically there', () => {
+    const s = blockWindow({ ai3Battlefield: [bears('ai3', 'cf', { attacking: true, attackingPlayer: 'ai', tapped: true })] });
+    expect(blockWaitNoticeOf(s, { ...short, sandbox: true })).toBe('Jace has not declared blockers — press AI Declare Blockers to declare them.');
     expect(blockWaitNoticeOf(null)).toBeNull();
   });
 });

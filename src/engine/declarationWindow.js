@@ -27,12 +27,16 @@
 // with nothing never stamps `attackersDeclared`, so a gate there for every
 // seat would refuse the defenders' legal window after the declaration.
 import { normalizeStep } from './phases';
-import { labelFor } from './seats';
+import { labelFor, seatIsAi } from './seats';
 import { blockChooserFor } from './blockingControl';
 import { blockWindowOf } from '../services/tableSeats';
 
-export const DECLARE_BLOCKS_FIRST_RULE =
-  'Declare your blockers first — click Confirm Blocks (with no blockers if you want none). ' +
+/** What the human who owes blocks is told to do — the first sentence of the
+ * cast refusal below and the whole of the table's pass notice
+ * (combatBarModel.js `blockWaitNoticeOf`), so the two never drift apart. */
+export const CONFIRM_BLOCKS_FIRST = 'Declare your blockers first — click Confirm Blocks (with no blockers if you want none).';
+
+export const DECLARE_BLOCKS_FIRST_RULE = `${CONFIRM_BLOCKS_FIRST} ` +
   'Nobody receives priority in the declare blockers step until every defending player has declared (CR 509.1); ' +
   'you get priority after that, before combat damage.';
 
@@ -56,7 +60,14 @@ export const combatDeclarationProblem = (state, side, ability = null) => {
   const seat = blocksOwedBy(state);
   if (!seat) return null;
   const chooser = blockChooserFor(state, seat);
-  if (side && chooser === side) return DECLARE_BLOCKS_FIRST_RULE;
+  if (side && chooser === side) {
+    // Master Warcraft: the chooser declares ANOTHER seat's blocks, and the
+    // Confirm Blocks button is drawn only for a seat's own window. An AI
+    // seat's refusal note is read by a model, which has no button to click.
+    if (chooser !== seat) return `Choose ${labelFor(seat)}'s blockers first — nobody receives priority in the declare blockers step until every defending player has declared (CR 509.1).`;
+    if (seatIsAi(state, side)) return 'Declare your blockers first — nobody receives priority in the declare blockers step until every defending player has declared (CR 509.1).';
+    return DECLARE_BLOCKS_FIRST_RULE;
+  }
   const who = chooser !== seat
     ? `${labelFor(chooser)} has not declared ${labelFor(seat)}'s blockers yet`
     : `${labelFor(seat)} has not declared blockers yet`;
