@@ -16,6 +16,16 @@
 //
 // A list with no mana tap, or one spender that succeeded, is returned as it
 // came, the same array.
+//
+// Play report 2026-10-27 — the dry run plays the list's land drop too. The
+// models write PLAY_LAND X, TAP_CARD X, CAST_SPELL — the shape the TAP_CARD
+// refusal itself teaches — and a dry run that skipped the land refused the
+// tap of it, found the cast one source short and dropped EVERY tap, the
+// seat's chosen Sol Ring and Island included. Five lists in one game,
+// five spells cast all the same (the real run plays the land and autopays),
+// but the solver picked the sources — a Swamp tapped beside an exact Sol
+// Ring + Forest, {C} floated into nothing — and each seat's next prompt said
+// its plan had done nothing, naming the new land by its raw instance id.
 
 import { validateAiAction } from '../services/aiValidation';
 import { applyAiAction } from './aiExecutor';
@@ -36,7 +46,7 @@ export const pruneUnspentTaps = (state, actions, ctx = {}) => {
   let spent = false;
   for (const action of list) {
     if (!action || action.type === 'PASS_PHASE') break;
-    if (action.type !== 'TAP_CARD' && !SPENDERS.has(action.type)) continue;
+    if (action.type !== 'TAP_CARD' && action.type !== 'PLAY_LAND' && !SPENDERS.has(action.type)) continue;
     let v;
     try { v = validateAiAction(s, action); } catch { v = { ok: false }; }
     if (!v.ok) continue;
@@ -44,6 +54,25 @@ export const pruneUnspentTaps = (state, actions, ctx = {}) => {
     let r;
     try { r = applyAiAction(s, v.action, ctx); } catch { continue; }
     s = r?.state || s;
+    // Play report 2026-10-27 — the copy takes the land the way the real run
+    // does. A land play that fails (a second land, the applier's [Rule
+    // Violation Blocked]) leaves the copy as it was. A land whose entry stops
+    // the run to announce a target is a step this cannot see past: the list
+    // is judged as before, without the land. An entry or landfall trigger —
+    // a Temple's scry, a karoo's bounce, Grazing Gladehart — keeps the land
+    // and sets the trigger aside: the real queue parks on a non-empty stack
+    // and goes on once it resolves (Tabletop's `parkQueueFor`), and left on
+    // the copy it would refuse the sorcery-speed cast after it. Never the
+    // list returned untouched for a land play: a Temple played beside a cast
+    // it cannot pay for this turn still drops its taps (the 2026-09-14
+    // waste). The one case still judged short is a cast paid with a landfall
+    // trigger's own mana (Lotus Cobra): set aside with the trigger, it drops
+    // the taps and the run autopays, as it did before land plays were run.
+    if (action.type === 'PLAY_LAND') {
+      if ((r?.notes || []).length > 0 || s.pendingZoneTarget || s.pendingManaAllocation) { s = before; continue; }
+      if ((s.stack || []).length > (before.stack || []).length) s = { ...s, stack: before.stack || [] };
+      continue;
+    }
     if (SPENDERS.has(action.type)) {
       const added = (s.logHistory || []).slice((before.logHistory || []).length);
       // 0.51.0 — fix pass 2: a refusal comes back as the result's `notes`
@@ -53,7 +82,12 @@ export const pruneUnspentTaps = (state, actions, ctx = {}) => {
     }
   }
   if (spent) return { actions: list, dropped: [] };
-  const dropped = list.filter(isManaTap).map(a => (state.aiBattlefield || []).find(c => c.instanceId === a.cardId)?.name || a.cardId);
+  // Play report 2026-10-27 — named from the board and the hand the seat came
+  // with, and from the copy's board after its land drop (a land played from
+  // a graveyard, exile or the library top): the battlefield alone printed
+  // the land played in the list as its raw instance id.
+  const named = [...(state.aiBattlefield || []), ...(state.aiHand || []), ...(s.aiBattlefield || [])];
+  const dropped = list.filter(isManaTap).map(a => named.find(c => c.instanceId === a.cardId)?.name || a.cardId);
   return { actions: list.filter(a => !isManaTap(a)), dropped };
 };
 
