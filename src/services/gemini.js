@@ -2349,16 +2349,39 @@ export const practiceTaunt = (personality, eventKind) =>
  * Without `others` the text is EXACTLY the 0.8.x prompt, byte for byte — a
  * two-seat game and the 0.8.0 across-the-table variant both render what they
  * always rendered (`seats-prompts` pins both against captured files).
+ *
+ * Play report 2026-10-27 — three more options, all of them read only in the
+ * pod board block or only when given, so neither capture moves:
+ *
+ *   · `turn` names whose turn it is ("yours", "Liliana"). The board block
+ *     printed `gameState.activePlayer`, and a pod's prompt state is a SEAT
+ *     VIEW (`viewFor` swaps the asked seat into the `ai` chair), so on ai3's
+ *     own turn ai3 read "Turn: ai", an id it has no key for.
+ *   · `situation` is what is going on right now, as public lines
+ *     (`tableSeats.chatSituationOf`: the stack, top first, and each attacked
+ *     seat's attackers and whether its blocks are in). The pod block had
+ *     life and board sizes only, so with Swords to Plowshares on the stack at
+ *     its Chatterfang and the human's blocks still to come, ai3 read "phase:
+ *     declareBlockers" and congratulated the human on not blocking.
+ *   · `trigger: 'event'` says the message is an event seed, not a line
+ *     anyone said, so it is not printed under the human's name.
+ *
+ * And a heard line can name its own speaker (`from`, on a `player`-role
+ * entry): a pod transcript holds three other voices, and one label for all
+ * of them put Liliana's and Majesty's lines in the human's mouth.
  */
-export const compileChatPrompt = (gameState, history, playerMessage, personality, { speaker = null, others = null } = {}) => {
+export const compileChatPrompt = (gameState, history, playerMessage, personality, { speaker = null, others = null, turn = null, situation = null, trigger = null } = {}) => {
   const personalityPrompt = getPersonalityPrompt(personality) + playerProfilePrompt(gameState);
   // 0.8.0 S4 — table talk between two AIs: the other voice is another
   // planeswalker, named, not "the player". Its lines still arrive in the
   // `player` role of THIS persona's history (each seat keeps its own).
   const human = Object.keys(gameState.seats || {}).find(seat=>seatIsHuman(gameState,seat));
   const other = (speaker || (human && gameState.seats[human].profile?.name) || 'PLAYER').toUpperCase();
+  // Play report 2026-10-27 — a line that carries its speaker is printed
+  // under that name; one that does not (every two-seat entry) keeps `other`.
+  const heardFrom = (m) => (typeof m.from === 'string' && m.from.trim() ? m.from.trim().toUpperCase() : other);
   const recent = (history || []).slice(-8).map(m =>
-    `${m.role === 'player' ? other : 'YOU'}: ${m.text}`).join('\n');
+    `${m.role === 'player' ? heardFrom(m) : 'YOU'}: ${m.text}`).join('\n');
   // FIX ROUND 2 (problem 4) — a ragged row is a caller bug (5A builds these),
   // but a caller bug must not print the literal word "undefined" into a model
   // prompt: "undefined: life undefined, undefined permanents" is a line the
@@ -2394,12 +2417,17 @@ export const compileChatPrompt = (gameState, history, playerMessage, personality
   const table = rows.length > 0 ? rows : null;
   const oneLiner = (row) => `${row.short}: life ${row.life}, ${row.boardSize} permanent${row.boardSize === 1 ? '' : 's'}` +
     `${row.commander ? `, leading "${row.commander}"` : ''}`;
+  // Play report 2026-10-27 — the same rule as the rows above: only a string
+  // is printed, so a ragged caller cannot write "undefined" into the board.
+  const now = (Array.isArray(situation) ? situation : []).filter(line => typeof line === 'string' && line.trim() !== '');
+  const turnName = typeof turn === 'string' && turn.trim() ? turn.trim() : gameState.activePlayer;
   const board = table
     ? [
       `You: life ${gameState.aiLife}, ${(gameState.aiBattlefield || []).length} permanent${(gameState.aiBattlefield || []).length === 1 ? '' : 's'}` +
         `${gameState.aiCommandZone?.commander?.name ? `, leading "${gameState.aiCommandZone.commander.name}"` : ''}`,
       ...table.map(oneLiner),
-      `Turn: ${gameState.activePlayer}, phase: ${gameState.currentPhase}`
+      ...now,
+      `Turn: ${turnName}, phase: ${gameState.currentPhase}`
     ].join('\n')
     : [
       `AI life: ${gameState.aiLife}, Player life: ${gameState.playerLife}`,
@@ -2425,7 +2453,7 @@ ${board}
 Recent conversation:
 ${recent || '(none yet)'}
 
-${other}: ${playerMessage}
+${trigger === 'event' ? playerMessage : `${other}: ${playerMessage}`}
 
 Respond with strict JSON: {"reply": "<your in-character reply>"}`;
 };

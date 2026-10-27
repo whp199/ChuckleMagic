@@ -503,12 +503,19 @@ export const announcedItemSpec = item => item?.card?.isTrigger ? announcedTrigge
 export const announceZoneTargets = state => {
   if (!state.pendingZoneTarget && !(state.stack||[]).some(i=>announcedItemSpec(i)&&!i.zoneTargetAnnounced)) return observeTargetEvents(state);
   const stack=[],unannounced=new Map();
+  // Play report 2026-10-27 — a trigger removed here (CR 603.3c: no mode can
+  // be chosen; 603.3d: no legal target) left without a word: the log said
+  // Meren's end-step trigger was "pushed onto the Stack", and then the stack
+  // was empty and nothing resolved. Each removal now says so as it happens;
+  // a removed item is gone, so it is said once.
+  const removed=[];
+  const sourceName=item=>item.card?.originalCard?.name||item.card?.name;
   for (let item of state.stack||[]) {
     let spec=announcedItemSpec(item);
     if(spec?.zone==='damageDivision'){stack.push({...item,awaitingZoneTarget:true});continue;}
     if (spec?.zone === 'modes') {
       const legalModes=zoneTargetCandidates(state,spec,item.controller).map(c=>c.modeIndex);
-      if(!legalModes.length)continue;
+      if(!legalModes.length){removed.push(`[Trigger] "${sourceName(item)}" has no legal mode and is removed from the Stack.`);continue;}
       if (seatIsHuman(state,item.controller)) {stack.push({...item,awaitingZoneTarget:true});continue;}
       const collapse=!!item.card.ability.collapseModes;
       // The preference may carry its target ({index,targetCardId}): a fight
@@ -535,7 +542,10 @@ export const announceZoneTargets = state => {
     if (!candidates.length) {
       if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,[],spec.dividedDamage));continue;}
       if (spec.min===0) stack.push({...item,targetCardIds:[],zoneTargetAnnounced:true,awaitingZoneTarget:false});
-      else unannounced.set(item.instanceId,{...item,unannouncedTargetCount:spec.min??1});
+      else {
+        unannounced.set(item.instanceId,{...item,unannouncedTargetCount:spec.min??1});
+        removed.push(`[Trigger] "${sourceName(item)}" has no legal target and is removed from the Stack.`);
+      }
       continue;
     }
     if (seatIsHuman(state,item.controller)) stack.push({...item,awaitingZoneTarget:true});
@@ -591,6 +601,7 @@ export const announceZoneTargets = state => {
     const instruction=item.card?.copyInstruction,original=unannounced.get(instruction?.original.instanceId);
     return original?{...item,card:{...item.card,copyInstruction:{...instruction,original}}}:item;
   });
+  if(removed.length)state={...state,logHistory:[...(state.logHistory||[]),...removed]};
   return observeTargetEvents({...state,stack:remembered,pendingZoneTarget:pending?{
     controller:pending.controller,stackItemId:pending.instanceId,
     sourceCardName:pending.card.originalCard?.name||pending.card.name

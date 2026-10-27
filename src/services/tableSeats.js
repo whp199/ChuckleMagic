@@ -16,10 +16,12 @@
 // it carried as a shim until 5A is `services/pacing.js` (pure) and is read
 // by Tabletop directly.
 
-import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zoneKey, isSeatId } from '../engine/seats';
+import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zoneKey, isSeatId, findPermanent } from '../engine/seats';
 import { swapSeats, swapLogLine } from '../engine/mirror';
 import { attackersAimedAt } from '../engine/attackers';
-import { normalizeStep, extraTurnTag } from '../engine/phases';
+import { normalizeStep, extraTurnTag, isCombatStep } from '../engine/phases';
+import { stackTargetsOf } from '../engine/stackTargets';
+import { isFaceDownObject } from '../engine/faceDown';
 import {blockChooserFor} from '../engine/blockingControl';
 import { isBudgetedSpellStop, spellStopSpentOn } from '../engine/stops';
 import { respondableOptions } from '../engine/priority';
@@ -328,6 +330,111 @@ export const blockWindowOf = (state) => {
   const humanInvolved = [attackerSeat, ...attacked, ...attacked.map(s=>blockChooserFor(state,s))]
     .some(s => !!s && seatIsHuman(state, s) && !isEliminated(state, s));
   return { attackerSeat, attacked, pendingSeat, humanInvolved };
+};
+
+// ─── What table talk can see (play report 2026-10-27) ───────────────────────
+
+// `stackTargetsOf`'s verb, as the participle a chat line reads.
+const AIM_VERBS = Object.freeze({ Targets: 'targeting', Counters: 'countering', Copies: 'copying', Exiles: 'exiling' });
+// The chat prompt is one sentence's worth of context: the top of a deep
+// stack and a count, and a handful of attacker names per defender.
+const CHAT_STACK_LINES = 4;
+const CHAT_ATTACKER_NAMES = 5;
+
+/**
+ * Play report 2026-10-27 — what is going on at the table RIGHT NOW, as the
+ * lines a pod seat's chat prompt carries (`gemini.compileChatPrompt`'s
+ * `situation`). Reported from a four-seat game: Chatterfang attacked the
+ * human, the human cast Swords to Plowshares at it before declaring blocks,
+ * and ai3's chat reply was "No blockers? Smart logistics … Chatterfang takes
+ * the open road" — its prompt had life totals and board sizes, and nothing
+ * about the stack or the blocks still to come.
+ *
+ *   Stack 1 (top): "Swords to Plowshares" (Hum's), targeting "Chatterfang, Squirrel General" (yours)
+ *   Combat: your "Chatterfang, Squirrel General" attacking Hum — blockers not declared yet
+ *
+ * PUBLIC information only (the no-hidden-info rule): what the stack panel
+ * and the combat HUD already show every seat. A stack object goes by its
+ * own name (a face-down spell is already masked, CR 708.2, and is called
+ * one); its targets come from `stackTargetsOf`, the panel's own read — a
+ * card in a hand is never named, a face-down card in exile neither, a seat
+ * is named, and a target that has left says so instead of printing
+ * "undefined". Combat is one line per ATTACKED seat (a pod's attack can be
+ * split across players and their planeswalkers), each with its own block
+ * status from `blocksDeclaredBy` — a single `pendingSeat` cannot say which
+ * of two defenders has declared.
+ *
+ * `seat` is the seat asked, always "you"; `nameOf(seat)` names everyone
+ * else (Tabletop passes gemini's `seatShortOf` — passed in, so this file
+ * keeps importing nothing but the engine). Read from the REAL state, never
+ * a seat view: a view swaps the asked seat into the `ai` chair. [] when
+ * nothing is going on, so a quiet board's prompt is the prompt it was.
+ */
+export const chatSituationOf = (state, seat, nameOf) => {
+  if (!state) return [];
+  const name = (s) => {
+    if (s === seat) return 'you';
+    const named = typeof nameOf === 'function' ? nameOf(s) : null;
+    return typeof named === 'string' && named.trim() ? named.trim() : 'another player';
+  };
+  const your = (s) => (s === seat ? 'your' : `${name(s)}'s`);
+  const yours = (s) => (s === seat ? 'yours' : `${name(s)}'s`);
+  const quoted = (text, fallback) => (typeof text === 'string' && text.trim() ? `"${text.trim()}"` : fallback);
+
+  const aimedAt = (t) => {
+    if (t.kind === 'stack') return `${quoted(t.name, 'a spell')} on the stack`;
+    if (t.kind === 'seat') return name(t.seat);
+    if (t.kind === 'permanent') return `${quoted(t.name, 'a permanent')} (${yours(t.seat)})`;
+    if (t.kind === 'card') {
+      if (t.zone === 'Hand') return `a card in ${your(t.seat)} hand`;
+      if (t.zone === 'Exile') {
+        const found = (state[zoneKey(t.seat, 'Exile')] || []).find(c => c?.instanceId === t.id);
+        return found?.faceDown ? 'a face-down card in exile' : `${quoted(t.name, 'a card')} in exile`;
+      }
+      return `${quoted(t.name, 'a card')} in ${your(t.seat)} graveyard`;
+    }
+    return 'a target that has left';
+  };
+  const aimsOf = (item) => {
+    const runs = [];
+    stackTargetsOf(item, state).forEach(t => {
+      const verb = AIM_VERBS[t.verb] || 'targeting';
+      const last = runs[runs.length - 1];
+      if (last && last.verb === verb) last.targets.push(aimedAt(t));
+      else runs.push({ verb, targets: [aimedAt(t)] });
+    });
+    return runs.map(run => `${run.verb} ${run.targets.join(', ')}`).join('; ');
+  };
+
+  const stack = Array.isArray(state.stack) ? [...state.stack].reverse().filter(Boolean) : [];
+  const stackLines = stack.slice(0, CHAT_STACK_LINES).map((item, i) => {
+    const what = isFaceDownObject(item.card) ? 'a face-down spell' : quoted(item.card?.name, 'an ability');
+    const aims = aimsOf(item);
+    return `Stack ${i + 1}${i === 0 ? ' (top)' : ''}: ${what} (${yours(item.controller)})${aims ? `, ${aims}` : ''}`;
+  });
+  if (stack.length > CHAT_STACK_LINES) stackLines.push(`Stack: ${stack.length - CHAT_STACK_LINES} more below`);
+
+  const combatLines = !isCombatStep(state.currentPhase) ? [] : blockWindowOf(state).attacked.map(defender => {
+    const aimed = attackersAimedAt(state, defender);
+    // A token army is "Squirrel" ×4, not four names; an attacker aimed at a
+    // planeswalker says which one.
+    const groups = [];
+    aimed.forEach(c => {
+      const walker = c.attackingWalkerId ? findPermanent(state, c.attackingWalkerId)?.card : null;
+      const label = `${quoted(c.name, 'a creature')}${walker ? ` (at ${quoted(walker.name, 'a planeswalker')})` : ''}`;
+      const group = groups.find(g => g.label === label);
+      if (group) group.count += 1; else groups.push({ label, count: 1 });
+    });
+    const shown = groups.slice(0, CHAT_ATTACKER_NAMES).map(g => (g.count > 1 ? `${g.label} ×${g.count}` : g.label));
+    const rest = groups.slice(CHAT_ATTACKER_NAMES).reduce((n, g) => n + g.count, 0);
+    const declared = !!state.blocksDeclared || !!state.blocksDeclaredBy?.[defender];
+    const blocked = aimed.filter(c => c.blockedBy?.length > 0).length;
+    const blocks = !declared ? 'blockers not declared yet'
+      : blocked === 0 ? 'blocks declared, none blocked' : `blocks declared, ${blocked} of ${aimed.length} blocked`;
+    return `Combat: ${your(state.activePlayer)} ${shown.join(', ')}${rest ? ` and ${rest} more` : ''} attacking ${name(defender)} — ${blocks}`;
+  });
+
+  return [...stackLines, ...combatLines];
 };
 
 /**

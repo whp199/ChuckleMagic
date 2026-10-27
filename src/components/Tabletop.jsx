@@ -243,6 +243,7 @@ import BoardPeek from './BoardPeek';
 import { toast, ToastScope } from './Toast';
 import { VERSION_LABEL } from '../services/appInfo';
 import { queryGeminiAi, queryAiResponse, queryAiEnactor, queryAiChat, practiceTaunt, seatShortOf } from '../services/gemini';
+import { chatSituationOf } from '../services/tableSeats';
 import { getAiConfig, getSeatAiOverrides, aiModelLabel, enableSessionPracticeMode, clearSessionProvider, isSessionPracticeMode } from '../services/aiConfig';
 import { failureLogLine, describeAiFailure, resetAiHealth } from '../services/aiHealth';
 import { Eye, Flame, Sparkles, Swords, Shield, Scale, RotateCcw, Settings } from 'lucide-react';
@@ -2855,7 +2856,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       : (prev.aiCmdInZone && !aiCmdInZone ? ['ai'] : []);
     if (casters.length > 0) {
       const hasLine = Object.fromEntries(seats.map(s => [s, !!(seatIsAi(gameState, s) && getOpponent(personaFor(s)).taunts?.commanderCast)]));
-      maybeTaunt('commanderCast', 'the AI commander just entered the battlefield', { caster: casters[0], hasLine, about: casters[0] });
+      // Play report 2026-10-27 — this fires as the commander LEAVES the
+      // command zone, which is the cast: the seed said it "just entered the
+      // battlefield" while the spell was still on the stack (Meren resolved
+      // ten seconds after the taunt about it). In a pod the witness is
+      // another seat, for whom "the AI commander" read as its own, so the
+      // caster is named. A duel's seed changes wording only.
+      const seed = pod ? `${seatShortOf(gameState, casters[0])} just cast their commander` : 'the AI commander was just cast';
+      maybeTaunt('commanderCast', seed, { caster: casters[0], hasLine, about: casters[0] });
     }
     // Player dropped below 10 life
     if (prev.playerLife >= 10 && playerLife < 10 && playerLife > 0) {
@@ -5201,6 +5209,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     boardSize: (st[zoneKey(s, 'Battlefield')] || []).length,
     commander: st[zoneKey(s, 'CommanderCard')]?.name || st[zoneKey(s, 'CommandZone')]?.commander?.name || null
   }));
+  // Play report 2026-10-27 — and what is going on right now, read off the
+  // REAL state (the prompt's own state is a seat view, which swaps the asked
+  // seat into the `ai` chair): whose turn it is by name — the view's id
+  // printed "Turn: ai" on ai3's own turn — and the public stack and combat
+  // lines (`chatSituationOf`): ai3 read "phase: declareBlockers" as blocks
+  // skipped while Swords to Plowshares sat on the stack at its Chatterfang
+  // and the human's blocks were still to come.
+  const tableNowFor = (st, seat) => ({
+    turn: st?.activePlayer ? (st.activePlayer === seat ? 'yours' : seatShortOf(st, st.activePlayer)) : null,
+    situation: chatSituationOf(st, seat, s => seatShortOf(st, s))
+  });
 
   const sayInChat = (text, seat = 'ai', { kind = 'play', to = null } = {}) => {
     // 0.7.4 T5 — the mute button's actual jurisdiction. It used to gate only
@@ -5258,11 +5277,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // the other's instructions or told it said something it did not.
   // 3A — every OTHER seat of the table hears the line (§10.4 item 1), each
   // in its own transcript, keyed by seat id.
+  // Play report 2026-10-27 — …stamped with WHO said it (`from`, the seat's
+  // short name). A pod transcript holds three other voices, and the prompt
+  // printed every one under the human's name, Liliana's "looks lonely
+  // without anyone to block" included. At two seats the one other voice is
+  // the speaker the prompt already names, so a duel reads as it did.
   const rememberTableTalk = (seat, line) => {
     const ctx = seatChatRef.current;
+    const st = gameStateRef.current || gameState;
+    const heard = st ? { role: 'player', from: seatShortOf(st, seat), text: line } : { role: 'player', text: line };
     ctx[seat] = [...(ctx[seat] || []), { role: 'ai', text: line }].slice(-16);
-    seatsOf(gameStateRef.current || gameState).filter(s => s !== seat).forEach(other => {
-      ctx[other] = [...(ctx[other] || []), { role: 'player', text: line }].slice(-16);
+    seatsOf(st).filter(s => s !== seat).forEach(other => {
+      ctx[other] = [...(ctx[other] || []), heard].slice(-16);
     });
   };
 
@@ -5301,8 +5327,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!canSpeak(live, seat)) return;
       setTyping(seat, true);
       noteLlmCall(seat, 'chat');
-      const options = { ...(pod ? { speaker, others: othersFor(live, seat), seat, persona } : { speaker, seat, persona }), signal: matchAbortRef.current.signal };
-      queryAiChat(apiKey, promptViewOf(liveFor(seat), seat), seatChatRef.current[seat] || [], heard, persona, options)
+      const options = { ...(pod ? { speaker, others: othersFor(live, seat), seat, persona, ...tableNowFor(live, seat) } : { speaker, seat, persona }), signal: matchAbortRef.current.signal };
+      // Play report 2026-10-27 — `sayInChat` has already put the heard line
+      // in this transcript, and the prompt prints it again as the line being
+      // answered: a pod's reply prompt carried it twice. The last entry is
+      // dropped when it IS that line. A duel's prompt is left as it was.
+      const transcript = seatChatRef.current[seat] || [];
+      const last = transcript[transcript.length - 1];
+      const history = pod && last?.role === 'player' && last.text === heard ? transcript.slice(0, -1) : transcript;
+      queryAiChat(apiKey, promptViewOf(liveFor(seat), seat), history, heard, persona, options)
         .then(res => {
           const line = String(res?.reply || '').trim();
           if (!line || tableGenRef.current !== gen) return;
@@ -5349,8 +5382,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       noteLlmCall(target, 'chat');
       const persona = pod ? personaFor(target) : aiPersonality;
       const args = pod
-        ? [promptViewOf(liveFor(target), target), seatChatRef.current[target] || [], text, persona, { others: othersFor(st, target), seat: target, persona }]
+        ? [promptViewOf(liveFor(target), target), seatChatRef.current[target] || [], text, persona, { others: othersFor(st, target), seat: target, persona, ...tableNowFor(st, target) }]
         : [st, chatHistory, text, persona, { seat: target, persona }];
+      // Play report 2026-10-27 — the human's own line never entered a pod
+      // transcript: only the reply was remembered, so every other seat heard
+      // an answer to nothing, and the human's "I pass priority!" was gone
+      // from the next prompt. Remembered HERE, before the wait (a chat reply
+      // takes 18–39 s, and a play line remembered meanwhile must land after
+      // it, not before). `args` keeps the transcript as it was — the memory
+      // builds new arrays — so the line being answered is not printed twice.
+      if (pod) rememberTableTalk('player', text);
       const res = await queryAiChat(apiKey, ...args);
       if (pod) rememberTableTalk(target, res.reply);
       setChatHistory(prev => [...prev, chatEntry(target, res.reply, { kind: 'reply', to: 'player' })]);
@@ -5379,10 +5420,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const turn = st?.turnNumber ?? 0;
     if (lastTauntTurnRef.current === turn) return;
     const pod = isPodTable(st);
+    // Play report 2026-10-27 — a seat that has already answered someone this
+    // turn is not the witness too: ai2 replied to "Rise, Meren" and then
+    // taunted the same cast 3.7 s later. Another seat speaks, or nobody.
     const speakerSeat = pod
       ? witnessFor(eventKind, {
         ...facts,
-        voices: seatsOf(st).filter(s => canSpeak(st, s)),
+        voices: seatsOf(st).filter(s => canSpeak(st, s) && lastTableTalkTurnRef.current[s] !== turn),
         eliminated: seatsOf(st).filter(s => isEliminated(st, s))
       })
       : 'ai';
@@ -5417,8 +5461,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Connected provider: improvise a short taunt off the event seed
     setTyping(speakerSeat, true);
     noteLlmCall(speakerSeat, 'chat');
+    // Play report 2026-10-27 — `trigger: 'event'`: the seed is not a line
+    // anyone said, and the prompt printed it under the human's name
+    // ("<HUMAN>: [event: …]"). A duel's prompt is left as it was.
     const args = pod
-      ? [promptViewOf(liveFor(speakerSeat), speakerSeat), seatChatRef.current[speakerSeat] || [], `[event: ${seed || eventKind}]`, persona, { others: othersFor(st, speakerSeat), seat: speakerSeat, persona }]
+      ? [promptViewOf(liveFor(speakerSeat), speakerSeat), seatChatRef.current[speakerSeat] || [], `[event: ${seed || eventKind}]`, persona, { others: othersFor(st, speakerSeat), seat: speakerSeat, persona, trigger: 'event', ...tableNowFor(st, speakerSeat) }]
       : [st, chatHistory, `[event: ${seed || eventKind}]`, persona, { seat: speakerSeat, persona }];
     queryAiChat(apiKey, ...args)
       .then(res => {

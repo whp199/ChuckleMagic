@@ -2990,6 +2990,13 @@ const emitCardEvent = (state, event, ctx = {}) => {
     //    never fires (step 2B).
     const sides = apnapOrder(state).filter(side => !departed(side));
     const newItems = [];
+    // Play report 2026-10-27 — a human's tax is a request, not a stack
+    // object: the log said '"Swords to Plowshares" is cast — "Rhystic Study"
+    // trigger(s) go on the Stack' while the stack held Swords alone and the
+    // tax modal stood over the table. The name stays in `stacked` (callers
+    // aggregate it as "something triggered"); only the log line tells the
+    // two apart.
+    const taxAsks = [];
     sides.forEach(side => {
       const sideField = (lookback === state ? updated : lookback)[zoneKey(side, 'Battlefield')] || [];
       // Abilities that move their own card out of a graveyard function there
@@ -3052,6 +3059,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
               }]
             };
             stacked.push(listener.name);
+            taxAsks.push({ name: listener.name, line: `[Trigger] "${listener.name}" asks ${labelFor(actor)} to pay its tax.` });
           } else {
             const poolKey = zoneKey(actor, 'ManaPool');
             const pool = updated[poolKey] || {};
@@ -3129,8 +3137,13 @@ const emitCardEvent = (state, event, ctx = {}) => {
     if (newItems.length > 0) {
       updated = { ...updated, stack: [...(updated.stack || []), ...newItems] };
     }
-    if (stacked.length > 0) {
-      updated = { ...updated, logHistory: [...updated.logHistory, entry.stackLog([...new Set(stacked)], event)] };
+    const onStack = [...stacked];
+    taxAsks.forEach(ask => onStack.splice(onStack.indexOf(ask.name), 1));
+    if (onStack.length > 0) {
+      updated = { ...updated, logHistory: [...updated.logHistory, entry.stackLog([...new Set(onStack)], event)] };
+    }
+    if (taxAsks.length > 0) {
+      updated = { ...updated, logHistory: [...updated.logHistory, ...taxAsks.map(ask => ask.line)] };
     }
     return { state: updated, fired, stacked };
   }

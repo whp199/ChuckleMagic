@@ -334,6 +334,94 @@ describe('4C — the chat prompt for N voices (§10.4)', () => {
     expect(compileChatPrompt(viewFor(smallPod(), 'ai'), history, 'Your move?', 'jace', { speaker: 'Liliana', others }))
       .toBe(readFileSync(SNAP('chat-pod'), 'utf8'));
   });
+
+  // Play report 2026-10-27 — a four-seat game's chat prompts, read back from
+  // the capture. The human's profile name is a placeholder here ("Hum").
+  const withHum = (state) => ({ ...state, seats: { ...state.seats, player: { ...state.seats.player, profile: { name: 'Hum' } } } });
+
+  // Every `player` line was printed under ONE name — the human's — so
+  // Liliana's "looks lonely without anyone to block" read as the human's own.
+  it('each heard line keeps its own speaker; a line without one keeps the old label', () => {
+    const history = [
+      { role: 'player', from: 'Liliana', text: 'Run along, little elves.' },
+      { role: 'player', from: 'Chandra', text: 'Mana first.' },
+      { role: 'player', text: 'Nice board.' },
+      { role: 'player', from: 42, text: 'A ragged stamp.' },
+      { role: 'player', from: '  ', text: 'A blank stamp.' },
+      { role: 'ai', text: 'I know.' }
+    ];
+    const prompt = compileChatPrompt(viewFor(withHum(smallPod()), 'ai'), history, 'Your move?', 'jace', { others });
+    expect(prompt).toContain([
+      'LILIANA: Run along, little elves.', 'CHANDRA: Mana first.', 'HUM: Nice board.',
+      'HUM: A ragged stamp.', 'HUM: A blank stamp.', 'YOU: I know.'
+    ].join('\n'));
+    expect(prompt).toContain('\n\nHUM: Your move?\n\n');
+  });
+
+  it('a duel transcript stamped with its speaker is the two-seat prompt byte for byte, and a duel never reads `turn` or `situation`', () => {
+    // The AI-vs-AI duel's one other voice IS the speaker named, so the
+    // stamp changes nothing there.
+    const plain = [{ role: 'player', text: 'Nice board.' }, { role: 'ai', text: 'I know.' }];
+    const stamped = [{ role: 'player', from: 'Liliana', text: 'Nice board.' }, { role: 'ai', text: 'I know.' }];
+    expect(compileChatPrompt(twoSeatState(), stamped, 'Your move?', 'jace', { speaker: 'Liliana' }))
+      .toBe(compileChatPrompt(twoSeatState(), plain, 'Your move?', 'jace', { speaker: 'Liliana' }));
+    expect(compileChatPrompt(twoSeatState(), [], 'Your move?', 'jace', { speaker: 'Liliana', turn: 'yours', situation: ['Stack 1 (top): "Counterspell" (yours)'] }))
+      .toBe(readFileSync(SNAP('chat-across-table'), 'utf8'));
+  });
+
+  // The pod board printed the VIEW's `activePlayer`, and a view swaps the
+  // asked seat into the `ai` chair: on ai3's own turn ai3 read "Turn: ai".
+  it('the turn is named, never a view seat id', () => {
+    const view = viewFor({ ...smallPod(), activePlayer: 'ai3' }, 'ai3');
+    expect(view.activePlayer).toBe('ai');
+    expect(compileChatPrompt(view, [], 'hi', 'chandra', { others })).toContain('Turn: ai, phase: main1');
+    const yours = compileChatPrompt(view, [], 'hi', 'chandra', { others, turn: 'yours' });
+    expect(yours).toContain('Turn: yours, phase: main1');
+    expect(yours).not.toContain('Turn: ai');
+    expect(compileChatPrompt(view, [], 'hi', 'chandra', { others, turn: 'Liliana' })).toContain('Turn: Liliana, phase: main1');
+  });
+
+  // The pod board had life and board sizes only: Swords to Plowshares on
+  // the stack at Chatterfang and the human's blocks still to come were
+  // nowhere in ai3's prompt.
+  it('the stack and combat lines ride between the seat rows and the turn line, and only when given', () => {
+    const situation = [
+      'Stack 1 (top): "Swords to Plowshares" (Hum\'s), targeting "Chatterfang, Squirrel General" (yours)',
+      'Combat: your "Chatterfang, Squirrel General" attacking Hum — blockers not declared yet'
+    ];
+    const view = viewFor(withHum(smallPod()), 'ai');
+    const boardOf = (prompt) => prompt.slice(prompt.indexOf('Current board:'), prompt.indexOf('Recent conversation:')).trim().split('\n');
+    expect(boardOf(compileChatPrompt(view, [], 'I pass priority!', 'jace', { others, turn: 'yours', situation }))).toEqual([
+      'Current board:',
+      'You: life 40, 4 permanents',
+      'Liliana: life 18, 6 permanents, leading "Meren of Clan Nel Toth"',
+      'Chandra: life 33, 4 permanents, leading "Krenko, Mob Boss"',
+      'Player: life 31, 9 permanents, leading "Muldrotha, the Gravetide"',
+      ...situation,
+      'Turn: yours, phase: main1'
+    ]);
+    // Nothing going on, or a ragged list: the prompt of before, byte for byte.
+    const quiet = compileChatPrompt(view, [], 'hi', 'jace', { others });
+    for (const none of [[], null, [undefined, 42, '  ', null]]) {
+      const prompt = compileChatPrompt(view, [], 'hi', 'jace', { others, situation: none });
+      expect(prompt).toBe(quiet);
+      expect(boardOf(prompt)).toHaveLength(6);
+      expect(prompt).not.toContain('undefined');
+    }
+  });
+
+  // maybeTaunt passes no speaker, so its "[event: …]" seed was printed as a
+  // line the human said ("HUM: [event: the AI commander …]").
+  it('an event seed is not printed as anyone\'s line', () => {
+    const view = viewFor(withHum(smallPod()), 'ai');
+    const seed = '[event: Liliana just cast their commander]';
+    const said = compileChatPrompt(view, [], seed, 'jace', { others });
+    expect(said).toContain(`HUM: ${seed}`);
+    const event = compileChatPrompt(view, [], seed, 'jace', { others, trigger: 'event' });
+    expect(event).toContain(`\n\n${seed}\n\n`);
+    expect(event).not.toContain('HUM:');
+    expect(event).toBe(said.replace(`HUM: ${seed}`, seed));
+  });
 });
 
 // FIX ROUND 4 (problem 4). `seatShortOf` is the ONE function that decides what

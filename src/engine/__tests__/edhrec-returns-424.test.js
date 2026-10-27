@@ -5,7 +5,7 @@
 // enchantment cards. Real Scryfall text.
 import { describe, it, expect } from 'vitest';
 import fixture from './fixtures/edhrec-returns-424.json';
-import { fourSeatState, SEATS } from './deckd.fixture';
+import { fourSeatState, SEATS, human } from './deckd.fixture';
 import { resolveScriptedItem } from '../resolution';
 import { emitEvent } from '../events';
 import { announceZoneTargets } from '../zoneTargets';
@@ -32,6 +32,24 @@ describe('graveyard returns (EDHREC cluster 424)', () => {
     // Four counters: Hill Giant itself comes back to the battlefield.
     const four = endStep(table(who, { [who + 'Battlefield']: [meren], [who + 'Graveyard']: [card('Hill Giant', who)], ...counters(who, 4) }), who);
     expect(four[who + 'Battlefield'].map(c => c.name).sort()).toEqual(['Hill Giant', 'Meren of Clan Nel Toth']);
+  });
+
+  // Play report 2026-10-27 — with nothing in the graveyard the trigger has no
+  // legal target and CR 603.3d takes it off the stack; the log said it was
+  // "pushed onto the Stack", and then the stack was empty and nothing more
+  // was said. The human's seat too: the removal comes before its picker.
+  it.each(SEATS)('%s: Meren with an empty graveyard — the trigger is removed, and the log says so once', who => {
+    const base = table(who, { [who + 'Battlefield']: [card('Meren of Clan Nel Toth', who)] });
+    const s = who === 'player' ? human(base, 'player') : base;
+    // The event announces its own triggers' targets as it stacks them.
+    const after = emitEvent(s, { type: 'endStep', controller: who }, { forceStackTriggers: true }).state;
+    expect(after.stack).toEqual([]);
+    expect(after.pendingZoneTarget).toBeFalsy();
+    expect(after.logHistory.slice(-2)).toEqual([
+      '[Trigger] "Meren of Clan Nel Toth" end-step trigger(s) pushed onto the Stack.',
+      '[Trigger] "Meren of Clan Nel Toth" has no legal target and is removed from the Stack.'
+    ]);
+    expect(announceZoneTargets(after).logHistory).toEqual(after.logHistory);
   });
 
   it.each(ENGINE)('%s: Faith & Grief returns Sol Ring and Pacifism to the hand, never a creature or the same card twice', who => {

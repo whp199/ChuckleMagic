@@ -241,6 +241,22 @@ describe('intervention taxes (P3)', () => {
     expect(res.state.playerBattlefield.some(c => (c.name || '').includes('Treasure'))).toBe(true);
   });
 
+  // Play report 2026-10-27 — the request is a modal, not a stack object, and
+  // the log said otherwise: '"Swords to Plowshares" is cast — "Rhystic
+  // Study" trigger(s) go on the Stack' over a stack holding Swords alone.
+  it('the player\'s tax request is logged as a request, never as a trigger on the stack', () => {
+    const state = baseState({ aiBattlefield: [rhystic()], aiLibrary: [card('Top', { typeLine: 'Sorcery' })] });
+    const swords = card('Swords to Plowshares', { typeLine: 'Instant', rulesText: 'Exile target creature. Its controller gains life equal to its power.' });
+    const res = pushSpellToStack(state, { instanceId: 'sp6', card: swords, controller: 'player', countered: false }, {});
+    expect(res.state.stack).toHaveLength(1);
+    expect(res.state.pendingTaxRequests).toHaveLength(1);
+    // Callers still count it as something that triggered…
+    expect(res.stacked).toContain('Rhystic Study');
+    // …and the log tells the two apart.
+    expect(res.state.logHistory).toContain('[Trigger] "Rhystic Study" asks PLAYER to pay its tax.');
+    expect(res.state.logHistory.filter(l => /go on the Stack|pushed onto the Stack/.test(l))).toEqual([]);
+  });
+
   it('the intervention does not fire on its own controller’s cast', () => {
     const state = baseState({ aiBattlefield: [rhystic()], aiLibrary: [card('Top', { typeLine: 'Sorcery' })] });
     const spell = { instanceId: 'sp5', card: card('Brainstorm', { typeLine: 'Instant' }), controller: 'ai', countered: false };

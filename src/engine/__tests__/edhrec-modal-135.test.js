@@ -187,6 +187,14 @@ describe('135 step 2: Gala Greeters, one mode that has not been chosen this turn
     expect(s.aiBattlefield.filter(c => /Treasure/.test(c.name) && c.tapped)).toHaveLength(1);
     expect(s.aiLife).toBe(42);
   });
+  // Play report 2026-10-27 — the fourth trigger left the stack without a
+  // word (CR 603.3c: no mode can be chosen); the log now says so, once.
+  it('the fourth trigger\'s removal is logged', () => {
+    let s = board({ activePlayer: 'ai', priorityPlayer: 'ai', aiBattlefield: [gala('ai')] });
+    for (let i = 0; i < 4; i++) s = enterBattlefield(s, card('Grizzly Bears', 'ai'), 'ai');
+    expect(s.logHistory.filter(l => /removed from the Stack/.test(l)))
+      .toEqual(['[Trigger] "Gala Greeters" has no legal mode and is removed from the Stack.']);
+  });
   it('the human picker narrows between waiting triggers, and a new turn resets it', () => {
     let s = human(board({ playerBattlefield: [gala('player')] }), 'player');
     s = enterBattlefield(s, card('Grizzly Bears'), 'player');
