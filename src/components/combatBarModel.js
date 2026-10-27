@@ -224,7 +224,14 @@ export const combatBarModel = (state, {
       hint = 'First-strike damage dealt — regular damage next.';
       passToDamage();
     } else {
-      hint = `${shortOf(active)} attacks you with ${plural(aimedAtMe.length, 'creature')}.`;
+      // Play report 2026-10-27 — the declare attackers step is the last
+      // window to answer an attacker before blocks (CR 508.2). The hint used
+      // to name the attack and nothing else, and the reported game cast its
+      // Swords to Plowshares one step later, before blocks, which the table
+      // can only hold until the blocks are confirmed.
+      hint = step === 'declareAttackers'
+        ? `${shortOf(active)} attacks you with ${plural(aimedAtMe.length, 'creature')} — answer an attacker now, or pass to blocks.`
+        : `${shortOf(active)} attacks you with ${plural(aimedAtMe.length, 'creature')}.`;
       pass('Pass');
     }
   }
@@ -236,6 +243,61 @@ export const combatBarModel = (state, {
       title: `Declare ${possessiveOf(waitSeat)} blockers now — only if the table looks stuck.` });
   }
   return { step, stepKey, tone, title, hint, actions, primaryKey, waitSeat, slim: !actions.some(a => !a.stallOnly) && !waitSeat };
+};
+
+/**
+ * Play report 2026-10-27 — the declaration the table is waiting on while a
+ * stack hides the bar: the viewer's own "Confirm Blocks" action, or null.
+ *
+ * CR 509.1 — the blocks are the declare blockers step's turn-based action,
+ * and Tabletop's priority loop holds every pass until each defender has
+ * declared ('waiting for blocker declarations'), so an object that reached
+ * the stack first (an instant cast before blocks, a trigger from an earlier
+ * defender's blocking cost, a save resumed there) resolves only AFTER this
+ * press. The reported game: Swords to Plowshares on the attacker before
+ * blocks, the stack panel drawn in place of the bar, and the one control
+ * that closes the window nowhere on screen. Every pass was refused, the table
+ * waited forever, and Undo could not get back past it. The stack panel draws
+ * this in place of its two passes, and Space presses it (`tableSpaceOf`).
+ *
+ * Null in sandbox (its bar never offers confirmBlocks) and while an AI
+ * seat's declaration is open (`waitSeat`: the automatic declaration owns it).
+ */
+export const owedDeclarationOf = (bar) =>
+  (bar?.primaryKey === 'confirmBlocks' ? bar.actions.find(a => a.key === 'confirmBlocks') || null : null);
+
+/**
+ * Play report 2026-10-27 — the human seat that owes its OWN block
+ * declaration right now (declare blockers, its window open in APNAP order,
+ * and it chooses its own blockers), or null. The loop's gate holds on any
+ * open window; this is the part of it only the human's press can end. A
+ * window whose blockers another player chooses (Master Warcraft) is closed
+ * by the automatic declaration, as an AI seat's is.
+ */
+export const owedBlocksSeatOf = (state) => {
+  if (!state || normalizeStep(state.currentPhase) !== 'declareBlockers') return null;
+  const seat = blockWindowOf(state).pendingSeat;
+  return seat && seatIsHuman(state, seat) && blockChooserFor(state, seat) === seat ? seat : null;
+};
+
+/**
+ * Play report 2026-10-27 — what a pass pressed during an open block window
+ * is told, or null when no window is open. The window holds every pass, the
+ * human's too, and the press used to vanish without a word: the reported
+ * game logged nine "passes until the stack resolves" with nothing resolving,
+ * while the table waited on a Confirm Blocks the stack panel had hidden.
+ * Null for the human's own window in sandbox, whose bar has no Confirm
+ * Blocks to point at.
+ */
+export const blockWaitNoticeOf = (state, { sandbox = false, shortOf = labelFor } = {}) => {
+  if (!state || normalizeStep(state.currentPhase) !== 'declareBlockers') return null;
+  const pending = blockWindowOf(state).pendingSeat;
+  if (!pending) return null;
+  if (!seatIsHuman(state, pending)) return `Waiting for ${shortOf(pending)} to declare blockers.`;
+  const chooser = blockChooserFor(state, pending);
+  if (chooser !== pending) return `Waiting for ${shortOf(chooser)} to choose your blockers.`;
+  if (sandbox) return null;
+  return 'Declare your blockers first: press Confirm Blocks. Nothing on the stack resolves until every defender has declared.';
 };
 
 /**
@@ -256,11 +318,13 @@ export const attackAllEntries = (state, side, viable = viableAttackers(state, si
 /**
  * 0.51.0 — what Space does at the table (TableHotkeys.jsx), for the live
  * HUMAN seat and nobody else: the bar's primary while the bar is on screen
- * with an empty stack (the stack panel replaces it), else the ribbon's main
- * button — Next Step / Pass Priority, which passes for the `player` chair —
- * on that seat's turn or while it holds priority, else nothing. An AI in the
- * chair (the AI-vs-AI mirror) is never passed for, nor declared for. `bar` is
- * this state's combatBarModel, null outside combat.
+ * with an empty stack; under a stack (the stack panel replaces the bar), the
+ * declaration the stack waits on (`owedDeclarationOf`), which the stack
+ * panel draws in place of its passes; else the ribbon's main button — Next
+ * Step / Pass Priority, which passes for the `player` chair — on that seat's
+ * turn or while it holds priority, else nothing. An AI in the chair (the
+ * AI-vs-AI mirror) is never passed for, nor declared for. `bar` is this
+ * state's combatBarModel, null outside combat.
  *
  * Returns `{ key, action }` or null: `action` is the bar's action, null for
  * the ribbon's pass; `key` names what Space does right now (this combat's
@@ -277,16 +341,25 @@ export const attackAllEntries = (state, side, viable = viableAttackers(state, si
  * ('pass' → 'next'). Now each of those is a new key, held for SETTLE_MS like
  * any other change. An empty stack keeps the plain `next`, so walking your
  * own turn's steps with Space is as quick as it was.
+ *
+ * Play report 2026-10-27 — the owed Confirm Blocks under a stack names the
+ * top of the stack too (`confirmBlocks:<top id>`). It is the same action as
+ * the bar's, so a spell landing over the open window would otherwise move
+ * the press from the bar to the stack panel without arming the hold, and a
+ * Space meant as "pass, let my spell resolve" would lock in the blocks.
  */
 export const tableSpaceOf = (state, bar = null) => {
   const human = humanSeat(state);
   if (!state || !human) return null;
   const where = bar?.stepKey ? `${bar.stepKey}:` : '';
   const stack = state.stack || [];
+  const topId = stack.length ? stack[stack.length - 1]?.instanceId ?? stack.length : null;
+  const owed = stack.length ? owedDeclarationOf(bar) : null;
+  if (owed) return { key: `${where}${owed.key}:${topId}`, action: owed };
   const primary = bar && !stack.length ? bar.actions.find(a => a.key === bar.primaryKey) || null : null;
   if (primary) return { key: `${where}${primary.key}`, action: primary };
   if (human === 'player' && (state.activePlayer === 'player' || state.priorityPlayer === 'player')) {
-    const top = stack.length ? `:${stack[stack.length - 1]?.instanceId ?? stack.length}:${state.priorityPlayer === 'player' ? 1 : 0}` : '';
+    const top = stack.length ? `:${topId}:${state.priorityPlayer === 'player' ? 1 : 0}` : '';
     return { key: `${where}next${top}`, action: null };
   }
   return null;

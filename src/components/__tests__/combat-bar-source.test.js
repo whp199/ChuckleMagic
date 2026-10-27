@@ -165,6 +165,77 @@ describe('the keyboard', () => {
   });
 });
 
+// Play report 2026-10-27 — the reported hang: the human owed its blocks, a
+// Swords to Plowshares sat on the stack, and the stack panel (drawn in place
+// of the bar) offered only the passes the block window refuses.
+describe('a stack never hides the owed block declaration', () => {
+  const PANEL = TABLETOP.slice(TABLETOP.indexOf('Interactive Stack Visualizer'), TABLETOP.indexOf('<CombatBar model={combatBar}'));
+
+  it('the stack panel draws Confirm Blocks in place of its two passes while the human owes blocks', () => {
+    expect(TABLETOP).toContain('const owedBlocks = (gameState.stack || []).length > 0 ? owedDeclarationOf(combatBar) : null;');
+    expect(PANEL).toContain('data-cm-stack-confirm-blocks="1"');
+    expect(PANEL).toContain('onClick={() => handleCombatBarAction(owedBlocks)}');
+    const confirm = PANEL.slice(PANEL.indexOf('data-cm-stack-confirm-blocks'), PANEL.indexOf('</button>', PANEL.indexOf('data-cm-stack-confirm-blocks')));
+    // innerText exactly 'Confirm Blocks' (the drivers match it); never disabled on priority
+    expect(confirm).toMatch(/>\s*Confirm Blocks\s*$/);
+    expect(confirm).not.toContain('<kbd');
+    expect(confirm).not.toContain('disabled=');
+    const owed = PANEL.indexOf('{owedBlocks ? (');
+    expect(owed).toBeGreaterThan(-1);
+    expect(owed).toBeLessThan(PANEL.indexOf('onClick={() => passFromTable()}'));
+    expect(owed).toBeLessThan(PANEL.indexOf('Pass Until Resolved'));
+    expect(PANEL).toContain('Resolve manually…');
+  });
+
+  it('while an AI seat\'s blocks are awaited, the bar\'s stall nudge is drawn there too, behind the bar\'s own stall rule', () => {
+    expect(TABLETOP).toContain("import CombatBar, { CombatStallNudges } from './CombatBar';");
+    expect(PANEL).toMatch(/\{combatBar\?\.waitSeat && \(\s*<CombatStallNudges\s+model=\{combatBar\}\s+onAction=\{handleCombatBarAction\}/);
+    const nudges = BAR.slice(BAR.indexOf('export function CombatStallNudges'));
+    expect(nudges).toContain('const stalled = useStalled(model, stallMs);');
+    expect(nudges).toContain('model.actions.filter(a => a.stallOnly)');
+    expect(BAR).toContain('export default function CombatBar({ model, onAction, stallMs = 3000 }) {\n  const stalled = useStalled(model, stallMs);');
+  });
+
+  it('the stack hint says the blocks come first', () => {
+    expect(PANEL).toContain('? `Declare your blockers first: the stack resolves after. ${combatBar.hint}`');
+    expect(PANEL.indexOf('Declare your blockers first')).toBeLessThan(PANEL.indexOf("'Your priority: respond with an instant or ability, or pass.'"));
+  });
+
+  it('the hold is kept: the loop and every pass still wait for the declarations', () => {
+    expect(TABLETOP).toContain("return trace('waiting for blocker declarations')");
+    const pass = handler('passPriorityFor');
+    const gate = pass.indexOf("if (normalizeStep(live.currentPhase) === 'declareBlockers' && blockWindowOf(live).pendingSeat) return;");
+    expect(gate).toBeGreaterThan(-1);
+    expect(gate).toBeLessThan(pass.indexOf('foldPasses('));
+  });
+
+  it('a refused pass says why — from a table control only, once per window; the polled dev verb and the timers stay silent', () => {
+    const note = handler('noteBlockWindowPass');
+    expect(note).toContain('blockWaitNoticeOf(live, { sandbox: sandboxMode,');
+    expect(note).toContain('if (!notice) return;');
+    expect(note).toContain('const key = `${live.turnNumber}:${live.combatOrdinal || 0}:${blockWindowOf(live).pendingSeat}`;');
+    expect(note).toContain('if (blockPassNotedRef.current === key) return;');
+    expect(note).toContain('notifyRule(notice);');
+    const table = handler('passFromTable');
+    expect(table.indexOf('noteBlockWindowPass(live);')).toBeGreaterThan(-1);
+    expect(table.indexOf('noteBlockWindowPass(live);')).toBeLessThan(table.indexOf("passPriorityFor('player', { manual: true });"));
+    // the ribbon (and Space and the bar's passes, through it) and the stack panel press through it
+    expect(handler('handleProgressPhase')).toMatch(/passFromTable\(\);$/);
+    expect(TABLETOP).toContain('onClick={() => passFromTable()}');
+    // the dev verb the drivers poll does not, and no timer does
+    expect(TABLETOP).toContain("pass: () => passPriorityFor('player', { manual: true }),");
+    expect(handler('passPriorityFor')).not.toContain('noteBlockWindowPass');
+  });
+
+  it('"Pass Until Resolved" is not logged while the human owes its blocks; it says what the window waits for', () => {
+    const until = handler('passUntilResolved');
+    const owed = until.indexOf('if (!sandboxMode && owedBlocksSeatOf(live)) { noteBlockWindowPass(live); return; }');
+    expect(owed).toBeGreaterThan(-1);
+    expect(owed).toBeLessThan(until.indexOf('setPassUntilEmpty(true);'));
+    expect(owed).toBeLessThan(until.indexOf('passes until the stack resolves'));
+  });
+});
+
 describe('CombatBar markup', () => {
   it('the primary carries the shortcut; the <kbd> sits outside every button', () => {
     expect(BAR).toContain("aria-keyshortcuts={a === primary ? 'Space' : undefined}");

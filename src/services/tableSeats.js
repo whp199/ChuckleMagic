@@ -44,6 +44,55 @@ import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests'
 export const hasPendingSlot = (state) => PENDING_REQUEST_SLOTS.some(slot =>
   (slot.list ? (state?.[slot.key] || []).length > 0 : !!state?.[slot.key]));
 
+// ─── Undo (play report 2026-10-27) ──────────────────────────────────────────
+
+/**
+ * A snapshot taken while a question was open. The answer handlers record
+ * BEFORE they answer (Rhystic Study's tax, a land request, keep-sacrifice, a
+ * card pick, a resolution cast), and the library search / Brainstorm /
+ * choose / Ponder pickers record with their "a picker is open" flag set
+ * while the stack item lives only in component state. Restored, the first
+ * reopens a full-screen modal over the only Undo button, and answering it
+ * records the same snapshot again: the reported game pressed Undo twelve
+ * times and never got back past Rhystic Study's tax. The second freezes the
+ * table on a flag no modal is left to clear. Read through `hasPendingSlot`,
+ * so a new slot is covered by the one list.
+ */
+export const isMidDecisionSnapshot = (state) =>
+  !!state && (hasPendingSlot(state) || !!state.isSearchingLibrary || !!state.isBrainstorming);
+
+/**
+ * Where an Undo (or a Judge rewind of `steps`) lands: `steps` back, then on
+ * back past every mid-decision snapshot, so an answered question is undone
+ * together with the action that asked it. When nothing older is clean the
+ * oldest snapshot is used, so Undo always moves. `{ target, remaining,
+ * rewound }` (`remaining` is the history left behind, `rewound` how many
+ * snapshots the press spent, which is what the log reports), or null for an
+ * empty history.
+ */
+export const undoStepOf = (history, steps = 1) => {
+  const list = Array.isArray(history) ? history : [];
+  if (list.length === 0) return null;
+  const n = Number.isFinite(steps) ? Math.max(1, Math.floor(steps)) : 1;
+  let i = Math.max(0, list.length - n);
+  while (i > 0 && isMidDecisionSnapshot(list[i])) i -= 1;
+  return { target: list[i], remaining: list.slice(0, i), rewound: list.length - i };
+};
+
+/**
+ * The stack a restore put back, named, or null for an empty one. Walking past
+ * an answered question usually lands on the snapshot taken just before the
+ * object resolved, so the object is back on the stack — and a human with
+ * nothing to respond with has no stop there, so the loop passed straight
+ * back into the same question two pass beats later. Tabletop arms a one-shot
+ * hold on a restore with a stack, standing while the stack is still this one
+ * (`undoHoldRef`): the human gets one window on the restored board.
+ */
+export const undoHoldKeyOf = (state) => {
+  const stack = state?.stack || [];
+  return stack.length ? stack.map((item, i) => item?.instanceId ?? `#${i}`).join('|') : null;
+};
+
 // ─── The transposition write (§8.3) ─────────────────────────────────────────
 
 /**

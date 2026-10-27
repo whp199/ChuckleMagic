@@ -6,9 +6,11 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 //
 //   Space   `onSpace` — Tabletop hands the combat bar's primary action when
 //           the bar has one (Attack (n) / No attacks, Confirm Blocks, Pass to
-//           Damage, To blocks …), otherwise exactly what the ribbon's main
-//           button does (Next Step / Pass Priority), and null when the human
-//           may not act.
+//           Damage, To blocks …), the owed Confirm Blocks while a stack hides
+//           the bar (play report 2026-10-27: the stack panel draws it in
+//           place of its passes, `owedDeclarationOf`), otherwise exactly what
+//           the ribbon's main button does (Next Step / Pass Priority), and
+//           null when the human may not act.
 //   Escape  `onEscape` — cancel an armed blocker, else close the zone
 //           browser, else the settings pop-out; it returns whether it did
 //           anything, so an unused Escape is left alone.

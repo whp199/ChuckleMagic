@@ -64,8 +64,8 @@ import PhaseTracker from './PhaseTracker';
 // 0.51.0 — the combat bar (one row, one primary action per combat step) and
 // the table's keyboard (Space / Escape), both child components so the new
 // hooks live there.
-import CombatBar from './CombatBar';
-import { combatBarModel, attackAllEntries, tableSpaceOf } from './combatBarModel';
+import CombatBar, { CombatStallNudges } from './CombatBar';
+import { combatBarModel, attackAllEntries, tableSpaceOf, owedDeclarationOf, owedBlocksSeatOf, blockWaitNoticeOf } from './combatBarModel';
 import TableHotkeys from './TableHotkeys';
 import TableTalkPanel from './TableTalkPanel';
 import PodScoreboard from './PodScoreboard';
@@ -196,7 +196,7 @@ import { viewFor, fromView, swapLogLine } from '../engine/mirror';
 import {
   hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf, classicBlockerSeat, recordBlocksDeclared,
-  mulliganSeatOf, mulliganBottomCount, answeringSeatOf,
+  mulliganSeatOf, mulliganBottomCount, answeringSeatOf, undoStepOf, undoHoldKeyOf,
   tagQueue, untagAction, queueSeatOf, queueSeatsOf, queueForSeat, adoptUntagged, parkedQueue, runOwnsQueued,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
@@ -865,6 +865,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   // 0.4.0 W4 — a one-shot "stop asking me until this stack is gone".
   const [passUntilEmpty, setPassUntilEmpty] = useState(false);
+  // Play report 2026-10-27 — Undo's one-shot hold (`{ key, gen }`, see
+  // `undoHoldStands`) and the last block window a refused pass was told
+  // about (see `noteBlockWindowPass`).
+  const undoHoldRef = useRef(null);
+  const blockPassNotedRef = useRef(null);
   // 0.7.21 ZI — which permanent's attachments are fanned out (one at a time).
   const [fannedHostId, setFannedHostId] = useState(null);
   // 0.7.23 ZR — which identical-permanent stack is fanned out into its members
@@ -1553,37 +1558,66 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     recordHistoryRaw(customState);
   };
 
+  // Play report 2026-10-27 — Undo pressed twelve times never got back past
+  // Rhystic Study's tax: the tax handler records BEFORE it answers, so the
+  // newest snapshot was the question still open, its modal came back over
+  // the Undo button, and answering it recorded the same snapshot again. A
+  // restore now walks past every snapshot taken mid-decision
+  // (`undoStepOf`), so the question goes back with the action that asked it.
+  //
+  // That usually lands on the snapshot taken just before the object
+  // resolved, with the object back on the stack. "Pass Until Resolved" (set
+  // there, or still set when the press came) would pass the human straight
+  // back into the same question, and so would an empty stop with nothing in
+  // hand to respond with; so the restore clears the one and arms a one-shot
+  // hold for the other: the human's first priority window on the restored
+  // stack is a stop, until they act or the stack changes (`undoHoldStands`).
+  // Not `holdingPriority` on the target — any AI pass clears that.
+  const armUndoHold = (target) => {
+    const key = undoHoldKeyOf(target);
+    undoHoldRef.current = key ? { key, gen: tableGenRef.current } : null;
+    blockPassNotedRef.current = null;   // the rolled-back log no longer carries the block window's notice
+  };
+  const undoHoldStands = (s) => {
+    const hold = undoHoldRef.current;
+    const human = humanSeat(s);
+    return !!hold && hold.gen === tableGenRef.current && !!human && s.priorityPlayer === human && hold.key === undoHoldKeyOf(s);
+  };
+
   const handleUndoLastAction = () => {
-    if (stateHistory.length === 0) {
+    const step = undoStepOf(stateHistory);
+    if (!step) {
       addLog("System: No actions available to undo.");
       return;
     }
-    const previous = stateHistory[stateHistory.length - 1];
-    setStateHistory(prev => prev.slice(0, -1));
-    setGameState(previous);
+    setStateHistory(prev => prev.slice(0, step.remaining.length));
+    setGameState(step.target);
+    setPassUntilEmpty(false);
+    armUndoHold(step.target);
     // 0.51.0 — a rolled-back board is asked again: no seat sits out a turn
     // it decided to sit out on a board that no longer exists.
     aiSkipRef.current.passThrough = {};
     stopPokerFaces();   // 0.51.0 — and no pause runs on for a window that is gone
-    addLog("System: Action undone. Battlefield rolled back.");
+    addLog(step.rewound > 1
+      ? `System: Action undone, with the question it asked (${step.rewound} snapshots). Battlefield rolled back.`
+      : "System: Action undone. Battlefield rolled back.");
   };
 
+  // Play report 2026-10-27 — the same walk (`undoStepOf`), the same clear and
+  // hold: a rewind that landed on an answered question reopened its modal
+  // over the board just as Undo did. Fewer snapshots than `steps` still
+  // lands on the oldest, and the log names what was really rewound.
   const handleApplyJudgeCorrection = (steps) => {
     if (steps <= 0) return;
+    const step = undoStepOf(stateHistory, steps);
+    if (!step) return;
     aiSkipRef.current.passThrough = {};   // 0.51.0 — as undo does
     stopPokerFaces();
-    if (stateHistory.length < steps) {
-      const oldest = stateHistory[0];
-      setStateHistory([]);
-      setGameState(oldest);
-      addLog(`System: Applied Judge correction. Rewound game state by ${stateHistory.length} actions.`);
-      return;
-    }
-    const targetStateIndex = stateHistory.length - steps;
-    const targetState = stateHistory[targetStateIndex];
-    setStateHistory(prev => prev.slice(0, targetStateIndex));
-    setGameState(targetState);
-    addLog(`System: Applied Judge ruling. Rewound game state by ${steps} actions.`);
+    setStateHistory(prev => prev.slice(0, step.remaining.length));
+    setGameState(step.target);
+    setPassUntilEmpty(false);
+    armUndoHold(step.target);
+    addLog(`System: Applied Judge ruling. Rewound game state by ${step.rewound} actions.`);
   };
 
   // Manual life adjustment (mana/tax are tracked automatically by the engine).
@@ -2476,9 +2510,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 3A — "the player" is the live HUMAN seat (`humanSeat`: null when an AI
   // plays the chair, or once the human has left the game), so the stops
   // never park the table on a chair nobody sits in.
+  // Play report 2026-10-27 — and Undo's one-shot hold is a stop like any
+  // other (`undoHoldStands`), the same answer the priority loop reads.
   const playerStoppedIn = (s) => {
     const human = humanSeat(s);
-    return !!human && s?.priorityPlayer === human && !passUntilEmpty && shouldStop(s, human, stopSettings).stop;
+    return !!human && s?.priorityPlayer === human && !passUntilEmpty && (undoHoldStands(s) || shouldStop(s, human, stopSettings).stop);
   };
 
   useEffect(() => {
@@ -3093,6 +3129,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     // "Pass until resolved" overrides stops until the stack drains.
     if (!passUntilEmpty) {
+      // Play report 2026-10-27 — the restored stack waits for the human once
+      // after an Undo or a Judge rewind (`undoHoldStands`), whatever the stops say.
+      if (undoHoldStands(gameState)) return trace('player stops: undo — the restored stack waits for you');
       const s = shouldStop(gameState, holder, stopSettings);
       if (s.stop) {
         noteSpellStop(holder);
@@ -3161,6 +3200,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   useEffect(() => {
     if (passUntilEmpty && (gameState?.stack || []).length === 0) setPassUntilEmpty(false);
   }, [passUntilEmpty, gameState?.stack]);
+  // Play report 2026-10-27 — Undo's one-shot hold lapses the moment the
+  // restored stack changes (a response, a resolution), so the same stack
+  // coming back later is not held again.
+  useEffect(() => {
+    if (undoHoldRef.current && undoHoldRef.current.key !== undoHoldKeyOf(gameState)) undoHoldRef.current = null;
+  }, [gameState?.stack]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Esc cancels spell-targeting mode. For a resolving trigger, skipping just
   // hands the untargeted trigger to the enactor (it decides or no-ops).
@@ -3947,12 +3992,46 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     passPriorityFor(seat, { noteHolder: true });
   };
 
+  // Play report 2026-10-27 — a pass pressed during an open block window is
+  // told what the window waits for (`blockWaitNoticeOf`: the human's own
+  // Confirm Blocks, or the seat still declaring), once per window — this
+  // turn, this combat, that seat — so a run of presses writes one line.
+  // Nothing outside an open window.
+  const noteBlockWindowPass = (live) => {
+    const notice = blockWaitNoticeOf(live, { sandbox: sandboxMode, shortOf: seat => seatShortIn(live, seat) });
+    if (!notice) return;
+    const key = `${live.turnNumber}:${live.combatOrdinal || 0}:${blockWindowOf(live).pendingSeat}`;
+    if (blockPassNotedRef.current === key) return;
+    blockPassNotedRef.current = key;
+    notifyRule(notice);
+  };
+
+  // Play report 2026-10-27 — the table's own pass controls: the ribbon's
+  // Next Step / Pass Priority (and Space and the combat bar's passes, which
+  // are that button) and the stack panel's Pass Priority. The block window
+  // holds every pass, the human's too (`passPriorityFor`'s gate below), but
+  // the press used to vanish without a word: nine "passes until the stack
+  // resolves" and eight Undos while the table waited on a Confirm Blocks the
+  // stack panel had hidden. A press here now says what the window waits
+  // for. The loop's timers and the dev verb the drivers poll call
+  // `passPriorityFor` itself, and stay silent.
+  const passFromTable = () => {
+    const live = gameStateRef.current || gameState;
+    if (live && !live.gameOver && !pendingDecisionOf(live)) noteBlockWindowPass(live);
+    passPriorityFor('player', { manual: true });
+  };
+
   const passPriorityFor = (side, { manual = false, noteHolder = false } = {}) => {
     const live = gameStateRef.current || gameState;
     if (!live || live.gameOver || live.mulliganPhase) return;
     if (live.isSearchingLibrary || live.isBrainstorming || pendingDecisionOf(live)) return;
+    // CR 509.1 — every defender declares before anything on the stack
+    // resolves: the hold stands for every pass (a table control's press is
+    // told why, `passFromTable`).
     if (normalizeStep(live.currentPhase) === 'declareBlockers' && blockWindowOf(live).pendingSeat) return;
     if (live.priorityPlayer !== side) return;
+    // Play report 2026-10-27 — the human acting ends Undo's one-shot hold.
+    if (manual) undoHoldRef.current = null;
 
     // 6A — ONE COMMIT FOR A ROUND OF PASSES. `foldPasses` applies this
     // seat's pass and then every following AI seat's that `foldablePass`
@@ -4304,7 +4383,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const result = commitAttackers('player', proposedDeclarationEntries(live, 'player'));
       if ((result?.state?.stack || []).length > 0) return;
     }
-    passPriorityFor('player', { manual: true });
+    passFromTable();
   };
 
   // Arena-style "pass priority to a later step": advance one phase at a time
@@ -9587,9 +9666,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // a rules hole the moment it does. Now it just suppresses the player's own
   // stops until the stack drains, and the AI still gets every window it is
   // entitled to.
+  //
+  // Play report 2026-10-27 — not while the human owes its own blocks
+  // (`owedBlocksSeatOf`): the block window holds every pass until they are
+  // confirmed, so the line "passes until the stack resolves" was logged nine
+  // times in the reported game with nothing resolving. Say what the window
+  // waits for instead. Any other window (an AI seat still declaring, or the
+  // declare attackers step) passes as before, and so does sandbox, whose
+  // bar owes no Confirm Blocks.
   const passUntilResolved = () => {
     const live = gameStateRef.current || gameState;
     if ((live?.stack || []).length === 0) return;
+    if (!sandboxMode && owedBlocksSeatOf(live)) { noteBlockWindowPass(live); return; }
+    undoHoldRef.current = null;   // the human acting ends Undo's one-shot hold
     setPassUntilEmpty(true);
     setGameState(prev => ({
       ...prev,
@@ -10543,9 +10632,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
    * the aggregate never flipped, and "Resolve Damage & Clash" — the only
    * control that advances combat — stayed disabled. This is the press.
    *
-   * Pod-only, like the button it sits behind: at two seats there is one
-   * window and pressing Resolve with nothing blocked is a legal "no blocks",
-   * which is what the scenarios and the drivers have always done.
+   * Play report 2026-10-27 — not pod-only any more (the note said it was):
+   * the combat bar draws "Confirm Blocks" for the human's window at two
+   * seats as well, and so does the stack panel while a stack hides the bar
+   * (`owedDeclarationOf`). It is the ONLY way a human's own window closes;
+   * the AI block timer leaves it alone.
    */
   const handleConfirmBlocks = (seat) => {
     const live=gameStateRef.current||gameState;
@@ -11070,6 +11161,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     shortOf: seat => seatShortIn(gameState, seat),
     possessiveOf: seat => seatPossessiveIn(gameState, seat)
   }) : null;
+  // Play report 2026-10-27 — the declaration a stack waits on: the stack
+  // panel is drawn in place of the bar, so it draws the human's owed
+  // "Confirm Blocks" in place of its passes (combatBarModel.js
+  // `owedDeclarationOf`). The reported game hid it, and the table waited on
+  // a press nobody could see.
+  const owedBlocks = (gameState.stack || []).length > 0 ? owedDeclarationOf(combatBar) : null;
   // The press behind the bar's "AI Declare Blockers" — in sandbox at any
   // time, with the rules on only as the stalled automatic declaration's
   // escape hatch. 4A (§6.3, CR 509.1a): the AI seat whose blocks window is
@@ -11104,7 +11201,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
   };
   // 0.51.0 — the table's keys (TableHotkeys.jsx). Space presses the combat
-  // bar's primary while the bar is on screen (the stack panel replaces it),
+  // bar's primary while the bar is on screen; while the stack panel replaces
+  // it, the owed Confirm Blocks that panel draws (play report 2026-10-27),
   // else does what the ribbon's main button does whenever that button is
   // live — your turn, or you hold priority. Nothing while a prompt, a
   // decision, the mulligan or the end of the game owns the table, or while a
@@ -12888,11 +12986,46 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 </div>
                 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {/* Play report 2026-10-27 — the human's owed block
+                      declaration, in place of the two passes: the window
+                      holds every pass until it is confirmed (CR 509.1), and
+                      the stack resolves after it. The reported game drew the
+                      passes here and the table waited forever. innerText is
+                      exactly 'Confirm Blocks' (the drivers match it), and it
+                      is never disabled on priority: the declaration is not
+                      priority's to give. */}
+                  {owedBlocks ? (
+                  <button
+                    data-cm-stack-confirm-blocks="1"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleCombatBarAction(owedBlocks)}
+                    title={`${owedBlocks.title} The stack resolves once every defender has declared. (Space)`}
+                    aria-keyshortcuts="Space"
+                    className="btn-primary"
+                    style={{
+                      fontSize: '0.62rem',
+                      padding: '4px 10px',
+                      width: '100%',
+                      justifyContent: 'center',
+                      background: 'linear-gradient(135deg, #06b6d4, #0891b2)',
+                      color: '#04161c',
+                      fontWeight: 700,
+                      border: 'none',
+                      boxShadow: '0 0 8px rgba(6, 182, 212, 0.25)',
+                      height: '24px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Confirm Blocks
+                  </button>
+                  ) : (<>
                   {/* 0.4.0 W3: passing is what resolves things now. The top
                       of the stack goes away when BOTH sides have passed, so
                       this button no longer skips the opponent's window. */}
                   <button
-                    onClick={() => passPriorityFor('player', { manual: true })}
+                    onClick={() => passFromTable()}
                     disabled={gameState?.isSearchingLibrary || gameState?.isBrainstorming || gameState?.priorityPlayer !== 'player'}
                     title={gameState?.priorityPlayer === 'player'
                       ? 'Pass priority. The top of the stack resolves once the AI passes too.'
@@ -12940,6 +13073,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   >
                     Pass Until Resolved
                   </button>
+                  </>)}
+
+                  {/* Play report 2026-10-27 — while an AI seat's blocks are
+                      awaited, the bar's "AI Declare Blockers" escape hatch,
+                      after the same stall (CombatBar.jsx): the stack panel
+                      replaces the bar, so a stalled declaration under a stack
+                      had nothing on screen to end it. */}
+                  {combatBar?.waitSeat && (
+                    <CombatStallNudges
+                      model={combatBar}
+                      onAction={handleCombatBarAction}
+                      style={{
+                        background: 'none', border: '1px solid rgba(139, 92, 246, 0.4)', borderRadius: '6px',
+                        color: '#c084fc', fontSize: '0.62rem', fontWeight: 700, fontFamily: 'Outfit',
+                        padding: '4px 10px', width: '100%', height: '24px', cursor: 'pointer'
+                      }}
+                    />
+                  )}
 
                   {/* 0.4.4 A4 — the escape hatch. Applies the default
                       placement only; the effects are yours to apply.
@@ -12996,11 +13147,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     lineHeight: '1.3'
                   }}
                 >
-                  {gameState.priorityPlayer === 'player'
-                    ? 'Your priority: respond with an instant or ability, or pass.'
-                    : gameState.priorityPlayer
-                      ? `${seatShortIn(gameState, gameState.priorityPlayer)} is deciding…`
-                      : 'Resolving…'}
+                  {/* Play report 2026-10-27 — an open block window first:
+                      nothing here resolves until every defender has declared. */}
+                  {owedBlocks
+                    ? `Declare your blockers first: the stack resolves after. ${combatBar.hint}`
+                    : combatBar?.waitSeat && humanSeat(gameState)
+                      ? `${combatBar.hint} The stack resolves after.`
+                      : gameState.priorityPlayer === 'player'
+                        ? 'Your priority: respond with an instant or ability, or pass.'
+                        : gameState.priorityPlayer
+                          ? `${seatShortIn(gameState, gameState.priorityPlayer)} is deciding…`
+                          : 'Resolving…'}
                 </div>
               </div>
             </div>

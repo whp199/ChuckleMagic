@@ -21,7 +21,7 @@ import {
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, ANSWER_SLOT_ORDER, openPromptOf,
   LENS_REFUSED_SLOTS, answeringSeatOf, QUEUE_SEAT_TAG, tagQueue, untagAction, queueSeatOf,
   queueSeatsOf, queueForSeat, queueWithoutSeat, parkedQueue, adoptUntagged, flushDepartedSeats,
-  defaultQueueSeat, noteSpellStopSeen, runOwnsQueued
+  defaultQueueSeat, noteSpellStopSeen, runOwnsQueued, isMidDecisionSnapshot, undoStepOf, undoHoldKeyOf
 } from '../tableSeats';
 import { viewFor, mirrorState, mirrorLogLine } from '../../engine/mirror';
 import { PENDING_REQUEST_SLOTS } from '../../engine/requests';
@@ -1169,5 +1169,106 @@ describe('wave-5 SECOND fix pass (problem 3) — the unidentifiable stop COUNTS,
     // a DIFFERENT object in the same turn counts, and the record grows
     const other = withStack(twoSeats(), { instanceId: 'T', controller: 'ai', card: { name: 'T' } });
     expect(noteSpellStopSeen(two.seen, other, 'player').seen.ids).toEqual(['S', 'T']);
+  });
+});
+
+// Play report 2026-10-27 — Undo pressed twelve times never got back past
+// Rhystic Study's tax. The tax handler records BEFORE it answers, so the
+// newest snapshot was the question still open: Undo brought the modal back
+// over the Undo button, answering it recorded the same snapshot again, and
+// the snapshot before the cast was never reached. `undoStepOf` walks past
+// every snapshot taken mid-decision.
+describe('undo never lands on a question (play report 2026-10-27)', () => {
+  const swords = { instanceId: 'stp1', name: 'Swords to Plowshares', controller: 'player', type: 'spell', target: 'ai3_cf' };
+  const tax = { type: 'taxChoice', side: 'player', cardName: 'Rhystic Study', cost: { generic: 1 }, listenerController: 'ai2' };
+  const S0 = fourSeats({ currentPhase: 'declareBlockers', logHistory: ['S0'] });
+  const preCast = fourSeats({ currentPhase: 'declareBlockers', logHistory: ['S0', 'preCast'] });
+  const modal = fourSeats({ currentPhase: 'declareBlockers', stack: [swords], pendingTaxRequests: [tax], logHistory: ['S0', 'preCast', 'cast'] });
+  const slotValue = (spec) => (spec.list ? [{ side: 'player' }] : { who: 'player' });
+
+  it('the reported history: one Undo lands before the cast, not on the tax', () => {
+    const step = undoStepOf([S0, preCast, modal]);
+    expect(step.target).toBe(preCast);
+    expect(step.remaining).toEqual([S0]);
+    expect(step.rewound).toBe(2);
+    expect(isMidDecisionSnapshot(modal)).toBe(true);
+    expect(isMidDecisionSnapshot(preCast)).toBe(false);
+  });
+
+  it('the twelve-press loop is gone: the question is never the target, and every press shrinks the history', () => {
+    // Models the answers only (an answer re-records a restored question, as
+    // handleTaxChoice does), not the loop resolving a restored stack again.
+    let history = [S0, preCast, modal];
+    const seen = [];
+    for (let press = 0; press < 3 && history.length > 0; press += 1) {
+      const before = history.length;
+      const step = undoStepOf(history);
+      seen.push(step.target);
+      history = isMidDecisionSnapshot(step.target) ? [...step.remaining, step.target] : step.remaining;
+      expect(history.length).toBeLessThan(before);
+    }
+    expect(seen).toEqual([preCast, S0]);
+    expect(seen).not.toContain(modal);
+  });
+
+  it('every request slot is a question, at four seats and at two — pendingResolutionCast among them', () => {
+    expect(PENDING_REQUEST_SLOTS.map(s => s.key)).toContain('pendingResolutionCast');
+    for (const spec of PENDING_REQUEST_SLOTS) {
+      const four = fourSeats({ [spec.key]: slotValue(spec) });
+      const two = twoSeats({ [spec.key]: slotValue(spec) });
+      expect(isMidDecisionSnapshot(four), spec.key).toBe(true);
+      expect(isMidDecisionSnapshot(two), `two seats: ${spec.key}`).toBe(true);
+      expect(undoStepOf([S0, four]).target, spec.key).toBe(S0);
+      expect(undoStepOf([twoSeats(), two]).rewound, `two seats: ${spec.key}`).toBe(2);
+    }
+  });
+
+  it('an open picker (library search, Brainstorm, choose, Ponder) is a question too', () => {
+    for (const flag of ['isSearchingLibrary', 'isBrainstorming']) {
+      const open = fourSeats({ [flag]: true });
+      expect(isMidDecisionSnapshot(open), flag).toBe(true);
+      expect(undoStepOf([preCast, open]).target, flag).toBe(preCast);
+    }
+  });
+
+  it('chained questions are walked past together', () => {
+    const land = fourSeats({ pendingLandRequests: [{ type: 'shockChoice', controller: 'player' }] });
+    expect(undoStepOf([S0, land, modal])).toEqual({ target: S0, remaining: [], rewound: 3 });
+  });
+
+  it('with nothing clean below, Undo still moves to the oldest; an empty history is null', () => {
+    expect(undoStepOf([modal])).toEqual({ target: modal, remaining: [], rewound: 1 });
+    expect(undoStepOf([])).toBeNull();
+    expect(undoStepOf(null)).toBeNull();
+  });
+
+  it('two seats: a clean top pops exactly one snapshot, as it always did', () => {
+    const a = twoSeats({ logHistory: ['a'] }), b = twoSeats({ logHistory: ['a', 'b'] });
+    expect(undoStepOf([a, b])).toEqual({ target: b, remaining: [a], rewound: 1 });
+    // An emptied list slot is not a question (the cleared tax must not be walked past).
+    const cleared = twoSeats({ pendingTaxRequests: [] });
+    expect(isMidDecisionSnapshot(cleared)).toBe(false);
+    expect(undoStepOf([a, cleared]).target).toBe(cleared);
+  });
+
+  it('the Judge rewinds `steps`, then past a question; more steps than snapshots lands on the oldest', () => {
+    const x = fourSeats({ logHistory: ['x'] });
+    expect(undoStepOf([S0, preCast, x, modal], 3)).toMatchObject({ target: preCast, rewound: 3 });
+    expect(undoStepOf([S0, modal, x, preCast], 3)).toMatchObject({ target: S0, rewound: 4 });
+    expect(undoStepOf([S0, preCast], 5)).toEqual({ target: S0, remaining: [], rewound: 2 });
+  });
+
+  it('two seats: a landing with a stack and no question is returned as it is, and names its stack for the hold', () => {
+    const item = { instanceId: 'edict1', name: 'Diabolic Edict', controller: 'ai', type: 'spell' };
+    const preResolution = twoSeats({ activePlayer: 'ai', priorityPlayer: 'ai', stack: [item] });
+    const asked = twoSeats({ pendingKeepSacrifice: { side: 'player', sourceCardName: 'Diabolic Edict' } });
+    const step = undoStepOf([twoSeats(), preResolution, asked]);
+    expect(step.target).toBe(preResolution);
+    expect(undoHoldKeyOf(step.target)).toBe('edict1');
+    // A different stack is a different key; an empty one holds nothing.
+    expect(undoHoldKeyOf({ ...preResolution, stack: [item, { instanceId: 'gg1' }] })).toBe('edict1|gg1');
+    expect(undoHoldKeyOf(twoSeats())).toBeNull();
+    expect(undoHoldKeyOf(null)).toBeNull();
+    expect(undoHoldKeyOf({ stack: [{ name: 'anonymous' }] })).toBe('#0');
   });
 });

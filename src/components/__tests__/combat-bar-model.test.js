@@ -9,8 +9,10 @@
 // declared the AI's attack for it in rules-enforced games.
 
 import { describe, it, expect } from 'vitest';
-import { combatBarModel, attackAllEntries, tableSpaceOf } from '../combatBarModel';
+import { combatBarModel, attackAllEntries, tableSpaceOf, owedDeclarationOf, owedBlocksSeatOf, blockWaitNoticeOf } from '../combatBarModel';
 import { declareAttackers, proposedDeclarationEntries } from '../../engine/attackers';
+import { recordBlocksDeclared } from '../../services/tableSeats';
+import { turnOrdinal } from '../../engine/phases';
 import { twoSeatState, fourSeatState, human, perm } from '../../engine/__tests__/deckd.fixture';
 
 const bears = (owner, id, over = {}) => perm(owner, id, 'Grizzly Bears', 'Creature — Bear', { power: '2', toughness: '2', manaCost: '{1}{G}', ...over });
@@ -329,5 +331,119 @@ describe('what Space does (tableSpaceOf)', () => {
     expect(tableSpaceOf(sandbox, combatBarModel(sandbox, { sandbox: true, viewer: null }))).toBeNull();
     // The four-seat practice pod with nobody human: nothing either.
     expect(tableSpaceOf(fourSeatState({ activePlayer: 'player', priorityPlayer: 'player', currentPhase: 'main1' }), null)).toBeNull();
+  });
+});
+
+// Play report 2026-10-27 — the reported hang: ai3 attacked the human with
+// Chatterfang, the human cast Swords to Plowshares in declare blockers
+// BEFORE declaring blocks, and the stack panel (drawn in place of the bar)
+// offered only passes the block window refuses. Confirm Blocks, the one
+// control that closes the window, was nowhere on screen.
+describe('a stack over the human\'s owed blocks (play report 2026-10-27: Swords before blocks)', () => {
+  const swords = { instanceId: 'stp1', name: 'Swords to Plowshares', controller: 'player', target: 'ai3_cf' };
+  const stuck = (over = {}) => human(fourSeatState({ activePlayer: 'ai3', priorityPlayer: 'player', currentPhase: 'declareBlockers', attackersDeclared: true, turnNumber: 3,
+    blocksDeclared: false, blocksDeclaredBy: {}, ai3Battlefield: [bears('ai3', 'cf', { attacking: true, attackingPlayer: 'player', tapped: true })],
+    playerBattlefield: [bears('player', 'm')], stack: [swords], ...over }), 'player');
+
+  it('the owed declaration is the bar\'s own Confirm Blocks, whoever holds priority', () => {
+    const s = stuck();
+    expect(owedDeclarationOf(combatBarModel(s, named))).toMatchObject({ key: 'confirmBlocks', label: 'Confirm Blocks', seat: 'player', kind: 'primary' });
+    expect(owedDeclarationOf(combatBarModel({ ...s, priorityPlayer: 'ai3' }, named))).toMatchObject({ key: 'confirmBlocks', seat: 'player' });
+    expect(owedBlocksSeatOf(s)).toBe('player');
+  });
+
+  it('Space confirms the blocks under the stack (it was the dead pass), under a name with the stack top in it', () => {
+    const s = stuck();
+    expect(tableSpaceOf(s, combatBarModel(s, named))).toMatchObject({ key: '3:0:declareBlockers:confirmBlocks:stp1', action: { key: 'confirmBlocks' } });
+    const theirs = { ...s, priorityPlayer: 'ai3' };
+    expect(tableSpaceOf(theirs, combatBarModel(theirs, named))).toMatchObject({ key: '3:0:declareBlockers:confirmBlocks:stp1', action: { key: 'confirmBlocks' } });
+    // The press moving from the bar to the stack panel is a new name, so
+    // TableHotkeys holds a Space that lands just after the spell does.
+    const bare = stuck({ stack: [] });
+    expect(tableSpaceOf(bare, combatBarModel(bare, named)).key).toBe('3:0:declareBlockers:confirmBlocks');
+    // …and a second object on top is a new name again.
+    const growth = { instanceId: 'gg1', name: 'Giant Growth', controller: 'ai3' };
+    const two = stuck({ stack: [swords, growth] });
+    expect(tableSpaceOf(two, combatBarModel(two, named)).key).toBe('3:0:declareBlockers:confirmBlocks:gg1');
+  });
+
+  it('once the blocks are declared, nothing is owed and Space is the pass on the stack again', () => {
+    const s = stuck();
+    const done = { ...s, ...recordBlocksDeclared(s, 'player') };
+    expect(owedDeclarationOf(combatBarModel(done, named))).toBeNull();
+    expect(owedBlocksSeatOf(done)).toBeNull();
+    expect(tableSpaceOf(done, combatBarModel(done, named))).toEqual({ key: '3:0:declareBlockers:next:stp1:1', action: null });
+  });
+
+  it('an AI seat declaring first owes nothing of the human\'s: the stall nudge stands in, and the panel draws no confirm', () => {
+    const s = human(fourSeatState({ activePlayer: 'ai', priorityPlayer: 'player', currentPhase: 'declareBlockers', attackersDeclared: true, turnNumber: 3,
+      aiBattlefield: [bears('ai', 'x', { attacking: true, attackingPlayer: 'ai2', tapped: true }), bears('ai', 'y', { attacking: true, attackingPlayer: 'player', tapped: true })],
+      stack: [swords] }), 'player');
+    const m = combatBarModel(s, named);
+    expect(m.waitSeat).toBe('ai2');
+    expect(owedDeclarationOf(m)).toBeNull();
+    expect(owedBlocksSeatOf(s)).toBeNull();
+    expect(m.actions.filter(a => a.stallOnly).map(a => a.key)).toEqual(['aiBlocks']);
+  });
+
+  it('sandbox owes nothing (its bar has no Confirm Blocks), and nothing is owed outside declare blockers', () => {
+    const s = stuck();
+    expect(owedDeclarationOf(combatBarModel(s, { sandbox: true }))).toBeNull();
+    expect(owedDeclarationOf(null)).toBeNull();
+    expect(owedBlocksSeatOf(stuck({ currentPhase: 'declareAttackers' }))).toBeNull();
+    expect(owedBlocksSeatOf(null)).toBeNull();
+  });
+
+  it('two seats: the same press under the same stack', () => {
+    const s = twoSeatState({ activePlayer: 'ai', priorityPlayer: 'player', currentPhase: 'declareBlockers', attackersDeclared: true, turnNumber: 3,
+      aiBattlefield: [bears('ai', 'x', { attacking: true, tapped: true })], playerBattlefield: [bears('player', 'm')],
+      stack: [{ ...swords, target: 'ai_x' }] });
+    expect(owedDeclarationOf(combatBarModel(s, named))).toMatchObject({ key: 'confirmBlocks', seat: 'player' });
+    expect(tableSpaceOf(s, combatBarModel(s, named))).toMatchObject({ key: '3:0:declareBlockers:confirmBlocks:stp1', action: { key: 'confirmBlocks' } });
+  });
+
+  it('when another player chooses the human\'s blockers, the press still hands them the pick, but the human owes nothing of its own', () => {
+    const base = stuck();
+    const s = { ...base, blockChooser: { controller: 'ai2', untilTurn: turnOrdinal(base) } };
+    expect(owedDeclarationOf(combatBarModel(s, named))).toMatchObject({ key: 'confirmBlocks' });
+    expect(owedBlocksSeatOf(s)).toBeNull();
+  });
+});
+
+describe('what a pass pressed in an open block window is told (blockWaitNoticeOf, play report 2026-10-27)', () => {
+  const short = { shortOf: (s) => names[s] };
+  const blockWindow = (over = {}) => human(fourSeatState({ activePlayer: 'ai3', priorityPlayer: 'player', currentPhase: 'declareBlockers', attackersDeclared: true,
+    ai3Battlefield: [bears('ai3', 'cf', { attacking: true, attackingPlayer: 'player', tapped: true })], ...over }), 'player');
+
+  it('the human\'s own window: press Confirm Blocks', () => {
+    expect(blockWaitNoticeOf(blockWindow(), short)).toBe('Declare your blockers first: press Confirm Blocks. Nothing on the stack resolves until every defender has declared.');
+  });
+  it('an AI seat still declaring: it is named', () => {
+    const s = blockWindow({ ai3Battlefield: [bears('ai3', 'cf', { attacking: true, attackingPlayer: 'ai', tapped: true })] });
+    expect(blockWaitNoticeOf(s, short)).toBe('Waiting for Jace to declare blockers.');
+  });
+  it('another player choosing the human\'s blockers: that player is named', () => {
+    const base = blockWindow();
+    expect(blockWaitNoticeOf({ ...base, blockChooser: { controller: 'ai2', untilTurn: turnOrdinal(base) } }, short)).toBe('Waiting for Liliana to choose your blockers.');
+  });
+  it('nothing to say once every defender has declared, outside declare blockers, or for the human\'s window in sandbox', () => {
+    const s = blockWindow();
+    expect(blockWaitNoticeOf({ ...s, ...recordBlocksDeclared(s, 'player') }, short)).toBeNull();
+    expect(blockWaitNoticeOf(blockWindow({ currentPhase: 'declareAttackers' }), short)).toBeNull();
+    expect(blockWaitNoticeOf(s, { ...short, sandbox: true })).toBeNull();
+    expect(blockWaitNoticeOf(null)).toBeNull();
+  });
+});
+
+describe('the defender\'s hint in the attacker\'s declare attackers step (play report 2026-10-27)', () => {
+  it('names the last window to answer an attacker before blocks; later steps keep the plain line', () => {
+    const s = twoSeatState({ activePlayer: 'ai', priorityPlayer: 'player', currentPhase: 'declareAttackers', attackersDeclared: true,
+      aiBattlefield: [bears('ai', 'x', { attacking: true, tapped: true }), bears('ai', 'y', { attacking: true, tapped: true })] });
+    const m = combatBarModel(s, named);
+    expect(m.hint).toBe('Jace attacks you with 2 creatures — answer an attacker now, or pass to blocks.');
+    expect(m.primaryKey).toBe('pass');
+    expect(combatBarModel({ ...s, currentPhase: 'endCombat' }, named).hint).toBe('Jace attacks you with 2 creatures.');
+    // Not holding priority, the holder is named as before.
+    expect(combatBarModel({ ...s, priorityPlayer: 'ai' }, named).hint).toBe('Jace has priority.');
   });
 });
