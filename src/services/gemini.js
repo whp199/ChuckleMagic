@@ -495,7 +495,14 @@ export const OWN_TURN_WINDOW_NOTE = 'With nothing worth doing, return "actions":
 // then the last five kept. (The human's "passes until the stack resolves"
 // line is a System line, not a pass line, and stays.)
 export const PASS_LINE_RE = /^\S+ passes priority( \/ phase)?\.$/;
-export const recentMovesOf = (logHistory, n = 5) => (logHistory || []).filter(line => !PASS_LINE_RE.test(line)).slice(-n);
+// Review of the play report 2026-10-27 fix — the table's notices to the
+// HUMAN ("Rules: …", Tabletop's `notifyRule` / `notifyCastRefusal`): why a
+// press did nothing — a cast refused before blocks, an owed declaration, a
+// land face to choose. They are the human's screen, not a move, and a
+// refused cast from the hand says what they were about to do and something
+// of the card ("this one is 4; you control 3"): the seats never read them.
+export const HUMAN_NOTICE_RE = /^Rules: /;
+export const recentMovesOf = (logHistory, n = 5) => (logHistory || []).filter(line => !PASS_LINE_RE.test(line) && !HUMAN_NOTICE_RE.test(line)).slice(-n);
 
 // 0.51.0 — fix pass 2 (the AI poker face): the seat's OWN refused actions.
 // They used to reach its next prompt through the public log's RECENT MOVES,

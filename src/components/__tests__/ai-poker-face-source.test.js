@@ -82,9 +82,10 @@ describe('L1 — the public log reads the same whoever decided', () => {
     expect(codeOf(between('const settleResponseRun = (seat, run) => {', '\n  };\n'))).toContain('passPriorityFor(seat, { noteHolder: true });');
     expect((CODE.match(/noteHolder: true/g) || []).length).toBe(2);
   });
-  it('the model seats\' prompts drop bare pass lines from RECENT MOVES, then keep the last five', () => {
+  it('the model seats\' prompts drop bare pass lines (and the human\'s own rule notices) from RECENT MOVES, then keep the last five', () => {
     expect(GEMINI).toContain("export const PASS_LINE_RE = /^\\S+ passes priority( \\/ phase)?\\.$/;");
-    expect(GEMINI).toContain('export const recentMovesOf = (logHistory, n = 5) => (logHistory || []).filter(line => !PASS_LINE_RE.test(line)).slice(-n);');
+    expect(GEMINI).toContain('export const HUMAN_NOTICE_RE = /^Rules: /;');
+    expect(GEMINI).toContain('export const recentMovesOf = (logHistory, n = 5) => (logHistory || []).filter(line => !PASS_LINE_RE.test(line) && !HUMAN_NOTICE_RE.test(line)).slice(-n);');
     expect((GEMINI.match(/-- RECENT MOVES LOG --\n\$\{recentMovesOf\(logHistory\)\.join\('\\n'\)/g) || []).length).toBe(2);
     expect(GEMINI).not.toMatch(/logHistory\.slice\(-5\)/);
   });

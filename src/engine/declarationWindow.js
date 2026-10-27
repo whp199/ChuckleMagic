@@ -19,13 +19,23 @@
 // the window — and the game hung. The cast is refused now, saying what to
 // do instead; the attacked seat's legal windows are the two attacked stops
 // in engine/stops.js (the attacker's declare attackers step, and after its
-// own blocks), which is what makes the refusal's "you get priority after
-// that, before combat damage" true at the default stops.
+// own blocks). They wait for a spell or a battlefield ability, as every
+// stop does (`canRespond`); a hand ability — channel, cycling — is not one,
+// so the refusal says the game waits "if you hold a spell or a battlefield
+// ability", not that it always will (review of the play report fix: an
+// Otawara holder was promised a stop the table then auto-passed).
 //
 // The declare attackers step keeps its own gate (DECLARE_FIRST_RULE in
-// engine/attackers.js, for the active seat only): an AI seat that attacks
-// with nothing never stamps `attackersDeclared`, so a gate there for every
-// seat would refuse the defenders' legal window after the declaration.
+// engine/attackers.js, for the active seat only). Strictly, nobody has
+// priority there either until attackers are declared (CR 508.1), but that
+// window never strands a stack: nothing parks the table on an undeclared
+// attack the way the block window parks it, and an object a defender puts
+// on the stack there resolves and the attacker's queue carries on (driven
+// on the reported board: Swords cast at Chatterfang before ai3 declared
+// exiled it, and ai3's turn went on). An AI seat attacking with nothing
+// leaves `attackersDeclared` unset until the walk out of the step declares
+// none (`advanceStepFrom`), so a gate keyed on it would also hold the
+// defenders' window for the whole of a step in which nobody attacks.
 import { normalizeStep } from './phases';
 import { labelFor, seatIsAi } from './seats';
 import { blockChooserFor } from './blockingControl';
@@ -38,7 +48,7 @@ export const CONFIRM_BLOCKS_FIRST = 'Declare your blockers first — click Confi
 
 export const DECLARE_BLOCKS_FIRST_RULE = `${CONFIRM_BLOCKS_FIRST} ` +
   'Nobody receives priority in the declare blockers step until every defending player has declared (CR 509.1); ' +
-  'you get priority after that, before combat damage.';
+  'priority comes round after that, before combat damage, and the game waits for you there if you hold a spell or a battlefield ability you could use.';
 
 /**
  * The seat whose blocks are still owed in this declare blockers step, or

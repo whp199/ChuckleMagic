@@ -359,7 +359,7 @@ export default function PhaseTracker({
               ? `Pass priority to ${p.label}${marked.length ? ' · a stop of yours is set here' : ''}`
               : toggleable
                 ? (chipSteps.length > 1
-                  ? "Choose the combat steps to stop at on opponents' turns. An opponent attacking you always waits, set or not, while you could act — in declare attackers and again after your blocks; only auto-pass everything turns that off."
+                  ? "Choose the combat steps to stop at on opponents' turns. An opponent attacking you always waits, set or not, while you have a spell or a battlefield ability you could use — in declare attackers and again after your blocks; only auto-pass everything turns that off."
                   : `${marked.length ? 'Stop set' : 'Stop'} at ${p.label} on opponents' turns (only when you could act) — click to ${marked.length ? 'remove' : 'set'}`)
                 : undefined;
             return (
@@ -613,7 +613,7 @@ export default function PhaseTracker({
             </div>
           ))}
           <div style={{ fontSize: '0.6rem', color: 'var(--text-muted)', fontFamily: 'Outfit', maxWidth: '520px' }}>
-            {stopRows ? 'The game stops at a marked step only when you could act there.' : stopsOffLine}
+            {stopRows ? 'The game stops at a marked step only when you could act there. An opponent attacking you always waits, marked or not, in declare attackers and again after your blocks, when you have a spell or a battlefield ability you could use (hand abilities like cycling or channel do not count).' : stopsOffLine}
           </div>
         </div>
       )}

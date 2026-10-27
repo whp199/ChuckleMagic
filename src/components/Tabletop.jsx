@@ -1959,6 +1959,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     ? 'you' : getOpponent(seatPersonaId(state, seat) || aiPersonality).short);
   const seatPossessiveIn = (state, seat) => (seatIsHuman(state, seat)
     ? 'Your' : `${getOpponent(seatPersonaId(state, seat) || aiPersonality).short}'s`);
+  // Review of the play report 2026-10-27 fix — engine reasons name seats by
+  // label ("AI3 attacks you…", "AI2 has not declared blockers yet", "AI's
+  // Lavinia…"), the log's vocabulary; on the human's screen (a toast, the
+  // ribbon's stop pill) the AI seats are named as the bar names them, by
+  // persona. Only the AI labels, and only for those two surfaces: a general
+  // notice can quote a control ("AI Declare Blockers") and stays as written.
+  const withSeatNames = (state, text) => String(text || '').replace(/\bAI[23]?\b/g, (label) => {
+    const seat = label.toLowerCase();
+    return seatsOf(state).includes(seat) && !seatIsHuman(state, seat) ? seatShortIn(state, seat) : label;
+  });
   // The write: the updater runs on the seat's view and the result is
   // transposed back, its new log lines relabelled (`chairUpdate`, chair 'ai').
   const setSeatState = (seat, updater) => {
@@ -3501,7 +3511,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // before they had decided to cast it (the bluffing rule — no tells).
   const notifyCastRefusal = (card, message) => {
     addLog(`Rules: ${message}`);
-    toast(`${card.name}: ${message}`, 'warn');
+    toast(`${card.name}: ${withSeatNames(gameStateRef.current || gameState, message)}`, 'warn');
   };
 
   // --- Click-to-target: specs come from the scripted-effects registry ---
@@ -11232,7 +11242,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const podTable = !!gameState && liveSeats(gameState).length > 2;
   const combatWindow = gameState ? blockWindowOf(gameState) : { attackerSeat: null, attacked: [], pendingSeat: null, humanInvolved: false };
   // Confirm owed blocks, then pass through the ordinary response round.
-  const podBlockWindow = !sandboxMode && !!combatWindow.pendingSeat ? combatWindow.pendingSeat : null;
+  // Review of the play report 2026-10-27 fix — `blockWindowOf` does not read
+  // the step: once attackers are declared at the human its pendingSeat is
+  // 'player' in declare attackers already, where the ribbon said "Waiting for
+  // your blocks" over the new stop that asks the human to answer an attacker
+  // first. The window is the declare blockers step's.
+  const podBlockWindow = !sandboxMode && normalizeStep(currentPhase) === 'declareBlockers' && !!combatWindow.pendingSeat ? combatWindow.pendingSeat : null;
   const blockConfirmSeat = podBlockWindow && seatIsHuman(gameState, podBlockWindow) ? podBlockWindow : null;
   // Round 3 of the fix pass (verifier problem 2) — "AI Declare Blockers"
   // falls back to `'ai'` only at the CLASSIC two-seat table, and the test for
@@ -11686,7 +11701,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     !(gameState.stack || []).length && !passUntilEmpty
     ? shouldStop(gameState, humanNow, stopSettings) : null;
   const stoppedAt = humanStop?.stop
-    ? { step: normalizeStep(currentPhase), reason: humanStop.reason, hint: stopPlayHint(gameState, humanNow) }
+    ? { step: normalizeStep(currentPhase), reason: withSeatNames(gameState, humanStop.reason), hint: stopPlayHint(gameState, humanNow) }
     : null;
   // The SCOREBOARD's rows (§10.2): the two-seat rows exactly as the sidebar
   // built them; a pod's in turn order with the curse search across every
@@ -12691,7 +12706,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           opponent={activePlayer !== 'player' && activeSeatView.persona ? activeSeatView.persona : opponent}
           passOrder={passOrderStrip}
           // 6A (§3 item 32) — while the table waits on YOUR blocks the
-          // button says so, whoever holds priority; null at a duel.
+          // button says so, whoever holds priority (declare blockers only).
           waitingLabel={blockConfirmSeat ? 'Waiting for your blocks' : null}
           thinkingLine={thinkingLine}
           tableSpeed={tableSpeed}

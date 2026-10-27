@@ -26,7 +26,7 @@ import {
   publiclyCouldAct, pokerFaceDelay, pokerFaceFallback, withThinkTime, pokerFaceFrom, pokerFaceHistory,
   POKER_FACE_KEY, POKER_FACE_HISTORY, POKER_FACE_SANITY_MS, POKER_FACE_STRETCH
 } from '../aiTurnSkip';
-import { recentMovesOf, PASS_LINE_RE, compileGameStatePrompt } from '../gemini';
+import { recentMovesOf, PASS_LINE_RE, HUMAN_NOTICE_RE, compileGameStatePrompt } from '../gemini';
 import { realCard } from '../../engine/__tests__/real-cards';
 import { twoSeatState, fourSeatState, emptySeat, card, island, bears, counterspell, emptyPool } from './seats-prompts.fixture';
 
@@ -237,6 +237,16 @@ describe('recentMovesOf — the prompts\' RECENT MOVES never carry a bare pass',
     ]);
     expect(recentMovesOf(['a', 'b', 'c', 'd', 'e', 'f', 'AI passes priority.'])).toEqual(['b', 'c', 'd', 'e', 'f']);
     expect(recentMovesOf(undefined)).toEqual([]);
+  });
+  it('the human\'s own rule notices never reach a seat: a cast refused before blocks says what they were about to do', () => {
+    const notices = [
+      'AI3 attacks! Declare blockers, then resolve combat damage.',
+      'Rules: Declare your blockers first — click Confirm Blocks (with no blockers if you want none).',
+      "Rules: AI's Lavinia, Azorius Renegade: you can't cast noncreature spells with mana value greater than the number of lands you control (this one is 4; you control 3).",
+      'Combat: PLAYER takes 3 total damage.'
+    ];
+    expect(recentMovesOf(notices)).toEqual(['AI3 attacks! Declare blockers, then resolve combat damage.', 'Combat: PLAYER takes 3 total damage.']);
+    expect(HUMAN_NOTICE_RE.test('[Rules] Cannot skip ahead while something is on the stack — resolve it first.')).toBe(false);
   });
   it('the pass line is exactly the table\'s own two shapes', () => {
     expect(PASS_LINE_RE.test('AI passes priority.')).toBe(true);

@@ -132,7 +132,11 @@ try {
     await t.sleep(400);
     s = await t.raw();
     assert.ok(s.playerHand.some(c => c.name === 'Harmonize') && !s.stack.length && s.playerManaPool.G === 6, 'Harmonize is refused and nothing is paid');
-    assert.ok(s.logHistory.some(l => /Harmonize/.test(l) && lock.test(l) && /\(this one is 4; you control 3\)/.test(l)), 'the refusal names Lavinia, the mana value and the lands');
+    // Review of the play report 2026-10-27 fix — the log carries the rule and
+    // the numbers but never the card: a refused cast from the hand names it in
+    // the human's toast only, because every AI seat reads the log.
+    assert.ok(s.logHistory.some(l => lock.test(l) && /\(this one is 4; you control 3\)/.test(l)), 'the refusal names Lavinia, the mana value and the lands');
+    assert.ok(!s.logHistory.some(l => /^Rules:.*Harmonize/.test(l)), 'the public log does not name the card held in hand');
     await shot('522-lavinia');
     await t.act("cast('Craw Wurm')");
     await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Craw Wurm'))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'Craw Wurm resolves');
@@ -144,7 +148,8 @@ try {
     await payX(2);
     s = await t.raw();
     assert.ok(s.playerHand.some(c => c.name === 'Mind Spring') && !s.stack.length && s.playerManaPool.U === 4, 'X=2 (mana value 4) is refused at payment, nothing paid');
-    assert.ok(s.logHistory.some(l => /Mind Spring/.test(l) && lock.test(l) && /\(this one is 4; you control 3\)/.test(l)), 'the X counts toward it');
+    assert.ok(s.logHistory.some(l => lock.test(l) && /\(this one is 4; you control 3\)/.test(l)), 'the X counts toward it');
+    assert.ok(!s.logHistory.some(l => /^Rules:.*Mind Spring/.test(l)), 'and the log does not name the card');
     await payX(1);
     await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Mind Spring')`, 'Mind Spring resolves');
     s = await t.raw(); t.noFallback(s);

@@ -156,7 +156,9 @@ try{
  await payX(2);
  s=await raw();
  assert.ok(s.playerHand.some(c=>c.name==='Mind Spring')&&!s.stack.length,'X=2 (mana value 4) is refused at payment');
- assert.ok(s.logHistory.some(l=>/Mind Spring.*even mana value \(this one is 4\)/.test(l)),'the refusal is logged');
+ // Review of the play report 2026-10-27 fix — logged without the card's name
+ // (a card in hand is named in the human's toast only; the AI seats read the log).
+ assert.ok(s.logHistory.some(l=>/even mana value \(this one is 4\)/.test(l))&&!s.logHistory.some(l=>/^Rules:.*Mind Spring/.test(l)),'the refusal is logged, without naming the card in hand');
  await payX(1);
  await progress("!s.stack.length&&s.playerGraveyard.some(c=>c.name==='Mind Spring')",'Mind Spring resolves');
  s=await raw();
