@@ -375,7 +375,11 @@ const additionalCastPrompt = state => {
     }
     const spree = spreeModalOf(card);
     if (spree?.tiered) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": tiered — choose exactly one mode; it adds its cost (${spree.modeCosts.map((c, i) => `mode ${i}: ${c}`).join(', ')}).`);
-    else if (spree) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": spree — each chosen mode adds its own cost (${spree.modeCosts.map((c, i) => `mode ${i}: ${c}`).join(', ')}); this card is cast with one mode.`);
+    // EDHREC cluster 530 — a spree takes as many modes as its range allows.
+    else if (spree) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": spree — each chosen mode adds its own cost (${spree.modeCosts.map((c, i) => `mode ${i}: ${c}`).join(', ')}); ${modalChoiceRange(spree, state, 'ai').max > 1 ? 'choose one or more modes' : 'this card is cast with one mode'}.`);
+    // EDHREC cluster 530 — a budget of modes (the Seasons): a printed mode may
+    // be taken more than once, each time a separate index with its price.
+    if (modalClause?.budget) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": choose modes worth at most ${modalClause.budget} {P} in all; a mode may be taken more than once, each time its own index — ${modalClause.modes.map((m, i) => `${i} = ${'{P}'.repeat(m.price)} ${m.text}`).join('; ')}.`);
     const escalate = escalateTapCost(card);
     if (escalate) {
       const candidates = castTapCandidates(card, state, 'ai', null, { chosenModes: [0, 1] });

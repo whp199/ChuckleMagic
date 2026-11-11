@@ -19,11 +19,18 @@ import ChoiceOverlay from './ChoiceOverlay';
  * index, null for a mode that is only words): a cascade or discover hit, a
  * Leyline in the opening hand, a creature to devour. Its row drives the hover
  * preview, so the card can be read before it is chosen.
+ *
+ * EDHREC cluster 530 — `budget`, when given, turns the list into a budget of
+ * modes (the Seasons' "Choose up to five {P} worth of modes. You may choose
+ * the same mode more than once."): `{ total, prices, groups }`, a price and a
+ * printed mode for each entry of `modes`, the copies of one printed mode
+ * sharing a group. Each printed mode is one row with a count; the answer is
+ * still the chosen entries' indices, the first copies of each mode.
  */
 export default function ModalChoiceModal({
   isOpen, sourceCardName = '', modes = [], min = 1, max = 1, onComplete,
   searchable = false, choiceLabel = 'mode', onCancel = null, confirmLabel = 'Resolve', choiceNote = null,
-  modeCards = null
+  modeCards = null, budget = null
 }) {
   const [selected, setSelected] = useState([]);
   const [query, setQuery] = useState('');
@@ -38,7 +45,18 @@ export default function ModalChoiceModal({
 
   const hi = Math.min(max, modes.length);
   const lo = Math.min(min, hi);
-  const ready = selected.length >= lo && selected.length <= hi;
+  // EDHREC cluster 530 — under a budget: the price paid so far, one row per
+  // printed mode, and a step that takes the next copy while the budget holds.
+  const spent = budget ? selected.reduce((n, i) => n + (budget.prices[i] || 0), 0) : 0;
+  const rows = budget ? [...new Set(budget.groups)].map(group => budget.groups.map((g, i) => (g === group ? i : -1)).filter(i => i >= 0)) : [];
+  const ready = budget ? selected.length >= Math.max(1, lo) && spent <= budget.total : selected.length >= lo && selected.length <= hi;
+  const step = (copies, delta) => setSelected(prev => {
+    const taken = copies.filter(i => prev.includes(i));
+    if (delta < 0) return taken.length ? prev.filter(i => i !== taken.at(-1)) : prev;
+    const next = copies.find(i => !prev.includes(i));
+    const paid = prev.reduce((n, i) => n + (budget.prices[i] || 0), 0);
+    return next === undefined || paid + budget.prices[next] > budget.total ? prev : [...prev, next];
+  });
 
   const toggle = (i) => {
     setSelected(prev => {
@@ -84,10 +102,12 @@ export default function ModalChoiceModal({
             {sourceCardName}
           </h2>
         </div>
-        <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
+        {budget ? <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
+          Choose modes worth up to{' '}<strong style={{ color: '#c084fc' }}>{budget.total} {'{P}'}</strong> — a mode may be chosen more than once
+        </p> : <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
           Choose{' '}<strong style={{ color: '#c084fc' }}>{lo === hi ? lo : `${lo}–${hi}`}</strong>
           {` ${choiceLabel}${hi === 1 ? '' : 's'}`}
-        </p>
+        </p>}
         {choiceNote && <p style={{ color: '#c4b5fd', fontSize: '.85rem', lineHeight: 1.5, whiteSpace:'pre-line' }}>{choiceNote}</p>}
 
         {searchable && <input
@@ -97,7 +117,27 @@ export default function ModalChoiceModal({
             borderRadius: '8px', border: '1px solid #64748b', background: 'var(--bg-dark)', color: 'var(--text-heading)' }}
         />}
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        {budget && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {rows.map((copies, row) => {
+            const count = copies.filter(i => selected.includes(i)).length, price = budget.prices[copies[0]] || 0;
+            const more = count < copies.length && spent + price <= budget.total;
+            const stepStyle = enabled => ({ width: '30px', height: '30px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)',
+              background: enabled ? 'rgba(139, 92, 246, 0.25)' : 'rgba(255,255,255,0.03)', color: enabled ? '#fff' : 'var(--text-muted)',
+              fontSize: '1rem', fontWeight: 700, cursor: enabled ? 'pointer' : 'not-allowed' });
+            return (
+              <div key={row} data-cm-budget-row={row} style={{ display: 'flex', gap: '10px', alignItems: 'center', padding: '12px 14px', borderRadius: '10px',
+                border: count ? '1px solid rgba(168, 85, 247, 0.75)' : '1px solid rgba(255,255,255,0.09)',
+                background: count ? 'rgba(139, 92, 246, 0.16)' : 'rgba(255,255,255,0.03)', color: 'var(--text-primary)', fontSize: '0.84rem', lineHeight: 1.45 }}>
+                <strong style={{ flexShrink: 0, color: '#c084fc', minWidth: '58px' }}>{'{P}'.repeat(price)}</strong>
+                <span style={{ flex: 1 }}>{modes[copies[0]]}</span>
+                <button type="button" aria-label={`Remove one: ${modes[copies[0]]}`} disabled={!count} onClick={() => step(copies, -1)} style={stepStyle(count > 0)}>−</button>
+                <strong aria-label={`Times chosen: ${count}`} style={{ minWidth: '14px', textAlign: 'center' }}>{count}</strong>
+                <button type="button" aria-label={`Add one: ${modes[copies[0]]}`} disabled={!more} onClick={() => step(copies, 1)} style={stepStyle(more)}>+</button>
+              </div>
+            );
+          })}
+        </div>}
+        {!budget && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {modes.map((text, i) => {
             if (searchable && !String(text).toLowerCase().includes(query.trim().toLowerCase())) return null;
             const on = selected.includes(i);
@@ -132,10 +172,10 @@ export default function ModalChoiceModal({
               </CardHover>
             );
           })}
-        </div>
+        </div>}
 
         <button
-          onClick={() => onComplete({ selectedIndices: selected })}
+          onClick={() => onComplete({ selectedIndices: budget ? [...selected].sort((a, b) => a - b) : selected })}
           disabled={!ready}
           style={{
             marginTop: '18px', width: '100%', padding: '11px', borderRadius: '9px',
@@ -147,7 +187,7 @@ export default function ModalChoiceModal({
             cursor: ready ? 'pointer' : 'not-allowed'
           }}
         >
-          {confirmLabel} ({selected.length} / {lo === hi ? lo : hi})
+          {budget ? `${confirmLabel} (${spent} / ${budget.total} {P})` : `${confirmLabel} (${selected.length} / ${lo === hi ? lo : hi})`}
         </button>
         {onCancel && <button type="button" onClick={onCancel} className="btn-secondary"
           style={{ marginTop: 10, width: '100%', padding: 10 }}>Cancel cast</button>}

@@ -60,13 +60,13 @@ import { spellManaValue } from '../engine/delayedMana';
 import { liveAttackLimits, attackLimitError } from '../engine/combatLimits';
 import { hasBanding } from '../engine/banding';
 import {printedCastTimingProblem} from '../engine/castingTiming';
-import { allowedModes, modeVeto } from './modeChoice';
+import { allowedModes, modeVeto, sequencedModes } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, costNeeds, candidatesFor as candidatesForCost, discardBoundX } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { survivorWipeForecast } from '../engine/survivorWipe';
 import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
 import { effectiveStats, staticClauses } from '../engine/statics';
-import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost, modeAdapterShape } from '../engine/abilities';
+import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost, modeAdapterShape, modalBudgetLegal, sequencedModeMutations } from '../engine/abilities';
 import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
 import { loyaltyXAtom, aiLoyaltyX } from '../engine/loyaltyX';
 import { isLifeLocked } from '../engine/playerProtection';
@@ -1518,7 +1518,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // the actual subset and every tap are planned jointly below.
       // EDHREC cluster 130 — a mode-counted additional cost (escalate, spree,
       // entwine) is priced with one mode first; more are added below.
-      let { payment, xValue, castChoices } = planPayment(escalating || escalateManaCost(card) || escalateDiscardCost(card) || spreeModalOf(card) || (entwineManaCost(card) && soleModalClause(card)) ? { chosenModes: [0] } : {});
+      // EDHREC cluster 530 — a spree is priced first with its cheapest mode,
+      // so a card whose first mode is its dearest is still considered.
+      const spreeCosts = spreeModalOf(card)?.modeCosts?.map(c => totalManaCost(parseManaCost(c))) || [];
+      const cheapestMode = spreeCosts.length ? spreeCosts.indexOf(Math.min(...spreeCosts)) : 0;
+      // (A Season's budget of modes is named with the cast too, and costs nothing more.)
+      let { payment, xValue, castChoices } = planPayment(escalating || escalateManaCost(card) || escalateDiscardCost(card) || spreeModalOf(card) || (entwineManaCost(card) && soleModalClause(card)) || soleModalClause(card)?.budget ? { chosenModes: [cheapestMode] } : {});
       if (payment?.ok) {
         if (groupedSpellTargets(card)) {
           const targetGroups=chooseGroupedTargets(gameState,card,'ai');
@@ -1653,7 +1658,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // EDHREC cluster 135 — a player mode that helps its target (a loot, a
           // Treasure, "draws three") aims at the seat itself; "for each card in
           // target opponent's hand" at the opponent holding the most.
-          const aimAt = (spec, i) => spec.zone === 'players' && (spec.beneficialTarget || modal.modes[i].effects.some(e => e.kind === 'playerCreatureCounters'))
+          // EDHREC cluster 530 — a Season's mode bought again aims past what
+          // its earlier copies took (`skip`): two exiles, two permanents.
+          const aimAt = (spec, i, skip = new Set()) => spec.zone === 'players' && (spec.beneficialTarget || modal.modes[i].effects.some(e => e.kind === 'playerCreatureCounters'))
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.instanceId === 'ai').map(c => ({card:c,side:'ai'}))[0]
             : spec.zone === 'players' && spec.preferHandSize
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
@@ -1662,7 +1669,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             // EDHREC cluster 514 — a card back to its owner's hand (Naya
             // Charm): the seat's own, the most expensive first.
             : spec.zone === 'graveyard' && spec.beneficialTarget
-            ? zoneTargetCandidates(gameState,{...spec,ownSideOnly:true},'ai').sort((a, b) => (b.cmc || 0) - (a.cmc || 0)).map(c => ({card:c,side:'ai'}))[0]
+            ? zoneTargetCandidates(gameState,{...spec,ownSideOnly:true},'ai').filter(c => !skip.has(c.instanceId)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0)).map(c => ({card:c,side:'ai'}))[0]
             : (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter))
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
               .filter(c => !changeTargetSpec(modal.modes[i])||protectiveChangeTarget(gameState,gameState.stack.find(item=>item.instanceId===c.instanceId),'ai'))
@@ -1674,7 +1681,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
               .map(c => ({ card: c, side: seat })))
             // Biggest first WITHIN each side: the best thing to buff and the
             // best thing to neutralise are the same creature.
-            .find(({ card: c, side }) => spec.legal(c, modalStatics, gameState)
+            .find(({ card: c, side }) => !skip.has(c.instanceId) && spec.legal(c, modalStatics, gameState)
               && canTarget(card, 'ai', c, side, modalStatics));
           // 0.7.14 — EVERY viable mode is collected first, then RANKED by what
           // it would actually do to the board. This used to take the modes in
@@ -1715,16 +1722,19 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
               if(ids.length<(spec.min==='X'?xValue:spec.min??0))return;
               viable.push({index:i,targetIds:ids}); return;
             }
-            const target = aimAt(spec, i);
+            const earlier = modal.budget ? new Set(viable.filter(v => v.targetId && modal.modes[v.index].repeatOf === modal.modes[i].repeatOf).map(v => v.targetId)) : undefined;
+            const target = aimAt(spec, i, earlier);
             if (!target) return;
             viable.push({ index: i, targetId: target.card.instanceId });
           });
 
+          // EDHREC cluster 530 — a sequenced modal's steps are answered by
+          // policy in the trial (a human at the table is never asked by it).
           const allowed = allowedModes(gameState, viable.map(v => ({
             ...v,
             mutations: modalMutations(modal, [v.index],
               { controller: 'ai', sourceCard: {...card,xValue}, state: gameState, targetId: v.targetId, targetIds:v.targetIds, policySearch: true })
-          })), 'ai');
+          })), 'ai', modal.sequence ? { answerByPolicy: true } : {});
 
           // PRINTED ORDER IS PRESERVED — this is a veto, not a ranking. A mode
           // is only reached when every mode before it was refused for a stated
@@ -1749,8 +1759,25 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // EDHREC cluster 115 — a mana escalate or a spree charges per mode; the practice seat casts one mode.
           // EDHREC cluster 257 — and a discard escalate: no card is thrown away for a second mode.
           if (escalateManaCost(card) || escalateDiscardCost(card) || spreeModalOf(card)) picked = picked.slice(0, 1);
+          // EDHREC cluster 530 — a sequenced modal (a mode that chooses as it
+          // happens, a Season's budget of modes) is weighed as a whole: the
+          // dearest mode first — a spree's by its added mana, a Season's by its
+          // pawprints, a first copy before a second — each kept while the set
+          // fits the budget (and, for a spree, the mana this seat has) and
+          // leaves the board better than without it (modeChoice.js).
+          if (modal.sequence) {
+            const priceOf = p => modal.budget ? modal.modes[p.index].price : totalManaCost(parseManaCost(modal.modeCosts?.[p.index] || ''));
+            const copyOf = p => modal.modes.slice(0, p.index).filter(m => m.repeatOf !== undefined && m.repeatOf === modal.modes[p.index].repeatOf).length;
+            const targetsOf = list => Object.fromEntries(list.filter(p => p.targetIds || p.targetId).map(p => [p.index, p.targetIds || p.targetId]));
+            picked = sequencedModes(gameState, [...viable].sort((a, b) => (copyOf(a) - copyOf(b)) || (priceOf(b) - priceOf(a)) || (a.index - b.index)), 'ai', {
+              ctx: { answerByPolicy: true },
+              mutationsFor: list => sequencedModeMutations(modal, list.map(p => p.index), { controller: 'ai', sourceCard: { ...card, xValue } }, targetsOf(list)),
+              // A spree's modes, and an entwine paid to take every mode, cost mana.
+              fits: list => list.length <= max && modalBudgetLegal(modal, list.map(p => p.index)) &&
+                (!(spreeModalOf(card) || entwineManaCost(card)) || !!planPayment({ chosenModes: list.map(p => p.index) }).payment?.ok) });
+          }
           // EDHREC cluster 130 — entwine is not paid by the practice seat: its printed count.
-          if (entwineManaCost(card)) picked = picked.slice(0, Number.isInteger(modal.choose) ? modal.choose : 1);
+          if (entwineManaCost(card) && !modal.sequence) picked = picked.slice(0, Number.isInteger(modal.choose) ? modal.choose : 1);
           // EDHREC cluster 130 — a Confluence's copies are judged TOGETHER: three
           // "1 damage to each creature" can wipe the seat's own board though one
           // alone does not. The last copy goes while the whole is self-harm.

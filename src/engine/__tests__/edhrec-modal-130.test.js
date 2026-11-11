@@ -60,7 +60,8 @@ describe('a mode must do something', () => {
         const targetId = !spec ? null : spec.zone === 'stack' ? stackItem.instanceId : spec.zone === 'players' ? 'ai'
           : [bears, ring, dragon, ...state.playerBattlefield].find(t => spec.legal?.(t, null, withStack))?.instanceId || null;
         if (spec && !targetId) return;   // nothing on this board it could aim at
-        const muts = modalMutations(modal, [i], { controller: 'player', sourceCard: c, state: withStack, targetId });
+        // EDHREC cluster 530 — the rung's own context: a search mode (Tooth and Nail's, served now) emits its policy search.
+        const muts = modalMutations(modal, [i], { controller: 'player', sourceCard: c, state: withStack, targetId, policySearch: true });
         expect(muts.length, `${c.name} mode ${i}: ${mode.text}`).toBeGreaterThan(0);
       });
     }
@@ -274,11 +275,15 @@ describe('the review fixes', () => {
     expect(s.aiGraveyard.filter(c => c.instanceId === ring.instanceId)).toHaveLength(1);
     expect(s.logHistory.join('\n')).toMatch(/not destroyed again/);
   });
-  it('an entwine card whose modes are not served is still cast as before (Tooth and Nail)', () => {
+  // EDHREC cluster 530 — Tooth and Nail was this test's entwine card whose
+  // modes were not served, cast as it was for the enactor. Its modes are
+  // served now (edhrec-seasons-530): it is cast with them, like every modal.
+  it('Tooth and Nail, its modes served since cluster 530, is cast with its modes', () => {
     const tooth = card('Tooth and Nail', 'ai');
-    expect(soleModalClause(tooth)).toBeNull();
+    expect(soleModalClause(tooth)).toMatchObject({ entwine: true, sequence: true, confidence: 'parsed' });
     const s = fourSeatState({ activePlayer: 'ai', priorityPlayer: 'ai', currentPhase: 'main1', aiHand: [tooth], aiManaPool: { G: 2, C: 9 } });
-    expect(validateAiAction(s, { type: 'CAST_SPELL', cardId: tooth.instanceId }).ok).toBe(true);
+    expect(validateAiAction(s, { type: 'CAST_SPELL', cardId: tooth.instanceId }).ok).toBe(false);
+    expect(validateAiAction(s, { type: 'CAST_SPELL', cardId: tooth.instanceId, chosenModes: [0, 1], targetCardIds: [] }).ok).toBe(true);
   });
   it("the engine seat answers with Silumgar's Command: the counter and a targeted mode", () => {
     const command = card("Silumgar's Command", 'ai');

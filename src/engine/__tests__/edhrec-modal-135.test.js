@@ -331,8 +331,10 @@ describe('135 step 4: searches inside modal spells', () => {
     expect(done.aiLife).toBe(s.aiLife - 3);
   });
   // EDHREC cluster 509 — Bushwhack's fight mode is served now (edhrec-bushwhack-509).
-  it('Lively Dirge and Tooth and Nail stay refused (another mode is unread)', () => {
-    for (const name of ['Lively Dirge', 'Tooth and Nail']) expect(soleModalClause(card(name))).toBeNull();
+  // EDHREC cluster 530 — both were refused here while another of their modes
+  // was unread; their modes are carried out in order now (edhrec-seasons-530).
+  it('Lively Dirge and Tooth and Nail, refused while another mode was unread, are served since cluster 530', () => {
+    for (const name of ['Lively Dirge', 'Tooth and Nail']) expect(soleModalClause(card(name))).toMatchObject({ sequence: true, confidence: 'parsed' });
     expect(soleModalClause(card('Bushwhack'))).not.toBeNull();
   });
   it('a modal ABILITY with a search mode is not credited by the spell rule', () => {

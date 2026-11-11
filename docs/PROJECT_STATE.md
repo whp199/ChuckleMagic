@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.93.1: cluster 530 — Modes bought with a
+budget (2026-11-11).** [The milestone](milestones/edhrec-seasons-530.md): The
+spree cards and the Seasons carry out the modes chosen for them one after
+another, asking as each happens for the milled cards to keep, the cards to put
+onto the battlefield, the creature, the card type or the sacrifice it needs,
+and a Season is cast with up to five {P} of modes, a mode as often as the
+budget buys it. Top 3,000 2,868 → 2,875 executable, 5,666 → 5,673 served rows;
+top 5,000 4,581 → 4,590 and 9,271 → 9,280. 18,110 passing tests plus one
+expected failure across 1,092 files; the browser drive and a four-seat
+Practice game (195 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 531.
+
 **Development checkpoint after 0.93.1: cluster 529 — Twenty-sided tables
 (2026-11-11).** [The milestone](milestones/edhrec-tables-529.md): Delina, Wild
 Mage copies a creature once per roll and asks whether to roll again, the

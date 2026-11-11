@@ -15,6 +15,7 @@
 // destroys, copies or doubles it.
 import { liveEmblems } from './artifactEmblem';
 import { matchTriggeredAbilities } from './abilityTriggers';
+import { opponentsOf } from './seats';
 
 const clean = s => String(s || '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").trim();
 
@@ -67,6 +68,14 @@ export const quotedEmblemTriggersFor = (state, event, build, catalogEntry) => {
   const items = [];
   for (const emblem of liveEmblems(state).filter(e => e.kind === 'quoted' && e.text)) {
     const card = quotedEmblemCard(emblem);
+    // EDHREC cluster 530 — a trigger bound to one player (Great Train Heist's
+    // "to that player"): only combat damage dealt to that seat — the event's
+    // defender, or the dealer's one opponent where an older event names none.
+    if (emblem.targetSeat) {
+      const others = event.payload?.defender ? [] : opponentsOf(state, event.controller);
+      const damaged = event.payload?.defender ?? (others.length === 1 ? others[0] : null);
+      if (event.type !== 'combatDamageToPlayer' || damaged !== emblem.targetSeat) continue;
+    }
     // The catalog's own observer first, as for a permanent: it reads the
     // qualifiers the matcher does not ("an instant or sorcery spell").
     if (typeof catalogEntry.observes === 'function' && !catalogEntry.observes(card, emblem.controller, event, state)) continue;

@@ -15,7 +15,7 @@ import { loyaltyXAtom } from '../engine/loyaltyX';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import {activationRestrictionError} from '../engine/namedActivations';
 import { attackOptionsFor } from '../engine/attackers';
-import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, sequencedSpellTargetSpecs, castableFromExile, graveyardVariableSpec, graveyardCastOption, validateAdditionalCastPayment } from '../engine/abilities';
+import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalBudgetLegal, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, sequencedSpellTargetSpecs, castableFromExile, graveyardVariableSpec, graveyardCastOption, validateAdditionalCastPayment } from '../engine/abilities';
 import { modalSelectionLegal } from '../engine/modalTargets';
 import { fixedTargetSelection } from '../engine/fixedTargets';
 import { graveyardVariableSelection } from '../engine/graveyardVariable';
@@ -585,6 +585,10 @@ export const validateAiAction = (state, action) => {
         const { min, max } = modalChoiceRange(modal, state, 'ai');
         if (modes.length < min || modes.length > max) {
           return { ok: false, reason: `CAST_SPELL: "${card.name}" allows ${min}–${max} mode(s), got ${modes.length}.`, action };
+        }
+        // EDHREC cluster 530 — a budget of modes (the Seasons' five {P}).
+        if (!modalBudgetLegal(modal, modes)) {
+          return { ok: false, reason: `CAST_SPELL: "${card.name}" allows modes worth at most ${modal.budget} {P} in all.`, action };
         }
         const specs = modalTargetSpecs(card) || [];
         if (specs.some(spec => spec?.max !== undefined)) {
@@ -1350,6 +1354,11 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      the game" (EDHREC cluster 529): the same-object watch and the
       //                      delayed trigger's controller are engine-owned
       //   EMIT_ATOMS_LIVE    a compiled ability's own atoms, re-read after its token (EDHREC cluster 168)
+      //   CHOSEN_MODE        a chosen mode of a sequenced modal spell, read as its turn comes (EDHREC cluster 530)
+      //   MODE_PICK          a mode's choice of cards or of a permanent (EDHREC cluster 530): the engine asks the human
+      //   MODE_MILL_PICK     a mode's mill and its pick among the milled cards (EDHREC cluster 530)
+      //   MODE_TYPE_DESTROY  a mode's chosen card type and its sweep (EDHREC cluster 530): the engine asks the human
+      //   MODE_EACH_SACRIFICE a mode's sacrifice by each player (EDHREC cluster 530): each choice is its player's
       //   ATTACH_TO_NEWEST_TOKEN living weapon's attachment to the Germ it just made (EDHREC cluster 171)
       //   GRANT_UNCOUNTERABLE_THIS_TURN a compiled atom's turn shield (EDHREC cluster 174)
       //   GRANT_TOKEN_MULTIPLIER_THIS_TURN a compiled atom's turn doubler (EDHREC cluster 385)

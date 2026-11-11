@@ -121,7 +121,8 @@ import { umbraArmorFor, umbraSaved } from './umbraArmor';
 import { endBestow } from './bestow';
 import {deathDestination,deathExileCard} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount, toMutations, GRANTABLE_KEYWORDS } from './abilities';
+import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount, toMutations, GRANTABLE_KEYWORDS, modalMutations, sacrificePool } from './abilities';
+import { modePickPool, modePickLegal, modePickPolicy, modePickNone, modePickPrompt, modeTypePolicy, modeSacrificePolicy } from './modeSteps';
 import { policySearchPicks, searchPlacementOf } from './searchPolicy';
 import { searchLimitOf, searchableCards, searchLimitLine, searchAgentOf, agentPermission, agentExileLine, agentDeclineLine } from './searchHosers';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
@@ -3702,6 +3703,130 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           updated = { ...updated, logHistory: [] };
           break;
         }
+        // EDHREC cluster 530 — a chosen mode of a sequenced modal spell, carried
+        // out in its turn (CR 700.2, 608.2c): its atoms are read against the
+        // board as the modes before it left it and applied through this same
+        // applier, so a step that asks parks the modes after it — and the
+        // spell's own disposal — behind its question (the 'modeStep' resumer).
+        case 'CHOSEN_MODE': {
+          const who = mut.controller || controller, aimed = mut.targetCardIds ?? mut.targetId;
+          const live = modalMutations({ kind: 'modal', sequence: true, modes: [{ effects: mut.effects || [], text: mut.text || '' }] }, [0],
+            { controller: who, sourceCard: mut.sourceCard || null, state: updated, policySearch: true, askSearch: true,
+              ...(mut.searchPolicyFilter ? { searchPolicyFilter: mut.searchPolicyFilter } : {}) },
+            aimed != null ? { 0: aimed } : null);
+          if (!live.length) break;
+          const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+          updated = applyMutations(withLogs, live, who, { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
+        // EDHREC cluster 530 — a mode's choice of cards (engine/modeSteps.js):
+        // up to N from its controller's hand or graveyard, put where the mode
+        // says, or one of its permanents, which the mode's effects then apply
+        // to. A human with a choice to make is asked (the 'modeStep' resumer,
+        // the rest of the batch parked behind the question); an engine seat
+        // picks by policy. Nothing to choose from is said and is no question.
+        case 'MODE_PICK': {
+          const who = asSeat(mut.controller || controller, 'ai'), name = mut.sourceName || resolvingCard?.name || 'Effect';
+          const pool = modePickPool(updated, who, mut);
+          if (!pool.length) { logs.push(`"${name}": ${labelFor(who)} has ${modePickNone(mut)}.`); break; }
+          const answered = Array.isArray(mut.chosenIds) ? pool.filter(c => mut.chosenIds.includes(c.instanceId)) : null;
+          let picks = answered && answered.length === mut.chosenIds.length && modePickLegal(answered, mut, pool.length) ? answered : null;
+          // One permanent to choose and one that fits: no choice to ask about.
+          const forced = (mut.min || 0) >= 1 && pool.length <= (mut.min || 0);
+          if (!picks && !forced && !mut.byPolicy && !ctx.answerByPolicy && seatIsHuman(updated, who) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            const max = Math.min(mut.max, pool.length);
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', cards: pool, min: Math.min(mut.min || 0, pool.length), max,
+              controller: who, who, audience: who, sourceCardName: name, choiceLabel: mut.from === 'battlefield' ? 'choose a permanent' : 'choose cards',
+              prompt: modePickPrompt(name, mut, max), resumeKey: 'modeStep', remainingSeats: [], answers: [],
+              payload: { controller: who, mutation: { ...mut }, stage: generateInstanceId('modeStep'), continuations: [], previousStack: state.stack || [], sourceName: name } };
+            break;
+          }
+          if (!picks) picks = forced ? pool : modePickPolicy(updated, who, pool, mut);
+          const deferred = { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true };
+          if (!picks.length) { logs.push(`"${name}": ${labelFor(who)} chooses no card.`); break; }
+          // The moves say where each card goes; a chosen permanent is named here.
+          if (mut.from === 'battlefield') logs.push(`"${name}": ${labelFor(who)} chooses ${picks.map(c => `"${c.name}"`).join(' and ')}.`);
+          const then = mut.from === 'battlefield'
+            ? picks.flatMap(c => toMutations({ effects: mut.effects || [] }, { controller: who, sourceCard: mut.sourceCard || null, state: updated, targetId: c.instanceId, subject: c }))
+            : picks.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: mut.to, controller: who }));
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, then, who, deferred);
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
+        // EDHREC cluster 530 — "Mill four cards. You may put up to two creature
+        // and/or land cards from among the milled cards into your hand."
+        // (Smuggler's Surprise): the cards this mill put into the graveyard are
+        // the ones the pick may take.
+        case 'MODE_MILL_PICK': {
+          const who = asSeat(mut.controller || controller, 'ai'), graveKey = zoneKey(who, 'Graveyard');
+          const had = new Set((updated[graveKey] || []).map(c => c.instanceId));
+          const deferred = { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true };
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, [{ type: 'MILL', controller: who, amount: mut.amount }], who, deferred);
+          const milled = (updated[graveKey] || []).filter(c => !had.has(c.instanceId)).map(c => c.instanceId);
+          updated = applyMutations(updated, [{ type: 'MODE_PICK', controller: who, from: 'graveyard', to: 'hand', types: mut.types, min: 0, max: mut.max, among: milled,
+            sourceName: mut.sourceName || resolvingCard?.name || null }], who, deferred);
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
+        // EDHREC cluster 530 — "Choose artifact or enchantment. Destroy all
+        // permanents of the chosen type." (Season of Gathering): a human names
+        // the type, an engine seat the one that costs its opponents most.
+        case 'MODE_TYPE_DESTROY': {
+          const who = asSeat(mut.controller || controller, 'ai'), name = mut.sourceName || resolvingCard?.name || 'Effect';
+          const options = mut.options || [];
+          let type = options.includes(mut.chosenType) ? mut.chosenType : null;
+          if (!type && !mut.byPolicy && !ctx.answerByPolicy && seatIsHuman(updated, who) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'options', controller: who, who, audience: who, sourceCardName: name,
+              choiceLabel: 'card type', choiceNote: `"${name}": destroy all permanents of the chosen type.`,
+              labels: options.map(t => `${t[0].toUpperCase()}${t.slice(1)}`), min: 1, max: 1, resumeKey: 'modeStep', remainingSeats: [], answers: [],
+              payload: { controller: who, mutation: { ...mut }, stage: generateInstanceId('modeStep'), continuations: [], previousStack: state.stack || [], sourceName: name } };
+            break;
+          }
+          if (!type) type = modeTypePolicy(updated, who, options);
+          if (!type) break;
+          logs.push(`"${name}": ${labelFor(who)} chooses ${type}.`);
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, [{ type: 'DESTROY_ALL', filter: { types: [type], side: 'both' }, exile: false }], who,
+            { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
+        // EDHREC cluster 530 — "Each player sacrifices a creature of their
+        // choice." (Season of Loss) as one step of several: the players choose
+        // in turn order (CR 101.4) — a human with more than one creature is
+        // asked, the picks made so far riding the question — and the chosen
+        // creatures are sacrificed at once.
+        case 'MODE_EACH_SACRIFICE': {
+          const who = asSeat(mut.controller || controller, 'ai'), name = mut.sourceName || resolvingCard?.name || 'Effect';
+          const statics = computeStatics(updated), picks = [...(mut.picks || [])];
+          let asked = false;
+          for (const seat of apnapOrder(updated)) {
+            if (picks.some(p => p.seat === seat)) continue;
+            const pool = sacrificePool(updated[zoneKey(seat, 'Battlefield')], mut.filter || 'creature', { staticsMap: statics });
+            if (!pool.length) continue;
+            if (pool.length > 1 && !ctx.answerByPolicy && seatIsHuman(updated, seat) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+              updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', cards: pool, min: 1, max: 1,
+                controller: seat, who: seat, audience: seat, sourceCardName: name, choiceLabel: 'sacrifice a creature',
+                prompt: `"${name}": each player sacrifices a creature of their choice — choose yours.`, resumeKey: 'modeStep', remainingSeats: [], answers: [],
+                payload: { controller: seat, mutation: { ...mut, picks }, stage: generateInstanceId('modeStep'), continuations: [], previousStack: state.stack || [], sourceName: name } };
+              asked = true;
+              break;
+            }
+            picks.push({ seat, cardId: (pool.length === 1 ? pool[0] : modeSacrificePolicy(updated, pool)).instanceId });
+          }
+          if (asked) break;
+          const going = picks.filter(p => (updated[zoneKey(p.seat, 'Battlefield')] || []).some(c => c.instanceId === p.cardId));
+          if (!going.length) { logs.push(`"${name}": no player has a creature to sacrifice.`); break; }
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, going.map(p => ({ type: 'MOVE_CARD', cardId: p.cardId, to: 'graveyard', sacrifice: true })), who,
+            { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
         case 'CONDITIONAL': {
           const who = mut.controller || controller;
           const live = allOf(updated, 'Battlefield').find(c => c.instanceId === mut.sourceCardId) ||
@@ -6226,7 +6351,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // (the 'librarySearchChoice' resumer, the rest of the batch parked
           // behind it); an engine seat picks by policy.
           const amount = Math.max(1, Number(mut.amount) || 1);
-          if (mut.ask && !mut.chosenIds && !agent && legal.length && seatIsHuman(updated, seat) &&
+          if (mut.ask && !mut.chosenIds && !agent && legal.length && seatIsHuman(updated, seat) && !ctx.answerByPolicy &&
               !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
             const name = mut.sourceName || resolvingCard?.name || 'Search';
             // EDHREC cluster 346 — "a card", with no quality to miss, must be found (CR 701.19b; Scheming Symmetry).
@@ -6239,7 +6364,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             logs.push(`${labelFor(seat)} looks through their library ("${name}").`);
             break;
           }
-          const picks = mut.chosenIds ? legal.filter(c => mut.chosenIds.includes(c.instanceId)).slice(0, amount) : policySearchPicks(updated, seat, legal, mut);
+          // EDHREC cluster 530 — an engine seat's find for a later mode of the
+          // same spell (Lively Dirge: a creature card its return can bring back).
+          const wanted = mut.policyFilter ? legal.filter(c => matchesSearchFilter(c, mut.policyFilter, computeStatics(updated))) : [];
+          const picks = mut.chosenIds ? legal.filter(c => mut.chosenIds.includes(c.instanceId)).slice(0, amount) : policySearchPicks(updated, seat, wanted.length ? wanted : legal, mut);
           const pickedIds = new Set(picks.map(c => c.instanceId));
           const name = mut.sourceName ? `"${mut.sourceName}"` : 'the search';
           const searched = emitEvent({ ...updated, logHistory: [] }, { type: 'librarySearched', controller: seat }, ctx).state;
@@ -6464,8 +6592,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           updated = { ...updated, entryOrdinal: timestamp,
             emblems: [...(updated.emblems || []), { id: generateInstanceId('emblem'), controller: seat, kind: 'quoted', name, text, enteredAt: timestamp,
               // EDHREC cluster 462 — a delayed trigger for this turn (gameEngine clears it as the turn ends).
-              ...(mut.thisTurn ? { thisTurn: true } : {}) }] };
-          logs.push(`${labelFor(seat)} gets an emblem (${name}): "${text}"`);
+              ...(mut.thisTurn ? { thisTurn: true } : {}),
+              // EDHREC cluster 530 — the one player whose combat damage it watches (Great Train Heist).
+              ...(isSeatId(mut.targetSeat) ? { targetSeat: mut.targetSeat } : {}) }] };
+          logs.push(isSeatId(mut.targetSeat) ? `${labelFor(seat)} gets an emblem (${name}), for damage to ${labelFor(mut.targetSeat)}: "${text}"`
+            : `${labelFor(seat)} gets an emblem (${name}): "${text}"`);
           break;
         }
         // EDHREC cluster 252 — renown: the permanent becomes renowned (its own
@@ -8401,6 +8532,23 @@ registerResumer('librarySearchChoice', (request, ctx) => ({decide:()=>[], settle
   const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
   if (!Array.isArray(ids) || ids.length > (request.max ?? 1) || ids.length < (request.min ?? 0) || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
   const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenIds:ids}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 530 — the human's answer to a mode's step (the MODE_*
+// appliers): the cards picked, the type named, or the creature given up rides
+// the parked mutation back into the applier, which carries the step out — or
+// asks again when the answer is not one the mode allows — and the modes after
+// it follow. A seat that has left the game is answered for by policy.
+registerResumer('modeStep', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const answer = answers.at(-1)?.answer, data = request.payload, seat = request.controller, mut = data.mutation || {};
+  const merged = isEliminated(state, seat) ? {...mut, byPolicy:true}
+    : mut.type === 'MODE_TYPE_DESTROY' ? (Number.isInteger(answer) && (mut.options || [])[answer] ? {...mut, chosenType:mut.options[answer]} : null)
+    : !Array.isArray(answer) ? null
+    : mut.type === 'MODE_EACH_SACRIFICE' ? (answer.length === 1 ? {...mut, picks:[...(mut.picks || []), {seat, cardId:answer[0]}]} : null)
+    : {...mut, chosenIds:answer};
+  if (!merged) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[merged],mut.controller || seat,
     {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return finishProliferateChoice(next, request, data, ctx);
 }}));

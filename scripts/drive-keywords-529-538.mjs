@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster529';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529'] });
+const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -162,6 +162,214 @@ try {
         ['ai', { controller: 'player', owner: 'ai', sourceName: 'The Deck of Many Things' }, ['Lightning Bolt'], true], "AI's Wurm under the human's control, watched");
     } finally { await die(null); }
     console.log("PASS 529d: The Deck of Many Things — with an empty hand the die shows 20; the human is offered every creature card in a graveyard, takes AI's Craw Wurm, and it enters under their control: when it dies, AI loses the game.");
+  }
+
+  // 530a — Great Train Heist: the human pays for all three spree modes in
+  // their first main phase and is offered only the opponents for the third;
+  // their tapped creatures untap and get +1/+0 and first strike, no combat is
+  // added outside combat, and the Treasure trigger watches AI for the turn.
+  // Cast again in their combat phase for the untap alone, an additional combat
+  // phase is created.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Great Train Heist'], battlefield: [{ name: 'Grizzly Bears', tapped: true }, { name: 'Hill Giant', tapped: true }], mana: { R: 3, C: 4 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    await t.act("cast('Great Train Heist')");
+    await t.progress(`p?.kind==='castModalChoice'`, '530a: the spree modes');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Spree: each chosen mode adds its own cost — mode 1 \{2\}\{R\}, mode 2 \{2\}, mode 3 \{R\}/, 'the spree costs are shown');
+    await shot('530-seasons');
+    await t.act('chooseModes(0,1,2)');
+    await t.progress(`p?.kind==='zoneTarget'`, '530a: the opponent picker');
+    assert.deepEqual([...(await t.prompt()).candidates].sort(), ['AI', 'AI2', 'AI3'], 'only opponents are offered');
+    await t.act("zoneTarget('AI')");
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Great Train Heist')`, '530a: the Heist resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => [c.name, !!c.tapped, c.tempPower || 0, (c.tempKeywordGrants || []).map(g => g.keyword)]), (s.extraCombats || []).length,
+      (s.emblems || []).map(e => [e.controller, e.targetSeat, !!e.thisTurn]), Object.values(s.playerManaPool).reduce((n, v) => n + v, 0)],
+    [[['Grizzly Bears', false, 1, ['first strike']], ['Hill Giant', false, 1, ['first strike']]], 0, [['player', 'ai', true]], 0], 'untapped, pumped, the trigger bound to AI, {2}{R}{R}{R}{2} paid, no combat added in a main phase');
+
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Great Train Heist'], battlefield: [{ name: 'Grizzly Bears', tapped: true }], mana: { R: 2, C: 2 }, library: Array(8).fill('Plains') }, { phase: 'beginCombat' });
+    await t.act("cast('Great Train Heist')");
+    await t.progress(`p?.kind==='castModalChoice'`, '530a: the modes, in combat');
+    await t.act('chooseModes(0)');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Great Train Heist')`, '530a: the untap in combat');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => !!c.tapped), (s.extraCombats || []).map(g => [g.after, g.controller])], [[false], [['combat', 'player']]], 'an additional combat phase follows this one');
+    console.log('PASS 530a: Great Train Heist — the human pays for all three modes and names AI (only opponents are offered): the tapped creatures untap with +1/+0 and first strike and the Treasure trigger watches AI this turn; cast in their combat phase for the untap, an additional combat phase is created.');
+  }
+
+  // 530b — Smuggler's Surprise: all three modes. The human mills four, is
+  // offered only the creature and land cards among them and takes Colossal
+  // Dreadmaw and Forest; is then offered the creature cards in hand and puts
+  // the Dreadmaw and Grizzly Bears onto the battlefield; only the Dreadmaw
+  // (power 6) gains hexproof and indestructible.
+  {
+    const pick = async (...names) => {
+      const cards = (await t.prompt()).cards, used = new Set();
+      for (const name of names) { const hit = cards.find(c => c.name === name && !used.has(c.instanceId)); used.add(hit.instanceId); await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(hit.instanceId)}).click();`); }
+      await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ["Smuggler's Surprise", 'Craw Wurm', 'Grizzly Bears'], battlefield: ['Wind Drake'], mana: { G: 2, C: 7 },
+      library: ['Forest', 'Lightning Bolt', 'Llanowar Elves', 'Colossal Dreadmaw', ...Array(6).fill('Plains')] }, { phase: 'main1' });
+    await t.act(`cast(${JSON.stringify("Smuggler's Surprise")})`);
+    await t.progress(`p?.kind==='castModalChoice'`, '530b: the spree modes');
+    await t.act('chooseModes(0,1,2)');
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='modeStep'`, '530b: the milled cards');
+    let p = await t.prompt();
+    assert.deepEqual([p.cards.map(c => c.name).sort(), p.min, p.max], [['Colossal Dreadmaw', 'Forest', 'Llanowar Elves'], 0, 2], 'the creature and land cards among the four milled, up to two');
+    await pick('Colossal Dreadmaw', 'Forest');
+    await t.progress(`p?.kind==='resolutionChoice'&&p.cards.some(c=>c.name==='Craw Wurm')`, '530b: the hand');
+    p = await t.prompt();
+    assert.deepEqual([p.cards.map(c => c.name).sort(), p.max], [['Colossal Dreadmaw', 'Craw Wurm', 'Grizzly Bears'], 2], 'the creature cards in hand, the Dreadmaw just taken among them');
+    await pick('Colossal Dreadmaw', 'Grizzly Bears');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==="Smuggler's Surprise")`, '530b: the Surprise resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => [c.name, (c.tempKeywordGrants || []).map(g => g.keyword)]), s.playerHand.map(c => c.name).sort(), s.playerGraveyard.map(c => c.name).sort()],
+      [[['Wind Drake', []], ['Grizzly Bears', []], ['Colossal Dreadmaw', ['hexproof', 'indestructible']]], ['Craw Wurm', 'Forest'], ['Lightning Bolt', 'Llanowar Elves', "Smuggler's Surprise"]],
+      'the Dreadmaw and the Bears enter; only power 4 or greater is protected');
+    console.log("PASS 530b: Smuggler's Surprise — the human mills four and takes Colossal Dreadmaw and Forest from among them, puts the Dreadmaw and Grizzly Bears from hand onto the battlefield, and only the Dreadmaw gains hexproof and indestructible.");
+  }
+
+  // 530c — Lively Dirge: both modes. The human searches their library and
+  // puts Llanowar Elves into their graveyard, then is offered the creature
+  // cards of mana value 4 or less there; Grizzly Bears and Wind Drake total 5
+  // and are asked again; Wind Drake and the Elves return.
+  {
+    const pick = async (...names) => {
+      const cards = (await t.prompt()).cards;
+      for (const name of names) await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(cards.find(c => c.name === name).instanceId)}).click();`);
+      await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Lively Dirge'], battlefield: [], graveyard: ['Grizzly Bears', 'Wind Drake', 'Opt'], mana: { B: 1, C: 4 },
+      library: ['Forest', 'Craw Wurm', 'Llanowar Elves', 'Lightning Bolt', ...Array(4).fill('Plains')] }, { phase: 'main1' });
+    await t.act("cast('Lively Dirge')");
+    await t.progress(`p?.kind==='castModalChoice'`, '530c: the spree modes');
+    await t.act('chooseModes(0,1)');
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='librarySearchChoice'`, '530c: the search');
+    let p = await t.prompt();
+    assert.deepEqual([p.cards.length, p.min, p.max], [8, 1, 1], 'any card of the library, and one must be found');
+    await pick('Llanowar Elves');
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='modeStep'`, '530c: the return');
+    p = await t.prompt();
+    assert.deepEqual([p.cards.map(c => c.name).sort(), p.max], [['Grizzly Bears', 'Llanowar Elves', 'Wind Drake'], 2], 'creature cards of mana value 4 or less, the Elves just found among them');
+    const firstStage = p.payload.stage;
+    await pick('Grizzly Bears', 'Wind Drake');
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='modeStep'&&p.payload.stage!==${JSON.stringify(firstStage)}`, '530c: asked again');
+    s = await t.raw();
+    assert.deepEqual(s.playerBattlefield.map(c => c.name), [], 'a total of 5 is refused: nothing returned');
+    await pick('Wind Drake', 'Llanowar Elves');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Lively Dirge')`, '530c: the Dirge resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => c.name).sort(), s.playerGraveyard.map(c => c.name).sort(), s.playerLibrary.length], [['Llanowar Elves', 'Wind Drake'], ['Grizzly Bears', 'Lively Dirge', 'Opt'], 7], 'the Drake and the Elves return');
+    console.log('PASS 530c: Lively Dirge — the human searches Llanowar Elves into their graveyard, is refused Grizzly Bears with Wind Drake (total mana value 5) and asked again, and returns Wind Drake and the Elves to the battlefield.');
+  }
+
+  // 530d — Final Showdown: all three modes. Asked which creature gains
+  // indestructible, the human keeps Grizzly Bears; Serra Angel and AI's Craw
+  // Wurm are destroyed, and AI's Darksteel Myr with them, its own
+  // indestructible lost with its abilities.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Final Showdown'], battlefield: ['Grizzly Bears', 'Serra Angel', 'Sol Ring'], mana: { W: 3, C: 5 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Craw Wurm', 'Darksteel Myr'] } });
+    await t.act("cast('Final Showdown')");
+    await t.progress(`p?.kind==='castModalChoice'`, '530d: the spree modes');
+    await t.act('chooseModes(0,1,2)');
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='modeStep'`, '530d: the creature');
+    const p = await t.prompt();
+    s = await t.raw();
+    assert.deepEqual([p.cards.map(c => c.name), p.min, p.max, s.aiBattlefield.map(c => c.name)], [['Grizzly Bears', 'Serra Angel'], 1, 1, ['Craw Wurm', 'Darksteel Myr']], 'one of their creatures, and nothing destroyed yet');
+    await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(p.cards[0].instanceId)}).click();`);
+    await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Final Showdown')`, '530d: the Showdown resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => c.name), s.playerGraveyard.map(c => c.name).sort(), s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name).sort()],
+      [['Grizzly Bears', 'Sol Ring'], ['Final Showdown', 'Serra Angel'], [], ['Craw Wurm', 'Darksteel Myr']], 'only the chosen Bears survive');
+    console.log("PASS 530d: Final Showdown — asked which creature gains indestructible, the human keeps Grizzly Bears; Serra Angel, AI's Craw Wurm and its Darksteel Myr, which lost its own indestructible, are destroyed.");
+  }
+
+  // 530e — Season of Gathering: the budget picker. One {P}, one {P}{P}, and
+  // the {P}{P}{P} mode can no longer be added; two more {P} spend the five.
+  // The human puts three counters, one creature asked for each, then names
+  // enchantment: AI's Glorious Anthem is destroyed, the Sol Rings stay.
+  {
+    const row = (index, sign) => t.cdp.evaluate(`const b=document.querySelector('[data-cm-budget-row="${index}"] button[aria-label^="${sign > 0 ? 'Add' : 'Remove'}"]');if(b.disabled)return false;b.click();return true;`);
+    const creature = async name => {
+      await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='modeStep'&&p.choiceKind==='cards'`, '530e: a creature');
+      const p = await t.prompt();
+      await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(p.cards.find(c => c.name === name).instanceId)}).click();`);
+      await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+      await t.cdp.until(`return window.__chuckle.state.pendingResolutionChoice?.payload?.stage!==${JSON.stringify(p.payload.stage)};`, 10000, '530e: the next question');
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Season of Gathering'], battlefield: ['Grizzly Bears', 'Hill Giant', 'Sol Ring'], mana: { G: 2, C: 4 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Glorious Anthem', 'Sol Ring'] } });
+    await t.act("cast('Season of Gathering')");
+    await t.progress(`p?.kind==='castModalChoice'`, '530e: the budget');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Choose modes worth up to 5 \{P\}/, 'the budget is stated');
+    assert.deepEqual([await row(0, 1), await row(1, 1), await row(2, 1), await row(0, 1), await row(0, 1), await row(0, 1)], [true, true, false, true, true, false], 'five {P}: the {P}{P}{P} mode no longer fits, nor a sixth {P}');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Continue \(5 \/ 5 \{P\}\)/, 'five of five spent');
+    await t.cdp.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b=>/^Continue/.test(b.textContent)).click();`);
+    await creature('Grizzly Bears'); await creature('Grizzly Bears'); await creature('Hill Giant');
+    await t.progress(`p?.kind==='resolutionChoice'&&p.choiceKind==='options'`, '530e: the type');
+    assert.deepEqual((await t.prompt()).labels, ['Artifact', 'Enchantment'], 'artifact or enchantment');
+    await t.cdp.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.trim()==='Enchantment').click();`);
+    await t.cdp.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b=>/^Resolve/.test(b.textContent)).click();`);
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Season of Gathering')`, '530e: the Season resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => [c.name, c.counters?.['+1/+1'] || 0]), s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name), s.stack.at(-1) ?? null],
+      [[['Grizzly Bears', 2], ['Hill Giant', 1], ['Sol Ring', 0]], ['Sol Ring'], ['Glorious Anthem'], null], 'three counters where they were put; the enchantment destroyed');
+    assert.deepEqual(s.playerBattlefield.slice(0, 2).map(c => [...new Set((c.tempKeywordGrants || []).map(g => g.keyword))]), [['vigilance', 'trample'], ['vigilance', 'trample']], 'vigilance and trample for the turn');
+    console.log("PASS 530e: Season of Gathering — the budget picker takes {P} three times and {P}{P} once and refuses more; the human puts two counters on Grizzly Bears and one on Hill Giant, each asked in turn, then names enchantment and AI's Glorious Anthem is destroyed.");
+  }
+
+  // 530f — Season of the Burrow: {P}{P} and {P}{P}{P}. The human aims the
+  // exile at AI's Craw Wurm on the battlefield and the return at Llanowar
+  // Elves in their own graveyard (the Craw Wurm there costs too much to be
+  // offered); AI draws for its exiled Wurm and the Elves return with an
+  // indestructible counter.
+  {
+    const row = index => t.cdp.evaluate(`document.querySelector('[data-cm-budget-row="${index}"] button[aria-label^="Add"]').click();`);
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Season of the Burrow'], battlefield: [], graveyard: ['Llanowar Elves', 'Craw Wurm'], mana: { W: 2, C: 3 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Craw Wurm', 'Forest'] } });
+    const aiHand = (await t.raw()).aiHand.length;
+    await t.act("cast('Season of the Burrow')");
+    await t.progress(`p?.kind==='castModalChoice'`, '530f: the budget');
+    await row(1); await row(2);
+    await t.cdp.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b=>/^Continue/.test(b.textContent)).click();`);
+    await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, '530f: the permanent to exile');
+    await t.act("target('Craw Wurm','ai')");
+    await t.progress(`p?.kind==='zoneTarget'`, '530f: the card to return');
+    assert.deepEqual((await t.prompt()).candidates, ['Llanowar Elves'], 'only the permanent card of mana value 3 or less');
+    await t.act("zoneTarget('Llanowar Elves')");
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Season of the Burrow')`, '530f: the Season resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => [c.name, c.counters?.indestructible || 0]), s.aiExile.map(c => c.name), s.aiBattlefield.map(c => c.name), s.aiHand.length - aiHand, s.playerGraveyard.map(c => c.name).sort()],
+      [[['Llanowar Elves', 1]], ['Craw Wurm'], ['Forest'], 1, ['Craw Wurm', 'Season of the Burrow']], 'the Wurm exiled and a card for AI; the Elves back with the counter');
+    console.log("PASS 530f: Season of the Burrow — {P}{P} and {P}{P}{P}: the human exiles AI's Craw Wurm, AI draws a card, and Llanowar Elves (the only card of mana value 3 or less offered) returns from the graveyard with an indestructible counter.");
+  }
+
+  // 530g — Season of Loss, AI's, on the stack: as each player sacrifices a
+  // creature the human, with two, is asked which and gives up Grizzly Bears;
+  // AI gives up its own. The next sacrifice takes the Craw Wurm unasked.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Grizzly Bears', 'Craw Wurm'], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'main1', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: ['Hill Giant'] }, stack: [{ card: 'Season of Loss', controller: 'ai' }] });
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='modeStep'`, '530g: the sacrifice');
+    const p = await t.prompt();
+    s = await t.raw();
+    assert.deepEqual([p.cards.map(c => c.name), p.who, p.min, p.max, s.aiBattlefield.map(c => c.name)], [['Grizzly Bears', 'Craw Wurm'], 'player', 1, 1, ['Hill Giant']], 'the human chooses among their own; AI has sacrificed nothing yet');
+    await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(p.cards[0].instanceId)}).click();`);
+    await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+    await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Season of Loss')`, '530g: the Season resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => c.name), s.playerGraveyard.map(c => c.name), s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name).sort()],
+      [[], ['Grizzly Bears', 'Craw Wurm'], [], ['Hill Giant', 'Season of Loss']], 'Bears first, as chosen; then the Wurm, the only creature left');
+    console.log("PASS 530g: Season of Loss — AI's, as it resolves the human is asked which of their two creatures to sacrifice and gives up Grizzly Bears while AI gives up its Hill Giant; the next round takes the Craw Wurm unasked.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

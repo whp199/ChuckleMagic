@@ -219,7 +219,7 @@ import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
   toMutations, evaluateCondition, resolveXAmount, enchantedAttackReward, soleAmountGate, soleTargetPlayersEach, spellTargetPlayersEach, soleNumberThenDraw, modeNumberThenDraw, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
-  soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs, modeSlotSpec,
+  soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs, modeSlotSpec, sequencedModeMutations, modalBudgetLegal,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, chosenColorProtectionWithRiders, soleMassChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
   soleKeepSacrifice, ownSacrificeThenDrawShape, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, edictThenTokenShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
@@ -7693,6 +7693,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           if (legal.length || (!chosen.length && spec.min === 0)) live.push(i);
           else droppedTexts.push(modal.modes[i]?.text || `mode ${i + 1}`);
         });
+        // EDHREC cluster 530 — a modal whose chosen modes are carried out one
+        // after another (a mode that chooses as it happens, or a budget of
+        // modes): each is one CHOSEN_MODE, in printed order (CR 700.2), which
+        // the applier reads against the board the modes before it left (CR
+        // 608.2c). A step that asks a human parks the rest behind its
+        // question; the spell is put away after its last mode.
+        if (modal.sequence) {
+          const popped = popStack(state);
+          const next = applyMutations({ ...popped, logHistory: [...popped.logHistory,
+            ...droppedTexts.map(t => `[Fizzle] "${card.name}" mode “${t}” loses its target and is skipped.`)] },
+          sequencedModeMutations(modal, live, { controller, sourceCard: card }, targetsByMode), controller,
+          { ...ctx, resolvingCard: card, forceStackTriggers: true, deferTriggerAnnouncement: true });
+          return { handled: true, state: next.pendingResolutionChoice ? next : orderNewControllerTriggers(orderSimultaneousTriggers(next, popped.stack), popped.stack) };
+        }
         const decision = resolveOpponentImpulseChoice(state,item,modal,live,targetsByMode,ctx);
         if (decision.handled) return decision;
         // EDHREC cluster 135 — a search mode (Thirsting Roots, Insatiable
@@ -7734,6 +7748,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
               type: 'modal',
               sourceCardName: card.name,
               min, max,
+              // EDHREC cluster 530 — a budget of modes rides the question.
+              ...(modal.budget ? { budget: { total: modal.budget, prices: modal.modes.map(m => m.price), groups: modal.modes.map(m => m.repeatOf) } } : {}),
               modes: modal.modes.map(m => m.text)
             }]
           };
@@ -7755,6 +7771,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const targetsByMode = {};
         for (let i = 0; i < modal.modes.length && chosen.length < max; i++) {
           const spec = specs[i];
+          // EDHREC cluster 530 — never past a budget of modes.
+          if (!modalBudgetLegal(modal, [...chosen, i])) continue;
           if (spec) {
             const modalStatics = computeStatics(state);
             let target = null;
@@ -7774,7 +7792,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             if (muts.length > 0) chosen.push(i);
           }
         }
-        const mutations = modalMutations(modal, chosen,
+        // EDHREC cluster 530 — a sequenced modal's modes one after another, here too.
+        const mutations = modal.sequence ? sequencedModeMutations(modal, chosen, { controller, sourceCard: card }, targetsByMode) : modalMutations(modal, chosen,
           { controller, sourceCard: card, targetId: null, state, policySearch: true }, targetsByMode);
         const popped = popStack(state);
         const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: card });

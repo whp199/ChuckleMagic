@@ -139,7 +139,7 @@ import CostChoiceModal from './CostChoiceModal';
 import AdditionalCastCostModal from './AdditionalCastCostModal';
 import CardNameChoiceModal from './CardNameChoiceModal';
 import { namedActivationLockError, withoutActivationLocks } from '../engine/namedActivations';
-import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
+import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost, modalBudgetLegal, sequencedModeMutations } from '../engine/abilities';
 import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCostSpellTargetSpec, castTapSelection, escalateTapCost } from '../engine/abilities';
 import { pushPaidSpellToStack } from '../engine/castPayment';
 import { meetsDiscardUnless, discardUnlessLabel, discardUnlessAnswerOk } from '../engine/discardUnless';
@@ -6015,6 +6015,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       executeCastSpell(pending.card, pending.isKicked, side, pending.addlChoice);
       return;
     }
+    // EDHREC cluster 530 — a budget of modes is never overspent.
+    if (!modalBudgetLegal(soleModalClause(pending.card), selectedIndices || [])) return;
     setCastModalChoice(null);
     const chosenModes = selectedIndices || [];
     const specs = modalTargetSpecs(pending.card) || [];
@@ -6495,8 +6497,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     setGameState(prev => {
       const modal = soleModalClause(pending.card);
-      if (!modal) return prev;
-      const mutations = modalMutations(modal, selectedIndices, {
+      if (!modal || !modalBudgetLegal(modal, selectedIndices)) return prev;
+      // EDHREC cluster 530 — a sequenced modal's modes one after another.
+      const mutations = modal.sequence ? sequencedModeMutations(modal, selectedIndices, { controller: 'player', sourceCard: pending.card }) : modalMutations(modal, selectedIndices, {
         controller: 'player', sourceCard: pending.card,
         targetId: pending.item?.targetCardId || null, state: prev
       });
@@ -7734,6 +7737,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           setCastModalChoice({
             card, isKicked,
             modes: modal.modes.map(m => m.text), min, max,
+            // EDHREC cluster 530 — a Season's budget of modes: each entry's
+            // price in {P} and the printed mode it is a copy of.
+            ...(modal.budget ? { budget: { total: modal.budget, prices: modal.modes.map(m => m.price), groups: modal.modes.map(m => m.repeatOf) } } : {}),
             sourceCardName: card.name
           });
           return;
@@ -9091,6 +9097,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           setModalChoice({
             card, item: itemToResolve, newStack: live.stack.filter(s => s.instanceId !== itemToResolve.instanceId),
             modes: request.modes, min: request.min, max: request.max,
+            // EDHREC cluster 530 — a budget of modes, asked as it resolves
+            // only when the spell reached the stack without them.
+            ...(request.budget ? { budget: request.budget } : {}),
             // 0.6.2 G4 — a modal ABILITY answers back onto the STACK ITEM and
             // re-resolves, because a chosen mode may still need a target and
             // the ask-flow owns that question. A modal SPELL applies straight
@@ -14124,6 +14133,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           modes={modalChoice.modes}
           min={modalChoice.min}
           max={modalChoice.max}
+          budget={modalChoice.budget || null}
           onComplete={handleCompleteModalChoice}
         />
       )}
@@ -14140,6 +14150,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           max={castModalChoice.max}
           onComplete={handleCompleteCastModal}
           onCancel={() => setCastModalChoice(null)}
+          budget={castModalChoice.budget || null}
           confirmLabel="Continue"
           choiceNote={escalateTapCost(castModalChoice.card) ? 'Escalate: Tap one untapped creature you control for each mode beyond the first.'
             // EDHREC cluster 115 — the mana escalate and the spree's per-mode costs.

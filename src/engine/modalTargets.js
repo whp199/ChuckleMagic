@@ -1,4 +1,4 @@
-import { modalChoiceRange, modalTargetSpecs, soleModalClause, modeSlotSpec } from './abilities';
+import { modalChoiceRange, modalTargetSpecs, soleModalClause, modeSlotSpec, modalBudgetLegal } from './abilities';
 import { zoneTargetLegal } from './zoneTargets';
 import { computeStatics } from './statics';
 import { findPermanent, liveSeats, zoneKey } from './seats';
@@ -52,6 +52,8 @@ export const modalSelectionLegal = (state, card, controller, modes, ids, options
   const { min, max } = modalChoiceRange(modal, state, controller);
   if (modes.length < min || modes.length > max || new Set(modes).size !== modes.length ||
       modes.some(i => !Number.isInteger(i) || i < 0 || i >= modal.modes.length)) return false;
+  // EDHREC cluster 530 — a budget of modes (the Seasons' five {P}) is never overspent.
+  if (!modalBudgetLegal(modal, modes)) return false;
   const specs = modalTargetSpecs(card), targeted = modes.filter(i => specs[i]);
   const records = modalTargetRecords(card, modes, ids, options.modeTargets ?? null);
   if (!records || records.length !== ids.length || records.some((r, i) => !r || typeof r.targetId !== 'string' ||

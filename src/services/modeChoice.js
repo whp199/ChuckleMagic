@@ -116,8 +116,6 @@ const handLost = (state, after, seat) =>
  */
 export const modeVeto = (state, mutations, controller, ctx = {}) => {
   const none = { blank: false, selfHarm: false, reason: null };
-  const me = asSeat(controller, 'ai');
-  const opponents = opponentsOf(state, me);
   if (!Array.isArray(mutations) || mutations.length === 0) {
     return { blank: true, selfHarm: false, reason: 'emits nothing' };
   }
@@ -129,34 +127,51 @@ export const modeVeto = (state, mutations, controller, ctx = {}) => {
     return none;                       // unevaluable: behave exactly as before
   }
 
-  const asked = Boolean(after.pendingCardPick || after.pendingChoice || after.pendingDiscardRequest);
-  if (!boardChanged(state, after) && !asked) {
+  const trade = tradeOf(state, after, controller);
+  if (!trade.changed) {
     return { blank: true, selfHarm: false, reason: 'changes nothing on this board' };
   }
-
-  const mine = sideDelta(state[FIELD(me)], after[FIELD(me)]);
-  const theirs = seatsDelta(state, after, opponents);
-  const myLife = lifeLost(state, after, me);
-  const theirLife = opponents.reduce((n, o) => n + lifeLost(state, after, o), 0);
-  const myHandLost = handLost(state, after, me);
-  const theirHandLost = opponents.reduce((n, o) => n + handLost(state, after, o), 0);
-
-  const costToMe = mine.lostWorth + 0.25 * myLife + myHandLost;
-  const costToThem = theirs.lostWorth + 0.25 * theirLife + theirHandLost;
-
   // A card spent to break even is a card behind, so an EQUAL trade is refused
   // too — that is the Cleansing Nova case at its narrowest.
-  if (costToMe > 0 && costToMe >= costToThem) {
-    return { blank: false, selfHarm: true, reason: `costs me ${costToMe} against their ${costToThem}` };
+  if (trade.costToMe > 0 && trade.costToMe >= trade.costToThem) {
+    return { blank: false, selfHarm: true, reason: `costs me ${trade.costToMe} against their ${trade.costToThem}` };
   }
   // A mode whose only effect is to improve the OPPONENT's permanents is a gift.
   // Deliberately conservative: a debuff that does not kill reads the same way
   // and would also be refused. No printed mode in the corpus is that shape, and
   // refusing to cast is the harmless direction.
-  if (theirs.buffed > 0 && mine.buffed === 0 && theirs.lost === 0 && costToThem === 0) {
+  if (trade.gift) {
     return { blank: false, selfHarm: true, reason: 'only improves the opponent' };
   }
   return none;
+};
+
+/**
+ * The trade between two boards, both already computed: whether anything
+ * moved, what it cost the controller and what it cost the table, and whether
+ * it only improved an opponent. `modeVeto` reads it over one mode's
+ * mutations; EDHREC cluster 530's `sequencedModes` reads it between simulated
+ * boards, with `putsKept`: a card that went from a hand onto its holder's own
+ * battlefield was put there, not lost (Smuggler's Surprise).
+ */
+const tradeOf = (state, after, controller, { putsKept = false } = {}) => {
+  const me = asSeat(controller, 'ai');
+  const opponents = opponentsOf(state, me);
+  const asked = Boolean(after.pendingCardPick || after.pendingChoice || after.pendingDiscardRequest);
+  const handCost = (seat) => {
+    const lost = handLost(state, after, seat);
+    if (!putsKept || !lost) return lost;
+    const fielded = new Set((after[FIELD(seat)] || []).map(c => c.instanceId));
+    return Math.max(0, lost - (state[HAND(seat)] || []).filter(c => fielded.has(c.instanceId)).length);
+  };
+  const mine = sideDelta(state[FIELD(me)], after[FIELD(me)]);
+  const theirs = seatsDelta(state, after, opponents);
+  const myLife = lifeLost(state, after, me);
+  const theirLife = opponents.reduce((n, o) => n + lifeLost(state, after, o), 0);
+  const costToMe = mine.lostWorth + 0.25 * myLife + handCost(me);
+  const costToThem = theirs.lostWorth + 0.25 * theirLife + opponents.reduce((n, o) => n + handCost(o), 0);
+  return { changed: boardChanged(state, after) || asked, costToMe, costToThem,
+    gift: theirs.buffed > 0 && mine.buffed === 0 && theirs.lost === 0 && costToThem === 0 };
 };
 
 /**
@@ -172,3 +187,41 @@ export const allowedModes = (state, candidates, controller, ctx = {}) =>
   (candidates || [])
     .map(c => ({ ...c, veto: modeVeto(state, c.mutations, controller, ctx) }))
     .filter(c => !c.veto.blank && !c.veto.selfHarm);
+
+/**
+ * EDHREC cluster 530 — the modes of a SEQUENCED modal (a spree whose modes
+ * choose as they happen, a Season's budget of modes), weighed TOGETHER: its
+ * modes are carried out one after another, so what a mode is worth depends on
+ * the modes before it (Lively Dirge's return wants its search; Season of
+ * Loss's draw wants its sacrifice).
+ *
+ * `candidates` come in the order to try them — the caller's, by what the card
+ * prints: the dearest mode first, then the cheaper ones. Each is kept when
+ * the set still `fits` (the budget, the mana), the board with it differs from
+ * the board without it, and what it adds costs the seat less than it costs
+ * the table — the veto's own trade, read between simulated boards. A mode
+ * refused once is tried again after the others, since a mode taken since may
+ * be what it was waiting for. `mutationsFor(list)` is the whole set's
+ * mutations; a set that cannot be simulated is not taken. Still no weights: a
+ * mode is in or out.
+ */
+export const sequencedModes = (state, candidates, controller, { mutationsFor, fits, ctx = {} }) => {
+  const base = { ...state, logHistory: [] };
+  let chosen = [], after = base, spent = { costToMe: 0, costToThem: 0 }, pending = [...(candidates || [])];
+  for (let pass = 0; pass < 3 && pending.length; pass++) {
+    const refused = [];
+    for (const candidate of pending) {
+      const trial = [...chosen, candidate].sort((a, b) => a.index - b.index);
+      let next = null;
+      if (fits(trial)) { try { next = applyMutations(base, mutationsFor(trial), controller, ctx); } catch { next = null; } }
+      const step = next ? tradeOf(after, next, controller, { putsKept: true }) : null;
+      const total = next ? tradeOf(base, next, controller, { putsKept: true }) : null;
+      const more = total ? total.costToMe - spent.costToMe : 0;
+      if (!step?.changed || step.gift || (more > 0 && more >= total.costToThem - spent.costToThem)) { refused.push(candidate); continue; }
+      chosen = trial; after = next; spent = total;
+    }
+    if (refused.length === pending.length) break;
+    pending = refused;
+  }
+  return chosen;
+};
