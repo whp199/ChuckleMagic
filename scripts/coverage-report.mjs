@@ -833,6 +833,8 @@ const classifyAs = (card, engine) => {
     if (engine.abilities.spellDivisionShape?.(card)) return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 417 — the chosen-number wipe (Expel the Interlopers).
     if (compiled.length === 1 && compiled[0].effects?.length === 1 && compiled[0].effects[0].kind === 'chooseNumberWipe') return { bucket: 'spellExecutes', executable: true };
+    // EDHREC cluster 540 — an attach instruction with choices (Inventory Management): engine/attachMoves.js.
+    if (engine.abilities.soleAttachMoveSpell?.(card)) return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 432 — Eerie Ultimatum (engine/distinctReturn.js).
     if (compiled.length === 1 && compiled[0].effects?.length === 1 && compiled[0].effects[0].kind === 'distinctReturn') return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 431 — Patriarch's Bidding (engine/typeBidding.js).
@@ -1563,6 +1565,8 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     if (a.kind === 'spell' && (A.consultationShape?.(A.compiledSpellEffects(card)) || A.soleChangeTarget?.(A.compiledSpellEffects(card)) || A.soleBeseech?.(A.compiledSpellEffects(card)) || A.soleTimeWipe?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && (A.soleChosenColorProtection?.(A.compiledSpellEffects(card)) || A.chosenColorProtectionWithRiders?.(A.compiledSpellEffects(card)) || A.soleMassChosenColorProtection?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleHandRenewal?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
+    // EDHREC cluster 540 — an attach instruction with choices (Inventory Management): engine/attachMoves.js.
+    if (a.kind === 'spell' && A.soleAttachMoveSpell?.(card)) return { text, served: true, by: 'decision' };
     // EDHREC cluster 145 — discover (Hit the Mother Lode): the discover rung.
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.soleDiscover?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
     // EDHREC cluster 147 — a punisher spell (Torment of Hailfire): the punisher rung.

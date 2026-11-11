@@ -32,6 +32,7 @@ import { graveyardTypeOk } from './perOpponentGraveyard';
 import { spellManaValue } from './delayedMana';
 import { putIntoGraveyardThisTurn } from './graveyardArrivalLedger';
 import { protectionAim } from './shieldAim';
+import { returnAttachedAim, attachMoveTargetSpec, attachPairSpec, attachPairSpecs, attachPairPolicy } from './attachMoveShape';
 
 // EDHREC cluster 63 — mentor (Legion Warboss): "put a +1/+1 counter on target
 // attacking creature with lesser power", the power compared as it stands.
@@ -57,7 +58,13 @@ export const fixedAbilityTargets = ability => counterRest(ability) ? { ...abilit
   ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
   // EDHREC cluster 276 — a per-opponent target in a graveyard (Sepulchral Primordial).
   // EDHREC cluster 408 — or in its controller's own, with a power cap (Reveillark, Smile at Death).
-  ? ability.effects[0].zone === 'graveyard' ? ability.effects[0].ownGraveyard
+  ? ability.effects[0].zone === 'graveyard' ? ability.effects[0].attachToHost
+    // EDHREC cluster 540 — the controller's own Aura and Equipment cards,
+    // any number of them (Mantle of the Ancients); an engine seat aims at
+    // what the enchanted creature can wear (`aim`, engine/attachMoves.js).
+    ? { ...ability.effects[0], zone:'graveyard', ownSideOnly:true, beneficialTarget:true, hint:'Aura and/or Equipment cards in your graveyard',
+      legal:card=>graveyardTypeOk(ability.effects[0],card), aim:returnAttachedAim }
+    : ability.effects[0].ownGraveyard
     ? { ...ability.effects[0], zone:'graveyard', ownSideOnly:true, beneficialTarget:true,
       hint:`${ability.effects[0].types.join(' or ')} card with power ${ability.effects[0].powerMax} or less in your graveyard`,
       legal:card=>graveyardTypeOk(ability.effects[0],card)&&Number(card?.power)<=ability.effects[0].powerMax }
@@ -295,6 +302,8 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   (entryAttachmentShape(ability)&&entryAttachmentShape(ability).scope!=='subjectHost'?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,
     legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))&&(!entryAttachmentShape(ability).legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}:null) ||
   goadTargetSpec(ability,sourceCard) ||
+  // EDHREC cluster 540 — Ardenn's permanent or player (engine/attachMoveShape.js).
+  attachMoveTargetSpec(ability,sourceCard) ||
   // EDHREC cluster 529 — a d20 table's roll line that chooses a target first
   // (Delina, Wild Mage's "choose target creature you control, then roll a
   // d20"): aimed as the trigger goes on the stack; an engine seat takes its
@@ -417,6 +426,10 @@ export const announcedTriggerSpec = item => {
       'Exile two cards and choose one to play through your next turn'
     ]
   };
+  // EDHREC cluster 540 — an attach with two targets (Halvar, Blacksmith's
+  // Talent): the Aura or Equipment, then the creature (engine/attachMoveShape.js).
+  const attachPair=attachPairSpec(item);
+  if(attachPair)return attachPair;
   return announcedTargetSpec(item?.card?.ability,item?.instanceId,item?.triggerContext?.sourceLastKnown||item?.card?.originalCard,item?.triggerContext);
 };
 
@@ -471,7 +484,8 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     return [...(spec.permanentsOnly?[]:legalPlayerTargets(state,controller,spec.sourceCard).filter(side=>!spec.opponentFaces||side!==controller)).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
       // EDHREC cluster 307 — only the opponents' permanents (Dragonlord Atarka).
       ...liveSeats(state).filter(side=>!spec.opponentOnly||side!==controller).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut && !(spec.excludeCommanders&&card.isCommander) &&
-        (spec.planeswalkersOnly?/\bplaneswalker\b/i:spec.creaturesOnly?/\bcreature\b/i:/\b(?:creature|planeswalker)\b/i).test(effectiveTypeLine(card,statics)) && canTarget(source,controller,card,side,statics))
+        // EDHREC cluster 540 — "target permanent or player" (Ardenn): every permanent.
+        (spec.anyPermanent||(spec.planeswalkersOnly?/\bplaneswalker\b/i:spec.creaturesOnly?/\bcreature\b/i:/\b(?:creature|planeswalker)\b/i).test(effectiveTypeLine(card,statics))) && canTarget(source,controller,card,side,statics))
         .map(card=>({...card,owner:side})))];
   }
   if (spec?.zone === 'players') return legalPlayerTargets(state,controller,spec.sourceCard)
@@ -594,6 +608,11 @@ export const announceZoneTargets = state => {
       continue;
     }
     if (seatIsHuman(state,item.controller)) stack.push({...item,awaitingZoneTarget:true});
+    // EDHREC cluster 540 — an engine seat names both targets of an attach at once (attachPairPolicy).
+    else if (spec.attachStep==='piece') {
+      const hosts=zoneTargetCandidates(state,attachPairSpecs(item)[1],item.controller);
+      stack.push({...item,...attachPairPolicy(state,item,candidates,hosts),zoneTargetAnnounced:true,awaitingZoneTarget:false});
+    }
     else {
       // EDHREC cluster 133 — a flashback grant: the biggest card the seat can pay for now first.
       const budget=spec.preferAffordable?(state[zoneKey(item.controller,'Battlefield')]||[]).filter(c=>!c.tapped&&!c.phasedOut&&/\bland\b/i.test(c.typeLine||'')).length+
@@ -631,8 +650,9 @@ export const announceZoneTargets = state => {
       // EDHREC cluster 413 — and a division's: never the seat's own beyond what it must choose.
       // EDHREC cluster 529 — under a total mana value cap, from any graveyard.
       // EDHREC cluster 536 — a shield on any target: what is about to die, else the seat's own face.
+      // EDHREC cluster 540 — and only what the session's own policy would take (`aim`).
       const picks=spec.shieldTarget?[protectionAim(state,item.controller,candidates)].filter(Boolean):Number.isFinite(spec.totalManaValueMax)?fitTotalManaValue(spec,ordered)
-        :(spec.perOpponent?onePerController(aimed):aimed).slice(0,spec.max??1).filter((c,i)=>!(spec.amounts||spec.dividedDamage!==undefined&&!spec.dividedCounters)||i<(spec.min??1)||c.owner!==item.controller);
+        :(spec.perOpponent?onePerController(aimed):spec.aim?aimed.filter(c=>spec.aim(state,item,c)):aimed).slice(0,spec.max??1).filter((c,i)=>!(spec.amounts||spec.dividedDamage!==undefined&&!spec.dividedCounters)||i<(spec.min??1)||c.owner!==item.controller);
       // EDHREC cluster 110 — counters go to ONE creature, the seat's most
       // valuable other one (the ranking above), every counter on it.
       if(spec.dividedCounters){stack.push(lockDamageDivision(item,divisionTargets(picks.slice(0,1)),spec.dividedDamage));continue;}
@@ -677,6 +697,10 @@ export const chooseZoneTriggerTarget = (state,selection) => {
     return announceZoneTargets({...state,stack:state.stack.map(i=>i!==item?i:targets.length>1?
       {...i,damageTargetsDraft:targets,awaitingZoneTarget:true}:lockDamageDivision(i,targets,spec.dividedDamage))});
   }
+  // EDHREC cluster 540 — the first of an attach's two targets: kept on the
+  // item, and the creature is asked next.
+  if(spec.attachStep==='piece')return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{...i,attachPiece:{cardId:id,enteredAt:target?.enteredAt??null},awaitingZoneTarget:false}:i),
+    logHistory:[...state.logHistory,`[Target] ${labelFor(item.controller)} targets "${target.name}" on the battlefield with "${pending.sourceCardName}".`]});
   const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,id,item.instanceId):{state};
   state=remembered.state;
   const fixedRefs=spec.kind==='fixedTargets'?fixedTargetsRefs(state,spec,ids,item.instanceId):null;

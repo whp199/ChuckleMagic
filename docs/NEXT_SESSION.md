@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.94.0: cluster 540 — Auras and Equipment that
+move (2026-11-11).** [The milestone](milestones/edhrec-attach-540.md): Twelve
+cards from Mantle of the Ancients to Kellan, the Fae-Blooded return Auras and
+Equipment from a graveyard or dig them off a library and attach them, move
+them at combat or as a spell resolves, unattach them as a cost or an effect,
+hand them on from a sacrificed creature, and discount or count what is
+attached. Top 3,000 2,893 → 2,896 executable, 5,704 → 5,712 served rows; top
+5,000 4,622 → 4,628 and 9,328 → 9,343. 18,839 passing tests plus one expected
+failure across 1,102 files; the browser drive and a four-seat Practice game
+(115 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 541.
+
 **Development checkpoint after 0.94.0: cluster 539 — Votes, and a choice for
 each player (2026-11-11).** [The milestone](milestones/edhrec-votes-539.md):
 Twelve cards from Wheel of Misfortune to Collective Voyage ask each player, or

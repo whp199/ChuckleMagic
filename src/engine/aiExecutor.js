@@ -99,7 +99,7 @@ import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { pushPaidSpellToStack } from './castPayment';
 import { afterStackPush } from './priority';
 import { observeTargetEvents } from './targetEvents';
-import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
+import { effectiveCost, computeStatics, hasLostAllAbilities, equipCostReadsTarget } from './statics';
 import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
 import { compiledSpellTargetSpec, compiledSpellEffects } from './abilities';
@@ -1254,7 +1254,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability)||playerBoardPumpSpec(ability)||drawAfterTargetSpec(ability);
       if(zoneSpec&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
       // EDHREC cluster 359 — a cost that reads the target (Dragonfire Blade's equip).
-      const abilityCost = manaCostOf(ability, updated, 'ai', ability.activationReduction?.per === 'targetColors' ? findPermanent(updated, action.targetCardId)?.card : null);
+      // EDHREC cluster 540 — and an equip under a discount for one creature (Strong Back).
+      const abilityCost = manaCostOf(ability, updated, 'ai', ability.activationReduction?.per === 'targetColors' || (ability.keyword === 'equip' && equipCostReadsTarget(updated, 'ai'))
+        ? findPermanent(updated, action.targetCardId)?.card : null);
       let abilityPayment;
       const abilityChoices = autoCostChoices(updated, ability, source, 'ai', action.costChoices || {});
       if (!validExileCostChoices(updated, ability, source, 'ai', abilityChoices)) {

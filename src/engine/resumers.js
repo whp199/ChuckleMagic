@@ -38,7 +38,9 @@ export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'modeSt
   // EDHREC cluster 533 — and the token every other token becomes a copy of, and the one of several entrants a token copies.
   key === 'tokensBecomeCopy' || key === 'tokenCopyOfOne' ||
   // EDHREC cluster 534 — and the Human Werewolves Tovolar transforms.
-  key === 'transformAny';
+  key === 'transformAny' ||
+  // EDHREC cluster 540 — and the creature an Equipment a dig put onto the battlefield is attached to (Armored Skyhunter).
+  key === 'attachDug';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

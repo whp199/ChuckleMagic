@@ -38,6 +38,7 @@ import {drawAfterShape} from './drawAfterShape';
 import {resolveDrawAfter} from './drawAfterResolution';
 import {resolveDrawThenPut} from './drawThenPut';
 import { findCastShape } from './freeCastShape';
+import { resolveAttachMove, attachMoveShape } from './attachMoves';
 import { resolveFindCast } from './freeCastResolution';
 import {counterGrowthAbility} from './counterGrowthShape';
 import {resolveCounterGrowth} from './counterGrowthResolution';
@@ -198,7 +199,7 @@ import { beginCascadeResolution, beginLookCastResolution, beginExiledResolutionC
 import { resolutionCastCandidates } from './resolutionCastPermission';
 import { awakenLandNow } from './awaken';
 import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
-import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, isOwnDrawRider, isOwnTokenRider, subjectBackReference } from './abilities';
+import { soleAttachMoveSpell, handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, isOwnDrawRider, isOwnTokenRider, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
 import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
@@ -3657,6 +3658,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       live.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'battlefield', controller })),
       controller, { ...ctx, resolvingCard: card }) };
   }
+  // EDHREC cluster 540 — Auras and Equipment that move (engine/attachMoves.js):
+  // the attachments are chosen as the ability resolves, onto a target that
+  // may be a player (so asked before the permanents-only check below).
+  const attachMove = card.isTrigger || card.isAbility ? (card.ability ? attachMoveShape(card.ability) : null) : soleAttachMoveSpell(card);
+  if (attachMove) return resolveAttachMove(state, item, attachMove, ctx);
   // Fizzle: every chosen target is gone/illegal → spell does nothing
   if (card?.bestowed) {
     const host = findPermanent(state, item.targetCardId);
@@ -3793,7 +3799,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   // EDHREC cluster 531 — the free casts off a search (engine/freeCastResolution.js):
   // the card found is cast while this trigger resolves, through the same window.
-  const findCast = card.isTrigger ? findCastShape(card.ability) : null;
+  // EDHREC cluster 540 — and the search of an activated ability (Sunforger).
+  const findCast = card.isTrigger || card.isAbility ? findCastShape(card.ability) : null;
   if (findCast) {
     const next = resolveFindCast(state, item, findCast, ctx);
     return { handled: true, state: next.pendingResolutionCast && seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };

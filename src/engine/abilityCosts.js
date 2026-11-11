@@ -41,6 +41,7 @@ import { cardColors } from './colors';
 import { activeOpponentTargetOf } from './opponentReanimationShape';
 import { spellManaValue } from './delayedMana';
 import { shedOrder } from './shedOrder';
+import { detachEquipment } from './equipment';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -743,6 +744,10 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
       case 'exert':
         if (!(state[fieldKey(side)] || []).some(c => c.instanceId === source.instanceId && !c.phasedOut)) return { ok: false, reason: 'The permanent cannot be exerted.' };
         break;
+      // EDHREC cluster 540 — "Unattach this Equipment" (Sunforger): only while it is attached.
+      case 'unattach':
+        if (!(state[fieldKey(side)] || []).some(c => c.instanceId === source.instanceId && !c.phasedOut && c.attachedTo)) return { ok: false, reason: `"${source.name}" is not attached to a creature.` };
+        break;
       case 'mana':
         if (!manaSolvable) return { ok: false, reason: manaReason || 'Not enough mana.' };
         break;
@@ -976,6 +981,14 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         next[fKey] = (next[fKey] || []).map(c => c.instanceId === source.instanceId ? { ...c, skipNextUntap: true, exertedThisTurn: true } : c);
         logs.push(`[Cost] ${who} exerts "${source.name}".`);
         break;
+      // EDHREC cluster 540 — the Equipment leaves its creature and stays (Sunforger).
+      case 'unattach': {
+        const worn = (next[fKey] || []).find(c => c.instanceId === source.instanceId);
+        const host = worn?.attachedTo ? findPermanent(next, worn.attachedTo)?.card || null : null;
+        next[fKey] = (next[fKey] || []).map(c => c.instanceId === source.instanceId ? detachEquipment(c, host) : c);
+        logs.push(`[Cost] ${who} unattaches "${source.name}"${host ? ` from "${host.name}"` : ''}.`);
+        break;
+      }
       case 'untap': {
         const before = { ...next };
         next[fKey] = (next[fKey] || []).map(c =>
@@ -1035,6 +1048,12 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         // spell's additional cost (castPayment.js) and the casualty ledger:
         // mana value (Birthing Pod, Oswald), legendary, controller.
         going.forEach(c => paid.sacrificed.push(lastKnownRecord(state, c, side)));
+        // EDHREC cluster 540 — Zack Fair hands on what it carried: its
+        // counters and the Equipment attached to it, as it is sacrificed.
+        if (atom.self && going.length === 1 && (ability.effects || []).some(e => e.kind === 'handOffSelf'))
+          paid.sourceLeft = { counters: Object.fromEntries(Object.entries(normalizeCounters(going[0])).filter(([, n]) => Number(n) > 0)),
+            equipment: liveSeats(next).flatMap(seat => next[zoneKey(seat, 'Battlefield')] || []).filter(c => c.attachedTo === going[0].instanceId && !c.phasedOut && /\bequipment\b/i.test(c.typeLine || ''))
+              .map(c => ({ cardId: c.instanceId, enteredAt: c.enteredAt ?? null })) };
         if (going.length > 0) {
           logs.push(`[Cost] ${who} sacrifices ${going.map(c => `"${c.name}"`).join(', ')}.`);
         }

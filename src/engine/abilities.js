@@ -215,6 +215,7 @@ import { conditionBranchClause, conditionBranchAbility } from './conditionBranch
 import { kickedInsteadTexts, kickedEntriesOf, kickCountOf } from './kicker';
 import { cascadeGrantOf, STORM_GRANT_RE } from './resolutionCast';
 import { findCastAtomOf, discardCastOf, findCastShape } from './freeCastShape';
+import { attachMoveAtomOf, attachMoveShape } from './attachMoveShape';
 export { soleDiscover } from './discover';
 export { nthResolutionVariants } from './nthResolution';
 export { conditionBranchVariants } from './conditionBranches';
@@ -1316,6 +1317,9 @@ const parseCostSegment = (segment, card) => {
   // paid from the hand — the applier finds the card there. Either decides
   // the ability's zone (activationZone 'hand') in the activated builder.
   if (/^exert (?:this (?:land|creature|permanent)|~)$/i.test(seg)) return [{ kind: 'exert' }];
+  // EDHREC cluster 540 — "Unattach this Equipment" (Sunforger): paid by an
+  // Equipment that is attached, which stays on the battlefield unattached.
+  if (/^unattach this equipment$/i.test(seg) || (/^unattach (.+)$/i.test(seg) && /\bequipment\b/i.test(card?.typeLine || '') && namesCard(seg.replace(/^unattach /i, ''), card))) return [{ kind: 'unattach' }];
   if (/^discard this card$/i.test(seg)) return [{ kind: 'discard', self: true, amount: 1 }];
   if (/^exile this card from your hand$/i.test(seg)) return [{ kind: 'exileSelf', zone: 'hand' }];
 
@@ -2440,6 +2444,13 @@ const EFFECT_TEMPLATES = [
   // controller's own graveyard.
   { re: /^return up to (two|three) target creature cards with power (\d+) or less from your graveyard to the battlefield\.?$/i,
     build: m => ({ kind: 'fixedTargets', zone: 'graveyard', action: 'reanimate', types: ['creature'], min: 0, max: toCount(m[1]), ownGraveyard: true, powerMax: Number(m[2]) }) },
+  // EDHREC cluster 540 — "return any number of target Aura and/or Equipment
+  // cards from your graveyard to the battlefield attached to enchanted
+  // creature" (Mantle of the Ancients): the graveyard session over the
+  // controller's own graveyard, each card entering attached to the creature
+  // the source enchants (engine/perOpponentGraveyard.js).
+  { re: /^return any number of target Aura and\/or Equipment cards from your graveyard to the battlefield attached to enchanted creature\.?$/i,
+    build: () => ({ kind: 'fixedTargets', zone: 'graveyard', action: 'reanimate', types: ['aura', 'equipment'], min: 0, max: Number.MAX_SAFE_INTEGER, ownGraveyard: true, attachToHost: true }) },
   // EDHREC cluster 529 — "put any number of target creature cards with total
   // mana value N or less from graveyards onto the battlefield under your
   // control" (Ancient Brass Dragon's reflexive ability, N its roll): the
@@ -3391,6 +3402,12 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 263 — "Attach target Aura or Equipment you control to
   // target creature you control." (Codsworth, Handy Helper; Brass Squire's
   // Equipment only): two targets in printed order (sequencedTargetSpecs).
+  // EDHREC cluster 540 — "Put Zack Fair's counters on that creature and attach
+  // an Equipment that was attached to Zack Fair to that creature." — what
+  // the sacrificed source carried as it left (recorded as its cost is paid:
+  // abilityCosts.js `sourceLeft`), onto the target the sentence before named.
+  { re: /^put (.+?)['’]s counters on that creature and attach an equipment that was attached to \1 to that creature\.?$/i,
+    build: () => ({ kind: 'handOffSelf' }) },
   { re: /^attach target (aura or equipment|equipment|aura) you control to target creature you control\.?$/i,
     build: m => ({ kind: 'attachToTarget', targets: [`${m[1].toLowerCase()} you control`, 'creature you control'] }) },
   // EDHREC cluster 263 — Yawgmoth's Will: the turn's permission for lands
@@ -11751,6 +11768,10 @@ export const parseEffectAtoms = (right) => {
   // (Sunbird's Invocation, The Key to the Vault, Descendants' Path,
   // Powerbalance, Mind's Dilation, Jodah, Silent-Blade Oni, Gríma, Geode
   // Golem); Malcolm's counter, draw and discard stand before its own.
+  // EDHREC cluster 540 — an attach instruction with choices (engine/attachMoveShape.js):
+  // one rung-only atom (Ardenn, Intrepid Archaeologist).
+  { const attach = attachMoveAtomOf(right);
+    if (attach) return [attach]; }
   { const found = findCastAtomOf(right);
     if (found) return [found];
     const discarded = discardCastOf(right), head = discarded ? parseEffectAtoms(discarded.head) : null;
@@ -18193,6 +18214,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'lookCastFree',
   // EDHREC cluster 531 — the free casts off a search (engine/freeCastResolution.js).
   'findCastFree',
+  // EDHREC cluster 540 — Auras and Equipment that move (engine/attachMoves.js).
+  'attachMove',
   // EDHREC cluster 279 — Deflecting Palm's source choice.
   'chosenSourceShield',
   'enchantedAttackReward',
@@ -18468,6 +18491,9 @@ export const compiledSpellEffects = (card) => {
   // damage member is a trigger's, and letting it through here would land
   // it on the generic spell rung, which emits nothing and reports success.
   if(abilities.length===1&&librarySelectionShape(abilities[0]))return abilities;
+  // EDHREC cluster 540 — an attach instruction with choices (Inventory
+  // Management) escapes for its own rung (engine/attachMoves.js).
+  if (abilities.length === 1 && attachMoveShape(abilities[0])) return abilities;
   // EDHREC cluster 66 — the card-selection spells' two decision shapes.
   if (soleHandBottomDraw(abilities) || lookHandSpellShape(abilities)) return abilities;
   // EDHREC cluster 106 — the draw-then-put (Last March of the Ents) escapes
@@ -19931,7 +19957,9 @@ export const soleLookPick = (ability) => {
     const dig = effects[0], slot = dig.slots?.[0];
     if (dig.slots.length !== 1 || dig.until || dig.reveal === 'all' || slot.max !== 1 || ![0, 1].includes(slot.min) ||
       !['hand', 'battlefield'].includes(slot.to) || slot.ifPreviousNone || slot.entryCounters || slot.chosenType || slot.attacking || slot.grant ||
-      slot.mvMax !== undefined || dig.rest.to !== 'bottom' || dig.rest.order !== 'random' || dig.rest.nonMatchingTo) return null;
+      slot.mvMax !== undefined || dig.rest.to !== 'bottom' || dig.rest.order !== 'random' || dig.rest.nonMatchingTo ||
+      // EDHREC cluster 540 — a dig that attaches what it put (Armored Skyhunter) is the dig rung's alone.
+      dig.attach) return null;
     const pick = { filter: slot.filter, to: slot.to, tapped: Boolean(slot.tapped), optional: slot.min === 0 };
     if (dig.amount === 'X') return dig.xFrom?.kind === 'costPaid.tapped' &&
       (ability?.costs || []).some(c => c.kind === 'tapOther' && c.amount === 'X') ? { amountFromCost: 'tappedCount', ...pick } : null;
@@ -20476,6 +20504,10 @@ export const decisionServedActivated = (ability) => {
   if (ability?.kind === 'activated' && ability.effects?.length === 1 && ability.effects[0].kind === 'counterUnlessPay') return true;
   // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (engine/resolutionCast.js).
   if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'lookCastFree') return true;
+  // EDHREC cluster 540 — Sunforger's search and free cast (engine/freeCastResolution.js).
+  if (ability?.kind === 'activated' && findCastShape(ability)) return true;
+  // EDHREC cluster 540 — an attach instruction with choices on an activation (Akiri, Fearless Voyager).
+  if (ability?.kind === 'activated' && attachMoveShape(ability)) return true;
   // EDHREC cluster 266 — Mishra's Bauble's look and delayed draw (engine/peekTop.js).
   // EDHREC cluster 469 — and Jace, the Mind Sculptor's +2, the card perhaps to the bottom.
   if (['activated', 'loyalty'].includes(ability?.kind) && (ability.effects || [])[0]?.kind === 'peekTopTargetPlayer' &&
@@ -20993,7 +21025,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // the same death raised (Fiendlash's), never resolved inside the SBA.
 // EDHREC cluster 538 — and 'returnLinkedExiles': a leave trigger with no exiled
 // card (a champion sacrificed as it entered) resolves and does nothing.
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone','returnLinkedExiles'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone','returnLinkedExiles'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) || !!attachMoveShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -21101,6 +21133,12 @@ export const spellTargetPlayersEach = card => {
   const effects = spells[0].effects, pre = effects.slice(0, -1);
   return { ...effects.at(-1), ...(pre.length ? { pre } : {}) };
 };
+/** EDHREC cluster 540 — a spell whose one effect is an attach instruction with choices (Inventory Management), or null. */
+export const soleAttachMoveSpell = card => {
+  if (!/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '')) return null;
+  const spells = compiledSpellEffects(card);
+  return spells.length === 1 ? attachMoveShape(spells[0]) : null;
+};
 /** EDHREC cluster 340 — the amount gate (engine/amountGate.js), or null. */
 export const soleAmountGate = ability => ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'amountGate' ? ability.effects[0] : null;
 /** EDHREC cluster 341 — "any number, then that many" (engine/numberThenDraw.js): a trigger's, a spell's or a mode's, or null. */
@@ -21117,12 +21155,17 @@ export const decisionServedTrigger = (ability) => {
   if (ability?.kind === 'triggered' && ['champion', 'enlist', 'rampagePump'].includes(ability.effects?.[0]?.kind)) return true;
   // EDHREC cluster 531 — the free casts off a search (engine/freeCastResolution.js).
   if (findCastShape(ability)) return true;
+  // EDHREC cluster 540 — an attach instruction with choices (engine/attachMoves.js).
+  if (ability?.kind === 'triggered' && attachMoveShape(ability)) return true;
   // EDHREC cluster 463 — Angelic Skirmisher's keyword, asked as it resolves (engine/keywordChoice.js).
   if (ability?.kind === 'triggered' && keywordChoiceShape([ability])) return true;
   if (enchantedAttackReward(ability)) return true;
   // EDHREC cluster 441 — Dissipation Field: the permanent that dealt the
   // damage is the event's subject, returned while it is on the battlefield.
   if (/^whenever a permanent deals damage to you$/i.test(ability?.trigger || '') && ability.effects?.length === 1 && ability.effects[0].kind === 'returnSubjectHand') return true;
+  // EDHREC cluster 540 — Sword of the Realms: the creature card that died is
+  // the event's subject, returned from the graveyard it was put into.
+  if (/^whenever equipped creature dies$/i.test(ability?.trigger || '') && ability.effects?.length === 1 && ability.effects[0].kind === 'returnSubjectHand') return true;
   // EDHREC cluster 440 — Wall of Frost: the creature it blocks, handed over by
   // the block event (abilityTriggers.js compiledTriggerMutations).
   if (/^whenever this creature blocks a creature$/i.test(ability?.trigger || '') && ability.effects?.length === 1 && ability.effects[0].kind === 'skipNextUntapBlocked') return true;
@@ -22122,7 +22165,7 @@ export const manaCostOf = (ability, state = null, side = null, target = null) =>
   const sourceId = String(ability?.id || '').split('#')[0];
   const source = sourceId ? findPermanent(state, sourceId)?.card : null;
   if (source) {
-    const discount = activationDiscountFor(state, side, ability, source);
+    const discount = activationDiscountFor(state, side, ability, source, target);
     if (discount.amount > 0) {
       const total = (cost.generic || 0) + Object.values(cost.pips || {}).reduce((n, v) => n + (Number(v) || 0), 0) +
         (cost.hybrid || []).length + (cost.phyrexian || []).length;
@@ -22167,6 +22210,7 @@ export const describeCost = (ability) =>
       case 'exile': return `Exile ${c.filter} from your graveyard`;
       case 'exileSelf': return 'Exile this';
       case 'exert': return 'Exert this';
+      case 'unattach': return 'Unattach this';
       // EDHREC cluster 229 — "−X" / "+X".
       case 'loyalty': return c.x ? (c.x < 0 ? '−X' : '+X') : c.amount >= 0 ? `+${c.amount}` : String(c.amount);
       case 'crew': return c.saddle ? `Saddle ${c.power}` : `Crew ${c.power}`;
@@ -23990,6 +24034,16 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 317 — a mode's taps (Amazing Acrobatics).
         if(e.action==='tap'&&!e.stun&&targetIds.length)out.push(...targetIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:true,...(e.skipNextUntap?{skipNextUntap:true}:{})})));
         break;
+      // EDHREC cluster 540 — Zack Fair: its counters as it was sacrificed go on
+      // the target, and one Equipment that was attached to it is attached
+      // there (ATTACH_ONE_OF asks which when there were several).
+      case 'handOffSelf': {
+        const left = ctx.costPaid?.sourceLeft;
+        if (!targetId || !left) break;
+        for (const [counterType, amount] of Object.entries(left.counters || {})) if (Number(amount) > 0) out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType, amount: Number(amount) });
+        if (left.equipment?.length) out.push({ type: 'ATTACH_ONE_OF', refs: left.equipment, hostId: targetId, controller, sourceName: sourceCard?.name || null });
+        break;
+      }
       case 'targetGrant':
         // EDHREC cluster 333 — The Black Gate: a player with the most life,
         // chosen now; that player's creatures can't block the target this turn.
@@ -25308,6 +25362,13 @@ export const toMutations = (ability, ctx = {}) => {
         const id=ctx.subject?.instanceId;
         if (id && allOf(state,'Battlefield').some(c=>c.instanceId===id&&!c.phasedOut))
           out.push({type:'MOVE_CARD',cardId:id,to:'hand'});
+        // EDHREC cluster 540 — "Whenever equipped creature dies, return it to
+        // its owner's hand." (Sword of the Realms): the card that died, while
+        // it is still in the graveyard it was put into (a token, or a
+        // commander moved to the command zone, is not).
+        else if (state && /^whenever equipped creature dies$/i.test(ability?.trigger || ''))
+          out.push(id && allOf(state,'Graveyard').some(c=>c.instanceId===id) ? {type:'MOVE_CARD',cardId:id,to:'hand'}
+            : {type:'LOG_MESSAGE',message:`"${sourceCard?.name||'The Equipment'}": the creature that died is in no graveyard — nothing is returned.`});
         break;
       }
 
@@ -27673,8 +27734,11 @@ export const toMutations = (ability, ctx = {}) => {
           ...(chosenType ? { creatureTypes: chosen ? [chosen] : [] } : {}),
           ...(attacking ? { attacking: true, ...(isSeatId(defender) ? { defender } : {}) } : {}),
           ...(mvMax === undefined ? {} : { mvMax: mvMax === 'X' ? amount : mvMax }) }));
+        // EDHREC cluster 540 — an Equipment the dig puts onto the battlefield
+        // may be attached afterwards (`attach`: Armored Skyhunter, Gilgamesh).
         out.push({ type: 'LIBRARY_DIG', controller, sourceName: sourceCard?.name,
-          spec: { ...(e.until ? { until: true } : { amount }), reveal: e.reveal, slots, rest: e.rest } });
+          spec: { ...(e.until ? { until: true } : { amount }), reveal: e.reveal, slots, rest: e.rest },
+          ...(e.attach && sourceCard ? { attach: { ...e.attach, source: live || sourceCard } } : {}) });
         break;
       }
       // EDHREC cluster 379 — a quoted ability granted for a while: to each of

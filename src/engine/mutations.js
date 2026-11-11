@@ -24,6 +24,7 @@ import {sagaTurn,finalChapter} from './sagaShape';
 import {clearMovedSacrificeLinks} from './sacrificeReturnShape';
 import {answerAiDrawPark} from './drawResolution';
 import {isDrawParkKey,isInstructionParkKey} from './resumers';
+import {attachDugEquipment,attachOneOf} from './attachMoves';
 import {chosenManaOptions,chosenManaPolicy,manaBundleLabel} from './chosenMana';
 import {lookData,lookChoice,aiLookOrder,commitLookOrder} from './lookTop';
 import {exploreAiOrder} from './explore';
@@ -116,7 +117,7 @@ import { chooseOpponent } from './threat';
 import { registerResumer, resumerFor } from './resumers';
 // The pure two-seat helper, kept only as the fallback of the two "the one
 // opponent" rows below until wave 3 replaces them with a chooser.
-import { isAura, canEnchant } from './auras';
+import { isAura, canEnchant, canEnchantPlayer } from './auras';
 import {auraEntryPlan,auraEntryHostRefs,auraAttachmentFromFields,sameAuraAttachment,defaultAuraAttachment} from './auraEntry';
 import { canTarget } from './targeting';
 import { canRegenerate, regenerateCard } from './regeneration';
@@ -1636,6 +1637,10 @@ const finishDig = (state, mut, controller, ctx) => {
   for (const p of granted) next = applyMutations(next, [{ type: 'GRANT_TEMP', cardIds: [p.card.instanceId], flags: p.slot.grant }], controller,
     { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
   if (spec.rest.to === 'shuffle') next = say({ ...next, [libKey]: shuffle(next[libKey] || []) }, `${label} shuffles their library ("${data.sourceName}").`);
+  // EDHREC cluster 540 — an Equipment put onto the battlefield this way may be
+  // attached to a creature (Armored Skyhunter), or a reflexive ability
+  // attaches one of them (Gilgamesh, Master-at-Arms): engine/attachMoves.js.
+  if (data.attach && entering.length) next = attachDugEquipment(next, data, entering.map(c => c.instanceId), ctx);
   return next;
 };
 const hasDeferredClone = state => {const rider=state?.pendingCardPick?.rider;return !!(rider?.entryDeferred||rider?.entryTransaction||rider?.batchEntry);};
@@ -6432,10 +6437,20 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const looked=lookedIds.map(id=>(updated[libKey]||[]).find(c=>c.instanceId===id));
           logs.push(spec.reveal==='all'?`${labelFor(side)} reveals ${looked.map(c=>`"${c.name}"`).join(', ')} ("${sourceName}").`:
             `${labelFor(side)} looks at the top ${looked.length} card${looked.length===1?'':'s'} of their library ("${sourceName}").`);
-          const data=nextDigStage(updated,{controller:side,sourceName,spec,lookedIds,picks:[],restOrder:null,stage:null,continuations:[],previousStack:updated.stack||[]});
+          const data=nextDigStage(updated,{controller:side,sourceName,spec,lookedIds,picks:[],restOrder:null,stage:null,continuations:[],previousStack:updated.stack||[],
+            // EDHREC cluster 540 — what follows an Equipment the dig puts onto the battlefield.
+            ...(mut.attach?{attach:mut.attach}:{})});
           const human=seatIsHuman(updated,side);
           if(human&&data.stage!=='finish'){updated={...updated,pendingResolutionChoice:digRequest(updated,data)};break;}
           updated=finishDig({...updated,logHistory:logs.splice(0)},{type:'FINISH_DIG',data:human?data:digPolicy(updated,data)},controller,ctx);
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
+        // EDHREC cluster 540 — one of several Equipment onto a creature
+        // (Zack Fair's hand-off): a human is asked which, the rest of the
+        // effect parked behind the answer (engine/attachMoves.js).
+        case 'ATTACH_ONE_OF': {
+          updated=attachOneOf({...updated,logHistory:logs.splice(0)},mut,asSeat(mut.controller||controller,'ai'),ctx);
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
         }
@@ -7537,10 +7552,25 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         }
         // EDHREC cluster 263 — "Attach target Aura or Equipment you control to
         // target creature you control" (Codsworth, Brass Squire).
+        // EDHREC cluster 540 — the family that moves them: `anyHost` lets the
+        // host be a permanent its controller does not control (Ardenn's
+        // "target permanent"), `playerId` names a player for an Aura with
+        // enchant player, and a permanent already on its host stays as it is
+        // (CR 701.3b). An illegal attach does not happen (CR 701.3a).
         case 'ATTACH_TO_TARGET': {
-          const piece = findPermanent(updated, mut.attachmentId), host = findPermanent(updated, mut.hostId);
+          const piece = findPermanent(updated, mut.attachmentId), host = mut.playerId ? null : findPermanent(updated, mut.hostId);
           const statics = computeStatics(updated);
-          if (!piece || !host || piece.card.phasedOut || host.card.phasedOut || piece.seat !== controller || host.seat !== controller) { logs.push(`"${mut.sourceName || 'The ability'}": nothing is attached.`); break; }
+          if (mut.playerId) {
+            if (!piece || piece.card.phasedOut || piece.seat !== controller || !/\baura\b/i.test(effectiveTypeLine(piece.card, statics)) ||
+                !canEnchantPlayer(piece.card, mut.playerId, updated, piece.seat, statics)) { logs.push(`"${piece?.card.name || mut.sourceName || 'The ability'}" can't be attached to ${labelFor(mut.playerId)}.`); break; }
+            if (piece.card.attachedToPlayer === mut.playerId) break;
+            const fieldKey = zoneKey(piece.seat, 'Battlefield');
+            updated[fieldKey] = updated[fieldKey].map(c => { if (c.instanceId !== piece.card.instanceId) return c; const moved = { ...c, attachedToPlayer: mut.playerId, attachedToName: labelFor(mut.playerId) }; delete moved.attachedTo; delete moved.attachRefused; return moved; });
+            logs.push(`"${piece.card.name}" is attached to ${labelFor(mut.playerId)}.`);
+            break;
+          }
+          if (!piece || !host || piece.card.phasedOut || host.card.phasedOut || piece.seat !== controller || (!mut.anyHost && host.seat !== controller)) { logs.push(`"${mut.sourceName || 'The ability'}": nothing is attached.`); break; }
+          if (piece.card.attachedTo === host.card.instanceId) break;
           const key = zoneKey(piece.seat, 'Battlefield');
           if (/\bequipment\b/i.test(piece.card.typeLine || '')) {
             if (!canAttachEquipment(piece.card, host.card, statics)) { logs.push(`"${piece.card.name}" can't be attached to "${host.card.name}".`); break; }

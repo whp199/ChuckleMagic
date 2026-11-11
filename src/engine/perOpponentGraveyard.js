@@ -14,6 +14,7 @@ import { applyMutations } from './mutations';
 import { orderSimultaneousTriggers } from './events';
 import { orderNewControllerTriggers } from './triggerOrder';
 import { seatIsHuman, zoneKey, labelFor, opponentsOf, liveSeats } from './seats';
+import { sourceHostOf, isAuraPiece } from './attachMoveShape';
 
 export const PER_OPPONENT_GRAVEYARD_KEY = 'perOpponentGraveyard';
 
@@ -42,6 +43,22 @@ const finish = (state, data, ids, ctx) => {
   const source = item.card.originalCard || item.card;
   const put = perOpponentGraveyardTargets(state, item, data.spec).filter(c => ids.includes(c.instanceId));
   const popped = { ...state, stack: state.stack.filter(i => i.instanceId !== item.instanceId) };
+  // EDHREC cluster 540 — "attached to enchanted creature" (Mantle of the
+  // Ancients): the creature the source enchants as this resolves. An Aura
+  // enters attached to it or stays in the graveyard (CR 303.4g); an
+  // Equipment enters, then is attached where it legally can be.
+  if (data.spec.attachToHost) {
+    const host = sourceHostOf(state, item)?.card || null;
+    const next = applyMutations(popped, put.length ? [
+      { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(item.controller)} returns ${put.map(c => `"${c.name}"`).join(', ')} to the battlefield${host ? ` attached to "${host.name}"` : ''}.` },
+      ...put.flatMap(c => isAuraPiece(c)
+        ? (host ? [{ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: item.controller, attachedTo: host.instanceId, attachedToEnteredAt: host.enteredAt ?? null }]
+          : [{ type: 'LOG_MESSAGE', message: `"${c.name}" has no creature to enchant and stays in the graveyard.` }])
+        : [{ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: item.controller },
+          ...(host ? [{ type: 'ATTACH_TO_TARGET', attachmentId: c.instanceId, hostId: host.instanceId, anyHost: true, sourceName: source.name }] : [])])
+    ] : [{ type: 'LOG_MESSAGE', message: `"${source.name}": nothing is returned to the battlefield.` }], item.controller, { ...ctx, resolvingCard: item.card });
+    return orderNewControllerTriggers(orderSimultaneousTriggers(next, state.stack), state.stack);
+  }
   const next = applyMutations(popped, put.length ? [
     { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(item.controller)} puts ${put.map(c => `"${c.name}"`).join(', ')} onto the battlefield.` },
     ...put.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: item.controller })),
@@ -74,7 +91,7 @@ export const resolvePerOpponentGraveyard = (state, item, spec, ctx = {}) => {
   }
   // The request rides the state, so it keeps the atom's words, never the spec's function.
   const data = { itemId: item.instanceId, spec: { types: spec.types, mayEach: !!spec.mayEach,
-    ...(spec.ownGraveyard ? { ownGraveyard: true } : {}), ...(spec.anyGraveyard ? { anyGraveyard: true } : {}), ...(Number.isFinite(spec.powerMax) ? { powerMax: spec.powerMax } : {}), ...(spec.counterEach ? { counterEach: spec.counterEach } : {}) } };
+    ...(spec.ownGraveyard ? { ownGraveyard: true } : {}), ...(spec.attachToHost ? { attachToHost: true } : {}), ...(spec.anyGraveyard ? { anyGraveyard: true } : {}), ...(Number.isFinite(spec.powerMax) ? { powerMax: spec.powerMax } : {}), ...(spec.counterEach ? { counterEach: spec.counterEach } : {}) } };
   if (!legal.length || !spec.mayEach || !seatIsHuman(state, item.controller)) return { handled: true, state: finish(state, data, legal.map(c => c.instanceId), ctx) };
   return { handled: true, state: { ...state, pendingResolutionChoice: perOpponentGraveyardRequest(item, legal, data) } };
 };

@@ -148,6 +148,9 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
     const order = request.backTo.order || [], at = c => { const i = order.indexOf(c.instanceId); return i < 0 ? order.length : i; };
     next[key] = request.backTo.zone === 'hand' ? [...(next[key] || []), ...back].sort((a, b) => at(a) - at(b)) : [...back, ...(next[key] || [])];
   }
+  // EDHREC cluster 540 — "Then shuffle" (Sunforger's search), once the cards
+  // not cast are back in the library they were found in (`backTo.seat`).
+  if (request.shuffleBack && request.backTo?.zone === 'top') { const key = zoneKey(request.backTo.seat, 'Library'); next[key] = shuffle(next[key] || []); }
   next.logHistory = [...next.logHistory,
     // EDHREC cluster 531 — a free cast off a search says what was found (engine/freeCastResolution.js).
     request.findCast ? (castCardId ? request.findCast.cast : request.findCast.pass)

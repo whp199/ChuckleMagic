@@ -25,6 +25,7 @@ import { computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { creatureTypeNames } from './creatureTypeEffects';
 import { commandersInZone } from './commandZone';
+import { cardColors } from './colors';
 import { shuffle } from '../services/gameEngine';
 import { findCastShape } from './freeCastShape';
 
@@ -333,6 +334,28 @@ const castCommander = (state, item, ctx) => {
 };
 
 // ---------------------------------------------------------------------------
+// EDHREC cluster 540 — Sunforger: its controller's library is searched for a
+// red or white instant card with mana value 4 or less, that card is cast, and
+// the library is shuffled. The cards the search can find wait face down, seen
+// by the searcher alone, while the window is open (the biggest offered first);
+// every one not cast is back in the library before the shuffle, and a search
+// that finds nothing still shuffles. Which cards waited is never logged.
+
+const searchCast = (state, item, atom, ctx) => {
+  const side = item.controller, name = nameOf(item), key = zoneKey(side, 'Library'), library = state[key] || [];
+  const wanted = c => atom.types.some(type => new RegExp(`\\b${type}\\b`, 'i').test(c.typeLine || '')) && manaValue(c) <= atom.maxManaValue &&
+    atom.colors.some(color => cardColors(c).has(color));
+  const found = library.filter(wanted).sort(biggestFirst), ids = new Set(found.map(c => c.instanceId)), exile = zoneKey(side, 'Exile');
+  const searched = `[Search] "${name}": ${labelFor(side)} searches their library`;
+  if (!found.length) return leave({ ...state, [key]: shuffle(library) }, item, `${searched}, casts no card and shuffles.`, ctx);
+  return open({ ...state, [key]: library.filter(c => !ids.has(c.instanceId)),
+    [exile]: [...(state[exile] || []), ...found.map(c => ({ ...hidden(item, c), castPermission: stamp(item, 'library') }))] },
+  item, { cardIds: found.map(c => c.instanceId), exiledIds: found.map(c => c.instanceId), cleanup: 'remainExiled',
+    backTo: { zone: 'top', seat: side }, shuffleBack: true,
+    findCast: { cast: `${searched}, casts a card from it and shuffles.`, pass: `${searched}, casts no card and shuffles.` } }, ctx);
+};
+
+// ---------------------------------------------------------------------------
 
 /** The rung: run the search and open the window (or leave the stack with nothing found). */
 export const resolveFindCast = (state, item, atom, ctx = {}) => {
@@ -345,5 +368,6 @@ export const resolveFindCast = (state, item, atom, ctx = {}) => {
   if (atom.find === 'exileUntil') return exileUntil(state, item, atom, ctx);
   if (atom.find === 'lookHand') return lookHand(state, item, ctx);
   if (atom.find === 'commander') return castCommander(state, item, ctx);
+  if (atom.find === 'search') return searchCast(state, item, atom, ctx);
   return state;
 };

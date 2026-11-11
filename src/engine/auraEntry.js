@@ -65,8 +65,11 @@ export const auraEntryPlan=(state,aura,auraController,{attachment=undefined,elig
 
 // Policy only: rank public legal objects. Harmful text/goad prefers opponents;
 // gifts prefer friendly hosts. Printed restrictions always take precedence.
+// EDHREC cluster 540 — also asked by the effects that move an Aura
+// (engine/attachMoveShape.js): an engine seat keeps such an Aura off its own.
+export const harmfulAura=aura=>/gain(?:s)? control|can't attack|can't block|doesn't untap|loses all (?:other )?abilities|enchanted creature gets -|is a .{0,24}\bland\b|\bgoaded\b/i.test(aura?.rulesText||'');
 export const defaultAuraAttachment=(state,aura,controller,options)=>{
-  const harmful=/gain(?:s)? control|can't attack|can't block|doesn't untap|loses all (?:other )?abilities|enchanted creature gets -|is a .{0,24}\bland\b|\bgoaded\b/i.test(aura?.rulesText||'');
+  const harmful=harmfulAura(aura);
   // Statics can inspect hands/libraries for card counts. The attachment policy
   // receives a public projection, so no hidden opposing card data is read.
   const publicState={};

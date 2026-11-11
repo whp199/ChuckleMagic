@@ -1,6 +1,7 @@
 // EDHREC cluster 531 — the free casts off a search. A triggered ability finds
 // a card — revealed from the top of a library, exiled until a kind of card
 // appears, looked at in a hand, just discarded, waiting in the command zone —
+// or an activated one searches a library for it (Sunforger, cluster 540) —
 // and its controller may cast it without paying its mana cost while the
 // ability resolves (CR 608.2g). Each printed effect reads as ONE rung-only
 // atom, `findCastFree`, naming the search (`find`) and what becomes of the
@@ -41,7 +42,10 @@ const READERS = [
     { find: 'exileUntil', until: 'instantSorcery', whose: 'damaged', event: 'combatDamage' }],
   // Geode Golem.
   [/^you may cast your commander from the command zone without paying its mana cost\.?$/i,
-    { find: 'commander' }]
+    { find: 'commander' }],
+  // EDHREC cluster 540 — Sunforger: the search of an activated ability.
+  [/^search your library for a red or white instant card with mana value 4 or less and cast that card without paying its mana cost\. then shuffle\.?$/i,
+    { find: 'search', colors: ['red', 'white'], types: ['instant'], maxManaValue: 4, on: 'activated' }]
 ];
 
 /** The whole effect text of one of the family's triggers as its one atom, or null. */
@@ -71,9 +75,10 @@ const EVENT_RE = { cast: /^whenever (?:you|an opponent|a player) casts?\b/i, com
  * carries the facts the search reads.
  */
 export const findCastShape = (ability) => {
-  if (ability?.kind !== 'triggered') return null;
-  const effects = ability.effects || [], atom = effects.at(-1);
+  const effects = ability?.effects || [], atom = effects.at(-1);
   if (atom?.kind !== 'findCastFree') return null;
+  // EDHREC cluster 540 — Sunforger's search belongs to an activated ability (`on`).
+  if (ability.kind !== (atom.on || 'triggered')) return null;
   if (atom.find === 'discarded') {
     const [counter, draw, discard] = effects;
     return effects.length === 4 && counter.kind === 'counter' && counter.counterType === atom.counterType && Number(counter.amount) === 1 &&

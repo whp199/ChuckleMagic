@@ -147,6 +147,11 @@ const readPick = (sentence, { parseFilter, single, until }) => {
     const n = countOf(m[2]);
     return Number.isInteger(n) && n > 0 ? { rider: { entryCounters: { type: '+1/+1', amount: n, mvMax: Number(m[1]) } } } : null;
   }
+  // EDHREC cluster 540 — "If an Equipment is put onto the battlefield this
+  // way, you may attach it to a creature you control" (Armored Skyhunter):
+  // asked once the card has entered (engine/attachMoves.js).
+  if (/^if an equipment is put onto the battlefield this way, you may attach it to a creature you control$/i.test(sentence))
+    return { attach: { host: 'creature', optional: true } };
   if (single) {
     m = sentence.match(new RegExp(`^if it's an? ${FILTER} card, you may put it onto the battlefield( tapped)?$`, 'i'));
     if (m) {
@@ -194,7 +199,7 @@ const foldOne = (sentences, start, helpers) => {
   }
   const single = head.amount === 1;
   const slots = [];
-  let rest = null, revealsPick = false, end = start + 1;
+  let rest = null, revealsPick = false, end = start + 1, attach = null;
   walk: for (let i = start + 1; i < sentences.length; i += 1) {
     for (const part of splitRest(sentences[i])) {
       const r = slots.length ? readRest(part, { single }) : null;
@@ -205,7 +210,11 @@ const foldOne = (sentences, start, helpers) => {
       // with no rest clause is declined below).
       if (p?.fail) return null;
       if (!p) break walk;
-      if (p.rider) {
+      if (p.attach) {
+        const last = slots[slots.length - 1];
+        if (!last || last.to !== 'battlefield' || last.max !== 1 || attach) return null;
+        attach = p.attach;
+      } else if (p.rider) {
         const last = slots[slots.length - 1];
         if (!last || last.to !== 'battlefield' || last.max !== 1 || last.entryCounters || last.grant) return null;
         slots[slots.length - 1] = { ...last, ...p.rider };
@@ -228,6 +237,13 @@ const foldOne = (sentences, start, helpers) => {
     if (!single) return null;
     rest = { to: 'top', order: 'random' };
   }
+  // EDHREC cluster 540 — "When you put one or more Equipment onto the
+  // battlefield this way, you may attach one of them to a Samurai you
+  // control" (Gilgamesh, Master-at-Arms): the reflexive ability printed after
+  // the rest clause belongs to the dig that put them there.
+  const reflexive = !attach && slots.length === 1 && slots[0].to === 'battlefield' && typeof sentences[end] === 'string'
+    ? sentences[end].match(/^when you put one or more equipment onto the battlefield this way, you may attach one of them to an? ([A-Z][a-z]+) you control$/i) : null;
+  if (reflexive) { attach = { host: reflexive[1], optional: true, reflexive: true }; end += 1; }
   const raw = sentences.slice(start, end).join('. ');
   const atom = {
     kind: 'libraryDig',
@@ -236,6 +252,7 @@ const foldOne = (sentences, start, helpers) => {
     reveal: head.reveal === 'all' ? 'all' : revealsPick ? 'picked' : 'none',
     slots,
     rest,
+    ...(attach ? { attach } : {}),
     raw
   };
   // EDHREC cluster 349 — the gate's payoff, as the gate's "if you do" reads it.

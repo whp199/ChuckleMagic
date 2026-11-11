@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster539';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539'] });
+const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -244,6 +244,154 @@ try {
       [['Clue Token', 'Clue Token', 'Clue Token', 'Clue Token', 'Tivit, Seller of Secrets', 'Treasure Token'], ['[Choice] PLAYER votes evidence', '[Choice] PLAYER votes bribery', '[Choice] AI votes evidence', '[Choice] AI2 votes evidence', '[Choice] AI3 votes evidence']],
       'two votes for its controller, one for each other player');
     console.log('PASS 539j: Tivit, Seller of Secrets — entering, it asks the human for a vote and then offers the additional one; they vote evidence and bribery, the engine seats vote evidence, and the human gets four Clues and a Treasure.');
+  }
+
+  // 540a — Mantle of the Ancients: the human casts it on their Grizzly Bears
+  // and its entry trigger asks for its targets: the Aura and Equipment cards
+  // in their own graveyard (not the Hill Giant, not AI's Warhammer), any
+  // number of them. They pick the Bonesplitter and the Rancor and leave the
+  // Pacifism; both return attached to the Bears.
+  {
+    const pick = id => t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(id)}).click();`);
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Mantle of the Ancients'], battlefield: ['Grizzly Bears'], graveyard: ['Bonesplitter', 'Pacifism', 'Rancor', 'Hill Giant'], mana: { W: 5 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, graveyard: ['Loxodon Warhammer'] } });
+    await t.act("cast('Mantle of the Ancients')");
+    await t.aimAt('Grizzly Bears', 'player');
+    await t.progress(`p?.kind==='zoneTarget'&&s.stack.some(i=>/Mantle of the Ancients/.test(i.card.name)&&i.card.isTrigger)`, "the Mantle's targets");
+    s = await t.raw();
+    assert.deepEqual([(await t.prompt()).candidates, s.playerBattlefield.map(c => c.name)], [['Bonesplitter', 'Pacifism', 'Rancor'], ['Grizzly Bears', 'Mantle of the Ancients']],
+      "only the human's own Aura and Equipment cards are offered");
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Aura and\/or Equipment cards in your graveyard/i, 'the session names what it takes');
+    await shot('540-attach');
+    const id = name => s.playerGraveyard.find(c => c.name === name).instanceId;
+    await pick(id('Bonesplitter'));
+    await pick(id('Rancor'));
+    await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'confirm');
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Rancor')`, 'the cards return');
+    s = await t.raw(); t.noFallback(s);
+    const bears = s.playerBattlefield.find(c => c.name === 'Grizzly Bears').instanceId;
+    assert.deepEqual([s.playerBattlefield.filter(c => c.attachedTo === bears).map(c => c.name).sort(), s.playerGraveyard.map(c => c.name), s.aiGraveyard.map(c => c.name)],
+      [['Bonesplitter', 'Mantle of the Ancients', 'Rancor'], ['Pacifism', 'Hill Giant'], ['Loxodon Warhammer']], 'the Bonesplitter and the Rancor are on the Bears; the rest stay');
+    assert.ok(s.logHistory.some(l => /"Mantle of the Ancients": PLAYER returns "Bonesplitter", "Rancor" to the battlefield attached to "Grizzly Bears"\./.test(l)), 'the return is logged');
+    console.log("PASS 540a: Mantle of the Ancients — cast on the human's Grizzly Bears, its trigger offers the Aura and Equipment cards in their graveyard (not the Hill Giant, not AI's Warhammer); they target the Bonesplitter and the Rancor, and both return attached to the Bears.");
+  }
+
+  // 540b — Ardenn, Intrepid Archaeologist: at the beginning of the human's
+  // combat the trigger asks for its target among every permanent and player.
+  // They name AI's Hill Giant, are asked which of their Auras and Equipment
+  // to move there (the Bonesplitter and the Rancor), and move the Bonesplitter
+  // alone: it is on the Giant, still theirs, and the Rancor stays on the Bears.
+  {
+    const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    const pick = id => t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(id)}).click();`);
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Ardenn, Intrepid Archaeologist', 'Grizzly Bears', 'Bonesplitter', { name: 'Rancor', attachedToName: 'Grizzly Bears' }], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+    await walk(`p?.kind==='zoneTarget'`, "Ardenn's target");
+    s = await t.raw();
+    let p = await t.prompt();
+    assert.equal(s.currentPhase, 'beginCombat', 'at the beginning of combat');
+    assert.ok(['Ardenn, Intrepid Archaeologist', 'Grizzly Bears', 'Bonesplitter', 'Rancor', 'Hill Giant'].every(n => p.candidates.includes(n)) && p.candidates.length === 9,
+      'every permanent and each of the four players is offered');
+    await t.act("zoneTarget('Hill Giant')");
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='attachMove'`, 'which to attach');
+    p = await t.prompt();
+    assert.deepEqual([p.choiceKind, p.cards.map(c => c.name), p.min, p.max, p.prompt], ['cards', ['Bonesplitter', 'Rancor'], 0, 2,
+      '"Ardenn, Intrepid Archaeologist": choose any number of your Auras and Equipment to attach to Hill Giant.'], 'both may move, or neither');
+    await pick(p.cards[0].instanceId);
+    await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'confirm');
+    await t.progress(`!s.stack.length&&!p&&!!s.playerBattlefield.find(c=>c.name==='Bonesplitter')?.attachedTo`, 'the attach');
+    s = await t.raw(); t.noFallback(s);
+    const giant = s.aiBattlefield.find(c => c.name === 'Hill Giant').instanceId, bears = s.playerBattlefield.find(c => c.name === 'Grizzly Bears').instanceId;
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Bonesplitter').attachedTo, s.playerBattlefield.find(c => c.name === 'Rancor').attachedTo, s.aiBattlefield.map(c => c.name)],
+      [giant, bears, ['Hill Giant']], "the Bonesplitter is on AI's Giant and still the human's; the Rancor stays");
+    console.log("PASS 540b: Ardenn, Intrepid Archaeologist — at the beginning of combat the human names AI's Hill Giant among every permanent and player, is asked which of their Bonesplitter and Rancor to move there, and moves the Bonesplitter alone.");
+  }
+
+  // 540c — Sunforger: the human pays {R}{W} and unattaches it from the Bears.
+  // The search offers the red and white instants of mana value 4 or less in
+  // their library — the Lightning Helix and the Lightning Bolt, not the
+  // Counterspell — and they cast the Bolt at AI's Hill Giant for free. The
+  // Helix is back in the library, which is shuffled.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Grizzly Bears', { name: 'Sunforger', attachedToName: 'Grizzly Bears' }], mana: { R: 1, W: 1 },
+      library: ['Island', 'Lightning Bolt', 'Counterspell', 'Lightning Helix', ...Array(6).fill('Plains')] }, { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+    await t.act("activate('Sunforger')");
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.stack.length||p?.kind==='resolutionCast')return true;if(p?.kind!=='abilityPicker')return false;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/Search your library/i.test(b.textContent));if(!b)return false;b.click();return false;`, 10000, 'the search ability');
+    s = await t.raw();
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Sunforger').attachedTo ?? null, s.playerManaPool.R + s.playerManaPool.W], [null, 0], 'the cost: {R}{W}, and Sunforger off the Bears');
+    assert.ok(s.logHistory.some(l => /\[Cost\] PLAYER unattaches "Sunforger" from "Grizzly Bears"\./.test(l)), 'the unattach is logged as a cost');
+    await t.progress(`p?.kind==='resolutionCast'`, 'the cast window');
+    s = await t.raw();
+    assert.deepEqual([(await t.prompt()).cards, s.playerLibrary.length], [['Lightning Helix', 'Lightning Bolt'], 8], 'the two instants the search finds, the biggest first; the Counterspell is not one');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Cast Lightning Bolt without paying its mana cost/, 'the cast is offered for free');
+    await t.act('chooseModes(1)');
+    await t.aimAt('Hill Giant', 'ai');
+    await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionCast&&s.playerGraveyard.some(c=>c.name==='Lightning Bolt')`, 'the Bolt resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerGraveyard.map(c => c.name), s.playerLibrary.map(c => c.name).sort().filter(n => n !== 'Plains'), s.playerLibrary.length, s.playerExile.length, s.aiGraveyard.map(c => c.name)],
+      [['Lightning Bolt'], ['Counterspell', 'Island', 'Lightning Helix'], 9, 0, ['Hill Giant']], 'the Bolt was cast from the library at the Giant; the Helix is back in it');
+    assert.ok(s.logHistory.some(l => /\[Search\] "Sunforger": PLAYER searches their library, casts a card from it and shuffles\./.test(l)), 'the search is logged without naming what it found');
+    console.log("PASS 540c: Sunforger — the human pays {R}{W} and unattaches it; the search offers the Lightning Helix and the Lightning Bolt from their library (not the Counterspell), and they cast the Bolt at AI's Hill Giant without paying its mana cost; the Helix is shuffled back.");
+  }
+
+  // 540d — Halvar, God of Battle: at the beginning of combat the human names
+  // the Bonesplitter on their Bears (the one piece on a creature of theirs),
+  // then the creature it goes onto among their three, and is asked as the
+  // trigger resolves whether to attach. They do: it is on the Craw Wurm.
+  {
+    const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    const HALVAR = 'Halvar, God of Battle // Sword of the Realms';
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [HALVAR, 'Grizzly Bears', 'Craw Wurm', { name: 'Bonesplitter', attachedToName: 'Grizzly Bears' }, 'Loxodon Warhammer'], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+    await walk(`p?.kind==='zoneTarget'`, "Halvar's first target");
+    assert.deepEqual((await t.prompt()).candidates, ['Bonesplitter'], 'only what is attached to a creature of theirs: not the loose Warhammer');
+    await t.act("zoneTarget('Bonesplitter')");
+    await t.cdp.until(`const p=window.__chuckle.do.prompt();return p?.kind==='zoneTarget'&&p.candidates.includes('Craw Wurm');`, 10000, "Halvar's second target");
+    assert.deepEqual((await t.prompt()).candidates, [HALVAR, 'Grizzly Bears', 'Craw Wurm'], 'then a creature the human controls');
+    await t.act("zoneTarget('Craw Wurm')");
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='attachMove'`, 'the attach question');
+    const p = await t.prompt();
+    assert.deepEqual([p.choiceKind, p.labels, p.choiceNote], ['options', ['Attach Bonesplitter', 'Leave as is'], 'Attach Bonesplitter to Craw Wurm?'], 'asked as it resolves');
+    await t.act('resolutionChoice(0)');
+    await t.progress(`!s.stack.length&&!p`, 'the attach');
+    s = await t.raw(); t.noFallback(s);
+    assert.equal(s.playerBattlefield.find(c => c.name === 'Bonesplitter').attachedTo, s.playerBattlefield.find(c => c.name === 'Craw Wurm').instanceId, 'the Bonesplitter is on the Wurm');
+    console.log('PASS 540d: Halvar, God of Battle — at the beginning of combat the human names the Bonesplitter on their Grizzly Bears, then their Craw Wurm, and is asked whether to attach as the trigger resolves; the Bonesplitter moves to the Wurm.');
+  }
+
+  // 540e — Armored Skyhunter: attacking, the human looks at six cards, puts
+  // the Bonesplitter among them onto the battlefield (the Rancor is offered
+  // too, the lands and creatures are not), and is then asked which creature
+  // it goes onto. They choose the Grizzly Bears; the other five cards go to
+  // the bottom of the library.
+  {
+    const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Armored Skyhunter', 'Grizzly Bears'], mana: {}, library: ['Island', 'Bonesplitter', 'Craw Wurm', 'Rancor', 'Forest', 'Hill Giant', ...Array(4).fill('Plains')] },
+      { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+    await t.act("attack('Armored Skyhunter','ai')");
+    await walk(`p?.kind==='resolutionChoice'&&p.resumeKey==='libraryDig'`, "the Skyhunter's look");
+    let p = await t.prompt();
+    assert.deepEqual([p.cards.map(c => c.name), p.cards.filter(c => p.selectableIds.includes(c.instanceId)).map(c => c.name), p.min, p.max],
+      [['Island', 'Bonesplitter', 'Craw Wurm', 'Rancor', 'Forest', 'Hill Giant'], ['Bonesplitter', 'Rancor'], 0, 1], 'six cards; the Equipment and the Aura may be taken');
+    await t.act(`resolutionChoice(${JSON.stringify([p.cards[1].instanceId])})`);
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='attachDug'`, 'the creature it goes onto');
+    p = await t.prompt();
+    s = await t.raw();
+    assert.deepEqual([p.cards.map(c => c.name), p.min, p.max, p.prompt, s.playerBattlefield.map(c => c.name)],
+      [['Armored Skyhunter', 'Grizzly Bears'], 0, 1, '"Armored Skyhunter": you may attach Bonesplitter to a creature you control.', ['Armored Skyhunter', 'Grizzly Bears', 'Bonesplitter']],
+      'the Bonesplitter is on the battlefield; a creature of theirs, or none');
+    await t.act(`resolutionChoice(${JSON.stringify([p.cards[1].instanceId])})`);
+    await t.progress(`!s.stack.length&&!p&&!!s.playerBattlefield.find(c=>c.name==='Bonesplitter')?.attachedTo`, 'the attach');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Bonesplitter').attachedTo, s.playerLibrary.slice(0, 4).map(c => c.name), s.playerLibrary.slice(4).map(c => c.name).sort()],
+      [s.playerBattlefield.find(c => c.name === 'Grizzly Bears').instanceId, Array(4).fill('Plains'), ['Craw Wurm', 'Forest', 'Hill Giant', 'Island', 'Rancor']], 'on the Bears; the other five at the bottom');
+    assert.ok(!s.logHistory.some(l => /Rancor|Craw Wurm|Hill Giant/.test(l)), 'the cards only looked at are never named');
+    console.log('PASS 540e: Armored Skyhunter — attacking, the human looks at six cards, puts the Bonesplitter onto the battlefield, is asked which creature it goes onto and chooses the Grizzly Bears; the other five go to the bottom of the library.');
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

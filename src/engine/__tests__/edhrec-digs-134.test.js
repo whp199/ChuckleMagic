@@ -140,12 +140,13 @@ describe('134b: the atom', () => {
     const cawl = compileAbilities(card('Belisarius Cawl')).find(a => a.effects?.[0]?.kind === 'libraryDig');
     expect(soleLookPick(cawl)).toEqual({ amountFromCost: 'tappedCount', filter: { types: ['artifact'], basicOnly: false }, to: 'hand', tapped: false, optional: true });
   });
-  it('declines what it cannot read: Gonti, Coiling Oracle, Bag of Tricks, Armored Skyhunter, Genesis Hydra; Impulse and Forbidden Alchemy keep their shapes', () => {
+  // EDHREC cluster 540 — Armored Skyhunter's dig is read now (its attach rider is the dig's own): edhrec-attach-540.test.js.
+  it('declines what it cannot read: Gonti, Coiling Oracle, Bag of Tricks, Genesis Hydra; Impulse and Forbidden Alchemy keep their shapes', () => {
     const kinds = name => compileAbilities(card(name)).find(a => a.kind === 'triggered' || a.kind === 'activated').effects.map(e => e.kind);
     expect(kinds('Gonti, Lord of Luxury')).toEqual(['lookTopN', 'takeLooked', 'bottomRest', 'grantExiledCast']);
     expect(kinds('Coiling Oracle')).toEqual(['revealTop', 'routeLandBattlefield', 'routeOtherHand']);
     expect(kinds('Bag of Tricks')).not.toContain('libraryDig');
-    expect(kinds('Armored Skyhunter')).not.toContain('libraryDig');
+    expect(kinds('Armored Skyhunter')).toEqual(['libraryDig']);
     expect(kinds('Genesis Hydra')).not.toContain('libraryDig');
     expect(compiledSpellEffects(card('Impulse'))[0].effects[0].kind).toBe('librarySelection');
     expect(compiledSpellEffects(card('Dig Through Time'))[0].effects[0].kind).toBe('librarySelection');

@@ -148,6 +148,18 @@ const LORD_RE = /^(other\s+)?((?:non-[A-Za-z]+|face-down|[\w']+)(?:\s+[\w']+)?\s
 // decided (attackers.js canAttackSeat); owned here so the audit credits it.
 const CANT_REATTACK_RE = /^this creature can['’]t attack a player it has already attacked this turn\.?$/i;
 const PER_ATTACK_ANTHEM_RE = /^each creature you control gets ([+-]\d+)\/([+-]\d+) for each time it has attacked this turn\.?$/i;
+// EDHREC cluster 540 — Kellan, the Fae-Blooded: "Other creatures you control
+// get +1/+0 for each Aura and Equipment attached to Kellan." The count is
+// what is attached to the SOURCE (named by its card name or as "this
+// creature"), which the scan holds; every other creature its controller
+// controls is sized by it.
+const SOURCE_ATTACHED_ANTHEM_RE = /^other creatures you control get ([+-]\d+)\/([+-]\d+) for each aura and equipment attached to (.+?)\.?$/i;
+const sourceAttachedAnthemOf = (sentence, card) => {
+  const m = String(sentence || '').trim().match(SOURCE_ATTACHED_ANTHEM_RE);
+  if (!m) return null;
+  const named = m[3].trim().toLowerCase(), name = String(card?.name || '').toLowerCase();
+  return named === 'this creature' || (named.length > 2 && (name === named || name.startsWith(`${named},`) || name.startsWith(`${named} `))) ? { p: Number(m[1]), t: Number(m[2]) } : null;
+};
 // EDHREC cluster 138 — a lord whose size is a count: "Legendary creatures
 // you control get +X/+X, where X is the number of legendary creatures you
 // control" (Jodah). The count is read once per source.
@@ -548,6 +560,10 @@ export const qualifiedGrantOf = (sentence) => {
   // equipped have double strike" (Halvar).
   if ((m = s.match(/^[Oo]ther ([A-Z][a-z]+) creatures have (.+?)\.?$/))) return { everyone: true, other: true, subtype: m[1].toLowerCase(), tail: m[2] };
   if ((m = s.match(/^creatures you control that are enchanted or equipped have (.+?)\.?$/i))) return { qualifier: 'attached', tail: m[1] };
+  // EDHREC cluster 540 — "During your turn, equipped creatures you control
+  // have double strike and haste." (Blacksmith's Talent, level 3): only on
+  // its controller's turn, only a creature an Equipment is attached to.
+  if ((m = s.match(/^during your turn, equipped creatures you control have (.+?)\.?$/i))) return { qualifier: 'equipped', ownTurn: true, tail: m[1] };
   // EDHREC cluster 180 — "Creatures of the chosen type have fear" (Cover of
   // Darkness): every player's, read against the type the source chose.
   if ((m = s.match(/^creatures of the chosen type have (.+?)\.?$/i))) return { everyone: true, chosenType: true, tail: m[1] };
@@ -556,6 +572,7 @@ export const qualifiedGrantOf = (sentence) => {
 const qualifiedTargetOk = (q, target, permanents = []) => {
   if (q.subtype && !creatureTypeNames(target).some(t => String(t).toLowerCase() === q.subtype)) return false;
   if (q.qualifier === 'attached') return permanents.some(a => a.attachedTo === target.instanceId && !a.phasedOut);
+  if (q.qualifier === 'equipped') return permanents.some(a => a.attachedTo === target.instanceId && !a.phasedOut && /\bequipment\b/i.test(a.typeLine || ''));
   if (q.qualifier === 'plusCounter') return (normalizeCounters(target)['+1/+1'] || 0) > 0;
   if (q.qualifier === 'flying') return hasKeyword(target, 'flying');
   if (q.qualifier === 'smallStat') { const st = getStats(target); return st.power <= q.n || st.toughness <= q.n; }
@@ -1305,11 +1322,14 @@ export const staticClauses = (card) => {
       if (!sentence) return;
       if (masked.slice(start, start + raw.length).includes(':')) return;
       if (colon !== -1 && start > colon) return;
-      if (NOT_A_STATIC.test(sentence)) return;
+      // EDHREC cluster 540 — but the one turn-scoped anthem the scan reads (Blacksmith's Talent, level 3).
+      if (NOT_A_STATIC.test(sentence) && !qualifiedGrantOf(sentence)?.ownTurn) return;
       // Every "for each" but the ones this file can compute (see the constant,
       // and 0.8.0 S5's count-scaled self-boost).
       // EDHREC cluster 61 — and Moraug's per-attack anthem, which the scan reads.
-      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !selfCountBoostOf(sentence, card) && !PER_ATTACK_ANTHEM_RE.test(sentence) && !perSubjectCountOf(sentence)) return;
+      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !selfCountBoostOf(sentence, card) && !PER_ATTACK_ANTHEM_RE.test(sentence) && !perSubjectCountOf(sentence) &&
+        // EDHREC cluster 540 — and Kellan's count of what is attached to it.
+        !sourceAttachedAnthemOf(sentence, card)) return;
       out.push(sentence);
     });
   });
@@ -2351,6 +2371,19 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // for each time it has attacked this turn." The count is the
         // creature's own declaration tally (attackers.js stamps
         // `attacksThisTurn`; the turn wrap and CR 400.7 clear it).
+        // EDHREC cluster 540 — Kellan: +1/+0 on each other creature for each
+        // Aura and Equipment attached to the source, whoever controls them.
+        const worn = zone === 'Battlefield' ? sourceAttachedAnthemOf(sentence, source) : null;
+        if (worn) {
+          const n = allPermanents.filter(a => a.attachedTo === source.instanceId && !a.phasedOut && /\b(?:aura|equipment)\b/i.test(effectiveTypeLine(a))).length;
+          if (n) field.forEach(target => {
+            if (target.phasedOut || !isCreature(target) || target.instanceId === source.instanceId) return;
+            const rec = ensure(target.instanceId);
+            rec.powerDelta += worn.p * n;
+            rec.toughnessDelta += worn.t * n;
+          });
+          return;
+        }
         const perAttack = sentence.match(PER_ATTACK_ANTHEM_RE);
         if (perAttack) {
           field.forEach(target => {
@@ -2607,6 +2640,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if (qualified) {
           const gives = qualifiedGrantGives(qualified);
           if (!gives) return;
+          // EDHREC cluster 540 — "During your turn, …" (Blacksmith's Talent).
+          if (qualified.ownTurn && state.activePlayer !== side) return;
           const chosenPred = qualified.chosenType ? chosenSubjectOf('type', source) : null;
           if (chosenPred === false) return;
           (qualified.everyone ? allPermanents : field).forEach(target => {
@@ -4634,6 +4669,11 @@ export const spellCostClauseOf = (line) => {
   // (CR 601.2c), before the total cost is locked in (CR 601.2f).
   const aimed = t.match(/^spells you cast that target a creature cost \{(\d+)\} less to cast$/i);
   if (aimed) return { types: [], who: 'you', zones: null, targetsCreature: true, amount: Number(aimed[1]), sign: -1 };
+  // EDHREC cluster 540 — Strong Back: "Aura spells you cast that target
+  // enchanted creature cost {3} less to cast." — the creature this Aura is
+  // on, among the targets the caster announced (costAdjustmentFor asks).
+  const worn = t.match(/^aura spells you cast that target enchanted creature cost \{(\d+)\} less to cast$/i);
+  if (worn) return { types: ['aura'], who: 'you', zones: null, targetsHost: true, amount: Number(worn[1]), sign: -1 };
   return null;
 };
 /**
@@ -4721,10 +4761,17 @@ export const activationDiscountClauseOf = (line) => {
   const x = t.match(EXHAUST_DISCOUNT_RE);
   if (x) return { exhaust: true, amount: Number(x[1]), floorOne: false };
   const e = t.match(EQUIP_DISCOUNT_RE);
-  return e ? { equip: true, amount: Number(e[1]), floorOne: false } : null;
+  if (e) return { equip: true, amount: Number(e[1]), floorOne: false };
+  // EDHREC cluster 540 — Strong Back: "Equip abilities you activate that
+  // target enchanted creature cost {3} less to activate."
+  const worn = t.match(/^equip abilities you activate that target enchanted creature cost \{(\d+)\} less to activate\.?$/i);
+  return worn ? { equip: true, targetsHost: true, amount: Number(worn[1]), floorOne: false } : null;
 };
-/** The generic mana `side`'s permanents take off an ability of `source` ({ amount, floorOne }). */
-export const activationDiscountFor = (state, side, ability, source) => {
+/** EDHREC cluster 540 — does `side` control a discount on equip abilities aimed at one creature (Strong Back)? Then an equip's cost is read once its target is known. */
+export const equipCostReadsTarget = (state, side) => (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && c.attachedTo &&
+  levelGatedLines(c).some(line => activationDiscountClauseOf(line)?.targetsHost));
+/** The generic mana `side`'s permanents take off an ability of `source` ({ amount, floorOne }); `target` is the permanent it is aimed at, once known. */
+export const activationDiscountFor = (state, side, ability, source, target = null) => {
   if (!state || !side || !source) return { amount: 0, floorOne: false };
   const map = computeStatics(state);
   let amount = 0, floorOne = false;
@@ -4736,6 +4783,8 @@ export const activationDiscountFor = (state, side, ability, source) => {
       const clause = activationDiscountClauseOf(line);
       if (!clause) continue;
       if (!perm.__own && !clause.everyone) continue;
+      // EDHREC cluster 540 — only an equip aimed at the creature this Aura is on (Strong Back).
+      if (clause.targetsHost && !(target?.instanceId && perm.attachedTo === target.instanceId)) continue;
       if (clause.anyAbility) { amount += clause.amount; floorOne = floorOne || clause.floorOne; continue; }
       if (clause.exhaust ? !(ability?.exhaust && perm.instanceId !== source.instanceId)
         : clause.boast ? ability?.keyword !== 'boast' : clause.equip ? !(ability?.keyword === 'equip' || (ability?.effects || []).some(e => e.kind === 'equip'))
@@ -4916,6 +4965,8 @@ export const costAdjustmentFor = (spell, state, side, selection = null) => {
         if (!clause) continue;
         if (clause.who === 'all' ? (clause.offTurn && state?.activePlayer === side) : clause.who === 'you' ? owner !== side : owner === side) continue;
         if (clause.ownTurn && state?.activePlayer !== owner) continue;
+        // EDHREC cluster 540 — "that target enchanted creature" (Strong Back): only a cast whose announced target is the creature this Aura is on.
+        if (clause.targetsHost && !(source.attachedTo && castTargetIdsOf(spell, selection || {}).has(source.attachedTo))) continue;
         if (!spellCostClauseMatches(clause, spell, state, side, map, selection)) continue;
         delta += clause.sign * (clause.amount === 'speed' ? speedOf(state, owner) : clause.amount);
       }
@@ -5352,6 +5403,8 @@ export const ownsStaticGrant = (card) => {
     if (selfCountBoostServed(sentence, card)) return true;
     // EDHREC cluster 61 — the per-attack anthem the scan above reads.
     if (PER_ATTACK_ANTHEM_RE.test(sentence)) return true;
+    // EDHREC cluster 540 — and Kellan's count of what is attached to it.
+    if (sourceAttachedAnthemOf(sentence, card)) return true;
     // EDHREC cluster 138 — MIRRORS the scan: the per-creature count first, no
     // other "for each" reaches the lord mirror, the "each …" lord said per
     // creature, and the +X/+X lord. Edit both.

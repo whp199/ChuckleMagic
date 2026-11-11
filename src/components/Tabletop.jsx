@@ -101,7 +101,7 @@ import {hasImprovise,improvisePaymentProblem} from '../engine/improvise';
 import {blockTaxFor} from '../engine/blockCosts';
 import {blockPlanProblem,currentBlockPlan,requiredBlockPlan} from '../engine/blockRequirements';
 import {collectTappedTriggers,queueTappedTriggers} from '../engine/tappedTriggers';
-import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor } from '../engine/statics';
+import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor, equipCostReadsTarget } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
 import { runStateBasedActions } from '../engine/sba';
@@ -8553,7 +8553,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // EDHREC cluster 359 — a cost that reads its target (Dragonfire Blade's
     // equip, {1} less per colour of the creature): the target is asked first,
     // below, and the cost read once it is known.
-    const costFromTarget = ability.activationReduction?.per === 'targetColors';
+    // EDHREC cluster 540 — and an equip under a discount for one creature (Strong Back).
+    const costFromTarget = ability.activationReduction?.per === 'targetColors' || (ability.keyword === 'equip' && equipCostReadsTarget(state, 'player'));
     const cost = manaCostOf(ability, state, 'player', costFromTarget && targetCardId ? findPermanent(state, targetCardId)?.card : null);
     // 0.8.4 S16 — an {X} BOUND to the target's mana value ("… target nontoken
     // artifact you control with mana value X", The Mycosynth Gardens). The
@@ -8578,7 +8579,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
       setTargeting({ card, ability, abilityActivation: { payment: null, cost, chosen, xFromTarget: true }, spec });
-      toast(`${card.name}: choose a target — ${spec.hint} (it costs less for each of its colors).`, 'info', { tag: 'targeting' });
+      toast(`${card.name}: choose a target — ${spec.hint} (${ability.activationReduction?.per === 'targetColors' ? 'it costs less for each of its colors' : 'its cost depends on the creature'}).`, 'info', { tag: 'targeting' });
       return;
     }
     if (xFromTarget) {
@@ -8754,7 +8755,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const zoneTargetNeed = prompt => {
     const seats = prompt.spec.perOpponent ? new Set(prompt.candidates.map(c => c.owner)).size : null;
     // EDHREC cluster 343 — "any number of target players" offers the players at the table.
-    const most = prompt.spec.zone === 'players' ? Math.min(prompt.spec.max ?? 1, prompt.candidates.length) : prompt.spec.max ?? 1;
+    // EDHREC cluster 540 — and "any number of target … cards" (Mantle of the Ancients) offers as many as there are.
+    const most = prompt.spec.zone === 'players' || prompt.spec.max === Number.MAX_SAFE_INTEGER ? Math.min(prompt.spec.max ?? 1, prompt.candidates.length) : prompt.spec.max ?? 1;
     // EDHREC cluster 529 — any number of targets under a total mana value cap (Ancient Brass Dragon).
     if (Number.isFinite(prompt.spec.totalManaValueMax)) return {atom:{kind:'target'},count:prompt.candidates.length,min:0,totalManaValueMax:prompt.spec.totalManaValueMax};
     return {atom:{kind:prompt.spec.zone==='modes'?'mode':'target'},count:seats ?? most,

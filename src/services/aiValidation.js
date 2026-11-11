@@ -1639,6 +1639,11 @@ export const validateEnactorMutations = (state, mutations) => {
       //   TRANSFORM_ANY      added by cluster 534 for Tovolar, Dire Overlord:
       //                      which Human Werewolves transform is a choice the
       //                      engine asks of the human — withheld like TRANSFORM.
+      //   ATTACH_ONE_OF      added by cluster 540 for Zack Fair: one of the
+      //                      Equipment that were on a sacrificed source onto its
+      //                      target, emitted by the compiled ability with what
+      //                      the cost recorded; which one is a choice the engine
+      //                      asks of the human — withheld like ATTACH_TO_TARGET.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine
       //                      is the one source of randomness, engine/dice the one
       //                      place replacements are applied). This verb only
