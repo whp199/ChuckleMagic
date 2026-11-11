@@ -16,6 +16,7 @@ import {clearMovedDepartureLinks} from './departureReturnShape';
 import {restoreModalZoneFaces} from './modalFaces';
 import {finishDrawAfter} from './drawAfterResolution';
 import {beginDrawPutChoice, finishDrawPut} from './drawThenPut';
+import { continueDiscardCast } from './freeCastResolution';
 import {beginStepPriority} from './priority';
 import {graftCount} from './counterGrowthShape';
 import {sagaTurn,finalChapter} from './sagaShape';
@@ -4177,6 +4178,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const item=updated.stack?.find(i=>i.instanceId===mut.stackItemId);
           updated=finishDrawAfter({...updated,logHistory:logs.splice(0)},item,ctx);
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
+        // EDHREC cluster 531 — Malcolm's discard, after its counter and its
+        // draw (engine/freeCastResolution.js).
+        case 'FIND_CAST_DISCARD': {
+          updated = continueDiscardCast({ ...updated, logHistory: logs.splice(0) }, mut.itemId, ctx);
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
           break;
         }
         case 'DRAW_THEN_PUT_CHOICE':

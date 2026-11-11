@@ -106,6 +106,7 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
   const handId = discover?.candidateId || request.handIfUncast || null;
   const toHand = handId && handId !== castCardId ? handId : null;
   const handed = [];
+  const back = [];
   const sourceIndex = (state.stack || []).findIndex(i => i.instanceId === request.sourceItemId);
   const waiting = sourceIndex < 0 ? [] : state.stack.slice(sourceIndex + 1).filter(i => i.isTrigger || i.card?.isTrigger);
   const waitingIds = new Set(waiting.map(i => i.instanceId));
@@ -123,6 +124,9 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
     }).filter(c => {
       if (toHand && c.instanceId === toHand) { const clean = { ...c }; delete clean.castPermission; delete clean.hideawayOf; delete clean.faceDown; delete clean.hiddenBy; handed.push(clean); return false; }
       if (request.cleanup==='removeCopies'&&remaining.has(c.instanceId))return false;
+      // EDHREC cluster 531 — a card only shown goes back where it was: the
+      // top of its library (Powerbalance), its holder's hand (Silent-Blade Oni).
+      if (request.backTo && remaining.has(c.instanceId)) { const clean = { ...c }; delete clean.castPermission; delete clean.faceDown; delete clean.hideawayOf; delete clean.hiddenBy; back.push(clean); return false; }
       if (request.cleanup && request.cleanup !== 'bottom') return true;
       if (!remaining.has(c.instanceId)) return true;
       const clean = { ...c }; delete clean.castPermission;
@@ -139,8 +143,15 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
     const hand = zoneKey(ownerOf(card, request.controller), 'Hand');
     next[hand] = [...(next[hand] || []), card];
   }
+  if (back.length) {
+    const key = zoneKey(request.backTo.seat, request.backTo.zone === 'hand' ? 'Hand' : 'Library');
+    const order = request.backTo.order || [], at = c => { const i = order.indexOf(c.instanceId); return i < 0 ? order.length : i; };
+    next[key] = request.backTo.zone === 'hand' ? [...(next[key] || []), ...back].sort((a, b) => at(a) - at(b)) : [...back, ...(next[key] || [])];
+  }
   next.logHistory = [...next.logHistory,
-    discover ? `[Discover] ${!discover.candidateId ? `"${request.sourceCardName}" found no nonland card with mana value ${discover.amount} or less`
+    // EDHREC cluster 531 — a free cast off a search says what was found (engine/freeCastResolution.js).
+    request.findCast ? (castCardId ? request.findCast.cast : request.findCast.pass)
+    : discover ? `[Discover] ${!discover.candidateId ? `"${request.sourceCardName}" found no nonland card with mana value ${discover.amount} or less`
       : castCardId ? `${labelFor(request.controller)} casts "${discover.candidateName}"` : `${labelFor(request.controller)} puts "${discover.candidateName}" into their hand`}; ${bottom.length} other card(s) go to the bottom in a random order.`
     : request.handIfUncast ? `"${request.sourceCardName}": ${labelFor(request.controller)} ${castCardId ? 'casts the exiled card' : 'puts the exiled card into their hand'}.`
     // EDHREC cluster 310 — the cards looked at stay unnamed.

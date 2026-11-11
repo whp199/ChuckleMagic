@@ -126,7 +126,7 @@ import { sequencedSpellSelection } from '../engine/fight';
 import { graveyardAuraTargetSpec } from '../engine/reanimationAura';
 import { castDiscardCandidates, castDiscardSelection, castExileCandidates, castExileSelection, castPitchCandidates, castPitchSelection } from '../engine/abilities';
 import { parseZoneKey } from '../engine/seats';
-import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
+import { resolutionCastCandidates, stagedCastFrom } from '../engine/resolutionCastPermission';
 import { legalSequencedTargets } from '../engine/sequencedTargets';
 import { searchSelectionLegal, activationSource, graveyardActivatableAbilities, manuallyActivatedAbilities } from '../engine/abilities';
 import { routeLandFinds } from '../engine/searchPolicy';
@@ -6898,7 +6898,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!request || request.controller !== 'player') return;
     const candidates = resolutionCastCandidates(live);
     const candidate = candidates[selectedIndices[0]];
-    if (candidate) handlePlayerCastSpell(candidate);
+    // EDHREC cluster 531 — a commander offered from the command zone (Geode
+    // Golem) is cast by the commander's own path, for its tax alone.
+    if (candidate && request.sourceZone === 'Command') handlePlayerCastCommander(candidate.instanceId);
+    else if (candidate) handlePlayerCastSpell(candidate);
     // EDHREC cluster 145 (review) — a declined window (discover's "put it
     // into your hand") ends a resolution: a paused AI queue resumes, as it
     // does after every other request.
@@ -6982,7 +6985,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     stampCastCopies(castCard, card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices);
     // EDHREC cluster 238 — "if evidence was collected": the cards the picker exiled.
     delete castCard.evidenceCollected; if ((addlChoice?.evidenceIds || []).length) castCard.evidenceCollected = true;
-    if (seatsOf(gameStateRef.current).some(s => (gameStateRef.current[zoneKey(s, 'Exile')] || []).some(c => c.instanceId === card.instanceId))) castCard.castFromExile = true;
+    // EDHREC cluster 531 — a card a resolution window only holds in exile is cast from where it was found.
+    if (!stagedCastFrom(card) && seatsOf(gameStateRef.current).some(s => (gameStateRef.current[zoneKey(s, 'Exile')] || []).some(c => c.instanceId === card.instanceId))) castCard.castFromExile = true;
     if (card.castPermission?.foretell) castCard.foretold = true;
     // EDHREC cluster 129 — the face question's answer rode the card in; the
     // spell on the stack is the face itself.
@@ -7006,7 +7010,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // here, and `castableFromExile` is asked rather than `card.castPermission`
     // because that is the ONE answer to "is this really an exile cast" — a
     // stale stamp on a card that has since reached a hand must not read as one.
-    const castFrom = isCommander ? 'command'
+    const castFrom = isCommander ? 'command' : stagedCastFrom(card) ? stagedCastFrom(card)
       : seatsOf(gameStateRef.current).some(side=>(gameStateRef.current[zoneKey(side,'Graveyard')]||[]).some(c=>c.instanceId===card.instanceId)) ? 'graveyard'
         : gameStateRef.current.playerLibrary?.[0]?.instanceId===card.instanceId ? 'library'
         : castableFromExile(card, gameStateRef.current, 'player') ? 'exile'
@@ -7206,7 +7210,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // watching it happen, so Planar Portal's entire Treasure plan had
         // never once fired. Emitted at the removal, which is the moment the
         // card is played from that zone.
-        if (parseZoneKey(originKey)?.zone === 'Exile') {
+        if (parseZoneKey(originKey)?.zone === 'Exile' && !stagedCastFrom(card)) {
           updated.logHistory = [...(updated.logHistory || prev.logHistory)];
           const evX = emitEvent({ ...updated, logHistory: [] },
             { type: 'playFromExile', controller: 'player', subject: card }, { tokensData });
@@ -8155,7 +8159,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
 
-    const cost = effectiveCost(cmd, getCommanderCost(cmd, entry.taxCount), state, 'player');
+    // EDHREC cluster 531 — cast without paying its mana cost while an ability
+    // resolves (Geode Golem), a commander still pays its tax (CR 903.8).
+    const cost = effectiveCost(cmd, getCommanderCost(resolutionCastAllowed(state, cmd, 'player') && canCastFree(cmd, state, 'player') ? { ...cmd, manaCost: '' } : cmd, entry.taxCount), state, 'player');
     const untapped = state.playerBattlefield || [];
     const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, cmd));
     if (!payment.ok || cost.phyrexian?.length || hasConvoke(cmd,playerSolveCtx(state,cmd)) || hasDelve(cmd) || hasImprovise(cmd,{...playerSolveCtx(state,cmd),improviseGranted:cost.improvise})) {

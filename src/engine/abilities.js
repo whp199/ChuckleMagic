@@ -209,6 +209,7 @@ import { FIVE_COLORS } from './chosenMana';
 import { punisherAtomOf, repeatedPunisherOf, perCounterPunisherOf, offeredPunisherOf } from './punisherParse';
 import { conditionBranchClause, conditionBranchAbility } from './conditionBranches';
 import { cascadeGrantOf, STORM_GRANT_RE } from './resolutionCast';
+import { findCastAtomOf, discardCastOf, findCastShape } from './freeCastShape';
 export { soleDiscover } from './discover';
 export { nthResolutionVariants } from './nthResolution';
 export { conditionBranchVariants } from './conditionBranches';
@@ -11485,6 +11486,15 @@ export const parseEffectAtoms = (right) => {
   if (/^you may cast the exiled card without paying its mana cost\. if you do, return this (?:vehicle|creature|artifact) to its owner['’]s hand\.?$/i.test(String(right).trim()))
     return [{ kind: 'castHidden', returnSource: true, optional: true, raw: String(right).trim() }];
   if (sylvanLibraryText(right)) return [{ kind: 'drawAndReturn', draw: 2, choose: 2, life: 4 }];
+  // EDHREC cluster 531 — the free casts off a search (engine/freeCastShape.js):
+  // the whole effect is one rung-only atom, so no half of it resolves alone
+  // (Sunbird's Invocation, The Key to the Vault, Descendants' Path,
+  // Powerbalance, Mind's Dilation, Jodah, Silent-Blade Oni, Gríma, Geode
+  // Golem); Malcolm's counter, draw and discard stand before its own.
+  { const found = findCastAtomOf(right);
+    if (found) return [found];
+    const discarded = discardCastOf(right), head = discarded ? parseEffectAtoms(discarded.head) : null;
+    if (head && head.map(e => e.kind).join() === 'counter,draw,discard') return [...head, discarded.atom]; }
   // A tutor can put its destination in the next sentence. Keep the search
   // and that destination together; disposal remains a separate effect.
   right = String(right || '').replace(/(search (?:your|their) library for [^.]+)\.\s+(put that card [^.]+)/i, '$1, $2');
@@ -17618,6 +17628,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'numberThenDraw',
   // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (resolution.js).
   'lookCastFree',
+  // EDHREC cluster 531 — the free casts off a search (engine/freeCastResolution.js).
+  'findCastFree',
   // EDHREC cluster 279 — Deflecting Palm's source choice.
   'chosenSourceShield',
   'enchantedAttackReward',
@@ -20424,6 +20436,8 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
   (mode?.effects?.length === 1 && mode.effects[0].kind === 'rummageUpTo' && Number.isInteger(mode.effects[0].max) ? { kind: 'numberThenDraw', action: 'discard', max: mode.effects[0].max, raw: mode.text || '' } : null);
 
 export const decisionServedTrigger = (ability) => {
+  // EDHREC cluster 531 — the free casts off a search (engine/freeCastResolution.js).
+  if (findCastShape(ability)) return true;
   // EDHREC cluster 463 — Angelic Skirmisher's keyword, asked as it resolves (engine/keywordChoice.js).
   if (ability?.kind === 'triggered' && keywordChoiceShape([ability])) return true;
   if (enchantedAttackReward(ability)) return true;

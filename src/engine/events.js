@@ -82,7 +82,7 @@ import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, inlineRefused, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds , combatBatchQualifierHolds } from './abilityTriggers';
+import { compiledTriggerMutations, inlineRefused, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds , combatBatchQualifierHolds, LEGENDARY_CAST_RE } from './abilityTriggers';
 import { CREATURE_TYPES } from './creatureTypeEffects';
 import { cardColors } from './colors';
 import { extortTriggersFor } from './extort';
@@ -820,7 +820,10 @@ const observesCast = (listener, listenerController, event, state = null) => {
       // EDHREC cluster 145 — "a creature spell with power 5 or greater".
       !!castStatQualifierOf(a.trigger) ||
       // EDHREC cluster 272 — and where it was cast from ("from exile", Nalfeshnee).
-      /\bspells? from (?:exile|your graveyard|a graveyard|anywhere other than)\b/i.test(a.trigger || ''))) {
+      // EDHREC cluster 531 — or "from your hand" (Sunbird's Invocation), and
+      // "a legendary spell" (Jodah, the Unifier).
+      /\bspells? from (?:exile|your graveyard|a graveyard|anywhere other than|your hand|their hand)\b/i.test(a.trigger || '') ||
+      LEGENDARY_CAST_RE.test(a.trigger || ''))) {
     return matchTriggeredAbilities(listener, 'cast', { controller: listenerController, subjectController: event.controller,
       subject: event.subject, state, ...(event.payload || {}) }).length > 0;
   }

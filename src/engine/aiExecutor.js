@@ -38,7 +38,7 @@ import { rememberAbilityGraveyardTarget, zoneTargetLegal, graveyardTargetSpec, p
 import { sacrificePreference } from './sacrificePreference';
 import {sequencedTargetSpecs} from './abilities';
 import {sequencedTargetLegal} from './sequencedTargets';
-import { resolutionCastAllowed } from './resolutionCastPermission';
+import { resolutionCastAllowed, stagedCastFrom } from './resolutionCastPermission';
 // 0.3.2 T4 (roadmap R7) — the AI action executor, extracted from Tabletop.jsx.
 //
 // `executeAiActionList` in the component is ~410 lines, and the switch at its
@@ -649,7 +649,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
             // EDHREC cluster 516 — and the kicker.
             const withKicker = card.isKicked ? addCosts(withBuyback, getKickerCost(card)) : withBuyback;
             return extra ? addCosts(withKicker, extra) : withKicker; };
-          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
+          // EDHREC cluster 531 — a commander cast from the command zone for
+          // free still pays its tax, an additional cost (CR 903.8; Geode Golem).
+          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? (isCmd ? getCommanderCost({ ...card, manaCost: '' }, commandEntry.taxCount) : parseManaCost('')) : isCmd
             ? getCommanderCost(card.emerged ? { ...card, manaCost: emergeOf(card, updated, 'ai')?.cost || card.manaCost } : card, commandEntry.taxCount)
             : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.emerged ? emergeCostOf(card, updated, 'ai') : card.cleaved ? parseManaCost(cleaveCostOf(card)) : card.prowled ? parseManaCost(prowlCostOf(card)) : card.freerun ? parseManaCost(freerunningCostOf(card)) : card.surged ? parseManaCost(surgeCostOf(card)) : card.spectacled ? parseManaCost(spectacleCostOf(card)) : card.awakened ? parseManaCost(awakenCostOf(card)) : card.castConverted ? parseManaCost(mtmteCostOf(card)) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai',
             // EDHREC cluster 518 — the action's targets, as the human's path passes its own (Killian, Ink Duelist).
@@ -815,7 +817,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // 0.6.2 audit — the AI's half of "whenever you play a card from
           // exile" (Prosper's Pact Boon). The player's is emitted at the same
           // moment in castWithPayment.
-          if (parseZoneKey(fromZone)?.zone === 'Exile') {
+          // EDHREC cluster 531 — not a card a resolution window only holds there.
+          if (parseZoneKey(fromZone)?.zone === 'Exile' && !stagedCastFrom(card)) {
             updated = emitEvent({ ...updated, logHistory: [...logs.splice(0, logs.length)] },
               { type: 'playFromExile', controller: 'ai', subject: card }, { tokensData }).state;
             logs.push(...updated.logHistory);
@@ -906,7 +909,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
     // EDHREC cluster 238 — "if evidence was collected" reads this cast's stamp.
     delete castCard.evidenceCollected; if ((castPayment.evidenceIds || []).length) castCard.evidenceCollected = true;
     delete castCard.phyrexianLifePaid; if (castPhyrexianLife > 0) castCard.phyrexianLifePaid = castPhyrexianLife;
-    if (parseZoneKey(fromZone)?.zone === 'Exile') castCard.castFromExile = true;
+    if (parseZoneKey(fromZone)?.zone === 'Exile' && !stagedCastFrom(card)) castCard.castFromExile = true;
     if (card.castPermission?.foretell) castCard.foretold = true;
         delete castCard.linkedExile;
         if (graveOption?.keyword === 'escape') castCard.escaped = true;
@@ -943,7 +946,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // sides answer that question the same way or the AI silently gets a
           // different card.
           // 3B — ANY seat's exile reads as `'exile'` (`parseZoneKey`).
-          castFrom: fromZone === 'aiCommandZone' ? 'command'
+          // EDHREC cluster 531 — a card a resolution window found elsewhere is cast from there.
+          castFrom: fromZone === 'aiCommandZone' ? 'command' : stagedCastFrom(card) ? stagedCastFrom(card)
             : parseZoneKey(fromZone)?.zone === 'Exile' ? 'exile'
               : fromZone.endsWith('Graveyard') ? 'graveyard' : fromZone==='aiLibrary' ? 'library' : 'hand',
           ...((graveOption?.exileOnResolve || card.castPermission?.exileOnResolve) ? { exileOnResolve: true } : {}),

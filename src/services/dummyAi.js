@@ -1350,7 +1350,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       for (const face of expandFaces(entry.commander, 'command')) {
         candidates.push({
           card: face,
-          cost: effectiveCost(face, getCommanderCost(face, entry.taxCount), gameState, 'ai')
+          // EDHREC cluster 531 — cast for free in a resolution window (Geode
+          // Golem), it costs its tax alone (CR 903.8).
+          cost: effectiveCost(face, getCommanderCost(resolutionCardId === face.instanceId && gameState.pendingResolutionCast?.sourceZone === 'Command'
+            ? { ...face, manaCost: '' } : face, entry.taxCount), gameState, 'ai')
         });
       }
     }

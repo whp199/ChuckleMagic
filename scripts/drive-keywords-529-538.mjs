@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster529';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530'] });
+const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -370,6 +370,134 @@ try {
     assert.deepEqual([s.playerBattlefield.map(c => c.name), s.playerGraveyard.map(c => c.name), s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name).sort()],
       [[], ['Grizzly Bears', 'Craw Wurm'], [], ['Hill Giant', 'Season of Loss']], 'Bears first, as chosen; then the Wurm, the only creature left');
     console.log("PASS 530g: Season of Loss — AI's, as it resolves the human is asked which of their two creatures to sacrifice and gives up Grizzly Bears while AI gives up its Hill Giant; the next round takes the Craw Wurm unasked.");
+  }
+
+  // 531a — Malcolm, Alluring Scoundrel: with three chorus counters it deals
+  // combat damage; the fourth counter, the draw (Craw Wurm), and the human is
+  // asked which card to discard. They discard the Wurm and are offered it
+  // from their graveyard: cast without paying its mana cost, it enters.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Forest'], battlefield: [{ name: 'Malcolm, Alluring Scoundrel', attacking: true, tapped: true, counters: { chorus: 3 } }], library: ['Craw Wurm', ...Array(7).fill('Plains')] },
+      { phase: 'declareBlockers', blocksDeclared: true, ai: { ...t.base.ai, battlefield: [] } });
+    await t.cdp.evaluate('window.__chuckle.do.combat();');
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='findCastDiscard'`, "Malcolm's discard");
+    s = await t.raw();
+    assert.deepEqual([s.playerBattlefield.find(c => /^Malcolm/.test(c.name)).counters.chorus, s.pendingResolutionChoice.cards.map(c => c.name), s.pendingResolutionChoice.min, s.pendingResolutionChoice.max],
+      [4, ['Forest', 'Craw Wurm'], 1, 1], 'the fourth counter, the Wurm drawn, one card to discard');
+    await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([q.cards.find(c=>c.name==='Craw Wurm').instanceId]);return true;`);
+    await t.progress(`p?.kind==='resolutionCast'`, 'the free cast window');
+    s = await t.raw();
+    assert.deepEqual([(await t.prompt()).cards, s.playerGraveyard.map(c => c.name), s.playerHand.map(c => c.name)], [['Craw Wurm'], ['Craw Wurm'], ['Forest']], 'the discarded Wurm is offered from the graveyard');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Cast Craw Wurm without paying its mana cost/, 'the cast is offered for free');
+    await shot('531-freecast');
+    await t.act('chooseModes(0)');
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Craw Wurm')`, 'the Wurm enters');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerGraveyard.length, s.playerHand.map(c => c.name), Object.values(s.playerManaPool).reduce((a, b) => a + b, 0), s.pendingResolutionCast ?? null],
+      [0, ['Forest'], 0, null], 'cast from the graveyard, nothing paid');
+    assert.ok(s.logHistory.some(l => /"Malcolm, Alluring Scoundrel": PLAYER casts "Craw Wurm" from their graveyard/.test(l)), 'the free cast is logged');
+    console.log('PASS 531a: Malcolm, Alluring Scoundrel — its fourth chorus counter; the human draws Craw Wurm, chooses it as the discard and casts it from their graveyard without paying its mana cost.');
+  }
+
+  // 531b — The Key to the Vault: the equipped Grizzly Bears deals 2, so the
+  // human looks at two cards — Forest and Hill Giant. The land is refused as
+  // the card to exile; they exile the Giant (the Forest goes to the bottom)
+  // and cast it for free.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Grizzly Bears', attacking: true, tapped: true }, { name: 'The Key to the Vault', attachedToName: 'Grizzly Bears' }], library: ['Forest', 'Hill Giant', ...Array(6).fill('Plains')] },
+      { phase: 'declareBlockers', blocksDeclared: true, ai: { ...t.base.ai, battlefield: [] } });
+    await t.cdp.evaluate('window.__chuckle.do.combat();');
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='findCastExile'`, "the Key's look");
+    s = await t.raw();
+    const forest = s.playerLibrary[0].instanceId, giant = s.playerLibrary[1].instanceId;
+    assert.deepEqual([s.pendingResolutionChoice.cards.map(c => c.name), s.pendingResolutionChoice.selectableIds, s.pendingResolutionChoice.min, s.pendingResolutionChoice.max],
+      [['Forest', 'Hill Giant'], [giant], 0, 1], 'two cards looked at (2 damage); only the nonland card may be exiled');
+    assert.ok(!s.logHistory.some(l => /Hill Giant/.test(l)), 'the look names no card');
+    await t.act(`resolutionChoice(${JSON.stringify([forest])})`);
+    await t.sleep(300);
+    assert.equal((await t.raw()).pendingResolutionChoice?.resumeKey, 'findCastExile', 'the land is refused');
+    await t.act(`resolutionChoice(${JSON.stringify([giant])})`);
+    await t.progress(`p?.kind==='resolutionCast'`, 'the free cast window');
+    s = await t.raw();
+    assert.deepEqual([(await t.prompt()).cards, s.playerExile.map(c => c.name), s.playerLibrary.at(-1).name, s.playerLibrary.length], [['Hill Giant'], ['Hill Giant'], 'Forest', 7], 'the Giant exiled, the Forest on the bottom');
+    await t.act('chooseModes(0)');
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the Giant enters');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerExile.length, Object.values(s.playerManaPool).reduce((a, b) => a + b, 0)], [0, 0], 'cast from exile, nothing paid');
+    console.log('PASS 531b: The Key to the Vault — the equipped Bears deals 2: the human looks at Forest and Hill Giant, the land is refused, the Giant is exiled and cast for free, and the Forest goes to the bottom.');
+  }
+
+  // 531c — Powerbalance: AI casts Grizzly Bears; the human is asked whether
+  // to reveal, reveals their own Grizzly Bears (the same mana value) and casts
+  // it for free, above AI's.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Powerbalance'], library: ['Grizzly Bears', ...Array(7).fill('Plains')] },
+      { phase: 'main1', activePlayer: 'ai', priority: 'ai', ai: { ...t.base.ai, hand: ['Grizzly Bears'], battlefield: [], mana: { G: 2 } } });
+    await t.cdp.evaluate("const s=window.__chuckle.state;return window.__chuckle.do.aiActions('ai',[{type:'CAST_SPELL',cardId:s.aiHand[0].instanceId}]);");
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='findCastReveal'`, "Powerbalance's reveal question");
+    s = await t.raw();
+    assert.deepEqual([s.pendingResolutionChoice.labels, s.stack.map(i => i.card.name)], [['Reveal the top card of your library', 'Decline'], ['Grizzly Bears', 'Powerbalance Cast Trigger']], 'asked with the trigger above AI\'s spell');
+    assert.ok(!s.logHistory.some(l => /reveals/.test(l)), 'nothing is revealed before the answer');
+    await t.act('resolutionChoice(0)');
+    await t.progress(`p?.kind==='resolutionCast'`, 'the free cast window');
+    s = await t.raw();
+    assert.deepEqual((await t.prompt()).cards, ['Grizzly Bears'], 'the revealed Bears is offered');
+    assert.ok(s.logHistory.some(l => /\[Reveal\] "Powerbalance": PLAYER reveals "Grizzly Bears" from the top of their library\./.test(l)), 'the reveal is logged');
+    await t.act('chooseModes(0)');
+    await t.cdp.until(`const s=window.__chuckle.state;return s.stack.length===2&&!s.pendingResolutionCast&&s.stack[1].controller==='player';`, 10000, 'the free Bears on the stack');
+    s = await t.raw();
+    assert.deepEqual([s.stack.map(i => [i.card.name, i.controller]), s.stack[1].castFrom], [[['Grizzly Bears', 'ai'], ['Grizzly Bears', 'player']], 'library'], "the human's Bears above AI's, cast from the library");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')&&s.aiBattlefield.some(c=>c.name==='Grizzly Bears')`, 'both Bears');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerLibrary.length, s.playerExile.length], [7, 0], 'the card left the library for the stack');
+    console.log("PASS 531c: Powerbalance — AI casts Grizzly Bears; the human chooses to reveal, shows their own Grizzly Bears and casts it without paying its mana cost.");
+  }
+
+  // 531d — Silent-Blade Oni: it deals combat damage to AI; the human is
+  // shown AI's hand (Forest, Hill Giant, Lightning Bolt), then offered its
+  // two spells, and casts the Hill Giant. The Forest and the Bolt are back in
+  // AI's hand, and the table's log names neither.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Silent-Blade Oni', attacking: true, tapped: true }], library: Array(8).fill('Plains') },
+      { phase: 'declareBlockers', blocksDeclared: true, ai: { ...t.base.ai, battlefield: [], hand: ['Forest', 'Hill Giant', 'Lightning Bolt'] } });
+    await t.cdp.evaluate('window.__chuckle.do.combat();');
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='findCastHand'`, "the look at AI's hand");
+    s = await t.raw();
+    assert.deepEqual([s.pendingResolutionChoice.cards.map(c => c.name), s.pendingResolutionChoice.max, s.aiHand.length], [['Forest', 'Hill Giant', 'Lightning Bolt'], 0, 3], 'the whole hand is shown, to look at only');
+    await t.act('resolutionChoice([])');
+    await t.progress(`p?.kind==='resolutionCast'`, 'the free cast window');
+    assert.deepEqual((await t.prompt()).cards, ['Hill Giant', 'Lightning Bolt'], 'its two spells are offered, the land is not');
+    await t.act('chooseModes(0)');
+    await t.cdp.until(`const s=window.__chuckle.state;return !s.pendingResolutionCast&&s.stack.some(i=>i.card.name==='Hill Giant');`, 10000, 'the Giant on the stack');
+    s = await t.raw();
+    assert.deepEqual([s.stack.at(-1).castFrom, s.stack.at(-1).card.castFromExile ?? null], ['opponentHand', null], "cast from AI's hand, not from exile");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the Giant enters');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiHand.map(c => c.name), s.aiExile.length, s.playerBattlefield.find(c => c.name === 'Hill Giant').owner], [['Forest', 'Lightning Bolt'], 0, 'ai'], "AI's Giant, under the human's control; the rest back in AI's hand");
+    assert.ok(!s.logHistory.some(l => /Lightning Bolt|Forest/.test(l)), "the cards left in AI's hand are never named");
+    console.log("PASS 531d: Silent-Blade Oni — the human looks at AI's hand, casts its Hill Giant without paying its mana cost, and the Forest and Lightning Bolt go back unnamed.");
+  }
+
+  // 531e — Geode Golem: it deals combat damage; the human is offered their
+  // commander, Jasmine Boreal, cast once before. Its mana cost is waived and
+  // its {2} tax is paid from two Forests; the tax count goes to two.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Geode Golem', attacking: true, tapped: true }, 'Forest', 'Forest'], commander: 'Jasmine Boreal', commanderTax: 1, library: Array(8).fill('Plains') },
+      { phase: 'declareBlockers', blocksDeclared: true, ai: { ...t.base.ai, battlefield: [] } });
+    await t.cdp.evaluate('window.__chuckle.do.combat();');
+    await t.progress(`p?.kind==='resolutionCast'`, 'the commander offer');
+    assert.deepEqual((await t.prompt()).cards, ['Jasmine Boreal'], 'the commander is offered from the command zone');
+    await t.act('chooseModes(0)');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Jasmine Boreal'))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the commander enters');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerCommandZone.inZone, s.playerCommandZone.taxCount, s.playerBattlefield.filter(c => c.name === 'Forest').map(c => !!c.tapped)], [false, 2, [true, true]], 'the {2} tax paid from the Forests; the cast counts toward the tax');
+    assert.ok(s.logHistory.some(l => /"Geode Golem": PLAYER casts their commander from the command zone/.test(l)), 'the cast is logged');
+    console.log('PASS 531e: Geode Golem — the human casts Jasmine Boreal from the command zone without paying its mana cost, paying only its {2} commander tax.');
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

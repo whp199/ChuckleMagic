@@ -1546,6 +1546,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //   FINISH_DRAW_PUT completes that ability after the chosen entry,
       //     checking the actual entering permanent before its conditional reward.
       //   FINISH_DRAW_RETURN completes the engine-owned draw-and-return choice.
+      //   FIND_CAST_DISCARD  EDHREC cluster 531: Malcolm's discard after its counter
+      //                      and its draw; it names an engine-owned stack item
+      //                      and cannot be proposed.
       //   FINISH_DRAW_AFTER resumes a compiled draw ability after its draw
       //                      replacement choices; the owning stack item alone supplies the effect.
       //   DRAW_PER_COUNTER   added by 0.8.0 S10 for The One Ring, on

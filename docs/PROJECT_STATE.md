@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.93.1: cluster 531 — Free off the top
+(2026-11-11).** [The milestone](milestones/edhrec-freecast-531.md): Ten
+triggers now find a card — revealed from the top of a library, exiled until a
+kind of card appears, looked at in an opponent's hand, just discarded, or the
+commander in the command zone — and let their controller cast it without
+paying its mana cost as the trigger resolves, the cards not cast going to the
+bottom in a random order, back where they were, or staying exiled. Top 3,000
+2,875 → 2,880 executable, 5,673 → 5,681 served rows; top 5,000 4,590 → 4,597
+and 9,280 → 9,290. 18,179 passing tests plus one expected failure across 1,093
+files; the browser drive and a four-seat Practice game (180 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+532.
+
 **Development checkpoint after 0.93.1: cluster 530 — Modes bought with a
 budget (2026-11-11).** [The milestone](milestones/edhrec-seasons-530.md): The
 spree cards and the Seasons carry out the modes chosen for them one after

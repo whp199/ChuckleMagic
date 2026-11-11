@@ -37,6 +37,8 @@ import {selfTapDamage,selfTapAbility,selfManaTapAbility,observedTapType,manaTapW
 import {drawAfterShape} from './drawAfterShape';
 import {resolveDrawAfter} from './drawAfterResolution';
 import {resolveDrawThenPut} from './drawThenPut';
+import { findCastShape } from './freeCastShape';
+import { resolveFindCast } from './freeCastResolution';
 import {counterGrowthAbility} from './counterGrowthShape';
 import {resolveCounterGrowth} from './counterGrowthResolution';
 import {resolveGraveyardPile} from './graveyardPileResolution';
@@ -191,6 +193,7 @@ import {resolveSacrificeReturn} from './sacrificeReturnResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginLookCastResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast, beginCastTopOrBurn } from './resolutionCast';
+import { resolutionCastCandidates } from './resolutionCastPermission';
 import { awakenLandNow } from './awaken';
 import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
 import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, isOwnDrawRider, isOwnTokenRider, subjectBackReference } from './abilities';
@@ -503,6 +506,17 @@ const resolveLookPick = (state, shape, side, sourceName) => {
  * spec carries which zone it means, and reading it is what stops a
  * spell-targeting mode from offering the whole battlefield.
  */
+// The spell a counterspell cast in a resolution window would counter — the
+// one its action names, else the topmost spell (the executor's pick) — is the
+// caster's own, or there is none. `view` seats the caster at 'ai'.
+const freeCounterMisses = (view, candidateId, planned) => {
+  const card = resolutionCastCandidates(view).find(c => c.instanceId === candidateId);
+  if (!card || !compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kind === 'counterSpell' || e.kind === 'counterUnlessPay'))) return false;
+  const spells = (view.stack || []).filter(i => i.card && !i.card.isAbility && !i.card.isTrigger);
+  const aimed = planned.targetCardId ? spells.find(i => i.instanceId === planned.targetCardId || i.card.instanceId === planned.targetCardId) : spells.at(-1);
+  return !aimed || aimed.controller === 'ai';
+};
+
 export const resolveAutomaticCastChoice = (state, ctx = {}) => {
   let next = state;
   while (next.pendingResolutionCast) {
@@ -513,6 +527,10 @@ export const resolveAutomaticCastChoice = (state, ctx = {}) => {
       const planned = generateDummyActions(view, { resolutionCardId: candidateId }).actions
         .find(a => a.type === 'CAST_SPELL' && a.cardId === candidateId);
       if (!planned) continue;
+      // EDHREC cluster 531 — a counterspell is cast for free only at an
+      // opponent's spell: with no spell on the stack it has no target
+      // (CR 601.2c), and the seat's own spell it lets resolve.
+      if (freeCounterMisses(view, candidateId, planned)) continue;
       const checked = validateAiAction(view, planned);
       if (!checked.ok) continue;
       const cast = fromView(applyAiAction(view, checked.action, ctx).state, request.controller);
@@ -3673,6 +3691,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const request = next.pendingResolutionCast;
     if (!request || seatIsHuman(next, controller)) return { handled: true, state: next };
     return { handled: true, state: resolveAutomaticCastChoice(next, ctx) };
+  }
+  // EDHREC cluster 531 — the free casts off a search (engine/freeCastResolution.js):
+  // the card found is cast while this trigger resolves, through the same window.
+  const findCast = card.isTrigger ? findCastShape(card.ability) : null;
+  if (findCast) {
+    const next = resolveFindCast(state, item, findCast, ctx);
+    return { handled: true, state: next.pendingResolutionCast && seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
   }
   // EDHREC cluster 310 — Aetherworks Marvel: look at the top N, cast one of
   // them free, the rest to the bottom (engine/resolutionCast.js).

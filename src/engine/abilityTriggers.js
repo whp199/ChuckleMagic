@@ -601,6 +601,8 @@ export const discardQualifierOk = (qualifier, subject) => {
   return !positive.length || (/\bor\b/.test(q) ? positive.some(t => new RegExp(`\\b${t}\\b`).test(tl)) : positive.every(t => new RegExp(`\\b${t}\\b`).test(tl)));
 };
 
+/** EDHREC cluster 531 — a cast trigger that asks for a legendary spell. */
+export const LEGENDARY_CAST_RE = /\bcasts? an? legendary spell\b/i;
 const CAST_TYPE = '(?:artifact|creature|enchantment|instant|sorcery|planeswalker|battle|land)';
 const CAST_TYPE_LIST = new RegExp(`\\bcasts? an? ((?:${CAST_TYPE}, )+(?:or|and) ${CAST_TYPE}|${CAST_TYPE} or ${CAST_TYPE}) spell\\b`, 'i');
 /** EDHREC cluster 163 — the card types a cast trigger lists, or null. */
@@ -1088,6 +1090,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       if (!(q === 'colorless' ? colors.size === 0 : q === 'multicolored' ? colors.size > 1 : q === 'monocolored' ? colors.size === 1 : colors.has(q))) return false;
     }
   }
+  // EDHREC cluster 531 — "a legendary spell" (Jodah, the Unifier; Reki, the
+  // History of Kamigawa): the supertype is no card type, so the type gates
+  // below never saw it and every spell matched.
+  if (eventType === 'cast' && LEGENDARY_CAST_RE.test(ability.trigger || '') && !/\blegendary\b/.test(typeOf(subject, ctx.state))) return false;
   // EDHREC cluster 122 — Trouble in Pairs: each half by its own measure, and
   // always an opponent's doing (the attack aimed at the listener's
   // controller, not at a planeswalker).
@@ -1343,11 +1349,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (!mine.some(t => theirs.includes(t))) return false;
   }
   if (eventType === 'cast') {
-    const origin = String(ability.trigger || '').match(/\bspells? from (exile|your graveyard|a graveyard|anywhere other than (?:your|their) hand)\b/i);
+    // EDHREC cluster 531 — and "a spell from your hand" (Sunbird's Invocation,
+    // Jodah, the Unifier): a spell cast from anywhere else is no match.
+    const origin = String(ability.trigger || '').match(/\bspells? from (exile|your graveyard|a graveyard|anywhere other than (?:your|their) hand|(?:your|their) hand)\b/i);
     if (origin) {
       const from = String(ctx.castFrom ?? ctx.payload?.castFrom ?? 'hand');
       const want = origin[1].toLowerCase();
-      if (want === 'exile' ? from !== 'exile' : /graveyard/.test(want) ? from !== 'graveyard' : from === 'hand') return false;
+      if (want === 'exile' ? from !== 'exile' : /graveyard/.test(want) ? from !== 'graveyard' : /^(?:your|their) hand$/.test(want) ? from !== 'hand' : from === 'hand') return false;
     }
   }
   // EDHREC cluster 145 — and a cast qualifier after "spell": "a creature
