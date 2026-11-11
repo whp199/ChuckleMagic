@@ -29,6 +29,7 @@ import { ringLevel, isRingBearer } from './theRing';
 import { isInstructionParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
 import { syncPrepared } from './prepare';
+import { canFlip } from './transform';
 import { settleDayNight } from './dayNight';
 import {settleLinkedControl} from './linkedControl';
 import { settleTappedHolds } from './tappedHolds';
@@ -43,7 +44,7 @@ import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, staticsFor, legendRuleExemptionOf, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, CONTROL_NONE_SUFFIX, controlNoneOf, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf, emitUnattached, emitDayNight } from './events';
+import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, CONTROL_NONE_SUFFIX, controlNoneOf, FLIP_STATE_SUFFIX, flipStateOf, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf, emitUnattached, emitDayNight } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
@@ -562,6 +563,16 @@ const raiseStateTriggers = (state, ctx) => {
         const has = (next[zoneKey(seat, 'Battlefield')] || []).some(c => !c.phasedOut && none.words.every(word => new RegExp(`\\b${word}\\b`, 'i').test(effectiveTypeLine(c, statics))));
         if (!has && !staticsFor(statics, card).losesAbilities)
           next = emitEvent(next, { type: 'controlNone', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
+      }
+      // EDHREC cluster 546 — a flip card's state trigger: its controller's
+      // life total, or its own flying, as they are now (Rune-Tail, Student of
+      // Elements). A permanent that cannot flip raises nothing.
+      const watch = !card.phasedOut && canFlip(card) && flipStateOf(card);
+      if (watch && !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${FLIP_STATE_SUFFIX}`)) {
+        const statics = computeStatics(next);
+        const holds = watch.kind === 'life' ? (Number(next[zoneKey(seat, 'Life')]) || 0) >= watch.min : hasKeywordWithStatics(card, watch.keyword, statics);
+        if (holds && !staticsFor(statics, card).losesAbilities)
+          next = emitEvent(next, { type: 'flipState', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
       }
       if (card.phasedOut || ownerOf(card, seat) === seat || !EVENT_CATALOG.nonOwnerControl.selfMatches(card)) continue;
       if ((next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${NON_OWNER_CONTROL_SUFFIX}`)) continue;

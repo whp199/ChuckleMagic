@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster539';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543', 'edhrec-sieges-544', 'edhrec-craft-545'] });
+const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543', 'edhrec-sieges-544', 'edhrec-craft-545', 'edhrec-prepared-546'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -901,6 +901,96 @@ try {
     assert.deepEqual([s.playerBattlefield.map(c => c.name), s.playerExile.map(c => c.name).sort(), s.playerGraveyard.map(c => c.name), s.playerBattlefield.find(c => c.name === 'The Grim Captain').typeLine],
       [['Grizzly Bears', 'The Grim Captain'], ['Colossal Dreadmaw', 'Coral Merfolk', 'Steam Frigate', 'Universal Automaton'], ['Craw Wurm'], 'Legendary Creature — Skeleton Spirit Pirate'], 'the four are exiled and The Grim Captain is on the battlefield');
     console.log('PASS 545c: Throne of the Grim Captain — the picker offers the Dinosaur, the changeling, the Merfolk and the Pirate (not the Bears, not the Wurm card); three picks cannot be confirmed, the changeling stands in for the Vampire, and The Grim Captain returns with the four exiled.');
+  }
+
+  // 546a — Stensian Sanguinist // Exsanguinate: the human attacks AI with a
+  // Grizzly Bears beside the Sanguinist. Its trigger asks for a creature; they
+  // name the Bears, which gain deathtouch and are watched for this combat.
+  // The Bears connect, the delayed trigger resolves and the Sanguinist is
+  // PREPARED; in the second main phase the human casts its Exsanguinate copy
+  // from exile with X = 2: each opponent loses 2 and they gain 6. The copy
+  // ceases to exist and the Sanguinist is no longer prepared.
+  {
+    const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Stensian Sanguinist', 'Grizzly Bears', ...Array(4).fill('Swamp')], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+    await t.act("attack('Grizzly Bears','ai')");
+    await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||p?.kind==='zoneTarget'`, "546a: the Sanguinist's target");
+    s = await t.raw();
+    assert.deepEqual([s.stack.map(i => i.card.name), !!s.playerBattlefield.find(c => c.name === 'Grizzly Bears').combatHitPrepares], [['Stensian Sanguinist // Exsanguinate Attack Trigger'], false], 'the attack trigger waits for its creature');
+    await t.aimAt('Grizzly Bears', 'player');
+    await walk(`!s.stack.length&&!!s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.combatHitPrepares?.length`, '546a: the watch');
+    s = await t.raw();
+    const bears = s.playerBattlefield.find(c => c.name === 'Grizzly Bears'), sanguinist = s.playerBattlefield.find(c => /^Stensian Sanguinist/.test(c.name));
+    assert.deepEqual([bears.combatHitPrepares.map(w => [w.controller, w.sourceId]), !!sanguinist.prepared, s.aiLife], [[['player', sanguinist.instanceId]], false, 40], 'the Bears are watched for this combat; nothing is prepared yet');
+    assert.ok(s.logHistory.some(l => /^"Grizzly Bears": whenever it deals combat damage to a player this combat, "Stensian Sanguinist" becomes prepared\.$/.test(l)), 'the watch is logged');
+    await walk(`s.currentPhase==='main2'&&!s.stack.length&&!!s.playerBattlefield.find(c=>/^Stensian Sanguinist/.test(c.name))?.prepared&&s.playerExile.some(c=>c.name==='Exsanguinate')`, '546a: the hit prepares it');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiLife, s.playerExile.map(c => [c.name, c.manaCost, !!c.isCopy]), s.logHistory.some(l => /^\[Trigger\] "Stensian Sanguinist": "Grizzly Bears" dealt combat damage to a player\.$/.test(l))],
+      [38, [['Exsanguinate', '{X}{B}{B}', true]], true], 'the Bears connect for 2, the delayed trigger resolves and the copy waits in exile');
+    await t.cdp.until(`return !!document.querySelector('[data-prepared]');`, 5000, 'the PREPARED badge');
+    await shot('546-prepared');
+    await t.act("cast('Exsanguinate')");
+    await t.progress(`p?.kind==='manaPayment'`, '546a: the payment');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Pay for Exsanguinate/, 'the copy asks for its X');
+    await t.act('payX(2)');
+    await t.progress(`!s.stack.length&&!p&&s.playerLife===46`, '546a: Exsanguinate resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([[s.playerLife, s.aiLife, s.ai2Life, s.ai3Life], s.playerExile.length, s.playerGraveyard.length, !!s.playerBattlefield.find(c => /^Stensian Sanguinist/.test(c.name)).prepared],
+      [[46, 36, 38, 38], 0, 0, false], 'each opponent loses 2, the human gains 6; the copy ceases to exist and the Sanguinist is unprepared');
+    console.log('PASS 546a: Stensian Sanguinist // Exsanguinate — attacking with Grizzly Bears, the human names the Bears for deathtouch; they connect, the delayed trigger prepares the Sanguinist, and its Exsanguinate copy is cast from exile with X = 2: each opponent loses 2 and the human gains 6.');
+  }
+
+  // 546b — Budoka Gardener // Dokai, Weaver of Life: with nine lands the
+  // human taps the Gardener and is asked which land to put from their hand;
+  // the Forest is the tenth, and the Gardener flips — the same permanent, its
+  // +1/+1 counter kept, now the legendary Dokai. Its own ability then makes a
+  // 10/10 Elemental.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Forest', 'Grizzly Bears'], battlefield: [{ name: 'Budoka Gardener', counters: { '+1/+1': 1 } }, ...Array(9).fill('Forest')], mana: {}, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    s = await t.raw();
+    const gardener = s.playerBattlefield.find(c => /^Budoka Gardener/.test(c.name));
+    await t.act("activate('Budoka Gardener // Dokai, Weaver of Life')");
+    await t.progress(`p?.kind==='cardPick'`, '546b: the land pick');
+    assert.deepEqual((await t.prompt()).candidates, ['Forest'], 'the Forest is the only land to put');
+    await t.act("pickCards('Forest')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Dokai, Weaver of Life')`, '546b: the flip');
+    s = await t.raw(); t.noFallback(s);
+    const dokai = s.playerBattlefield.find(c => c.name === 'Dokai, Weaver of Life');
+    assert.deepEqual([dokai.instanceId, dokai.typeLine, dokai.power, dokai.toughness, dokai.counters, dokai.flipped, dokai.manaCost, s.playerBattlefield.filter(c => c.name === 'Forest').length, s.playerHand.map(c => c.name)],
+      [gardener.instanceId, 'Legendary Creature — Human Monk', '3', '3', { '+1/+1': 1 }, true, '{1}{G}', 10, ['Grizzly Bears']], 'the same permanent, flipped, with its counter');
+    assert.ok(s.logHistory.some(l => /^\[Flip\] "Budoka Gardener" flips into "Dokai, Weaver of Life"\.$/.test(l)), 'the flip is logged');
+    assert.equal(await t.cdp.evaluate(`return !!document.querySelector('[data-flipped]');`), true, 'the table marks it flipped');
+    // Dokai's own ability, on a later turn: six Forests for {4}{G}{G}, and its tap.
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Budoka Gardener', flipped: true }, ...Array(10).fill('Forest')], mana: { G: 6 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    s = await t.raw();
+    assert.deepEqual(s.playerBattlefield.filter(c => c.flipped).map(c => [c.name, c.typeLine]), [['Dokai, Weaver of Life', 'Legendary Creature — Human Monk']], 'a saved board brings Dokai back flipped');
+    await t.act("activate('Dokai, Weaver of Life')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken)`, '546b: the Elemental');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual(s.playerBattlefield.filter(c => c.isToken).map(c => [c.name, c.power, c.toughness]), [['Elemental Token', 10, 10]], 'an X/X Elemental, X its ten lands');
+    console.log('PASS 546b: Budoka Gardener // Dokai, Weaver of Life — with nine lands the human puts the Forest from their hand, and the Gardener flips into the legendary Dokai, the same permanent with its counter; Dokai then makes a 10/10 Elemental.');
+  }
+
+  // 546c — Callow Jushi // Jaraku the Interloper: at the human's end step
+  // with two ki counters on it, the table asks whether to flip it. They say
+  // yes, and it is Jaraku, its counters kept.
+  {
+    const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Callow Jushi', counters: { ki: 2 } }], mana: {}, library: Array(8).fill('Plains') }, { phase: 'main2' });
+    await walk(`p?.kind==='mayGate'||!!s.pendingMayGate||/flip it/i.test(document.body.innerText)&&!!document.querySelector('[role="dialog"]')`, '546c: the offer');
+    const offer = await t.prompt();
+    assert.equal(offer?.kind, 'mayGate', 'the table asks whether to flip');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /you may flip it/i, 'the question names the flip');
+    await t.act('chooseModes(0)');
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Jaraku the Interloper')`, '546c: the flip');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual(s.playerBattlefield.map(c => [c.name, c.typeLine, c.power, c.counters, c.flipped]), [['Jaraku the Interloper', 'Legendary Creature — Spirit', '3', { ki: 2 }, true]], 'Jaraku, with both ki counters');
+    console.log('PASS 546c: Callow Jushi // Jaraku the Interloper — at the end step with two ki counters the human is asked whether to flip it, says yes, and it is Jaraku the Interloper with its counters.');
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

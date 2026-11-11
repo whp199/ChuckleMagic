@@ -955,6 +955,8 @@ export const progressPhase = (state) => {
     // EDHREC cluster 541 — the turn's noncombat damage by source colour
     // (Temple of Power) and who descended (Brass's Tunnel-Grinder).
     delete updatedState.noncombatDamageByColorThisTurn;
+    // EDHREC cluster 546 — and the turn's record of which creature damaged which.
+    delete updatedState.creatureDamageThisTurn;
     delete updatedState.descendedThisTurn;
     // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
     updatedState.tokensCreatedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));

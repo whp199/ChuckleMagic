@@ -1,6 +1,6 @@
 import {playerCountersOf} from '../engine/playerCounters';
 import {landFaceForPlay, modalFaceCard} from '../engine/modalFaces';
-import {transformFace} from '../engine/transform';
+import {transformFace,flipFace} from '../engine/transform';
 import {sharedExileKey} from '../engine/sharedExileShape';
 import {annihilatorCount,annihilatorDefender,grantedAnnihilatorAbility} from '../engine/annihilator';
 // Scenarios (0.4.2 Y2a) — author a board state instead of playing to it.
@@ -171,8 +171,10 @@ const mintCard = (data, owner, mods = {}) => {
   // EDHREC cluster 541 — `transformed: true`: a transforming double-faced
   // permanent with its back face up (Temple of Power), as one that has turned over.
   const turned=mods.transformed===true?transformFace(data,1):null;
+  // EDHREC cluster 546 — `flipped: true`: a flip card with its other half up (CR 710).
+  const flipped=mods.flipped===true?flipFace(data):null;
   const card = {
-    ...(faceData||(turned?{...turned,transformCount:1}:data)),
+    ...(faceData||flipped||(turned?{...turned,transformCount:1}:data)),
     ...(mods.isToken && mods.tokenCopy ? copyCharacteristics(mods.tokenCopy) : {}),
     ...(mods.permanentCopy ? {...copyCharacteristics(mods.permanentCopy),copyOriginal:mods.permanentCopy.copyOriginal,
       cloneOf:mods.permanentCopy.cloneOf,printedName:mods.permanentCopy.printedName} : {}),
@@ -1055,7 +1057,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     }
     // EDHREC cluster 541 — a permanent with its back face up, by its front's name.
     if (card.transformFaceIndex === 1 && card.transformFront?.name && !card.isToken && !card.copyOriginal) mods.transformed = true;
-    return Object.keys(mods).length > 0 ? { name: card.modalFront?.name||(mods.transformed?card.transformFront.name:card.name), ...mods } : card.name;
+    // EDHREC cluster 546 — a flipped permanent, by its unflipped name.
+    if (card.flipped && card.flipFront?.name && !card.isToken && !card.copyOriginal) mods.flipped = true;
+    return Object.keys(mods).length > 0 ? { name: card.modalFront?.name||(mods.transformed?card.transformFront.name:mods.flipped?card.flipFront.name:card.name), ...mods } : card.name;
   };
   const side = (key) => ({
     life: state[zoneKey(key, 'Life')],

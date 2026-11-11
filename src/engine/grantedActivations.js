@@ -39,8 +39,20 @@ export const attachedGrantHostKind = (line) => /^(?:equipped|enchanted) land\b/i
  * you control", or "other <Type>s" (every other permanent of that creature
  * type, whoever controls it).
  */
+/**
+ * EDHREC cluster 546 — an anthem that also grants a quoted activated ability
+ * (Homura's Essence: Creatures you control get +2/+2 and have flying and
+ * "{R}: This creature gets +1/+0 until end of turn."), as the two lines it
+ * says: the anthem with its keywords, and the class grant. Null for any
+ * other line.
+ */
+export const anthemWithQuoteOf = (line) => {
+  const m = clean(line).match(/^([Cc]reatures you control) (get [+-]\d+\/[+-]\d+ and have [a-z ,]+?) and ("[^"]+")\.?$/);
+  return m && ACTIVATED_QUOTE.test(m[3].slice(1, -1).trim()) ? { anthem: `${m[1]} ${m[2]}.`, grant: `${m[1]} have ${m[3]}` } : null;
+};
+
 export const classActivatedGrantOf = (line) => {
-  const text = clean(line);
+  const text = anthemWithQuoteOf(line)?.grant || clean(line);
   const m = text.match(/^([Ll]ands you control|[Cc]reatures you control|[Oo]ther ([A-Z][\w-]+)) have "([^"]+)"\.?$/);
   // EDHREC cluster 335 — "All Slivers have …" (Gemhide Sliver: every player's)
   // and "Sliver creatures you control have …" (Manaweft Sliver), the source too.

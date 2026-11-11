@@ -66,7 +66,7 @@ import {orderSimultaneousTriggers} from './simultaneousTriggers';
 export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import {upkeepPaymentTriggersFor} from './upkeepPayments';
-import { departureTriggersFor, upkeepDepartureTriggersFor, endCombatDepartureTriggersFor, deathLossTriggersFor } from './delayedDepartures';
+import { departureTriggersFor, upkeepDepartureTriggersFor, endCombatDepartureTriggersFor, deathLossTriggersFor, combatHitPrepareTriggersFor } from './delayedDepartures';
 import { extraTurnLossTriggersFor } from './extraTurns';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
 import {ringTriggersFor} from './theRing';
@@ -1285,6 +1285,27 @@ const ringListenerMatches = (listener, side, event, state, eventType) => {
   }).some(a => !onField || !isGraveyardReturnAbility(a));
 };
 
+// EDHREC cluster 546 — the flip cards' state triggers (CR 603.8): "When you
+// have 30 or more life, flip Rune-Tail." and "When this creature has flying,
+// flip it." engine/sba.js raises one while its condition holds, the permanent
+// can still flip and its trigger is not already on the stack.
+export const FLIP_STATE_SUFFIX = '_flip_state';
+export const flipStateTrigger = text => {
+  const t = String(text || '').trim(), life = /^[Ww]hen you have (\d+|[a-z]+) or more life$/.exec(t);
+  const n = life && (/^\d+$/.test(life[1]) ? Number(life[1]) : THRESHOLD_WORDS[life[1].toLowerCase()]);
+  if (n) return { kind: 'life', min: n, label: `has ${n} or more life` };
+  return /^[Ww]hen this creature has flying$/.test(t) ? { kind: 'keyword', keyword: 'flying', label: 'controls it with flying' } : null;
+};
+/** What a flip card's "When …, flip …" line watches, or null. */
+export const flipStateOf = card => {
+  for (const line of String(card?.rulesText || '').split('\n')) {
+    const head = /^(When [^,]+), flip [^.]+\.$/.exec(line.trim());
+    const read = head && flipStateTrigger(head[1]);
+    if (read) return read;
+  }
+  return null;
+};
+
 export const NON_OWNER_CONTROL_SUFFIX = '_non_owner_control';
 // EDHREC cluster 179 — Dark Depths' state trigger (engine/sba.js).
 export const NO_COUNTERS_SUFFIX = '_no_counters';
@@ -2379,6 +2400,18 @@ export const EVENT_CATALOG = {
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} controls no ${controlNoneOf(event.subject)?.label || ''} — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
+  // EDHREC cluster 546 — a flip card's state trigger (Rune-Tail's life,
+  // Student of Elements' flying): raised by the state-based check while it
+  // holds and its trigger is not already on the stack (CR 603.8).
+  flipState: {
+    mode: 'observed', checkSubject: true, forceStack: true,
+    selfMatches: card => !!flipStateOf(card),
+    observes: () => false,
+    idSuffix: FLIP_STATE_SUFFIX,
+    stackName: card => `${card.name} State Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} ${flipStateOf(event.subject)?.label || ''} — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
   // EDHREC cluster 523 — Grafted Exoskeleton: "Whenever this Equipment
   // becomes unattached from a permanent", raised by the state-based check
   // (engine/sba.js) and by its own departure (emitPermanentLeft); the
@@ -2941,6 +2974,8 @@ const emitEventCore = (state, event, ctx = {}) => {
         buildStackItem({...EVENT_CATALOG.dies,stackName:c=>`${c.name} — ${grant.sourceName}`},event.subject,event.controller,event,deathReturnGrantAbility(grant,index)))):[];
   // EDHREC cluster 529 — "When that creature dies, its owner loses the game" (The Deck of Many Things).
   const deathLosses=leftGameEvent(event)?[]:deathLossTriggersFor(state,event,generateInstanceId);
+  // EDHREC cluster 546 — "Whenever that creature deals combat damage to a player this combat, …" (Stensian Sanguinist).
+  const combatHitPrepares=combatHitPrepareTriggersFor(state,event,generateInstanceId);
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
   const myriad = myriadTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Myriad` }, card, side, ev, ability));
@@ -2956,7 +2991,7 @@ const emitEventCore = (state, event, ctx = {}) => {
     buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Exalted` }, card, side, ev, ability));
   const grantedAfflict = grantedAfflictTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.becomesBlocked, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
-  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...myriad,...deathReturnGrants,...deathLosses,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...myriad,...deathReturnGrants,...deathLosses,...combatHitPrepares,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

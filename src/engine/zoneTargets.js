@@ -115,8 +115,13 @@ export const goadTargetSpec = (ability,sourceCard) => ability?.effects?.length==
   ? ability.effects[0].targetPlayer ? {...triggerTargetSpec(ability),sourceCard}
     : {...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true} : null;
 
-export const playerTokenTarget = ability => ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens'
-  ? {zone:'players',opponentOnly:ability.effects[0].opponentOnly,hint:ability.effects[0].opponentOnly?'opponent':'player'} : null;
+// EDHREC cluster 546 — Emeritus of Truce: the tokens, "Then if an opponent
+// controls more creatures than you, this creature becomes prepared." — the
+// rider the rung applies after the tokens (a seat aims the Inkling at itself).
+export const playerTokenRider = ability => { const rider = ability?.effects?.length===2 && ability.effects[0].kind==='targetPlayerTokens' ? ability.effects[1] : null;
+  return rider?.kind==='conditional' && rider.live===true && rider.condition?.kind==='opponentHasMore' && (rider.then||[]).length===1 && rider.then[0].kind==='becomePrepared' ? rider : null; };
+export const playerTokenTarget = ability => ability?.effects?.[0]?.kind==='targetPlayerTokens' && (ability.effects.length===1 || playerTokenRider(ability))
+  ? {zone:'players',opponentOnly:ability.effects[0].opponentOnly,hint:ability.effects[0].opponentOnly?'opponent':'player',...(playerTokenRider(ability)?{beneficialTarget:true}:{})} : null;
 
 // EDHREC cluster 257 — and the grant form (Savage Alliance's "Creatures
 // target player controls gain trample until end of turn").
@@ -219,6 +224,9 @@ export const graveyardExileRiderShape = (ability) => {
   const riderOk = (e, i) => e.kind === 'life' || e.kind === 'tokenCopyOfSubject' || (e.kind === 'exileOtherTokens' && riders[i - 1]?.kind === 'tokenCopyOfSubject') ||
     (e.kind === 'mana' && (e.anyColor || e.produces) && !e.variable && !e.choice) ||
     (e.kind === 'token' && Number.isFinite(e.amount) && e.amount > 0 && !e.xFrom && !e.who && !e.target) ||
+    // EDHREC cluster 546 — "If no cards are in that graveyard, flip this
+    // creature." (Nezumi Graverobber): the rung reads the graveyard after the exile.
+    (e.kind === 'conditional' && e.condition?.kind === 'thatGraveyardEmpty' && (e.then || []).length === 1 && e.then[0].kind === 'flipSelf') ||
     (e.kind === 'conditional' && e.condition?.kind === 'exiledCardType' && (e.then || []).length > 0 &&
       (e.then || []).every(t => (t.kind === 'counter' && /^this (?:creature|permanent|artifact)$/i.test(String(t.target || ''))) || t.kind === 'life')) ||
     // EDHREC cluster 416 — the reflexive counter on a creature its controller

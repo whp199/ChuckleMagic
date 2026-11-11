@@ -1,0 +1,1671 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Rune-Tail, Kitsune Ascendant // Rune-Tail's Essence",
+      "typeLine": "Legendary Creature — Fox Monk",
+      "rulesText": "When you have 30 or more life, flip Rune-Tail.",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "flip",
+      "backRulesText": "Prevent all damage that would be dealt to creatures you control.",
+      "cardFaces": [
+        {
+          "name": "Rune-Tail, Kitsune Ascendant",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Fox Monk",
+          "rulesText": "When you have 30 or more life, flip Rune-Tail.",
+          "manaCost": "{2}{W}",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Rune-Tail's Essence",
+          "keywords": [],
+          "typeLine": "Legendary Enchantment",
+          "rulesText": "Prevent all damage that would be dealt to creatures you control.",
+          "manaCost": ""
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Budoka Gardener // Dokai, Weaver of Life",
+      "typeLine": "Creature — Human Monk",
+      "rulesText": "{T}: You may put a land card from your hand onto the battlefield. If you control ten or more lands, flip this creature.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "flip",
+      "backRulesText": "{4}{G}{G}, {T}: Create an X/X green Elemental creature token, where X is the number of lands you control.",
+      "cardFaces": [
+        {
+          "name": "Budoka Gardener",
+          "keywords": [],
+          "typeLine": "Creature — Human Monk",
+          "rulesText": "{T}: You may put a land card from your hand onto the battlefield. If you control ten or more lands, flip this creature.",
+          "manaCost": "{1}{G}",
+          "power": "2",
+          "toughness": "1"
+        },
+        {
+          "name": "Dokai, Weaver of Life",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Human Monk",
+          "rulesText": "{4}{G}{G}, {T}: Create an X/X green Elemental creature token, where X is the number of lands you control.",
+          "manaCost": "",
+          "power": "3",
+          "toughness": "3"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Nezumi Graverobber // Nighteyes the Desecrator",
+      "typeLine": "Creature — Rat Rogue",
+      "rulesText": "{1}{B}: Exile target card from an opponent's graveyard. If no cards are in that graveyard, flip this creature.",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "flip",
+      "backRulesText": "{4}{B}: Put target creature card from a graveyard onto the battlefield under your control.",
+      "cardFaces": [
+        {
+          "name": "Nezumi Graverobber",
+          "keywords": [],
+          "typeLine": "Creature — Rat Rogue",
+          "rulesText": "{1}{B}: Exile target card from an opponent's graveyard. If no cards are in that graveyard, flip this creature.",
+          "manaCost": "{1}{B}",
+          "power": "2",
+          "toughness": "1"
+        },
+        {
+          "name": "Nighteyes the Desecrator",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Rat Wizard",
+          "rulesText": "{4}{B}: Put target creature card from a graveyard onto the battlefield under your control.",
+          "manaCost": "",
+          "power": "4",
+          "toughness": "2"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Nezumi Shortfang // Stabwhisker the Odious",
+      "typeLine": "Creature — Rat Rogue",
+      "rulesText": "{1}{B}, {T}: Target opponent discards a card. Then if that player has no cards in hand, flip this creature.",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "flip",
+      "backRulesText": "At the beginning of each opponent's upkeep, that player loses 1 life for each card fewer than three in their hand.",
+      "cardFaces": [
+        {
+          "name": "Nezumi Shortfang",
+          "keywords": [],
+          "typeLine": "Creature — Rat Rogue",
+          "rulesText": "{1}{B}, {T}: Target opponent discards a card. Then if that player has no cards in hand, flip this creature.",
+          "manaCost": "{1}{B}",
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Stabwhisker the Odious",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Rat Shaman",
+          "rulesText": "At the beginning of each opponent's upkeep, that player loses 1 life for each card fewer than three in their hand.",
+          "manaCost": "",
+          "power": "3",
+          "toughness": "3"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Sasaya, Orochi Ascendant // Sasaya's Essence",
+      "typeLine": "Legendary Creature — Snake Monk",
+      "rulesText": "Reveal your hand: If you have seven or more land cards in your hand, flip Sasaya.",
+      "manaCost": "{1}{G}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "flip",
+      "backRulesText": "Whenever a land you control is tapped for mana, add an additional one mana of any type that land produced for each other land you control with the same name as it.",
+      "cardFaces": [
+        {
+          "name": "Sasaya, Orochi Ascendant",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Snake Monk",
+          "rulesText": "Reveal your hand: If you have seven or more land cards in your hand, flip Sasaya.",
+          "manaCost": "{1}{G}{G}",
+          "power": "2",
+          "toughness": "3"
+        },
+        {
+          "name": "Sasaya's Essence",
+          "keywords": [],
+          "typeLine": "Legendary Enchantment",
+          "rulesText": "Whenever a land you control is tapped for mana, add an additional one mana of any type that land produced for each other land you control with the same name as it.",
+          "manaCost": ""
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Homura, Human Ascendant // Homura's Essence",
+      "typeLine": "Legendary Creature — Human Monk",
+      "rulesText": "Homura can't block.\nWhen Homura dies, return it to the battlefield flipped.",
+      "manaCost": "{4}{R}{R}",
+      "cmc": 6,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "flip",
+      "backRulesText": "Creatures you control get +2/+2 and have flying and \"{R}: This creature gets +1/+0 until end of turn.\"",
+      "cardFaces": [
+        {
+          "name": "Homura, Human Ascendant",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Human Monk",
+          "rulesText": "Homura can't block.\nWhen Homura dies, return it to the battlefield flipped.",
+          "manaCost": "{4}{R}{R}",
+          "power": "4",
+          "toughness": "4"
+        },
+        {
+          "name": "Homura's Essence",
+          "keywords": [],
+          "typeLine": "Legendary Enchantment",
+          "rulesText": "Creatures you control get +2/+2 and have flying and \"{R}: This creature gets +1/+0 until end of turn.\"",
+          "manaCost": ""
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Jushi Apprentice // Tomoya the Revealer",
+      "typeLine": "Creature — Human Wizard",
+      "rulesText": "{2}{U}, {T}: Draw a card. If you have nine or more cards in hand, flip this creature.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "flip",
+      "backRulesText": "{3}{U}{U}, {T}: Target player draws X cards, where X is the number of cards in your hand.",
+      "cardFaces": [
+        {
+          "name": "Jushi Apprentice",
+          "keywords": [],
+          "typeLine": "Creature — Human Wizard",
+          "rulesText": "{2}{U}, {T}: Draw a card. If you have nine or more cards in hand, flip this creature.",
+          "manaCost": "{1}{U}",
+          "power": "1",
+          "toughness": "2"
+        },
+        {
+          "name": "Tomoya the Revealer",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Human Wizard",
+          "rulesText": "{3}{U}{U}, {T}: Target player draws X cards, where X is the number of cards in your hand.",
+          "manaCost": "",
+          "power": "2",
+          "toughness": "3"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Bushi Tenderfoot // Kenzo the Hardhearted",
+      "typeLine": "Creature — Human Soldier",
+      "rulesText": "When a creature dealt damage by this creature this turn dies, flip this creature.",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "flip",
+      "backRulesText": "Double strike; bushido 2 (Whenever this creature blocks or becomes blocked, it gets +2/+2 until end of turn.)",
+      "cardFaces": [
+        {
+          "name": "Bushi Tenderfoot",
+          "keywords": [],
+          "typeLine": "Creature — Human Soldier",
+          "rulesText": "When a creature dealt damage by this creature this turn dies, flip this creature.",
+          "manaCost": "{W}",
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Kenzo the Hardhearted",
+          "keywords": [
+            "Bushido",
+            "Double strike"
+          ],
+          "typeLine": "Legendary Creature — Human Samurai",
+          "rulesText": "Double strike; bushido 2 (Whenever this creature blocks or becomes blocked, it gets +2/+2 until end of turn.)",
+          "manaCost": "",
+          "power": "3",
+          "toughness": "4"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Orochi Eggwatcher // Shidako, Broodmistress",
+      "typeLine": "Creature — Snake Shaman",
+      "rulesText": "{2}{G}, {T}: Create a 1/1 green Snake creature token. If you control ten or more creatures, flip this creature.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "flip",
+      "backRulesText": "{G}, Sacrifice a creature: Target creature gets +3/+3 until end of turn.",
+      "cardFaces": [
+        {
+          "name": "Orochi Eggwatcher",
+          "keywords": [],
+          "typeLine": "Creature — Snake Shaman",
+          "rulesText": "{2}{G}, {T}: Create a 1/1 green Snake creature token. If you control ten or more creatures, flip this creature.",
+          "manaCost": "{2}{G}",
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Shidako, Broodmistress",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Snake Shaman",
+          "rulesText": "{G}, Sacrifice a creature: Target creature gets +3/+3 until end of turn.",
+          "manaCost": "",
+          "power": "3",
+          "toughness": "3"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Akki Lavarunner // Tok-Tok, Volcano Born",
+      "typeLine": "Creature — Goblin Warrior",
+      "rulesText": "Haste\nWhenever this creature deals damage to an opponent, flip it.",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Haste"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "flip",
+      "backRulesText": "Protection from red\nIf a red source would deal damage to a player, it deals that much damage plus 1 to that player instead.",
+      "cardFaces": [
+        {
+          "name": "Akki Lavarunner",
+          "keywords": [
+            "Haste"
+          ],
+          "typeLine": "Creature — Goblin Warrior",
+          "rulesText": "Haste\nWhenever this creature deals damage to an opponent, flip it.",
+          "manaCost": "{3}{R}",
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Tok-Tok, Volcano Born",
+          "keywords": [
+            "Protection"
+          ],
+          "typeLine": "Legendary Creature — Goblin Shaman",
+          "rulesText": "Protection from red\nIf a red source would deal damage to a player, it deals that much damage plus 1 to that player instead.",
+          "manaCost": "",
+          "power": "2",
+          "toughness": "2"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Kitsune Mystic // Autumn-Tail, Kitsune Sage",
+      "typeLine": "Creature — Fox Wizard",
+      "rulesText": "At the beginning of the end step, if this creature is enchanted by two or more Auras, flip it.",
+      "manaCost": "{3}{W}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "flip",
+      "backRulesText": "{1}: Attach target Aura attached to a creature to another creature.",
+      "cardFaces": [
+        {
+          "name": "Kitsune Mystic",
+          "keywords": [],
+          "typeLine": "Creature — Fox Wizard",
+          "rulesText": "At the beginning of the end step, if this creature is enchanted by two or more Auras, flip it.",
+          "manaCost": "{3}{W}",
+          "power": "2",
+          "toughness": "3"
+        },
+        {
+          "name": "Autumn-Tail, Kitsune Sage",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Fox Wizard",
+          "rulesText": "{1}: Attach target Aura attached to a creature to another creature.",
+          "manaCost": "",
+          "power": "4",
+          "toughness": "5"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Kuon, Ogre Ascendant // Kuon's Essence",
+      "typeLine": "Legendary Creature — Ogre Monk",
+      "rulesText": "At the beginning of the end step, if three or more creatures died this turn, flip Kuon.",
+      "manaCost": "{B}{B}{B}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "flip",
+      "backRulesText": "At the beginning of each player's upkeep, that player sacrifices a creature of their choice.",
+      "cardFaces": [
+        {
+          "name": "Kuon, Ogre Ascendant",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Ogre Monk",
+          "rulesText": "At the beginning of the end step, if three or more creatures died this turn, flip Kuon.",
+          "manaCost": "{B}{B}{B}",
+          "power": "2",
+          "toughness": "4"
+        },
+        {
+          "name": "Kuon's Essence",
+          "keywords": [],
+          "typeLine": "Legendary Enchantment",
+          "rulesText": "At the beginning of each player's upkeep, that player sacrifices a creature of their choice.",
+          "manaCost": ""
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Callow Jushi // Jaraku the Interloper",
+      "typeLine": "Creature — Human Wizard",
+      "rulesText": "Whenever you cast a Spirit or Arcane spell, you may put a ki counter on this creature.\nAt the beginning of the end step, if there are two or more ki counters on this creature, you may flip it.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "flip",
+      "backRulesText": "Remove a ki counter from Jaraku: Counter target spell unless its controller pays {2}.",
+      "cardFaces": [
+        {
+          "name": "Callow Jushi",
+          "keywords": [],
+          "typeLine": "Creature — Human Wizard",
+          "rulesText": "Whenever you cast a Spirit or Arcane spell, you may put a ki counter on this creature.\nAt the beginning of the end step, if there are two or more ki counters on this creature, you may flip it.",
+          "manaCost": "{1}{U}{U}",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Jaraku the Interloper",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Spirit",
+          "rulesText": "Remove a ki counter from Jaraku: Counter target spell unless its controller pays {2}.",
+          "manaCost": "",
+          "power": "3",
+          "toughness": "4"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Cunning Bandit // Azamuki, Treachery Incarnate",
+      "typeLine": "Creature — Human Warrior",
+      "rulesText": "Whenever you cast a Spirit or Arcane spell, you may put a ki counter on this creature.\nAt the beginning of the end step, if there are two or more ki counters on this creature, you may flip it.",
+      "manaCost": "{1}{R}{R}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "flip",
+      "backRulesText": "Remove a ki counter from Azamuki: Gain control of target creature until end of turn.",
+      "cardFaces": [
+        {
+          "name": "Cunning Bandit",
+          "keywords": [],
+          "typeLine": "Creature — Human Warrior",
+          "rulesText": "Whenever you cast a Spirit or Arcane spell, you may put a ki counter on this creature.\nAt the beginning of the end step, if there are two or more ki counters on this creature, you may flip it.",
+          "manaCost": "{1}{R}{R}",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Azamuki, Treachery Incarnate",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Spirit",
+          "rulesText": "Remove a ki counter from Azamuki: Gain control of target creature until end of turn.",
+          "manaCost": "",
+          "power": "5",
+          "toughness": "2"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Student of Elements // Tobita, Master of Winds",
+      "typeLine": "Creature — Human Wizard",
+      "rulesText": "When this creature has flying, flip it.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "flip",
+      "backRulesText": "Creatures you control have flying.",
+      "cardFaces": [
+        {
+          "name": "Student of Elements",
+          "keywords": [],
+          "typeLine": "Creature — Human Wizard",
+          "rulesText": "When this creature has flying, flip it.",
+          "manaCost": "{1}{U}",
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Tobita, Master of Winds",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Human Wizard",
+          "rulesText": "Creatures you control have flying.",
+          "manaCost": "",
+          "power": "3",
+          "toughness": "3"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Faithful Squire // Kaiso, Memory of Loyalty",
+      "typeLine": "Creature — Human Soldier",
+      "rulesText": "Whenever you cast a Spirit or Arcane spell, you may put a ki counter on this creature.\nAt the beginning of the end step, if there are two or more ki counters on this creature, you may flip it.",
+      "manaCost": "{1}{W}{W}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "flip",
+      "backRulesText": "Flying\nRemove a ki counter from Kaiso: Prevent all damage that would be dealt to target creature this turn.",
+      "cardFaces": [
+        {
+          "name": "Faithful Squire",
+          "keywords": [],
+          "typeLine": "Creature — Human Soldier",
+          "rulesText": "Whenever you cast a Spirit or Arcane spell, you may put a ki counter on this creature.\nAt the beginning of the end step, if there are two or more ki counters on this creature, you may flip it.",
+          "manaCost": "{1}{W}{W}",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Kaiso, Memory of Loyalty",
+          "keywords": [
+            "Flying"
+          ],
+          "typeLine": "Legendary Creature — Spirit",
+          "rulesText": "Flying\nRemove a ki counter from Kaiso: Prevent all damage that would be dealt to target creature this turn.",
+          "manaCost": "",
+          "power": "3",
+          "toughness": "4"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Budoka Pupil // Ichiga, Who Topples Oaks",
+      "typeLine": "Creature — Human Monk",
+      "rulesText": "Whenever you cast a Spirit or Arcane spell, you may put a ki counter on this creature.\nAt the beginning of the end step, if there are two or more ki counters on this creature, you may flip it.",
+      "manaCost": "{1}{G}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "flip",
+      "backRulesText": "Trample\nRemove a ki counter from Ichiga: Target creature gets +2/+2 until end of turn.",
+      "cardFaces": [
+        {
+          "name": "Budoka Pupil",
+          "keywords": [],
+          "typeLine": "Creature — Human Monk",
+          "rulesText": "Whenever you cast a Spirit or Arcane spell, you may put a ki counter on this creature.\nAt the beginning of the end step, if there are two or more ki counters on this creature, you may flip it.",
+          "manaCost": "{1}{G}{G}",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Ichiga, Who Topples Oaks",
+          "keywords": [
+            "Trample"
+          ],
+          "typeLine": "Legendary Creature — Spirit",
+          "rulesText": "Trample\nRemove a ki counter from Ichiga: Target creature gets +2/+2 until end of turn.",
+          "manaCost": "",
+          "power": "4",
+          "toughness": "3"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Hired Muscle // Scarmaker",
+      "typeLine": "Creature — Human Warrior",
+      "rulesText": "Whenever you cast a Spirit or Arcane spell, you may put a ki counter on this creature.\nAt the beginning of the end step, if there are two or more ki counters on this creature, you may flip it.",
+      "manaCost": "{1}{B}{B}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "flip",
+      "backRulesText": "Remove a ki counter from Scarmaker: Target creature gains fear until end of turn. (It can't be blocked except by artifact creatures and/or black creatures.)",
+      "cardFaces": [
+        {
+          "name": "Hired Muscle",
+          "keywords": [],
+          "typeLine": "Creature — Human Warrior",
+          "rulesText": "Whenever you cast a Spirit or Arcane spell, you may put a ki counter on this creature.\nAt the beginning of the end step, if there are two or more ki counters on this creature, you may flip it.",
+          "manaCost": "{1}{B}{B}",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Scarmaker",
+          "keywords": [],
+          "typeLine": "Legendary Creature — Spirit",
+          "rulesText": "Remove a ki counter from Scarmaker: Target creature gains fear until end of turn. (It can't be blocked except by artifact creatures and/or black creatures.)",
+          "manaCost": "",
+          "power": "4",
+          "toughness": "4"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Stensian Sanguinist // Exsanguinate",
+      "typeLine": "Creature — Vampire Cleric",
+      "rulesText": "Whenever you attack, target creature gains deathtouch until end of turn. Whenever that creature deals combat damage to a player this combat, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Prepared"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Each opponent loses X life. You gain life equal to the life lost this way.",
+      "cardFaces": [
+        {
+          "name": "Stensian Sanguinist",
+          "keywords": [
+            "Prepared"
+          ],
+          "typeLine": "Creature — Vampire Cleric",
+          "rulesText": "Whenever you attack, target creature gains deathtouch until end of turn. Whenever that creature deals combat damage to a player this combat, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{1}{B}",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Exsanguinate",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Each opponent loses X life. You gain life equal to the life lost this way.",
+          "manaCost": "{X}{B}{B}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_20",
+      "owner": "player",
+      "name": "Emeritus of Truce // Swords to Plowshares",
+      "typeLine": "Creature — Cat Cleric",
+      "rulesText": "When this creature enters, target player creates a 1/1 white and black Inkling creature token with flying. Then if an opponent controls more creatures than you, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{1}{W}{W}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Prepared"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Exile target creature. Its controller gains life equal to its power.",
+      "cardFaces": [
+        {
+          "name": "Emeritus of Truce",
+          "keywords": [
+            "Prepared"
+          ],
+          "typeLine": "Creature — Cat Cleric",
+          "rulesText": "When this creature enters, target player creates a 1/1 white and black Inkling creature token with flying. Then if an opponent controls more creatures than you, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{1}{W}{W}",
+          "power": "3",
+          "toughness": "3"
+        },
+        {
+          "name": "Swords to Plowshares",
+          "keywords": [],
+          "typeLine": "Instant",
+          "rulesText": "Exile target creature. Its controller gains life equal to its power.",
+          "manaCost": "{W}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_21",
+      "owner": "player",
+      "name": "Joined Researchers // Secret Rendezvous",
+      "typeLine": "Creature — Human Cleric Wizard",
+      "rulesText": "First strike\nAt the beginning of each end step, if an opponent has more cards in hand than you, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "First strike",
+        "Prepared"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "prepare",
+      "backRulesText": "You and target opponent each draw three cards.",
+      "cardFaces": [
+        {
+          "name": "Joined Researchers",
+          "keywords": [
+            "First strike",
+            "Prepared"
+          ],
+          "typeLine": "Creature — Human Cleric Wizard",
+          "rulesText": "First strike\nAt the beginning of each end step, if an opponent has more cards in hand than you, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{1}{W}",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Secret Rendezvous",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "You and target opponent each draw three cards.",
+          "manaCost": "{1}{W}{W}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_22",
+      "owner": "player",
+      "name": "Sanar, Unfinished Genius // Wild Idea",
+      "typeLine": "Legendary Creature — Goblin Sorcerer",
+      "rulesText": "Sanar enters prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)\n{T}: Create a Treasure token. Activate only if you've cast an instant or sorcery spell this turn.",
+      "manaCost": "{U}{R}",
+      "cmc": 2,
+      "power": "0",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Treasure",
+        "Prepared"
+      ],
+      "colors": [
+        "R",
+        "U"
+      ],
+      "colorIdentity": [
+        "R",
+        "U"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Search your library for an instant or sorcery card, reveal it, put it into your hand, then shuffle.",
+      "cardFaces": [
+        {
+          "name": "Sanar, Unfinished Genius",
+          "keywords": [
+            "Treasure",
+            "Prepared"
+          ],
+          "typeLine": "Legendary Creature — Goblin Sorcerer",
+          "rulesText": "Sanar enters prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)\n{T}: Create a Treasure token. Activate only if you've cast an instant or sorcery spell this turn.",
+          "manaCost": "{U}{R}",
+          "power": "0",
+          "toughness": "4"
+        },
+        {
+          "name": "Wild Idea",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Search your library for an instant or sorcery card, reveal it, put it into your hand, then shuffle.",
+          "manaCost": "{3}{U}{R}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_23",
+      "owner": "player",
+      "name": "Naktamun Lorespinner // Wheel of Fortune",
+      "typeLine": "Creature — Jackal Wizard",
+      "rulesText": "At the beginning of your upkeep, if a player has one or fewer cards in hand, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Prepared"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Each player discards their hand, then draws seven cards.",
+      "cardFaces": [
+        {
+          "name": "Naktamun Lorespinner",
+          "keywords": [
+            "Prepared"
+          ],
+          "typeLine": "Creature — Jackal Wizard",
+          "rulesText": "At the beginning of your upkeep, if a player has one or fewer cards in hand, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{2}{R}",
+          "power": "3",
+          "toughness": "3"
+        },
+        {
+          "name": "Wheel of Fortune",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Each player discards their hand, then draws seven cards.",
+          "manaCost": "{2}{R}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_24",
+      "owner": "player",
+      "name": "Tam, Observant Sequencer // Deep Sight",
+      "typeLine": "Legendary Creature — Gorgon Wizard",
+      "rulesText": "Landfall — Whenever a land you control enters, Tam becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{2}{G}{U}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Prepared",
+        "Landfall"
+      ],
+      "colors": [
+        "G",
+        "U"
+      ],
+      "colorIdentity": [
+        "G",
+        "U"
+      ],
+      "layout": "prepare",
+      "backRulesText": "You draw a card and gain 1 life.",
+      "cardFaces": [
+        {
+          "name": "Tam, Observant Sequencer",
+          "keywords": [
+            "Prepared",
+            "Landfall"
+          ],
+          "typeLine": "Legendary Creature — Gorgon Wizard",
+          "rulesText": "Landfall — Whenever a land you control enters, Tam becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{2}{G}{U}",
+          "power": "4",
+          "toughness": "3"
+        },
+        {
+          "name": "Deep Sight",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "You draw a card and gain 1 life.",
+          "manaCost": "{G}{U}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_25",
+      "owner": "player",
+      "name": "Lluwen, Exchange Student // Pest Friend",
+      "typeLine": "Legendary Creature — Elf Druid",
+      "rulesText": "Lluwen enters prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)\nExile a creature card from your graveyard: Lluwen becomes prepared. Activate only as a sorcery.",
+      "manaCost": "{2}{B}{G}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Prepared"
+      ],
+      "colors": [
+        "B",
+        "G"
+      ],
+      "colorIdentity": [
+        "B",
+        "G"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Create a 1/1 black and green Pest creature token with \"Whenever this token attacks, you gain 1 life.\"",
+      "cardFaces": [
+        {
+          "name": "Lluwen, Exchange Student",
+          "keywords": [
+            "Prepared"
+          ],
+          "typeLine": "Legendary Creature — Elf Druid",
+          "rulesText": "Lluwen enters prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)\nExile a creature card from your graveyard: Lluwen becomes prepared. Activate only as a sorcery.",
+          "manaCost": "{2}{B}{G}",
+          "power": "3",
+          "toughness": "4"
+        },
+        {
+          "name": "Pest Friend",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Create a 1/1 black and green Pest creature token with \"Whenever this token attacks, you gain 1 life.\"",
+          "manaCost": "{B/G}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_26",
+      "owner": "player",
+      "name": "Yavimaya Bloomsage // Channel",
+      "typeLine": "Creature — Dryad Druid",
+      "rulesText": "At the beginning of your end step, put a +1/+1 counter on target creature you control. Then if that creature has power 7 or greater, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Prepared"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Until end of turn, any time you could activate a mana ability, you may pay 1 life. If you do, add {C}.",
+      "cardFaces": [
+        {
+          "name": "Yavimaya Bloomsage",
+          "keywords": [
+            "Prepared"
+          ],
+          "typeLine": "Creature — Dryad Druid",
+          "rulesText": "At the beginning of your end step, put a +1/+1 counter on target creature you control. Then if that creature has power 7 or greater, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{2}{G}",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Channel",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Until end of turn, any time you could activate a mana ability, you may pay 1 life. If you do, add {C}.",
+          "manaCost": "{G}{G}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_27",
+      "owner": "player",
+      "name": "Lorehold Archivist // Restore Relic",
+      "typeLine": "Creature — Dwarf Artificer",
+      "rulesText": "First strike\nAt the beginning of your upkeep, if there are three or more artifact and/or creature cards in your graveyard, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{1}{R}{W}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "First strike",
+        "Prepared"
+      ],
+      "colors": [
+        "R",
+        "W"
+      ],
+      "colorIdentity": [
+        "R",
+        "W"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Exile target artifact or creature card from your graveyard. Create a token that's a copy of it.",
+      "cardFaces": [
+        {
+          "name": "Lorehold Archivist",
+          "keywords": [
+            "First strike",
+            "Prepared"
+          ],
+          "typeLine": "Creature — Dwarf Artificer",
+          "rulesText": "First strike\nAt the beginning of your upkeep, if there are three or more artifact and/or creature cards in your graveyard, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{1}{R}{W}",
+          "power": "3",
+          "toughness": "2"
+        },
+        {
+          "name": "Restore Relic",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Exile target artifact or creature card from your graveyard. Create a token that's a copy of it.",
+          "manaCost": "{2}{R}{W}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_28",
+      "owner": "player",
+      "name": "Woodwork Prodigy // Soul Tether",
+      "typeLine": "Creature — Cat Druid",
+      "rulesText": "At the beginning of your upkeep, if this creature isn't prepared, it becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{2}{R/G}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Prepared"
+      ],
+      "colors": [
+        "G",
+        "R"
+      ],
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Create a Heartwood token. (It's a red and green artifact with \"{T}: Add {R} or {G}.\")",
+      "cardFaces": [
+        {
+          "name": "Woodwork Prodigy",
+          "keywords": [
+            "Prepared"
+          ],
+          "typeLine": "Creature — Cat Druid",
+          "rulesText": "At the beginning of your upkeep, if this creature isn't prepared, it becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{2}{R/G}",
+          "power": "3",
+          "toughness": "3"
+        },
+        {
+          "name": "Soul Tether",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Create a Heartwood token. (It's a red and green artifact with \"{T}: Add {R} or {G}.\")",
+          "manaCost": "{2}{R/G}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_29",
+      "owner": "player",
+      "name": "Jadzi, Steward of Fate // Oracle's Gift",
+      "typeLine": "Legendary Creature — Human Wizard",
+      "rulesText": "Jadzi enters prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)\nWhen Jadzi enters, draw two cards, then discard two cards.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Prepared"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Create X 0/0 green and blue Fractal creature tokens, then put X +1/+1 counters on each Fractal you control.",
+      "cardFaces": [
+        {
+          "name": "Jadzi, Steward of Fate",
+          "keywords": [
+            "Prepared"
+          ],
+          "typeLine": "Legendary Creature — Human Wizard",
+          "rulesText": "Jadzi enters prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)\nWhen Jadzi enters, draw two cards, then discard two cards.",
+          "manaCost": "{2}{U}",
+          "power": "2",
+          "toughness": "4"
+        },
+        {
+          "name": "Oracle's Gift",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Create X 0/0 green and blue Fractal creature tokens, then put X +1/+1 counters on each Fractal you control.",
+          "manaCost": "{X}{X}{U}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_30",
+      "owner": "player",
+      "name": "Abigale, Poet Laureate // Heroic Stanza",
+      "typeLine": "Legendary Creature — Bird Bard",
+      "rulesText": "Flying\nWhenever you cast a creature spell, Abigale becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{1}{W}{B}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Prepared"
+      ],
+      "colors": [
+        "B",
+        "W"
+      ],
+      "colorIdentity": [
+        "B",
+        "W"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Put a +1/+1 counter on target creature.",
+      "cardFaces": [
+        {
+          "name": "Abigale, Poet Laureate",
+          "keywords": [
+            "Flying",
+            "Prepared"
+          ],
+          "typeLine": "Legendary Creature — Bird Bard",
+          "rulesText": "Flying\nWhenever you cast a creature spell, Abigale becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{1}{W}{B}",
+          "power": "2",
+          "toughness": "3"
+        },
+        {
+          "name": "Heroic Stanza",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Put a +1/+1 counter on target creature.",
+          "manaCost": "{1}{W/B}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_31",
+      "owner": "player",
+      "name": "Kirol, History Buff // Pack a Punch",
+      "typeLine": "Legendary Creature — Vampire Cleric",
+      "rulesText": "Whenever one or more cards leave your graveyard, Kirol becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{R}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Prepared"
+      ],
+      "colors": [
+        "R",
+        "W"
+      ],
+      "colorIdentity": [
+        "R",
+        "W"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Mill a card. Put two +1/+1 counters on target creature. It gains trample until end of turn.",
+      "cardFaces": [
+        {
+          "name": "Kirol, History Buff",
+          "keywords": [
+            "Prepared"
+          ],
+          "typeLine": "Legendary Creature — Vampire Cleric",
+          "rulesText": "Whenever one or more cards leave your graveyard, Kirol becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{R}{W}",
+          "power": "2",
+          "toughness": "3"
+        },
+        {
+          "name": "Pack a Punch",
+          "keywords": [
+            "Mill"
+          ],
+          "typeLine": "Sorcery",
+          "rulesText": "Mill a card. Put two +1/+1 counters on target creature. It gains trample until end of turn.",
+          "manaCost": "{1}{R}{W}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_32",
+      "owner": "player",
+      "name": "Encouraging Aviator // Jump",
+      "typeLine": "Creature — Bird Wizard",
+      "rulesText": "Flying\nWhenever this creature attacks, it becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Prepared"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Target creature gains flying until end of turn.",
+      "cardFaces": [
+        {
+          "name": "Encouraging Aviator",
+          "keywords": [
+            "Flying",
+            "Prepared"
+          ],
+          "typeLine": "Creature — Bird Wizard",
+          "rulesText": "Flying\nWhenever this creature attacks, it becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{2}{U}",
+          "power": "2",
+          "toughness": "3"
+        },
+        {
+          "name": "Jump",
+          "keywords": [
+            "Flying"
+          ],
+          "typeLine": "Instant",
+          "rulesText": "Target creature gains flying until end of turn.",
+          "manaCost": "{U}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_33",
+      "owner": "player",
+      "name": "Stingerquill Voxmancer // Vicious Verse",
+      "typeLine": "Creature — Goblin Sorcerer",
+      "rulesText": "At the beginning of your upkeep, if this creature isn't prepared, it becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+      "manaCost": "{B/R}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Prepared"
+      ],
+      "colors": [
+        "B",
+        "R"
+      ],
+      "colorIdentity": [
+        "B",
+        "R"
+      ],
+      "layout": "prepare",
+      "backRulesText": "Vicious Verse deals 1 damage to target opponent.",
+      "cardFaces": [
+        {
+          "name": "Stingerquill Voxmancer",
+          "keywords": [
+            "Prepared"
+          ],
+          "typeLine": "Creature — Goblin Sorcerer",
+          "rulesText": "At the beginning of your upkeep, if this creature isn't prepared, it becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+          "manaCost": "{B/R}",
+          "power": "1",
+          "toughness": "2"
+        },
+        {
+          "name": "Vicious Verse",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Vicious Verse deals 1 damage to target opponent.",
+          "manaCost": "{B/R}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_35",
+      "owner": "player",
+      "name": "Henrika Domnathi // Henrika, Infernal Seer",
+      "typeLine": "Legendary Creature — Vampire",
+      "rulesText": "Flying\nAt the beginning of combat on your turn, choose one that hasn't been chosen —\n• Each player sacrifices a creature of their choice.\n• You draw a card and you lose 1 life.\n• Transform Henrika.",
+      "manaCost": "{2}{B}{B}",
+      "cmc": 4,
+      "power": "1",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Transform"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "transform",
+      "backRulesText": "Flying, deathtouch, lifelink\n{1}{B}{B}: Each creature you control with flying, deathtouch, and/or lifelink gets +1/+0 until end of turn.",
+      "cardFaces": [
+        {
+          "name": "Henrika Domnathi",
+          "keywords": [
+            "Flying",
+            "Transform"
+          ],
+          "typeLine": "Legendary Creature — Vampire",
+          "rulesText": "Flying\nAt the beginning of combat on your turn, choose one that hasn't been chosen —\n• Each player sacrifices a creature of their choice.\n• You draw a card and you lose 1 life.\n• Transform Henrika.",
+          "manaCost": "{2}{B}{B}",
+          "colors": [
+            "B"
+          ],
+          "power": "1",
+          "toughness": "3"
+        },
+        {
+          "name": "Henrika, Infernal Seer",
+          "keywords": [
+            "Deathtouch",
+            "Flying",
+            "Lifelink"
+          ],
+          "typeLine": "Legendary Creature — Vampire",
+          "rulesText": "Flying, deathtouch, lifelink\n{1}{B}{B}: Each creature you control with flying, deathtouch, and/or lifelink gets +1/+0 until end of turn.",
+          "manaCost": "",
+          "colors": [
+            "B"
+          ],
+          "power": "3",
+          "toughness": "4"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_36",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_37",
+      "owner": "player",
+      "name": "Craw Wurm",
+      "typeLine": "Creature — Wurm",
+      "rulesText": "",
+      "manaCost": "{4}{G}{G}",
+      "cmc": 6,
+      "power": "6",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_38",
+      "owner": "player",
+      "name": "Hill Giant",
+      "typeLine": "Creature — Giant",
+      "rulesText": "",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_40",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_42",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_43",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_44",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_45",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_47",
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_48",
+      "owner": "player",
+      "name": "Opt",
+      "typeLine": "Instant",
+      "rulesText": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Scry"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

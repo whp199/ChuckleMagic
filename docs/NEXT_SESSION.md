@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.94.0: cluster 546 — Flipped for good, and
+prepared (2026-11-11).** [The milestone](milestones/edhrec-prepared-546.md):
+Thirty-five two-faced cards now reach their other face: eighteen Kamigawa flip
+cards turn upside down for good when their condition is met, sixteen creatures
+become prepared and offer a copy of their spell, and Henrika Domnathi
+transforms. Top 3,000 unchanged; top 5,000 4,637 → 4,638 and 9,403 → 9,406.
+19,312 passing tests plus one expected failure across 1,108 files; the browser
+drive and a four-seat Practice game (124 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 547.
+
 **Development checkpoint after 0.94.0: cluster 545 — Craft, and what it was
 crafted with (2026-11-11).** [The milestone](milestones/edhrec-craft-545.md):
 Twenty-four craft cards now turn over: the permanent and its materials — an

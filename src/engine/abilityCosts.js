@@ -620,7 +620,8 @@ export const activationConditionHolds = (condition, state, side, source = null) 
   if (condition.kind === 'instantSorceryCastAtLeast') {
     const n = state?.spellsCastThisTurn?.[asSeat(side, 'ai')]?.instantSorcery || 0;
     return n >= condition.min ? { ok: true, reason: null }
-      : { ok: false, reason: `Activate only if you've cast ${condition.min} or more instant and/or sorcery spells this turn (you have cast ${n}).` };
+      : { ok: false, reason: condition.min === 1 ? "Activate only if you've cast an instant or sorcery spell this turn."
+        : `Activate only if you've cast ${condition.min} or more instant and/or sorcery spells this turn (you have cast ${n}).` };
   }
   // EDHREC — a board type, a power threshold, and the two per-turn facts the
   // engine tracks (tokenEntry.js counts tokens created; attackers.js counts
@@ -1249,6 +1250,14 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         // EDHREC cluster 310 — through the turn's tally of energy paid.
         next = spendEnergy(next, side, atom.amount || 1);
         logs.push(`[Cost] ${who} pays {E} (${playerCountersOf(next, side).energy || 0} energy left).`);
+        break;
+      }
+
+      // EDHREC cluster 546 — "Reveal your hand" (Sasaya, Orochi Ascendant):
+      // every player sees the cards in it as the cost is paid.
+      case 'revealHand': {
+        const hand = next[zoneKey(side, 'Hand')] || [];
+        logs.push(`[Cost] ${who} reveals their hand: ${hand.length ? hand.map(c => `"${c.name}"`).join(', ') : 'no cards'}.`);
         break;
       }
 

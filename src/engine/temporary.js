@@ -71,7 +71,9 @@ export const UNTIL_EOT_FLAGS = [
   // (Roar of Challenge).
   'mustBlockIdsThisTurn', 'cantBlockIdsThisTurn', 'lureThisTurn',
   // EDHREC cluster 360 — Walking Bulwark's grants.
-  'attacksDespiteDefender', 'assignsByToughness'
+  'attacksDespiteDefender', 'assignsByToughness',
+  // EDHREC cluster 546 — a watch for "this combat" (Stensian Sanguinist).
+  'combatHitPrepares'
 ];
 
 /**

@@ -238,6 +238,10 @@ const DAMAGE_MULTIPLY_FROM_OWN_ANY =
 // narrows to "does not apply".
 const DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP =
   /if a (white|blue|black|red|green) source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus (\d+) instead/i;
+// EDHREC cluster 546 — Tok-Tok, Volcano Born: a source of a colour, whoever
+// controls it, plus a fixed amount, to any player (never to a permanent).
+const DAMAGE_PLUS_COLOR_TO_PLAYER =
+  /^if a (white|blue|black|red|green) source would deal damage to a player, it deals that much damage plus (\d+) to that player instead\.?$/i;
 // EDHREC — Solphim, Mayhem Dominus: NONCOMBAT damage from any source the
 // controller controls, multiplied, to an opponent or their permanent.
 const DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP =
@@ -604,6 +608,10 @@ export const collectReplacements = (state) => {
           sourceColor: colorPlusM[1].toLowerCase()
         });
       }
+      // EDHREC cluster 546 — Tok-Tok, Volcano Born.
+      { const tokLine = lineOf(text, DAMAGE_PLUS_COLOR_TO_PLAYER), tok = tokLine && tokLine.match(DAMAGE_PLUS_COLOR_TO_PLAYER);
+        if (tok) out.push({ id: `${source.instanceId}:dmgPlusColorPlayer`, source: source.name, side, sourceInstanceId: source.instanceId,
+          event: 'damage', mode: 'add', amount: Number(tok[2]), scope: 'toAnyPlayer', sourceColor: tok[1].toLowerCase() }); }
       const noncombatM = text.match(DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP);
       if (noncombatM) {
         out.push({
@@ -823,6 +831,9 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
             staticsMap:state && computeStatics(state),
             onStack: !event.isCombat && /\b(?:instant|sorcery)\b/i.test(event.sourceCard?.typeLine || '')
           });
+      // EDHREC cluster 546 — any player, its controller included (Tok-Tok).
+      case 'toAnyPlayer':
+        return event.targetKind === 'player';
       case 'toOpponents':
         return !!event.targetSide && event.targetSide !== r.side;
       // EDHREC cluster 364 — the player only (Fiendish Duo).
@@ -1627,7 +1638,7 @@ export const hasReplacementEffect = (card) => {
     selfWords(text, card).split('\n').some(line => REDIRECT_TO_HOST.test(line.trim()) || REDIRECT_TO_SELF.test(line.trim()) || KEEPS_DAMAGE_LINE.test(line.trim())) ||
     DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text) ||
     DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP.test(text) || DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP.test(text) ||
-    [DAMAGE_DOUBLE_ANY, DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP, DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP, DAMAGE_DOUBLE_FROM_OWN_COUNTERED, DAMAGE_DOUBLE_FROM_OWN_ENTERED, DAMAGE_DOUBLE_FROM_HOST_COMBAT, DAMAGE_RAISE_TO_POWER,
+    [DAMAGE_DOUBLE_ANY, DAMAGE_PLUS_COLOR_TO_PLAYER, DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP, DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP, DAMAGE_DOUBLE_FROM_OWN_COUNTERED, DAMAGE_DOUBLE_FROM_OWN_ENTERED, DAMAGE_DOUBLE_FROM_HOST_COMBAT, DAMAGE_RAISE_TO_POWER,
       DAMAGE_DOUBLE_FROM_EQUIPPED, DAMAGE_DOUBLE_FROM_EQUIPPED_COMBAT, DAMAGE_DOUBLE_TO_EQUIPPED_COMBAT]
       .some(re => !!lineOf(text, re)) ||
     text.split('\n').some(line => !!lifeLossDoublerOf(line.trim()));

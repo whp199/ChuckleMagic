@@ -34,7 +34,7 @@ import {attachedDamageAbilities} from './attachedDamageAbility';
 import {LANDWALK_KEYWORDS,conditionalCombatRestriction,defenderAttackRestriction,blockedByRestriction,blockPowerRestriction,opponentsBlockPowerLock} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
 import {damageTokenGrant} from './damageTokenShape';
-import {attachedActivatedGrantsOf,attachedGrantHostKind,classActivatedGrantOf,classGrantReaches,classLoyaltyGrantsOf} from './grantedActivations';
+import {attachedActivatedGrantsOf,attachedGrantHostKind,classActivatedGrantOf,classGrantReaches,classLoyaltyGrantsOf,anthemWithQuoteOf} from './grantedActivations';
 import {untapLimitServed} from './untapLimits';
 import {borrowedActivationsOf,borrowableLinesOf,anyColorCreatureActivationLine} from './borrowedActivations';
 import {cardsExiledBy} from './linkedExile';
@@ -77,7 +77,7 @@ import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed
 import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, loyaltyQuoteServed, commanderTriggerQuoteServed, compiledSpellTargetSpec, soleModalClause } from './abilities';
 import { isAura, enchantScope } from './auras';
 import { commanderGrantQuotes, isTriggerQuote, commanderGrantView } from './commanderGrants';
-import { ENTERS_PREPARED_RE, isPrepareCard } from './prepare';
+import { entersPreparedLine, isPrepareCard } from './prepare';
 import {classLevelOf,isClass} from './classLevels';
 import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature,levelBasePT} from './station';
 import { lifeGainProhibitionOf } from './lifeGainShape';
@@ -1283,6 +1283,10 @@ export const staticClauses = (card) => {
   liveStationText(card).split(/\n/).forEach(rawLine => {
     let line = rawLine.trim().replace(FRONT_MARKER, '');
     if (!line) return;
+    // EDHREC cluster 546 — an anthem that also grants a quoted activated
+    // ability (Homura's Essence): the anthem and its keyword are this scan's;
+    // the quote is the granted-activation reader's (engine/grantedActivations.js).
+    line = anthemWithQuoteOf(line)?.anthem || line;
     // EDHREC cluster 290 — a mode chosen as the permanent entered (a Siege's
     // "• Temur — Creatures you control get +1/+0 …"): its line is the card's
     // while that mode is the one chosen, and no other bullet is.
@@ -5348,7 +5352,7 @@ export const ownsStaticGrant = (card) => {
   if(printedLines(card).some(line=>powerBlockRestrictionOf(line,card)||sharedCreatureTypeAnthemOf(line)||typedCountAnthemOf(line)||typedWardTriggerOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
   // EDHREC cluster 380 — "This creature enters prepared." (engine/prepare.js).
-  if(isPrepareCard(card)&&printedLines(card).some(line=>ENTERS_PREPARED_RE.test(line.replace(/\s*\([^)]*\)/g,'').trim())))return true;
+  if(isPrepareCard(card)&&printedLines(card).some(line=>entersPreparedLine(line,card)))return true;
   // EDHREC cluster 365 — a Background's grant, when every quote is read.
   if(printedLines(card).some(line=>{const quotes=commanderGrantQuotes(line);
     return quotes.length>0&&quotes.every(q=>isTriggerQuote(q)?commanderTriggerQuoteServed(q):staticClauseServed({...card,rulesText:q},q));}))return true;
@@ -5855,6 +5859,9 @@ export const staticClauseServed = (card, sentence) => {
   // grant it is read as; a quoted TRIGGER is not delivered to a pair.
   const pair = pairGrantSentence(s);
   if (pair) return !/"\s*(?:whenever|when|at)\b/i.test(pair) && staticClauseServed({ ...card, typeLine: 'Artifact — Equipment', rulesText: pair }, pair);
+  // EDHREC cluster 546 — an anthem with a quoted activated ability (Homura's
+  // Essence) is served when both of the lines it says are.
+  { const both = anthemWithQuoteOf(s); if (both) return staticClauseServed(card, both.anthem) && staticClauseServed(card, both.grant); }
   if (targetLifeClause(card, s) !== null || skipDrawStepClause(s)) return true;
   // EDHREC cluster 410 — life for mana (engine/lifeForMana.js, read by every cost).
   if (lifeForManaLine(s)) return true;
@@ -5889,7 +5896,7 @@ export const staticClauseServed = (card, sentence) => {
   // EDHREC cluster 231 — Elvish Refueler's exhaust permission (engine/exhaust.js, read by validateCosts).
   if(refuelClause(s))return true;
   // EDHREC cluster 380 — "This creature enters prepared." (engine/prepare.js).
-  if(ENTERS_PREPARED_RE.test(s.replace(/\s*\([^)]*\)/g,'').trim())&&isPrepareCard(card))return true;
+  if(entersPreparedLine(s,card)&&isPrepareCard(card))return true;
   // EDHREC cluster 302 — the goad statics.
   if([GOADED_CANT_BLOCK_RE,ENCHANTED_GOADED_RE,POWER_GOAD_RE].some(re=>re.test(s.replace(/\([^)]*\)/g,'').trim())))return true;
   // EDHREC cluster 249 — the explore replacements, read by the explore emitter (engine/explore.js).

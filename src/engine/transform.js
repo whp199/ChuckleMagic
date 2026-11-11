@@ -69,3 +69,46 @@ export const withTransformCopyExceptions = (spec,{nonLegendary,exceptKeywords}={
   return {...spec,cardFaces:spec.cardFaces.map(change),
     ...(spec.transformFront?{transformFront:change(spec.transformFront)}:{})};
 };
+
+// EDHREC cluster 546 — flip cards (Champions of Kamigawa; CR 710): one card
+// with two halves. A flipped permanent has its other half's name, type line,
+// text, power and toughness (CR 710.2) and keeps its colour and mana cost
+// (CR 710.1c); it is the same object, and it never flips back (CR 710.4).
+// Both halves are copiable values, so a copy of a flip card can flip too;
+// whether a permanent is flipped is its status, which no copy takes (CR 110.5).
+const FLIP_FIELDS = ['name','typeLine','rulesText','power','toughness','keywords','isLegendary','backRulesText'];
+export const isFlipCard = card => card?.layout === 'flip' && card.cardFaces?.length === 2;
+export const canFlip = card => isFlipCard(card) && !card.flipped && !card.faceDown;
+
+/** The card with its other half up, its unflipped half kept for every other zone. */
+export const flipFace = card => {
+  if (!canFlip(card)) return null;
+  const front = Object.fromEntries(Object.entries(snapshot(card)).filter(([key]) => FLIP_FIELDS.includes(key)));
+  const face = card.cardFaces[1];
+  const values = {name:face.name,typeLine:face.typeLine,rulesText:face.rulesText || '',power:face.power ?? null,toughness:face.toughness ?? null,
+    keywords:face.keywords || [],isLegendary:/\blegendary\b/i.test(face.typeLine || ''),backRulesText:card.cardFaces[0].rulesText};
+  const next = {...card,flipFront:front,flipped:true};
+  for (const field of FLIP_FIELDS) {
+    const stamp = 'original'+field[0].toUpperCase()+field.slice(1);
+    // An animation or a temporary copy still applies; its cleanup restores the flipped half.
+    if (Object.hasOwn(card,stamp)) next[stamp] = values[field] ?? null;
+    else next[field] = values[field];
+  }
+  return next;
+};
+
+export const flipPermanent = (card,expected={}) => {
+  if (!canFlip(card) || card.phasedOut ||
+    Object.hasOwn(expected,'enteredAt') && (card.enteredAt ?? null)!==expected.enteredAt) return card;
+  return flipFace(card);
+};
+
+/** Off the battlefield a flip card is its unflipped half again (CR 710.2). */
+export const restoreFlipFront = card => {
+  if (!card?.flipFront) return card;
+  const next = {...card};
+  // A copy that flipped is its own card again once the copy effect has ended.
+  if (isFlipCard(card)) { for (const field of FLIP_FIELDS) delete next[field]; Object.assign(next,card.flipFront); }
+  delete next.flipFront;delete next.flipped;
+  return next;
+};

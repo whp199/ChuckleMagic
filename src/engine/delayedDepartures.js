@@ -90,3 +90,22 @@ export const deathLossTriggersFor = (state, event, makeId) => {
     card: { instanceId: makeId('trigger'), name: `${watch.sourceName} Delayed Loss`, typeLine: 'Triggered Ability', isTrigger: true,
       deathLoss: { owner: watch.owner, cardName: event.subject.name, sourceName: watch.sourceName }, rulesText: 'Its owner loses the game.' } }];
 };
+
+// EDHREC cluster 546 — "Whenever that creature deals combat damage to a player
+// this combat, this creature becomes prepared." (Stensian Sanguinist): a
+// delayed trigger of the ability that watched the creature (`combatHitPrepares`
+// on that object, mutations.js WATCH_COMBAT_HIT), controlled by that ability's
+// controller, once for each time the creature connects in that combat.
+export const combatHitPrepareTriggersFor = (state, event, makeId) => {
+  if (event.type !== 'damageDealt' || !event.payload?.isCombat || event.payload.targetKind !== 'player' || !(event.payload.damage > 0)) return [];
+  const live = seatsOf(state).flatMap(seat => state[zoneKey(seat, 'Battlefield')] || []).find(c => c.instanceId === event.subject?.instanceId);
+  const watches = (live?.combatHitPrepares || []).filter(w => w.turn === turnOrdinal(state) && w.combat === (state.combatOrdinal || 0) &&
+    seatsOf(state).includes(w.controller) && !isEliminated(state, w.controller));
+  return watches.map(w => ({ instanceId: makeId('stack'), controller: w.controller, isTrigger: true,
+    card: { instanceId: makeId('trigger'), name: `${String(w.sourceName).split(' // ')[0]} Delayed Trigger`, typeLine: 'Triggered Ability', isTrigger: true,
+      combatHitPrepare: { sourceId: w.sourceId, sourceEnteredAt: w.sourceEnteredAt, sourceName: w.sourceName, cardName: live.name }, rulesText: 'This creature becomes prepared.' } }));
+};
+
+/** The delayed trigger resolves: the watching creature becomes prepared, while it is still that object. */
+export const combatHitPrepareMutations = item => [{ type: 'BECOME_PREPARED', cardId: item.card.combatHitPrepare.sourceId, sourceEnteredAt: item.card.combatHitPrepare.sourceEnteredAt }];
+

@@ -6316,6 +6316,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             [{ type: 'ENTER_AS_COPY', ...req.rider, copyOfId: null }], req.rider.controller || 'player', { tokensData });
           return resumeAiQueueIfIdle(asItself);
         }
+        // EDHREC cluster 546 — what follows a put that was declined still
+        // happens (Budoka Gardener's flip at ten lands).
+        if (req.action === 'putToBattlefield' && req.afterMutations?.length) {
+          return resumeAiQueueIfIdle(applyMutations({ ...prev, pendingCardPick: afterReq,
+            logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER declines to choose a card.`] },
+            req.afterMutations, 'player', { tokensData }));
+        }
         return resumeAiQueueIfIdle({
           ...prev, pendingCardPick: req.thenRequiresPick ? null : afterReq,
           logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER declines to choose a card.`]
@@ -6349,6 +6356,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           ...(req.riders ? { putRiders: req.riders } : {})
         }));
         notes.push(`onto the battlefield${req.tapped ? ' tapped' : ''}${req.riders?.haste ? ' with haste' : ''}`);
+        // EDHREC cluster 546 — and what follows the put (Budoka Gardener's flip).
+        if (req.action === 'putToBattlefield' && req.afterMutations?.length) muts.push(...req.afterMutations);
         if (req.action === 'putLandRepeat') {
           muts.push({ type: 'DRAW_CARDS', controller: 'player', amount: 1 });
           notes.push('draws a card');
@@ -9286,6 +9295,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               rider: r.rider || null,
               // EDHREC cluster 59 — the put riders (haste, the end-step departure).
               riders: r.riders || null,
+              // EDHREC cluster 546 — what follows a put, taken or declined (Budoka Gardener's flip).
+              afterMutations: r.afterMutations || null,
               label: r.label || null,
               autoPick: r.autoPick || null,
               thenRequiresPick: !!r.thenRequiresPick,

@@ -116,6 +116,19 @@ const parameterized=[
  // Glimmervoid's "no artifacts", Éowyn's "another Human entered …", and
  // Bandit's Talent's "that player has one or fewer cards in hand".
  [new RegExp(String.raw`^if there are (\w+) or more ([\w+/-]+) counters on this ${PERMANENT_WORD},\s*(.+)$`,'i'),'sourceCounters',m=>({min:num(m[1]),counterType:m[2].toLowerCase()})],
+ // EDHREC cluster 546 — the prepare conditions: "if this creature isn't
+ // prepared" (Woodwork Prodigy), "an opponent has more cards in hand than
+ // you" (Joined Researchers), "a player has one or fewer cards in hand"
+ // (Naktamun Lorespinner), "there are three or more artifact and/or creature
+ // cards in your graveyard" (Lorehold Archivist: a card that is both counts once).
+ [/^if this creature isn['’]t prepared,\s*(.+)$/i,'sourceNotPrepared',()=>({})],
+ [/^if an opponent has more cards in hand than you,\s*(.+)$/i,'opponentMoreCards',()=>({})],
+ [/^if a player has (\w+) or fewer cards in hand,\s*(.+)$/i,'anyHandAtMost',m=>({max:num(m[1])})],
+ [/^if there are (\w+) or more (artifact|creature|enchantment|land) and\/or (artifact|creature|enchantment|land) cards in your graveyard,\s*(.+)$/i,'graveyardTypesAtLeast',
+  m=>({min:num(m[1]),types:[m[2].toLowerCase(),m[3].toLowerCase()]})],
+ // EDHREC cluster 546 — Kitsune Mystic: "if this creature is enchanted by two
+ // or more Auras" — the Auras attached to the source, now.
+ [/^if this creature is enchanted by (\w+) or more Auras,\s*(.+)$/i,'sourceAurasAtLeast',m=>({min:num(m[1])})],
  [/^if you control no creatures with (\w+),\s*(.+)$/i,'noKeywordCreatures',m=>({keyword:m[1].toLowerCase()})],
  [/^if you control no (artifacts|creatures|enchantments|lands|planeswalkers),\s*(.+)$/i,'noneControlled',m=>({type:m[1].toLowerCase().replace(/s$/,'')})],
  [/^if another ([A-Z][a-z]+) entered the battlefield under your control this turn,\s*(.+)$/,'typeEnteredThisTurn',m=>({type:m[1]})],
@@ -203,6 +216,15 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='sourceCounters'){
   const counters=normalizeCounters(sourceForCondition(ctx))[params.counterType]||0;
   return params.below!=null?counters<params.below:counters>=params.min;
+ }
+ // EDHREC cluster 546 — the prepare conditions.
+ if(kind==='sourceNotPrepared'){const source=sourceForCondition(ctx);return !!source&&!source.prepared;}
+ if(kind==='opponentMoreCards')return opponentsOf(state,controller).some(side=>(state[zoneKey(side,'Hand')]||[]).length>(state[zoneKey(controller,'Hand')]||[]).length);
+ if(kind==='anyHandAtMost')return liveSeats(state).some(side=>(state[zoneKey(side,'Hand')]||[]).length<=params.max);
+ if(kind==='graveyardTypesAtLeast')return (state[zoneKey(controller,'Graveyard')]||[]).filter(c=>params.types.some(type=>new RegExp(`\\b${type}\\b`,'i').test(c.typeLine||''))).length>=params.min;
+ if(kind==='sourceAurasAtLeast'){
+  const source=sourceForCondition(ctx),statics=computeStatics(state);
+  return !!source&&allOf(state,'Battlefield').filter(c=>!c.phasedOut&&c.attachedTo===source.instanceId&&/\baura\b/i.test(effectiveTypeLine(c,statics))).length>=params.min;
  }
  if(kind==='notPutBySource'){
   const source=sourceForCondition(ctx),mark=(ctx.subject||ctx.subjectLastKnown)?.putBy;

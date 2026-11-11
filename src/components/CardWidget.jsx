@@ -248,7 +248,8 @@ export default function CardWidget({
                dies outright ("Invalid state when trying to start drag").
                Reported live on Linux — drag was dead on the whole platform. */
             draggable={false}
-            style={{ width: '100%', height: '100%', objectFit: 'fill' }}
+            /* EDHREC cluster 546 — a flipped flip card is turned upside down (CR 710.3). */
+            style={{ width: '100%', height: '100%', objectFit: 'fill', ...(zone === 'battlefield' && card.flipped ? { transform: 'rotate(180deg)' } : {}) }}
             loading="lazy"
           />
         ) : (
@@ -327,6 +328,16 @@ export default function CardWidget({
             style={{position:'absolute',right:4,top:'50%',transform:'translateY(-50%)',padding:'1px 5px',borderRadius:6,
               background:'rgba(15,40,70,.95)',border:'1px solid #7dd3fc',color:'#bae6fd',fontSize:9,fontWeight:800,zIndex:11}}>
             ⇄
+          </div>
+        )}
+        {/* EDHREC cluster 546 — a flipped permanent says so, and names its
+            unflipped half (CR 710.3). The transformed badge's place: a card is
+            never both. */}
+        {zone==='battlefield'&&card.flipped&&(
+          <div data-flipped="true" title={`Flipped — it was ${String(card.flipFront?.name || 'its other half').split(' // ')[0]}. It never flips back.`}
+            style={{position:'absolute',right:4,top:'50%',transform:'translateY(-50%)',padding:'1px 5px',borderRadius:6,
+              background:'rgba(15,40,70,.95)',border:'1px solid #7dd3fc',color:'#bae6fd',fontSize:9,fontWeight:800,zIndex:11}}>
+            ⇅
           </div>
         )}
         {/* EDHREC cluster 209 — a face-down permanent or spell. Its controller

@@ -1770,8 +1770,9 @@ export const classifyPerAbility = (card, engine) => {
     (['ifYouDo','conditional'].includes(e?.kind)&&(e.then||[]).some(transformsSelf));
   const fronts=abilitiesOf(card,engine);
   // EDHREC cluster 222 — or cast from the graveyard as the back face (disturb).
+  // EDHREC cluster 546 — or a mode of a front triggered ability (Henrika Domnathi's "Transform Henrika.").
   const reachesBack=!!engine.transform?.canTransform(card)&&(fronts.some((a,k)=>
-    ['activated','triggered'].includes(a.kind)&&(a.effects||[]).some(transformsSelf)&&front.rows[k]?.served)||!!engine.disturb?.disturbCostText?.(card)||
+    ['activated','triggered'].includes(a.kind)&&((a.effects||[]).some(transformsSelf)||(a.modes||[]).some(mode=>(mode.effects||[]).some(transformsSelf)))&&front.rows[k]?.served)||!!engine.disturb?.disturbCostText?.(card)||
     // EDHREC cluster 260 — or cast from the hand converted (More Than Meets the Eye).
     !!engine.convert?.mtmteCostOf?.(card)||
     // EDHREC cluster 534 — or turned over as day becomes night (daybound).
@@ -1780,6 +1781,11 @@ export const classifyPerAbility = (card, engine) => {
     // (CR 310.11b): a battle with a printed defense is attacked and damaged
     // down to it (engine/battles.js).
     (!!engine.battles?.isSiege?.(card)&&engine.battles.printedDefense(card)>0));
+  // EDHREC cluster 546 — a flip card's other half (CR 710) is reached through
+  // a served front ability that flips it — a state trigger, a rider behind a
+  // count, "you may flip it" — or returns it flipped as it dies (Homura).
+  const flipsSelf=e=>e?.kind==='flipSelf'||(e?.kind==='returnDepartedSelf'&&e.flipped)||(['ifYouDo','conditional'].includes(e?.kind)&&(e.then||[]).some(flipsSelf));
+  const reachesFlip=!!engine.transform?.canFlip?.(card)&&fronts.some((a,k)=>['activated','triggered'].includes(a.kind)&&(a.effects||[]).some(flipsSelf)&&front.rows[k]?.served);
   for(const [i,face] of card.cardFaces.entries()){
     if(i===0)continue;
     // EDHREC cluster 129 — a land face is reached by playing it only on a
@@ -1802,11 +1808,13 @@ export const classifyPerAbility = (card, engine) => {
     // EDHREC cluster 380 — a prepare card's spell, cast as a copy while the
     // creature is prepared: reached when a served front row prepares it.
     const prepared=i===1&&engine.prepare?.isPrepareCard?.(card)&&fronts.some((a,k)=>front.rows[k]?.served&&(a.entersPrepared||
-      [...(a.effects||[]),...(a.effects||[]).flatMap(e=>e.then||[])].some(e=>e?.kind==='becomePrepared')))?engine.prepare.preparedSpellCopy(card,'player'):null;
-    const access=!!(land||transformed||aftermath||half||adventure||modalFace||prepared);
-    rows.push({text:`[${face.name}] Play or reach this face`,served:access,by:land?'modalLand':transformed?'transform':aftermath?'aftermath':half?'splitHalf':adventure?'adventure':modalFace?'modalFace':prepared?'prepared':null,face:face.name});
+      // EDHREC cluster 546 — or watches a creature whose combat damage prepares it (Stensian Sanguinist).
+      [...(a.effects||[]),...(a.effects||[]).flatMap(e=>e.then||[])].some(e=>e?.kind==='becomePrepared'||e?.kind==='prepareOnCombatHit')))?engine.prepare.preparedSpellCopy(card,'player'):null;
+    const flipped=i===1&&reachesFlip?engine.transform.flipFace(card):null;
+    const access=!!(land||transformed||aftermath||half||adventure||modalFace||prepared||flipped);
+    rows.push({text:`[${face.name}] Play or reach this face`,served:access,by:land?'modalLand':transformed?'transform':aftermath?'aftermath':half?'splitHalf':adventure?'adventure':modalFace?'modalFace':prepared?'prepared':flipped?'flip':null,face:face.name});
     const other={...card,...face,name:face.name,cardFaces:undefined,layout:undefined};
-    const measured=classifyFaceAbilities(land||transformed||aftermath||half||adventure||modalFace||prepared||other,engine);
+    const measured=classifyFaceAbilities(land||transformed||aftermath||half||adventure||modalFace||prepared||flipped||other,engine);
     rows.push(...measured.rows.map(row=>({...row,text:`[${face.name}] ${row.text}`,face:face.name,
       served:access&&row.served,by:access?row.by:null})));
   }

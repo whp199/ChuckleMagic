@@ -14,7 +14,12 @@ export const selfNamesOf = (card) => {
   if (!front) return [];
   const short = front.split(',')[0].trim();
   const first = /legendary/i.test(card?.typeLine || '') ? short.split(/\s+(?:the|of)\s+/i)[0].trim() : null;
-  return [...new Set([front, short, first].filter(Boolean))];
+  // EDHREC cluster 546 — and the first name the two faces of a legendary
+  // double-faced card share ("Henrika" of "Henrika Domnathi // Henrika,
+  // Infernal Seer": "Transform Henrika.").
+  const other = first ? String(card?.cardFaces?.[1]?.name || '').replace(/[‘’]/g, "'").split(',')[0].trim() : '';
+  const shared = other && other.length < front.length && front.toLowerCase().startsWith(`${other.toLowerCase()} `) ? other : null;
+  return [...new Set([front, short, first, shared].filter(Boolean))];
 };
 
 /** Eligible individual printed names; a combined Scryfall name is not a choice. */

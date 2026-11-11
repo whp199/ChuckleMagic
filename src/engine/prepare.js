@@ -11,19 +11,29 @@
 // permanent gets its copy, a copy whose permanent is gone or no longer
 // prepared goes, and a copy cast from there unprepares its permanent. A cast
 // copy is a copy (CR 707.10): it ceases to exist as it leaves the stack.
-// A leaf but for seats.js and rules.js.
+// A leaf but for seats.js, cardNames.js and rules.js.
 import { zoneKey, seatsOf } from './seats';
+import { selfNamesOf } from './cardNames';
 import { parseManaCost } from '../services/rules';
 
 export const ENTERS_PREPARED_RE = /^this creature enters prepared\.?$/i;
 const lines = card => String(card?.rulesText || '').split('\n').map(l => l.replace(/\s*\([^)]*\)/g, '').trim()).filter(Boolean);
+/**
+ * EDHREC cluster 546 — is this line the card's "This creature enters
+ * prepared."? A legendary creature prints its own name ("Sanar enters
+ * prepared.", "Lluwen enters prepared.").
+ */
+export const entersPreparedLine = (line, card) => {
+  const m = /^(.+?) enters prepared\.?$/i.exec(String(line || '').replace(/\s*\([^)]*\)/g, '').replace(/[‘’]/g, "'").trim());
+  return !!m && (/^this creature$/i.test(m[1]) || selfNamesOf(card).some(name => name.toLowerCase() === m[1].toLowerCase()));
+};
 
 /** A creature card with a spell face it can prepare. */
 export const isPrepareCard = card => card?.layout === 'prepare' && Array.isArray(card.cardFaces) && card.cardFaces.length === 2 &&
   !!card.cardFaces[1]?.typeLine && /\b(?:instant|sorcery)\b/i.test(card.cardFaces[1].typeLine);
 
 /** Does the card print "This creature enters prepared."? */
-export const entersPrepared = card => isPrepareCard(card) && lines(card).some(l => ENTERS_PREPARED_RE.test(l));
+export const entersPrepared = card => isPrepareCard(card) && lines(card).some(l => entersPreparedLine(l, card));
 
 const manaValue = cost => {
   const c = parseManaCost(cost);

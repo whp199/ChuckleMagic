@@ -918,6 +918,16 @@ const abilityValue = (ability,state,source) => {
   // EDHREC cluster 543 — Tamiyo, Field Researcher's +1: a plus that draws when
   // a watched creature connects (aiSingleTargetFor names them, or holds it).
   if (ability.kind === 'loyalty' && kinds.length === 1 && ability.effects[0].kind === 'fixedTargets' && ability.effects[0].action === 'combatDrawWatch') return 7;
+  // EDHREC cluster 546 — the flip cards' own abilities (CR 710): Sasaya
+  // reveals its hand only once the seven lands are in it, Budoka Gardener puts
+  // a land while it holds one, and Nezumi Shortfang makes an opponent with a
+  // card discard. A flip behind a draw or a token is weighed as that effect.
+  { const flip = (ability.effects || []).find(e => e.kind === 'conditional' && (e.then || []).length === 1 && e.then[0].kind === 'flipSelf');
+    if (flip && state) {
+      if (kinds.length === 1) return evaluateCondition(state, flip.condition, 'ai', source) ? 6 : 0;
+      if (kinds[0] === 'putLandFromHand') return (state.aiHand || []).some(c => /\bland\b/i.test(c.typeLine || '')) ? 4 : 0;
+      if (kinds[0] === 'discard') return opponentsOf(state, 'ai').some(seat => (state[zoneKey(seat, 'Hand')] || []).length > 0) ? 3 : 0;
+    } }
   if (!kinds.some(k => WANTED.has(k))) return 0;
   // Prefer cheap, repeatable value; deprioritise anything that costs cards.
   const cost = (ability.costs || []);

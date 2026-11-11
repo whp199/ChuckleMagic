@@ -11,7 +11,8 @@ export {chosenTypeEntryCounterOf} from './counterAnthemShape';
 import {proliferateCandidates} from './proliferate';
 import {addPlayerCounter,playerCountersOf,playerCounterChoices,spendEnergy,clearPlayerCounters} from './playerCounters';
 import {energyBonusFor} from './energyBonus';
-import {transformPermanent,transformFace,canTransform} from './transform';
+import {transformPermanent,transformFace,canTransform,flipPermanent,flipFace} from './transform';
+import {noteCreatureDamage} from './damageLedger';
 import { dayboundEntryFace, isDayNightBound, becomeDayNight, becomesDayOnEntry } from './dayNight';
 import {clearMovedDepartureLinks} from './departureReturnShape';
 import {restoreModalZoneFaces} from './modalFaces';
@@ -2589,6 +2590,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   };
   const recordDamageHit = hit => {
     damageHits.push(hit);
+    // EDHREC cluster 546 — which creature dealt damage to which this turn
+    // ("a creature dealt damage by this creature this turn dies": Bushi
+    // Tenderfoot, Sengir Vampire); combat's hits are noted by combatDamage.js.
+    { const noted = noteCreatureDamage(updated.creatureDamageThisTurn, [hit]); if (noted !== updated.creatureDamageThisTurn) updated.creatureDamageThisTurn = noted; }
     // EDHREC cluster 541 — the noncombat damage each seat's sources dealt this
     // turn, by the source's colours ("red sources you controlled dealt 4 or
     // more noncombat damage this turn", Temple of Power). Combat damage never
@@ -2901,6 +2906,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if(!back){logs.push(`[Return] "${foundCard.name}" cannot enter transformed.`);break;}
             // EDHREC cluster 545 — a crafted card remembers its craft (CR 702.167c).
             foundCard={...back,transformCount:0,...(mut.craftedWith?{craftedWith:mut.craftedWith}:{})};
+          }
+          // EDHREC cluster 546 — "return it to the battlefield flipped" (Homura,
+          // Human Ascendant; CR 710): the card enters as its other half.
+          if(to==='battlefield'&&mut.flipped){
+            const turned=flipFace(foundCard);
+            if(!turned){logs.push(`[Return] "${foundCard.name}" cannot enter flipped.`);break;}
+            foundCard=turned;
           }
           // EDHREC cluster 210 — manifest / cloak (CR 701.40a, 701.58a): the
           // card enters as a face-down 2/2 (cloak: with ward {2}); its front
@@ -7240,6 +7252,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           }
           break;
         }
+        // EDHREC cluster 546 — "flip this creature" (CR 710): the permanent the
+        // ability named turns upside down, the same object with its counters,
+        // damage and attachments; one already flipped, gone or a new object
+        // stays as it is.
+        case 'FLIP': {
+          const found=findPermanent(updated,mut.cardId);
+          if(!found)break;
+          const changed=flipPermanent(found.card,Object.hasOwn(mut,'enteredAt')?{enteredAt:mut.enteredAt}:{});
+          if(changed===found.card)break;
+          updated[zoneKey(found.seat,'Battlefield')]=updated[zoneKey(found.seat,'Battlefield')].map(c=>c===found.card?changed:c);
+          logs.push(`[Flip] "${String(found.card.name).split(' // ')[0]}" flips into "${changed.name}".`);
+          break;
+        }
         case 'ANNOUNCE_UNTAP_COST': {
           updated = stackPendingUntapTriggers({ ...updated, logHistory: logs.splice(0),
             pendingUntapTriggers: [...(updated.pendingUntapTriggers || []), ...mut.triggers] });
@@ -7288,6 +7313,21 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // ability just put onto the battlefield, while it is that object
         // (events.js stacks the delayed trigger when it dies and drops the
         // stamp when it leaves).
+        // EDHREC cluster 546 — "Whenever that creature deals combat damage to a
+        // player this combat, this creature becomes prepared." (Stensian
+        // Sanguinist): the watch on the creature its ability targeted, while it
+        // is that object and for this combat only (events.js stacks the
+        // delayed trigger; the stamp goes with the turn or the object).
+        case 'WATCH_COMBAT_HIT': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || hit.card.phasedOut || (hit.card.enteredAt ?? null) !== (mut.enteredAt ?? null)) break;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          const watch = { controller: asSeat(mut.controller || controller, 'ai'), sourceId: mut.sourceId, sourceEnteredAt: mut.sourceEnteredAt ?? null,
+            sourceName: mut.sourceName || 'The ability', turn: turnOrdinal(updated), combat: updated.combatOrdinal || 0 };
+          updated = { ...updated, [key]: updated[key].map(c => c !== hit.card ? c : { ...c, combatHitPrepares: [...(c.combatHitPrepares || []), watch] }) };
+          logs.push(`"${hit.card.name}": whenever it deals combat damage to a player this combat, "${String(watch.sourceName).split(' // ')[0]}" becomes prepared.`);
+          break;
+        }
         case 'WATCH_DEATH_LOSS': {
           const hit = findPermanent(updated, mut.cardId);
           if (!hit || hit.card.phasedOut) break;

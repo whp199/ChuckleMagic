@@ -1,3 +1,4 @@
+import {noteCreatureDamage} from './damageLedger';
 import { emptyManaAtBoundary } from './manaPool';
 import { manaRetentionFor } from './manaRetention';
 import {observeGraveyardArrivals} from './graveyardArrivals';
@@ -139,6 +140,8 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
   const recorded={...batch.state,combatPlayerDamageThisTurn:[...(batch.state.combatPlayerDamageThisTurn||[]),
     ...batch.playerDamageByAttacker.filter(hit=>hit.amount>0).map(({attacker,attackerSeat,defenderSeat,amount})=>({sourceId:attacker.instanceId,enteredAt:attacker.enteredAt,defender:defenderSeat,amount,
       ...combatHitFacts(attacker,attackerSeat,hitStatics)}))]};
+  // EDHREC cluster 546 — and which creature dealt damage to which (engine/damageLedger.js).
+  { const noted=noteCreatureDamage(recorded.creatureDamageThisTurn,batch.damageHits); if(noted!==recorded.creatureDamageThisTurn)recorded.creatureDamageThisTurn=noted; }
   let next = emitDamageEvents(observeGraveyardArrivals(batch.beforeBattlefieldState||batch.state,recorded), batch.damageHits, { ...ctx,tokensData, beforeBattlefieldState:batch.beforeBattlefieldState,eventBattlefieldState:batch.beforeBattlefieldState });
   // All damage in this step happens together, causing one life-loss event
   // for each player. Separate first-strike and regular steps stay separate.

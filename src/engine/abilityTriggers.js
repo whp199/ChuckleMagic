@@ -1,3 +1,4 @@
+import {dealtDamageThisTurn} from './damageLedger';
 import { hiddenCardsOf } from './hideaway';
 import {soulbondConditionHolds} from './soulbondShape';
 import { eventAmountOf, attackDeclarationOf, qualifyingAttacks } from './eventAmount';
@@ -93,6 +94,11 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 535 — "When you control no Islands" (Dandân): the state
   // trigger engine/sba.js raises (events.js controlNoneTrigger reads the kind).
   [/^[Ww]hen you control no (?:Plains|Islands|Swamps|Mountains|Forests|snow lands|lands|artifacts|enchantments)$/, 'controlNone'],
+  // EDHREC cluster 546 — the flip cards' state triggers: "When you have 30 or
+  // more life" (Rune-Tail), "When this creature has flying" (Student of
+  // Elements); engine/sba.js raises them (events.js flipStateTrigger).
+  [/^[Ww]hen you have (?:\d+|[a-z]+) or more life$/, 'flipState'],
+  [/^[Ww]hen this creature has flying$/, 'flipState'],
   // EDHREC cluster 523 — Grafted Exoskeleton: "Whenever this Equipment
   // becomes unattached from a permanent" (engine/equipment.js notes it).
   [/^whenever this equipment becomes unattached from a permanent$/i, 'unattached'],
@@ -987,6 +993,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if(eventType==='counterThreshold')return subject?.instanceId===card.instanceId;
   if(eventType==='typeThreshold')return subject?.instanceId===card.instanceId;
   if(eventType==='controlNone')return subject?.instanceId===card.instanceId;
+  // EDHREC cluster 546 — a flip card's own state trigger.
+  if(eventType==='flipState')return subject?.instanceId===card.instanceId;
   // EDHREC cluster 523 — the Equipment's own unattaching.
   if(eventType==='unattached')return subject?.instanceId===card.instanceId;
   if((eventType==='combatDamageBatch'||eventType==='combatDamageBatchAll')&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;
@@ -1377,6 +1385,11 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       (ctx.attackingAlone ?? ctx.payload?.attackingAlone) === false) return false;
   // EDHREC cluster 367 — "a creature you control with a +1/+1 counter on it
   // dies" (Marchesa, the Black Rose): the counter as the creature last existed.
+  // EDHREC cluster 546 — "a creature dealt damage by this creature this turn
+  // dies" (Bushi Tenderfoot, Sengir Vampire): the turn's damage ledger must
+  // name this permanent and the creature that died (engine/damageLedger.js).
+  if (eventType === 'dies' && /\bdealt damage by (?:this creature|[A-Z][^,]*?) this turn dies$/.test(String(ability.trigger || '')) &&
+    !dealtDamageThisTurn(ctx.state, ctx.sourceLastKnown || card, ctx.subjectLastKnown || subject)) return false;
   if (eventType === 'dies' && subject) {
     const counterQ = String(ability.trigger || '').match(/\bwith an? ([\w+/-]+) counter on it dies$/i);
     if (counterQ && !((Number(normalizeCounters(ctx.subjectLastKnown || subject)[counterQ[1].toLowerCase()]) || 0) > 0)) return false;

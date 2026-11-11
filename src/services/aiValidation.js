@@ -1663,6 +1663,12 @@ export const validateEnactorMutations = (state, mutations) => {
       //   TRANSFORM_ANY      added by cluster 534 for Tovolar, Dire Overlord:
       //                      which Human Werewolves transform is a choice the
       //                      engine asks of the human — withheld like TRANSFORM.
+      //   FLIP               added by cluster 546 for the Kamigawa flip cards:
+      //                      a permanent flips once, for good, and only its own
+      //                      ability says when — withheld like TRANSFORM.
+      //   WATCH_COMBAT_HIT   added by cluster 546 for Stensian Sanguinist: the
+      //                      delayed trigger its own attack trigger leaves on the
+      //                      creature it targeted — withheld like WATCH_DEATH_LOSS.
       //   ATTACH_ONE_OF      added by cluster 540 for Zack Fair: one of the
       //                      Equipment that were on a sacrificed source onto its
       //                      target, emitted by the compiled ability with what

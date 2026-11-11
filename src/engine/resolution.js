@@ -100,6 +100,7 @@ import {beginMadnessCast} from './madness';
 import {returnsByBuyback} from './buyback';
 import {resolveSacrificeRoll} from './sacrificeRoll';
 import { stagedRollTable, resolveRollTable, resolveDeathLoss } from './rollTable';
+import { combatHitPrepareMutations } from './delayedDepartures';
 import {resolveArchivedSacrifice,resolveArchiveReturn} from './archiveResolution';
 import {resolveGraveyardCollection} from './graveyardCollection';
 import {resolveExploit} from './exploit';
@@ -118,7 +119,7 @@ import {copyTargetSlots} from './copyTargets';
 import {resolveTemptingOfferEffects} from './temptingOffers';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
-import {conditionalRemovalTarget,playerTokenTarget,sameNameTargetSpec,triggeredFlatDamageTargetSpec} from './zoneTargets';
+import {conditionalRemovalTarget,playerTokenTarget,playerTokenRider,sameNameTargetSpec,triggeredFlatDamageTargetSpec} from './zoneTargets';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec, shareCreatureType } from './zoneTargets';
 import {dividedDamageShape,dividedCountersShape,validDamageDivision} from './damageDivision';
 import { resolvePurification } from './purification';
@@ -2613,6 +2614,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // Above the generic fizzle and every targeted rung, which would roll nothing.
   // The Deck of Many Things' "When that creature dies, its owner loses the game."
   if (card.isTrigger && card.deathLoss) return resolveDeathLoss(state, item, ctx);
+  // EDHREC cluster 546 — Stensian Sanguinist's delayed trigger (engine/delayedDepartures.js).
+  if (card.isTrigger && card.combatHitPrepare) {
+    const popped = popStack(state);
+    return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+      `[Trigger] "${String(card.combatHitPrepare.sourceName).split(' // ')[0]}": "${card.combatHitPrepare.cardName}" dealt combat damage to a player.`] },
+      combatHitPrepareMutations(item), controller, { ...ctx, resolvingCard: null }) };
+  }
   // Wand of Wonder's free casts are made as it resolves: an engine seat's
   // window is answered here, as every other window is.
   { const rolled = stagedRollTable(item);
@@ -2995,6 +3003,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     let anyColor = 0;
     for (const rider of graveyardExile.riders) {
       if (rider.kind === 'mana' && rider.anyColor) { anyColor += Number(rider.anyColor) || 1; continue; }
+      // EDHREC cluster 546 — "If no cards are in that graveyard, flip this
+      // creature." (Nezumi Graverobber): the graveyard the card left, read by
+      // the applier once the exile has happened; a source that is no longer
+      // the same object flips nothing.
+      if (rider.kind === 'conditional' && rider.condition.kind === 'thatGraveyardEmpty') {
+        if (sameObject) muts.push({ type: 'CONDITIONAL', condition: { kind: 'seatGraveyardEmpty', seat: victimSeat }, controller,
+          sourceCardId: live.instanceId, sourceName: original.name, then: toMutations({ effects: rider.then }, mctx) });
+        continue;
+      }
       if (rider.kind === 'conditional') {
         const holds = new RegExp(`\\b${rider.condition.type}\\b`, 'i').test(victim.typeLine || '');
         if (!holds) { lines.push(`[Resolve] "${original.name}": "${victim.name}" was not a ${rider.condition.type} card — nothing more happens.`); continue; }
@@ -3435,6 +3452,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(tokenTarget){
     if(!zoneTargetLegal(state,tokenTarget,controller,item.targetCardId))return declineWith(`[Fizzle] "${card.name}" has no legal player target.`);
     const mutations=toMutations({effects:[card.ability.effects[0].token]},{state,controller:item.targetCardId,sourceCard:card.originalCard});
+    // EDHREC cluster 546 — and what follows the tokens for the trigger's own
+    // controller (Emeritus of Truce's count, read once they are made).
+    const rider=playerTokenRider(card.ability);
+    if(rider)mutations.push(...toMutations({effects:[rider]},{state,controller,sourceCard:findPermanent(state,card.originalCard?.instanceId)?.card||card.originalCard}));
     return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card})};
   }
   const passRoll=card.isAbility && soleRollTokensPass(card.ability);
@@ -4377,6 +4398,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           if ((targetedAbility.effects || []).some(e => e.kind === 'blinkTarget')) { targetId = bestBlinkTarget(legal)?.instanceId || null; break; }
           // EDHREC cluster 301 — an untap takes a tapped creature (Fear of Missing Out).
           if ((targetedAbility.effects || []).some(e => e.kind === 'tapTarget' && e.untap)) { targetId = (legal.find(c => c.tapped) || legal[0])?.instanceId || null; break; }
+          // EDHREC cluster 546 — Stensian Sanguinist: the seat's attacking
+          // creature of the greatest power, the one whose hit prepares it.
+          if ((targetedAbility.effects || []).some(e => e.kind === 'prepareOnCombatHit')) {
+            targetId = [...legal].sort((a, b) => Number(!!b.attacking) - Number(!!a.attacking) ||
+              (Number(effectiveStats(state, b).power) || 0) - (Number(effectiveStats(state, a).power) || 0))[0]?.instanceId || null;
+            break;
+          }
           // EDHREC cluster 543 — Tezzeret, Cruel Captain's emblem: an artifact
           // creature takes the counters before a noncreature artifact becomes
           // the Robot, and an attached one (an Equipment would fall off) last.
@@ -6233,6 +6261,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const pre = plShape?.pre?.length
         ? toMutations({ effects: plShape.pre }, { controller, sourceCard, targetId: null, state })
         : [];
+      // EDHREC cluster 546 — what follows the put, taken or declined (Budoka
+      // Gardener's flip at ten lands): a count the applier reads afterwards.
+      const after = plShape?.after?.length
+        ? toMutations({ effects: plShape.after }, { controller, sourceCard: findPermanent(state, sourceCard.instanceId)?.card || sourceCard, targetId: null, state })
+        : [];
       const isLand = (c) => String(c.typeLine || '').toLowerCase().includes('land');
       const handKey = zoneKey(controller, 'Hand');
       const lands = (state[handKey] || []).filter(isLand);
@@ -6247,7 +6280,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           const popped = popStack(state);
           const next = applyMutations(
             { ...popped, logHistory: [...popped.logHistory, `[Resolve] "${sourceCard.name}": no land in hand to put.`] },
-            pre, controller, { ...ctx, resolvingCard: card });
+            [...pre, ...after], controller, { ...ctx, resolvingCard: card });
           return { handled: true, state: next };
         }
         return {
@@ -6259,6 +6292,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             action: plRepeat ? 'putLandRepeat' : 'putToBattlefield',
             tapped: !!tapped,
             preMutations: pre,
+            ...(after.length ? { afterMutations: after } : {}),
             label: `put a land from your hand onto the battlefield${tapped ? ' tapped' : ''}${plRepeat ? ' — then draw a card and repeat' : ''}`,
             sourceCardName: sourceCard.name
           }]
@@ -6296,6 +6330,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           muts, controller, { ...ctx });
         if (!plRepeat || ++guard > 30) break;
       }
+      if (after.length) cur = applyMutations(cur, after, controller, { ...ctx });
       return { handled: true, state: cur };
     }
   }
