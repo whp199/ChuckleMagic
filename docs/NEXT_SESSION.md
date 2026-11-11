@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.93.1: cluster 532 — Other players' cards,
+played from exile (2026-11-11).**
+[The milestone](milestones/edhrec-stolen-532.md): Eleven cards from Grenzo,
+Havoc Raiser to Thief of Sanity exile cards, most of them an opponent's, off a
+library or out of a graveyard, some face down, and let one player play or cast
+them for a while with mana of any color or type, or for life. Top 3,000 2,880
+→ 2,887 executable, 5,681 → 5,692 served rows; top 5,000 4,597 → 4,605 and
+9,290 → 9,302. 18,276 passing tests plus one expected failure across 1,094
+files; the browser drive and a four-seat Practice game (152 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+533.
+
 **Development checkpoint after 0.93.1: cluster 531 — Free off the top
 (2026-11-11).** [The milestone](milestones/edhrec-freecast-531.md): Ten
 triggers now find a card — revealed from the top of a library, exiled until a

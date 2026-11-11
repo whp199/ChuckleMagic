@@ -1,0 +1,577 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Grenzo, Havoc Raiser",
+      "typeLine": "Legendary Creature — Goblin Rogue",
+      "rulesText": "Whenever a creature you control deals combat damage to a player, choose one —\n• Goad target creature that player controls.\n• Exile the top card of that player's library. Until end of turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell.",
+      "manaCost": "{R}{R}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Goad"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Nashi, Moon Sage's Scion",
+      "typeLine": "Legendary Creature — Rat Ninja",
+      "rulesText": "Ninjutsu {3}{B} ({3}{B}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)\nWhenever Nashi deals combat damage to a player, exile the top card of each player's library. Until end of turn, you may play one of those cards. If you cast a spell this way, pay life equal to its mana value rather than paying its mana cost.",
+      "manaCost": "{1}{B}{B}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Ninjutsu"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Party Thrasher",
+      "typeLine": "Creature — Lizard Wizard",
+      "rulesText": "Noncreature spells you cast from exile have convoke. (Each creature you tap while casting a noncreature spell from exile pays for {1} or one mana of that creature's color.)\nAt the beginning of your first main phase, you may discard a card. If you do, exile the top two cards of your library, then choose one of them. You may play that card this turn.",
+      "manaCost": "{1}{R}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Dragonhawk, Fate's Tempest",
+      "typeLine": "Legendary Creature — Bird Dragon",
+      "rulesText": "Flying\nWhenever Dragonhawk enters or attacks, exile the top X cards of your library, where X is the number of creatures you control with power 4 or greater. You may play those cards until your next end step. At the beginning of your next end step, Dragonhawk deals 2 damage to each opponent for each of those cards that are still exiled.",
+      "manaCost": "{3}{R}{R}",
+      "cmc": 5,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Gonti, Night Minister",
+      "typeLine": "Legendary Creature — Aetherborn Rogue",
+      "rulesText": "Whenever a player casts a spell they don't own, that player creates a Treasure token.\nWhenever a creature deals combat damage to one of your opponents, its controller looks at the top card of that opponent's library and exiles it face down. They may play that card for as long as it remains exiled. Mana of any type can be spent to cast a spell this way.",
+      "manaCost": "{2}{B}{B}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Treasure"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Mnemonic Betrayal",
+      "typeLine": "Sorcery",
+      "rulesText": "Exile all opponents' graveyards. You may cast spells from among those cards this turn, and mana of any type can be spent to cast them. At the beginning of the next end step, if any of those cards remain exiled, return them to their owners' graveyards.\nExile Mnemonic Betrayal.",
+      "manaCost": "{1}{U}{B}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B",
+        "U"
+      ],
+      "colorIdentity": [
+        "B",
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Tinybones, the Pickpocket",
+      "typeLine": "Legendary Creature — Skeleton Rogue",
+      "rulesText": "Deathtouch\nWhenever Tinybones deals combat damage to a player, you may cast target nonland permanent card from that player's graveyard, and mana of any type can be spent to cast that spell.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Deathtouch"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Tinybones, Bauble Burglar",
+      "typeLine": "Legendary Creature — Skeleton Rogue",
+      "rulesText": "Whenever an opponent discards a card, exile it from their graveyard with a stash counter on it.\nDuring your turn, you may play cards you don't own with stash counters on them from exile, and mana of any type can be spent to cast those spells.\n{3}{B}, {T}: Each opponent discards a card. Activate only as a sorcery.",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Cunning Rhetoric",
+      "typeLine": "Enchantment",
+      "rulesText": "Whenever an opponent attacks you and/or one or more planeswalkers you control, exile the top card of that player's library. You may play that card for as long as it remains exiled, and you may spend mana as though it were mana of any color to cast it.",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Bloodsoaked Insight // Sanguine Morass",
+      "typeLine": "Sorcery",
+      "rulesText": "This spell costs {1} less to cast for each 1 life your opponents have lost this turn.\nTarget opponent exiles the top three cards of their library. Until the end of your next turn, you may play those cards. If you cast a spell this way, mana of any type can be spent to cast it.",
+      "manaCost": "{5}{B/R}{B/R}",
+      "cmc": 7,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B",
+        "R"
+      ],
+      "colorIdentity": [
+        "B",
+        "R"
+      ],
+      "layout": "modal_dfc",
+      "backRulesText": "This land enters tapped.\n{T}: Add {B} or {R}.",
+      "cardFaces": [
+        {
+          "name": "Bloodsoaked Insight",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "This spell costs {1} less to cast for each 1 life your opponents have lost this turn.\nTarget opponent exiles the top three cards of their library. Until the end of your next turn, you may play those cards. If you cast a spell this way, mana of any type can be spent to cast it.",
+          "manaCost": "{5}{B/R}{B/R}",
+          "colors": [
+            "B",
+            "R"
+          ]
+        },
+        {
+          "name": "Sanguine Morass",
+          "keywords": [],
+          "typeLine": "Land",
+          "rulesText": "This land enters tapped.\n{T}: Add {B} or {R}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Thief of Sanity",
+      "typeLine": "Creature — Specter",
+      "rulesText": "Flying\nWhenever this creature deals combat damage to a player, look at the top three cards of that player's library, exile one of them face down, then put the rest into their graveyard. You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.",
+      "manaCost": "{1}{U}{B}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "B",
+        "U"
+      ],
+      "colorIdentity": [
+        "B",
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Hill Giant",
+      "typeLine": "Creature — Giant",
+      "rulesText": "",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Craw Wurm",
+      "typeLine": "Creature — Wurm",
+      "rulesText": "",
+      "manaCost": "{4}{G}{G}",
+      "cmc": 6,
+      "power": "6",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Colossal Dreadmaw",
+      "typeLine": "Creature — Dinosaur",
+      "rulesText": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "manaCost": "{4}{G}{G}",
+      "cmc": 6,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Trample"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_20",
+      "owner": "player",
+      "name": "Shock",
+      "typeLine": "Instant",
+      "rulesText": "Shock deals 2 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_21",
+      "owner": "player",
+      "name": "Counterspell",
+      "typeLine": "Instant",
+      "rulesText": "Counter target spell.",
+      "manaCost": "{U}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_22",
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_23",
+      "owner": "player",
+      "name": "Thought-Knot Seer",
+      "typeLine": "Creature — Eldrazi",
+      "rulesText": "({C} represents colorless mana.)\nWhen this creature enters, target opponent reveals their hand. You choose a nonland card from it and exile that card.\nWhen this creature leaves the battlefield, target opponent draws a card.",
+      "manaCost": "{3}{C}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_24",
+      "owner": "player",
+      "name": "Jace Beleren",
+      "typeLine": "Legendary Planeswalker — Jace",
+      "rulesText": "+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": "3",
+      "keywords": [
+        "Mill"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_25",
+      "owner": "player",
+      "name": "Ragavan, Nimble Pilferer",
+      "typeLine": "Legendary Creature — Monkey Pirate",
+      "rulesText": "Whenever Ragavan deals combat damage to a player, create a Treasure token and exile the top card of that player's library. Until end of turn, you may cast that card.\nDash {1}{R} (You may cast this spell for its dash cost. If you do, it gains haste, and it's returned from the battlefield to its owner's hand at the beginning of the next end step.)",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Treasure",
+        "Dash"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_26",
+      "owner": "player",
+      "name": "Gonti, Lord of Luxury",
+      "typeLine": "Legendary Creature — Aetherborn Rogue",
+      "rulesText": "Deathtouch\nWhen Gonti enters, look at the top four cards of target opponent's library, exile one of them face down, then put the rest on the bottom of that library in a random order. You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.",
+      "manaCost": "{2}{B}{B}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Deathtouch"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

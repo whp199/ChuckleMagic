@@ -228,7 +228,7 @@ import {
   soleKeepSacrifice, ownSacrificeThenDrawShape, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, edictThenTokenShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
-  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
+  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse, soleAttackerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs, modeRungAbility,
   soleAnyTargetDamage, soleTargetPlayerDrawLose, drawLoseAmountsFor, soleSplitSearch, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana, punisherShape, zonePutShape,
@@ -237,7 +237,7 @@ import {
   // answer `decisionServedTrigger` / `decisionServedActivated` and
   // coverage-report read, so a rung here and the report there cannot drift.
   soleEachImpulse, soleOpponentImpulse, soleThief, soleLinkedImpulse,
-  soleStealMilled, soleOpponentLookSteal, soleChaosDig, soleApexShape,
+  soleStealMilled, soleOpponentLookSteal, soleDamagedLookSteal, soleChaosDig, soleApexShape,
   decisionServedActivated,
   // 0.7.19 — the INLINE dice shapes, beside diceTable rather than in front of
   // it: the table is asked first and only a card with none reaches these.
@@ -437,7 +437,13 @@ const resolveLookPick = (state, shape, side, sourceName) => {
     }
   }
 
-  const leftovers = shuffle(looked.filter(c => c.instanceId !== pick?.instanceId));
+  // EDHREC cluster 532 — "then put the rest into their graveyard" (Thief of
+  // Sanity): the cards not taken go to the library owner's graveyard, as a
+  // move every graveyard watcher sees, rather than to the bottom.
+  const toGraveyard = shape.restTo === 'graveyard';
+  const leftovers = toGraveyard ? looked.filter(c => c.instanceId !== pick?.instanceId) : shuffle(looked.filter(c => c.instanceId !== pick?.instanceId));
+  const buryRest = from => toGraveyard && leftovers.length
+    ? applyMutations(from, leftovers.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' })), side, {}) : from;
   if (pick && shape.to === 'battlefield' && shouldDeferLibraryEntry(pick)) {
     return completeLibraryEntry({...state, logHistory: logs}, {
       controller: side, assignments: {battlefield: [pick]}, newLibrary: leftovers,
@@ -448,11 +454,11 @@ const resolveLookPick = (state, shape, side, sourceName) => {
   // The leftovers go back to the bottom of the library they came from, which is
   // not always the controller's — reading `Z` here would have moved the
   // opponent's cards into the caster's deck.
-  let next = { ...state, [L.lib]: [...rest, ...leftovers] };
+  let next = { ...state, [L.lib]: toGraveyard ? [...leftovers, ...rest] : [...rest, ...leftovers] };
 
   if (!pick) {
-    logs.push(`${Z.label} finds nothing to take; all ${looked.length} go to the bottom in a random order.`);
-    return { ...next, logHistory: logs };
+    logs.push(toGraveyard ? `${Z.label} finds nothing to take.` : `${Z.label} finds nothing to take; all ${looked.length} go to the bottom in a random order.`);
+    return buryRest({ ...next, logHistory: logs });
   }
 
   if (shape.to === 'battlefield') {
@@ -480,19 +486,24 @@ const resolveLookPick = (state, shape, side, sourceName) => {
     const exKey = shape.grantPermission ? L.exile : zoneKey(side, 'Exile');
     // EDHREC cluster 239 — face down now (engine/hideaway.js): the log never
     // names the hidden card, and only its hider may look at it.
-    logs.push(shape.grantPermission
+    // EDHREC cluster 532 — a pick exiled face down for its taker alone
+    // (Thief of Sanity; the stamp's `faceDown`): never named.
+    const concealed = !!shape.grantPermission?.faceDown;
+    logs.push(concealed
+      ? `${Z.label} exiles one of them face down and may cast it for as long as it remains exiled; the rest go ${toGraveyard ? `into ${L.label}'s graveyard` : 'to the bottom in a random order'}.`
+      : shape.grantPermission
       ? `${Z.label} exiles "${pick.name}" from ${L.label}'s library and may cast it for as long as it remains exiled; the rest go to the bottom in a random order.`
       : hideawayLog(Z.label, sourceName));
-    return {
+    return buryRest({
       ...next,
       [exKey]: [...(next[exKey] || []), shape.grantPermission
         // A stamped pick carries NO `hideawayOf`: that tag is the hideaway
         // payoff's key, and a card wearing both would answer a
         // GRANT_HIDEAWAY_CAST it was never hidden by.
-        ? { ...pick, castPermission: shape.grantPermission }
+        ? { ...pick, ...(concealed ? { faceDown: true } : {}), castPermission: shape.grantPermission }
         : hiddenAwayCard(pick, shape.sourceId || null, side)],
       logHistory: logs
-    };
+    });
   }
   if(shape.reveal)logs.push(`${Z.label} reveals "${pick.name}" from their library.`);
   logs.push(`${Z.label} puts "${pick.name}" into their hand; the rest go to the bottom in a random order.`);
@@ -3098,6 +3109,27 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         `[Delayed] "${record.sourceName}": ${exiled.length} card(s) still exiled go to the graveyard${exiled.length ? `, and ${exiled.length} token(s) are created` : ''}.`] },
         muts, controller, ctx) };
     }
+    // EDHREC cluster 532 — Mnemonic Betrayal: the cards it exiled that are
+    // still exiled return to their owners' graveyards.
+    if (record.action === 'exiledWithToGraveyards') {
+      const exiled = seatsOf(state).flatMap(s => (state[zoneKey(s, 'Exile')] || []).filter(c => c.exiledWith === record.exiledWith));
+      return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+        `[Delayed] "${record.sourceName}": ${exiled.length} card(s) still exiled return to their owners' graveyards.`] },
+        exiled.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' })), controller, ctx) };
+    }
+    // EDHREC cluster 532 — Dragonhawk, Fate's Tempest: damage to each opponent
+    // for each card of that resolution still exiled; the cards stay exiled.
+    // Dragonhawk as it is, or as it last existed (CR 608.2h).
+    if (record.action === 'exiledWithBurn') {
+      const exiled = seatsOf(state).flatMap(s => (state[zoneKey(s, 'Exile')] || []).filter(c => c.exiledWith === record.exiledWith));
+      const hit = findPermanent(state, record.source?.instanceId);
+      const live = hit && (hit.card.enteredAt ?? null) === (record.source?.enteredAt ?? null) ? hit : null;
+      const total = exiled.length * (Number(record.amount) || 0);
+      return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+        `[Delayed] "${record.sourceName}": ${exiled.length} of those cards ${exiled.length === 1 ? 'is' : 'are'} still exiled${total ? ` — it deals ${total} damage to each opponent` : ''}.`] },
+        total ? opponentsOf(state, controller).map(target => ({ type: 'CHANGE_LIFE', target, amount: -total, isDamage: true,
+          sourceCard: live?.card || record.source?.snapshot || { name: record.sourceName, typeLine: '' }, sourceSide: live?.seat || controller })) : [], controller, ctx) };
+    }
     // EDHREC cluster 288 — Resurrection Orb: the creature that died, still the
     // same card in its graveyard, comes back under its owner's control.
     if(record.action==='returnFromGraveyard'){
@@ -3240,7 +3272,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (graveyardShape.action==='grantFlashback') return {handled:true,state:applyMutations(popStack(state),
       [{type:'GRANT_FLASHBACK',cardIds:[target.instanceId],controller,sourceName:card.originalCard?.name||card.name}],controller,{...ctx,resolvingCard:card})};
     if (graveyardShape.action==='cast') {
-      const begun=beginGraveyardResolutionCast(state,item,[target],{exileCast:!!graveyardShape.exileIfGraveyard});
+      // EDHREC cluster 532 — Tinybones, the Pickpocket: at the card's own cost, with mana of any type.
+      const begun=beginGraveyardResolutionCast(state,item,[target],{exileCast:!!graveyardShape.exileIfGraveyard,ownCost:!!graveyardShape.ownCost,anyType:!!graveyardShape.anyType});
       return {handled:true,state:seatIsAi(state,controller)?resolveAutomaticCastChoice(begun,ctx):begun};
     }
     let next=applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:target.instanceId,to:'exile'}],controller,{...ctx,resolvingCard:card});
@@ -4719,8 +4752,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       } else if (shape.gate.discard) {
         // EDHREC cluster 294 — a reflexive payoff is paid for only when it
         // would find something to aim at (Inti's attacker, Eiganjo's card).
+        // EDHREC cluster 532 — nor for an exile off an empty library (Party Thrasher).
         paid = (state[zoneKey(controller, 'Hand')] || []).length >= shape.gate.discard &&
-          (!shape.reflexive || reflexivePaysOff(state, controller, shape.then[0].effects, sourceCard)) && searchFinds();
+          (!shape.reflexive || reflexivePaysOff(state, controller, shape.then[0].effects, sourceCard)) && searchFinds() &&
+          (!shape.then.some(e => e.kind === 'exileTopChoose') || (state[zoneKey(controller, 'Library')] || []).length > 0);
       } else if (shape.gate.life) {
         // EDHREC cluster 131 — a life payment: the seat pays while it keeps
         // a cushion of 10 life after paying.
@@ -7170,7 +7205,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // "each player"), the damaged player for Fiend, every live opponent's
     // graveyard for N'ghathrod; Gonti's "target opponent" chooser lives in
     // the G2 look-pick rung.
-    const clusterAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+    // EDHREC cluster 532 — a collapsed modal mode (Grenzo, Havoc Raiser's
+    // second) is the item's own ability.
+    const clusterAbilities = card.ability?.modeSlice ? [card.ability] : matchTriggeredAbilities(original, item.triggerContext.eventType, {
       controller, subjectController: controller, subject: original, state
     });
     const served = (fn) => clusterAbilities.find(a => fn(a) && decisionServedTrigger(a));
@@ -7221,22 +7258,39 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // stamp; `castableFromExile` reads it in the opponent's exile pile). The
     // damaged player is the trigger payload's defender; a seat that has left
     // gives up nothing, and the Treasure still lands.
-    const dpiAbility = served(soleDamagedPlayerImpulse);
+    // EDHREC cluster 532 — Cunning Rhetoric: the same exile aimed at the
+    // ATTACKING player. Its trigger is matched with the declaration it saw
+    // (who attacked, whom), which the shared lookup above does not carry.
+    const attackedAbility = item.triggerContext.eventType === 'attackDeclared' ? matchTriggeredAbilities(original, 'attackDeclared', {
+      controller, subjectController: item.triggerContext.subjectController, subject: original, state, ...(item.triggerContext.payload || {})
+    }).find(a => soleAttackerImpulse(a) && decisionServedTrigger(a)) : null;
+    const dpiAbility = attackedAbility || served(soleDamagedPlayerImpulse);
     if (dpiAbility) {
-      const shape = soleDamagedPlayerImpulse(dpiAbility);
-      const defender = item.triggerContext.payload?.defender;
+      const shape = attackedAbility ? soleAttackerImpulse(dpiAbility) : soleDamagedPlayerImpulse(dpiAbility);
+      const defender = attackedAbility ? item.triggerContext.subjectController : item.triggerContext.payload?.defender;
       const riders = shape.tokens.length ? toMutations({ effects: shape.tokens }, { controller, sourceCard: original, state }) : [];
       const popped = popStack(state);
       if (!isSeatId(defender) || isEliminated(state, defender)) {
         return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
-          `[Trigger] "${original.name}": the damaged player has left the game — nothing is exiled.`] }, riders, controller, { ...ctx, resolvingCard: card }) };
+          `[Trigger] "${original.name}": the ${attackedAbility ? 'attacking' : 'damaged'} player has left the game — nothing is exiled.`] }, riders, controller, { ...ctx, resolvingCard: card }) };
+      }
+      // EDHREC cluster 532 — Gonti, Night Minister: the one permitted is the
+      // controller of the creature that dealt the damage (the event's
+      // subject); gone from the game, nobody looks and nothing is exiled.
+      const by = shape.bySubject ? item.triggerContext.subjectController : controller;
+      if (!isSeatId(by) || isEliminated(state, by)) {
+        return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+          `[Trigger] "${original.name}": the creature's controller has left the game — nothing is exiled.`] }, riders, controller, { ...ctx, resolvingCard: card }) };
       }
       // EDHREC cluster 399 — "for as long as it remains exiled" (Rev): no clock.
-      const exile = { type: 'EXILE_TOP', from: defender, amount: shape.amount, castPermission: {
-        by: controller, maxMv: null, free: shape.free, includeLands: shape.verb === 'play', sourceName: original.name,
-        ...(shape.duration === 'unbounded' ? {} : { expiresAfterTurn: windowExpiry(state, controller, shape.duration) }) } };
+      const exile = { type: 'EXILE_TOP', from: defender, amount: shape.amount, ...(shape.faceDown ? { faceDown: true } : {}), castPermission: {
+        by, maxMv: null, free: shape.free, includeLands: shape.verb === 'play', sourceName: original.name,
+        // EDHREC cluster 532 — Grenzo, Havoc Raiser's any-color rider; Gonti,
+        // Night Minister's any type, and its face-down card only `by` may look at.
+        ...(shape.anyColor ? { anyColor: true } : {}), ...(shape.anyType ? { anyType: true } : {}), ...(shape.faceDown ? { faceDown: true } : {}),
+        ...(shape.duration === 'unbounded' ? {} : { expiresAfterTurn: windowExpiry(state, by, shape.duration) }) } };
       const next = applyMutations({ ...popped, logHistory: [...popped.logHistory,
-        `[Trigger] "${original.name}": ${labelFor(controller)} exiles the top card of ${labelFor(defender)}'s library and may ${shape.verb} it ${shape.duration === 'endOfTurn' ? 'this turn' : shape.duration === 'unbounded' ? 'for as long as it remains exiled' : 'until the end of its next turn'}.`] },
+        `[Trigger] "${original.name}": ${labelFor(by)} ${shape.faceDown ? 'looks at' : 'exiles'} the top card of ${labelFor(defender)}'s library${shape.faceDown ? ', exiles it face down' : ''} and may ${shape.verb} it ${shape.duration === 'endOfTurn' ? 'this turn' : shape.duration === 'unbounded' ? 'for as long as it remains exiled' : 'until the end of its next turn'}.`] },
         [...riders, exile], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -7419,6 +7473,26 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         }, controller, original.name)
       };
     }
+
+    // EDHREC cluster 532 — Thief of Sanity: the same look-pick at the library
+    // of the player it damaged (the payload's defender, never a choice), the
+    // pick exiled face down for its controller alone, the rest into that
+    // player's graveyard. A human picks in the look-pick window; an engine
+    // seat takes the most expensive card.
+    const tsAbility = served(soleDamagedLookSteal);
+    if (tsAbility) {
+      const shape = soleDamagedLookSteal(tsAbility);
+      const damaged = item.triggerContext.payload?.defender;
+      if (!isSeatId(damaged) || isEliminated(state, damaged)) return declineWith(`[Trigger] "${original.name}": the damaged player has left the game — nothing to look at.`);
+      const permission = { by: controller, maxMv: null, free: shape.free, includeLands: false, sourceName: original.name,
+        ...(shape.anyColor ? { anyColor: true } : {}), ...(shape.anyType ? { anyType: true } : {}), faceDown: true };
+      if (seatIsHuman(state, controller)) {
+        return { handled: true, requests: [{ type: 'lookPick', who: 'player', sourceCardName: original.name, amount: shape.amount, cardFilter: shape.filter,
+          destination: 'exile', tapped: false, optional: false, hideawayOf: null, libraryOwner: damaged, grantPermission: permission, restTo: 'graveyard' }] };
+      }
+      return { handled: true, state: resolveLookPick(popStack(state), { ...shape, to: 'exile', sourceId: original.instanceId, libraryOwner: damaged, grantPermission: permission },
+        controller, original.name) };
+    }
   }
 
   // 0.6.2 G2 — look at the top N, take at most one, bottom the rest.
@@ -7552,9 +7626,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const shape = ability ? soleSelfImpulse(ability) : null;
     if (shape) {
       const popped = popStack(state);
+      // EDHREC cluster 532 — Dragonhawk, Fate's Tempest: the count as the
+      // trigger resolves, and the cards linked to THIS resolution (the stack
+      // item's id) for the damage at its controller's next end step — the
+      // one after this, when it resolves during their own end step.
+      const amount = shape.countFrom ? Math.max(0, Number(resolveXAmount(shape.countFrom, { state, controller, sourceCard: original })) || 0) : shape.amount;
+      const burn = shape.delayed?.kind === 'delayedExiledBurn' && amount > 0 ? shape.delayed : null;
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${selfImpulseLog(shape, shape.amount)}`] },
-        [selfImpulseMutation(shape, state, controller, original.name, shape.amount, shape.duration === 'unbounded' ? original.instanceId : null),
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${selfImpulseLog(shape, amount)}`] },
+        [selfImpulseMutation(shape, state, controller, original.name, amount, burn ? item.instanceId : shape.duration === 'unbounded' ? original.instanceId : null),
+          ...(burn ? [{ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { action: 'exiledWithBurn', ownEnd: true, controller, exiledWith: item.instanceId,
+            sourceName: original.name, amount: burn.amount, source: { instanceId: original.instanceId, enteredAt: original.enteredAt ?? null, snapshot: original },
+            ...(state.currentPhase === 'end' ? { after: endStepKeyOf(state, controller) } : {}) } }] : []),
           // EDHREC cluster 183 — Sword of Forge and Frontier's extra land.
           ...(shape.extraLand ? [{ type: 'EXTRA_LAND_DROP', controller, amount: shape.extraLand }] : []),
           ...(shape.tail ? toMutations({ effects: exiledTailFor(state, controller, shape) }, { state, controller, sourceCard: original }) : [])],

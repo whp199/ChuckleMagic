@@ -2978,7 +2978,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
                 : markedCard;
               // EDHREC cluster 267 — the exiling object, for "until ~ leaves
               // the battlefield" and "the exiled card" (engine/linkedExile.js).
-              const placedCard = to === 'exile' && mut.exiledBy ? { ...printedPlaced, exiledBy: mut.exiledBy } : printedPlaced;
+              const linkedPlaced = to === 'exile' && mut.exiledBy ? { ...printedPlaced, exiledBy: mut.exiledBy } : printedPlaced;
+              // EDHREC cluster 532 — "exile it … with a stash counter on it"
+              // (Tinybones, Bauble Burglar): the counters it is exiled with.
+              const placedCard = to === 'exile' && mut.exileCounters ? { ...linkedPlaced, counters: { ...mut.exileCounters } } : linkedPlaced;
               // 0.7.19 — a NUMERIC position is a depth: "just beneath the top N
               // cards of that library" (Underdark Rift). Read here rather than
               // in a second mover so the tuck inherits everything this case
@@ -4557,6 +4560,42 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
           break;
         }
+        // EDHREC cluster 532 — "exile the top two cards of your library, then
+        // choose one of them. You may play that card this turn." (Party
+        // Thrasher). The cards are exiled first; then a human chooses among
+        // them (the 'exiledPick' resumer, the rest of the batch parked behind
+        // it) and an engine seat takes the one it can best use this turn
+        // (exiledPickPolicy). Only the chosen card is stamped.
+        case 'EXILE_TOP_CHOOSE': {
+          const seat = asSeat(mut.controller || controller, 'ai');
+          const libKey = zoneKey(seat, 'Library'), exKey = zoneKey(seat, 'Exile');
+          const name = mut.sourceName || resolvingCard?.name || 'The ability';
+          let ids = mut.exiledIds;
+          if (!ids) {
+            const taken = (updated[libKey] || []).slice(0, Math.max(0, Number(mut.amount) || 0));
+            if (!taken.length) { logs.push(`${labelFor(seat)} exiles nothing — the library is empty.`); break; }
+            updated[libKey] = updated[libKey].slice(taken.length);
+            updated[exKey] = [...(updated[exKey] || []), ...taken];
+            logs.push(`${labelFor(seat)} exiles ${taken.length} card(s) from the top of their library: ${taken.map(c => `"${c.name}"`).join(', ')}.`);
+            exiledFromZones.push(seat);
+            ids = taken.map(c => c.instanceId);
+          }
+          const pool = (updated[exKey] || []).filter(c => ids.includes(c.instanceId));
+          if (!pool.length) break;
+          if (!mut.chosenId && pool.length > 1 && seatIsHuman(updated, seat) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', cards: pool, min: 1, max: 1, controller: seat, who: seat, audience: seat, sourceCardName: name,
+              choiceLabel: 'Choose a card', prompt: `"${name}": choose one of the exiled cards. You may ${mut.includeLands ? 'play' : 'cast'} it this turn.`,
+              resumeKey: 'exiledPick', remainingSeats: [], answers: [],
+              payload: { controller: seat, mutation: { ...mut, exiledIds: ids }, candidateIds: ids, continuations: [], previousStack: state.stack || [], sourceName: name } };
+            break;
+          }
+          const pick = pool.find(c => c.instanceId === mut.chosenId) || exiledPickPolicy(updated, seat, pool, !!mut.includeLands);
+          const permission = { by: seat, maxMv: null, free: false, includeLands: !!mut.includeLands, sourceName: name,
+            expiresAfterTurn: windowExpiry(updated, seat, mut.duration || 'endOfTurn') };
+          updated[exKey] = updated[exKey].map(c => c.instanceId === pick.instanceId ? { ...c, castPermission: permission } : c);
+          logs.push(`${labelFor(seat)} chooses "${pick.name}" and may ${mut.includeLands ? 'play' : 'cast'} it this turn.`);
+          break;
+        }
         case 'GRANT_EXILED_CAST': {
           const side = mut.controller || controller;
           const key = seatsOf(updated).map(s => zoneKey(s, 'Exile'))
@@ -4587,11 +4626,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const whileExiled = mut.duration === 'whileExiled';
           const permission = { by: side, free: !!mut.free, includeLands: !!mut.includeLands,
             anyColor: !!mut.anyColor, anyType: !!mut.anyType, sourceName: mut.sourceName,
+            // EDHREC cluster 532 — Tinybones, Bauble Burglar's stash permission:
+            // its holder's own turns only, while the static that grants it
+            // lasts (castableFromExile reads `stash`).
+            ...(mut.stash ? { stash: true, duringTurnOf: side } : {}),
             ...(whileExiled ? {} : { expiresAfterTurn: windowExpiry(updated, side, mut.duration || 'endOfTurn') }),
             ...(mut.duration === 'untilNextEndStep' ? { closesAtEndStep: true } : {}),
             ...(mut.laterTurn ? { notBeforeTurn: turnOrdinal(updated) + 1 } : {}) };
           updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, castPermission: permission } : c);
-          logs.push(whileExiled ? `${labelFor(side)} may cast the exiled card${mut.laterTurn ? ' on a later turn' : ''} for as long as it remains exiled.`
+          logs.push(mut.stash ? `${labelFor(side)} may play it during their turn while they control "${mut.sourceName || 'the permanent that stashed it'}".`
+            : whileExiled ? `${labelFor(side)} may cast the exiled card${mut.laterTurn ? ' on a later turn' : ''} for as long as it remains exiled.`
             : `${labelFor(side)} may cast the exiled card until the end of ${mut.duration === 'endOfNextTurn' ? 'their next' : 'this'} turn.`);
           break;
         }
@@ -5401,9 +5445,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           exiledFromZones.push(from);   // 0.7.6 V1 — batched, fired below
           if (permission) {
             const castable = updated[exKey].filter(c => c.castPermission === permission).map(c => c.name);
-            logs.push(castable.length > 0
-              ? `${labelFor(permission.by)} may cast ${castable.map(n2 => `"${n2}"`).join(', ')} from exile${permission.free ? ' without paying mana costs' : ''}.`
-              : `Nothing exiled this way may be cast.`);
+            // EDHREC cluster 532 — "pay life equal to its mana value rather
+            // than paying its mana cost" (Nashi, Moon Sage's Scion) is not free.
+            // … and a card exiled face down is never named (Gonti, Night Minister).
+            logs.push(castable.length === 0 ? `Nothing exiled this way may be cast.`
+              : mut.faceDown ? `${labelFor(permission.by)} may ${permission.includeLands ? 'play' : 'cast'} ${castable.length === 1 ? 'it' : 'them'} from exile.`
+              : permission.lifeForMana ? `${labelFor(permission.by)} may play ${castable.map(n2 => `"${n2}"`).join(', ')} from exile, a spell for life equal to its mana value rather than its mana cost.`
+              : `${labelFor(permission.by)} may cast ${castable.map(n2 => `"${n2}"`).join(', ')} from exile${permission.free ? ' without paying mana costs' : ''}.`);
           }
           break;
         }
@@ -6306,6 +6354,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const sides = seatsNamedBy(updated, side, controller);
           let moved = 0;
           const movedSides = [];   // 0.7.6 review — per side, not a total
+          const castable = [];
           sides.forEach(s => {
             const gKey = zoneKey(s, 'Graveyard');
             const cards = updated[gKey] || [];
@@ -6313,7 +6362,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             movedSides.push(s);
             cards.forEach(c => {
               const exKey = zoneKey(ownerOf(c, s), 'Exile');
-              updated[exKey] = [...(updated[exKey] || []), c];
+              // EDHREC cluster 532 — Mnemonic Betrayal: each card linked to
+              // the spell that exiled it, and each spell among them stamped
+              // for its caster ("cast spells": a land is never stamped).
+              const stamped = mut.castPermission && !/\bland\b/i.test(c.typeLine || '');
+              if (stamped) castable.push(c.name);
+              updated[exKey] = [...(updated[exKey] || []), mut.exiledWith || stamped
+                ? { ...c, ...(mut.exiledWith ? { exiledWith: mut.exiledWith } : {}), ...(stamped ? { castPermission: { ...mut.castPermission } } : {}) } : c];
               moved += 1;
             });
             updated[gKey] = [];
@@ -6321,6 +6376,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(moved > 0
             ? `${moved} card(s) are exiled from graveyards.`
             : 'No cards in any graveyard to exile.');
+          if (mut.castPermission && moved > 0) logs.push(castable.length
+            ? `${labelFor(mut.castPermission.by)} may cast ${castable.map(n2 => `"${n2}"`).join(', ')} from exile this turn.`
+            : 'Nothing exiled this way may be cast.');
           // 0.7.6 V1, narrowed by review — Laelia reads "from YOUR library
           // and/or YOUR graveyard", so only a side that actually lost cards
           // gets the event. `moved` is a running total across both
@@ -6769,6 +6827,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ? `[Delayed] "${mut.record.sourceName}": at the beginning of the next end step, up to ${mut.record.amount} lands untap.`
             : mut.record.action === 'exiledWithToGraveyardTokens'
             ? `[Delayed] "${mut.record.sourceName || 'The spell'}": at the beginning of the next end step, the cards still exiled go to the graveyard.`
+            // EDHREC cluster 532 — Mnemonic Betrayal.
+            : mut.record.action === 'exiledWithToGraveyards'
+            ? `[Delayed] "${mut.record.sourceName}": at the beginning of the next end step, the cards still exiled return to their owners' graveyards.`
+            // EDHREC cluster 532 — Dragonhawk, Fate's Tempest.
+            : mut.record.action === 'exiledWithBurn'
+            ? `[Delayed] "${mut.record.sourceName}": at the beginning of ${labelFor(asSeat(mut.record.controller || controller, 'ai'))}'s next end step, it deals ${mut.record.amount} damage to each opponent for each of those cards still exiled.`
             : `[Delayed] "${mut.record.sourceName || 'The card'}" returns to its owner's hand at the beginning of the next end step.`);
           break;
         }
@@ -8560,6 +8624,28 @@ registerResumer('modeStep', (request, ctx) => ({decide:()=>[], settle:(state, an
     {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return finishProliferateChoice(next, request, data, ctx);
 }}));
+// EDHREC cluster 532 — the human's card among those just exiled (Party
+// Thrasher): the parked mutation again, with the chosen card.
+registerResumer('exiledPick', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Array.isArray(ids) || ids.length !== 1 || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenId:ids[0]}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+/**
+ * EDHREC cluster 532 — the card an engine seat keeps of those it exiled to
+ * play this turn: the most expensive spell its lands can pay for (one more
+ * with its land drop still to make), else a land while that drop is open,
+ * else the most expensive card.
+ */
+const exiledPickPolicy = (state, seat, pool, includeLands) => {
+  const isLand = c => /\bland\b/i.test(c.typeLine || '');
+  const landDrop = includeLands && (Number(state.landsPlayedThisTurn) || 0) < 1 && state.activePlayer === seat;
+  const mana = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && isLand(c)).length + (landDrop ? 1 : 0);
+  const byCost = [...pool].sort((a, b) => (Number(b.cmc) || 0) - (Number(a.cmc) || 0));
+  return byCost.find(c => !isLand(c) && (Number(c.cmc) || 0) <= mana) || (landDrop ? byCost.find(isLand) : null) || byCost[0];
+};
 // EDHREC cluster 353 — the human's commander for Hellkite Courser, or none.
 registerResumer('commanderPut', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
   const index = answers.at(-1)?.answer, data = request.payload, seat = request.controller;

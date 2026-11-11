@@ -1,4 +1,4 @@
-import { publicExileCard } from '../engine/concealedCard';
+import { publicExileCard, seesStolenCard } from '../engine/concealedCard';
 import { RING_ABILITY_TEXT } from '../engine/theRing';
 import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
 import {playerCountersOf} from '../engine/playerCounters';
@@ -608,8 +608,13 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       if (c.faceDown && c.castPermission?.foretell && c.castPermission.by === 'ai') return `[ID: ${c.instanceId}] FORETOLD "${c.name}" (face down; only you know it) - ${c.typeLine} | Rules: ${String(c.rulesText || '').replace(/\s*\([^)]*\)/g, '').replace(/\n/g, ' ')} | ${castableFromExile(c, gameState, 'ai') ? `Cast it now with CAST_SPELL (this ID) for its foretell cost ${c.castPermission.foretell}, with normal timing.` : `Castable from your next turn on for ${c.castPermission.foretell}.`}`;
       // EDHREC cluster 239 — a card this AI hid away (hideaway): only it knows what it is.
       if (c.faceDown && c.hideawayOf && c.hiddenBy === 'ai') return `[ID: ${c.instanceId}] HIDDEN AWAY "${c.name}" (face down; only you know it; never name it in your dialogue) - ${c.typeLine} | Rules: ${String(c.rulesText || '').replace(/\s*\([^)]*\)/g, '').replace(/\n/g, ' ')} | ${castableFromExile(c, gameState, 'ai') ? `Play it now without paying its mana cost: ${/\bland\b/i.test(c.typeLine || '') ? 'PLAY_LAND' : 'CAST_SPELL'} with this ID (normal timing).` : 'Its hideaway ability decides when you may play it.'}`;
-      if (c.faceDown && !c.faceDownFront) return `[ID: ${c.instanceId}] Face-down card`;
+      // EDHREC cluster 532 — a card exiled face down for this AI to play
+      // (Gonti, Night Minister; Thief of Sanity): only it may look at it, so
+      // it reads on as any card it may cast from exile; every other seat's is masked.
+      const stolen = seesStolenCard(c, 'ai');
+      if (c.faceDown && !c.faceDownFront && !stolen) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
+      if (stolen) desc += ' | Exiled FACE DOWN: only you know what it is — never name it in your dialogue until you play it.';
       const landFaces=modalLandFaces(c);
       if(landFaces.length&&!c.modalFront)desc+=` | Land face choices: ${landFaces.map(f=>`${f.index}: ${f.name} (${f.rulesText})`).join('; ')}. Use PLAY_LAND with faceIndex and this card id when permitted to play a land from this zone.`;
       if (c.castPermission?.anyColor && castableFromExile(c, gameState, 'ai')) {
@@ -622,6 +627,9 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
         if(c.castPermission.sharedSource)desc += ' Playing this card uses your one land-or-spell allowance from this shared pool for this turn. Lands use PLAY_LAND, not CAST_SPELL.';
         desc += c.castPermission.resolutionOnly ? ' Use its current resolution casting window.' : ' Normal spell timing still applies.';
       }
+      // EDHREC cluster 532 — Nashi, Moon Sage's Scion: life in place of mana.
+      if (c.castPermission?.lifeForMana && castableFromExile(c, gameState, 'ai'))
+        desc += ` | Cast it with CAST_SPELL (this ID) by paying ${Number(c.cmc) || 0} life rather than its mana cost; a land is played with PLAY_LAND. Only one of the cards exiled with it may be played.`;
       // EDHREC cluster 380 — a prepared creature's copy of its spell.
       if (c.preparedFrom && castableFromExile(c, gameState, 'ai'))
         desc += ` | Prepared: a copy of "${c.preparedFrom.name}"'s spell. Cast it with CAST_SPELL (this ID) for its mana cost, with normal timing; doing so unprepares that creature, and the copy ceases to exist as it resolves.`;

@@ -194,6 +194,7 @@ import { exploreMutations } from './explore';
 import { activatesLoyaltyAtInstantSpeed, instantLoyaltyClause } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal, endStepKeyOf, COMBAT_STEPS, normalizeStep } from './phases';
+import { STASH_COUNTER, stashPlaySources } from './stash';
 import { selfImpulseMutation } from './selfImpulse';
 import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
@@ -3364,6 +3365,17 @@ const EFFECT_TEMPLATES = [
     re: /^(?:you may )?cast spells from among those cards for as long as they remain exiled, and mana of any type can be spent to cast them\.?$/i,
     build: () => ({ kind: 'castExiledUnboundedAnyType' })
   },
+  // EDHREC cluster 532 — "Exile the top card of that player's library."
+  // (Grenzo, Havoc Raiser; Cunning Rhetoric): the player the trigger's event
+  // names, whom only its rung reads (soleDamagedPlayerImpulse,
+  // soleAttackerImpulse). The window that follows carries the mana rider in
+  // its own sentence: "…and you may spend mana as though it were mana of any
+  // color to cast that spell" (`anyColor`, castCostUnderPermission).
+  { re: /^exile the top card of that player'?s library\.?$/i, build: () => ({ kind: 'exileTopThatPlayer', amount: 1 }) },
+  { re: /^until end of turn, you may cast that card and you may spend mana as though it were mana of any color to cast (?:that spell|it)\.?$/i,
+    build: () => ({ kind: 'playExiledWindow', duration: 'endOfTurn', verb: 'cast', free: false, anyColor: true }) },
+  { re: /^(?:you may )?(play|cast) that card for as long as it remains exiled, and you may spend mana as though it were mana of any color to cast (?:it|that spell)\.?$/i,
+    build: (m) => ({ kind: 'playExiledUnbounded', verb: m[1].toLowerCase() === 'cast' ? 'cast' : 'play', anyColor: true }) },
   // Brainstealer's third sentence — a payment rider on the permission above,
   // honoured at the two cast-payment sites via `castCostUnderPermission`.
   {
@@ -5157,6 +5169,10 @@ const EFFECT_TEMPLATES = [
   // Tergrid's "put that card from a graveyard onto the battlefield under your
   // control" (the sacrificed or discarded card).
   { re: /^exile (?:that card|it) from (?:your|their|its owner's) graveyard\.?$/i, build: () => ({ kind: 'exileSubjectFromGraveyard' }) },
+  // EDHREC cluster 532 — "exile it from their graveyard with a stash counter
+  // on it" (Tinybones, Bauble Burglar): the discarded card, marked and stamped
+  // for the stash permission (engine/stash.js).
+  { re: /^exile it from their graveyard with a stash counter on it\.?$/i, build: () => ({ kind: 'exileSubjectFromGraveyard', counter: STASH_COUNTER, stashPlay: true }) },
   // EDHREC cluster 350 — the dying creature's counters onto a target:
   // Essence Channeler's "put its counters on target creature you control",
   // Reluctant Role Model's "put those counters on up to one target creature".
@@ -8529,7 +8545,9 @@ export const overloadEffects = (card) => {
 export const castableFromExile = (card, state, controller) => {
   // EDHREC cluster 212 — a foretold card is face down, and its owner may cast it.
   // EDHREC cluster 239 — so is a hidden-away card its payoff granted.
-  if (card?.faceDown && !card.castPermission?.foretell && !card.hideawayOf) return false;
+  // EDHREC cluster 532 — and a card exiled face down for the one player who
+  // may play it (Gonti, Night Minister; the stamp's `faceDown`).
+  if (card?.faceDown && !card.castPermission?.foretell && !card.hideawayOf && !card.castPermission?.faceDown) return false;
   if(card?.castPermission?.sharedSource)return sharedExilePlayable(card,state,controller);
   if (!card || card.castPermission?.by !== controller) return false;
   if (card.castPermission.resolutionOnly && !resolutionCastAllowed(state, card, controller)) return false;
@@ -8573,6 +8591,14 @@ export const castableFromExile = (card, state, controller) => {
     const fieldKey = zoneKey(asSeat(p.by, 'ai'), 'Battlefield');
     if (!(state?.[fieldKey] || []).some(c => c.instanceId === p.whileSourcePresent)) return false;
   }
+  // EDHREC cluster 532 — Tinybones, Bauble Burglar's stash permission: only
+  // while its holder controls a permanent that prints it (and has not lost
+  // it) and the card keeps its stash counter (engine/stash.js).
+  if (p.stash) {
+    if (!((normalizeCounters(card)[STASH_COUNTER] || 0) > 0)) return false;
+    const sources = stashPlaySources(state, asSeat(p.by, 'ai'));
+    if (!sources.length || sources.every(c => hasLostAllAbilities(computeStatics(state), c))) return false;
+  }
   // EDHREC cluster 109 — "If you haven't cast a spell this turn, you may cast
   // that card" (Conduit of Worlds): the window is live only while its holder
   // has cast nothing this turn.
@@ -8604,17 +8630,32 @@ export const castableFromExile = (card, state, controller) => {
  * means it can only ever fire for a card sitting in exile with the field set.
  * Returns the cost UNCHANGED for every card without it.
  */
+/**
+ * EDHREC cluster 532 — the life an exile permission charges INSTEAD of the
+ * card's mana cost ("pay life equal to its mana value rather than paying its
+ * mana cost", Nashi, Moon Sage's Scion), or 0. The spell's mana value with X
+ * as 0 (CR 107.3b); asked of `castableFromExile`, so a stamp that has lapsed
+ * or left exile charges nothing and waives nothing.
+ */
+export const permissionLifeCost = (card, state, controller) => card?.castPermission?.lifeForMana && state && castableFromExile(card, state, controller)
+  ? Math.max(0, Number(card.cmc) || 0) : 0;
+
 export const playableExiledLands = (state,controller) => seatsOf(state).flatMap(side => state[zoneKey(side,'Exile')] || [])
   .filter(card => hasLandFace(card) && card.castPermission?.includeLands && castableFromExile(card,state,controller));
 
 export const castCostUnderPermission = (card, state, controller, cost) => {
   if (!cost) return cost;
-  if (!card?.castPermission?.anyColor && !card?.castPermission?.anyType) return cost;
-  if (!castableFromExile(card, state, controller)) return cost;
-  const grantCtx={battlefield:state[zoneKey(controller,'Battlefield')],staticsMap:computeStatics(state),castFrom:'exile'};
-  if(hasConvoke(card,grantCtx)||hasDelve(card)||hasImprovise(card,{...grantCtx,improviseGranted:cost.improvise}))return {...cost,manaSpendingPermission:{anyColor:!!card.castPermission.anyColor,anyType:!!card.castPermission.anyType}};
+  // EDHREC cluster 532 — or the resolution window the card is cast in says it
+  // (Tinybones, the Pickpocket: a card in another player's graveyard carries
+  // no stamp; the window names it, and only while it is open).
+  const windowed = state?.pendingResolutionCast?.anyType && resolutionCastAllowed(state, card, controller);
+  const grant = windowed ? { anyColor: true, anyType: true }
+    : (card?.castPermission?.anyColor || card?.castPermission?.anyType) && castableFromExile(card, state, controller) ? card.castPermission : null;
+  if (!grant) return cost;
+  const grantCtx={battlefield:state[zoneKey(controller,'Battlefield')],staticsMap:computeStatics(state),castFrom:windowed&&state.pendingResolutionCast.sourceZone==='Graveyard'?'graveyard':'exile'};
+  if(hasConvoke(card,grantCtx)||hasDelve(card)||hasImprovise(card,{...grantCtx,improviseGranted:cost.improvise}))return {...cost,manaSpendingPermission:{anyColor:!!grant.anyColor,anyType:!!grant.anyType}};
   const pips = cost.pips || {};
-  const payableColors = MANA_COLORS.filter(c => c !== 'C' || card.castPermission.anyType);
+  const payableColors = MANA_COLORS.filter(c => c !== 'C' || grant.anyType);
   const colored = payableColors.reduce((n, c) => n + (pips[c] || 0), 0);
   const hybrid = (cost.hybrid || []).filter(group => group.some(color => payableColors.includes(color)));
   // Spending mana as though it were another color changes only the MANA
@@ -12690,6 +12731,67 @@ export const parseEffectAtoms = (right) => {
     const stolen=wholeText.match(/^exile the top (card|\w+ cards) of each opponent['’]s library\. until end of turn, you may (cast spells|play cards|play lands and cast spells) from among (?:those )?(?:exiled )?cards(?: exiled this way)?(, and you may spend mana as though it were mana of any (?:color|type) to cast (?:those|these) spells)?\.?$/i);
     const stolenN=stolen?(/^card$/i.test(stolen[1])?1:toCount(stolen[1].split(' ')[0])):null;
     if(stolen&&Number.isFinite(stolenN))return [{kind:'exileTopPlayersPlay',who:'eachOpponent',amount:stolenN,verb:/play/i.test(stolen[2])?'play':'cast',free:false,anyColor:!!stolen[3],duration:'endOfTurn',raw:wholeText}]; }
+  // EDHREC cluster 532 — "exile the top X cards of your library, where X is
+  // the number of creatures you control with power 4 or greater. You may play
+  // those cards until your next end step. At the beginning of your next end
+  // step, Dragonhawk deals 2 damage to each opponent for each of those cards
+  // that are still exiled." (Dragonhawk, Fate's Tempest): the self impulse
+  // sized by a count, and its end-step damage for what was not played.
+  { const hawk=wholeText.match(/^exile the top X cards of your library, where X is (.+?)\. you may (play|cast) those cards until your next end step\. at the beginning of your next end step, .+? deals (\d+) damage to each opponent for each of those cards that are still exiled\.?$/i);
+    const xFrom=hawk?parseXDescriptor(hawk[1]):null;
+    if(xFrom)return [{kind:'exileTopSelf',amount:'count',xFrom,raw:wholeText},
+      {kind:'playExiledWindow',duration:'untilNextEndStep',verb:hawk[2].toLowerCase(),free:false,raw:wholeText},
+      {kind:'delayedExiledBurn',amount:Number(hawk[3]),raw:wholeText}]; }
+  // EDHREC cluster 532 — "Exile all opponents' graveyards. You may cast spells
+  // from among those cards this turn, and mana of any type can be spent to
+  // cast them. At the beginning of the next end step, if any of those cards
+  // remain exiled, return them to their owners' graveyards." (Mnemonic
+  // Betrayal): every opponent's graveyard, castable by its caster this turn,
+  // and the delayed return of what was not cast.
+  if(/^exile all opponents['’] graveyards\. you may cast spells from among those cards this turn, and mana of any type can be spent to cast them\. at the beginning of the next end step, if any of those cards remain exiled, return them to their owners['’] graveyards\.?$/i.test(wholeText))
+    return [{kind:'exileGraveyardsCast',anyType:true,duration:'endOfTurn',raw:wholeText}];
+  // EDHREC cluster 532 — "its controller looks at the top card of that
+  // opponent's library and exiles it face down. They may play that card for as
+  // long as it remains exiled. Mana of any type can be spent to cast a spell
+  // this way." (Gonti, Night Minister): the damaged player's top card, face
+  // down, for the CONTROLLER OF THE CREATURE that dealt the damage — the
+  // event's subject, who need not be this ability's controller.
+  if(/^its controller looks at the top card of that opponent['’]s library and exiles it face down\. they may play that card for as long as it remains exiled\. mana of any type can be spent to cast a spell this way\.?$/i.test(wholeText))
+    return [{kind:'exileTopThatPlayer',amount:1,faceDown:true,bySubjectController:true,raw:wholeText},
+      {kind:'playExiledUnbounded',verb:'play',anyColor:true,anyType:true,raw:wholeText}];
+  // EDHREC cluster 532 — "Target opponent exiles the top three cards of their
+  // library. Until the end of your next turn, you may play those cards. If you
+  // cast a spell this way, mana of any type can be spent to cast it."
+  // (Bloodsoaked Insight): the targeted opponent's cards, for its caster.
+  { const insight=wholeText.match(/^target opponent exiles the top (\w+) cards? of their library\. until (?:the )?end of (your next )?turn, you may (play|cast) (?:those cards|that card)\. if you cast a spell this way, mana of any type can be spent to cast it\.?$/i);
+    const n=insight?toCount(insight[1]):null;
+    if(insight&&Number.isInteger(n)&&n>0)return [{kind:'exileTopPlayersPlay',who:'targetOpponent',amount:n,verb:insight[3].toLowerCase(),free:false,anyColor:true,anyType:true,
+      duration:insight[2]?'endOfNextTurn':'endOfTurn',raw:wholeText}]; }
+  // EDHREC cluster 532 — "look at the top three cards of that player's
+  // library, exile one of them face down, then put the rest into their
+  // graveyard. You may cast that card for as long as it remains exiled, and
+  // mana of any type can be spent to cast that spell." (Thief of Sanity):
+  // Gonti, Lord of Luxury's look-pick aimed at the DAMAGED player's library,
+  // the pick face down, the rest into that player's graveyard.
+  { const thief=wholeText.match(/^look at the top (\w+) cards of that player['’]s library, exile one of them face down, then put the rest into their graveyard\. you may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell\.?$/i);
+    const n=thief?toCount(thief[1]):null;
+    if(thief&&Number.isInteger(n)&&n>0)return [{kind:'lookTopN',amount:n,whose:'damaged',raw:wholeText},{kind:'takeLooked',filter:{any:true},to:'exile',grantCast:true,faceDown:true,raw:wholeText},
+      {kind:'restToGraveyard',whose:'damaged',raw:wholeText},{kind:'grantExiledCast',free:false,anyColor:true,anyType:true,raw:wholeText}]; }
+  // EDHREC cluster 532 — "you may discard a card. If you do, exile the top two
+  // cards of your library, then choose one of them. You may play that card
+  // this turn." (Party Thrasher): the pay gate, its payoff the exile and the
+  // choice of the one card the window opens on.
+  { const thrasher=wholeText.match(/^(you may discard a card)\. if you do, exile the top (\w+) cards of your library, then choose one of them\. you may (play|cast) that card this turn\.?$/i);
+    const n=thrasher?toCount(thrasher[2]):null;
+    if(thrasher&&Number.isInteger(n)&&n>1)return [{kind:'payGate',discard:1,raw:thrasher[1]},
+      {kind:'ifYouDo',then:[{kind:'exileTopChoose',amount:n,verb:thrasher[3].toLowerCase(),duration:'endOfTurn',raw:wholeText}],raw:wholeText}]; }
+  // EDHREC cluster 532 — "exile the top card of each player's library. Until
+  // end of turn, you may play one of those cards. If you cast a spell this
+  // way, pay life equal to its mana value rather than paying its mana cost."
+  // (Nashi, Moon Sage's Scion): every player's card, one play between them,
+  // its mana cost replaced by that much life.
+  if(/^exile the top card of each player['’]s library\. until end of turn, you may play one of those cards\. if you cast a spell this way, pay life equal to its mana value rather than paying its mana cost\.?$/i.test(wholeText))
+    return [{kind:'exileTopPlayersPlay',who:'eachPlayer',amount:1,verb:'play',free:false,oneOf:true,lifeForMana:true,duration:'endOfTurn',raw:wholeText}];
   // EDHREC cluster 323 — Bonehoard Dracosaur: the impulse, then a token for
   // a land among the exiled cards and another for a nonland card.
   { const hoard=wholeText.match(/^(exile the top (?:\w+) cards of your library\. you may play them this turn)\. if you exiled a land card this way, (create .+? token)\. if you exiled a nonland card this way, (create .+? token)\.?$/i);
@@ -13073,6 +13175,12 @@ export const parseEffectAtoms = (right) => {
     return [{kind:'graveyardSpell',action:'grantFlashback',audience:'own',raw:wholeText}];
   if (/^each instant and sorcery card in your graveyard gains flashback until end of turn\. the flashback cost is equal to its mana cost\.?$/i.test(wholeText))
     return [{kind:'grantFlashbackAll',raw:wholeText}];
+  // EDHREC cluster 532 — "you may cast target nonland permanent card from
+  // that player's graveyard, and mana of any type can be spent to cast that
+  // spell." (Tinybones, the Pickpocket): the damaged player's card, cast as
+  // the trigger resolves for its own cost.
+  if (/^(?:you may )?cast target nonland permanent card from that player['’]s graveyard, and mana of any type can be spent to cast that spell\.?$/i.test(wholeText))
+    return [{kind:'graveyardSpell',action:'cast',audience:'damaged',nonlandPermanent:true,ownCost:true,anyType:true,targetSeatFromEvent:true,raw:wholeText}];
   // EDHREC cluster 133 — Torrential Gearhulk: a free cast of the caster's own
   // instant, exiled only in place of the graveyard (a bounce still goes home).
   const gearhulk = wholeText.match(/^(?:you may )?cast target (instant|instant or sorcery) card from your graveyard without paying its mana cost\. if that spell would be put into your graveyard, exile it instead\.?$/i);
@@ -17088,6 +17196,9 @@ const classifyModal = (clause, card, index) => {
     const impulse = soleSelfImpulse(c);
     if (impulse && Number.isFinite(impulse.amount) && !impulse.fromX && !impulse.fromDamage && m.effects.length === 2) return true;
     if (Number.isFinite(soleLookPick(c)?.amount)) return true;
+    // EDHREC cluster 532 — the damaged player's top card with its cast window
+    // (Grenzo, Havoc Raiser's second mode): the damaged-player impulse rung.
+    if (soleDamagedPlayerImpulse(c)) return true;
     return emitsAlone(m);
   };
   const base = {
@@ -17341,8 +17452,12 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   // when this card is cast from the madness window.
   const madLife = card?.madnessId && state?.pendingResolutionCast?.cleanup === 'madness' && (state.pendingResolutionCast.cardIds || []).includes(card.instanceId)
     ? madnessLifeOf(card) : 0;
+  // EDHREC cluster 532 — "pay life equal to its mana value rather than paying
+  // its mana cost" (Nashi, Moon Sage's Scion): the life a permission charges
+  // in place of the mana it waives, while the card is cast under it.
+  const stolenLife = permissionLifeCost(card, state, controller);
   let choiceIndex = 0;
-  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(madLife ? [{ kind: 'life', amount: madLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
+  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(madLife ? [{ kind: 'life', amount: madLife }] : []), ...(stolenLife ? [{ kind: 'life', amount: stolenLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
     if (atom.kind !== 'choice') return [atom];
     const selected = choices?.[choiceIndex++];
     return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];
@@ -17735,6 +17850,9 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'exileTopTargetX', 'exileTopDamageX', 'castExiledFreeX',
   'exileTopSubjectPower', 'castExiledUnboundedAnyType',
   'exileTopSelf', 'playExiledWindow',
+  // EDHREC cluster 532 — Dragonhawk's end-step damage for the cards not played;
+  // Thief of Sanity's "put the rest into their graveyard".
+  'delayedExiledBurn', 'restToGraveyard',
   'lookTopN', 'takeLooked', 'bottomRest', 'librarySelection', 'millSelection',
   'rollDice', 'tapXOfYours',
   // 0.7.19 — the INLINE dice consumers, listed in the same commit as the
@@ -19422,7 +19540,8 @@ export const soleSelfImpulse = (ability) => {
   if (exiledTail) { /* read below as `tail` */ }
   else if (effects.length === 3) {
     // EDHREC cluster 323 — or Glimpse the Impossible's end-step sweep, as `delayed`.
-    if (!['windowFreeIfGraveyard', 'delayedExiledToGraveyard', ...TAIL_KINDS].includes(effects[2].kind)) return null;
+    // EDHREC cluster 532 — or Dragonhawk's end-step damage, as `delayed` too.
+    if (!['windowFreeIfGraveyard', 'delayedExiledToGraveyard', 'delayedExiledBurn', ...TAIL_KINDS].includes(effects[2].kind)) return null;
     if (effects[2].kind === 'token' && !Number.isFinite(effects[2].amount)) return null;
   } else if (effects.length !== 2) return null;
   if (effects[0].kind !== 'exileTopSelf') return null;
@@ -19440,7 +19559,13 @@ export const soleSelfImpulse = (ability) => {
   // combat damage just dealt, a number that exists ONLY on a trigger payload.
   // Its own member, so only a rung holding that payload may serve it.
   const fromDamage = raw === 'damage';
-  const amount = (fromX || fromDamage) ? null : Math.max(0, parseInt(raw, 10) || 0);
+  // EDHREC cluster 532 — and a count of the board as the trigger resolves
+  // (Dragonhawk, Fate's Tempest): `countFrom`, a trigger's only, read by the
+  // trigger rung alone. The end-step damage rides the same member.
+  const countFrom = raw === 'count' ? effects[0].xFrom : null;
+  if (raw === 'count' && (!countFrom || ability.kind !== 'triggered')) return null;
+  if (effects.length === 3 && effects[2].kind === 'delayedExiledBurn' && ability.kind !== 'triggered') return null;
+  const amount = (fromX || fromDamage || countFrom) ? null : Math.max(0, parseInt(raw, 10) || 0);
   return {
     amount,
     fromX,
@@ -19460,7 +19585,8 @@ export const soleSelfImpulse = (ability) => {
     ...(effects.length === 3 && effects[2].kind === 'extraLandDrop' ? { extraLand: effects[2].amount || 1 } : {}),
     ...(effects.length === 3 && effects[2].kind === 'token' ? { tail: [effects[2]] } : {}),
     ...(exiledTail ? { tail: exiledTail } : {}),
-    ...(effects.length === 3 && effects[2].kind === 'delayedExiledToGraveyard' ? { delayed: effects[2] } : {}),
+    ...(effects.length === 3 && ['delayedExiledToGraveyard', 'delayedExiledBurn'].includes(effects[2].kind) ? { delayed: effects[2] } : {}),
+    ...(countFrom ? { countFrom } : {}),
     ...(lead ? { lead } : {})
   };
 };
@@ -19672,6 +19798,26 @@ export const soleOpponentLookSteal = (ability) => {
     anyColor: effects[3].anyColor === true,
     anyType: effects[3].anyType === true
   };
+};
+
+/**
+ * EDHREC cluster 532 — Thief of Sanity: the look-pick above aimed at the
+ * library of the player its combat damage hit (the trigger's payload names
+ * them; no choice of opponent), the pick exiled FACE DOWN for its controller
+ * alone to look at and cast, and the rest put into that player's graveyard.
+ */
+export const soleDamagedLookSteal = (ability) => {
+  if (ability?.kind !== 'triggered' || !/deals? combat damage to a player\b/i.test(ability.trigger || '')) return null;
+  const effects = ability.effects || [];
+  if (effects.length !== 4) return null;
+  if (effects[0].kind !== 'lookTopN' || effects[0].whose !== 'damaged') return null;
+  if (effects[1].kind !== 'takeLooked' || effects[1].to !== 'exile' || !effects[1].faceDown) return null;
+  if (effects[2].kind !== 'restToGraveyard' || effects[2].whose !== 'damaged') return null;
+  if (effects[3].kind !== 'grantExiledCast') return null;
+  const amount = Math.max(0, parseInt(effects[0].amount, 10) || 0);
+  if (amount === 0) return null;
+  return { amount, filter: effects[1].filter, free: effects[3].free === true, anyColor: effects[3].anyColor === true, anyType: effects[3].anyType === true,
+    faceDown: true, restTo: 'graveyard' };
 };
 
 /**
@@ -20396,7 +20542,23 @@ export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) ||
  */
 export const soleDamagedPlayerImpulse = (ability) => {
   // EDHREC cluster 399 — and the batch's "one or more creatures … deal" (Rev, Tithe Extractor).
-  if (ability?.kind !== 'triggered' || !/deals? combat damage to a player\b/i.test(ability.trigger || '')) return null;
+  // EDHREC cluster 532 — and "… to one of your opponents" (Gonti, Night Minister).
+  if (ability?.kind !== 'triggered' || !/deals? combat damage to (?:a player|one of your opponents)\b/i.test(ability.trigger || '')) return null;
+  return thatPlayerImpulse(ability);
+};
+/**
+ * EDHREC cluster 532 — Cunning Rhetoric: "Whenever an opponent attacks you
+ * and/or one or more planeswalkers you control, exile the top card of that
+ * player's library. You may play that card for as long as it remains exiled,
+ * and you may spend mana as though it were mana of any color to cast it."
+ * The same exile and window as the damaged-player impulse, "that player" the
+ * ATTACKING player (the event's controller); the same rung serves it. The
+ * trigger is abilityTriggers.js's OPPONENT_ATTACKS_YOU_RE.
+ */
+export const soleAttackerImpulse = (ability) => ability?.kind === 'triggered' &&
+  /^whenever an opponent attacks you and\/or one or more planeswalkers you control$/i.test(ability.trigger || '') && !thatPlayerImpulse(ability)?.tokens.length
+  ? thatPlayerImpulse(ability) : null;
+const thatPlayerImpulse = (ability) => {
   const effects = ability.effects || [];
   const at = effects.findIndex(e => e.kind === 'exileTopThatPlayer');
   // EDHREC cluster 399 — or "for as long as it remains exiled" (Rev, Tithe Extractor).
@@ -20404,8 +20566,14 @@ export const soleDamagedPlayerImpulse = (ability) => {
   const tokens = effects.slice(0, at);
   if (tokens.some(e => e.kind !== 'token')) return null;
   const window = effects[at + 1];
+  // EDHREC cluster 532 — "…and you may spend mana as though it were mana of
+  // any color to cast that spell" (Grenzo, Havoc Raiser), "mana of any type",
+  // the face-down exile and the creature's controller as the one permitted
+  // (Gonti, Night Minister): each present only when printed.
   return { tokens, amount: effects[at].amount || 1, verb: window.verb || 'cast',
-    duration: window.kind === 'playExiledUnbounded' ? 'unbounded' : (window.duration || 'endOfTurn'), free: !!window.free };
+    duration: window.kind === 'playExiledUnbounded' ? 'unbounded' : (window.duration || 'endOfTurn'), free: !!window.free,
+    ...(window.anyColor ? { anyColor: true } : {}), ...(window.anyType ? { anyType: true } : {}),
+    ...(effects[at].faceDown ? { faceDown: true } : {}), ...(effects[at].bySubjectController ? { bySubject: true } : {}) };
 };
 
 export const enchantedAttackReward = ability => ability?.kind === 'triggered' && ability.playerAttack === 'enchanted' &&
@@ -20503,6 +20671,8 @@ export const decisionServedTrigger = (ability) => {
   if(departureReturnShape(ability))return true;
   // EDHREC cluster 58 — the damaged-player impulse (Ragavan).
   if (soleDamagedPlayerImpulse(ability)) return true;
+  // EDHREC cluster 532 — and the attacking player's (Cunning Rhetoric), by the same rung.
+  if (soleAttackerImpulse(ability)) return true;
   // EDHREC clusters 59/60 — the triggered forms of the put and the typed
   // graveyard exile resolve at the same rungs as the activated ones.
   if (ability?.kind === 'triggered' && (solePutFromHandShape(ability) || handPutWalkShape(ability) || graveyardExileRiderShape(ability))) return true;
@@ -20631,6 +20801,8 @@ export const decisionServedTrigger = (ability) => {
   if (soleOpponentImpulse(ability)) return true;
   if (soleThief(ability)) return true;
   if (soleOpponentLookSteal(ability)) return true;
+  // EDHREC cluster 532 — and the damaged player's library (Thief of Sanity).
+  if (soleDamagedLookSteal(ability)) return true;
   if (soleStealMilled(ability)) return true;
   // 0.6.2 G2 — Harald and Elvish Rejuvenator: the look-pick rung asks the
   // player (or answers for the AI) and emits nothing inline. 0.7.19 —
@@ -20921,6 +21093,8 @@ const spellTargetSpecOf = (card) => {
       if (theirs) return { zone: 'players', hint: theirs.opponentOnly ? 'opponent' : 'player', ...(theirs.opponentOnly ? { opponentOnly: true } : {}), legal: () => false }; }
     // EDHREC cluster 258 — Encircling Fissure aims at the OPPONENT whose creatures it silences.
     if ((ability.effects || []).some(e => e.kind === 'combatShield' && e.targetPlayer)) return { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false };
+    // EDHREC cluster 532 — Bloodsoaked Insight aims at the OPPONENT whose top cards it exiles.
+    if ((ability.effects || []).some(e => e.kind === 'exileTopPlayersPlay' && e.who === 'targetOpponent')) return { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false };
     // EDHREC cluster 308 — Rousing Refrain counts the hand of the OPPONENT it targets.
     { const counted = (ability.effects || []).find(e => e.kind === 'mana' && e.targetPlayer);
       if (counted) return { zone: 'players', hint: counted.targetPlayer, ...(counted.targetPlayer === 'opponent' ? { opponentOnly: true } : {}), preferHandSize: true, legal: () => false }; }
@@ -25038,7 +25212,11 @@ export const toMutations = (ability, ctx = {}) => {
         const inYard = id && state ? allOf(state, 'Graveyard').find(c => c.instanceId === id) : null;
         if (!inYard) break;
         if (e.kind === 'putSubjectFromGraveyard') { out.push({ type: 'MOVE_CARD', cardId: id, to: 'battlefield', controller }); break; }
-        out.push({ type: 'MOVE_CARD', cardId: id, to: 'exile' });
+        // EDHREC cluster 532 — "… with a stash counter on it" (Tinybones,
+        // Bauble Burglar), and the stamp its stash permission reads.
+        out.push({ type: 'MOVE_CARD', cardId: id, to: 'exile', ...(e.counter ? { exileCounters: { [e.counter]: 1 } } : {}) });
+        if (e.stashPlay) out.push({ type: 'GRANT_EXILED_CAST', cardId: id, controller, duration: 'whileExiled', includeLands: true, anyColor: true, anyType: true, stash: true,
+          sourceName: sourceCard?.name || null });
         if (e.playThisTurn) out.push({ type: 'GRANT_EXILED_CAST', cardId: id, controller, duration: 'endOfTurn', includeLands: true, sourceName: sourceCard?.name || null });
         // EDHREC cluster 300 — Nightmare Shepherd's copy, once the card is exiled.
         if (e.copyAfter) { const spec = tokenCopySpec(ctx.subject, { controller, amount: 1 }); if (spec) out.push(applyCopyExceptions(spec, e.copyAfter, ctx.subject)); }
@@ -25877,14 +26055,49 @@ export const toMutations = (ability, ctx = {}) => {
       case 'exileTopPlayersPlay': {
         if (!state) break;
         const me = asSeat(controller, 'ai');
+        // EDHREC cluster 532 — or each player's, the controller's own included
+        // (Nashi, Moon Sage's Scion).
+        // … or the one opponent a spell targets (Bloodsoaked Insight).
         const seats = e.who === 'damaged' ? [ctx.damaged ?? ctx.defender ?? null].filter(s => s && liveSeats(state).includes(s))
-          : opponentsOf(state, me);
+          : e.who === 'targetOpponent' ? opponentsOf(state, me).filter(s => s === targetId)
+          : e.who === 'eachPlayer' ? liveSeats(state) : opponentsOf(state, me);
         if (!seats.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": no player to exile from.` }); break; }
+        // "You may play ONE of those cards": the cards about to be exiled, one
+        // play between them (castableFromExile reads `oneOf`). "Pay life equal
+        // to its mana value rather than paying its mana cost": the mana cost is
+        // waived and the life is charged with the cast's other costs
+        // (additionalCastCosts reads `lifeForMana`).
+        const group = e.oneOf ? seats.flatMap(seat => (state[zoneKey(seat, 'Library')] || []).slice(0, e.amount).map(c => c.instanceId)) : null;
         for (const seat of seats) out.push({ type: 'EXILE_TOP', from: seat, amount: e.amount,
-          castPermission: { by: me, maxMv: null, free: !!e.free, includeLands: e.verb === 'play', ...(e.anyColor ? { anyColor: true } : {}),
+          castPermission: { by: me, maxMv: null, free: !!e.free || !!e.lifeForMana, includeLands: e.verb === 'play', ...(e.anyColor ? { anyColor: true } : {}),
+            ...(e.anyType ? { anyType: true } : {}), ...(group ? { oneOf: group } : {}), ...(e.lifeForMana ? { lifeForMana: true } : {}),
             sourceName: sourceCard?.name || null, expiresAfterTurn: windowExpiry(state, me, e.duration || 'endOfTurn') } });
+        if (group) out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": only one of those cards may be played.` });
         break;
       }
+      // EDHREC cluster 532 — Mnemonic Betrayal: each opponent's graveyard
+      // exiled for the controller to cast from this turn with mana of any
+      // type, linked to the spell so the next end step returns to their
+      // owners' graveyards the cards still exiled (the one after this, when
+      // it resolves during an end step).
+      case 'exileGraveyardsCast': {
+        if (!state) break;
+        const me = asSeat(controller, 'ai'), foes = opponentsOf(state, me), link = sourceCard?.instanceId || null;
+        if (!foes.length || !link) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The spell'}": no opponent's graveyard to exile.` }); break; }
+        out.push({ type: 'EXILE_ZONE', zone: 'graveyard', side: foes, exiledWith: link,
+          castPermission: { by: me, maxMv: null, free: false, includeLands: false, anyColor: true, ...(e.anyType ? { anyType: true } : {}),
+            sourceName: sourceCard.name, expiresAfterTurn: windowExpiry(state, me, e.duration || 'endOfTurn') } });
+        out.push({ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { action: 'exiledWithToGraveyards', controller: me, exiledWith: link, sourceName: sourceCard.name,
+          ...(state.currentPhase === 'end' ? { after: endStepKeyOf(state, me) } : {}) } });
+        break;
+      }
+      // EDHREC cluster 532 — Party Thrasher: the top cards exiled, one of
+      // them chosen to be played this turn (the EXILE_TOP_CHOOSE applier asks
+      // a human and picks for an engine seat).
+      case 'exileTopChoose':
+        out.push({ type: 'EXILE_TOP_CHOOSE', controller, amount: e.amount, includeLands: e.verb === 'play', duration: e.duration || 'endOfTurn',
+          sourceName: sourceCard?.name || null });
+        break;
       // EDHREC cluster 323 — Tablet of Discovery: the top card is milled and
       // may be played from the graveyard this turn.
       case 'millThenWindow': {

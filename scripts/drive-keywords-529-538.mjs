@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster529';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531'] });
+const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -498,6 +498,162 @@ try {
     assert.deepEqual([s.playerCommandZone.inZone, s.playerCommandZone.taxCount, s.playerBattlefield.filter(c => c.name === 'Forest').map(c => !!c.tapped)], [false, 2, [true, true]], 'the {2} tax paid from the Forests; the cast counts toward the tax');
     assert.ok(s.logHistory.some(l => /"Geode Golem": PLAYER casts their commander from the command zone/.test(l)), 'the cast is logged');
     console.log('PASS 531e: Geode Golem — the human casts Jasmine Boreal from the command zone without paying its mana cost, paying only its {2} commander tax.');
+  }
+
+  // 532a — Grenzo, Havoc Raiser: the human's Grizzly Bears connect with AI,
+  // and Grenzo's trigger asks its mode as it goes on the stack. The human
+  // takes the exile: AI's Lightning Bolt joins their hand fan, and they cast
+  // it with a Forest ({R} paid with any color) at AI2; it resolves into AI's
+  // graveyard, its owner's. Then the goad: offered only the creatures of the
+  // player the Bears hit — AI's Hill Giant, never AI2's Craw Wurm.
+  {
+    const EXILE = "Exile the top card of that player's library. Until end of turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell.";
+    const GOAD = 'Goad target creature that player controls.';
+    const board = (ai, ai2 = {}) => t.load({ hand: [], battlefield: ['Grenzo, Havoc Raiser', 'Forest', { name: 'Grizzly Bears', attacking: 'ai', tapped: true }], library: Array(8).fill('Plains') },
+      { phase: 'declareBlockers', blocksDeclared: true, blocksDeclaredBy: { ai: true, ai2: true, ai3: true, player: true }, ai: { ...t.base.ai, ...ai }, ai2: { ...t.base.ai2, ...ai2 } });
+    await t.act('holdAi(true)');
+    await board({ battlefield: [], library: ['Lightning Bolt', ...Array(8).fill('Mountain')] });
+    await t.cdp.evaluate('window.__chuckle.do.combat();');
+    await t.progress(`p?.kind==='zoneTarget'`, "Grenzo's mode choice");
+    assert.deepEqual((await t.prompt()).candidates, [EXILE], 'with no creature of that player to goad, only the exile is offered');
+    await t.act(`zoneTarget(${JSON.stringify(EXILE)})`);
+    await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Lightning Bolt')`, "AI's top card exiled");
+    s = await t.raw();
+    assert.deepEqual([s.aiExile.map(c => [c.name, c.castPermission?.by, !!c.castPermission?.anyColor]), s.aiLife, s.aiLibrary.length], [[['Lightning Bolt', 'player', true]], 38, 8], "AI's Bolt is exiled for the human");
+    assert.ok(await t.cdp.evaluate(`return [...document.querySelectorAll('.hand-fan-card')].some(n=>/Any color/i.test(n.textContent));`), 'the Bolt is in the hand fan, marked any color');
+    // After combat, in the second main phase, the Bolt is cast from exile with the Forest.
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.currentPhase==='main2')return true;if(!p&&s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, 30000, 'the second main phase');
+    await t.act("cast('Lightning Bolt')");
+    await t.aimAt('AI2', 'ai2', 2);
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Lightning Bolt'))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the Bolt resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiGraveyard.map(c => c.name), s.aiExile.length, s.playerGraveyard.length, s.ai2Life, s.playerBattlefield.find(c => c.name === 'Forest').tapped],
+      [['Lightning Bolt'], 0, 0, 37, true], "the Bolt paid with a Forest, 3 to AI2, and into AI's graveyard");
+
+    await t.act('holdAi(true)');
+    await board({ battlefield: ['Hill Giant'], library: ['Lightning Bolt', ...Array(8).fill('Mountain')] }, { battlefield: ['Craw Wurm'] });
+    await t.cdp.evaluate('window.__chuckle.do.combat();');
+    await t.progress(`p?.kind==='zoneTarget'`, "Grenzo's mode choice, with a creature to goad");
+    assert.deepEqual((await t.prompt()).candidates, [GOAD, EXILE], 'both modes are offered');
+    await shot('532-stolen');
+    await t.act(`zoneTarget(${JSON.stringify(GOAD)})`);
+    await t.progress(`p?.kind==='zoneTarget'&&p.candidates.includes('Hill Giant')`, "the goad's target");
+    assert.deepEqual((await t.prompt()).candidates, ['Hill Giant'], "only the damaged player's creature");
+    await t.act("zoneTarget('Hill Giant')");
+    await t.progress(`!s.stack.length&&!p&&(s.aiBattlefield.find(c=>c.name==='Hill Giant')?.goads||[]).length>0`, 'the goad');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiBattlefield.find(c => c.name === 'Hill Giant').goads.map(g => g.controller), (s.ai2Battlefield.find(c => c.name === 'Craw Wurm').goads || []).length, s.aiExile.length, s.aiLibrary.length],
+      [['player'], 0, 0, 9], "AI's Giant is goaded by the human; nothing is exiled");
+    console.log("PASS 532a: Grenzo, Havoc Raiser — the Bears connect and the human is asked the mode; the exile puts AI's Lightning Bolt in their hand fan, cast with a Forest at AI2 and resolved into AI's graveyard; the goad offers only AI's Hill Giant, never AI2's Craw Wurm.");
+  }
+
+  // 532b — Party Thrasher: as the human's first main phase begins they are
+  // asked to discard, pick the Island, and are then shown the two cards just
+  // exiled; they keep the Lightning Bolt, the Hill Giant stays exiled and
+  // unplayable. The Bolt is cast from exile at AI and goes to their graveyard.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Island', 'Forest'], battlefield: ['Party Thrasher', 'Mountain'], library: ['Hill Giant', 'Lightning Bolt', ...Array(8).fill('Plains')] },
+      { phase: 'draw', ai: { ...t.base.ai, battlefield: [] } });
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(p?.kind==='payGate')return true;if(!p&&s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else if(s.currentPhase!=='main1')window.__chuckle.do.nextStep();}return false;`, 30000, "Party Thrasher's discard question");
+    assert.deepEqual((await t.prompt()), { kind: 'payGate', source: 'Party Thrasher', cost: 'discard 1 card(s)' }, 'the pay gate');
+    await t.act('chooseModes(0)');
+    await t.progress(`p?.kind==='discard'`, 'the discard pick');
+    await t.act("discard('Island')");
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='exiledPick'`, 'the choice among the exiled cards');
+    s = await t.raw();
+    assert.deepEqual([s.pendingResolutionChoice.cards.map(c => c.name), s.playerExile.map(c => c.name), s.playerGraveyard.map(c => c.name), s.pendingResolutionChoice.prompt],
+      [['Hill Giant', 'Lightning Bolt'], ['Hill Giant', 'Lightning Bolt'], ['Island'], '"Party Thrasher": choose one of the exiled cards. You may play it this turn.'], 'two cards exiled, one to choose');
+    await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([q.cards.find(c=>c.name==='Lightning Bolt').instanceId]);return true;`);
+    await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Lightning Bolt'&&c.castPermission)`, 'the Bolt chosen');
+    s = await t.raw();
+    assert.deepEqual(s.playerExile.map(c => [c.name, !!c.castPermission]), [['Hill Giant', false], ['Lightning Bolt', true]], 'only the Bolt may be played');
+    await t.act("cast('Lightning Bolt')");
+    await t.aimAt('AI', 'ai', 1);
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Lightning Bolt'))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the Bolt resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerExile.map(c => c.name), s.playerGraveyard.map(c => c.name).sort(), s.aiLife, s.playerHand.map(c => c.name)], [['Hill Giant'], ['Island', 'Lightning Bolt'], 37, ['Forest']], 'the Bolt cast from exile; the Giant stays there');
+    console.log('PASS 532b: Party Thrasher — the human discards the Island, is shown the Hill Giant and the Lightning Bolt just exiled and keeps the Bolt, which they cast from exile at AI; the Giant stays exiled.');
+  }
+
+  // 532c — Tinybones, the Pickpocket: it connects with AI; the human is
+  // offered only AI's nonland permanent card (the Hill Giant, not the Bolt,
+  // the Island or AI2's Craw Wurm), then the cast for its mana cost, paid with
+  // four Forests; the Giant enters under their control, still AI's card.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Forest', 'Forest', 'Forest', 'Forest', { name: 'Tinybones, the Pickpocket', attacking: 'ai', tapped: true }], library: Array(8).fill('Plains') },
+      { phase: 'declareBlockers', blocksDeclared: true, blocksDeclaredBy: { ai: true, ai2: true, ai3: true, player: true },
+        ai: { ...t.base.ai, battlefield: [], graveyard: ['Hill Giant', 'Lightning Bolt', 'Island'] }, ai2: { ...t.base.ai2, graveyard: ['Craw Wurm'] } });
+    await t.cdp.evaluate('window.__chuckle.do.combat();');
+    await t.progress(`p?.kind==='zoneTarget'`, "Tinybones's target");
+    assert.deepEqual((await t.prompt()).candidates, ['Hill Giant'], "only that player's nonland permanent card");
+    await t.act("zoneTarget('Hill Giant')");
+    await t.progress(`p?.kind==='resolutionCast'`, 'the cast window');
+    assert.deepEqual((await t.prompt()).cards, ['Hill Giant'], 'the Giant is offered');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Cast Hill Giant for \{3\}\{R\} \(mana of any type\)/, 'for its mana cost, any type');
+    await t.act('chooseModes(0)');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant'))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the Giant resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Hill Giant').owner, s.aiGraveyard.map(c => c.name), s.playerBattlefield.filter(c => c.name === 'Forest' && c.tapped).length, s.ai2Graveyard.map(c => c.name)],
+      ['ai', ['Lightning Bolt', 'Island'], 4, ['Craw Wurm']], "AI's Giant cast with four Forests, under the human's control");
+    console.log("PASS 532c: Tinybones, the Pickpocket — the human targets AI's Hill Giant (the only card offered) in AI's graveyard and casts it for {3}{R} with four Forests; it enters under their control.");
+  }
+
+  // 532d — Thief of Sanity: it connects with AI; the human looks at AI's top
+  // three, exiles the Lightning Bolt face down and the other two go to AI's
+  // graveyard. No log line names the Bolt; it is in the human's hand fan.
+  // Then an engine seat's own face-down card: AI2's exile holds a card AI
+  // may play, and the human's view of that pile names nothing.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Island', { name: 'Thief of Sanity', attacking: 'ai', tapped: true }], library: Array(8).fill('Plains') },
+      { phase: 'declareBlockers', blocksDeclared: true, blocksDeclaredBy: { ai: true, ai2: true, ai3: true, player: true },
+        ai: { ...t.base.ai, battlefield: [], library: ['Lightning Bolt', 'Hill Giant', 'Craw Wurm', ...Array(8).fill('Mountain')] } });
+    await t.cdp.evaluate('window.__chuckle.do.combat();');
+    await t.progress(`p?.kind==='librarySearch'||!!s.isSearchingLibrary`, "the look at AI's top three");
+    assert.deepEqual(await t.cdp.evaluate(`return [...document.querySelectorAll('[data-search-card]')].map(e=>e.getAttribute('data-search-card')).sort();`), ['Craw Wurm', 'Hill Giant', 'Lightning Bolt'], 'the three cards looked at');
+    await t.cdp.evaluate(`const c=document.querySelector('[data-search-card="Lightning Bolt"]');if(!c)throw Error('Lightning Bolt unavailable');c.click();`);
+    await t.cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>/^Confirm Selection/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'the confirm');
+    await t.progress(`!s.stack.length&&!p&&!s.isSearchingLibrary&&s.aiExile.length===1`, 'the pick exiled');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiExile.map(c => [c.name, c.faceDown, c.castPermission?.by, !!c.castPermission?.faceDown]), s.aiGraveyard.map(c => c.name).sort(), s.aiLibrary.length],
+      [[['Lightning Bolt', true, 'player', true]], ['Craw Wurm', 'Hill Giant'], 8], "the Bolt face down in AI's exile for the human; the rest in AI's graveyard");
+    assert.ok(!s.logHistory.some(l => /Lightning Bolt/.test(l)), 'no log line names the exiled card');
+    assert.ok(await t.cdp.evaluate(`return [...document.querySelectorAll('.hand-fan-card')].some(n=>/Any mana/i.test(n.textContent));`), 'the Bolt is in the hand fan, marked any mana');
+
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Island'], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Gonti, Night Minister'] },
+        ai2: { ...t.base.ai2, exile: [{ name: 'Hill Giant', faceDown: true, castPermission: { by: 'ai', maxMv: null, free: false, includeLands: true, anyColor: true, anyType: true, faceDown: true, sourceName: 'Gonti, Night Minister' } }] } });
+    await t.act("openZone('exile','ai2')");
+    await t.cdp.until(`return /Face-down card/.test(document.body.innerText);`, 5000, "AI2's exile pile, open");
+    assert.ok(!/Hill Giant/.test(await t.cdp.evaluate('return document.body.innerText;')), "an engine seat's face-down card is not named anywhere on the table");
+    assert.equal(await t.cdp.evaluate(`return document.querySelectorAll('.hand-fan-card').length;`), 0, 'and it is not in the human hand fan');
+    console.log("PASS 532d: Thief of Sanity — the human looks at AI's top three, exiles the Lightning Bolt face down (unnamed in the log, in their hand fan) and the other two go to AI's graveyard; an engine seat's own face-down card shows the human only a face-down card.");
+  }
+
+  // 532e — Nashi, Moon Sage's Scion: it connects with AI and every player's
+  // top card is exiled. With no land untapped the human casts AI's Hill Giant
+  // by paying 4 life, and the other three cards may no longer be played.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: "Nashi, Moon Sage's Scion", attacking: 'ai', tapped: true }], library: ['Island', ...Array(8).fill('Plains')] },
+      { phase: 'declareBlockers', blocksDeclared: true, blocksDeclaredBy: { ai: true, ai2: true, ai3: true, player: true },
+        ai: { ...t.base.ai, battlefield: [], library: ['Hill Giant', ...Array(8).fill('Mountain')] }, ai2: { ...t.base.ai2, library: ['Lightning Bolt', ...Array(8).fill('Island')] } });
+    await t.cdp.evaluate('window.__chuckle.do.combat();');
+    await t.progress(`!s.stack.length&&!p&&s.aiExile.some(c=>c.name==='Hill Giant')`, "each player's top card exiled");
+    s = await t.raw();
+    assert.deepEqual([s.playerExile, s.aiExile, s.ai2Exile, s.ai3Exile].map(z => z.map(c => [c.name, !!c.castPermission?.lifeForMana])), [[['Island', true]], [['Hill Giant', true]], [['Lightning Bolt', true]], [['Swamp', true]]], 'four cards, one play between them');
+    assert.equal(await t.cdp.evaluate(`return [...document.querySelectorAll('.hand-fan-card')].filter(n=>/Pay life/i.test(n.textContent)).length;`), 4, 'all four are in the hand fan, marked pay life');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.currentPhase==='main2')return true;if(!p&&s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, 30000, 'the second main phase');
+    await t.act("cast('Hill Giant')");
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant'))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the Giant resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerLife, s.playerBattlefield.find(c => c.name === 'Hill Giant').owner, s.aiExile.length, s.playerExile.map(c => c.name), s.ai2Exile.map(c => c.name)],
+      [36, 'ai', 0, ['Island'], ['Lightning Bolt']], "AI's Giant cast for 4 life, under the human's control");
+    assert.equal(await t.cdp.evaluate(`return document.querySelectorAll('.hand-fan-card').length;`), 0, 'the other cards have left the hand fan');
+    console.log("PASS 532e: Nashi, Moon Sage's Scion — every player's top card is exiled into the human's hand fan; they cast AI's Hill Giant for 4 life and no mana, and the other three may no longer be played.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

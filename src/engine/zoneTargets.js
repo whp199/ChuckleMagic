@@ -245,6 +245,13 @@ export const graveyardTargetSpec = (ability,triggerContext=null) => {
   const shape = graveyardSpellShape(ability) || graveyardCopyShape(ability);
   if (!shape) return null;
   const creature = shape.kind === 'graveyardTokenCopy';
+  // EDHREC cluster 532 — "target nonland permanent card from that player's
+  // graveyard" (Tinybones, the Pickpocket): the graveyard of the seat the
+  // event named (events.js binds `targetSeat`), the card followed by that
+  // visit to it, the one its controller can pay for now first.
+  if (shape.nonlandPermanent) return { zone:'graveyard', graveyardIdentity:true, preferAffordable:true,
+    ...(shape.audience==='damaged'?{targetSeat:ability.targetSeat||null}:{}), hint:"nonland permanent card in that player's graveyard",
+    legal:card=>/\b(?:artifact|creature|enchantment|planeswalker|battle)\b/i.test(card?.typeLine||'')&&!/\bland\b/i.test(card?.typeLine||'') };
   // EDHREC cluster 133 — a narrower printed type list (Torrential Gearhulk: "instant card").
   const types = !creature && Array.isArray(shape.types) && shape.types.length ? shape.types : null;
   const typeRe = creature ? /\bcreature\b/i : types ? new RegExp(`\\b(?:${types.join('|')})\\b`, 'i') : /\b(?:instant|sorcery)\b/i;
@@ -457,7 +464,9 @@ export const zoneTargetCandidates = (state,spec,controller) => {
   if (spec?.zone === 'stack') return (state.stack || []).filter(item => item.instanceId !== spec.excludeStackId && (!spec.ownSideOnly || item.controller === controller) && (!spec.opponentOnly || item.controller !== controller) && spec.legal(item,null,state,controller))
     .map(item => ({ ...item.card, instanceId:item.instanceId, owner:item.controller }));
   if (spec?.zone !== 'graveyard') return [];
-  const sides=spec.ownSideOnly?[controller]:spec.opponentOnly?opponentsOf(state,controller):liveSeats(state);
+  // EDHREC cluster 532 — "that player's graveyard" (Tinybones, the
+  // Pickpocket): only the seat the event named; with none named, no graveyard.
+  const sides=spec.targetSeat!==undefined?liveSeats(state).filter(side=>side===spec.targetSeat):spec.ownSideOnly?[controller]:spec.opponentOnly?opponentsOf(state,controller):liveSeats(state);
   // EDHREC cluster 109 — a session that has already taken a card offers it no
   // more (`excludeIds`, the distinct grouped return and the graveyard X session).
   return sides.flatMap(side=>(state[zoneKey(side,'Graveyard')]||[]).filter(card=>!spec.excludeIds?.includes(card.instanceId)&&spec.legal(card,null,state,controller)));

@@ -32,7 +32,9 @@ export const isDrawParkKey = (key) => key === 'firstDrawReveal' || key === 'empt
 // EDHREC cluster 250 — and bolster's tie.
 // EDHREC cluster 309 — and the human's chosen mana.
 // EDHREC cluster 530 — and a chosen mode's step (the MODE_* appliers).
-export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'modeStep' || key === 'lookOrder' || key === 'libraryDig' || key === 'proliferate' || key === 'phaseOutProliferated' || key === 'ringBearer' || key === 'casualtyReturn' || key === 'bolster' || key === 'clash' || key === 'populate' || key === 'chosenMana' || key === 'offeredDraw' || key === 'acceptOffer' || key === 'counterKind' || key === 'commanderPut' || key === 'librarySearchChoice';
+export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'modeStep' || key === 'lookOrder' || key === 'libraryDig' || key === 'proliferate' || key === 'phaseOutProliferated' || key === 'ringBearer' || key === 'casualtyReturn' || key === 'bolster' || key === 'clash' || key === 'populate' || key === 'chosenMana' || key === 'offeredDraw' || key === 'acceptOffer' || key === 'counterKind' || key === 'commanderPut' || key === 'librarySearchChoice' ||
+  // EDHREC cluster 532 — and the choice among the cards just exiled (Party Thrasher).
+  key === 'exiledPick';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

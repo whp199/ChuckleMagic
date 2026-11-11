@@ -1604,6 +1604,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //   AWAKEN             EDHREC cluster 258: awaken's stamp, emitted as an awakened spell finishes resolving; a model minting it would animate lands for free.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,
       //                     controller, mana permission, and expiry window.
+      //   EXILE_TOP_CHOOSE   added by cluster 532 for Party Thrasher: the exile,
+      //                      the choice among those cards and the one stamp
+      //                      are one resolution's — withheld like EXILE_UNTIL.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine
       //                      is the one source of randomness, engine/dice the one
       //                      place replacements are applied). This verb only

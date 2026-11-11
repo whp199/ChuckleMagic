@@ -70,6 +70,10 @@ export const activationTriggerOf = (trigger) => {
     types: m[2] ? m[2].toLowerCase().split(/,? (?:or )?|, /).map(t => t.trim()).filter(Boolean) : null, keyword: m[3] ? m[3].toLowerCase() : null };
 };
 
+// EDHREC cluster 532 — Cunning Rhetoric's trigger, shared by the event table,
+// the matcher and the attacker-impulse shape (abilities.js).
+export const OPPONENT_ATTACKS_YOU_RE = /^whenever an opponent attacks you and\/or one or more planeswalkers you control$/i;
+
 const EVENT_PATTERNS = [
   // EDHREC cluster 152 — Bronze Bombshell's state trigger (CR 603.8), checked
   // with the state-based actions (engine/sba.js), and Coveted Jewel's once-a-
@@ -339,6 +343,10 @@ const EVENT_PATTERNS = [
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
   // EDHREC cluster 61 — "Whenever you attack" (Karlach): once per declaration.
   [/^whenever you attack$/i, 'attackDeclared'],
+  // EDHREC cluster 532 — "Whenever an opponent attacks you and/or one or more
+  // planeswalkers you control" (Cunning Rhetoric): once per declaration that
+  // attacks its controller or a planeswalker of theirs.
+  [OPPONENT_ATTACKS_YOU_RE, 'attackDeclared'],
   // EDHREC cluster 166 — Akiri's "a player with one or more equipped
   // creatures", on the per-player event.
   [/^whenever you attack a player with one or more equipped creatures$/i, 'playerAttack'],
@@ -1208,6 +1216,11 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return !!controller && (ctx.payload?.defenders ?? ctx.defenders ?? []).some(d => d !== controller && liveSeats(ctx.state || {}).includes(d));
   if (eventType === 'attackDeclared' && /^whenever a player attacks one or more of your opponents$/i.test(ability.trigger || ''))
     return !!controller && (ctx.payload?.defenders ?? ctx.defenders ?? []).some(d => d !== controller && liveSeats(ctx.state || {}).includes(d));
+  // EDHREC cluster 532 — Cunning Rhetoric: an opponent's declaration with an
+  // attacker aimed at the controller or at a planeswalker of theirs (a
+  // planeswalker's attack names its controller as the defender).
+  if (eventType === 'attackDeclared' && OPPONENT_ATTACKS_YOU_RE.test(ability.trigger || ''))
+    return !!controller && !!subjectController && subjectController !== controller && (ctx.payload?.defenders ?? ctx.defenders ?? []).includes(controller);
   // EDHREC cluster 391 — Combat Calligrapher: an attack on a player other than the controller.
   if (eventType === 'playerAttack' && /^whenever a player attacks one of your opponents$/i.test(ability.trigger || '')) {
     const defender = ctx.defender ?? ctx.payload?.defender;

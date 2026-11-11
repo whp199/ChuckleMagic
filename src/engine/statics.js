@@ -56,6 +56,7 @@ import {requiredFlashCost} from './castingTiming';
 import { effectiveTypeLine } from './replacements';
 import { cardColors } from './colors';
 import { lifeForManaCost, lifeForManaLine } from './lifeForMana';
+import { stashPlayLine } from './stash';
 import { uncounterableSpellsOf } from './uncounterableShape';
 import { creatureTypeNames } from './creatureTypeEffects';
 import { cardTypeProtectionsIn, CHOSEN_CARD_TYPE_PROTECTION, chosenCardTypeQuality, YOU_AND_CREATURES_PROTECTION } from './protectionTypes';
@@ -5696,6 +5697,9 @@ export const staticClauseServed = (card, sentence) => {
   if (targetLifeClause(card, s) !== null || skipDrawStepClause(s)) return true;
   // EDHREC cluster 410 — life for mana (engine/lifeForMana.js, read by every cost).
   if (lifeForManaLine(s)) return true;
+  // EDHREC cluster 532 — Tinybones, Bauble Burglar's stash permission
+  // (engine/stash.js, read by castableFromExile).
+  if (stashPlayLine(s)) return true;
   // EDHREC cluster 415 — the borrowed activated abilities (stamped above as granted activations).
   if (borrowedActivationsOf(s, card)) return true;
   // EDHREC cluster 416 — Agatha's Soul Cauldron's spending permission (abilities.js manaCostOf).

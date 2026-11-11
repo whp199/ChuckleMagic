@@ -5647,8 +5647,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     recordHistory();
     // EDHREC cluster 315 — another player's library, and a face-down exile, complete through the shared entry path.
     if (librarySearch.afterSearchEffects || (assignments?.battlefield || []).some(shouldDeferLibraryEntry) || librarySearch.libraryOwner || librarySearch.faceDownExile || librarySearch.grantPermission) {
+      // EDHREC cluster 532 — and where the cards not taken go (`restTo`, Thief of Sanity).
       const request = Object.fromEntries(['card','newStack','mode','lookedIds','lookLibraryOwner','libraryOwner','faceDownExile','searchedBy','slotConfig',
-        'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound','alsoGraveyard'].filter(key => librarySearch[key] !== undefined)
+        'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound','alsoGraveyard','restTo'].filter(key => librarySearch[key] !== undefined)
         .map(key => [key, librarySearch[key]]));
       setLibrarySearch(CLOSED_LIBRARY_SEARCH);
       setGameState(prev => resumeAiQueueIfIdle(completeLibraryEntry(prev,
@@ -9365,7 +9366,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 label: request.destination === 'battlefield'
                   ? `Onto the Battlefield${request.tapped ? ' (Tapped)' : ''}`
                   : request.destination === 'exile'
-                    ? (request.grantPermission ? 'Exile (you may cast it)' : 'Hide Away (Exile)')
+                    // EDHREC cluster 532 — Thief of Sanity's pick is face down, the rest to that graveyard.
+                    ? (request.grantPermission ? (request.restTo === 'graveyard' ? 'Exile face down (you may cast it) — the rest go to their graveyard' : 'Exile (you may cast it)') : 'Hide Away (Exile)')
                     : 'To Hand',
                 count: 1,
                 tapped: request.tapped
@@ -9376,6 +9378,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               // player's own library and an unstamped exile without them.
               lookLibraryOwner: lookOwner,
               grantPermission: request.grantPermission || null,
+              ...(request.restTo ? { restTo: request.restTo } : {}),
               resolveItem: itemToResolve,
               newStack
             });
@@ -14320,7 +14323,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           // EDHREC cluster 481 — and the life a madness cost adds (Shadowgrange Archfiend's 8).
           modes={[...candidates.map(c => req.alternativeCost ? `Cast ${c.name} for ${req.alternativeCost}${req.cleanup === 'madness' && madnessLifeOf(c) ? ` and ${madnessLifeOf(c)} life` : ''}`
               // EDHREC cluster 323 — a window at the card's own cost (Chandra, Torch of Defiance).
-              : c.castPermission?.free === false ? `Cast ${c.name} for ${c.manaCost || 'its mana cost'}` : `Cast ${c.name} without paying its mana cost`),
+              // EDHREC cluster 532 — or a graveyard card's, with mana of any type (Tinybones, the Pickpocket).
+              : c.castPermission?.free === false || req.ownCost ? `Cast ${c.name} for ${c.manaCost || 'its mana cost'}${req.anyType ? ' (mana of any type)' : ''}` : `Cast ${c.name} without paying its mana cost`),
             // EDHREC cluster 145 — discover: the card not cast goes to the hand.
             req.multiple ? 'Finish casting' : req.discover?.candidateName ? `Put ${req.discover.candidateName} into your hand`
               // EDHREC cluster 211 — madness: the card not cast goes to the graveyard.

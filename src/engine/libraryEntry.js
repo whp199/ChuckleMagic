@@ -19,7 +19,9 @@ const requestFields = ['card', 'newStack', 'mode', 'lookedIds', 'slotConfig', 's
   // EDHREC cluster 315 — a find exiled face down (Praetor's Grasp).
   'faceDownExile',
   // EDHREC cluster 319 — the player whose search an Opposition Agent controlled.
-  'searchedBy'];
+  'searchedBy',
+  // EDHREC cluster 532 — where the looked-at cards not taken go (Thief of Sanity's graveyard).
+  'restTo'];
 
 /** Complete an already selected library search/look without lifting its cards
  * out of the source library until every mandatory entry choice is answered.
@@ -74,9 +76,14 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   const liveById = new Map(library.map(card => [card.instanceId, card]));
   const remaining = (data.newLibrary || []).map(card => liveById.get(card.instanceId)).filter(card => card && !movedIds.has(card.instanceId));
   let finalLibrary;
+  // EDHREC cluster 532 — "then put the rest into their graveyard" (Thief of
+  // Sanity): the looked-at cards not taken stay on top until the move below
+  // puts them into the library owner's graveyard.
+  const restToGraveyard = request.mode === 'lookPick' && request.restTo === 'graveyard';
   if (request.mode === 'lookPick') {
     const looked = new Set(request.lookedIds || []);
-    finalLibrary = [...library.filter(card => !looked.has(card.instanceId) || blocked.some(blockedCard => blockedCard.instanceId === card.instanceId)), ...remaining];
+    const untouched = library.filter(card => !looked.has(card.instanceId) || blocked.some(blockedCard => blockedCard.instanceId === card.instanceId));
+    finalLibrary = restToGraveyard ? [...remaining, ...untouched] : [...untouched, ...remaining];
   } else {
     // A failed Aura entry still leaves that card in the library to be shuffled
     // by the searching effect. With no refusal, keep the picker's exact order.
@@ -104,8 +111,10 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
     const key = zoneKey(request.grantPermission ? request.libraryOwner : controller, 'Exile');
     // EDHREC cluster 315 — face down and playable by its searcher (Praetor's
     // Grasp): hidden as hideaway hides, and never named in the log.
+    // EDHREC cluster 532 — or face down for its taker alone, by the stamp
+    // itself (Thief of Sanity: `grantPermission.faceDown`).
     next[key] = [...(next[key] || []), request.grantPermission
-      ? {...(request.faceDownExile ? hiddenAwayCard(card, request.hideawayOf || null, controller) : card), castPermission: request.grantPermission}
+      ? {...(request.faceDownExile ? hiddenAwayCard(card, request.hideawayOf || null, controller) : card), ...(request.grantPermission.faceDown ? {faceDown: true} : {}), castPermission: request.grantPermission}
       : hiddenAwayCard(card, request.hideawayOf || null, controller)];
     if (request.faceDownExile) next.logHistory.push(`${label} exiles a card face down${request.sourceCardName ? ` ("${request.sourceCardName}")` : ''}.`);
   }
@@ -115,7 +124,10 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
     const hand = zoneKey(controller, 'Hand'), grave = zoneKey(controller, 'Graveyard');
     next[hand] = [...(next[hand] || []), low];next[grave] = [...(next[grave] || []), high];
   }
-  next.logHistory = [...next.logHistory, request.mode === 'lookPick'
+  if (restToGraveyard) {
+    next.logHistory = [...next.logHistory, `${label} exiles ${(assignments.exile || []).length ? 'one of them face down' : 'none of them'}; the rest go into ${labelFor(request.libraryOwner)}'s graveyard.`];
+    next = applyMutations(next, remaining.map(card => ({type: 'MOVE_CARD', cardId: card.instanceId, to: 'graveyard'})), controller, {...ctx, deferStateBasedActions: true});
+  } else next.logHistory = [...next.logHistory, request.mode === 'lookPick'
     ? `${labelFor(request.libraryOwner)} puts ${Object.values(assignments).flat().length} card(s) into the chosen zone and ${remaining.length} card(s) on the bottom of their library in ${request.bottomOrder==='chosen'?'the chosen':'a random'} order.`
     : request.declined ? `${label} declines to search their library.` : `${labelFor(request.libraryOwner)} shuffles their library.`];
   // EDHREC cluster 112 — an after-search atom that rides an OPTIONAL search

@@ -226,11 +226,14 @@ export const beginHandResolutionCast = (state, item, maxManaValue, types = null)
   return cardIds.length ? next : finishResolutionCast(next);
 };
 
-export const beginGraveyardResolutionCast = (state,item,cards,{exileCast=false}={}) => ({...state,pendingResolutionCast:{
+export const beginGraveyardResolutionCast = (state,item,cards,{exileCast=false,ownCost=false,anyType=false}={}) => ({...state,pendingResolutionCast:{
   controller:item.controller,sourceItemId:item.instanceId,sourceCardName:item.card.name,
   sourceZone:'Graveyard',cardIds:cards.map(c=>c.instanceId),exiledIds:[],cleanup:'stay',
   // EDHREC cluster 133 — Torrential Gearhulk: the spell cast is exiled in place of the graveyard.
   ...(exileCast?{exileCast:true}:{}),
+  // EDHREC cluster 532 — Tinybones, the Pickpocket: the card's own cost,
+  // payable with mana of any type (castCostUnderPermission reads the window).
+  ...(ownCost?{ownCost:true}:{}),...(anyType?{anyType:true}:{}),
   ...(!item.card.isCopy?{finishCard:item.card,finishZone:item.exileOnResolve?'Exile':'Graveyard'}:{})
 }});
 

@@ -1,4 +1,4 @@
-import { seatsOf, isEliminated } from './seats';
+import { seatsOf, isEliminated, zoneKey } from './seats';
 import { endStepKeyOf, turnOrdinal } from './phases';
 
 // These abilities belong to the effect's controller, independently of the
@@ -8,20 +8,28 @@ export const departureTriggersFor = (state, event, makeId) => {
   const live = state.delayedDepartures.filter(r => seatsOf(state).includes(r.controller) && !isEliminated(state, r.controller));
   const due = live.filter(r => r.at !== 'cleanup' && r.at !== 'upkeep' && r.at !== 'endCombat' && (!r.ownEnd || r.controller === event.controller) && (!r.after || r.after !== endStepKeyOf(state, r.controller)));
   if (!due.length && live.length === state.delayedDepartures.length) return { state, items: [] };
+  // EDHREC cluster 532 — Mnemonic Betrayal's "if any of those cards remain
+  // exiled" (CR 603.4): with none left the ability does not trigger, and its
+  // record is spent all the same.
+  const stillExiled = r => seatsOf(state).some(seat => (state[zoneKey(seat, 'Exile')] || []).some(c => c.exiledWith === r.exiledWith));
+  const triggering = due.filter(r => r.action !== 'exiledWithToGraveyards' || stillExiled(r));
   return {
     state: { ...state, delayedDepartures: live.filter(r => !due.includes(r)) },
-    items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
+    items: triggering.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
       card: { instanceId: makeId('trigger'), name: `${r.sourceName} ${r.warpId ? 'Warp Exile' : `Delayed ${r.action === 'return' || r.action === 'returnFromExile' || r.action === 'returnFromGraveyard'?'Return':r.action === 'hand' || r.action === 'handFromGraveyard' || r.action === 'handFromExile' ? 'Return to Hand':r.action === 'exile' ? 'Exile' : 'Sacrifice'}`}`,
         typeLine: 'Triggered Ability', isTrigger: true, delayedDeparture: r,
         // EDHREC cluster 58 — dash: "it's returned from the battlefield to its owner's hand at the beginning of the next end step."
         // EDHREC cluster 62 — Eerie Interlude: "Return those cards to the battlefield under their owner's control at the beginning of the next end step."
         // EDHREC cluster 323 — Glimpse the Impossible's sweep.
         ...(r.action === 'exiledWithToGraveyardTokens' ? { name: `${r.sourceName} Delayed Sweep` } : {}),
+        // EDHREC cluster 532 — Dragonhawk, Fate's Tempest's end-step damage; Mnemonic Betrayal's return.
+        ...(r.action === 'exiledWithBurn' ? { name: `${r.sourceName} Delayed Damage` } : {}),
+        ...(r.action === 'exiledWithToGraveyards' ? { name: `${r.sourceName} Delayed Return` } : {}),
         // EDHREC cluster 334 — Teferi, Hero of Dominaria's untap.
         ...(r.action === 'untapLands' ? { name: `${r.sourceName} Delayed Untap` } : {}),
         // EDHREC cluster 382 — Berserk's end step.
         ...(r.action === 'destroyIfAttacked' ? { name: `${r.sourceName} Delayed Destroy` } : {}),
-        rulesText: r.action==='untapLands'?`Untap up to ${r.amount} lands.`:r.action==='destroyIfAttacked'?'Destroy that creature if it attacked this turn.':r.action==='exiledWithToGraveyardTokens'?'Put the cards still exiled into their owners\' graveyards, then create a token for each.':r.action==='return'?'Return that card to the battlefield.':r.action==='returnFromExile'||r.action==='returnFromGraveyard'?"Return that card to the battlefield under its owner's control.":r.action==='hand'||r.action==='handFromGraveyard'||r.action==='handFromExile'?"Return it to its owner's hand.":r.warpId?'Exile it. Its owner may cast it from exile on a later turn.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId||r.putId?'that permanent':'the token'}.` } }))
+        rulesText: r.action==='untapLands'?`Untap up to ${r.amount} lands.`:r.action==='destroyIfAttacked'?'Destroy that creature if it attacked this turn.':r.action==='exiledWithToGraveyardTokens'?'Put the cards still exiled into their owners\' graveyards, then create a token for each.':r.action==='exiledWithBurn'?`It deals ${r.amount} damage to each opponent for each of those cards that are still exiled.`:r.action==='exiledWithToGraveyards'?"Return the cards still exiled to their owners' graveyards.":r.action==='return'?'Return that card to the battlefield.':r.action==='returnFromExile'||r.action==='returnFromGraveyard'?"Return that card to the battlefield under its owner's control.":r.action==='hand'||r.action==='handFromGraveyard'||r.action==='handFromExile'?"Return it to its owner's hand.":r.warpId?'Exile it. Its owner may cast it from exile on a later turn.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId||r.putId?'that permanent':'the token'}.` } }))
   };
 };
 

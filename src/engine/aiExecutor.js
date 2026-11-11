@@ -101,7 +101,7 @@ import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
 import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
 import { compiledSpellTargetSpec, compiledSpellEffects } from './abilities';
-import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, validateAdditionalCastPayment, additionalCastManaCost, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
+import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, validateAdditionalCastPayment, additionalCastManaCost, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission, permissionLifeCost } from './abilities';
 import { fixedTargetSelection } from './fixedTargets';
 import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
 import {triggerTargetSpec} from './abilities';
@@ -623,7 +623,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const castsFree = freeOtherwise || !!onceSource;
         if (castsFree) {
           xValue = 0;
-          logs.push(`[Alt cost] AI casts "${card.name}" without paying its mana cost.`);
+          // EDHREC cluster 532 — Nashi, Moon Sage's Scion: life in place of mana.
+          logs.push(permissionLifeCost(card, updated, 'ai') ? `[Alt cost] AI casts "${card.name}" for life equal to its mana value rather than its mana cost.`
+            : `[Alt cost] AI casts "${card.name}" without paying its mana cost.`);
         }
 
         // EDHREC — the same stamp the player's path writes (Boromir's "if

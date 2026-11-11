@@ -2463,7 +2463,10 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
       cardId:card.instanceId,enteredAt:card.enteredAt??null}}:{}),
     // EDHREC cluster 141 — and "… that player controls" on a damage event
     // (Questing Beast): the seat the damage hit.
-    ...(ability ? { ability: ability.playerAttack === 'own' || ability.effects?.some(e => e.targetSeatFromEvent)
+    // EDHREC cluster 532 — and a modal trigger's mode that says it (Grenzo,
+    // Havoc Raiser's goad): the collapsed mode keeps the stamp.
+    ...(ability ? { ability: ability.playerAttack === 'own' || ability.effects?.some(e => e.targetSeatFromEvent) ||
+      ability.modes?.some(m => m.effects?.some(e => e.targetSeatFromEvent))
       ? { ...ability, targetSeat: event.payload?.defender } : ability } : {})
   },
   controller,

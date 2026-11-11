@@ -828,6 +828,12 @@ const abilityValue = (ability,state,source) => {
     const hostSeat = hostId && state ? seatsOf(state).find(s => (state[zoneKey(s, 'Battlefield')] || []).some(c => c.instanceId === hostId)) : null;
     return hostSeat && hostSeat !== 'ai' ? 6 : 0;
   }
+  // EDHREC cluster 532 — "Each opponent discards a card" on a permanent that
+  // stashes what they discard for its controller to play (Tinybones, Bauble
+  // Burglar): worth it while an opponent holds a card.
+  if (kinds.length === 1 && kinds[0] === 'discard' && ability.effects[0].who === 'opponent' && ability.effects[0].scope === 'each' && source &&
+      compileAbilities(source).some(a => (a.effects || []).some(e => e.kind === 'exileSubjectFromGraveyard' && e.stashPlay)))
+    return state && opponentsOf(state, 'ai').some(seat => (state[zoneKey(seat, 'Hand')] || []).length > 0) ? 4 : 0;
   if (!kinds.some(k => WANTED.has(k))) return 0;
   // Prefer cheap, repeatable value; deprioritise anything that costs cards.
   const cost = (ability.costs || []);
@@ -1338,12 +1344,19 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       .filter(c => castableFromExile(c, gameState, 'ai'))
       .flatMap(c => expandFaces(c, 'exile'))
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
+      // EDHREC cluster 532 — a spell paid for with life (Nashi, Moon Sage's
+      // Scion): only with a cushion of 10 life after it, as a graveyard
+      // route's life is judged below.
+      .filter(c => !c.castPermission?.lifeForMana || (Number(gameState.aiLife) || 0) - (Number(c.cmc) || 0) >= 10)
       .filter(c => resolutionCardId || !held(c))
       // EDHREC cluster 211 — a resolution window's alternative cost (madness) prices the candidate.
       .forEach(c => candidates.push({ card: c, cost: castCostUnderPermission(c, gameState, 'ai',
         effectiveCost(c, parseManaCost(resolutionCastCost(gameState, c, 'ai') ?? (c.castPermission.free ? '' : permissionCastCost(c) || c.manaCost)), gameState, 'ai')) }));
+    // EDHREC cluster 532 — a window at the card's own cost (Tinybones, the
+    // Pickpocket) prices it, with the window's any-type mana.
     if (resolutionCardId && gameState.pendingResolutionCast?.sourceZone==='Graveyard')
-      resolutionCastCandidates(gameState).forEach(card=>candidates.push({card,cost:effectiveCost(card,parseManaCost(''),gameState,'ai')}));
+      resolutionCastCandidates(gameState).forEach(card=>candidates.push({card,cost:castCostUnderPermission(card,gameState,'ai',
+        effectiveCost(card,parseManaCost(gameState.pendingResolutionCast.ownCost?card.manaCost:''),gameState,'ai'))}));
     // EDHREC cluster 129 — a modal double-faced commander (or an adventurer)
     // is a candidate per face, each at its own cost plus the tax.
     for (const entry of commandersInZone(aiCommandZone)) {
@@ -1429,6 +1442,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // cast into an empty main phase.
       if (rollTableSpell(card)) {
         thoughts.push(`Holding ${card.name} for something to answer.`);
+        continue;
+      }
+      // EDHREC cluster 532 — Mnemonic Betrayal with no spell in an opponent's
+      // graveyard to cast: held.
+      if (compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kind === 'exileGraveyardsCast')) &&
+          !opponentsOf(gameState, 'ai').some(seat => (gameState[zoneKey(seat, 'Graveyard')] || []).some(c => !/\bland\b/i.test(c.typeLine || '')))) {
+        thoughts.push(`Holding ${card.name} — no opponent's graveyard holds a spell to cast.`);
         continue;
       }
       // EDHREC cluster 122 — an extra turn that ends in a loss (Final

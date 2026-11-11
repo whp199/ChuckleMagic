@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import {
   compileAbilities, compiledSpellEffects,
   soleSelfImpulse, soleApexShape, soleLinkedImpulse, soleEachImpulse,
-  soleOpponentImpulse, soleThief, soleOpponentLookSteal, soleChaosDig,
+  soleOpponentImpulse, soleThief, soleOpponentLookSteal, soleChaosDig, soleDamagedPlayerImpulse,
   soleStealMilled, soleLookPick,
   decisionServedTrigger, decisionServedActivated, graveyardCastOption
 } from '../abilities';
@@ -287,13 +287,6 @@ describe('0.7.19 — the new cluster shapes compile and are decision-served', ()
 // ─────────────────────────────────────────────────────── the refusal fences
 
 describe('0.7.19 — REFUSAL FENCES: what this cluster deliberately does NOT claim', () => {
-  const stillRefused = (c) => {
-    const abilities = compileAbilities(c);
-    expect(abilities.some(a => (a.effects || []).some(e => e.kind === 'unparsed')),
-      `${c.name} should still have an unread clause`).toBe(true);
-    return abilities;
-  };
-
   it('Share the Spoils — uses its complete shared-pool path, not a generic impulse exile', () => {
     // "exile the top card of each player's library" is one word away from
     // Etali's sentence, and serving it without the shared, once-per-turn,
@@ -309,11 +302,15 @@ describe('0.7.19 — REFUSAL FENCES: what this cluster deliberately does NOT cla
     expect(compiledSpellEffects(c)).toEqual([]);
   });
 
-  it('Gonti, Night Minister — "THEY may play that card" names a side we cannot fix', () => {
-    // One word from Fiend's permission sentence. "They" is the damaged
-    // creature's controller, not necessarily this ability's controller, and
-    // guessing hands the card to the wrong player.
-    const abilities = stillRefused(card('Gonti, Night Minister', 'Legendary Creature — Aetherborn Rogue', NIGHT_MINISTER, { cmc: 6 }));
+  it('Gonti, Night Minister — "THEY may play that card" is the creature’s controller, and none of these shapes', () => {
+    // One word from Fiend's permission sentence. "They" is the controller of
+    // the creature that dealt the damage, not necessarily this ability's
+    // controller, and guessing hands the card to the wrong player. EDHREC
+    // cluster 532 reads it whole: the damaged-player impulse, its permission
+    // for the event's subject's controller (`bySubject`), the card face down.
+    const abilities = compileAbilities(card('Gonti, Night Minister', 'Legendary Creature — Aetherborn Rogue', NIGHT_MINISTER, { cmc: 6 }));
+    expect(abilities.some(a => (a.effects || []).some(e => e.kind === 'unparsed'))).toBe(false);
+    expect(abilities.map(a => soleDamagedPlayerImpulse(a)).find(Boolean)).toMatchObject({ bySubject: true, faceDown: true, verb: 'play', duration: 'unbounded' });
     expect(abilities.some(a => soleThief(a))).toBe(false);
     expect(abilities.some(a => soleOpponentLookSteal(a))).toBe(false);
   });
