@@ -27,7 +27,7 @@ import {grantsConvoke} from './convoke';
 import {UNLOCK_DISCOUNT_LINE} from './rooms';
 import {onceFreeCastOf} from './onceFreeCast';
 import {extraTurnSkipClause} from './extraTurnShape';
-import {instantLoyaltyClause} from './loyaltyTiming';
+import {instantLoyaltyClause,twiceLoyaltyClause} from './loyaltyTiming';
 import {hasToxic, toxicLordOf} from './toxic';
 import {playerCountersOf,ENERGY_BONUS_LINE} from './playerCounters';
 import {attachedDamageAbilities} from './attachedDamageAbility';
@@ -5888,6 +5888,8 @@ export const staticClauseServed = (card, sentence) => {
   if(untapLimitServed(s,card))return true;
   // …and Teferi, Master of Time's instant-speed loyalty (compiled timing, untap reset).
   if(instantLoyaltyClause(s))return true;
+  // EDHREC cluster 543 — Oath of Teferi's two loyalty activations a turn (planeswalkers.js loyaltyLimitOf).
+  if(twiceLoyaltyClause(s))return true;
   // EDHREC cluster 124 — Silver-Fur Master's ninjutsu discount (abilities.js manaCostOf).
   if(/^ninjutsu abilities you activate cost \{1\} less to activate\.?$/i.test(s))return true;
   // EDHREC cluster 146 — mana kept as steps end (engine/manaRetention.js, read by gameEngine.js).

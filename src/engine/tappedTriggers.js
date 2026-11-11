@@ -1,5 +1,6 @@
 import {compileAbilities} from './abilities';
-import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcherShape} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcherShape,emblemTapType} from './tappedTriggerShape';
+import {quotedEmblemsOf,quotedEmblemCard} from './quotedEmblem';
 import {allOf,findPermanent,isEliminated,seatsOf,zoneKey} from './seats';
 import {computeStatics,hasLostAllAbilities} from './statics';
 import {effectiveTypeLine,extraTriggerTimes} from './replacements';
@@ -20,6 +21,7 @@ export const tappedTriggerRecords = (state,ids,{forMana=false}={}) => {
   const copies=1+extraTriggerTimes(state,subject,controller,{type:'tapped',controller,subject});
   const printed=[...(hasLostAllAbilities(statics,subject)?[]:compileAbilities(subject).filter(ability=>selfTapDamage(ability)||selfTapAbility(ability,subject)||forMana&&(selfManaTapToken(ability)||selfManaTapAbility(ability))).flatMap(ability=>
     Array.from({length:copies},()=>({controller,subject:{...subject},ability})))),...observedTapRecords(state,statics,controller,subject),
+    ...emblemTapRecords(state,statics,controller,subject),
     ...(forMana?manaTapWatcherRecords(state,statics,controller,subject):[])];
   if(!subject.isCommander||!/\bcreature\b/i.test(effectiveTypeLine(subject,statics)))return printed;
   const loss=statics.get(subject.instanceId),owner=subject.owner||controller;
@@ -45,6 +47,17 @@ const observedTapRecords = (state,statics,controller,subject) => {
    const copies=1+extraTriggerTimes(state,source,controller,{type:'tapped',controller,subject});
    return Array.from({length:copies},()=>({controller,subject:{...subject},source:{...source},ability}));
   }));
+};
+
+// EDHREC cluster 543 — the emblems of the tapped permanent's controller
+// (Tezzeret, Betrayer of Flesh): the subject must be an artifact as it is
+// now. An emblem is no permanent: nothing doubles or removes its trigger.
+const emblemTapRecords = (state,statics,controller,subject) => {
+ if(!state.emblems?.length||!/\bartifact\b/i.test(effectiveTypeLine(subject,statics)))return [];
+ return quotedEmblemsOf(state,controller).flatMap(emblem=>{
+  const source=quotedEmblemCard(emblem);
+  return compileAbilities(source).filter(ability=>emblemTapType(ability)==='artifact').map(ability=>({controller,subject:{...subject},source,ability}));
+ });
 };
 
 // EDHREC cluster 185 — Manabarbs on any seat, for a land tapped for mana.

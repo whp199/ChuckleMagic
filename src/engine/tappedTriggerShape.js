@@ -47,3 +47,9 @@ export const selfTapAbility=(ability,card)=>{
  return (/^this (?:land|creature|artifact|permanent)$/.test(who)||!!name&&[name,name.split(',')[0]].includes(who))&&
   !!ability.effects?.length&&ability.effects.every(e=>e.kind==='proliferate');
 };
+
+// EDHREC cluster 543 — an emblem's "Whenever an artifact you control becomes
+// tapped, draw a card." (Tezzeret, Betrayer of Flesh's −6): the emblem
+// watches its controller's artifacts, as Magda watches her Dwarves.
+export const emblemTapType=ability=>ability?.kind==='triggered'&&!!ability.effects?.length&&!ability.effects.some(e=>e.kind==='unparsed')&&
+ /^whenever an artifact you control becomes tapped$/i.test(String(ability.trigger||''))?'artifact':null;

@@ -8522,7 +8522,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     // Loyalty: one per walker per turn, on top of the sorcery-speed rule
     if (!sandboxMode && ability.kind === 'loyalty') {
-      const limit = canActivateLoyalty(card);
+      const limit = canActivateLoyalty(card, state);
       if (!limit.ok) {
         notifyRule(limit.reason);
         return;

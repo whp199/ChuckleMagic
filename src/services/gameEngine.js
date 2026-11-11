@@ -941,6 +941,7 @@ export const progressPhase = (state) => {
     delete updatedState.discardsThisTurn;
     delete updatedState.entriesThisTurn;
     delete updatedState.loyaltyActivationsThisTurn;
+    delete updatedState.loyaltyVeilGrants;   // EDHREC cluster 543 — The Chain Veil's, this turn only
     delete updatedState.temporaryManaBonuses;
     updatedState.drawsThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     updatedState.lifeGainedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
@@ -964,6 +965,8 @@ export const progressPhase = (state) => {
     delete updatedState.permanentLeftThisTurn;
     // EDHREC cluster 462 — this turn's delayed triggers (emblems marked thisTurn) end with it.
     if ((updatedState.emblems || []).some(e => e.thisTurn)) updatedState.emblems = updatedState.emblems.filter(e => !e.thisTurn);
+    // EDHREC cluster 543 — and one "until your next turn" ends as that player's turn begins (Tamiyo, Field Researcher's watch).
+    if ((updatedState.emblems || []).some(e => e.until && e.until === nextActivePlayer)) updatedState.emblems = updatedState.emblems.filter(e => !(e.until && e.until === nextActivePlayer));
     delete updatedState.attackedCreatureRefsThisTurn;
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)

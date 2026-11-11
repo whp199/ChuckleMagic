@@ -419,6 +419,35 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     const ids=pool.sort((a,b)=>permanentValue(b.card,statics)-permanentValue(a.card,statics)).slice(0,zoneSpec.max).map(x=>x.card.instanceId);
     return {targetCardIds:ids,targetCardId:ids[0]};
   }
+  // EDHREC cluster 543 — an artifact made a creature for good (Tezzeret,
+  // Betrayer of Flesh's −2): one of the seat's own — a noncreature artifact
+  // that is not attached (an Equipment would fall off), the cheapest first,
+  // for a new 4/4; else a creature the 4/4 makes bigger; with neither there
+  // is nothing to activate it for.
+  if(zoneSpec&&(ability?.effects||[]).some(e=>e.kind==='animateArtifact'&&e.target)){
+    const statics=staticsMap||computeStatics(state),stats=(ability.effects.find(e=>e.kind==='animateArtifact').stats||[0,0]);
+    const mine=legalSequencedTargets(state,zoneSpec,source,seat,statics).filter(x=>x.seat===seat);
+    const creature=x=>/\bcreature\b/i.test(effectiveTypeLine(x.card,statics)),mv=x=>Number(x.card.cmc)||0;
+    const fresh=mine.filter(x=>!creature(x)&&!x.card.attachedTo).sort((a,b)=>mv(a)-mv(b))[0];
+    const grown=mine.filter(x=>creature(x)&&!/\bvehicle\b/i.test(effectiveTypeLine(x.card,statics))&&(Number(effectiveStats(state,x.card).power)||0)<stats[0])
+      .sort((a,b)=>(Number(effectiveStats(state,a.card).power)||0)-(Number(effectiveStats(state,b.card).power)||0))[0];
+    const pick=fresh||grown;
+    return pick?{targetCardId:pick.card.instanceId}:null;
+  }
+  // EDHREC cluster 543 — a watch on creatures' combat damage (Tamiyo, Field
+  // Researcher's +1): the seat's own creatures first, the ones that can
+  // attack before the rest and the strongest first, then an opponent's
+  // strongest — its damage draws the card too; with no creature anywhere
+  // there is nothing to activate it for.
+  if(zoneSpec?.watching){
+    const statics=staticsMap||computeStatics(state);
+    const pool=legalSequencedTargets(state,zoneSpec,source,seat,statics);
+    if(!pool.length)return null;
+    const power=x=>Number(effectiveStats(state,x.card).power)||0;
+    const rank=x=>(x.seat===seat?0:2)+(x.card.tapped||x.card.summoningSickness?1:0);
+    const ids=pool.sort((a,b)=>rank(a)-rank(b)||power(b)-power(a)).slice(0,zoneSpec.max).map(x=>x.card.instanceId);
+    return {targetCardIds:ids,targetCardId:ids[0]};
+  }
   // EDHREC cluster 512 — two of its creatures that share a creature type
   // (Secret Tunnel): the pair that could attack, then the pair worth the
   // most; with no such pair there is nothing to activate it for.
@@ -455,6 +484,17 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     const worth=side=>(state[zoneKey(side,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics)))
       .reduce((n,c)=>n+permanentValue(c,statics),0);
     const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat).sort((a,b)=>worth(b.instanceId)-worth(a.instanceId))[0];
+    return pick?{targetCardId:pick.instanceId}:null;
+  }
+  // EDHREC cluster 543 — Liliana of the Veil's piles: the opponent whose
+  // permanents are worth the most, who loses half of them; one with none is
+  // no target worth the loyalty.
+  // And Teferi, Temporal Pilgrim's return and shuffle: the opponent whose
+  // nonland permanents are worth the most.
+  if(zoneSpec?.zone==='players'&&(ability?.effects||[]).some(e=>e.kind==='permanentPiles'||e.kind==='returnShuffle')){
+    const statics=staticsMap||computeStatics(state),nonland=(ability.effects||[]).some(e=>e.kind==='returnShuffle');
+    const worth=side=>(state[zoneKey(side,'Battlefield')]||[]).filter(c=>!c.phasedOut&&!(nonland&&/\bland\b/i.test(effectiveTypeLine(c,statics)))).reduce((n,c)=>n+permanentValue(c,statics),0);
+    const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat&&worth(c.instanceId)>0).sort((a,b)=>worth(b.instanceId)-worth(a.instanceId))[0];
     return pick?{targetCardId:pick.instanceId}:null;
   }
   // EDHREC cluster 147 — a punisher at a target player (Tergrid's Lantern):

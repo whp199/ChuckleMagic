@@ -19,6 +19,7 @@ import {deathDestination,deathExileCard} from './deathDestination';
 import { normalizeCounters } from '../services/rules';
 import { ownerOf } from './ownership';
 import { seatsOf, zoneKey } from './seats';
+import { twiceLoyaltyClause } from './loyaltyTiming';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 
@@ -91,19 +92,42 @@ export const withStartingLoyalty = (card) => {
  * A loyalty ability may be activated once per turn, at sorcery speed, and only
  * by the walker's controller. The compiler already marks these
  * `kind: 'loyalty'` with `timing: 'sorcery'`; this adds the per-turn limit.
+ *
+ * EDHREC cluster 543 — the limit is a count (engine/loyaltyTiming.js): the
+ * walker's mark counts its activations (`true` is one), and with the state
+ * the limit is two under its controller's Oath of Teferi, plus one for each
+ * time The Chain Veil's ability named this walker this turn. Without the
+ * state it is the printed one.
  */
-export const canActivateLoyalty = (card) => {
+export const loyaltyUsesOf = (card) => card?.loyaltyActivatedThisTurn === true ? 1 : Math.max(0, Number(card?.loyaltyActivatedThisTurn) || 0);
+
+export const loyaltyLimitOf = (card, state) => {
+  if (!state || !card) return 1;
+  const seat = seatsOf(state).find(s => (state[zoneKey(s, 'Battlefield')] || []).some(c => c.instanceId === card.instanceId));
+  const twice = !!seat && (state[zoneKey(seat, 'Battlefield')] || []).some(c => !c.phasedOut && String(c.rulesText || '').split('\n').some(twiceLoyaltyClause));
+  const veil = state.loyaltyVeilGrants?.[card.instanceId];
+  return (twice ? 2 : 1) + (veil && veil.enteredAt === (card.enteredAt ?? null) ? Math.max(0, Number(veil.count) || 0) : 0);
+};
+
+export const canActivateLoyalty = (card, state = null) => {
   if (!isPlaneswalker(card) && !activeBorrowedAbilities(card).some(a => a.kind === 'loyalty')) {
     return { ok: false, reason: `"${card?.name}" is not a planeswalker.` };
   }
-  if (card.loyaltyActivatedThisTurn) {
-    return { ok: false, reason: `"${card.name}" has already used a loyalty ability this turn.` };
+  const limit = loyaltyLimitOf(card, state);
+  if (loyaltyUsesOf(card) >= limit) {
+    return { ok: false, reason: limit > 1 ? `"${card.name}" has already used its ${limit} loyalty activations this turn.` : `"${card.name}" has already used a loyalty ability this turn.` };
   }
   return { ok: true, reason: null };
 };
 
-/** Mark a walker as having used its ability; cleared at untap. */
-export const markLoyaltyActivated = (card) => ({ ...card, loyaltyActivatedThisTurn: true });
+/** Mark a walker as having used its ability; cleared at untap. The mark counts: `true`, then 2, 3 … */
+export const markLoyaltyActivated = (card) => ({ ...card, loyaltyActivatedThisTurn: loyaltyUsesOf(card) ? loyaltyUsesOf(card) + 1 : true });
+
+/** EDHREC cluster 543 — The Chain Veil's grant: one more activation this turn for each walker in `walkers`. */
+export const grantVeilActivations = (state, walkers) => ({ ...state, loyaltyVeilGrants: (walkers || []).reduce((grants, c) => {
+  const had = grants[c.instanceId], same = had && had.enteredAt === (c.enteredAt ?? null);
+  return { ...grants, [c.instanceId]: { count: (same ? Number(had.count) || 0 : 0) + 1, enteredAt: c.enteredAt ?? null } };
+}, { ...(state.loyaltyVeilGrants || {}) }) });
 
 /** EDHREC cluster 284 — the seat's loyalty activations this turn (The Chain Veil), cleared as a turn begins. */
 export const recordLoyaltyActivation = (state, seat) =>

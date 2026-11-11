@@ -351,10 +351,12 @@ export default function CardWidget({
         {zone==='battlefield'&&card.earthbentOf&&(
           <div data-earthbent={card.earthbentOf.returns??1} title={(card.earthbentOf.returns??1)>0
             ? 'Earthbent: a 0/0 land creature with haste; when it dies or is exiled, it returns to the battlefield tapped.'
+            : card.earthbentOf.animated ? 'Animated: an artifact creature for as long as it stays on the battlefield.'
             : 'Awakened: a 0/0 Elemental land creature with haste.'}
             style={{position:'absolute',left:4,bottom:card.monstrous?40:24,padding:'1px 5px',borderRadius:6,background:'rgba(30,24,8,.95)',
               border:'1px solid #a3a34a',color:'#ecfccb',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
-            {(card.earthbentOf.returns??1)>0?'EARTHBENT':'AWAKENED'}
+            {/* EDHREC cluster 543 — or an artifact made a creature for good (Tezzeret's Robot). */}
+            {(card.earthbentOf.returns??1)>0?'EARTHBENT':card.earthbentOf.animated?'ANIMATED':'AWAKENED'}
           </div>
         )}
         {/* EDHREC cluster 281 — a Room's locked doors (engine/rooms.js): their abilities do not exist until unlocked. */}

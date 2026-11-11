@@ -113,6 +113,11 @@ const probeStateFor = (ability, baseState, source = null) => {
   if ((ability?.effects || []).some(e => e.kind === 'vehicleAnimate')) baseState = {
     ...baseState, aiBattlefield: baseState.aiBattlefield.map(c => c.instanceId === PROBE_TARGET ? { ...c, typeLine: 'Artifact — Vehicle' } : c)
   };
+  // EDHREC cluster 543 — an artifact made a creature for good (Tezzeret,
+  // Betrayer of Flesh's −2) is aimed at an artifact, as the game's target is.
+  if ((ability?.effects || []).some(e => e.kind === 'animateArtifact' && e.target)) baseState = {
+    ...baseState, aiBattlefield: baseState.aiBattlefield.map(c => c.instanceId === PROBE_TARGET ? { ...c, typeLine: 'Artifact' } : c)
+  };
   // EDHREC cluster 173 — Sunspine Lynx's damage counts nonbasic lands: a
   // board with one.
   if ((ability?.effects || []).some(e => e.kind === 'damageEachPlayerNonbasics')) baseState = {

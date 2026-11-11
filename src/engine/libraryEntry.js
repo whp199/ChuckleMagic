@@ -108,7 +108,8 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
     for (const card of request.privateSelection?[]:assignments[destination] || []) next.logHistory.push(`${label} puts "${card.name}" into their ${destination}.`);
   }
   for (const card of assignments.exile || []) {
-    const key = zoneKey(request.grantPermission ? request.libraryOwner : controller, 'Exile');
+    // EDHREC cluster 543 — a search of the searcher's own library names no other owner.
+    const key = zoneKey(request.grantPermission ? request.libraryOwner || controller : controller, 'Exile');
     // EDHREC cluster 315 — face down and playable by its searcher (Praetor's
     // Grasp): hidden as hideaway hides, and never named in the log.
     // EDHREC cluster 532 — or face down for its taker alone, by the stamp

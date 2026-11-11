@@ -1190,7 +1190,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         discardX = spellManaValue(aimed.card);
         ability = bindDiscardX(ability, discardX);
       }
-      if(!sandboxMode&&ability.kind==='loyalty'&&!canActivateLoyalty(source).ok)break;
+      if(!sandboxMode&&ability.kind==='loyalty'&&!canActivateLoyalty(source,updated).ok)break;
       if (!sandboxMode && ability.timing === 'sorcery' && !canActivateSorcerySpeed(updated, 'ai').ok) break;
       if(counterManaShape(ability)){
         const pending=requestCounterMana(updated,source,ability,'ai'),req=pending.pendingManaAllocation;

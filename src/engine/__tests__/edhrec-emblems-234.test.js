@@ -29,10 +29,11 @@ const ult = (s, who, name) => {
 };
 
 describe('emblem triggers', () => {
-  it('serves the delivered trigger shapes, and not "becomes tapped"', () => {
+  // EDHREC cluster 543 — "becomes tapped" is served now, by the tapped collector (Tezzeret, Betrayer of Flesh).
+  it('serves the delivered trigger shapes, and "becomes tapped" through the tapped collector', () => {
     for (const name of ['Kiora, the Crashing Wave', 'Nissa, Vital Force', 'Kaito, Cunning Infiltrator', 'Sorin, Solemn Visitor', 'Tyvar Kell',
       'Professor Dellian Fel', 'Basri Ket', 'Teferi, Hero of Dominaria', 'Koth, Fire of Resistance']) expect([name, quotedEmblemServed(quoteOf(name))]).toEqual([name, true]);
-    expect(quotedEmblemServed(quoteOf('Tezzeret, Betrayer of Flesh'))).toBe(false);
+    expect(quotedEmblemServed(quoteOf('Tezzeret, Betrayer of Flesh'))).toBe(true);
   });
 
   it.each(SEATS)('%s: Kiora, the Crashing Wave\'s emblem makes a 9/9 Kraken at its controller\'s end step', who => {

@@ -286,6 +286,9 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.earthbent) { const bent = applyEarthbend(card, 0); return { ...bent, earthbentOf: { ...bent.earthbentOf, returns: Number(mods.earthbent) || 1 } }; }
   // EDHREC cluster 258 — an awakened land (no return; its Elemental subtype).
   if (mods.awakened) return applyEarthbend(card, 0, { returns: 0, subtypes: ['Elemental'], awaken: true });
+  // EDHREC cluster 543 — an artifact that became a creature for good (its added subtypes and set stats).
+  if (mods.animated) { const animated = { subtypes: Array.isArray(mods.animated.subtypes) ? mods.animated.subtypes : [], stats: Array.isArray(mods.animated.stats) ? mods.animated.stats.map(Number) : null };
+    return applyEarthbend(card, 0, { returns: 0, subtypes: animated.subtypes, awaken: true, animated }); }
   return mods.bestowed ? bestowCard(card) : card;
 };
 const FACE_DOWN_WAYS = ['morph', 'megamorph', 'disguise', 'manifest', 'cloak'];
@@ -1017,6 +1020,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.monstrous) mods.monstrous = true;
     if (card.earthbentOf) {
       if ((card.earthbentOf.returns ?? 1) > 0) mods.earthbent = card.earthbentOf.returns || 1;
+      else if (card.earthbentOf.animated) mods.animated = card.earthbentOf.animated;
       else mods.awakened = true;
       // The loader's earthbend adds the haste it recorded adding.
       if (card.earthbentOf.haste && mods.permanentKeywords) {

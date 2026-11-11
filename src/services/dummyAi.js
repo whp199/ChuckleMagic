@@ -647,6 +647,12 @@ const abilityValue = (ability,state,source) => {
     !solveManaPayment(manaCostOf(ability, state, 'ai'), state.aiManaPool, manaSourcesFor(state.aiBattlefield || [], ability, source), 0,
       { battlefield: state.aiBattlefield || [], abilitySource: source, staticsMap: computeStatics(state), skipImprovise: true }).ok) return 0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='moveCounter')return 3;
+  // EDHREC cluster 543 — The Chain Veil: worth its mana in the seat's own
+  // main phase, the stack empty, with a planeswalker whose activations for
+  // the turn are spent — the one it lets activate again.
+  if (ability.effects?.length === 1 && ability.effects[0].kind === 'loyaltyVeil')
+    return state && state.activePlayer === 'ai' && ['main1', 'main2'].includes(normalizeStep(state.currentPhase)) && !(state.stack || []).length &&
+      planeswalkersOn(state.aiBattlefield).some(c => !c.phasedOut && !canActivateLoyalty(c, state).ok) ? 6 : 0;
   // EDHREC cluster 108 — The Earth Crystal's distribution: counters on the
   // seat's best creature, worth its cost whenever it has one.
   if(ability.effects?.length===1&&ability.effects[0].kind==='distributeCounters')
@@ -820,7 +826,11 @@ const abilityValue = (ability,state,source) => {
   if (ability.kind === 'loyalty' && loyaltyXAtom(ability) && kinds.some(k => ['wipe', 'massDamage', 'tapTarget'].includes(k))) return 6;
   // EDHREC cluster 234 — an emblem is the walker's lasting reward: taken as
   // soon as the loyalty allows (validateCosts), over any plus ability.
+  // EDHREC cluster 543 — and the ultimates a rung resolves whole: Liliana of
+  // the Veil's piles, Teferi, Temporal Pilgrim's return and shuffle (aimed by
+  // aiSingleTargetFor, or held), Tevesh Szat's commanders, Dihada's taking.
   if (ability.kind === 'loyalty' && kinds.some(k => k === 'quotedEmblem' || k === 'anthemEmblem')) return 8;
+  if (ability.kind === 'loyalty' && kinds.length === 1 && ['permanentPiles', 'returnShuffle', 'takeAllCommanders'].includes(kinds[0])) return 8;
   if (ability.kind === 'loyalty' && kinds.some(k => WANTED.has(k))) {
     return (ability.costs[0]?.amount ?? 0) >= 0 ? 7 : 6;
   }
@@ -886,6 +896,9 @@ const abilityValue = (ability,state,source) => {
   // a hold with a minus in it (Ashnod's Battle Gear's +2/-2) is left alone.
   if (kinds[0] === 'tapTarget' && kinds[1] === 'holdUntapRider') return 4;
   if ((ability.effects || []).some(e => e.kind === 'pump' && e.whileSourceTapped && ((e.power ?? 0) < 0 || (e.toughness ?? 0) < 0))) return 0;
+  // EDHREC cluster 543 — Tamiyo, Field Researcher's +1: a plus that draws when
+  // a watched creature connects (aiSingleTargetFor names them, or holds it).
+  if (ability.kind === 'loyalty' && kinds.length === 1 && ability.effects[0].kind === 'fixedTargets' && ability.effects[0].action === 'combatDrawWatch') return 7;
   if (!kinds.some(k => WANTED.has(k))) return 0;
   // Prefer cheap, repeatable value; deprioritise anything that costs cards.
   const cost = (ability.costs || []);
@@ -957,7 +970,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
     abilities.forEach(ability => {
       const value = abilityValue(ability,gameState,card);
       if (value === 0) return;
-      if (ability.kind === 'loyalty' && !canActivateLoyalty(card).ok) return;
+      if (ability.kind === 'loyalty' && !canActivateLoyalty(card, gameState).ok) return;
       if (pingsBeforeCombat(gameState, card, ability)) return;
       // 0.8.5 S19 — the loyalty floor. A minus ability that would leave the
       // walker at 0 loyalty sends it to the graveyard (CR 704.5i), and this

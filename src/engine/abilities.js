@@ -187,13 +187,14 @@ import { isSurgeLine, isSpectacleLine } from './surge';
 import { isTributeLine } from './tribute';
 import { isAwakenLine } from './awaken';
 import { isMtmteLine } from './convert';
-import { graveyardPermissionsFor, graveyardLandPermission, graveyardPermissionOf } from './graveyardPermissions';
+import { graveyardPermissionsFor, graveyardLandPermission, graveyardPermissionOf, graveyardEmblemClause } from './graveyardPermissions';
+import { PERMANENT_PILES_RE, RETURN_SHUFFLE_RE, permanentPilesShape, returnShuffleShape } from './permanentPilesShape';
 import { anyColorSpendingLine } from './manaSpendingPermission';
 import { isSunburstLine, isModularSunburstLine } from './sunburst';
 import { isBloodthirstLine } from './bloodthirst';
 import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
 import { exploreMutations } from './explore';
-import { activatesLoyaltyAtInstantSpeed, instantLoyaltyClause } from './loyaltyTiming';
+import { activatesLoyaltyAtInstantSpeed, instantLoyaltyClause, veilLoyaltyClause } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal, endStepKeyOf, COMBAT_STEPS, normalizeStep } from './phases';
 import { STASH_COUNTER, stashPlaySources } from './stash';
@@ -1578,7 +1579,11 @@ const EMBLEM_TRIGGER_RES = [
   /^whenever (?:you cast|a player casts) (?:a|an) (?:[a-z]+(?: or [a-z]+)? )?spell$/i,
   // EDHREC cluster 462 — and two types (Rite of Harmony's "a creature or enchantment").
   /^whenever (?:a|an) (?:creature|artifact|enchantment|land|plains|island|swamp|mountain|forest)(?: or (?:creature|artifact|enchantment|land))? you control enters$/i,
-  /^whenever you (?:draw a card|gain life)$/i
+  /^whenever you (?:draw a card|gain life)$/i,
+  // EDHREC cluster 543 — an artifact of its controller's becoming tapped
+  // (Tezzeret, Betrayer of Flesh's emblem): recorded as the tap happens by
+  // the tapped collector (engine/tappedTriggers.js), not by the bus.
+  /^whenever an artifact you control becomes tapped$/i
 ];
 export const quotedEmblemServed = (text) => {
   const t = String(text || '').trim();
@@ -1593,6 +1598,9 @@ export const quotedEmblemServed = (text) => {
   if (/\byou control (?:get|have)\b/i.test(t) &&
       ownsStaticGrant({ instanceId: 'emblem_probe', name: 'Emblem', typeLine: 'Enchantment', rulesText: t, keywords: [] })) return true;
   if (/^you have no maximum hand size\.?$/i.test(t) || freeCastStaticOf(t)) return true;
+  // EDHREC cluster 543 — lands and permanent spells from its controller's
+  // graveyard (Wrenn and Realmbreaker; engine/graveyardPermissions.js).
+  if (graveyardEmblemClause(t)) return true;
   if (!/^(?:whenever|at the beginning)\b/i.test(t)) return false;
   const abilities = compilePrintedAbilities({ instanceId: 'emblem_probe', name: 'Emblem', typeLine: 'Emblem', rulesText: t, keywords: [] });
   return abilities.length === 1 && abilities[0].kind === 'triggered' && EMBLEM_TRIGGER_RES.some(re => re.test(abilities[0].trigger || '')) &&
@@ -2798,8 +2806,12 @@ const EFFECT_TEMPLATES = [
     // EDHREC cluster 399 — and "… less than or equal to that damage" (Broodcaller Scourge): the trigger's event amount.
     re: /^put an? ((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) card( with mana value less than or equal to (?:the number of lands you control|that damage))? from your hand onto the battlefield( tapped and attacking| tapped)?\.?$/i,
     build: (m) => {
-      const types = m[1].split(/[,\s]+/).map(w => w.toLowerCase())
-        .filter(w => w && w !== 'or' && w !== 'a' && w !== 'an');
+      // EDHREC cluster 543 — the list's entries are alternatives ("an artifact,
+      // creature, or land card"); the words of ONE entry are all required
+      // ("a Vampire creature card", Sorin, Imperious Bloodlord; "a Goblin
+      // permanent card", Goblin Lackey), so they stay together as one type
+      // (handPuts.js putTypeMatches reads each word).
+      const types = m[1].toLowerCase().split(/\s*,\s*(?:or\s+)?|\s+or\s+/).map(w => w.replace(/^an?\s+/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
       if (types.length === 0) return { kind: 'unparsed' };
       return { kind: 'putFromHand', types, tapped: !!m[3], ...(/attacking/i.test(m[3] || '') ? { attacking: true } : {}), ...(m[2] ? { mvMax: /that damage/i.test(m[2]) ? 'eventAmount' : 'landsYouControl' } : {}) };
     }
@@ -10808,6 +10820,17 @@ const parseSentence = (sentence, depth = 0) => {
   // becoming, engine/awaken.js) and, printed, vigilance.
   { const awakens = sentence.match(/^it becomes a 0\/0 Elemental creature with (vigilance and haste|haste) that['’]s still a land\.?$/i);
     if (awakens) return [{ kind: 'awakenIt', keywords: /vigilance/i.test(awakens[1]) ? ['vigilance'] : [], raw: sentence }]; }
+  // EDHREC cluster 543 — The Chain Veil: one more loyalty activation this
+  // turn for each planeswalker its controller has as it resolves
+  // (engine/loyaltyTiming.js; planeswalkers.js counts them).
+  if (veilLoyaltyClause(sentence)) return [{ kind: 'loyaltyVeil', raw: sentence }];
+  // EDHREC cluster 543 — Tezzeret, Cruel Captain's emblem: "If it's not a
+  // creature, it becomes a 0/0 Robot artifact creature." The artifact the
+  // counters before it went on, read as the instruction applies; a becoming
+  // with no duration (engine/earthbend.js `animated`).
+  { const robot = sentence.match(/^if it(?:['’]s| is) not a creature, it becomes a (\d+)\/(\d+) ([A-Z][a-z]+) artifact creature\.?$/i);
+    const subtype = robot && CREATURE_TYPES.find(t => t.toLowerCase() === robot[3].toLowerCase());
+    if (subtype) return [{ kind: 'animateArtifact', unlessCreature: true, stats: [Number(robot[1]), Number(robot[2])], subtypes: [subtype], raw: sentence }]; }
   // EDHREC cluster 422 — Kambal, Profiteering Mayor: a tapped copy of each
   // token of the batch (tokenEntry.js names them).
   { const kambal = sentence.match(/^for each of them, create a (tapped )?token that['’]s a copy of it\.?$/i);
@@ -12044,6 +12067,30 @@ export const parseEffectAtoms = (right) => {
   { const tapMany = wholeText.match(/^tap ((?:up to )?(?:one or two|two|three|four|five|six|\d+)) target ([a-z ,/]+?)(\.\s*put a stun counter on each of them)?(\.\s*they don['’]t untap during their controllers?['’]?s? next untap step)?\.?$/i);
     const types = tapMany && multiTargetTypes(tapMany[2]);
     if (types) return [{ kind: 'fixedTargets', action: 'tap', ...multiTargetRange(tapMany[1]), types, ...(tapMany[3] ? { stun: 1 } : {}), ...(tapMany[4] ? { skipNextUntap: true } : {}), raw: wholeText }]; }
+  // EDHREC cluster 543 — Tezzeret, Betrayer of Flesh's −2: "Target artifact
+  // becomes an artifact creature. If it isn't a Vehicle, it has base power
+  // and toughness 4/4." A becoming with no duration (engine/earthbend.js
+  // `animated`); a Vehicle keeps its printed power and toughness.
+  { const made = wholeText.match(/^target artifact becomes an artifact creature\. if it isn['’]t a vehicle, it has base power and toughness (\d+)\/(\d+)\.?$/i);
+    if (made) return [{ kind: 'animateArtifact', target: 'artifact', stats: [Number(made[1]), Number(made[2])], vehicleKeeps: true, subtypes: [], raw: wholeText }]; }
+  // EDHREC cluster 543 — Tevesh Szat, Doom of Fools' −10: "Gain control of
+  // all commanders. Put all commanders from the command zone onto the
+  // battlefield under your control." Every commander on a battlefield, for
+  // good, and every one waiting in a command zone, its controller's own too.
+  if (/^gain control of all commanders\. put all commanders from the command zone onto the battlefield under your control\.?$/i.test(wholeText))
+    return [{ kind: 'takeAllCommanders', raw: wholeText }];
+  // EDHREC cluster 543 — Liliana of the Veil's −6: the target player's
+  // permanents in two piles, one of them sacrificed (engine/permanentPiles.js).
+  if (PERMANENT_PILES_RE.test(wholeText)) return [{ kind: 'permanentPiles', target: 'target player', raw: wholeText }];
+  // EDHREC cluster 543 — Teferi, Temporal Pilgrim's −12: the target opponent
+  // keeps one permanent in hand and shuffles the rest away (engine/returnShuffle.js).
+  if (RETURN_SHUFFLE_RE.test(wholeText)) return [{ kind: 'returnShuffle', target: 'target opponent', raw: wholeText }];
+  // EDHREC cluster 543 — Tamiyo, Field Researcher's +1: "Choose up to two
+  // target creatures. Until your next turn, whenever either of those
+  // creatures deals combat damage, you draw a card." The targets are the
+  // session's; the watch is a delayed trigger bound to them (quotedEmblem.js).
+  if (/^choose up to two target creatures\. until your next turn, whenever either of those creatures deals combat damage, you draw a card\.?$/i.test(wholeText))
+    return [{ kind: 'fixedTargets', action: 'combatDrawWatch', min: 0, max: 2, types: ['creature'], raw: wholeText }];
   // EDHREC cluster 212 — "<effect>. If this spell was cast from exile (was
   // foretold), <effect> instead." (Delayed Blast Fireball): the rider in
   // place of the effect when the cast came that way, else the effect.
@@ -12828,6 +12875,13 @@ export const parseEffectAtoms = (right) => {
     m = /^search your library for (.+?) cards?, exile it face down, then shuffle\. for as long as that card remains exiled, you may play it\.?$/i.exec(s);
     filter = m ? parseSearchFilter(m[1]) : null;
     if (filter) return [{ kind: 'search', filter, destination: 'exile', faceDown: true, exilePlay: true, tapped: false, amount: 1, raw: wholeText }];
+    // EDHREC cluster 543 — Ugin, Eye of the Storms' −11: "Search your library
+    // for any number of colorless nonland cards, exile them, then shuffle.
+    // Until end of turn, you may cast those cards without paying their mana
+    // costs." The search rung's exile, face up, each card stamped with its
+    // searcher's free cast for the turn (`freeThisTurn`).
+    if (/^search your library for any number of colorless nonland cards, exile them, then shuffle\. until end of turn, you may cast those cards without paying their mana costs\.?$/i.test(s))
+      return [{ kind: 'search', filter: { excludedTypes: ['land'], color: 'colorless' }, destination: 'exile', faceDown: false, exilePlay: true, freeThisTurn: true, tapped: false, amount: 'any', raw: wholeText }];
     m = /^target player searches their library for (.+?) cards?, (then shuffles and puts that card on top|puts it onto the battlefield( tapped)?, then shuffles)\.?$/i.exec(s);
     filter = m ? parseSearchFilter(m[1]) : null;
     if (filter) return [{ kind: 'search', filter, destination: /on top/i.test(m[2]) ? 'top' : 'battlefield', tapped: !!m[3], amount: 1, who: 'targetPlayer', raw: wholeText }]; }
@@ -12849,6 +12903,11 @@ export const parseEffectAtoms = (right) => {
   // end of turn and hasty (the caster's own untapped and hasty too).
   if(/^untap all creatures and gain control of them until end of turn\. They gain haste until end of turn\.?$/i.test(wholeText))
     return [{kind:'threatenAll',filter:'creature',raw:wholeText}];
+  // EDHREC cluster 543 — Dihada, Binder of Wills' −11: "Gain control of all
+  // nonland permanents until end of turn. Untap them. They gain haste until
+  // end of turn." The same taking, of every permanent that is not a land.
+  if(/^gain control of all nonland permanents until end of turn\. untap them\. they gain haste until end of turn\.?$/i.test(wholeText))
+    return [{kind:'threatenAll',filter:'nonland permanent',raw:wholeText}];
   // EDHREC cluster 394 — Oubliette: "target creature phases out until this
   // enchantment leaves the battlefield. Tap that creature as it phases in
   // this way." — held out while the source stays (engine/phasing.js).
@@ -13686,7 +13745,16 @@ export const parseEffectAtoms = (right) => {
     // EDHREC cluster 168 — "No. 3" in a name is not a sentence end (Black Waltz No. 3).
     .split(/(?<=\.)(?<!\bNo\.)\s+|(?<=\.")\s+(?=[A-Z])/)
     .map(s => s.trim().replace(/\.$/, ''))
-    .filter(Boolean);
+    .filter(Boolean)
+    // EDHREC cluster 543 — an emblem's quote may hold two sentences (Tezzeret,
+    // Cruel Captain's "… on target artifact you control. If it's not a
+    // creature, …"): the quote stays one sentence until its closing mark.
+    .reduce((kept, s) => {
+      const prev = kept[kept.length - 1];
+      if (prev !== undefined && /\bgets? an emblem with ["“]/i.test(prev) && (prev.match(/["“”]/g) || []).length % 2 === 1) kept[kept.length - 1] = `${prev}. ${s}`;
+      else kept.push(s);
+      return kept;
+    }, []);
 
   // EDHREC cluster 134 — a library dig (a head, its picks and its rest) is one
   // atom, folded before the sentences are read one by one.
@@ -18384,6 +18452,9 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence', 'revealEntrySelfDamage', 'damagedPlayerWipe','activationLimit','linkedControlLock','rummageUpTo','sacrificeReanimate','artifactReturnEmblem','anthemEmblem',
   // The Beamtown Bullies — the opponent's reanimation (engine/opponentReanimation.js).
   'opponentReanimate',
+  // EDHREC cluster 543 — Liliana of the Veil's piles (engine/permanentPiles.js)
+  // and Teferi, Temporal Pilgrim's return and shuffle (engine/returnShuffle.js).
+  'permanentPiles', 'returnShuffle',
   // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
   'splitSearch',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
@@ -18916,6 +18987,10 @@ const TARGETING_KINDS = {
   gainControlAllOfPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
   sacrificeGainToughness: () => ({ zone: 'players', hint: 'player', legal: () => false }),
   // EDHREC cluster 155 — the targeted edict (Liliana of the Veil's −2).
+  // EDHREC cluster 543 — the player whose permanents are separated (Liliana of the Veil).
+  permanentPiles: () => ({ zone: 'players', hint: 'player', legal: () => false }),
+  // EDHREC cluster 543 — the opponent who returns one permanent and shuffles the rest (Teferi, Temporal Pilgrim).
+  returnShuffle: () => ({ zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false }),
   keepSacrifice: e => e.targetPlayer ? { zone: 'players', hint: e.opponentOnly ? 'opponent' : 'player', ...(e.opponentOnly ? { opponentOnly: true } : {}), legal: () => false, edict: true } : null,
   // EDHREC cluster 302 — a player whose creatures are goaded (Geode Rager).
   goad: e => e.targetPlayer ? { zone: 'players', hint: e.opponentOnly ? 'opponent' : 'player', ...(e.opponentOnly ? { opponentOnly: true } : {}), preferCreatures: true, legal: () => false } : specFor(e),
@@ -19013,6 +19088,8 @@ const TARGETING_KINDS = {
   // in `target` ("creature", "creature you control"). specFor is reached only
   // when that field is set, so an atom without one still aims nothing.
   targetAnimation: e=>({...specFor(e),battlefieldIdentity:true}),
+  // EDHREC cluster 543 — Tezzeret, Betrayer of Flesh's −2 (the emblem's Robot follows its counters' target).
+  animateArtifact: e=>e.target?{...specFor(e),beneficialTarget:true}:null,
   targetTypeGrant: specFor,
   targetGrant: specFor,
   targetDeathReturn:e=>({...specFor(e),battlefieldIdentity:true}),
@@ -20632,6 +20709,8 @@ export const decisionServedActivated = (ability) => {
   if (soleTargetPlayersEach(ability)) return true;
   // EDHREC cluster 268 — Liliana of the Dark Realms' −3: the sign is the rung's question.
   if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'pumpOrShrinkX') return true;
+  // EDHREC cluster 543 — Liliana of the Veil's −6: the piles are the rung's questions (engine/permanentPiles.js).
+  if (['activated', 'loyalty'].includes(ability?.kind) && (permanentPilesShape(ability) || returnShuffleShape(ability))) return true;
   // EDHREC cluster 311 — an activated counter-unless-pay (engine/counterTax.js).
   if (ability?.kind === 'activated' && ability.effects?.length === 1 && ability.effects[0].kind === 'counterUnlessPay') return true;
   // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (engine/resolutionCast.js).
@@ -21606,6 +21685,16 @@ export const tapTargetsSpec = (ability) => {
     hint: `${e.min === 0 ? 'up to ' : ''}${e.max} ${e.types.map(t => `${t}s`).join(' or ')}`, legal: admits };
 };
 
+// EDHREC cluster 543 — and a watch on several targets (Tamiyo, Field
+// Researcher's +1, "up to two target creatures"): any player's creatures.
+export const COMBAT_DRAW_WATCH_TEXT = 'Whenever a creature deals combat damage, you draw a card.';
+export const watchTargetsSpec = (ability) => {
+  const e = ['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets' &&
+    ability.effects[0].action === 'combatDrawWatch' ? ability.effects[0] : null;
+  return e ? { zone: 'battlefield', min: e.min, max: e.max, beneficialTarget: true, watching: true, hint: `${e.min === 0 ? 'up to ' : ''}${e.max} creatures`,
+    legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) } : null;
+};
+
 // EDHREC cluster 512 — Secret Tunnel's activation: two creatures its
 // controller controls that share a creature type (a Changeling shares every
 // one, CR 702.73a), each unblockable this turn. zoneTargetCandidates offers a
@@ -21672,6 +21761,7 @@ export const triggerTargetSpec = (ability, source = null) => {
   const distribute = distributeCountersSpec(ability); if (distribute) return distribute;
   const untapping = untapTargetsSpec(ability); if (untapping) return untapping;
   const tapping = tapTargetsSpec(ability); if (tapping) return tapping;
+  const watching = watchTargetsSpec(ability); if (watching) return watching;
   const sharedType = sharedTypeGrantSpec(ability); if (sharedType) return sharedType;
   const copy = targetedCopySpec(ability); if (copy) return copy;
   const drawAfter=drawAfterTargetSpec(ability);if(drawAfter)return drawAfter;
@@ -22035,7 +22125,8 @@ export const activationSource = (state, side, cardId) => {
  */
 export const solePutFromHandShape = (ability) => {
   const effects = ability?.effects || [];
-  return ['activated', 'spell', 'triggered'].includes(ability?.kind) && effects.length === 1 && effects[0].kind === 'putFromHand'
+  // EDHREC cluster 543 — and a loyalty ability's (Sorin, Imperious Bloodlord's −3).
+  return ['activated', 'loyalty', 'spell', 'triggered'].includes(ability?.kind) && effects.length === 1 && effects[0].kind === 'putFromHand'
     ? effects[0] : null;
 };
 
@@ -23581,7 +23672,8 @@ export const toMutations = (ability, ctx = {}) => {
         const statics = computeStatics(state);
         const mine = asSeat(controller, 'ai');
         for (const seat of seatsOf(state)) for (const c of state[zoneKey(seat, 'Battlefield')] || []) {
-          if (c.phasedOut || !/\bcreature\b/i.test(effectiveTypeLine(c, statics))) continue;
+          // EDHREC cluster 543 — or every nonland permanent (Dihada, Binder of Wills).
+          if (c.phasedOut || (e.filter === 'nonland permanent' ? /\bland\b/i.test(effectiveTypeLine(c, statics)) : !/\bcreature\b/i.test(effectiveTypeLine(c, statics)))) continue;
           // EDHREC cluster 393 — Mob Rule: only the creatures of that power, as it resolves.
           if (e.power) { const power = Number(effectiveStats(state, c).power) || 0;
             if ((e.power.min != null && power < e.power.min) || (e.power.max != null && power > e.power.max)) continue; }
@@ -24213,6 +24305,13 @@ export const toMutations = (ability, ctx = {}) => {
         if(e.action==='untap'&&targetIds.length)out.push(...targetIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:false})));
         // EDHREC cluster 317 — a mode's taps (Amazing Acrobatics).
         if(e.action==='tap'&&!e.stun&&targetIds.length)out.push(...targetIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:true,...(e.skipNextUntap?{skipNextUntap:true}:{})})));
+        // EDHREC cluster 543 — Tamiyo, Field Researcher's +1: until its
+        // controller's next turn, combat damage dealt by either target draws
+        // that player a card — the creatures as the objects they are now.
+        if(e.action==='combatDrawWatch'&&targetIds.length&&state){
+          const watch=targetIds.map(cardId=>findPermanent(state,cardId)).filter(hit=>hit&&!hit.card.phasedOut).map(hit=>({cardId:hit.card.instanceId,enteredAt:hit.card.enteredAt??null}));
+          if(watch.length)out.push({type:'ADD_QUOTED_EMBLEM',controller,text:COMBAT_DRAW_WATCH_TEXT,name:`${sourceCard?.name||'Effect'} (until your next turn)`,until:controller,watch});
+        }
         break;
       // EDHREC cluster 540 — Zack Fair: its counters as it was sacrificed go on
       // the target, and one Equipment that was attached to it is attached
@@ -27590,6 +27689,35 @@ export const toMutations = (ability, ctx = {}) => {
         const id = targetId || ctx.subject?.instanceId;
         const land = id && state ? findPermanent(state, id)?.card : null;
         if (land && /\bland\b/i.test(land.typeLine || '')) out.push({ type: 'AWAKEN', cardId: id, amount: 0, ...(e.keywords?.length ? { extraKeywords: e.keywords } : {}) });
+        break;
+      }
+      // EDHREC cluster 543 — Tevesh Szat, Doom of Fools' −10: control of every
+      // commander on a battlefield (no duration), then every commander in a
+      // command zone enters under this player's control (PUT_ALL_COMMANDERS).
+      case 'takeAllCommanders': {
+        if (!state) break;
+        const mine = asSeat(controller, 'ai');
+        for (const seat of liveSeats(state)) if (seat !== mine) for (const c of state[zoneKey(seat, 'Battlefield')] || [])
+          if (c.isCommander && !c.phasedOut) out.push({ type: 'GAIN_CONTROL', cardId: c.instanceId, controller: mine });
+        out.push({ type: 'PUT_ALL_COMMANDERS', controller: mine, sourceName: sourceCard?.name || null });
+        break;
+      }
+      // EDHREC cluster 543 — The Chain Veil: each planeswalker its controller
+      // has now may activate a loyalty ability once more this turn.
+      case 'loyaltyVeil':
+        out.push({ type: 'GRANT_LOYALTY_ACTIVATIONS', controller });
+        break;
+      // EDHREC cluster 543 — the targeted artifact becomes an artifact creature
+      // for as long as it stays: Tezzeret, Cruel Captain's Robot (only one
+      // that is not a creature already), Tezzeret, Betrayer of Flesh's 4/4
+      // (a Vehicle keeps its own power and toughness). Its types are read as
+      // the instruction applies.
+      case 'animateArtifact': {
+        const found = targetId && state ? findPermanent(state, targetId) : null;
+        const line = found && !found.card.phasedOut ? effectiveTypeLine(found.card, computeStatics(state)) : '';
+        if (!/\bartifact\b/i.test(line) || (e.unlessCreature && /\bcreature\b/i.test(line))) break;
+        out.push({ type: 'ANIMATE_ARTIFACT', cardId: targetId, subtypes: e.subtypes || [],
+          ...(e.stats && !(e.vehicleKeeps && /\bvehicle\b/i.test(line)) ? { stats: e.stats } : {}) });
         break;
       }
       // EDHREC cluster 433 — the tapped land stays tapped through its

@@ -143,9 +143,12 @@ export const validDigSpec = spec => !!spec && typeof spec === 'object' &&
     (s.entryCounters === undefined || (s.to === 'battlefield' && s.entryCounters.type === '+1/+1' && count(s.entryCounters.amount) && count(s.entryCounters.mvMax))) &&
     (s.attacking === undefined || (s.attacking === true && s.to === 'battlefield')) && (s.defender === undefined || typeof s.defender === 'string') &&
     (s.grant === undefined || (s.to === 'battlefield' && Array.isArray(s.grant) && s.grant.every(k => typeof k === 'string')))) &&
-  !!spec.rest && Object.keys(spec.rest).every(k => ['to', 'order', 'nonMatchingTo'].includes(k)) &&
-  ['bottom', 'graveyard', 'top', 'hand', 'shuffle'].includes(spec.rest.to) && ['random', 'chosen'].includes(spec.rest.order) &&
-  (spec.rest.nonMatchingTo === undefined || spec.rest.nonMatchingTo === 'hand');
+  // EDHREC cluster 543 — a rest left in exile (Tezzeret, Master of the Bridge),
+  // and a Treasure for each card of the rest put into the graveyard (Dihada).
+  !!spec.rest && Object.keys(spec.rest).every(k => ['to', 'order', 'nonMatchingTo', 'perGraveyardToken'].includes(k)) &&
+  ['bottom', 'graveyard', 'top', 'hand', 'shuffle', 'exile'].includes(spec.rest.to) && ['random', 'chosen'].includes(spec.rest.order) &&
+  (spec.rest.nonMatchingTo === undefined || spec.rest.nonMatchingTo === 'hand') &&
+  (spec.rest.perGraveyardToken === undefined || (spec.rest.perGraveyardToken === 'Treasure' && spec.rest.to === 'graveyard'));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const validLibraryDigRequest = (state, request, seatIsHuman) => {
   const data = request?.payload;

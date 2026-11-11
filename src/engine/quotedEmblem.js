@@ -76,6 +76,16 @@ export const quotedEmblemTriggersFor = (state, event, build, catalogEntry) => {
       const damaged = event.payload?.defender ?? (others.length === 1 ? others[0] : null);
       if (event.type !== 'combatDamageToPlayer' || damaged !== emblem.targetSeat) continue;
     }
+    // EDHREC cluster 543 — a trigger bound to chosen creatures (Tamiyo, Field
+    // Researcher's "whenever either of those creatures deals combat damage"):
+    // only combat damage one of them deals, as the object it was chosen as,
+    // and once for each time it deals it (CR 510.2: one event, however many
+    // it is dealt to).
+    if (emblem.watch) {
+      const dealer = event.subject;
+      if (event.type !== 'damageDealt' || !event.payload?.isCombat || !(event.payload.damage > 0) || !event.payload.firstForSource ||
+          !emblem.watch.some(w => w.cardId === dealer?.instanceId && (w.enteredAt ?? null) === (dealer.enteredAt ?? null))) continue;
+    }
     // The catalog's own observer first, as for a permanent: it reads the
     // qualifiers the matcher does not ("an instant or sorcery spell").
     if (typeof catalogEntry.observes === 'function' && !catalogEntry.observes(card, emblem.controller, event, state)) continue;

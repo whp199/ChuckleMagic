@@ -54,6 +54,14 @@ const readHead = (sentence, parseX) => {
     if (amount === null || (amount !== 'X' && amount < 2)) return null;
     return withX({ amount, reveal: 'all' }, m[2], parseX);
   }
+  // EDHREC cluster 543 — "Exile the top ten cards of your library" (Tezzeret,
+  // Master of the Bridge's −8): a dig whose cards are exiled, read only with
+  // the one pick that follows it there (foldOne).
+  m = sentence.match(/^exile the top (\w+) cards of your library$/i);
+  if (m) {
+    const amount = countOf(m[1]);
+    return Number.isInteger(amount) && amount >= 2 ? { amount, reveal: 'all', exiled: true } : null;
+  }
   if (/^reveal that many cards from the top of your library$/i.test(sentence)) return { amount: 'thatMuch', reveal: 'all' };
   m = sentence.match(/^reveal cards from the top of your library until you reveal an? (.+?) card$/i);
   if (m) return { until: m[1], reveal: 'all' };
@@ -226,6 +234,19 @@ const foldOne = (sentences, start, helpers) => {
     }
   }
   if (!slots.length) return null;
+  // EDHREC cluster 543 — an exiling dig is "put all … cards from among them
+  // onto the battlefield" and nothing else: the cards not put stay exiled.
+  if (head.exiled) {
+    if (rest || slots.length !== 1 || slots[0].max !== 'all' || slots[0].to !== 'battlefield' || slots[0].mvMax !== undefined) return null;
+    rest = { to: 'exile', order: 'random' };
+  }
+  // EDHREC cluster 543 — "Create a Treasure token for each card put into your
+  // graveyard this way." (Dihada, Binder of Wills' −3): a rider of the rest
+  // that went there, counted as the dig finishes.
+  if (rest?.to === 'graveyard' && /^create a treasure token for each card put into your graveyard this way$/i.test(sentences[end] || '')) {
+    rest = { ...rest, perGraveyardToken: 'Treasure' };
+    end += 1;
+  }
   if (slots.some(s => s.ifPreviousNone) && slots.findIndex(s => s.ifPreviousNone) !== slots.length - 1) return null;
   if (untilFilter) {
     if (!rest || slots.length !== 1) return null;
@@ -260,7 +281,7 @@ const foldOne = (sentences, start, helpers) => {
 };
 
 export const foldLibraryDigs = (sentences, helpers) => {
-  if (!sentences.some(s => /\b(?:look at|reveal)\b.*\btop\b/i.test(s))) return sentences;
+  if (!sentences.some(s => /\b(?:look at|reveal|exile)\b.*\btop\b/i.test(s))) return sentences;
   const out = [];
   for (let i = 0; i < sentences.length; i += 1) {
     const folded = foldOne(sentences, i, helpers);

@@ -3,6 +3,7 @@ import {spellManaValue} from '../engine/delayedMana';
 import {compileAbilities} from '../engine/abilities';
 import {hasKeyword} from '../services/rules';
 import {cardHasCreatureSubtype} from '../engine/creatureTypeEffects';
+import {cardColors} from '../engine/colors';
 // What a library search will let the player TAKE (0.6.3 H2).
 //
 // Lifted out of LibrarySearchModal so it can be unit-tested. It was a closure
@@ -64,6 +65,10 @@ const buildPrintedSelectableCheck = ({
       // EDHREC cluster 128 — "with mana value 7 or greater" (Conduit of Ruin).
       if (cardFilter.mvMin != null && Number(card.cmc ?? card.manaValue ?? 0) < cardFilter.mvMin) return false;
       if(cardFilter.excludedTypes?.some(t=>type.includes(t)||cardHasCreatureSubtype(card,t)))return false;
+      // EDHREC cluster 543 — the colour, as matchesSearchFilter reads it ("any
+      // number of colorless nonland cards", Ugin, Eye of the Storms): the
+      // picker let a card of any colour be taken.
+      if(cardFilter.color&&(cardFilter.color==='colorless'?cardColors(card).size!==0:!cardColors(card).has(cardFilter.color)))return false;
       // EDHREC cluster 119 — the supertype, the printed-stat caps, a keyword
       // and a mana ability: the same qualifiers matchesSearchFilter reads.
       if (cardFilter.legendary && !type.includes('legendary')) return false;

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster539';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542'] });
+const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -601,6 +601,109 @@ try {
     s = await t.raw(); t.noFallback(s);
     assert.deepEqual([s.playerHand.length, s.playerGraveyard.length, s.playerLife, s.stack.length], [7, 2, 40, 0], 'seven cards kept, and the Bolt never resolved');
     console.log("PASS 542c: Sundial of the Infinite — the human ends their turn with AI's Lightning Bolt on the stack: the Bolt is exiled, the cleanup discard is asked with no priority in between, and after two discards AI's turn begins.");
+  }
+
+  // 543a — Tezzeret, Cruel Captain's −7: the human takes the emblem (Tezzeret
+  // is spent and gone; the emblem stays), and at the beginning of their
+  // combat its trigger asks for an artifact they control — AI's Mind Stone is
+  // not one. They name Sol Ring: three +1/+1 counters, and it becomes a 3/3
+  // Artifact Creature — Robot that still taps for mana.
+  {
+    // Passes priority (and steps on) for the human until `condition` holds.
+    const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    const pickAbility = async (name, pattern, label) => {
+      await t.cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);
+      await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind!=='abilityPicker')return !!window.__chuckle.state.stack.length||p?.kind==='zoneTarget'||p?.kind==='choosePlayer';const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>${pattern}.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, label);
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Tezzeret, Cruel Captain', counters: { loyalty: 7 } }, 'Sol Ring', 'Ornithopter'], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Mind Stone'] } });
+    await pickAbility('Tezzeret, Cruel Captain', '/You get an emblem/i', 'the −7');
+    await t.progress(`!s.stack.length&&!p&&(s.emblems||[]).some(e=>e.controller==='player'&&e.kind==='quoted')`, 'the emblem');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.emblems.map(e => [e.controller, e.name, /^At the beginning of combat on your turn, put three \+1\/\+1 counters on target artifact you control\. If it's not a creature, it becomes a 0\/0 Robot artifact creature\.$/.test(e.text)]),
+      s.playerGraveyard.map(c => c.name), s.playerBattlefield.map(c => c.name)],
+    [[['player', 'Tezzeret, Cruel Captain Emblem', true]], ['Tezzeret, Cruel Captain'], ['Sol Ring', 'Ornithopter']], 'the emblem is the human\'s; Tezzeret is gone');
+    await walk(`s.currentPhase==='beginCombat'&&(p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting)`, "the emblem's target");
+    const aim = await t.prompt();
+    if (aim?.kind === 'zoneTarget') { assert.deepEqual([...aim.candidates].sort(), ['Ornithopter', 'Sol Ring'], 'only the human\'s artifacts are offered'); await t.act("zoneTarget('Sol Ring')"); }
+    else {
+      await t.act("target('Mind Stone','ai')");
+      s = await t.raw();
+      assert.ok(!s.aiBattlefield.some(c => c.counters?.['+1/+1']) && s.stack.length === 1, "AI's Mind Stone is refused: not an artifact the human controls");
+      await t.act("target('Sol Ring','player')");
+    }
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Sol Ring'&&/Creature/.test(c.typeLine))`, 'the Robot');
+    s = await t.raw(); t.noFallback(s);
+    const robot = s.playerBattlefield.find(c => c.name === 'Sol Ring'), thopter = s.playerBattlefield.find(c => c.name === 'Ornithopter');
+    assert.deepEqual([robot.typeLine, robot.power, robot.toughness, robot.counters['+1/+1'], /Add \{C\}\{C\}/.test(robot.rulesText), thopter.counters?.['+1/+1'] ?? 0, s.aiBattlefield.map(c => c.typeLine)],
+      ['Artifact Creature — Robot', 0, 0, 3, true, 0, ['Artifact']], 'Sol Ring is a 0/0 Robot artifact creature with three counters and its mana ability; nothing else changed');
+    assert.ok(await t.cdp.evaluate(`return !!document.querySelector('[data-earthbent="0"]');`), 'the Robot is marked on the table');
+    await shot('543-ultimates');
+    console.log("PASS 543a: Tezzeret, Cruel Captain — the human's −7 leaves an emblem behind; at the beginning of their combat it asks for an artifact they control (AI's Mind Stone is not offered), and Sol Ring gets three +1/+1 counters and becomes a 3/3 Artifact Creature — Robot that still taps for mana.");
+  }
+
+  // 543b — Liliana of the Veil's −6: the human aims at AI, is shown AI's six
+  // permanents and puts three of them in pile 1 (more than the six is no
+  // answer; an empty pile would be). AI gives up the pile worth less — the
+  // Craw Wurm, the Sol Ring and an Island — and keeps the other three.
+  {
+    const pickAbility = async (name, pattern, label) => {
+      await t.cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);
+      await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind!=='abilityPicker')return !!window.__chuckle.state.stack.length||p?.kind==='zoneTarget'||p?.kind==='choosePlayer';const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>${pattern}.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, label);
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Liliana of the Veil', counters: { loyalty: 6 } }], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Craw Wurm', 'Grizzly Bears', 'Sol Ring', 'Island', 'Forest', 'Serra Angel'] } });
+    await pickAbility('Liliana of the Veil', '/Separate all permanents/i', 'the −6 target');
+    const aim = await t.prompt();
+    if (aim?.kind === 'zoneTarget') { assert.deepEqual(aim.candidates, ['PLAYER', 'AI', 'AI2', 'AI3'], 'any player may be named'); await t.act("zoneTarget('AI','ai')"); }
+    else await t.cdp.evaluate("window.__chuckle.do.choosePlayer('ai');");
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='permanentPiles'`, 'the piles');
+    let p = await t.prompt();
+    assert.deepEqual([p.choiceKind, p.cards.map(c => c.name), p.min, p.max, /^Choose AI's permanents for pile 1; the rest form pile 2/.test(p.prompt)],
+      ['cards', ['Craw Wurm', 'Grizzly Bears', 'Sol Ring', 'Island', 'Forest', 'Serra Angel'], 0, 6, true], "AI's six permanents, any number of them for pile 1");
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /pile 1/i, 'the question is on the table');
+    await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice(['Craw Wurm','Sol Ring','Island'].map(n=>q.cards.find(c=>c.name===n).instanceId));return true;`);
+    await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.length>=3`, 'the sacrifice');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name).sort(), s.playerGraveyard.map(c => c.name)],
+      [['Grizzly Bears', 'Forest', 'Serra Angel'], ['Craw Wurm', 'Island', 'Sol Ring'], ['Liliana of the Veil']], 'AI sacrifices pile 1 whole and keeps pile 2');
+    assert.ok(s.logHistory.some(l => /^\[Pile 1\] Craw Wurm, Sol Ring, Island$/.test(l)) && s.logHistory.some(l => /^\[Pile 2\] Grizzly Bears, Forest, Serra Angel$/.test(l)), 'both piles are public');
+    console.log("PASS 543b: Liliana of the Veil — the human's −6 names AI, separates its six permanents into two piles by picking the first, and AI sacrifices the pile worth less (Craw Wurm, Sol Ring, Island) and keeps the other.");
+  }
+
+  // 543c — Ugin, Eye of the Storms' −11: the human searches for any number of
+  // colorless nonland cards — the Island and the Grizzly Bears cannot be
+  // taken — and takes Sol Ring and Wurmcoil Engine, leaving Mind Stone.
+  // Both are exiled face up; Sol Ring is then cast from exile for no mana.
+  {
+    const pickAbility = async (name, pattern, label) => {
+      await t.cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);
+      await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind!=='abilityPicker')return !!window.__chuckle.state.stack.length||p?.kind==='zoneTarget'||p?.kind==='choosePlayer';const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>${pattern}.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, label);
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Ugin, Eye of the Storms', counters: { loyalty: 11 } }], mana: {}, library: ['Sol Ring', 'Island', 'Wurmcoil Engine', 'Grizzly Bears', 'Mind Stone', ...Array(6).fill('Plains')] },
+      { phase: 'main1' });
+    await pickAbility('Ugin, Eye of the Storms', '/Search your library for any number of colorless nonland cards/i', 'the −11');
+    await t.progress(`p?.kind==='librarySearch'||!!s.isSearchingLibrary`, 'the search');
+    await t.cdp.until(`return document.querySelectorAll('[data-search-card]').length>0;`, 5000, 'the search cards');
+    for (const name of ['Sol Ring', 'Wurmcoil Engine'])
+      await t.cdp.evaluate(`const c=document.querySelector('[data-search-card=${JSON.stringify(name)}]');if(!c)throw Error(${JSON.stringify(name + ' unavailable')});c.click();`);
+    // A click on a card the search cannot take — a land, a card of a colour — takes nothing, where the window shows one.
+    for (const name of ['Island', 'Grizzly Bears'])
+      await t.cdp.evaluate(`document.querySelector('[data-search-card=${JSON.stringify(name)}]')?.click();return true;`);
+    await t.cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>/^Confirm Selection/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'the confirm');
+    await t.progress(`!s.stack.length&&!p&&!s.isSearchingLibrary&&s.playerExile.length===2`, 'the exile');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerExile.map(c => [c.name, !!c.faceDown, c.castPermission?.by, c.castPermission?.free]).sort(), s.playerLibrary.length, s.playerLibrary.some(c => c.name === 'Mind Stone')],
+      [[['Sol Ring', false, 'player', true], ['Wurmcoil Engine', false, 'player', true]], 9, true], 'the two taken are exiled face up, free to cast; Mind Stone stays in the library');
+    await t.act("cast('Sol Ring')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Sol Ring')`, 'the free cast');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => c.name), s.playerExile.map(c => c.name), Object.values(s.playerManaPool).filter(n => typeof n === 'number').reduce((a, b) => a + b, 0)],
+      [['Sol Ring'], ['Wurmcoil Engine'], 0], 'Sol Ring is cast from exile for no mana; the Engine waits in exile');
+    console.log("PASS 543c: Ugin, Eye of the Storms — the human's −11 searches for any number of colorless nonland cards, takes Sol Ring and Wurmcoil Engine (Mind Stone is left; the Island and the Bears cannot be taken), exiles them face up, and casts Sol Ring from exile for no mana.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

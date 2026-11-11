@@ -99,7 +99,7 @@ const abilityProblem = (state, card, ability, seat, statics) => {
   if (!check.ok) return check.reason;
   if (declarationPending(state, seat)) return DECLARE_FIRST_RULE;
   if (ability.kind === 'loyalty') {
-    const limit = canActivateLoyalty(card);
+    const limit = canActivateLoyalty(card, state);
     if (!limit.ok) return limit.reason;
   }
   if (ability.timing === 'sorcery') {

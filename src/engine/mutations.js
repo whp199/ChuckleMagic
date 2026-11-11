@@ -89,7 +89,7 @@ import { imprintHandKey } from './imprint';
 // 2D — "you win the game" / "loses the game" at a table of N seats (the
 // import is reachable through sba.js already; the cycle is function-body only).
 import { resolveGameEffect } from './elimination';
-import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } from './planeswalkers';
+import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf, grantVeilActivations } from './planeswalkers';
 import { emitDamageEvents } from './damageEvents';
 import {activeDamageGrants} from './grantedTriggers';
 import { ownerOf } from './ownership';
@@ -1645,6 +1645,20 @@ const finishDig = (state, mut, controller, ctx) => {
   // observers see each card arrive. Putting cards there is not milling.
   const toGraveyard = spec.rest.to === 'graveyard' ? restStays : [];
   if (toGraveyard.length) next = applyMutations(next, toGraveyard.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side })),
+    controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+  // EDHREC cluster 543 — Dihada, Binder of Wills' −3: a Treasure for each
+  // card of the rest that is in a graveyard now (one a replacement sent
+  // elsewhere was not put there).
+  if (spec.rest.perGraveyardToken === 'Treasure') {
+    const arrived = toGraveyard.filter(c => (next[zoneKey(ownerOf(c, side), 'Graveyard')] || []).some(g => g.instanceId === c.instanceId)).length;
+    if (arrived > 0) next = applyMutations(next, [{ type: 'EMIT_ATOMS_LIVE', controller: side, effects: [{ kind: 'token', amount: arrived, subtype: 'Treasure',
+      typeLine: 'Token Artifact — Treasure', color: null, power: null, toughness: null, rulesText: '{T}, Sacrifice this token: Add one mana of any color.' }] }],
+    controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+  }
+  // EDHREC cluster 543 — Tezzeret, Master of the Bridge's −8: the cards not
+  // put onto the battlefield stay exiled.
+  const toExile = spec.rest.to === 'exile' ? restStays : [];
+  if (toExile.length) next = applyMutations(next, toExile.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile', controller: side })),
     controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
   // EDHREC cluster 349 — what the slot put onto the battlefield gains until
   // end of turn (Winota's indestructible), and ", then shuffle" (Famished
@@ -6538,7 +6552,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const lookedIds=digLookedIds(updated,side,spec);
           if(!lookedIds.length){logs.push(`${labelFor(side)} has no cards in their library ("${sourceName}").`);break;}
           const looked=lookedIds.map(id=>(updated[libKey]||[]).find(c=>c.instanceId===id));
-          logs.push(spec.reveal==='all'?`${labelFor(side)} reveals ${looked.map(c=>`"${c.name}"`).join(', ')} ("${sourceName}").`:
+          // EDHREC cluster 543 — a dig that exiles its cards says so (Tezzeret, Master of the Bridge).
+          logs.push(spec.rest.to==='exile'?`${labelFor(side)} exiles ${looked.map(c=>`"${c.name}"`).join(', ')} from the top of their library ("${sourceName}").`:
+            spec.reveal==='all'?`${labelFor(side)} reveals ${looked.map(c=>`"${c.name}"`).join(', ')} ("${sourceName}").`:
             `${labelFor(side)} looks at the top ${looked.length} card${looked.length===1?'':'s'} of their library ("${sourceName}").`);
           const data=nextDigStage(updated,{controller:side,sourceName,spec,lookedIds,picks:[],restOrder:null,stage:null,continuations:[],previousStack:updated.stack||[],
             // EDHREC cluster 540 — what follows an Equipment the dig puts onto the battlefield.
@@ -6641,6 +6657,24 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             { summoningSickness: true, putRiders: { haste: !!mut.haste, ...(mut.returnAtEndStep ? { departure: 'commandZone' } : {}), sourceName: name } });
           logs.push(...(updated.logHistory || []));
           updated = { ...updated, logHistory: [] };
+          break;
+        }
+        // EDHREC cluster 543 — Tevesh Szat, Doom of Fools' −10: "Put all
+        // commanders from the command zone onto the battlefield under your
+        // control." Every live player's, this player's own included; each
+        // stays its owner's card and is still that player's commander.
+        case 'PUT_ALL_COMMANDERS': {
+          const who = asSeat(mut.controller || controller, 'ai'), name = mut.sourceName || resolvingCard?.name || 'Effect';
+          const waiting = liveSeats(updated).flatMap(seat => commandersInZone(updated[zoneKey(seat, 'CommandZone')]).map(e => ({ seat, commander: e.commander })));
+          if (!waiting.length) { logs.push(`"${name}": no commander is in a command zone.`); break; }
+          for (const { seat, commander } of waiting) {
+            updated[zoneKey(seat, 'CommandZone')] = updateCommander(updated[zoneKey(seat, 'CommandZone')], commander, { inZone: false });
+            logs.push(`"${name}": ${labelFor(who)} puts "${commander.name}" onto the battlefield from ${seat === who ? 'their' : `${labelFor(seat)}'s`} command zone.`);
+            const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+            updated = enterBattlefield(withLogs, { ...commander, owner: commander.owner || seat, isCommander: true }, who, ctx, { summoningSickness: true });
+            logs.push(...(updated.logHistory || []));
+            updated = { ...updated, logHistory: [] };
+          }
           break;
         }
         // EDHREC cluster 352 — Ichormoon Gauntlet: "choose a counter on target
@@ -7046,8 +7080,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // EDHREC cluster 462 — a delayed trigger for this turn (gameEngine clears it as the turn ends).
               ...(mut.thisTurn ? { thisTurn: true } : {}),
               // EDHREC cluster 530 — the one player whose combat damage it watches (Great Train Heist).
-              ...(isSeatId(mut.targetSeat) ? { targetSeat: mut.targetSeat } : {}) }] };
+              ...(isSeatId(mut.targetSeat) ? { targetSeat: mut.targetSeat } : {}),
+              // EDHREC cluster 543 — a watch on chosen creatures, until its controller's
+              // next turn begins (Tamiyo, Field Researcher's +1; gameEngine ends it).
+              ...(Array.isArray(mut.watch) && mut.watch.length ? { watch: mut.watch.map(w => ({ cardId: w.cardId, enteredAt: w.enteredAt ?? null })) } : {}),
+              ...(isSeatId(mut.until) ? { until: asSeat(mut.until, 'player') } : {}) }] };
           logs.push(isSeatId(mut.targetSeat) ? `${labelFor(seat)} gets an emblem (${name}), for damage to ${labelFor(mut.targetSeat)}: "${text}"`
+            : Array.isArray(mut.watch) && mut.watch.length ? `${labelFor(seat)} gets an emblem (${name}), for ${mut.watch.map(w => `"${findPermanent(updated, w.cardId)?.card.name || 'a creature'}"`).join(' and ')}: "${text}"`
             : `${labelFor(seat)} gets an emblem (${name}): "${text}"`);
           break;
         }
@@ -7753,6 +7792,35 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           }
           if (named) logs.push(`[Awaken] "${named}" becomes a 0/0 Elemental creature with haste that's still a land` +
             `${Number(mut.amount) > 0 ? ` and gets ${mut.amount} +1/+1 counter${Number(mut.amount) === 1 ? '' : 's'}` : ''}.`);
+          break;
+        }
+        // EDHREC cluster 543 — The Chain Veil: for each planeswalker its
+        // controller has as this resolves, one more loyalty activation this
+        // turn (planeswalkers.js grantVeilActivations; cleared as a turn begins).
+        case 'GRANT_LOYALTY_ACTIVATIONS': {
+          const seat = asSeat(mut.controller || controller, 'ai'), veilStatics = computeStatics(updated);
+          const walkers = (updated[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bplaneswalker\b/i.test(effectiveTypeLine(c, veilStatics)));
+          updated.loyaltyVeilGrants = grantVeilActivations(updated, walkers).loyaltyVeilGrants;
+          logs.push(walkers.length ? `${labelFor(seat)} may activate a loyalty ability of ${walkers.map(c => `"${c.name}"`).join(', ')} once more this turn.`
+            : `${labelFor(seat)} controls no planeswalker.`);
+          break;
+        }
+        // EDHREC cluster 543 — an artifact's becoming with no duration
+        // (Tezzeret, Cruel Captain's emblem; Tezzeret, Betrayer of Flesh's −2):
+        // the same stamp with no haste and no return. `stats` is its base
+        // power and toughness, absent where it keeps its own (a Vehicle).
+        case 'ANIMATE_ARTIFACT': {
+          const timestamp = nextEffectTimestamp(updated); updated.entryOrdinal = timestamp;
+          const subtypes = Array.isArray(mut.subtypes) ? mut.subtypes : [], stats = Array.isArray(mut.stats) ? mut.stats.map(Number) : null;
+          let named = null;
+          for (const zone of battlefieldKeys(updated)) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (c.instanceId !== mut.cardId || c.phasedOut) return c;
+              named = c.name;
+              return applyEarthbend(c, timestamp, { returns: 0, subtypes, awaken: true, animated: { subtypes, stats } });
+            });
+          }
+          if (named) logs.push(`"${named}" becomes ${stats ? `a ${stats[0]}/${stats[1]} ${subtypes.length ? `${subtypes.join(' ')} ` : ''}` : 'an '}artifact creature.`);
           break;
         }
 

@@ -180,8 +180,10 @@ describe('143: emblems with a quoted ability', () => {
     // EDHREC cluster 235 — Tamiyo, Field Researcher's free-cast emblem is read now (staticFreeCastFor).
     for (const n of ['Chandra, Torch of Defiance', 'Nissa, Who Shakes the World', 'Liliana of the Dark Realms', 'Ral, Crackling Wit', 'Tamiyo, Field Researcher'])
       expect(ultimate(card(n)).effects.map(e => e.kind), n).toContain('quotedEmblem');
+    // EDHREC cluster 543 — Tezzeret, Cruel Captain's two-sentence quote and Wrenn and Realmbreaker's graveyard plays are read now.
     for (const n of ['Tezzeret, Cruel Captain', 'Wrenn and Realmbreaker'])
-      expect(ultimate(card(n)).effects.some(e => e.kind === 'unparsed'), n).toBe(true);
+      expect(ultimate(card(n)).effects.map(e => e.kind), n).toEqual(['quotedEmblem']);
+    expect(quotedEmblemServed('You may activate loyalty abilities of planeswalkers you control three times each turn.')).toBe(false);
     expect(quotedEmblemServed('Whenever you cast a spell, this emblem deals 5 damage to any target.')).toBe(true);
     expect(quotedEmblemServed('You may cast spells from your hand without paying their mana costs.')).toBe(true);
   });

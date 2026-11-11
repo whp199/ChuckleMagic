@@ -16,11 +16,26 @@ import { zoneKey } from './seats';
 
 const PERMANENT_TYPES = ['artifact', 'creature', 'enchantment', 'planeswalker', 'land', 'battle'];
 
-/** Does a card carry one of a put's printed types? "permanent" is any permanent type. */
+const COLOR_LETTERS = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+const TYPE_WORDS = new Set([...PERMANENT_TYPES, 'permanent', 'legendary', 'basic', 'snow', 'instant', 'sorcery', 'kindred']);
+
+/**
+ * Does a card carry one of a put's printed types? "permanent" is any
+ * permanent type.
+ *
+ * EDHREC cluster 543 — a type of several words needs every one of them: "a
+ * Vampire creature card" is a creature that is a Vampire (Sorin, Imperious
+ * Bloodlord), "a Goblin permanent card" a permanent that is a Goblin (Goblin
+ * Lackey), "a green creature card" a creature that is green. A subtype word
+ * is read off the type line, and a changeling has every creature type.
+ */
 export const putTypeMatches = (card, types) => {
   const line = String(card?.typeLine || '').toLowerCase();
-  return (types || []).map(t => String(t).toLowerCase())
-    .some(t => t === 'permanent' ? PERMANENT_TYPES.some(p => line.includes(p)) : line.includes(t));
+  const changeling = (card?.keywords || []).some(k => String(k).toLowerCase() === 'changeling') && /\b(?:creature|kindred)\b/.test(line);
+  const word = w => w === 'permanent' ? PERMANENT_TYPES.some(p => line.includes(p))
+    : COLOR_LETTERS[w] ? (card?.colors || []).includes(COLOR_LETTERS[w])
+    : line.includes(w) || (changeling && !TYPE_WORDS.has(w));
+  return (types || []).map(t => String(t).toLowerCase()).some(t => t.split(' ').filter(Boolean).every(word));
 };
 
 /**

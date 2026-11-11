@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.94.0: cluster 543 — Ultimates, emblems and a
+second loyalty activation (2026-11-11).**
+[The milestone](milestones/edhrec-ultimates-543.md): Planeswalker ultimates
+now resolve at the table — Tezzeret's Robot emblem, Wrenn and Realmbreaker's
+graveyard plays, Liliana of the Veil's two piles, Teferi's reset, Ugin's free
+colorless casts — and Oath of Teferi and The Chain Veil give a planeswalker
+more than one loyalty activation a turn. Top 3,000 5,726 → 5,732 served rows
+(2,900 executable, unchanged); top 5,000 9,379 → 9,394 served rows (4,636
+executable, unchanged). 19,124 passing tests plus one expected failure across
+1,105 files; the browser drive and a four-seat Practice game (197 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 544.
+
 **Development checkpoint after 0.94.0: cluster 542 — Extra phases, ended turns
 and untap limits (2026-11-11).**
 [The milestone](milestones/edhrec-phases-542.md): Sphinx of the Second Sun and

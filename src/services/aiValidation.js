@@ -830,7 +830,7 @@ export const validateAiAction = (state, action) => {
 
       // A planeswalker gets one loyalty ability per turn (0.3.0 R5)
       if (ability.kind === 'loyalty') {
-        const limit = canActivateLoyalty(found.card);
+        const limit = canActivateLoyalty(found.card, state);
         if (!limit.ok) {
           return { ok: false, reason: `ACTIVATE_ABILITY: ${limit.reason}`, action };
         }
@@ -896,7 +896,9 @@ export const validateAiAction = (state, action) => {
       // EDHREC — with the SOURCE, so "another target creature" (Brash Taunter's
       // fight) refuses the source itself, as the player's picker does.
       const abilitySpec = triggerTargetSpec(ability, found.card);
-      if (abilitySpec?.min===0 && !action.targetCardId) return {ok:true,action:{...action,abilityId:ability.id}};
+      // EDHREC cluster 543 — "up to N" with no target named; a list of targets
+      // passed alone (Tamiyo, Field Researcher's two creatures) is checked below.
+      if (abilitySpec?.min===0 && !action.targetCardId && !(abilitySpec.max > 1 && Array.isArray(action.targetCardIds) && action.targetCardIds.length)) return {ok:true,action:{...action,abilityId:ability.id}};
       // EDHREC cluster 108 — several targets of one spec ("one or two target
       // creatures you control", The Earth Crystal): `targetCardIds`, sized to
       // the printed range, distinct, each legal on the named side.
@@ -1639,6 +1641,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //   ATTACH_TO_TARGET   EDHREC cluster 263: Codsworth's and Brass Squire's attachment, emitted by the compiled ability with its two targets.
       //   GRANT_GRAVEYARD_PERMISSION EDHREC cluster 261: Chainer's turn permission, emitted by its compiled ability; a model minting it would cast from its graveyard for free.
       //   AWAKEN             EDHREC cluster 258: awaken's stamp, emitted as an awakened spell finishes resolving; a model minting it would animate lands for free.
+      //   ANIMATE_ARTIFACT   EDHREC cluster 543: an artifact made a creature for good (Tezzeret's Robot and 4/4), emitted by the compiled ability with its target; a model minting it would animate artifacts for free.
+      //   GRANT_LOYALTY_ACTIVATIONS EDHREC cluster 543: The Chain Veil's extra loyalty activation, emitted by its compiled ability; a model minting it would activate its planeswalkers without limit.
+      //   PUT_ALL_COMMANDERS EDHREC cluster 543: Tevesh Szat's −10, emitted by its compiled ability; a model minting it would take every commander from the command zones.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,
       //                     controller, mana permission, and expiry window.
       //   EXILE_TOP_CHOOSE   added by cluster 532 for Party Thrasher: the exile,

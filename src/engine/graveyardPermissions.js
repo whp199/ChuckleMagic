@@ -20,7 +20,7 @@
 // Muldrotha's land is the same: one land a turn from the graveyard (the land
 // play paths record `<id>:land`). A leaf: seats.js and phases.js.
 
-import { zoneKey } from './seats';
+import { zoneKey, seatsOf, isEliminated } from './seats';
 import { turnOrdinal } from './phases';
 
 const stripReminder = line => String(line || '').replace(/\s*\([^)]*\)/g, '').trim();
@@ -39,6 +39,16 @@ export const graveyardPermissionOf = line => {
     return { once: true, ownTurn: true, permanent: true, sacrificeLand: true };
   return null;
 };
+
+// EDHREC cluster 543 — and the emblem's: "You may play lands and cast
+// permanent spells from your graveyard." (Wrenn and Realmbreaker's −7). No
+// count and no turn: every permanent spell, and each land the turn's land
+// plays allow, for the rest of the game (CR 114). Its use key is the emblem's
+// id, never spent.
+const GRAVEYARD_EMBLEM_RE = /^you may play lands and cast permanent spells from your graveyard\.?$/i;
+export const graveyardEmblemClause = text => GRAVEYARD_EMBLEM_RE.test(stripReminder(text));
+const graveyardEmblemsOf = (state, controller) => seatsOf(state).includes(controller) && !isEliminated(state, controller)
+  ? (state.emblems || []).filter(e => e.kind === 'quoted' && e.controller === controller && graveyardEmblemClause(e.text)) : [];
 
 /** This turn's stamp for a use. */
 export const permissionTurn = state => `${turnOrdinal(state)}`;
@@ -81,6 +91,7 @@ export const graveyardPermissionsFor = (state, card, controller, live = () => tr
     if (grant.creature && !types.includes('creature')) continue;
     out.push({ useKey: grant.id, sourceName: grant.sourceName });
   }
+  if (types.length) for (const emblem of graveyardEmblemsOf(state, controller)) out.push({ useKey: emblem.id, sourceName: emblem.name });
   return out;
 };
 
@@ -96,7 +107,9 @@ export const graveyardLandPermission = (state, controller, live = () => true) =>
   // EDHREC cluster 263 — Yawgmoth's Will: lands from the graveyard this turn
   // (the land drops still count them).
   const grant = (state.graveyardTurnPermissions || []).find(g => g.seat === controller && g.turn === turn && g.lands);
-  return grant ? { useKey: grant.id, sourceName: grant.sourceName } : null;
+  if (grant) return { useKey: grant.id, sourceName: grant.sourceName };
+  const emblem = graveyardEmblemsOf(state, controller)[0];
+  return emblem ? { useKey: emblem.id, sourceName: emblem.name } : null;
 };
 
 /** The state with `useKey` spent this turn. */

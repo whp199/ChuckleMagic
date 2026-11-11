@@ -33,7 +33,7 @@ import {powerTriggerShape} from './powerTriggerShape';
 import {resolvePowerTrigger} from './powerTriggerResolution';
 import {counterChoiceShape} from './counterChoiceShape';
 import {resolveCounterChoice} from './counterChoiceResolution';
-import {selfTapDamage,selfTapAbility,selfManaTapAbility,observedTapType,manaTapWatcher} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapAbility,observedTapType,manaTapWatcher,emblemTapType} from './tappedTriggerShape';
 import {drawAfterShape} from './drawAfterShape';
 import {resolveDrawAfter} from './drawAfterResolution';
 import {resolveDrawThenPut} from './drawThenPut';
@@ -125,6 +125,9 @@ import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
 import { resolveCreatureDig } from './creatureDig';
 import { resolveRevealPiles } from './revealPiles';
+import { resolvePermanentPiles } from './permanentPiles';
+import { permanentPilesShape, returnShuffleShape } from './permanentPilesShape';
+import { resolveReturnShuffle } from './returnShuffle';
 import { resolveOpponentImpulseChoice } from './impulseChoice';
 import { resolveTectonicGiant } from './tectonicGiant';
 import { resolveWard } from './ward';
@@ -350,6 +353,12 @@ import { getOpponent } from '../services/opponents';
  * read off later, and shuffling the whole library instead (what the tutor rung
  * does) would destroy any order a scry had just set up.
  */
+// EDHREC cluster 315 — the stamp on a card a search exiles for its searcher
+// to play while it stays exiled (Praetor's Grasp). EDHREC cluster 543 — or to
+// cast this turn without paying its mana cost (Ugin, Eye of the Storms' −11).
+const searchExilePermission = (state, spec, seat, sourceName) => spec.freeThisTurn
+  ? { by: seat, free: true, includeLands: false, sourceName, expiresAfterTurn: windowExpiry(state, seat, 'endOfTurn') }
+  : { by: seat, free: false, includeLands: true, sourceName };
 // The human's search request, shared by the search rung and (EDHREC cluster
 // 135) a modal spell's search mode, whose later modes ride afterSearchEffects.
 const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, preMutations, afterSearchEffects, libraryOwner = null, sourceId = null }) => ({
@@ -362,7 +371,7 @@ const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, pr
   ...(libraryOwner && libraryOwner !== seat ? { libraryOwner } : {}),
   ...(spec.destination === 'exile' ? { faceDownExile: !!spec.faceDown, hideawayOf: sourceId,
     ...(spec.agent ? { grantPermission: agentPermission(spec.agent), searchedBy: libraryOwner || seat }
-      : spec.exilePlay ? { grantPermission: { by: seat, free: false, includeLands: true, sourceName } } : {}) } : {}),
+      : spec.exilePlay ? { grantPermission: searchExilePermission(state, spec, seat, sourceName) } : {}) } : {}),
   afterSearchEffects,
   spellController:controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
   // 0.4.2 Y3 — a tutor's life rider ("You lose 2 life") rides the
@@ -1724,8 +1733,10 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai', owner = s
       const source = card.originalCard || card, sourceName = source.name;
       // EDHREC cluster 319 — Opposition Agent's exile: face up, playable by its controller.
       updated[Z.exile] = [...(updated[Z.exile] || []), { ...(spec.faceDown ? hiddenAwayCard(pick, source.instanceId, searcher) : pick),
-        ...(spec.agent ? { castPermission: agentPermission(spec.agent) } : spec.exilePlay ? { castPermission: { by: searcher, free: false, includeLands: true, sourceName } } : {}) }];
-      logs.push(spec.agent ? agentExileLine(spec.agent, owner, pick) : `${Z.label} searches ${Z.whose} library and exiles a card${spec.faceDown ? ' face down' : ''} ("${sourceName}").`);
+        ...(spec.agent ? { castPermission: agentPermission(spec.agent) } : spec.exilePlay ? { castPermission: searchExilePermission(state, spec, searcher, sourceName) } : {}) }];
+      // EDHREC cluster 543 — a card exiled face up is named (Ugin, Eye of the Storms).
+      logs.push(spec.agent ? agentExileLine(spec.agent, owner, pick) : spec.freeThisTurn ? `${Z.label} searches ${Z.whose} library and exiles "${pick.name}" ("${sourceName}").`
+        : `${Z.label} searches ${Z.whose} library and exiles a card${spec.faceDown ? ' face down' : ''} ("${sourceName}").`);
     } else if (placed.destination === 'hand') {
       updated[Z.hand] = [...(updated[Z.hand] || []), pick];
       logs.push(`${Z.label} searches their library and puts a card into their hand.`);
@@ -2461,7 +2472,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 178 — Magda's watcher: the ability on the watching source.
   // EDHREC cluster 185 — and Manabarbs: "that player" is the land's controller.
   // EDHREC cluster 433 — and "that land" / "that artifact": the tapped permanent, while it is the same object.
-  if(card.isTrigger&&item.tappedName&&(observedTapType(card.ability)||manaTapWatcher(card.ability))){
+  // EDHREC cluster 543 — and an emblem's watcher of its controller's artifacts (Tezzeret, Betrayer of Flesh).
+  if(card.isTrigger&&item.tappedName&&(observedTapType(card.ability)||manaTapWatcher(card.ability)||emblemTapType(card.ability))){
     const tapped=item.tappedSubjectId?findPermanent(state,item.tappedSubjectId)?.card:null;
     const subject=tapped&&(tapped.enteredAt??null)===(item.tappedSubjectEnteredAt??null)?tapped:null;
     return {handled:true,state:applyMutations(popStack(state),
@@ -2615,6 +2627,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // activator's own return and would drop every rider.
   const opponentReanimate=(card.isAbility||card.isTrigger)&&soleOpponentReanimate(card.ability);
   if(opponentReanimate)return resolveOpponentReanimate(state,item,opponentReanimate,ctx);
+  // EDHREC cluster 543 — Liliana of the Veil's −6: the target player's
+  // permanents in two piles (engine/permanentPiles.js).
+  if((card.isAbility||card.isTrigger)&&permanentPilesShape(card.ability))return {handled:true,state:resolvePermanentPiles(state,item,item.targetCardId,ctx)};
+  // EDHREC cluster 543 — Teferi, Temporal Pilgrim's −12 (engine/returnShuffle.js).
+  if((card.isAbility||card.isTrigger)&&returnShuffleShape(card.ability))return {handled:true,state:resolveReturnShuffle(state,item,item.targetCardId,ctx)};
   const loyaltyChoice=loyaltyChoiceShape(card.ability);
   if(loyaltyChoice){
     if(loyaltyChoice.kind==='artifactReturnEmblem')return {handled:true,state:applyMutations(addArtifactReturnEmblem(popStack(state),controller,generateInstanceId),[],controller,ctx)};
@@ -3106,7 +3123,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (legal.length === 0) return declineWith(`[Resolve] "${original.name}": no ${typeWords} card in hand to put onto the battlefield.${graveNote}`);
     if (seatIsHuman(state, controller)) {
       return { handled: true, requests: [{
-        type: 'cardPick', zone: handKey, ...(Number.isFinite(putShape.mvCap) ? { candidateIds: legal.map(c => c.instanceId) } : { filterTypes: types }),
+        // EDHREC cluster 543 — a type of several words ("Vampire creature") is no type-line filter: the legal cards are named.
+        type: 'cardPick', zone: handKey, ...(Number.isFinite(putShape.mvCap) || types.some(t => /\s/.test(t)) ? { candidateIds: legal.map(c => c.instanceId) } : { filterTypes: types }),
         count: 1, min: putShape.optional ? 0 : 1,
         action: 'putToBattlefield', tapped: !!putShape.tapped, ...(riders ? { riders } : {}),
         label: `put a ${typeWords} card from your hand onto the battlefield${putShape.tapped ? ' tapped' : ''}${putShape.haste ? ' with haste' : ''}${putShape.departure ? ` — ${putShape.departure} it at the beginning of the next end step` : ''}${putShape.artifactCounters ? ` — an artifact gets ${putShape.artifactCounters} +1/+1 counter${putShape.artifactCounters === 1 ? '' : 's'}` : ''}`,
@@ -4335,6 +4353,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           if ((targetedAbility.effects || []).some(e => e.kind === 'blinkTarget')) { targetId = bestBlinkTarget(legal)?.instanceId || null; break; }
           // EDHREC cluster 301 — an untap takes a tapped creature (Fear of Missing Out).
           if ((targetedAbility.effects || []).some(e => e.kind === 'tapTarget' && e.untap)) { targetId = (legal.find(c => c.tapped) || legal[0])?.instanceId || null; break; }
+          // EDHREC cluster 543 — Tezzeret, Cruel Captain's emblem: an artifact
+          // creature takes the counters before a noncreature artifact becomes
+          // the Robot, and an attached one (an Equipment would fall off) last.
+          if ((targetedAbility.effects || []).some(e => e.kind === 'animateArtifact' && e.unlessCreature) && legal.length) {
+            const rank = c => /\bcreature\b/i.test(effectiveTypeLine(c, trigStatics)) ? 0 : c.attachedTo ? 2 : 1;
+            targetId = [...legal].sort((a, b) => rank(a) - rank(b))[0].instanceId; break;
+          }
           const pick = Number.isFinite(dmgAmount) && legal.length > 1
             ? [...legal].sort((a, b) => Number(kills(b)) - Number(kills(a)) || spellManaValue({ ...b, xValue: 0 }) - spellManaValue({ ...a, xValue: 0 }))[0]
             : doubles && legal.length > 1 ? [...legal].sort((a, b) => plus(b) - plus(a))[0]

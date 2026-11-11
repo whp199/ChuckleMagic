@@ -42,26 +42,36 @@ const addSubtypes = (typeLine, subtypes) => {
  * EDHREC cluster 258 — awaken is the same becoming with no return and the
  * Elemental subtype (engine/awaken.js): `{ returns: 0, subtypes: ['Elemental'],
  * awaken: true }`. `returns` counts only earthbends.
+ *
+ * EDHREC cluster 543 — and an artifact's: "it becomes a 0/0 Robot artifact
+ * creature" (Tezzeret, Cruel Captain's emblem), "Target artifact becomes an
+ * artifact creature. If it isn't a Vehicle, it has base power and toughness
+ * 4/4." (Tezzeret, Betrayer of Flesh). `animated: { subtypes, stats }` is
+ * that becoming: no haste and no return, its prior types kept (CR 205.1b),
+ * and base power and toughness set only where `stats` gives them (a Vehicle
+ * keeps its printed ones).
  */
-export const applyEarthbend = (card, timestamp, { returns = 1, subtypes = [], awaken = false } = {}) => {
+export const applyEarthbend = (card, timestamp, { returns = 1, subtypes = [], awaken = false, animated = null } = {}) => {
   const had = card.earthbentOf;
-  const record = had || {
+  const addsHaste = !animated && !(card.permanentKeywords || []).some(k => String(k).toLowerCase() === 'haste');
+  const record = had ? { ...had, haste: !!had.haste || addsHaste } : {
     typeLine: String(card.originalTypeLine ?? card.typeLine ?? ''),
     power: 'originalPower' in card ? card.originalPower : stamp(card.power),
     toughness: 'originalToughness' in card ? card.originalToughness : stamp(card.toughness),
-    haste: !(card.permanentKeywords || []).some(k => String(k).toLowerCase() === 'haste')
+    haste: addsHaste
   };
+  const stats = animated ? animated.stats || null : [0, 0];
   const next = {
     ...card,
     typeLine: addSubtypes(addTypesToLine(card.typeLine, ['Creature']), subtypes),
-    power: 0,
-    toughness: 0,
-    permanentKeywords: [...new Set([...(card.permanentKeywords || []), 'haste'])],
-    earthbentOf: { ...record, at: timestamp, returns: (had?.returns ?? 0) + returns, ...(awaken || had?.awaken ? { awaken: true } : {}) }
+    ...(stats ? { power: stats[0], toughness: stats[1] } : {}),
+    ...(animated ? {} : { permanentKeywords: [...new Set([...(card.permanentKeywords || []), 'haste'])] }),
+    earthbentOf: { ...record, at: timestamp, returns: (had?.returns ?? 0) + returns, ...(awaken || had?.awaken ? { awaken: true } : {}),
+      ...(animated || had?.animated ? { animated: animated || had.animated } : {}) }
   };
   if ('originalTypeLine' in card) next.originalTypeLine = addSubtypes(addTypesToLine(card.originalTypeLine, ['Creature']), subtypes);
-  if ('originalPower' in card) next.originalPower = 0;
-  if ('originalToughness' in card) next.originalToughness = 0;
+  if (stats && 'originalPower' in card) next.originalPower = stats[0];
+  if (stats && 'originalToughness' in card) next.originalToughness = stats[1];
   return next;
 };
 
