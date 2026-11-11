@@ -181,6 +181,7 @@ import { sharedSacrificeShape } from './sharedSacrificeShape';
 import {commanderHandShape} from './commanderHandShape';
 import {resolveCommanderToHand} from './commanderHandResolution';
 import {resolveDepartureReturn} from './departureReturnResolution';
+import { canTransform } from './transform';
 import {triggeredLibraryOrder} from './libraryOrderShape';
 import {resolveLibraryOrder} from './libraryOrderResolution';
 import {entryAttachmentShape} from './entryAttachmentShape';
@@ -313,7 +314,6 @@ import {
   labelFor, asSeat, isSeatId, opponentsOf, apnapOrder, defaultDefender, seatPersonaId, staleAnswerReason
 } from './seats';
 import { computeStatics, effectiveStats, countMatching, evaluateCount } from './statics';
-import { canTransform } from './transform';
 import { windowExpiry, turnOrdinal,endStepKeyOf } from './phases';
 // Wave-3 3E — "the opponent" is a SET (`opponentsOf`), a CHOICE (`chooseOpponent`
 // for an AI controller, a `choosePlayer` request parked in `pendingPlayerChoice`
@@ -1945,6 +1945,9 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
     if (sacrificed.length === 0) return null;
     return sacrificed.reduce((best, c) => Math.max(best, Number(c.manaValue ?? c.cmc) || 0), 0);
   }
+  // EDHREC cluster 547 — the life its controller gained this turn (Sorin,
+  // Ravenous Neonate's −1), read off the turn's ledger as it resolves.
+  if (shape.lifeGained) return Math.max(0, Number(state.lifeGainedThisTurn?.[controller]) || 0);
   // EDHREC cluster 266 — a spell's own X (Blaze), as it was cast.
   if (shape.spellX) {
     const x = Number(item?.card?.xValue);
@@ -2621,6 +2624,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       `[Trigger] "${String(card.combatHitPrepare.sourceName).split(' // ')[0]}": "${card.combatHitPrepare.cardName}" dealt combat damage to a player.`] },
       combatHitPrepareMutations(item), controller, { ...ctx, resolvingCard: null }) };
   }
+  // EDHREC cluster 547 — Golden Guardian's "When this creature dies this turn,
+  // return it to the battlefield transformed under your control.": the card
+  // from the graveyard it was put into, with its back face up; gone from
+  // there, or with no back face, nothing returns (CR 701.28).
+  if (card.isTrigger && card.deathReturnTransformed) {
+    const { cardId, cardName } = card.deathReturnTransformed;
+    const inYard = allOf(state, 'Graveyard').find(c => c.instanceId === cardId && !c.isToken && canTransform(c));
+    const popped = { ...state, stack: (state.stack || []).filter(i => i.instanceId !== item.instanceId), logHistory: [...state.logHistory, inYard
+      ? `[Return] "${cardName}" returns to the battlefield transformed under ${labelFor(controller)}'s control.`
+      : `[Return] "${cardName}" is no longer in the graveyard it was put into — nothing returns.`] };
+    return { handled: true, state: applyMutations(popped, inYard ? [{ type: 'MOVE_CARD', cardId, to: 'battlefield', controller, transformed: true }] : [], controller, { ...ctx, resolvingCard: null }) };
+  }
   // Wand of Wonder's free casts are made as it resolves: an engine seat's
   // window is answered here, as every other window is.
   { const rolled = stagedRollTable(item);
@@ -3166,6 +3181,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         `[Delayed] ${labelFor(controller)} ${record.action==='exile'?'exiles':'sacrifices'} ${targets.length} token(s) created by "${record.sourceName}".`]},
         targets.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:record.action==='exile'?'exile':'graveyard',...(record.action==='sacrifice'?{sacrifice:true}:{})})),controller,ctx)};
     }
+    // EDHREC cluster 547 — Conqueror's Galleon: the same object, exiled at end
+    // of combat and returned to the battlefield with its back face up.
+    if(record.action==='exileReturnTransformed'){
+      const hit=findPermanent(state,record.cardId),live=hit&&(hit.card.enteredAt??null)===(record.enteredAt??null)&&!hit.card.phasedOut?hit.card:null;
+      if(!live)return declineWith(`"${card.name}": that permanent is no longer on the battlefield.`);
+      return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+        `[Delayed] "${live.name}" is exiled at end of combat, then returns transformed.`]},
+        [{type:'EXILE_RETURN_SELF',cardId:live.instanceId,enteredAt:live.enteredAt??null,transformed:true,...(record.underYourControl?{controller}:{})}],controller,ctx)};
+    }
     // EDHREC cluster 382 — Berserk: the same creature, destroyed if it attacked this turn.
     if(record.action==='destroyIfAttacked'){
       const hit=findPermanent(state,record.cardId),live=hit&&(hit.card.enteredAt??null)===(record.enteredAt??null)&&!hit.card.phasedOut?hit.card:null;
@@ -3245,7 +3269,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
         `[Delayed] "${target.name}" returns to the battlefield under ${labelFor(owner)}'s control at the beginning of the end step ("${record.sourceName}").`]},
         // EDHREC cluster 312 — an Aura returned attached to the creature it names, while that creature is still there.
-        [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner,
+        // EDHREC cluster 547 — or with its back face up (Loyal Cathar, Biolume Egg); a card with no back face stays (CR 701.28).
+        [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner,...(record.transformed?{transformed:true}:{}),
           ...(record.attachedTo&&findPermanent(state,record.attachedTo)?{attachedTo:record.attachedTo}:{})}],owner,ctx)};
     }
     if(record.action==='returnFromExile'){

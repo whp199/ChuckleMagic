@@ -3246,6 +3246,10 @@ const EFFECT_TEMPLATES = [
   { re: /^if it['’]s a land card, put it onto the battlefield tapped\.?$/i, build: () => ({ kind: 'routeLandBattlefield', tapped: true }) },
   { re: /^if it['’]s a creature card, put it into your hand\.?$/i, build: () => ({ kind: 'routeLandBattlefield', match: 'creature', matchTo: 'hand' }) },
   { re: /^otherwise, you may put (?:that card|it) into your graveyard\.?$/i, build: () => ({ kind: 'routeOtherGraveyard' }) },
+  // EDHREC cluster 547 — Summon: Esper Maduin's chapter I: "If it's a
+  // permanent card, put it into your hand." — and nothing otherwise: any
+  // other card stays where it was revealed (`sole`: the route's last word).
+  { re: /^if it['’]s a permanent card, put it into your hand\.?$/i, build: () => ({ kind: 'routeLandBattlefield', match: 'permanent', matchTo: 'hand', sole: true }) },
   {
     re:new RegExp(`^(?:have )?target (opponent|player) discards? ${COUNT_RE} cards? at random\\.?$`,'i'),
     build:m=>({kind:'randomDiscard',amount:toCount(m[2]),opponentOnly:m[1].toLowerCase()==='opponent'})
@@ -3425,6 +3429,9 @@ const EFFECT_TEMPLATES = [
   { re: /^(?:you may )?put that card on the bottom of that player['’]s library\.?$/i, build: () => ({ kind: 'peekTopMayBottom' }) },
   // EDHREC cluster 469 — Jace, the Mind Sculptor's −12.
   { re: /^exile all cards from target player['’]s library, then that player shuffles their hand into their library\.?$/i, build: () => ({ kind: 'exileLibraryShuffleHand' }) },
+  // EDHREC cluster 547 — Nicol Bolas, the Arisen's −12: "Exile all but the
+  // bottom card of target player's library."
+  { re: /^exile all but the bottom card of target player['’]s library\.?$/i, build: () => ({ kind: 'exileLibraryAllButBottom' }) },
   // EDHREC cluster 270 — "When you next cast …" (engine/nextCast.js): a
   // one-shot record the next matching cast this turn consumes.
   // EDHREC cluster 271 — and Twinferno's "When you cast your next instant or
@@ -5652,6 +5659,27 @@ const EFFECT_TEMPLATES = [
     re: /^return it to the battlefield tapped and transformed under its owner['’]?s control\.?$/i,
     build: () => ({kind:'returnDepartedSelf',tapped:true,transformed:true})
   },
+  // EDHREC cluster 547 — Esper Origins: "If this spell was cast from a
+  // graveyard, exile it, then put it onto the battlefield transformed under
+  // its owner's control with a finality counter on it." — the spell card
+  // itself, as its last instruction: exiled from the stack, then put onto the
+  // battlefield as its other face (a card with no other face stays exiled).
+  {
+    re: /^if this spell was cast from a graveyard, exile it, then put it onto the battlefield transformed under its owner['’]s control with a finality counter on it\.?$/i,
+    build: () => ({ kind: 'graveyardCastTurnover', entryCounters: { finality: 1 } })
+  },
+  // EDHREC cluster 547 — "return it to the battlefield transformed under your
+  // control" (Harvest Hand): the same return, under the trigger's controller.
+  {
+    re: /^return it to the battlefield transformed under your control\.?$/i,
+    build: () => ({kind:'returnDepartedSelf',transformed:true,underYourControl:true})
+  },
+  // EDHREC cluster 547 — Ojer Pakpatiq, Deepest Epoch: "… with three time
+  // counters on it" — the Temple enters with them (the return's entry counters).
+  {
+    re: /^return it to the battlefield tapped and transformed under its owner['’]?s control with (a|an|one|two|three|four|five|six|\d+) ([\w+/-]+) counters? on it\.?$/i,
+    build: (m) => Number.isFinite(toCount(m[1])) ? {kind:'returnDepartedSelf',tapped:true,transformed:true,entryCounters:{[m[2].toLowerCase()]:toCount(m[1])}} : {kind:'unparsed'}
+  },
   // EDHREC cluster 260 — Optimus Prime, Hero: "return it to the battlefield
   // converted under its owner's control" (convert is transform, CR 701.28a).
   {
@@ -6408,6 +6436,13 @@ const EFFECT_TEMPLATES = [
   // damage equal to the number of Treasures you control to any target"),
   // through the any-target rung's count (`xCount`). After the spell's mana
   // value (Kaervek) and the counters on it (Heliophial), which read theirs.
+  // EDHREC cluster 547 — Sorin, Ravenous Neonate's −1: "Sorin deals damage
+  // equal to the amount of life you gained this turn to any target" — the
+  // turn's ledger, read by the any-target rung as it resolves.
+  {
+    re: /^(?!(?:if|when|whenever|unless|as long as)\b)(?:[\w'-]+(?: [\w'-]+)* )?deals? damage equal to the amount of life you(?:['’]ve)? gained this turn to any target\.?$/i,
+    build: () => ({ kind: 'damage', amount: 'X', target: 'any target', xFrom: { kind: 'lifeGainedThisTurn', of: 'you' } })
+  },
   {
     re: /^(?!(?:if|when|whenever|unless|as long as)\b)(?:[\w'-]+(?: [\w'-]+)* )?deals? damage equal to (the number of .+? you control) to any target\.?$/i,
     build: (m) => {
@@ -9283,6 +9318,10 @@ export const canCastFree = (card, state, controller) => {
  * emit-time log and the applier's live CONDITIONAL so the two cannot drift.
  */
 // EDHREC cluster 246 — the conditions read off the cast's own stamps.
+// EDHREC cluster 547 — a graveyard count printed after a discard in the same
+// ability, gating the card's own exile-and-return (Jace, Vryn's Prodigy).
+const graveyardCountAfterDiscard = (e, effects, idx) => idx > 0 && e.condition?.kind === 'graveyardCount' && effects.slice(0, idx).some(a => a.kind === 'discard') &&
+  (e.then || []).length > 0 && e.then.every(x => x.kind === 'exileReturnSelf') && !e.otherwise;
 const CAST_STAMP_READS = new Set(['altKeywordPaid', 'emergePaid', 'altCostPaid', 'kicked', 'castFromExile', 'foretold', 'bargained', 'evidenceCollected']);
 
 export const conditionDescription = (condition) => {
@@ -10105,6 +10144,25 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 367 — Marchesa, the Black Rose: "under your control".
   if (/^return that card to the battlefield under your control at the beginning of the next end step\.?$/i.test(sentence))
     return [{ kind: 'returnSubjectNextEndStep', underYourControl: true, raw: sentence }];
+  // EDHREC cluster 547 — Conqueror's Galleon: "exile it at end of combat, then
+  // return it to the battlefield transformed under your control" — a delayed
+  // trigger at this turn's end of combat, for the permanent that attacked
+  // (compileAbilities checks the trigger is its own attack).
+  { const sail = sentence.match(/^exile it at end of combat, then return it to the battlefield transformed under (your|its owner['’]s) control\.?$/i);
+    if (sail) return [{ kind: 'exileReturnSelfEndCombat', transformed: true, control: /^your$/i.test(sail[1]) ? 'you' : 'owner', raw: sentence }]; }
+  // EDHREC cluster 547 — "return it to the battlefield under your control at
+  // the beginning of the next end step" (Liliana, Defiant Necromancer's
+  // emblem: "Whenever a creature dies, …"): "it" is the creature that died,
+  // so only a death trigger reads it (compileAbilities checks).
+  if (/^return it to the battlefield under your control at the beginning of the next end step\.?$/i.test(sentence))
+    return [{ kind: 'returnSubjectNextEndStep', underYourControl: true, died: true, raw: sentence }];
+  // EDHREC cluster 547 — the card's own delayed return with its back face up:
+  // "return it to the battlefield transformed under your control at the
+  // beginning of the next end step" (Loyal Cathar's death) and "… under its
+  // owner's control …" (Biolume Egg's sacrifice). `own`: the trigger must be
+  // this card's own death or sacrifice (compileAbilities checks).
+  { const later = sentence.match(/^return it to the battlefield transformed under (your|its owner['’]s) control at the beginning of the next end step\.?$/i);
+    if (later) return [{ kind: 'returnSubjectNextEndStep', own: true, transformed: true, ...(/^your$/i.test(later[1]) ? { underYourControl: true } : {}), raw: sentence }]; }
   if (/^tap target creature defending player controls and put a stun counter on it\.?$/i.test(sentence))
     return [{ kind: 'tapTarget', target: 'creature defending player controls', raw: sentence }, { kind: 'counter', counterType: 'stun', amount: 1, target: 'it', raw: sentence }];
   if (/^[Tt]hen (?:it|this [Ee]quipment|[A-Z][^.,]*?) deals damage to each opponent equal to the number of tapped creatures that opponent controls\.?$/.test(sentence))
@@ -10644,7 +10702,12 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 276 — and The True Scriptures' "Exile this Saga, then
   // return it to the battlefield (front face up)": no controller named is
   // its owner's (CR 110.2), and the front face is the face it returns as.
-  const exileReturn = sentence.match(/^exile (.+?), then return it to the battlefield( transformed)?(?: under (its owner['’]s|your) control)?\.?$/i);
+  // EDHREC cluster 547 — and the creatures that return as planeswalkers,
+  // which print their own pronoun: "Exile Sorin, then return him to the
+  // battlefield transformed under his owner's control" (Nicol Bolas, the
+  // Ravager; Liliana, Heretical Healer's "her"). Transformed only.
+  const exileReturn = sentence.match(/^exile (.+?), then return it to the battlefield( transformed)?(?: under (its owner['’]s|your) control)?\.?$/i) ||
+    sentence.match(/^exile (.+?), then return (?:him|her) to the battlefield( transformed) under ((?:his|her) owner['’]s) control\.?$/i);
   if (exileReturn && (exileReturn[2] || /^(?:this (?:creature|permanent|artifact|saga)|~)$/i.test(exileReturn[1]))) return [{ kind: 'exileReturnSelf', subjectName: exileReturn[1], transformed: !!exileReturn[2],
     control: /^your$/i.test(exileReturn[3] || '') ? 'you' : 'owner', raw: sentence }];
   if (/^Ferocious — /i.test(sentence)) return parseSentence(sentence.replace(/^Ferocious — /i, ''), depth + 1);
@@ -14397,6 +14460,30 @@ export const parseEffectAtoms = (right) => {
   }
   const selfSac = atoms.findIndex((a, i) => a.kind === 'sacrificeSelf' && !a.optional && atoms[i + 1]?.kind === 'ifYouDo');
   if (selfSac !== -1) return atoms.map((a, i) => i === selfSac + 1 ? { kind: 'afterSelfSacrifice', then: a.then, raw: a.raw } : a);
+  // EDHREC cluster 547 — Liliana, Heretical Healer: "exile Liliana, Heretical
+  // Healer, then return her to the battlefield transformed under her owner's
+  // control. If you do, create a 2/2 black Zombie creature token." — the
+  // payoff is the return's: its applier runs it once she is back, and not at
+  // all when she was no longer there or did not come back.
+  const turned = atoms.findIndex((a, i) => a.kind === 'exileReturnSelf' && a.transformed && !a.optional && atoms[i + 1]?.kind === 'ifYouDo' &&
+    (atoms[i + 1].then || []).length > 0 && atoms[i + 1].then.every(x => x.kind === 'token'));
+  if (turned !== -1) return [...atoms.slice(0, turned), { ...atoms[turned], ifReturned: atoms[turned + 1].then, raw: `${atoms[turned].raw}. ${atoms[turned + 1].raw}` }, ...atoms.slice(turned + 2)];
+  // EDHREC cluster 547 — Golden Guardian: "This creature fights another
+  // target creature you control. When this creature dies this turn, return
+  // it to the battlefield transformed under your control." — a delayed
+  // trigger the fight's resolution creates for that object, this turn.
+  const guard = atoms.findIndex((a, i) => a.kind === 'fight' && atoms[i + 1]?.kind === 'unparsed' &&
+    /^when this creature dies this turn, return it to the battlefield transformed under your control\.?$/i.test(String(atoms[i + 1].raw || '').trim()));
+  if (guard !== -1) return [...atoms.slice(0, guard), { ...atoms[guard], diesReturnTransformed: true, raw: `${atoms[guard].raw}. ${atoms[guard + 1].raw}` }, ...atoms.slice(guard + 2)];
+  // EDHREC cluster 547 — Ral, Monsoon Mage: "If you win the flip, you may
+  // exile Ral. If you do, return him to the battlefield transformed under his
+  // owner's control." — one offered exile-and-return behind the won flip
+  // (asked as it applies, the flip already known).
+  const wonTurn = atoms.findIndex((a, i) => a.kind === 'conditional' && a.live && a.condition?.kind === 'wonFlip' && a.then?.length === 1 &&
+    a.then[0].kind === 'exileSelfPermanent' && a.then[0].optional && !!a.then[0].subjectName && atoms[i + 1]?.kind === 'unparsed' &&
+    /^if you do, return (?:it|him|her) to the battlefield transformed under (?:its|his|her) owner['’]s control\.?$/i.test(String(atoms[i + 1].raw || '').trim()));
+  if (wonTurn !== -1) return [...atoms.slice(0, wonTurn), { ...atoms[wonTurn], then: [{ kind: 'exileReturnSelf', subjectName: atoms[wonTurn].then[0].subjectName, transformed: true, control: 'owner', offer: true,
+    raw: `${atoms[wonTurn].then[0].raw}. ${atoms[wonTurn + 1].raw}` }], raw: `${atoms[wonTurn].raw}. ${atoms[wonTurn + 1].raw}` }, ...atoms.slice(wonTurn + 2)];
   // EDHREC cluster 294 — a reflexive ability (CR 603.12) is all the text after
   // "When you do,": Inti's "It gains trample until end of turn" is its second
   // sentence, not an instruction of the trigger that made it. An unread
@@ -14800,7 +14887,11 @@ const isMana = (effects) => effects.some(e => e.kind === 'mana') && effects.ever
     Number.isFinite(e.amount) && e.amount >= 0) ||
   // EDHREC cluster 361 — Gemstone Mine's "If there are no mining counters on
   // this land, sacrifice it.": a rider of the mana ability (manaAbilityRiderMutations).
-  (e.kind === 'conditional' && e.live && e.condition?.kind === 'sourceNoCounters' && (e.then || []).length > 0 && e.then.every(x => x.kind === 'sacrificeSelf')));
+  (e.kind === 'conditional' && e.live && e.condition?.kind === 'sourceNoCounters' && (e.then || []).length > 0 && e.then.every(x => x.kind === 'sacrificeSelf')) ||
+  // EDHREC cluster 547 — Temple of Cyclical Time's "{T}: Add {U}. Remove a
+  // time counter from this land.": the removal is a rider of the mana ability
+  // too (rules.js stamps it on the line's options as `shed`).
+  (e.kind === 'removeOwnCounter' && !e.optional && /^this (?:land|artifact|creature|permanent)$/i.test(e.on || '')));
 
 // A bare token count X needs an explicit producer. Keep the standalone token
 // parser conservative; bind only a complete single effect on a paid-X ability
@@ -16054,9 +16145,20 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     // stamped on the entering permanent.
     const giftIf = bargainEntry && (namesCard(bargainEntry[1], card) || /^this (?:equipment|aura|vehicle)$/i.test(bargainEntry[1])) && !hiddenIf
       ? effectText.match(/^if the gift was promised,\s*(.+)$/i) : null;
+    // EDHREC cluster 547 — Grist, Voracious Larva: "Whenever Grist or another
+    // creature you control enters, if it entered from your graveyard or you
+    // cast it from your graveyard, …" — the entering creature's own origin
+    // (the entry event's `from`) or its cast stamp.
+    const graveyardEntryIf = /^whenever .+? or another creature you control enters$/i.test(split?.trigger || '')
+      ? effectText.match(/^if it entered from your graveyard or you cast it from your graveyard,\s*(.+)$/i) : null;
+    // EDHREC cluster 547 — Kytheon, Hero of Akros: "At end of combat, if
+    // Kytheon and at least two other creatures attacked this combat, …" — the
+    // card by its own name, and the combat's list of attackers.
+    const attackedWithIf = /^at end of combat$/i.test(split?.trigger || '')
+      ? (m => m && namesCard(m[1], card) && Number.isFinite(toCount(m[2])) ? m : null)(effectText.match(/^if (.+?) and at least (\w+) other creatures attacked this combat,\s*(.+)$/i)) : null;
     let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
       : batchGraveyardCopy ? [{ kind: 'tokenCopyOfBatchEntrant', fromGraveyard: true, raw: batchGraveyardCopy[1] }, ...(batchGraveyardCopy[2] ? parseEffectAtoms(batchGraveyardCopy[2].trim()) : [])]
-      : parseEffectAtoms(attackingIf ? attackingIf[1] : batchGraveyardIf ? batchGraveyardIf[1] : bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : fromHandIf ? fromHandIf[1] : tappedIf ? tappedIf[3].replace(/\b(on|from) it\b/gi, '$1 this creature') : typedHitIf ? typedHitIf[2] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
+      : parseEffectAtoms(attackedWithIf ? attackedWithIf[3] : graveyardEntryIf ? graveyardEntryIf[1] : attackingIf ? attackingIf[1] : batchGraveyardIf ? batchGraveyardIf[1] : bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : fromHandIf ? fromHandIf[1] : tappedIf ? tappedIf[3].replace(/\b(on|from) it\b/gi, '$1 this creature') : typedHitIf ? typedHitIf[2] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : manaAtLeast ? manaAtLeast[2] : effectText);
     // EDHREC cluster 252 — "Whenever this creature becomes blocked by a
@@ -16204,6 +16306,26 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     // the Aura from the graveyard as its back face (a land, enchanting nothing).
     if(hostDies&&/^return it to the battlefield under your control, then return this card to the battlefield transformed under your control\.?$/i.test(effectText))
       triggeredEffects=[{kind:'returnHostThenSelfTransformed',raw:effectText}];
+    // EDHREC cluster 547 — "return it to the battlefield transformed under
+    // your control attached to target opponent" (Accursed Witch's own death),
+    // "return this card … attached to target opponent" (Radiant Grace, as its
+    // creature dies) and "… attached to target creature or planeswalker an
+    // opponent controls" (Vengeful Strangler): the card from the graveyard as
+    // its back face, an Aura put onto the target the trigger chose (it is not
+    // cast, so nothing is targeted by the Aura itself; CR 303.4f).
+    { const attached = /^return (it|this card) to the battlefield transformed under your control attached to (target opponent|target creature or planeswalker an opponent controls)\.?$/i.exec(effectText);
+      const own = attached && (/^it$/i.test(attached[1]) ? (m => !!m && namesCard(m[1], card))(/^when (.+?) dies$/i.exec(split?.trigger || '')) : hostDies);
+      if (own) triggeredEffects = [{ kind: 'returnSelfTransformedAttached', target: attached[2].toLowerCase(), ...(/opponent$/i.test(attached[2]) ? { player: true } : {}), raw: effectText }]; }
+    // EDHREC cluster 547 — Ojer Pakpatiq, Deepest Epoch: "Whenever you cast an
+    // instant spell from your hand, it gains rebound." — the spell that was
+    // cast, while it is still on the stack (the cast's own stamp).
+    if(/^whenever you cast an? (?:instant|sorcery|instant or sorcery) spell from your hand$/i.test(split?.trigger||'')&&
+      /^it gains rebound\.?$/i.test(effectText.replace(/\s*\([^)]*\)/g,'').trim()))
+      triggeredEffects=[{kind:'subjectGainsRebound',raw:effectText}];
+    // EDHREC cluster 547 — Skin Invasion: "return this card to the battlefield
+    // transformed under your control" — the Aura alone, as its back face.
+    if(hostDies&&/^return this card to the battlefield transformed under your control\.?$/i.test(effectText))
+      triggeredEffects=[{kind:'returnHostThenSelfTransformed',auraOnly:true,raw:effectText}];
     // EDHREC cluster 120 — and Fury's "among any number of target creatures
     // and/or planeswalkers": the same division, no player among the targets.
     // EDHREC cluster 307 — and "one, two, or three targets" (Inferno Titan),
@@ -16248,8 +16370,12 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     // blocks (the block event's attacker).
     if (/^whenever this creature blocks a creature$/i.test(split?.trigger || '') && triggeredEffects.length === 1 && triggeredEffects[0].kind === 'skipNextUntap')
       triggeredEffects = [{ kind: 'skipNextUntapBlocked', raw: triggeredEffects[0].raw }];
+    // EDHREC cluster 547 — and Nissa, Vastwood Seer's "if you control seven or
+    // more lands, exile Nissa, then return her … transformed": the condition
+    // is the trigger's intervening "if" (CR 603.4), so a sixth land stacks nothing.
     const conditionalWin=/^if\b/i.test(effectText) && triggeredEffects.length===1 && triggeredEffects[0].kind==='conditional' &&
-      triggeredEffects[0].then?.length===1 && triggeredEffects[0].then[0].kind==='winGame';
+      triggeredEffects[0].then?.length===1 && (triggeredEffects[0].then[0].kind==='winGame' ||
+        triggeredEffects[0].then[0].kind==='exileReturnSelf' && triggeredEffects[0].then[0].transformed && !triggeredEffects[0].live && !triggeredEffects[0].otherwise);
     // EDHREC cluster 158 — in a trigger that targets nothing, "that
     // creature's controller" / "its controller" is the controller of the
     // creature the event named (Revenge of Ravens' attacker, Parasitic
@@ -16287,7 +16413,8 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       ...(/^whenever one or more artifact creatures you control enter$/i.test(split?.trigger || '') ? { artifactCreatureEntry: true } : {}),
       // EDHREC — the opponent-draw qualifiers (see abilityTriggers.js).
       // EDHREC cluster 485 — and the third to the fifth (Alandra, Sky Dreamer's fifth).
-      ...((m => m ? { drawOrdinal: { second: 2, third: 3, fourth: 4, fifth: 5 }[m[1].toLowerCase()] } : {})(/\b(?:draws their|draw your) (second|third|fourth|fifth) card each turn$/i.exec(split?.trigger || ''))),
+      // EDHREC cluster 547 — and "When you draw your third card in a turn" (Tamiyo, Inquisitive Student).
+      ...((m => m ? { drawOrdinal: { second: 2, third: 3, fourth: 4, fifth: 5 }[m[1].toLowerCase()] } : {})(/\b(?:draws their|draw your) (second|third|fourth|fifth) card (?:each turn|in a turn)$/i.exec(split?.trigger || ''))),
       // EDHREC cluster 185 — The Council of Four: "… their second card
       // during their turn" and "… their second spell during their turn".
       ...(/^whenever a player draws their second card during their turn$/i.test(split?.trigger || '') ? { drawOrdinal: 2, duringOwnTurn: true } : {}),
@@ -16322,6 +16449,8 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       ...(tappedIf ? { interveningIf: { kind: 'sourceTapped' } } : {}),
       ...(fromHandIf ? { interveningIf: { kind: 'castFromHand' } } : {}),
       ...(batchGraveyardIf ? { interveningIf: { kind: 'batchFromGraveyard' } } : {}),
+      ...(graveyardEntryIf ? { interveningIf: { kind: 'subjectFromYourGraveyard' } } : {}),
+      ...(attackedWithIf ? { interveningIf: { kind: 'attackedThisCombatWith', others: toCount(attackedWithIf[2]) } } : {}),
       ...(attackingIf ? { interveningIf: { kind: 'sourceAttacking' } } : {}),
       // EDHREC cluster 533 — Twilight Diviner hears the batch (never an entry
       // at a time), so "one of them" is chosen among all that entered together.
@@ -17545,7 +17674,9 @@ const compilePrintedAbilities = (card) => {
     const effects=a.effects?.map(e=>{
       // EDHREC cluster 136 — "you may transform this Equipment" (Dowsing
       // Dagger): the Equipment names itself, for a transform only.
-      const selfNamed=(phrase,kind)=>namesCard(phrase,card)||(kind==='transformSelf'&&/^this equipment$/i.test(String(phrase||'').trim())&&
+      // EDHREC cluster 547 — and "Exile this Equipment, then return it …
+      // transformed" (Crystal Fragments).
+      const selfNamed=(phrase,kind)=>namesCard(phrase,card)||(['transformSelf','exileReturnSelf'].includes(kind)&&/^this equipment$/i.test(String(phrase||'').trim())&&
         /\bequipment\b/i.test(card?.typeLine||''))||
         // EDHREC cluster 292 — the Incubator's "Transform this token".
         (kind==='transformSelf'&&/^this token$/i.test(String(phrase||'').trim())&&(!!card?.isToken||/\btoken\b/i.test(card?.typeLine||'')));
@@ -17571,12 +17702,19 @@ const compilePrintedAbilities = (card) => {
         // EDHREC cluster 183 — Alesha's power: its own.
         e.kind==='graveyardReturn'&&e.maxManaValue==='sourcePower'&&!/^this creature$/i.test(e.subjectName||'')&&!namesCard(e.subjectName,card);
       const death=e.kind==='returnDepartedSelf'&&(e.transformed||e.flipped)&&/^when (.+?) dies$/i.exec(a.trigger||'');
+      // EDHREC cluster 547 — an exile-and-return behind a condition or a
+      // payment names this card too (Jace, Vryn's Prodigy; Grist; Ral).
+      const strayTurn=['conditional','ifYouDo'].includes(e.kind)&&(e.then||[]).some(x=>x.kind==='exileReturnSelf'&&!selfNamed(x.subjectName,x.kind)) ||
+        // …and its own delayed return rides its own death or sacrifice (Loyal Cathar, Biolume Egg).
+        e.kind==='exileReturnSelfEndCombat'&&!((m=>!!m&&(namesCard(m[1],card)||/^this vehicle$/i.test(m[1])&&/\bvehicle\b/i.test(card?.typeLine||'')))(/^when(?:ever)? (.+?) attacks$/i.exec(a.trigger||''))) ||
+        e.kind==='returnSubjectNextEndStep'&&e.died&&!/\bdies$/i.test(a.trigger||'') ||
+        e.kind==='returnSubjectNextEndStep'&&e.own&&!((m=>!!m&&namesCard(m[1],card))(/^when (.+?) dies$/i.exec(a.trigger||''))||/^when you sacrifice this creature$/i.test(a.trigger||'')&&/\bcreature\b/i.test(card?.typeLine||''));
       // EDHREC cluster 277 — an X count is the spell's X: an instant or sorcery with {X} in its cost.
       const strayX=e.kind==='fixedTargets'&&(e.max==='X'||e.min==='X')&&!(a.kind==='spell'&&/\{X\}/i.test(card?.manaCost||'')&&/\b(?:instant|sorcery)\b/i.test(card?.typeLine||''))||
         // …and "Target player gains X life" names a number only on an {X} card (Heliod's Intervention, not a bare probe).
         e.kind==='life'&&e.who==='target'&&e.amount==='X'&&!e.xFrom&&!/\{X\}/i.test(card?.manaCost||'');
       // EDHREC cluster 546 — and a return flipped is a flip card's own death (Homura).
-      return invalidSelf || strayX || e.kind==='returnDepartedSelf'&&(e.transformed||e.flipped)&&(!death||!namesCard(death[1],card)||(e.flipped&&!isFlipCard(card)))?{kind:'unparsed',raw:e.raw}:e;
+      return invalidSelf || strayX || strayTurn || e.kind==='returnDepartedSelf'&&(e.transformed||e.flipped)&&(!death||!namesCard(death[1],card)||(e.flipped&&!isFlipCard(card)))?{kind:'unparsed',raw:e.raw}:e;
     });
     return {...a,...(effects?{effects}:{}),...(a.modes?{modes:a.modes.map(ownGrants)}:{})};
   };
@@ -19097,6 +19235,9 @@ const TARGETING_KINDS = {
   // EDHREC cluster 152 — Humble Defector's target opponent; Gilded Drake's
   // "up to one target creature an opponent controls".
   donateSelf: () => ({ zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false }),
+  // EDHREC cluster 547 — the opponent, or their creature or planeswalker, the
+  // returning Aura is put onto (Accursed Witch, Radiant Grace, Vengeful Strangler).
+  returnSelfTransformedAttached: e => e.player ? { zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false } : specFor(e),
   exchangeSelfWithTarget: e => ({ ...specFor(e), min: 0, max: 1 }),
   // EDHREC cluster 146 — the doubling aimed at the ability's target.
   // EDHREC cluster 237 — doubling is a gift: the seat's own creature first (Ornery Tumblewagg).
@@ -21034,6 +21175,10 @@ export const revealRouteShape = (effects) => {
   // "Scry 1, then reveal the top card of your library").
   const scry = effects?.[0]?.kind === 'scry' && Number.isInteger(effects[0].amount) && effects.length === 4 ? effects[0] : null;
   const e = scry ? effects.slice(1) : (effects || []);
+  // EDHREC cluster 547 — the reveal and one route with no "Otherwise" (Summon:
+  // Esper Maduin's chapter I): a card that does not match stays on top.
+  if (!scry && e.length === 2 && e[0].kind === 'revealTop' && e[1].kind === 'routeLandBattlefield' && e[1].sole && !e.some(a => a.optional))
+    return { match: e[1].match, matchTo: e[1].matchTo, otherTo: 'stay' };
   if (e.length !== 3) return null;
   if (e[0].kind !== 'revealTop' || e[1].kind !== 'routeLandBattlefield' || !['routeOtherHand', 'routeOtherBottom', 'routeOtherGraveyard', 'routeOtherDraw'].includes(e[2].kind)) return null;
   // An OPTIONAL reveal ("you may reveal …") is a decision this emitter
@@ -21255,6 +21400,8 @@ export const soleAnyTargetDamage = (ability) => {
   // with the type the target may not be and the subject dealing it.
   // EDHREC cluster 158 — "damage equal to that spell's mana value" (Kaervek).
   if (atom.amount === 'X' && atom.xFrom?.kind === 'subjectMv') return withRiders({ subjectMv: true });
+  // EDHREC cluster 547 — the life its controller gained this turn (Sorin, Ravenous Neonate).
+  if (atom.amount === 'X' && atom.xFrom?.kind === 'lifeGainedThisTurn' && atom.xFrom.of === 'you') return withRiders({ lifeGained: true });
   // EDHREC cluster 266 — a spell's own X (Blaze): read off the cast.
   if (atom.amount === 'X' && !atom.xFrom && ability?.kind === 'spell') return withRiders({ spellX: true });
   if (atom.amount === 'thatMuch') return withRiders({ eventAmount: true,
@@ -21398,7 +21545,9 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // the same death raised (Fiendlash's), never resolved inside the SBA.
 // EDHREC cluster 538 — and 'returnLinkedExiles': a leave trigger with no exiled
 // card (a champion sacrificed as it entered) resolves and does nothing.
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','flipSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone','returnLinkedExiles'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) || !!attachMoveShape(ability) ||
+// EDHREC cluster 547 — and 'subjectGainsRebound' (Ojer Pakpatiq): it finds the
+// spell on the stack beneath it.
+export const stackedEffectRequired = ability => ability?.effects?.[0]?.kind === 'subjectGainsRebound' || !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','flipSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone','returnLinkedExiles'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) || !!attachMoveShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -23109,7 +23258,10 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 246 — a condition on how the spell was cast (Notorious
         // Throng's prowl after its tokens) is the cast's stamp, read now: the
         // live re-read would look for the spell after it has left the stack.
-        if (idx > 0 && effects.slice(0, idx).some(a => MINT_ATOM_KINDS.includes(a.kind)) && !CAST_STAMP_READS.has(e.condition?.kind)) {
+        // EDHREC cluster 547 — and Jace, Vryn's Prodigy's "Draw a card, then
+        // discard a card. If there are five or more cards in your graveyard,
+        // exile Jace, …": the count includes the card just discarded (CR 608.2h).
+        if (idx > 0 && (graveyardCountAfterDiscard(e, effects, idx) || effects.slice(0, idx).some(a => MINT_ATOM_KINDS.includes(a.kind))) && !CAST_STAMP_READS.has(e.condition?.kind)) {
           const thenMuts = toMutations({ effects: e.then || [] }, ctx);
           // EDHREC cluster 281 — and its "Otherwise, …" branch.
           const otherwiseMuts = e.otherwise?.length ? toMutations({ effects: e.otherwise }, ctx) : [];
@@ -23117,7 +23269,9 @@ export const toMutations = (ability, ctx = {}) => {
             out.push({
               type: 'CONDITIONAL', condition: e.condition, controller,
               sourceCardId: sourceCard?.instanceId ?? null, sourceName: sourceCard?.name ?? null,
-              then: thenMuts, ...(otherwiseMuts.length ? { otherwise: otherwiseMuts } : {})
+              then: thenMuts, ...(otherwiseMuts.length ? { otherwise: otherwiseMuts } : {}),
+              // …and waits for a discard its controller is still choosing.
+              ...(graveyardCountAfterDiscard(e, effects, idx) ? { afterDiscardOf: asSeat(controller, 'ai') } : {})
             });
           }
           break;
@@ -23372,7 +23526,8 @@ export const toMutations = (ability, ctx = {}) => {
       case 'returnHostThenSelfTransformed': {
         const aura = allOf(state, 'Graveyard').find(c => c.instanceId === sourceCard?.instanceId);
         const hostId = ctx.subject?.instanceId || null;
-        const host = hostId ? allOf(state, 'Graveyard').find(c => c.instanceId === hostId && !c.isToken) : null;
+        // EDHREC cluster 547 — Skin Invasion returns alone (`auraOnly`).
+        const host = hostId && !e.auraOnly ? allOf(state, 'Graveyard').find(c => c.instanceId === hostId && !c.isToken) : null;
         if (host) out.push({ type: 'MOVE_CARD', cardId: host.instanceId, to: 'battlefield', controller });
         if (aura && canTransform(aura)) out.push({ type: 'MOVE_CARD', cardId: aura.instanceId, to: 'battlefield', controller, transformed: true });
         break;
@@ -23834,6 +23989,22 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       // Humble Defector: the target opponent takes this permanent.
+      // EDHREC cluster 547 — the card that died (or the Aura whose creature
+      // did), back from the graveyard with its back face up and attached to
+      // the trigger's target: an opponent (Accursed Witch's and Radiant
+      // Grace's Curses) or their creature or planeswalker (Vengeful
+      // Strangler). Gone from the graveyard, or with no back face, nothing
+      // returns; an Aura that cannot enchant the target stays where it is.
+      case 'returnSelfTransformedAttached': {
+        const self = sourceCard?.originalCard?.instanceId || sourceCard?.instanceId;
+        const inYard = self && state ? allOf(state, 'Graveyard').find(c => c.instanceId === self && !c.isToken) : null;
+        if (!inYard || !canTransform(inYard) || !targetId) break;
+        if (e.player) {
+          if (!opponentsOf(state, controller).includes(targetId) || !legalPlayerTargets(state, controller, sourceCard).includes(targetId)) break;
+          out.push({ type: 'MOVE_CARD', cardId: self, to: 'battlefield', controller, transformed: true, attachedToPlayer: targetId });
+        } else if (findPermanent(state, targetId)) out.push({ type: 'MOVE_CARD', cardId: self, to: 'battlefield', controller, transformed: true, attachedTo: targetId });
+        break;
+      }
       case 'donateSelf': {
         const self = sourceCard?.originalCard?.instanceId || sourceCard?.instanceId;
         if (!state || !self || !targetId || !opponentsOf(state, controller).includes(targetId) ||
@@ -27088,8 +27259,11 @@ export const toMutations = (ability, ctx = {}) => {
         const id = ctx.subject?.instanceId;
         const inYard = id && state ? seatsOf(state).map(s => (state[zoneKey(s, 'Graveyard')] || []).find(c => c.instanceId === id)).find(Boolean) : null;
         if (!inYard) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The trigger'}: that card is no longer in a graveyard.` }); break; }
+        // EDHREC cluster 547 — its own return is the card that left, and no other (Loyal Cathar, Biolume Egg).
+        if (e.own && id !== sourceCard?.instanceId) break;
         out.push({ type: 'SCHEDULE_DELAYED_RETURN', cardId: id, from: 'graveyard', ...(inYard.graveyardObjectId != null ? { graveyardObjectId: inYard.graveyardObjectId } : {}),
-          ...(inYard.owner ? { owner: inYard.owner } : {}), controller, sourceName: sourceCard?.name || null, ...(e.underYourControl ? { underYourControl: true } : {}) });
+          ...(inYard.owner ? { owner: inYard.owner } : {}), controller, sourceName: sourceCard?.name || null, ...(e.underYourControl ? { underYourControl: true } : {}),
+          ...(e.transformed ? { transformed: true } : {}) });
         break;
       }
       // Mjölnir, Storm Hammer: each opponent, by the tapped creatures they control.
@@ -27251,9 +27425,37 @@ export const toMutations = (ability, ctx = {}) => {
           shape: { keepName: true, legendary: !!e.legendary } });
         break;
       }
+      // EDHREC cluster 547 — "it gains rebound" (Ojer Pakpatiq): the spell
+      // whose cast triggered this, if it is still on the stack.
+      case 'subjectGainsRebound': {
+        const spell = (state?.stack || []).find(i => !i.card?.isTrigger && !i.card?.isAbility && !i.card?.isCopy && !!ctx.subject?.instanceId && i.card?.instanceId === ctx.subject.instanceId);
+        if (spell) out.push({ type: 'GRANT_SPELL_REBOUND', stackId: spell.instanceId, sourceName: sourceCard?.name || null });
+        else out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The trigger'}: that spell is no longer on the stack — nothing gains rebound.` });
+        break;
+      }
+      // EDHREC cluster 547 — Conqueror's Galleon: this object, exiled at this
+      // turn's end of combat and returned with its back face up (the record
+      // the endCombat step raises; a new object by then is not it).
+      case 'exileReturnSelfEndCombat':
+        if (sourceCard?.instanceId && state) out.push({ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { controller, cardId: sourceCard.instanceId, enteredAt: sourceCard.enteredAt ?? null,
+          action: 'exileReturnTransformed', at: 'endCombat', turn: turnOrdinal(state), sourceName: sourceCard.name, ...(e.control === 'you' ? { underYourControl: true } : {}) } });
+        break;
+      // EDHREC cluster 547 — Esper Origins, cast from a graveyard: the spell
+      // card is exiled, then put onto the battlefield with its back face up
+      // and a finality counter. Cast from a hand, nothing; a copy is no card.
+      case 'graveyardCastTurnover':
+        if (ctx.castFrom === 'graveyard' && sourceCard?.instanceId && !sourceCard.isCopy && !sourceCard.isToken)
+          out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'exile' },
+            { type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'battlefield', transformed: true, entryCounters: { ...e.entryCounters } });
+        break;
       case 'exileReturnSelf':
+        // EDHREC cluster 547 — with what "If you do, …" adds once it is back
+        // (Liliana, Heretical Healer's Zombie), handed to the applier.
         if(sourceCard?.instanceId)out.push({type:'EXILE_RETURN_SELF',cardId:sourceCard.instanceId,enteredAt:sourceCard.enteredAt??null,
-          transformed:!!e.transformed,...(e.control==='you'?{controller}:{})});
+          transformed:!!e.transformed,...(e.control==='you'?{controller}:{}),
+          ...(e.ifReturned?.length?{then:toMutations({effects:e.ifReturned},ctx)}:{}),
+          // …and an offered one ("you may exile Ral. If you do, return him …"), asked as it applies.
+          ...(e.offer?{optional:true}:{})});
         break;
       // EDHREC cluster 545 — craft's return (CR 702.167a): the card its cost
       // exiled comes back transformed, carrying the key its materials were
@@ -27822,6 +28024,15 @@ export const toMutations = (ability, ctx = {}) => {
       // EDHREC cluster 469 — Jace, the Mind Sculptor's −12: the target's
       // library exiled, then their hand shuffled in as their new library.
       // Exiled cards are public; the hand's are never named.
+      // EDHREC cluster 547 — every card of the target player's library but
+      // the last (Nicol Bolas, the Arisen), exiled face up.
+      case 'exileLibraryAllButBottom': {
+        if (!state || !legalPlayerTargets(state, controller, sourceCard).includes(targetId)) break;
+        const library = state[zoneKey(targetId, 'Library')] || [];
+        out.push({ type: 'LOG_MESSAGE', message: `${labelFor(targetId)} exiles all but the bottom card of their library (${Math.max(0, library.length - 1)} card${library.length === 2 ? '' : 's'}).` });
+        library.slice(0, -1).forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' }));
+        break;
+      }
       case 'exileLibraryShuffleHand': {
         if (!state || !legalPlayerTargets(state, controller, sourceCard).includes(targetId)) break;
         const library = state[zoneKey(targetId, 'Library')] || [], hand = state[zoneKey(targetId, 'Hand')] || [];

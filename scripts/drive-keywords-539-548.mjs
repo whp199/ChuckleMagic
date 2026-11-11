@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster539';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543', 'edhrec-sieges-544', 'edhrec-craft-545', 'edhrec-prepared-546'] });
+const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543', 'edhrec-sieges-544', 'edhrec-craft-545', 'edhrec-prepared-546', 'edhrec-returns-547'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -991,6 +991,138 @@ try {
     s = await t.raw(); t.noFallback(s);
     assert.deepEqual(s.playerBattlefield.map(c => [c.name, c.typeLine, c.power, c.counters, c.flipped]), [['Jaraku the Interloper', 'Legendary Creature — Spirit', '3', { ki: 2 }, true]], 'Jaraku, with both ki counters');
     console.log('PASS 546c: Callow Jushi // Jaraku the Interloper — at the end step with two ki counters the human is asked whether to flip it, says yes, and it is Jaraku the Interloper with its counters.');
+  }
+
+  // 547a — Ojer Pakpatiq, Deepest Epoch // Temple of Cyclical Time: AI's
+  // Murder kills the human's Ojer Pakpatiq and it returns tapped as the
+  // Temple, a new object with three time counters. With one counter left the
+  // Temple's transform is refused; tapped by hand it floats {U} and the
+  // counter comes off, and taking the tap back puts both back; a Divination
+  // paid with it and two Islands removes the counter for good. With none
+  // left, {2}{U} and its own tap turn it back into Ojer Pakpatiq.
+  {
+    const OJER = 'Ojer Pakpatiq, Deepest Epoch // Temple of Cyclical Time', TEMPLE = 'Temple of Cyclical Time';
+    const temple = st => st.playerBattlefield.find(c => c.name === TEMPLE);
+    // Opens the Temple's abilities and takes the one that transforms it.
+    const turnIt = async () => {
+      await t.act(`activate(${JSON.stringify(TEMPLE)})`);
+      await t.cdp.until(`const pick=[...document.querySelectorAll('button:not(:disabled)')].find(b=>/Transform this land/i.test(b.textContent));if(pick){pick.click();return true;}return !!window.__chuckle.state.stack.length||window.__chuckle.state.logHistory.some(l=>/Activate only if it has no time counters/.test(l));`, 8000, 'the transform ability');
+    };
+    // Pays through the dialog when one opens and passes priority until `done` holds.
+    const settle = (done, label) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${done})return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/^(Pay|Activate|Pay & Activate|Pay & Cast|Confirm)/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, label);
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [OJER], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, hand: ['Murder'], battlefield: Array(3).fill('Swamp') } });
+    s = await t.raw();
+    const ojer = s.playerBattlefield[0];
+    await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:window.__chuckle.state.aiHand[0].instanceId,targetCardId:${JSON.stringify(ojer.instanceId)}}])`);
+    await t.cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.name==='Murder');`, 15000, "AI's Murder on the stack");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name===${JSON.stringify(TEMPLE)})`, '547a: the Temple returns');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([temple(s).typeLine, temple(s).counters, !!temple(s).tapped, temple(s).transformFaceIndex, temple(s).enteredAt !== ojer.enteredAt, s.playerGraveyard.length, s.aiGraveyard.map(c => c.name)],
+      ['Land', { time: 3 }, true, 1, true, 0, ['Murder']], 'Ojer Pakpatiq returned tapped as the Temple, a new object with three time counters');
+    assert.ok(s.logHistory.some(l => /^\[Return\] "Ojer Pakpatiq, Deepest Epoch \/\/ Temple of Cyclical Time" returns to the battlefield\.$/.test(l)), 'the return is logged');
+    await shot('547-returns');
+    // One counter left: the transform is refused, and the Temple's mana takes it off.
+    await t.load({ hand: ['Divination'], battlefield: [{ name: OJER, transformed: true, counters: { time: 1 } }, 'Island', 'Island'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+    await turnIt();
+    await t.cdp.until(`return window.__chuckle.state.logHistory.some(l=>/Activate only if it has no time counters on it \\(it has 1\\)/.test(l));`, 8000, 'the refusal');
+    await t.cdp.evaluate(`const close=[...document.querySelectorAll('[role=dialog] button')].find(b=>/^(Cancel|Close)$/i.test(b.textContent.trim()));if(close)close.click();return true;`);
+    s = await t.raw();
+    assert.deepEqual([s.stack.length, temple(s).counters, !!temple(s).tapped], [0, { time: 1 }, false], 'refused: nothing was paid, nothing turned');
+    await t.act(`tap(${JSON.stringify(TEMPLE)})`);
+    await t.cdp.until(`return window.__chuckle.state.playerManaPool.U===1;`, 5000, 'the floated {U}');
+    s = await t.raw();
+    assert.deepEqual([temple(s).counters, !!temple(s).tapped, s.playerManaPool.U], [{}, true, 1], 'tapped by hand: {U} floats and the time counter is removed');
+    await t.act(`tap(${JSON.stringify(TEMPLE)})`);
+    await t.cdp.until(`return window.__chuckle.state.playerManaPool.U===0;`, 5000, 'the tap taken back');
+    s = await t.raw();
+    assert.deepEqual([temple(s).counters, !!temple(s).tapped, s.playerManaPool.U], [{ time: 1 }, false, 0], 'the tap taken back: the mana is refunded and the counter put back');
+    await t.act("cast('Divination')");
+    await settle(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Divination')`, 'Divination resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([temple(s).counters, s.playerBattlefield.filter(c => c.tapped).length, s.playerHand.length], [{}, 3, 2], 'paid with the Temple and both Islands: the counter is gone, two cards drawn');
+    // No counter left: {2}{U} and its own tap turn it back.
+    await t.load({ hand: [], battlefield: [{ name: OJER, transformed: true }, 'Island', 'Island', 'Island'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+    s = await t.raw();
+    const before = temple(s);
+    await turnIt();
+    await settle(`!s.stack.length&&!p&&s.playerBattlefield[0].transformFaceIndex===0`, 'the Temple turns');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield[0].name, s.playerBattlefield[0].typeLine, s.playerBattlefield[0].enteredAt === before.enteredAt, !!s.playerBattlefield[0].tapped, s.playerBattlefield.filter(c => c.tapped).length],
+      [OJER, 'Legendary Creature — God', true, true, 4], 'Ojer Pakpatiq again — the same permanent, tapped; every land paid');
+    console.log("PASS 547a: Ojer Pakpatiq, Deepest Epoch // Temple of Cyclical Time — AI's Murder kills Ojer Pakpatiq and it returns tapped as the Temple with three time counters; with one counter left the transform is refused, a tap by hand floats {U} and removes it (taken back, both return), and a Divination paid with it removes it for good; with none left {2}{U} and its own tap turn the Temple back into Ojer Pakpatiq, the same permanent.");
+  }
+
+  // 547b — Ral, Monsoon Mage // Ral, Leyline Prodigy: the human casts two
+  // Shocks in their own turn. The first flip is lost and Ral deals 1 damage
+  // to them. The second is won: they are asked whether to exile Ral, take
+  // it, and he returns as Ral, Leyline Prodigy with his printed 2 loyalty
+  // and one more for each of the two instants cast this turn.
+  {
+    const RAL = 'Ral, Monsoon Mage // Ral, Leyline Prodigy', WALKER = 'Ral, Leyline Prodigy';
+    // The page's coin: Math.random below one half wins a flip (services/gameEngine flipCoin).
+    const coin = async value => t.cdp.evaluate(`window.__chuckleRandom=window.__chuckleRandom||Math.random;Math.random=${value === null ? 'window.__chuckleRandom' : `()=>${value}`};return true;`);
+    const button = re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
+    // Casts a Shock at AI and waits for it and Ral's trigger above it.
+    const shock = async () => {
+      await t.act("cast('Shock')");
+      await t.aimAt('AI', 'ai', 1);
+      await t.cdp.until(`const s=window.__chuckle.state;if(s.stack.some(i=>/Cast Trigger$/.test(i.card.name)))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled)b.click();return false;`, 15000, "Ral's trigger above the Shock");
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Shock', 'Shock'], battlefield: [RAL, 'Mountain', 'Mountain'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+    await shock();
+    s = await t.raw();
+    assert.deepEqual(s.stack.map(i => i.card.name), ['Shock', `${RAL} Cast Trigger`], "Ral's trigger waits above the Shock");
+    await coin(0.9);
+    await t.progress(`s.logHistory.some(l=>/flips a coin for "Ral, Monsoon Mage/.test(l))`, '547b: the lost flip');
+    await coin(null);
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.length===1`, '547b: the first Shock');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerLife, s.aiLife, s.playerBattlefield[0].name, s.logHistory.filter(l => /flips a coin for "Ral, Monsoon Mage/.test(l)).map(l => /: (won|lost)\.$/.exec(l)?.[1])], [39, 38, RAL, ['lost']], 'the flip is lost: Ral deals 1 damage to the human, and the Shock 2 to AI');
+    await shock();
+    await coin(0.1);
+    await t.progress(`p?.kind==='resolutionChoice'&&p.resumeKey==='acceptOffer'`, '547b: the offer');
+    await coin(null);
+    const p = await t.prompt();
+    s = await t.raw();
+    assert.deepEqual([p.who, p.labels, s.playerBattlefield[0].name, s.playerExile.length, s.stack.map(i => i.card.name)], ['player', [`Return as ${WALKER}`, 'Leave it'], RAL, 0, ['Shock']], 'the flip is won and the human is asked; Ral has not moved yet');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /you may exile it, then return it to the battlefield transformed into "Ral, Leyline Prodigy"/i, 'the question is on the table');
+    await button('/^Return as Ral, Leyline Prodigy$/');
+    await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve');
+    await button('/^Resolve [(]1/');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.length===2`, '547b: the second Shock');
+    s = await t.raw(); t.noFallback(s);
+    const walker = s.playerBattlefield.find(c => c.name === WALKER);
+    assert.deepEqual([walker.typeLine, walker.counters, walker.transformFaceIndex, s.playerExile.length, s.playerLife, s.aiLife], ['Legendary Planeswalker — Ral', { loyalty: 4 }, 1, 0, 39, 36],
+      'Ral, Leyline Prodigy: 2 printed loyalty and one more for each of the two instants cast this turn');
+    console.log('PASS 547b: Ral, Monsoon Mage — the human casts two Shocks in their turn: the first flip is lost and Ral deals 1 damage to them; the second is won, the table asks whether to exile Ral, and taken, he returns as Ral, Leyline Prodigy with loyalty 4 (2 printed, and one for each instant cast this turn).');
+  }
+
+  // 547c — Jace, Vryn's Prodigy // Jace, Telepath Unbound: the human taps
+  // Jace with four cards in their graveyard, draws, and is asked to discard.
+  // The condition waits on that choice: the Shock they discard is the fifth
+  // card, and Jace is exiled and returns as Jace, Telepath Unbound, loyalty 5.
+  {
+    const JACE = "Jace, Vryn's Prodigy // Jace, Telepath Unbound", WALKER = 'Jace, Telepath Unbound';
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Shock'], battlefield: [JACE], graveyard: Array(4).fill('Opt'), library: ['Island', ...Array(8).fill('Plains')] }, { phase: 'main1' });
+    s = await t.raw();
+    const jace = s.playerBattlefield[0];
+    assert.equal(s.playerGraveyard.length, 4, 'four cards in the graveyard');
+    await t.act(`activate(${JSON.stringify(JACE)})`);
+    await t.progress('!!s.pendingDiscardRequest', '547c: the discard');
+    s = await t.raw();
+    assert.deepEqual([s.playerBattlefield[0].name, !!s.playerBattlefield[0].tapped, s.playerHand.map(c => c.name).sort(), s.playerGraveyard.length, s.pendingDiscardRequest.count, s.pendingDiscardRequest.thenMutations.map(m => m.type)],
+      [JACE, true, ['Island', 'Shock'], 4, 1, ['CONDITIONAL']], 'a card drawn, one to discard, and the condition waiting on it — Jace is still a creature');
+    await t.act("discard('Shock')");
+    await t.progress(`!s.stack.length&&!p&&!s.pendingDiscardRequest&&s.playerBattlefield.some(c=>c.name===${JSON.stringify(WALKER)})`, '547c: Jace returns');
+    s = await t.raw(); t.noFallback(s);
+    const walker = s.playerBattlefield[0];
+    assert.deepEqual([walker.name, walker.typeLine, walker.counters, walker.transformFaceIndex, walker.enteredAt !== jace.enteredAt, !!walker.tapped, s.playerGraveyard.length, s.playerHand.map(c => c.name), s.playerExile.length],
+      [WALKER, 'Legendary Planeswalker — Jace', { loyalty: 5 }, 1, true, false, 5, ['Island'], 0], 'the discarded Shock is the fifth card: Jace returns as Jace, Telepath Unbound, a new object with loyalty 5');
+    console.log("PASS 547c: Jace, Vryn's Prodigy — the human taps Jace with four cards in their graveyard, draws and is asked to discard; the Shock they choose is the fifth card there, and Jace is exiled and returns as Jace, Telepath Unbound with loyalty 5.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

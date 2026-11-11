@@ -143,7 +143,8 @@ const modalTargetSpec = (ability, sourceCard) => {
 
 // EDHREC cluster 469 — and Jace, the Mind Sculptor's −12, a player-aimed library exile.
 export const playerMillTargetSpec = ability => ability?.effects?.length === 1 &&
-  ['millPlayer', 'exileLibraryShuffleHand'].includes(ability.effects[0].kind)
+  // EDHREC cluster 547 — and Nicol Bolas, the Arisen's −12, all but the bottom card.
+  ['millPlayer', 'exileLibraryShuffleHand', 'exileLibraryAllButBottom'].includes(ability.effects[0].kind)
   // EDHREC cluster 149 — "target opponent mills …" (Overture).
   ? {zone:'players',hint:ability.effects[0].target==='opponent'?'opponent':'player',
     ...(ability.effects[0].target==='opponent'?{opponentOnly:true}:{}),legal:()=>false} : null;
@@ -358,6 +359,11 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='sacrificeGate'&&ability.effects[0].targeted&&triggerTargetSpec(ability)
     ?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
   randomDiscardSpec(ability) || playerTokenTarget(ability) || chosenManaPlayerSpec(ability) || offeredDrawPlayerSpec(ability) || searchPlayerSpec(ability) ||
+  // EDHREC cluster 547 — the opponent, or their creature or planeswalker, a
+  // returning Aura is put onto (Accursed Witch, Radiant Grace, Vengeful
+  // Strangler): aimed as the death trigger goes on the stack.
+  (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='returnSelfTransformedAttached'&&triggerTargetSpec(ability)
+    ?{...triggerTargetSpec(ability),...(ability.effects[0].player?{}:{zone:'battlefield'}),sourceCard}:null) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   // EDHREC cluster 400 — Star Athlete's target permanent, aimed as the trigger goes on the stack.
   // EDHREC cluster 402 — and a target player (Rakdos, Patron of Chaos; Indulgent Tormentor).

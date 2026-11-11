@@ -66,7 +66,7 @@ import {orderSimultaneousTriggers} from './simultaneousTriggers';
 export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import {upkeepPaymentTriggersFor} from './upkeepPayments';
-import { departureTriggersFor, upkeepDepartureTriggersFor, endCombatDepartureTriggersFor, deathLossTriggersFor, combatHitPrepareTriggersFor } from './delayedDepartures';
+import { departureTriggersFor, upkeepDepartureTriggersFor, endCombatDepartureTriggersFor, deathLossTriggersFor, combatHitPrepareTriggersFor, deathReturnTransformedTriggersFor } from './delayedDepartures';
 import { extraTurnLossTriggersFor } from './extraTurns';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
 import {ringTriggersFor} from './theRing';
@@ -165,7 +165,9 @@ const hasSelfTrigger = (card, verb) => {
     // EDHREC cluster 278 — and "this Class" (Fighter Class, Bandit's Talent),
     // "this Siege" (Invasion of Ikoria) and "this Spacecraft": their entry
     // triggers never fired.
-    `\\bwhen(?:ever)?\\s+(?:${names}|this\\s+(?:creature|card|artifact|enchantment|aura|equipment|permanent|land|spell|vehicle|token|class|siege|spacecraft))\\s+${verb}\\b`, 'i');
+    // EDHREC cluster 547 — "When this creature dies THIS TURN, …" (Golden
+    // Guardian) is the delayed trigger its own ability creates, not a printed one.
+    `\\bwhen(?:ever)?\\s+(?:${names}|this\\s+(?:creature|card|artifact|enchantment|aura|equipment|permanent|land|spell|vehicle|token|class|siege|spacecraft))\\s+${verb}\\b(?!\\s+this\\s+turn\\b)`, 'i');
   return self.test(text);
 };
 const hasSelfEtbTrigger = (card) => hasSelfTrigger(card, 'enters');
@@ -195,6 +197,11 @@ const observesEtb = (listener, listenerController, event, state) => {
   if (compileAbilities(listener).some(a => a.entrySelfOrType || a.entrySelfOrTypeAny || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard)) return matchTriggeredAbilities(listener, 'etb', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state, ...event.payload
   }).some(a => a.entrySelfOrType || a.entrySelfOrTypeAny || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard);
+  // EDHREC cluster 547 — Grist, Voracious Larva's "if it entered from your
+  // graveyard or you cast it from your graveyard" reads the entry's `from`.
+  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'subjectFromYourGraveyard')) return matchTriggeredAbilities(listener, 'etb', {
+    controller: listenerController, subjectController: event.controller, subject: event.subject, state, ...event.payload
+  }).length > 0;
   if (compileAbilities(listener).some(a => a.interveningIf)) return matchTriggeredAbilities(listener, 'etb', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state
   }).length > 0;
@@ -368,13 +375,13 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     state = { ...state, permanentLeftThisTurn: { ...(state.permanentLeftThisTurn || {}), [controller]: true } };
   state = rememberTappedSource(rememberAttachmentDeparture(state, card, controller),card);
   // EDHREC cluster 529 — and The Deck of Many Things' watch on the creature it put there.
-  if(card.permanentActivatedAbilities?.length||card.tempActivatedAbilities?.length||card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer||card.chosenCardName||card.tempKeywordGrants?.length||card.diesOwnerLoses){
+  if(card.permanentActivatedAbilities?.length||card.tempActivatedAbilities?.length||card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer||card.chosenCardName||card.tempKeywordGrants?.length||card.diesOwnerLoses||card.diesReturnsTransformed){
     state={...state};
     for(const side of seatsOf(state))for(const zone of ['Hand','Graveyard','Exile','Library','CommandZone']){
       const key=zoneKey(side,zone);
       const cleanCard=c=>{
         if(c.instanceId!==card.instanceId)return c;
-        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.tempActivatedAbilities;delete clean.permanentActivatedAbilities;delete clean.damageGrantedAbilities;delete clean.chosenPlayer;delete clean.chosenCardName;delete clean.tempKeywordGrants;delete clean.diesOwnerLoses;return clean;
+        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.tempActivatedAbilities;delete clean.permanentActivatedAbilities;delete clean.damageGrantedAbilities;delete clean.chosenPlayer;delete clean.chosenCardName;delete clean.tempKeywordGrants;delete clean.diesOwnerLoses;delete clean.diesReturnsTransformed;return clean;
       };
       if(Array.isArray(state[key]))state[key]=state[key].map(cleanCard);
       else if(state[key]?.instanceId===card.instanceId)state[key]=cleanCard(state[key]);
@@ -716,7 +723,9 @@ const deathQualifiersHold = (condition, subject) => {
   const counters = normalizeCounters(subject);
   if (/\bwithout flying\b/.test(condition) && (hasKeyword(subject, 'flying') || counters.flying > 0)) return false;
   if (/\bwith an? -1\/-1 counter on it\b/.test(condition) && !(counters['-1/-1'] > 0)) return false;
-  const noun = condition.match(/^when(?:ever)?\s+(?:another|a|an)\s+(?:nontoken\s+)?([a-z]+?)(?:e?s)?\s+(?:creature\s+)?(?:you control|an opponent controls|you own|dies)\b/);
+  // EDHREC cluster 547 — and the batch wording's subtype: "one or more other
+  // Cats you control die" (Ajani, Nacatl Pariah) is a Cat's death, no other's.
+  const noun = condition.match(/^when(?:ever)?\s+(?:another|a|an|one or more(?: other)?)\s+(?:nontoken\s+)?([a-z]+?)(?:e?s)?\s+(?:creature\s+)?(?:you control|an opponent controls|you own|dies?)\b/);
   creatureTypeWords ||= new Set(CREATURE_TYPES.map(t => String(t).toLowerCase()));
   if (noun && creatureTypeWords.has(noun[1]) && !subject.lastKnownChangeling && !hasKeyword(subject, 'changeling') &&
       !new RegExp(`\\b${noun[1]}s?\\b`, 'i').test(subject.lastKnownTypeLine || subject.typeLine || '')) return false;
@@ -823,6 +832,9 @@ const observesCast = (listener, listenerController, event, state = null) => {
       // EDHREC cluster 531 — or "from your hand" (Sunbird's Invocation), and
       // "a legendary spell" (Jodah, the Unifier).
       /\bspells? from (?:exile|your graveyard|a graveyard|anywhere other than|your hand|their hand)\b/i.test(a.trigger || '') ||
+      // EDHREC cluster 547 — and whose turn it is ("… during your turn", Ral,
+      // Monsoon Mage): a cast in another player's turn stacks nothing.
+      (a.kind === 'triggered' && /\bspell during (?:your turn|an opponent['’]s turn|each opponent['’]s turn)$/i.test(a.trigger || '')) ||
       LEGENDARY_CAST_RE.test(a.trigger || ''))) {
     return matchTriggeredAbilities(listener, 'cast', { controller: listenerController, subjectController: event.controller,
       subject: event.subject, state, ...(event.payload || {}) }).length > 0;
@@ -1620,7 +1632,9 @@ export const EVENT_CATALOG = {
           // EDHREC cluster 538 — champion's entry half (engine/champion.js).
           a.effects?.[0]?.kind==='champion' ||
           // EDHREC cluster 223 — soulbond's reminder says "when either of them enters".
-          (a.keyword==='soulbond' && a.effects?.[0]?.mode==='self') || a.entrySelfOrType || a.entrySelfOrTypeAny || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
+          (a.keyword==='soulbond' && a.effects?.[0]?.mode==='self') || a.entrySelfOrType || a.entrySelfOrTypeAny || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard ||
+          // EDHREC cluster 547 — "Whenever Grist or another creature you control enters, if it entered from your graveyard …": its own entry too.
+          a.interveningIf?.kind==='subjectFromYourGraveyard'),
     observes: observesEtb,
     idSuffix: '_trigger',
     stackName: (card) => `${card.name} ETB Trigger`,
@@ -1719,7 +1733,9 @@ export const EVENT_CATALOG = {
   draw: {
     mode: 'observed',
     // EDHREC cluster 239 — and Wiretapping's first draw of its controller's draw step.
-    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? (?:a card|their second card each turn|their second card during their turn|your (?:second|third|fourth|fifth) card each turn|your first card during each of your draw steps)/i],
+    // EDHREC cluster 547 — and "When you draw your third card in a turn" (Tamiyo, Inquisitive Student).
+    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? (?:a card|their second card each turn|their second card during their turn|your (?:second|third|fourth|fifth) card each turn|your first card during each of your draw steps)/i,
+      /\bwhen you draw your (?:second|third|fourth|fifth) card in a turn\b/i],
     observes: observesDraw,
     idSuffix: '_draw',
     stackName: (card) => `${card.name} Draw Trigger`,
@@ -1850,7 +1866,8 @@ export const EVENT_CATALOG = {
   sacrificed: {
     mode:'observed',forceStack:true,checkSubject:true,
     patterns:[/whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)/i,/whenever you create or sacrifice a token/i,/whenever an opponent sacrifices a nontoken permanent or discards a permanent card/i],
-    selfMatches:(card,event)=>!event ? /whenever (?:you|a player|an opponent) sacrifices?|whenever you create or sacrifice/i.test(card.rulesText||'')
+    // EDHREC cluster 547 — and "When you sacrifice this creature" (Biolume Egg).
+    selfMatches:(card,event)=>!event ? /whenever (?:you|a player|an opponent) sacrifices?|whenever you create or sacrifice|when you sacrifice this creature/i.test(card.rulesText||'')
       : matchTriggeredAbilities(card,'sacrificed',{controller:event.controller,subjectController:event.controller,subject:card}).length>0,
     observes:(card,controller,event)=>matchTriggeredAbilities(card,'sacrificed',{controller,subjectController:event?.controller,subject:event?.subject}).length>0,
     idSuffix:'_sacrificed',stackName:card=>`${card.name} Sacrifice Trigger`,fallbackRules:card=>card.rulesText,
@@ -1948,6 +1965,18 @@ export const EVENT_CATALOG = {
     stackName: (card) => `${card.name} Beginning of Combat Trigger`,
     fallbackRules: (card) => card.rulesText || `beginning of combat trigger of ${card.name}.`,
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} beginning-of-combat trigger(s) pushed onto the Stack.`
+  },
+  // EDHREC cluster 547 — "At end of combat, …" (Kytheon, Hero of Akros): the
+  // active player's permanents, and only a trigger the compiler reads whole —
+  // an unread one stays as silent as it was, never a phantom for the enactor.
+  endCombat: {
+    mode: 'scan', forceStack: true,
+    matches: card => compileAbilities(card).some(a => a.kind === 'triggered' && /^at end of combat$/i.test(a.trigger || '') &&
+      (a.effects || []).length > 0 && a.effects.every(e => e.kind !== 'unparsed')),
+    idSuffix: '_trigger',
+    stackName: card => `${card.name} End of Combat Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: names => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} end-of-combat trigger(s) pushed onto the Stack.`
   },
   firstMain: {
     mode: 'scan',
@@ -2973,7 +3002,8 @@ const emitEventCore = (state, event, ctx = {}) => {
       Array.from({length:1+extraTriggerTimes(powerState,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.dies,stackName:c=>`${c.name} — ${grant.sourceName}`},event.subject,event.controller,event,deathReturnGrantAbility(grant,index)))):[];
   // EDHREC cluster 529 — "When that creature dies, its owner loses the game" (The Deck of Many Things).
-  const deathLosses=leftGameEvent(event)?[]:deathLossTriggersFor(state,event,generateInstanceId);
+  // EDHREC cluster 547 — "When this creature dies this turn, return it … transformed" (Golden Guardian).
+  const deathLosses=leftGameEvent(event)?[]:[...deathLossTriggersFor(state,event,generateInstanceId),...deathReturnTransformedTriggersFor(state,event,generateInstanceId)];
   // EDHREC cluster 546 — "Whenever that creature deals combat damage to a player this combat, …" (Stensian Sanguinist).
   const combatHitPrepares=combatHitPrepareTriggersFor(state,event,generateInstanceId);
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);

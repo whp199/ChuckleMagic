@@ -144,6 +144,8 @@ const EVENT_PATTERNS = [
   [/^whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue|Food|Treasure|Blood)$/i,'sacrificed'],
   // EDHREC cluster 367 — a card type (Baloth Prime's land, Riveteers Ascendancy's creature).
   [/^whenever you sacrifice (?:a|an) (?:land|creature|artifact|enchantment)$/i,'sacrificed'],
+  // EDHREC cluster 547 — "When you sacrifice this creature" (Biolume Egg): its own sacrifice.
+  [/^when you sacrifice this creature$/i,'sacrificed'],
   [/^whenever you create a token$/i,'tokenCreated'],
   // EDHREC cluster 378 — Staff of the Storyteller: once for each batch with a
   // creature token in it; Matoya, Archon Elder's scry or surveil; Ezuri,
@@ -267,6 +269,9 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 161 — and "whenever you draw your second card each turn"
   // (Homunculus Horde, Alandra, Jolrael).
   [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) (?:a card|their second card each turn|their second card during their turn|your (?:second|third|fourth|fifth) card each turn)/i, 'draw'],
+  // EDHREC cluster 547 — "When you draw your third card in a turn" (Tamiyo,
+  // Inquisitive Student): the same event, the ordinal read off its payload.
+  [/^when you draw your (?:second|third|fourth|fifth) card in a turn$/i, 'draw'],
   [/\bwhen(?:ever)? (?:you|an opponent|each opponent|a player|another player) loses? life\b/i, 'lifeLost'],
   // EDHREC — the gain's mirror (Sanguine Bond, Vito, Enduring Tenacity,
   // Ajani's Pridemate). Beside lifeLost for the same reason: the sentence
@@ -289,6 +294,9 @@ const EVENT_PATTERNS = [
   [/at the beginning of [^,]*?(?:postcombat|second) main phase/i, 'secondMain'],
   [/at the beginning of [^,]*?draw step/i, 'drawStep'],   // 0.8.0 S7
   [/at the beginning of (?:each )?combat\b/i, 'beginCombat'],
+  // EDHREC cluster 547 — "At end of combat" (Kytheon, Hero of Akros): the end
+  // of combat step's own event.
+  [/^at end of combat$/i, 'endCombat'],
   [/at the beginning of [^,]*?end step/i, 'endStep'],
   // 0.6.2 audit — the BATCH form first: "whenever one or more creatures you
   // control deal combat damage to a player" is one trigger for the whole
@@ -733,6 +741,23 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.sourceCard;
     return !!live&&(ability.interveningIf.kind==='sourceRenowned')===!!live.renowned;
   }
+  // EDHREC cluster 547 — Kytheon, Hero of Akros: "if Kytheon and at least two
+  // other creatures attacked this combat" — the combat's own list of
+  // attackers (attackers.js), this object among them.
+  if(ability.interveningIf.kind==='attackedThisCombatWith'){
+    const ledger=ctx.state?.attackedThisCombat,source=ctx.sourceCard;
+    if(!ledger||!source||ledger.ordinal!==(ctx.state.combatOrdinal||1))return false;
+    const own=r=>r.cardId===source.instanceId&&r.enteredAt===(source.enteredAt??null);
+    return ledger.refs.some(own)&&ledger.refs.filter(r=>!own(r)).length>=ability.interveningIf.others;
+  }
+  // EDHREC cluster 547 — Grist, Voracious Larva: "if it entered from your
+  // graveyard or you cast it from your graveyard" — the creature that entered:
+  // where the entry event says it came from, or its cast stamp.
+  if(ability.interveningIf.kind==='subjectFromYourGraveyard'){
+    const from=ctx.from??ctx.payload?.from,entered=ctx.subject;
+    return !!ctx.controller&&(from?.zone==='Graveyard'&&from.seat===ctx.controller||
+      !!entered?.wasCast&&entered.castFromZone==='graveyard'&&(entered.owner??ctx.controller)===ctx.controller);
+  }
   // EDHREC cluster 397 — "if you cast it from your hand" (Wakening Sun's Avatar): the entering object's cast stamp.
   if(ability.interveningIf.kind==='castFromHand'){
     const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.subject||ctx.sourceCard;
@@ -1107,6 +1132,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if(eventType==='proliferated')return /^whenever you proliferate$/i.test(ability.trigger||'')&&subjectController===controller;
   // EDHREC cluster 542 — the untap step's count is its controller's own.
   if(eventType==='untapStepUntaps')return /^whenever you untap one or more permanents during your untap step$/i.test(ability.trigger||'')&&subjectController===controller;
+  // EDHREC cluster 547 — "When you sacrifice this creature" (Biolume Egg):
+  // the permanent itself, sacrificed by the player who controls the trigger.
+  if(eventType==='sacrificed'&&/^when you sacrifice this creature$/i.test(ability.trigger||''))
+    return !!subject&&!!card&&subject.instanceId===card.instanceId&&!!subjectController&&controller===subjectController;
   if(['sacrificed','tokenCreated'].includes(eventType)){
     const compound=/^whenever you create or sacrifice a token$/i.test(ability.trigger);
     // EDHREC cluster 165 — Tergrid's sacrifice half ("an opponent sacrifices
@@ -1564,6 +1593,11 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // the first type word alone refused every instant.
   const castTypes = eventType === 'cast' ? castTypeListOf(ability.trigger) : null;
   if (castTypes && subject && !castTypes.some(t => new RegExp(`\\b${t}\\b`).test(typeOf(subject, ctx.state)))) return false;
+  // EDHREC cluster 547 — and one naming a single spell type the subject-type
+  // gate does not know ("an instant spell from your hand", Ojer Pakpatiq):
+  // a sorcery or a creature spell is no match.
+  { const one = eventType === 'cast' && !castTypes ? /\bcasts? an? (instant|sorcery) spell\b/i.exec(ability.trigger || '') : null;
+    if (one && subject && !new RegExp(`\\b${one[1].toLowerCase()}\\b`).test(typeOf(subject, ctx.state))) return false; }
   const wantType = castTypes ? null : subjectTypeOf(ability.trigger);
   if (wantType && subject && !(ability.interveningIf?.kind==='departedCounters'?lower(subject.lastKnownTypeLine||typeOf(subject,ctx.state)):typeOf(subject,ctx.state)).includes(wantType)) return false;
   // EDHREC cluster 145 (review) — "a permanent spell": an artifact, creature,

@@ -90,7 +90,7 @@ import { resolveCombatDamageStep } from '../engine/combatDamage';
 import { finishBlockDeclarations } from '../engine/combatDeclarations';
 import { finishResolutionCast } from '../engine/resolutionCast';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, compileIntervention, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
-import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield,completeAsEntersChoice} from '../engine/mutations';
+import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, shedForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield,completeAsEntersChoice} from '../engine/mutations';
 import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers,emitDiscardBatch } from '../engine/events';
 import {orderNewControllerTriggers} from '../engine/triggerOrder';
 import {enterPlayedLand} from '../engine/landPlay';
@@ -7171,6 +7171,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           sacrificeMutations.push({ type: 'CHANGE_LIFE', target: 'player', amount: -t.pain, isDamage: true,
             sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: 'player' });
         });
+        // EDHREC cluster 547 — and the counter a mana ability removes from
+        // its source (Temple of Cyclical Time), with the mana it made.
+        payment.tapPlan.filter(t => t.shed).forEach(t => {
+          sacrificeMutations.push({ type: 'REMOVE_COUNTER', cardId: t.instanceId, counterType: t.shed, amount: 1 });
+        });
         // 0.8.2 S14 — life paid for Phyrexian mana (paid, not damage).
         if (payment.lifePaid > 0) {
           logs.push(`[Mana] PLAYER pays ${payment.lifePaid} life for Phyrexian mana.`);
@@ -10050,8 +10055,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         manaNote = ' (refunded its floated mana)';
       }
 
+      // EDHREC cluster 547 — the counter a floated colour's mana ability
+      // removes from its source ("{T}: Add {U}. Remove a time counter from
+      // this land.", Temple of Cyclical Time): removed at the tap, stamped on
+      // the float, and put back when the tap is taken back with its mana.
+      const floatedNow = newFloatingFrom && isNowTapped ? MANA_COLORS.find(color => (newFloatingFrom[color] || 0) > 0) : null;
+      const shedKind = floatedNow ? shedForFloatedColor(production?.options, floatedNow) : null;
+      const shedNow = shedKind && (normalizeCounters(card)[shedKind] || 0) > 0 ? shedKind : null;
+      const shedBack = !isNowTapped && card.floatingFrom && card.floatingShed ? card.floatingShed : null;
+      if (shedBack) manaNote += ` (its ${shedBack} counter is put back)`;
+
       const updatedField = prev[fieldKey].map(c =>
-        c.instanceId === cardId ? { ...c, tapped: isNowTapped, floatingFrom: newFloatingFrom || undefined } : c
+        c.instanceId === cardId ? { ...c, tapped: isNowTapped, floatingFrom: newFloatingFrom || undefined,
+          ...(shedBack ? { counters: { ...normalizeCounters(c), [shedBack]: (normalizeCounters(c)[shedBack] || 0) + 1 } } : {}),
+          floatingShed: shedNow || undefined } : c
       );
 
       let next = {
@@ -10073,6 +10090,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             sourceCard: { name: card.name, typeLine: card.typeLine || '', instanceId: card.instanceId }, sourceSide: side }],
           side, { tokensData });
       }
+      if (shedNow) return stackPendingTappedTriggers(applyMutations(next,
+        [{ type: 'REMOVE_COUNTER', cardId: card.instanceId, counterType: shedNow, amount: 1 }], side, { tokensData }));
       return stackPendingTappedTriggers(next);
     });
   };

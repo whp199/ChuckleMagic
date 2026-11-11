@@ -19,8 +19,9 @@ export const departureReturnShape=ability=>{
   return {destination:'battlefield',control:'controller'};
  if(effect.kind==='returnDepartedSelf'&&!effect.transformed&&!effect.flipped&&OBSERVED_DEATH.test(trigger))
   return {destination:'battlefield',control:'owner',tapped:effect.tapped===true,...(effect.entryCounters?{entryCounters:effect.entryCounters}:{})};
+ // EDHREC cluster 547 — "… transformed under your control" (Harvest Hand): the trigger's controller.
  if(effect.kind==='returnDepartedSelf'&&/^when .+? dies$/i.test(trigger))
-  return {destination:'battlefield',control:'owner',tapped:effect.tapped===true,...(effect.transformed?{transformed:true}:{}),
+  return {destination:'battlefield',control:effect.underYourControl?'controller':'owner',tapped:effect.tapped===true,...(effect.transformed?{transformed:true}:{}),
    // EDHREC cluster 546 — Homura's "return it to the battlefield flipped".
    ...(effect.flipped?{flipped:true}:{}),
    // EDHREC cluster 142 — a granted return's counter and Treasure.

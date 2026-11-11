@@ -734,6 +734,13 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   let next = {
     ...working,
     ...(newlyAttacked.length?{attackedCreatureRefsThisTurn:[...previousAttackers,...newlyAttacked]}:{}),
+    // EDHREC cluster 547 — and the creatures that attacked in THIS combat
+    // (Kytheon, Hero of Akros: "if Kytheon and at least two other creatures
+    // attacked this combat"), kept by the combat's ordinal, so an additional
+    // combat starts its own list; gone with the turn.
+    ...(declared.length?{attackedThisCombat:{ordinal:working.combatOrdinal||1,refs:[
+      ...(working.attackedThisCombat?.ordinal===(working.combatOrdinal||1)?working.attackedThisCombat.refs:[]),
+      ...declared.map(d=>({cardId:d.card.instanceId,enteredAt:d.card.enteredAt??null}))]}}:{}),
     [fieldKey]: field,
     [poolKey]: pool,
     attackersDeclared: true,

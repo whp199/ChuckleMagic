@@ -1,9 +1,12 @@
 import { seatsOf, zoneKey, isEliminated, labelFor } from './seats';
 import { ownerOf } from './ownership';
 
+// EDHREC cluster 547 — or rebound this cast was given (Ojer Pakpatiq, Deepest
+// Epoch's "it gains rebound"): the stamp names the stack item it was put on,
+// so a later cast of the same card does not carry it.
 export const reboundsOnResolution = item => !!item && item.castFrom === 'hand' &&
   !item.card?.isCopy && !item.card?.isTrigger && !item.card?.isAbility &&
-  /^rebound\b/im.test(item.card?.rulesText || '');
+  (/^rebound\b/im.test(item.card?.rulesText || '') || (!!item.card?.grantedReboundCast && item.card.grantedReboundCast === item.instanceId));
 
 // Only successful resolution calls this. Countering and illegal-target
 // cleanup must not use rebound as an exile replacement.
@@ -11,7 +14,7 @@ export const exileForRebound = (state, card, controller, makeId) => {
   const reboundId = makeId('rebound');
   const key = zoneKey(ownerOf(card, controller), 'Exile');
   return { ...state,
-    [key]: [...(state[key] || []), { ...card, reboundId }],
+    [key]: [...(state[key] || []), (c => { const exiled = { ...c, reboundId }; delete exiled.grantedReboundCast; return exiled; })(card)],
     delayedRebound: [...(state.delayedRebound || []), {
       controller, cardId: card.instanceId, reboundId, sourceName: card.name
     }],

@@ -970,6 +970,8 @@ export const progressPhase = (state) => {
     // EDHREC cluster 543 — and one "until your next turn" ends as that player's turn begins (Tamiyo, Field Researcher's watch).
     if ((updatedState.emblems || []).some(e => e.until && e.until === nextActivePlayer)) updatedState.emblems = updatedState.emblems.filter(e => !(e.until && e.until === nextActivePlayer));
     delete updatedState.attackedCreatureRefsThisTurn;
+    // EDHREC cluster 547 — and the combat's own list of attackers (Kytheon, Hero of Akros).
+    delete updatedState.attackedThisCombat;
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)
     updatedState.extraEndSteps = 0;

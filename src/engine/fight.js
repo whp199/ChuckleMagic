@@ -164,11 +164,16 @@ export const resolveFightAbility = ({ state, item: rawItem, card, controller, ct
     return { handled: true, state: finish(state, item, controller, ctx, card, [],
       [`[Fizzle] "${card.name}" has no legal creature to fight and does nothing.`]) };
   }
+  // EDHREC cluster 547 — Golden Guardian's "When this creature dies this
+  // turn, return it … transformed under your control": the delayed trigger
+  // this resolution creates, a watch on that object for the turn.
+  const watch = card.ability?.effects?.[0]?.diesReturnTransformed && source
+    ? [{ type: 'WATCH_DEATH_RETURN_TRANSFORMED', cardId: source.card.instanceId, enteredAt: source.card.enteredAt ?? null, controller, sourceName: original.name }] : [];
   if (!source || !isCreatureNow(source.card, statics)) {
-    return { handled: true, state: finish(state, item, controller, ctx, card, [],
+    return { handled: true, state: finish(state, item, controller, ctx, card, watch,
       [`[Ability] "${original.name}" is no longer a creature on the battlefield — no damage is dealt (CR 701.12b).`]) };
   }
-  const mutations = fightMutations(state, source, target);
+  const mutations = [...watch, ...fightMutations(state, source, target)];
   return { handled: true, state: finish(state, item, controller, ctx, card, mutations,
     [`[Ability] "${original.name}" fights "${target.card.name}".`]) };
 };

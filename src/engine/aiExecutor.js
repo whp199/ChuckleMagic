@@ -86,7 +86,7 @@ import {
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { mayhemLandPlayable } from './mayhem';
-import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, isPermanentCard } from './mutations';
+import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, shedForFloatedColor, isPermanentCard } from './mutations';
 import { modalTargetSpecs, xBoundToTargetMv, xBoundTargetCard, manaAbilityChoices, manaAbilityRiderMutations, preferredManaColor } from './abilities';
 import {counterManaShape} from './counterMana';
 import {allocatedManaShape} from './allocatedMana';
@@ -276,6 +276,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
             updated = applyMutations({ ...updated, logHistory: [...currentLogs, `[Mana] "${land.name}" deals ${pain} damage to AI.`] },
               [{ type: 'CHANGE_LIFE', target: 'ai', amount: -pain, isDamage: true, sourceCard: { name: land.name, typeLine: land.typeLine || '', instanceId: land.instanceId }, sourceSide: 'ai' }],
               'ai', { tokensData });
+            logs.push(...updated.logHistory);
+            updated.logHistory = [];
+          }
+          // EDHREC cluster 547 — and the counter the mana ability removes (Temple of Cyclical Time).
+          const shed = shedForFloatedColor(production?.options, action.addMana);
+          if (shed) {
+            updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
+              [{ type: 'REMOVE_COUNTER', cardId: land.instanceId, counterType: shed, amount: 1 }], 'ai', { tokensData });
             logs.push(...updated.logHistory);
             updated.logHistory = [];
           }

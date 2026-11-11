@@ -83,6 +83,12 @@ const probeStateFor = (ability, baseState, source = null) => {
   if ((ability.activationZone === 'graveyard' || (ability.kind === 'triggered' && (ability.effects || []).some(e => e.kind === 'returnSelfFromGraveyard'))) && source) baseState = {
     ...baseState, playerGraveyard: [...baseState.playerGraveyard, source]
   };
+  // EDHREC cluster 547 — and a card returning, transformed, from the
+  // graveyard its death put it into (Accursed Witch, Radiant Grace, Vengeful
+  // Strangler), where the game finds it as the trigger resolves.
+  if (source && (ability?.effects || []).some(e => e.kind === 'returnSelfTransformedAttached')) baseState = {
+    ...baseState, playerGraveyard: [...baseState.playerGraveyard, source]
+  };
   // EDHREC cluster 119 — Station charges the permanent it was activated on,
   // which is on the battlefield whenever the game activates it.
   if (ability.keyword === 'station' && source) baseState = {
@@ -1388,6 +1394,10 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     // this run once the GAME hands it what it needs", exactly as probeTargetFor
     // supplies a target and probeStateFor supplies a board.
     if(engine.mutations?.chosenTypeEntryCounterOf?.(clauseCard(a)))return {text,served:true,by:'entersWith'};
+    // EDHREC cluster 547 — a planeswalker's "enters with an additional loyalty
+    // counter … for each instant and sorcery spell you've cast this turn"
+    // (Ral, Leyline Prodigy): seeded by seedSpellLoyalty as it enters.
+    if(engine.mutations?.spellLoyaltyEntryOf?.(clauseCard(a)))return {text,served:true,by:'entersWith'};
     // EDHREC cluster 537 — "If this creature was kicked[ with its {A}
     // kicker], it enters with …": seeded by seedKickedEntry for a cast that
     // paid a kicker the card prints; an ability it enters with in quotation
@@ -1766,12 +1776,21 @@ export const classifyPerAbility = (card, engine) => {
   // behind an unread activation condition, reaches nothing.
   // EDHREC cluster 541 — or an Aura's return as its back face when its creature dies (Journey to Eternity).
   // EDHREC cluster 545 — or craft's return, transformed, of the card its cost exiled.
-  const transformsSelf=e=>e?.kind==='transformSelf'||(['returnDepartedSelf','exileReturnSelf'].includes(e?.kind)&&e.transformed)||e?.kind==='returnHostThenSelfTransformed'||e?.kind==='craft'||
+  // EDHREC cluster 547 — or its own delayed return with its back face up
+  // (Loyal Cathar's death, Biolume Egg's sacrifice).
+  // …or its exile at end of combat and return (Conqueror's Galleon).
+  // …or the delayed return its own fight sets up for the turn (Golden Guardian).
+  const transformsSelf=e=>e?.kind==='transformSelf'||(['returnDepartedSelf','exileReturnSelf','returnSubjectNextEndStep','exileReturnSelfEndCombat'].includes(e?.kind)&&e.transformed)||(e?.kind==='fight'&&e.diesReturnTransformed)||e?.kind==='returnSelfTransformedAttached'||e?.kind==='returnHostThenSelfTransformed'||e?.kind==='craft'||
     (['ifYouDo','conditional'].includes(e?.kind)&&(e.then||[]).some(transformsSelf));
   const fronts=abilitiesOf(card,engine);
+  // EDHREC cluster 547 — or a spell that puts itself onto the battlefield
+  // transformed when cast from a graveyard (Esper Origins), where a served
+  // row of the card casts it from there (its flashback).
+  const graveyardTurnover=fronts.some((a,k)=>a.kind==='spell'&&(a.effects||[]).some(e=>e?.kind==='graveyardCastTurnover')&&front.rows[k]?.served)&&
+    fronts.some((a,k)=>a.keyword==='flashback'&&front.rows[k]?.served);
   // EDHREC cluster 222 — or cast from the graveyard as the back face (disturb).
   // EDHREC cluster 546 — or a mode of a front triggered ability (Henrika Domnathi's "Transform Henrika.").
-  const reachesBack=!!engine.transform?.canTransform(card)&&(fronts.some((a,k)=>
+  const reachesBack=!!engine.transform?.canTransform(card)&&(graveyardTurnover||fronts.some((a,k)=>
     ['activated','triggered'].includes(a.kind)&&((a.effects||[]).some(transformsSelf)||(a.modes||[]).some(mode=>(mode.effects||[]).some(transformsSelf)))&&front.rows[k]?.served)||!!engine.disturb?.disturbCostText?.(card)||
     // EDHREC cluster 260 — or cast from the hand converted (More Than Meets the Eye).
     !!engine.convert?.mtmteCostOf?.(card)||

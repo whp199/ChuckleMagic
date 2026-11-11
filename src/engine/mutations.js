@@ -643,6 +643,24 @@ export const seedKickedEntry = (card, state, side) => {
   return next;
 };
 
+/**
+ * EDHREC cluster 547 — Ral, Leyline Prodigy: "Ral enters with an additional
+ * loyalty counter on him for each instant and sorcery spell you've cast this
+ * turn." (CR 614.1c): on top of his starting loyalty, read off the turn's
+ * cast ledger of the player he enters under — the spell whose cast flipped
+ * him counted. In the seeding chain, so the CR 614.1c pass still sees them.
+ */
+const SPELL_LOYALTY_ENTRY_RE = /^.+? enters with an additional loyalty counter on (?:him|her|it|them) for each instant and sorcery spell you['’]ve cast this turn\.?$/i;
+/** The report's question of one such line: is it the entry the seeder reads? */
+export const spellLoyaltyEntryOf = card => /\bplaneswalker\b/i.test(String(card?.typeLine || '')) &&
+  String(card?.rulesText || '').split('\n').some(line => SPELL_LOYALTY_ENTRY_RE.test(line.trim()));
+export const seedSpellLoyalty = (card, state, side) => {
+  if (!spellLoyaltyEntryOf(card)) return card;
+  const n = Number(state?.spellsCastThisTurn?.[asSeat(side, 'ai')]?.instantSorcery) || 0;
+  if (n <= 0) return card;
+  return { ...card, counters: { ...normalizeCounters(card), loyalty: (normalizeCounters(card).loyalty || 0) + n } };
+};
+
 // EDHREC cluster 250 — bloodthirst (engine/bloodthirst.js): its counters as
 // it enters, off the turn's damage ledger; a granted one (Bloodlord of
 // Vaasgoth's stamp on the spell) is spent by this entry (stampEntering).
@@ -1191,8 +1209,12 @@ export const stampEntering = (state, card, controller, {
   }
   const first=entryChoice?.kind==='chapter'?Number(asEntersAnswer||defaultAsEntersAnswer(state,controller,entryChoice)):1;
   // EDHREC cluster 544 — and a battle with its printed defense (CR 310.4b).
+  // EDHREC cluster 547 — …and the loyalty a planeswalker's own entry line adds
+  // to its starting loyalty (Ral, Leyline Prodigy), once that is on it.
+  const freshLoyalty = card?.counters?.loyalty === undefined;
   let cardToInsert = withFirstLoreCounter(withStartingDefense(withStartingLoyalty(
     seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedKickedEntry(seedEnterCounters(card), state, controller), state, controller), state, controller), state, controller))),first);
+  if (freshLoyalty) cardToInsert = seedSpellLoyalty(cardToInsert, state, controller);
   // EDHREC cluster 389 — Solemnity: an artifact, creature, enchantment or land
   // enters with no counters (a planeswalker keeps its loyalty).
   if (Object.values(normalizeCounters(cardToInsert)).some(n => Number(n) > 0) && permanentCounterLock(state, cardToInsert)) {
@@ -2818,6 +2840,20 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if(!hit||hit.card.phasedOut||(hit.card.enteredAt??null)!==(mut.enteredAt??null)){
             logs.push(`[Return] "${hit?.card.name||'That permanent'}" is no longer the same object — nothing is exiled.`);break;
           }
+          // EDHREC cluster 547 — "you may exile Ral. If you do, return him …
+          // transformed" (Ral, Monsoon Mage, once the flip is won): a human
+          // answers (the 'acceptOffer' resumer, the rest of the batch parked
+          // behind it); an engine seat takes it.
+          const offered=asSeat(controller,'ai');
+          if(mut.optional&&mut.accepted===undefined&&seatIsHuman(updated,offered)&&!updated.pendingCardPick&&!updated.pendingResolutionChoice&&!updated.pendingAsEntersChoice){
+            const front=String(hit.card.name).split(' // ')[0],other=mut.transformed?transformFace(hit.card,1):null;
+            updated.pendingResolutionChoice={type:'resolutionChoice',kind:'options',controller:offered,who:offered,audience:offered,sourceCardName:hit.card.name,
+              choiceLabel:'Exile and return?',choiceNote:`"${front}": you may exile it, then return it to the battlefield${other?` transformed into "${other.name}"`:''}.`,
+              labels:[other?`Return as ${other.name}`:'Exile and return it','Leave it'],min:1,max:1,resumeKey:'acceptOffer',remainingSeats:[],answers:[],
+              payload:{controller:offered,mutation:{...mut},continuations:[],previousStack:state.stack||[],sourceName:hit.card.name}};
+            break;
+          }
+          if(mut.accepted===false){logs.push(`"${hit.card.name}" stays on the battlefield.`);break;}
           // Both moves hold their triggers back, so the leave and the entry
           // (a Saga's chapter I) are ordered and announced together after.
           const deferred={...ctx,resolvingCard:null,deferStateBasedActions:true,deferTriggerAnnouncement:true,forceStackTriggers:true};
@@ -2826,6 +2862,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const landed=seatsOf(next).some(seat=>(next[zoneKey(seat,'Exile')]||[]).some(c=>c.instanceId===mut.cardId));
           if(landed)next=applyMutations(next,[{type:'MOVE_CARD',cardId:mut.cardId,to:'battlefield',transformed:!!mut.transformed,
             ...(mut.controller?{controller:mut.controller}:{})}],controller,deferred);
+          // EDHREC cluster 547 — "If you do, …" (Liliana, Heretical Healer's
+          // Zombie): only once the card is back on the battlefield.
+          if(mut.then?.length&&landed&&findPermanent(next,mut.cardId))next=applyMutations(next,mut.then,controller,deferred);
           const ordered=orderSimultaneousTriggers(next,before);
           next=ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,before);
           logs.push(...next.logHistory);updated={...next,logHistory:[]};break;
@@ -3527,6 +3566,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ...(mut.attachedTo ? { attachedTo: mut.attachedTo } : {}),
             // EDHREC cluster 367 — Marchesa's "under your control".
             ...(mut.underYourControl ? { underYourControl: true } : {}),
+            // EDHREC cluster 547 — with its back face up (Loyal Cathar, Biolume Egg).
+            ...(mut.transformed ? { transformed: true } : {}),
             // EDHREC cluster 400 — Phelia's counter when the card comes back under its controller.
             ...(mut.sourceCounters ? { sourceCounters: { ...mut.sourceCounters } } : {}) }];
           logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'It'} returns at the beginning of the next end step.`);
@@ -7328,6 +7369,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`"${hit.card.name}": whenever it deals combat damage to a player this combat, "${String(watch.sourceName).split(' // ')[0]}" becomes prepared.`);
           break;
         }
+        // EDHREC cluster 547 — "When this creature dies this turn, return it
+        // to the battlefield transformed under your control." (Golden
+        // Guardian): the watch on that object for this turn (events.js stacks
+        // the delayed trigger when it dies and drops the stamp when it leaves).
+        case 'WATCH_DEATH_RETURN_TRANSFORMED': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || hit.card.phasedOut || (hit.card.enteredAt ?? null) !== (mut.enteredAt ?? null)) break;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated = { ...updated, [key]: updated[key].map(c => c !== hit.card ? c
+            : { ...c, diesReturnsTransformed: { controller: asSeat(mut.controller || controller, 'ai'), turn: turnOrdinal(updated), sourceName: mut.sourceName || 'The ability' } }) };
+          logs.push(`"${hit.card.name}": when it dies this turn, it returns transformed${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         case 'WATCH_DEATH_LOSS': {
           const hit = findPermanent(updated, mut.cardId);
           if (!hit || hit.card.phasedOut) break;
@@ -7335,6 +7389,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           updated = { ...updated, [key]: updated[key].map(c => c !== hit.card ? c
             : { ...c, diesOwnerLoses: { controller: asSeat(mut.controller || controller, 'ai'), owner, sourceName: mut.sourceName || 'The ability' } }) };
           logs.push(`"${hit.card.name}": when it dies, ${labelFor(owner)} loses the game${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
+        // EDHREC cluster 547 — "it gains rebound" (Ojer Pakpatiq, Deepest
+        // Epoch): the spell on the stack is stamped for THIS cast; it is exiled
+        // as it resolves and its controller may cast it at their next upkeep
+        // (engine/rebound.js). A spell that has left the stack gains nothing.
+        case 'GRANT_SPELL_REBOUND': {
+          const at = (updated.stack || []).findIndex(i => i.instanceId === mut.stackId && !i.card?.isCopy);
+          if (at === -1) break;
+          const item = updated.stack[at];
+          updated = { ...updated, stack: updated.stack.map((i, idx) => idx === at ? { ...i, card: { ...i.card, grantedReboundCast: i.instanceId } } : i) };
+          logs.push(`"${item.card.name}" gains rebound${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
         case 'SCHEDULE_DELAYED_DEPARTURE': {
@@ -7352,6 +7418,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // EDHREC cluster 532 — Dragonhawk, Fate's Tempest.
             : mut.record.action === 'exiledWithBurn'
             ? `[Delayed] "${mut.record.sourceName}": at the beginning of ${labelFor(asSeat(mut.record.controller || controller, 'ai'))}'s next end step, it deals ${mut.record.amount} damage to each opponent for each of those cards still exiled.`
+            // EDHREC cluster 547 — Conqueror's Galleon.
+            : mut.record.action === 'exileReturnTransformed'
+            ? `[Delayed] "${mut.record.sourceName}" will be exiled at end of combat, then return transformed.`
             : `[Delayed] "${mut.record.sourceName || 'The card'}" returns to its owner's hand at the beginning of the next end step.`);
           break;
         }
@@ -9005,6 +9074,10 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   // tapped source whose chosen option carries it, through CHANGE_LIFE so the
   // damage-replacement layer sees it like any other damage.
   const pains = (tapPlan || []).filter(t => t.pain > 0);
+  // EDHREC cluster 547 — and the counter a mana ability removes from its own
+  // source as it resolves ("{T}: Add {U}. Remove a time counter from this
+  // land.", Temple of Cyclical Time): one per tapped source whose option carries it.
+  const sheds = (tapPlan || []).filter(t => t.shed);
   // Resume legacy serialized opponent-token riders. Newly produced mana
   // plans use the targeted tap trigger queued above.
   const opponents = opponentsOf(state, side);
@@ -9028,7 +9101,7 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   // 0.8.2 S14 — life paid for Phyrexian mana rides the payment, not the tap
   // plan; the caller hands it over on the context. Life PAID, not damage.
   const lifePaid = Number(ctx.lifePaid) || 0;
-  if (sacs.length === 0 && pains.length === 0 && riderMuts.length === 0 && lifePaid === 0) return stackPendingTappedTriggers(state,ctx);
+  if (sacs.length === 0 && pains.length === 0 && sheds.length === 0 && riderMuts.length === 0 && lifePaid === 0) return stackPendingTappedTriggers(state,ctx);
   const logs = [...(state.logHistory || [])];
   if (lifePaid > 0) logs.push(`[Mana] ${labelFor(side)} pays ${lifePaid} life for Phyrexian mana.`);
   if (sacs.length > 0) logs.push(`[Mana] ${labelFor(side)} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`);
@@ -9060,6 +9133,7 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
     ...sacs.map(t => ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: side, sacrifice:true })),
     ...pains.map(t => ({ type: 'CHANGE_LIFE', target: side, amount: -t.pain, isDamage: true,
       sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: side })),
+    ...sheds.map(t => ({ type: 'REMOVE_COUNTER', cardId: t.instanceId, counterType: t.shed, amount: 1 })),
     ...riderMuts,
     ...(lifePaid > 0 ? [{ type: 'CHANGE_LIFE', target: side, amount: -lifePaid }] : [])
   ], side, ctx);
@@ -9235,6 +9309,17 @@ export const painForFloatedColor = (options, color) => {
   const producing = (options || []).filter(o => !o.cost && !o.sacrifice && (o.bundle?.[color] || 0) > 0);
   if (producing.length === 0 || producing.some(o => !o.pain)) return 0;
   return Math.min(...producing.map(o => o.pain));
+};
+/**
+ * EDHREC cluster 547 — the counter a floated colour's mana ability removes
+ * from its source (Temple of Cyclical Time's time counter), or null when an
+ * option without the rider produces that colour. The floats' twin of the tap
+ * plan's `shed`.
+ */
+export const shedForFloatedColor = (options, color) => {
+  const producing = (options || []).filter(o => !o.cost && !o.sacrifice && (o.bundle?.[color] || 0) > 0);
+  if (producing.length === 0 || producing.some(o => !o.shed)) return null;
+  return producing[0].shed;
 };
 
 

@@ -74,9 +74,24 @@ export const endCombatDepartureTriggersFor = (state, event, makeId) => {
   return {
     state: { ...state, delayedDepartures: state.delayedDepartures.filter(r => r.at !== 'endCombat') },
     items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
-      card: { instanceId: makeId('trigger'), name: `${r.sourceName} End of Combat ${r.action === 'exile' ? 'Exile' : 'Sacrifice'}`, typeLine: 'Triggered Ability', isTrigger: true,
-        delayedDeparture: r, rulesText: r.action === 'exile' ? (r.objects?.length === 1 ? 'Exile the token.' : 'Exile those tokens.') : "That creature's controller sacrifices it." } }))
+      // EDHREC cluster 547 — Conqueror's Galleon: exiled, then returned with its back face up.
+      card: { instanceId: makeId('trigger'), name: `${r.sourceName} End of Combat ${r.action === 'exileReturnTransformed' ? 'Return' : r.action === 'exile' ? 'Exile' : 'Sacrifice'}`, typeLine: 'Triggered Ability', isTrigger: true,
+        delayedDeparture: r, rulesText: r.action === 'exileReturnTransformed' ? 'Exile it, then return it to the battlefield transformed.'
+          : r.action === 'exile' ? (r.objects?.length === 1 ? 'Exile the token.' : 'Exile those tokens.') : "That creature's controller sacrifices it." } }))
   };
+};
+
+// EDHREC cluster 547 — "When this creature dies this turn, return it to the
+// battlefield transformed under your control." (Golden Guardian): a delayed
+// trigger of the ability that fought, kept on that object for the turn
+// (`diesReturnsTransformed`, gone when it leaves) and controlled by that
+// ability's controller. A token is no card and returns nothing.
+export const deathReturnTransformedTriggersFor = (state, event, makeId) => {
+  const watch = event.type === 'dies' ? event.subject?.diesReturnsTransformed : null;
+  if (!watch || watch.turn !== turnOrdinal(state) || event.subject.isToken || !seatsOf(state).includes(watch.controller) || isEliminated(state, watch.controller)) return [];
+  return [{ instanceId: makeId('stack'), controller: watch.controller, isTrigger: true,
+    card: { instanceId: makeId('trigger'), name: `${watch.sourceName} Delayed Return`, typeLine: 'Triggered Ability', isTrigger: true,
+      deathReturnTransformed: { cardId: event.subject.instanceId, cardName: event.subject.name, sourceName: watch.sourceName }, rulesText: 'Return it to the battlefield transformed under your control.' } }];
 };
 
 // EDHREC cluster 529 — "When that creature dies, its owner loses the game."

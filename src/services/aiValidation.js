@@ -2195,3 +2195,5 @@ export const unappliedClauseNotes = (card, accepted) => {
 // ATTACH_EQUIPMENT resolves a paid, announced Equip ability; the enactor cannot attach Equipment directly.
 // ATTACH_AURA is the reanimation registry's own attach (Necromancy); the enactor cannot attach an Aura directly.
 // DISCARD_SELECTED applies choices already validated by the ordered opponent effect; the model cannot choose another player's discard.
+// GRANT_SPELL_REBOUND stamps the spell a compiled cast trigger heard with rebound for that one cast (Ojer Pakpatiq); only compiled abilities emit it.
+// WATCH_DEATH_RETURN_TRANSFORMED is the delayed trigger a resolving fight creates on its own source (Golden Guardian); only that rung emits it.

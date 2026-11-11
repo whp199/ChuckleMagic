@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.94.0: cluster 547 — Gone, and back with the
+other face up (2026-11-11).**
+[The milestone](milestones/edhrec-returns-547.md): Twenty-three double-faced
+cards now leave the battlefield and come back with their other face up: twelve
+are exiled and return as planeswalkers, Sagas or lands on the trigger or cost
+they print, seven return transformed when they die — three of them as Auras on
+the opponent or creature their trigger aimed at — and four return by a coin
+flip, a flashback, a fight or a sacrifice. Top 3,000 unchanged; top 5,000
+4,638 → 4,641 and 9,406 → 9,433. 19,418 passing tests plus one expected
+failure across 1,109 files; the browser drive and a four-seat Practice game
+(269 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 548.
+
 **Development checkpoint after 0.94.0: cluster 546 — Flipped for good, and
 prepared (2026-11-11).** [The milestone](milestones/edhrec-prepared-546.md):
 Thirty-five two-faced cards now reach their other face: eighteen Kamigawa flip

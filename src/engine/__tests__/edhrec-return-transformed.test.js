@@ -80,6 +80,6 @@ describe('Ojer Taq and Temple of Civilization',()=>{
   const land=transformFace(card(),1),s=setup('ai2',{ai2Battlefield:[land],ai2ManaPool:{C:2,W:1},attackedWithThisTurn:{ai2:3}}),action=generateDummyActions(viewFor(s,'ai2')).actions.find(a=>a.type==='ACTIVATE_ABILITY');expect(action).toBeTruthy();expect(resolve(applyAiAction(viewFor(s,'ai2'),action).state).aiBattlefield[0].name).toBe('Ojer Taq, Deepest Foundation // Temple of Civilization');
  });
  it('does not credit a different creature’s death or an unparsed transformed-entry rider',()=>{
-  expect(compileAbilities(card()).some(departureReturnShape)).toBe(true);for(const text of ['When another creature dies, return it to the battlefield tapped and transformed under its owner’s control.','When Ojer Taq dies, return it to the battlefield tapped and transformed under its owner’s control with three time counters on it.'])expect(compileAbilities({...card(),rulesText:text}).some(departureReturnShape)).toBe(false);
+  expect(compileAbilities(card()).some(departureReturnShape)).toBe(true);for(const text of ['When another creature dies, return it to the battlefield tapped and transformed under its owner’s control.','When Ojer Taq dies, return it to the battlefield tapped and transformed under its owner’s control attached to target opponent.'])expect(compileAbilities({...card(),rulesText:text}).some(departureReturnShape)).toBe(false);
  });
 });
