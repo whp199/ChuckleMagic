@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.94.0: cluster 539 — Votes, and a choice for
+each player (2026-11-11).** [The milestone](milestones/edhrec-votes-539.md):
+Twelve cards from Wheel of Misfortune to Collective Voyage ask each player, or
+each opponent, in turn for a vote, a secret number or word, a color, a
+permanent or an amount of mana, and act on the tally, with Tivit's controller
+voting twice in any vote. Top 3,000 2,890 → 2,893 executable, 5,701 → 5,704
+served rows; top 5,000 4,610 → 4,622 and 9,315 → 9,328. 18,745 passing tests
+plus one expected failure across 1,101 files; the browser drive and a
+four-seat Practice game (143 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 540.
+
 **Release 0.94.0 — Dice and Daylight (2026-11-11).** [The release
 notes](milestones/dice-and-daylight-0940.md): clusters 529 (twenty-sided
 tables), 530 (modes bought with a budget), 531 (free off the top), 532 (other

@@ -58,6 +58,7 @@ import { effectiveTypeLine } from './replacements';
 import { cardColors } from './colors';
 import { lifeForManaCost, lifeForManaLine } from './lifeForMana';
 import { stashPlayLine } from './stash';
+import { EXTRA_VOTE_RE } from './pollShape';
 import { uncounterableSpellsOf } from './uncounterableShape';
 import { creatureTypeNames } from './creatureTypeEffects';
 import { cardTypeProtectionsIn, CHOSEN_CARD_TYPE_PROTECTION, chosenCardTypeQuality, YOU_AND_CREATURES_PROTECTION } from './protectionTypes';
@@ -5759,6 +5760,10 @@ export const staticClauseServed = (card, sentence) => {
   // EDHREC cluster 532 — Tinybones, Bauble Burglar's stash permission
   // (engine/stash.js, read by castableFromExile).
   if (stashPlayLine(s)) return true;
+  // EDHREC cluster 539 — "While voting, you may vote an additional time."
+  // (Tivit, Seller of Secrets; The Valeyard): engine/polls.js reads it off the
+  // battlefield as a vote is cast.
+  if (EXTRA_VOTE_RE.test(s)) return true;
   // EDHREC cluster 415 — the borrowed activated abilities (stamped above as granted activations).
   if (borrowedActivationsOf(s, card)) return true;
   // EDHREC cluster 416 — Agatha's Soul Cauldron's spending permission (abilities.js manaCostOf).

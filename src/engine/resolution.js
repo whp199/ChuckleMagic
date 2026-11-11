@@ -246,7 +246,7 @@ import {
   soleInlineDiceShape, soleRollTwoChoose, soleBecomeCopyFromGraveyard, rolledPayoffAtoms, reflexivePayoffAbility,
   // 0.8.4 S16 — the copy-a-spell shapes and the spell spec the retarget ask
   // is validated against.
-  soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec, soleTemptingOfferEffects,
+  soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec, soleTemptingOfferEffects, solePoll,
   // EDHREC cluster 66 — Gitaxian Probe's look (engine/cardSelectionShape.js).
   lookHandSpellShape, soleRevealPickDiscard,
   // 0.8.5 S19 — an ability naming two targets with different specs (Oko's −5).
@@ -269,6 +269,7 @@ import { numberWipeShape, resolveNumberWipe } from './numberChoice';
 import { adNauseamShape, resolveAdNauseam } from './adNauseam';
 import { resolveEachPlayerCounters } from './eachPlayerCounters';
 import { resolveTypeBidding } from './typeBidding';
+import { resolvePoll } from './polls';
 import { resolveDistinctReturn } from './distinctReturn';
 import { resolveGraveyardShuffle, graveyardShuffleSpec } from './graveyardShuffle';
 import { landSacrificeChoice } from './landSacrificeSearch';
@@ -2740,6 +2741,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 432 — Eerie Ultimatum: the cards with different names, chosen as it resolves.
   if (!card.isTrigger && !card.isAbility && compiledSpellEffects(card).length === 1 && compiledSpellEffects(card)[0].effects?.[0]?.kind === 'distinctReturn')
     return resolveDistinctReturn(state, item, ctx);
+  // EDHREC cluster 539 — votes, and choices every player makes (engine/polls.js):
+  // a spell's poll, or a trigger's (Master of Ceremonies, Tivit).
+  { const spells = !card.isTrigger && !card.isAbility ? compiledSpellEffects(card) : [];
+    const poll = solePoll(card.isTrigger ? card.ability : spells.length === 1 ? spells[0] : null);
+    if (poll) return { handled: true, state: resolvePoll(state, item, poll, ctx) }; }
   // EDHREC cluster 431 — Patriarch's Bidding: every player's type, then the returns.
   if (!card.isTrigger && !card.isAbility && compiledSpellEffects(card).length === 1 && compiledSpellEffects(card)[0].effects?.[0]?.kind === 'typeBidding')
     return resolveTypeBidding(state, item, ctx);

@@ -483,6 +483,9 @@ export const triggerEventsOf = (condition) => {
   // two events; first-match order classified it attack-only, so the etb
   // half never matched at resolution.
   if (/\benters or attacks\b/i.test(text)) return ['etb', 'attack'];
+  // EDHREC cluster 539 — "Whenever Tivit enters or deals combat damage to a
+  // player": one trigger on two events, the same way.
+  if (/^when(?:ever)? (?:this creature|[^,]+?) enters or deals combat damage to a player$/i.test(text)) return ['etb', 'combatDamageToPlayer'];
   // EDHREC cluster 209 — "When this creature enters or is turned face up".
   if (/\benters or is turned face up\b/i.test(text)) return ['etb', 'turnedFaceUp'];
   // EDHREC cluster 215 — "When this creature enters or becomes monstrous".

@@ -28,12 +28,12 @@ describe('the local pod’s Valeyard replacement',()=>{
   const choices=s.logHistory.filter(l=>l.includes('faces the villainous choice'));
   expect(choices).toHaveLength(6);for(let i=0;i<6;i+=2)expect(choices[i]).toBe(choices[i+1]);
  });
- it('counts different controllers, ignores phased sources and leaves the voting line unserved',()=>{
+ it('counts different controllers and ignores phased sources; the voting line is the vote\'s to serve (EDHREC cluster 539, engine/polls.js)',()=>{
   const s=setup('player');s.aiBattlefield=[valeyard('ai')];s.ai2Battlefield=[valeyard('ai2','phased',{phasedOut:true})];
   expect(extraVillainousChoices(s,'ai3')).toBe(2);expect(extraVillainousChoices(s,'ai')).toBe(1);
   const n=resolve(s);expect(n.ai3Hand).toHaveLength(1);expect(n.aiHand).toHaveLength(2);
   expect(staticClauseServed(valeyard('player'),valeyard('player').rulesText.split('\n')[0])).toBe(true);
-  expect(staticClauseServed(valeyard('player'),'While voting, you may vote an additional time.')).toBe(false);
+  expect(staticClauseServed(valeyard('player'),'While voting, you may vote an additional time.')).toBe(true);
  });
  it('a human can choose different options on the two repetitions, saving between them',async()=>{
   let s=resolve(human(setup('ai3'),'player'));

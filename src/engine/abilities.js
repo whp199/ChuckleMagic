@@ -210,6 +210,7 @@ import { nthResolutionClause, nthResolutionAbility } from './nthResolution';
 import { manaRetentionOf } from './manaRetention';
 import { FIVE_COLORS } from './chosenMana';
 import { punisherAtomOf, repeatedPunisherOf, perCounterPunisherOf, offeredPunisherOf } from './punisherParse';
+import { pollAtomsOf } from './pollShape';
 import { conditionBranchClause, conditionBranchAbility } from './conditionBranches';
 import { kickedInsteadTexts, kickedEntriesOf, kickCountOf } from './kicker';
 import { cascadeGrantOf, STORM_GRANT_RE } from './resolutionCast';
@@ -8149,6 +8150,15 @@ export const soleTemptingOffer = abilities => abilities?.length===1 && abilities
 // EDHREC cluster 275 — the tempting offer of plain effects (Tempt with Bunnies).
 export const soleChosenSourceShield = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='chosenSourceShield'
   ? abilities[0].effects[0] : null;
+/**
+ * EDHREC cluster 539 — an ability that is one poll of the players (a vote, a
+ * choice every player or opponent makes, join forces; engine/polls.js), then
+ * at most the spell's own exile: `{ atom, exileSelf }`, or null.
+ */
+export const solePoll = ability => {
+  const e = ability?.effects || [];
+  return e[0]?.kind === 'poll' && e.length <= 2 && e.slice(1).every(x => x.kind === 'exileSelfSpell') ? { atom: e[0], exileSelf: e.length > 1 } : null;
+};
 export const soleTemptingOfferEffects = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='temptingOffer'
   ? abilities[0].effects[0] : null;
 export const soleMillReanimate = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='millThenReanimate'
@@ -12032,6 +12042,19 @@ export const parseEffectAtoms = (right) => {
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
   if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
+  // EDHREC cluster 539 — votes, and choices every player makes
+  // (engine/pollShape.js): each listed player's word, permanent, number,
+  // color or mana, then what the tally does. A per-vote effect is a fixed
+  // draw, token or extra turn for its controller — the atoms the poll's rung
+  // (engine/polls.js) is known to carry out once per vote; anything else
+  // leaves the sentence unread.
+  { const poll = pollAtomsOf(wholeText, clause => {
+      const atoms = parseEffectAtoms(clause);
+      const fixed = a => (a.kind === 'draw' && a.who === 'you' && Number.isFinite(a.amount)) || (a.kind === 'token' && Number.isFinite(a.amount) && !a.xFrom) ||
+        (a.kind === 'extraTurn' && a.who === 'you');
+      return atoms.length > 0 && atoms.every(a => !a.optional && fixed(a)) ? atoms : null;
+    });
+    if (poll) return poll.map(a => ({ ...a, raw: a.raw || wholeText })); }
   // EDHREC cluster 428 — Run Away Together: "Choose two target creatures
   // controlled by different players. Return those creatures to their owners'
   // hands." — the fixed-target bounce with its controllers distinct
@@ -18147,6 +18170,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  // EDHREC cluster 539 — a poll of the players (engine/polls.js).
+  'poll',
   // EDHREC cluster 529 — the rows only the d20 table rung runs (engine/rollTable.js).
   ...ROLL_ROW_KINDS,
   // …and the rolled reflexive ability, which the inline dice rung stacks.
@@ -18475,6 +18500,8 @@ export const compiledSpellEffects = (card) => {
   if (soleTemptingOffer(abilities)) return abilities;
   // EDHREC cluster 275 — a tempting offer of plain effects (engine/temptingOffers.js).
   if (soleTemptingOfferEffects(abilities)) return abilities;
+  // EDHREC cluster 539 — a poll of the players escapes for its rung (engine/polls.js).
+  if (abilities.length === 1 && solePoll(abilities[0])) return abilities;
   // EDHREC cluster 279 — Deflecting Palm's chosen source (engine/chosenSourceShield.js).
   if (soleChosenSourceShield(abilities)) return abilities;
   // EDHREC cluster 346 — several target players (Singularity Rupture,
@@ -21083,6 +21110,8 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
   (mode?.effects?.length === 1 && mode.effects[0].kind === 'rummageUpTo' && Number.isInteger(mode.effects[0].max) ? { kind: 'numberThenDraw', action: 'discard', max: mode.effects[0].max, raw: mode.text || '' } : null);
 
 export const decisionServedTrigger = (ability) => {
+  // EDHREC cluster 539 — a poll of the players, asked seat by seat as the trigger resolves (engine/polls.js).
+  if (ability?.kind === 'triggered' && solePoll(ability)) return true;
   // EDHREC cluster 538 — champion's exile or sacrifice (engine/champion.js) and enlist's tap (engine/enlist.js).
   // …and rampage's count (resolution.js).
   if (ability?.kind === 'triggered' && ['champion', 'enlist', 'rampagePump'].includes(ability.effects?.[0]?.kind)) return true;
