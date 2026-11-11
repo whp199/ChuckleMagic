@@ -5,6 +5,26 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.95.0 — Ballots and Battles (2026-11-11).** [The release
+notes](milestones/ballots-and-battles-0950.md): clusters 539 (votes, and a
+choice for each player), 540 (Auras and Equipment that move), 541 (cards that
+turn over), 542 (extra phases, ended turns and untap limits), 543 (ultimates,
+emblems and a second loyalty activation), 544 (under siege: battles), 545
+(craft, and what it was crafted with), 546 (flipped for good, and prepared),
+547 (gone, and back with the other face up) and 548 (transforming in place) —
+539–543 are families from the 5,000 most-played cards, and 544–548 the
+double-faced cards across the whole Commander pool whose other face could not
+be reached. Validation: 19,510 passing tests plus one expected failure across
+1,110 files. All 38 browser flows pass; every cluster's four-seat Practice
+game passed with zero stalls or validator refusals. Lint has no errors and one
+existing hook warning; build and included-precon checks pass. The coverage
+comparisons have no card or ability regressions. The top 5,000 goes from 4,610
+to 4,641 executable buckets and from 9,315 to 9,437 served rows. The fixed top
+1,000 has 995/1,000 executable buckets and 1,822/1,822 served rows; the top
+3,000 has 2,901/3,000 and 5,738/5,888; the presets 547/553 and 988/993; the
+supplied corpus 306/310 and 570/583. Publication status is in
+release/STATUS-0.95.0.md. Next: clusters 549–558 toward 0.96.0.
+
 **Development checkpoint after 0.94.0: cluster 548 — Transforming in place
 (2026-11-11).** [The milestone](milestones/edhrec-transformers-548.md):
 Thirty-five double-faced permanents now turn over in place when their printed

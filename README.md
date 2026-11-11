@@ -10,7 +10,22 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.94.0 — Dice and Daylight** brings whole families of cards at a
+Version **0.95.0 — Ballots and Battles** brings votes and choices every player
+makes (Expropriate; Council's Judgment; Wheel of Misfortune; Tivit, Seller of
+Secrets); Auras and Equipment that move (Mantle of the Ancients; Ardenn,
+Intrepid Archaeologist; Sunforger); extra phases, ended turns and untap limits
+(Sphinx of the Second Sun; Sundial of the Infinite; Winter Orb); planeswalker
+ultimates and emblems (Tezzeret, Cruel Captain; Liliana of the Veil; The Chain
+Veil); and the other face of 160 double-faced cards — battles, with all
+thirty-six Sieges attacked, defeated and cast transformed (Invasion of
+Zendikar); craft on twenty-four cards (Tithing Blade); the Kamigawa flip cards
+and the prepared creatures; cards that leave and return transformed (Ojer
+Pakpatiq; Sorin of House Markov; Liliana, Heretical Healer); and permanents
+that transform in place (Sephiroth, Fabled SOLDIER; Brass's Tunnel-Grinder;
+Archangel Avacyn) ([release
+notes](docs/milestones/ballots-and-battles-0950.md)).
+
+Version 0.94.0 — Dice and Daylight brought whole families of cards at a
 time: twenty-sided tables (Delina, Wild Mage; Ancient Brass Dragon; Treasure
 Chest); modes bought with a budget (Great Train Heist; the four Seasons; Tooth
 and Nail); free casts off the top of a library (Sunbird's Invocation; Jodah,
@@ -538,9 +553,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.94.0 includes Commander rules clusters 109–538, the card menu, the
+Version 0.95.0 includes Commander rules clusters 109–548, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/dice-and-daylight-0940.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/ballots-and-battles-0950.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
