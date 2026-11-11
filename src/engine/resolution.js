@@ -3584,7 +3584,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ]);
     }
     return { handled: true, state: applyGifted(popStack(state), [...(ids.length ? fixedTargets.action==='counter'
-      ? ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount,counterType:fixedTargets.counterType}))
+      // EDHREC cluster 537 — "Put X +1/+1 counters on each of them" (Strength of the Tajuru): the spell's X.
+      ? (fixedTargets.amount==='X'&&!(Number(card.xValue)>0) ? [{type:'LOG_MESSAGE',message:`"${(card.originalCard||card).name}": X is 0 — no counters are put.`}]
+        : ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount==='X'?Number(card.xValue):fixedTargets.amount,counterType:fixedTargets.counterType})))
       : fixedTargets.action==='grantKeywords' ? [{type:'GRANT_TEMP',cardIds:ids,flags:fixedTargets.keywords}]
       : fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}]
       // EDHREC cluster 181 — Step Through: each to its owner's hand.

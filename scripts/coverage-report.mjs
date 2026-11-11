@@ -482,7 +482,17 @@ const isKeywordLine = (text) => {
   return parts.every(p => KEYWORDS.has(p) || [...KEYWORDS].some(k => p === k || p.startsWith(`${k} `)));
 };
 
+// EDHREC cluster 537 — "<effect>. If this spell was kicked, <effect>
+// instead." compiles as the text the cast made it (abilities.js
+// classifyClause), so such a card is measured twice — as an unkicked spell
+// and as a kicked one — and is executable, and a row served, only when both are.
+const kickedReading = (card, engine) => !card.isKicked && engine.abilities.compileAbilities(card).some(a => a.kickedInstead) ? { ...card, isKicked: true } : null;
 const classify = (card, engine) => {
+  const printed = classifyAs(card, engine), kicked = EXECUTABLE.has(printed.bucket) && kickedReading(card, engine);
+  const other = kicked ? classifyAs(kicked, engine) : null;
+  return other && !EXECUTABLE.has(other.bucket) ? other : printed;
+};
+const classifyAs = (card, engine) => {
   const { compileAbilities, toMutations, compiledSpellEffects, activatableAbilities, handActivatableAbilities, soleSearchSpec, soleModalClause, soleReorderSpec, soleChoiceAtom, soleLookPick } = engine.abilities;
   const { matchEffect } = engine.effects;
   const { hasRegisteredTrigger, getInterventionByName } = engine.triggers;
@@ -1024,6 +1034,10 @@ const classify = (card, engine) => {
   // creature with prowl or freerunning is its keyword line and its body).
   const meaningful = abilities.filter(a => !isKeywordLine(a.raw) && !graveRoute(a) && !castWays(a));
   if (meaningful.length === 0) return { bucket: 'keywords', executable: true };
+  // EDHREC cluster 537 — "If this creature was kicked, it enters with …" is an
+  // entry replacement (CR 614.1c) seedKickedEntry runs for a cast that paid
+  // the kicker; it has no compiled clause for the rungs above to see.
+  if (meaningful.some(a => engine.mutations?.kickedEntryServed?.({ ...card, rulesText: a.raw || '' }, card))) return { bucket: 'replacementExecutes', executable: true };
 
   return { bucket: 'silent', executable: false, blockers: unparsedRaws(abilities) };
 };
@@ -1145,6 +1159,14 @@ const abilitiesOf = (card, engine) => engine.abilities.compileAbilities(card)
  * wrapper question P2 builds.
  */
 const classifyFaceAbilities = (card, engine) => {
+  const printed = classifyFaceAbilitiesAs(card, engine), kicked = kickedReading(card, engine);
+  if (!kicked) return printed;
+  // EDHREC cluster 537 — and as the kicked spell: a row is served both ways or not at all.
+  const other = classifyFaceAbilitiesAs(kicked, engine);
+  const rows = printed.rows.map((row, i) => row.served && !other.rows[i]?.served ? { ...row, served: false, by: null } : row);
+  return { ...printed, rows, served: rows.filter(r => r.served).length };
+};
+const classifyFaceAbilitiesAs = (card, engine) => {
   const A = engine.abilities;
   const triggerIsReachable = (c, a) =>
     engine.events?.triggerReachable ? engine.events.triggerReachable(c, a) : true;
@@ -1343,6 +1365,13 @@ const classifyFaceAbilities = (card, engine) => {
     // this run once the GAME hands it what it needs", exactly as probeTargetFor
     // supplies a target and probeStateFor supplies a board.
     if(engine.mutations?.chosenTypeEntryCounterOf?.(clauseCard(a)))return {text,served:true,by:'entersWith'};
+    // EDHREC cluster 537 — "If this creature was kicked[ with its {A}
+    // kicker], it enters with …": seeded by seedKickedEntry for a cast that
+    // paid a kicker the card prints; an ability it enters with in quotation
+    // marks must itself be served, measured as the creature's own line.
+    { const kickedEntry = engine.mutations?.kickedEntryServed?.(clauseCard(a), card);
+      if (kickedEntry) return kickedEntry.quoted.every(quoted => { const own = classifyFaceAbilitiesAs({ ...card, rulesText: quoted, keywords: [] }, engine); return own.total > 0 && own.served === own.total; })
+        ? { text, served: true, by: 'entersWith' } : { text, served: false, by: null }; }
     // EDHREC cluster 109 — dredge: a draw replacement read from the graveyard
     // by the draw loop (engine/drawReplacements.js), parked as a choice.
     if (/^dredge \d+/i.test(rawOf(a).trim()) && engine.drawReplacements?.dredgeOf?.(clauseCard(a))) return { text, served: true, by: 'dredge' };

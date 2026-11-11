@@ -10,7 +10,7 @@ import {suspendActionError} from '../engine/suspendAction';
 // illegal moves; everything here re-checks them against the real rules before
 // the Tabletop appliers touch state.
 
-import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canPlayLandNow, canActivateSorcerySpeed, normalizeCounters, getKickerCost } from './rules';
+import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canPlayLandNow, canActivateSorcerySpeed, normalizeCounters, getMultikickerCost } from './rules';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import {activationRestrictionError} from '../engine/namedActivations';
@@ -30,6 +30,7 @@ import { unlockDoorError } from '../engine/roomAction';
 import { foretellActionError } from '../engine/foretell';
 import { plotActionError } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
+import { kickedWithFor, kickedStamps, withoutKick } from '../engine/kicker';
 import { compiledSpellTargetSpec, dashCostOf, blitzCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf } from '../engine/abilities';
 import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
@@ -407,10 +408,17 @@ export const validateAiAction = (state, action) => {
       }
       // EDHREC cluster 516 — kicker: only a card that prints a one-shot Kicker
       // cost; stamped before the target spec is read (the kicked form may aim elsewhere).
-      if (action.kicked) {
-        if (!getKickerCost(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no kicker cost.`, action };
-        card = { ...card, isKicked: true };
+      // EDHREC cluster 537 — a multikicker count the action names (Comet Storm's targets are counted by it).
+      if (Number.isInteger(action.timesKicked) && action.timesKicked > 0) {
+        if (!getMultikickerCost(card) || action.timesKicked > 12) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no multikicker cost to pay that many times.`, action };
+        card = { ...card, timesKicked: action.timesKicked };
       }
+      // EDHREC cluster 537 — or the indexes of the kickers paid ("Kicker {A} and/or {B}").
+      if (action.kicked) {
+        const kickedWith = kickedWithFor(card, action.kicked);
+        if (!kickedWith) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no kicker cost.`, action };
+        card = { ...card, ...kickedStamps(card, kickedWith) };
+      } else card = withoutKick(card);
       // EDHREC cluster 58 — dash: only a card that prints it, never over a free
       // permission; the stamp rides the card so the applier charges the dash cost.
       if (action.dashed) {

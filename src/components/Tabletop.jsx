@@ -40,7 +40,8 @@ import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COS
 import {permissionCastCost} from '../engine/castPermissionCost';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
 import {buybackCostOf} from '../engine/buyback';
-import { castBargained, castLandBuyback } from '../engine/bargain';
+import { castBargained, castLandBuyback, castKickerPaid } from '../engine/bargain';
+import { kickerCostTexts, kickedWithFor, kickedStamps, withoutKick } from '../engine/kicker';
 import { stampCastCopies } from '../engine/castCopies';
 import { hiddenAwayCard } from '../engine/hideaway';
 import { mayhemLandPlayable } from '../engine/mayhem';
@@ -6838,14 +6839,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setKickerPrompt({
         isOpen: true,
         card: card,
-        onConfirm: (isKicked) => {
+        // EDHREC cluster 537 — the answer is no kick, the one printed kicker
+        // (`true`), or the printed kickers paid of "Kicker {A} and/or {B}"
+        // (their indexes). The kick rides the card from here (engine/kicker.js),
+        // so every reader on the way to the stack sees the kicked spell.
+        onConfirm: (kicked) => {
           setKickerPrompt(CLOSED_KICKER);
-          executeCastSpell(card, isKicked);
+          const kickedWith = kickedWithFor(card, kicked);
+          executeCastSpell(kickedWith ? { ...card, ...kickedStamps(card, kickedWith) } : withoutKick(card), !!kickedWith);
         }
       });
       return;
     }
-    executeCastSpell(card, false);
+    executeCastSpell(withoutKick(card), false);
   };
 
   // EDHREC cluster 209 — cast face down (morph, megamorph, disguise): a 2/2
@@ -6986,6 +6992,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     delete castCard.castBuyback; if (card.buyback || castLandBuyback(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.castBuyback = true; delete castCard.buyback;
     // EDHREC cluster 227 — the bargain branch this cast took.
     delete castCard.bargained; if (castBargained(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.bargained = true;
+    // EDHREC cluster 537 — and a "Kicker—<cost>" this cast paid (a sacrifice, life, a tap).
+    if (castKickerPaid(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.isKicked = true;
     // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.
     stampCastCopies(castCard, card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices);
     // EDHREC cluster 238 — "if evidence was collected": the cards the picker exiled.
@@ -7026,7 +7034,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       instanceId: generateInstanceId('stack'),
       // `isOverloaded` rides on the card the way `isKicked` does, so
       // resolution reads the mode off the stack item rather than guessing.
-      card: isCommander ? castCard : { ...castCard, isKicked, xValue, ...(isOverloaded ? { isOverloaded: true } : {}) },
+      card: isCommander ? castCard : { ...castCard, isKicked: isKicked || castCard.isKicked === true, xValue, ...(isOverloaded ? { isOverloaded: true } : {}) },
       controller: 'player',
       ...(replicateTapCost(card)?{replicateCount:addlChoice?.tapIds?.length||0}:{}),
       targetCardId: chosenModes ? (modeTargets[0]?.targetId ?? null) : (multiTargets ? (multiTargets[0] ?? null) : targetCardId),
@@ -7241,7 +7249,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const targetName = chosenModes
           ? ((modeTargets || []).map(t => `"${nameOf(t.targetId)}"`).join(', ') || null)
           : (targetCardId ? `"${nameOf(targetCardId)}"` : null);
-        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked ? ' [Kicked]' : ''}${card.dashed ? ' [Dash]' : ''}${card.blitzed ? ' [Blitz]' : ''}${card.buyback ? ' [Buyback]' : ''}${card.warped ? ' [Warp]' : ''}${card.pitched ? ' [Alternative cost]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
+        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked || castCard.isKicked === true ? ' [Kicked]' : ''}${card.dashed ? ' [Dash]' : ''}${card.blitzed ? ' [Blitz]' : ''}${card.buyback ? ' [Buyback]' : ''}${card.warped ? ' [Warp]' : ''}${card.pitched ? ' [Alternative cost]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
         const flash=requiredFlashCost(card,prev,'player');
         if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
       }
@@ -7288,6 +7296,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // spell is fully cast before the death trigger goes on the stack, so
         // the trigger sits ABOVE it and resolves first, which is what CR
         // 601.2h/603.3 produce.
+        // EDHREC cluster 537 — a kicker's return of a permanent to its owner's hand.
+        if ((additionalPayment.returnIds || []).length) {
+          sacrificeMutations.push(...additionalPayment.returnIds.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'hand' })));
+          logs.push(`[Cost] PLAYER returns ${additionalPayment.returnIds.map(id => `"${prev.playerBattlefield.find(c => c.instanceId === id)?.name || id}"`).join(', ')} to its owner's hand to kick "${card.name}".`);
+        }
         const sacIds = new Set(additionalPayment.sacrificeIds);
         if (sacIds.size > 0) {
           sacrificeMutations.push({ type: 'SACRIFICE_ALL', filter: { side: 'player', cardIds: [...sacIds] } });
@@ -7852,11 +7865,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const tap = castTapSelection(card, live, 'player', addlChoice?.tapIds ?? null,
         addlChoice?.additionalCostChoices, { ...addlChoice, chosenModes: card.chosenModes });
       if (tap.count > 0 && !addlChoice?.tapIds) {
-        if (!tap.ok) { notifyRule(`${card.name}: tap ${tap.count} untapped creature(s) you control to pay Escalate.`); return; }
+        // EDHREC cluster 537 — and a kicker's tap ("Kicker—Tap an untapped Vampire you control").
+        const kickerTap = castKickerPaid(card, live, 'player', addlChoice?.additionalCostChoices);
+        if (!tap.ok) { notifyRule(`${card.name}: tap ${tap.count} untapped ${kickerTap ? 'permanent(s) you control to pay its kicker' : 'creature(s) you control to pay Escalate'}.`); return; }
         setCastCostChoice({ mode: 'tap', card, isKicked, explicitTargetId, addlChoice,
           need: { atom: { kind: 'tapOther' }, count: tap.count,
-            prompt: `Tap ${tap.count} creature${tap.count === 1 ? '' : 's'} for Escalate`,
-            description: 'Tap one untapped creature you control for each mode beyond the first. Creatures that entered this turn can pay this cost.' },
+            prompt: kickerTap ? `Tap ${tap.count} for the kicker` : `Tap ${tap.count} creature${tap.count === 1 ? '' : 's'} for Escalate`,
+            description: kickerTap ? 'Tap the untapped permanent the kicker cost names. One that entered this turn can pay this cost.'
+              : 'Tap one untapped creature you control for each mode beyond the first. Creatures that entered this turn can pay this cost.' },
           candidates: tap.candidates });
         return;
       }
@@ -7930,13 +7946,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const sacCandidates = candidatesFor(live, 'player', sacAtom, card);
         const sacNeed = sacAtom.count ?? 1;
         if (sacCandidates.length < sacNeed) {
-          notifyRule(`You can't cast ${card.name} — its additional cost is to sacrifice ${sacNeed} ${sacAtom.filter || 'permanent'} and you control ${sacCandidates.length}.`);
+          notifyRule(`You can't cast ${card.name} — its additional cost is to ${sacAtom.returnToHand ? 'return' : 'sacrifice'} ${sacNeed} ${sacAtom.filter || 'permanent'} and you control ${sacCandidates.length}.`);
           return;
         }
         setCastCostChoice({
           mode: 'sacrifice', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts,
           // EDHREC cluster 245 — emerge's sacrifice says what it takes off.
-          need: { atom: sacAtom, count: sacNeed, source: card, ...(sacAtom.emerge ? { prompt: `Emerge — sacrifice ${sacAtom.filter === 'artifact' ? 'an artifact' : 'a creature'}`,
+          need: { atom: sacAtom, count: sacNeed, source: card,
+            // EDHREC cluster 537 — a kicker's return says so: nothing is sacrificed.
+            ...(sacAtom.returnToHand ? { prompt: `Kicker — return ${/^[aeiou]/i.test(sacAtom.filter) ? 'an' : 'a'} ${sacAtom.filter} you control to its owner's hand`,
+              description: 'The permanent you choose returns to its owner\'s hand as the spell is cast. You may tap it for mana first.' } : {}),
+            ...(sacAtom.emerge ? { prompt: `Emerge — sacrifice ${sacAtom.filter === 'artifact' ? 'an artifact' : 'a creature'}`,
             description: `The emerge cost ${formatManaCost(emergeCostOf(card, live, 'player') || parseManaCost(''))} is reduced by the sacrificed ${sacAtom.filter}'s mana value.` } : {}) },
           candidates: sacCandidates
         });
@@ -15330,8 +15350,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 20px 0', lineHeight: 1.55 }}>
               Casting <strong style={{ color: 'var(--text-primary)' }}><CardHover card={multikickerPrompt.card} className="cm-hover-name" /></strong>. Pay{' '}
-              {multikickerPrompt.costLabel} any number of times — it enters with one counter
-              for each time it was kicked.
+              {multikickerPrompt.costLabel} any number of times.{' '}
+              {/* EDHREC cluster 537 — the card's own sentence about its kicks (Comet Storm's targets, Wolfbriar Elemental's Wolves). */}
+              {String(multikickerPrompt.card?.rulesText || '').replace(/\s*\([^)]*\)/g, '').split(/(?<=\.)\s+|\n/).find(t => /\bkicked\b/i.test(t)) || 'It enters with one counter for each time it was kicked.'}
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center' }}>
               {Array.from({ length: multikickerPrompt.max + 1 }, (_, n) => (
@@ -15421,13 +15442,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             
             <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '0 0 24px 0', lineHeight: '1.5' }}>
               You are casting <strong style={{ color: 'var(--text-primary)' }}><CardHover card={kickerPrompt.card} className="cm-hover-name" /></strong>.<br />
-              Pay the kicker cost of <strong style={{ color: '#c084fc' }}>{formatManaCost(getKickerCost(kickerPrompt.card) || parseManaCost(''))}</strong> on top of its mana cost?
+              {/* EDHREC cluster 537 — "Kicker {A} and/or {B}": either, both or neither. */}
+              {kickerCostTexts(kickerPrompt.card).length > 1
+                ? <>Pay either or both of its kicker costs, <strong style={{ color: '#c084fc' }}>{kickerCostTexts(kickerPrompt.card).join(' and/or ')}</strong>, on top of its mana cost?</>
+                : <>Pay the kicker cost of <strong style={{ color: '#c084fc' }}>{formatManaCost(getKickerCost(kickerPrompt.card) || parseManaCost(''))}</strong> on top of its mana cost?</>}
               {/* EDHREC cluster 105 — the card's own kicked sentence, so the
                   question says what kicking buys (Tear Asunder: "exile target
                   nonland permanent instead"). */}
               {(() => {
-                const line = String(kickerPrompt.card?.rulesText || '').split(/(?<=\.)\s+|\n/).find(t => /\bkicked\b/i.test(t) && !/^kicker\b/i.test(t.trim()));
-                return line ? <><br /><span style={{ color: '#a78bfa' }}>{line.trim()}</span></> : null;
+                const lines = String(kickerPrompt.card?.rulesText || '').split(/(?<=\.)\s+|\n/).filter(t => /\bkicked\b/i.test(t) && !/^kicker\b/i.test(t.trim()));
+                return lines.slice(0, kickerCostTexts(kickerPrompt.card).length > 1 ? 2 : 1).map((line, i) => <React.Fragment key={i}><br /><span style={{ color: '#a78bfa' }}>{line.trim()}</span></React.Fragment>);
               })()}
             </p>
 
@@ -15482,9 +15506,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   e.currentTarget.style.boxShadow = '0 0 15px rgba(139, 92, 246, 0.4)';
                 }}
               >
-                Pay Kicker ({formatManaCost(getKickerCost(kickerPrompt.card) || parseManaCost(''))})
+                {kickerCostTexts(kickerPrompt.card).length > 1 ? `Pay both (${kickerCostTexts(kickerPrompt.card).join(' + ')})` : `Pay Kicker (${formatManaCost(getKickerCost(kickerPrompt.card) || parseManaCost(''))})`}
               </button>
             </div>
+            {/* EDHREC cluster 537 — one printed kicker alone, by its cost. */}
+            {kickerCostTexts(kickerPrompt.card).length > 1 && (
+              <div style={{ display: 'flex', gap: '16px', justifyContent: 'center', marginTop: '12px' }}>
+                {kickerCostTexts(kickerPrompt.card).map((cost, index) => (
+                  <button key={cost} onClick={() => kickerPrompt.onConfirm([index])}
+                    style={{ flex: 1, padding: '12px 20px', borderRadius: '10px', background: 'rgba(139, 92, 246, 0.25)', border: '1px solid rgba(139, 92, 246, 0.6)',
+                      color: '#ffffff', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' }}>
+                    Pay {cost} only
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </ChoiceOverlay>
       )}

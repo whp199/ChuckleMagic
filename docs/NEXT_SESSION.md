@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.93.1: cluster 537 — What a kick buys
+(2026-11-11).** [The milestone](milestones/edhrec-kicker-537.md): Eighty-six
+kicker cards now do what their kick buys: a kicked spell resolves as its
+"instead" text, a kicked creature enters with its counters and fires its
+trigger, either or both of two kickers and a kicker paid with a sacrifice,
+life or a land are asked for and recorded, and multikicker counts Comet
+Storm's targets. Top 3,000 2,889 → 2,890 executable, 5,700 → 5,701 served
+rows; top 5,000 4,608 → 4,610 and 9,313 → 9,315. 18,613 passing tests plus one
+expected failure across 1,099 files; the browser drive and a four-seat
+Practice game (230 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 538.
+
 **Development checkpoint after 0.93.1: cluster 536 — Prevented, redirected,
 regenerated (2026-11-11).** [The milestone](milestones/edhrec-shields-536.md):
 One hundred and eighty-five cards now prevent, redirect or regenerate as

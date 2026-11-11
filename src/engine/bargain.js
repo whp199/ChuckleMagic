@@ -35,3 +35,13 @@ export const castLandBuyback = (card, state, controller, choices) => {
   const chosen = choices ?? unnamedCostChoices(card, state, controller);
   return chosen?.[index] === 0;
 };
+
+// EDHREC cluster 537 — "Kicker—Sacrifice a creature." is the same choice
+// shape: a cast that took its paying branch was kicked (`isKicked`).
+/** Whether a cast with these additional-cost choices paid its "Kicker—<cost>". */
+export const castKickerPaid = (card, state, controller, choices) => {
+  const index = additionalCastCosts(card, state, controller, []).filter(atom => atom.kind === 'choice').findIndex(atom => atom.kicker);
+  if (index < 0) return false;
+  const chosen = choices ?? unnamedCostChoices(card, state, controller);
+  return chosen?.[index] === 0;
+};

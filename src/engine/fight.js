@@ -241,7 +241,8 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
       [`${label}: ${why}${pump.length ? `; "${first.card.name}" gets +${shape.power}/+${shape.toughness} until end of turn` : ''}.`]) };
   }
   if (shape?.oneSided) {
-    const power = Math.max(0, effectiveStats(state, first.card).power + bonus);
+    // EDHREC cluster 537 — "deals twice that much damage" (Chocobo Kick kicked).
+    const power = Math.max(0, effectiveStats(state, first.card).power + bonus) * (shape.twice ? 2 : 1);
     const hit = (amount) => second.player ? { type: 'CHANGE_LIFE', target: second.seat, amount: -amount, isDamage: true,
       sourceCard: sourceSnapshot(first.card), sourceSide: first.seat, sourceName: first.card.name }
       : { type: 'DAMAGE_CREATURE', cardId: second.card.instanceId, amount,

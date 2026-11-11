@@ -75,7 +75,8 @@ import { respondableOptions } from '../engine/priority';
 import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
-import { compiledSpellTargetSpec, compiledSpellEffects, survivorWipeShape } from '../engine/abilities';
+import { compiledSpellTargetSpec, compiledSpellEffects, survivorWipeShape, kickRead, castTapCandidates } from '../engine/abilities';
+import { kickerCostTexts, kickedWithFor } from '../engine/kicker';
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
@@ -186,9 +187,22 @@ const additionalCastPlans = (card, state) => {
       if (group.buyback && option.optionIndex === 0 && landCount <= 7) continue;
       const basic = c => /\bbasic\b/i.test(c.typeLine || '');
       const atom = option.costs.find(c => c.kind === 'sacrifice' || c.kind === 'discard');
+      // EDHREC cluster 537 — a "Kicker—<cost>" is paid only for a kick the
+      // engine reads (kickRead), worth about a card: a token or a small
+      // permanent given up, lands only past this seat's seventh after it,
+      // life while twelve remains; a tap takes the creature least able to
+      // attack (summoning-sick first, then the weakest).
+      const kicking = group.kicker && option.optionIndex === 0;
+      if (kicking && (!kickRead(card) || (atom?.kind === 'sacrifice' && /\blands?\b/i.test(atom.filter || '') && landCount - (atom.count ?? 1) < 7))) continue;
+      const tapAtom = kicking ? option.costs.find(c => c.kind === 'tapOther') : null;
+      const tapIds = tapAtom ? castTapCandidates(card, state, 'ai', [...plan.selection.additionalCostChoices, option.optionIndex])
+        .sort((a, b) => Number(!!b.summoningSickness) - Number(!!a.summoningSickness) || effectiveStats(state, a).power - effectiveStats(state, b).power)
+        .slice(0, tapAtom.count).map(c => c.instanceId) : null;
+      if (tapAtom && tapIds.length !== tapAtom.count) continue;
       const candidates = [...(option.candidates || [])]
         .filter(c => c.instanceId !== card.instanceId)
-        .sort(group.buyback ? (a, b) => Number(!!b.tapped) - Number(!!a.tapped) || Number(basic(b)) - Number(basic(a))
+        // EDHREC cluster 537 — a kicker's return to hand takes a tapped permanent first too.
+        .sort(group.buyback || atom?.returnToHand ? (a, b) => Number(!!b.tapped) - Number(!!a.tapped) || Number(basic(b)) - Number(basic(a)) || valueOf(a, atom?.kind) - valueOf(b, atom?.kind)
           : (a, b) => valueOf(a, atom?.kind) - valueOf(b, atom?.kind) || (b.cmc || 0) - (a.cmc || 0));
       const count = atom ? atom.count ?? atom.amount ?? 1 : 0;
       const picks = atom ? (count === 1 ? candidates.map(c => [c]) : [candidates.slice(0, count)]) : [[]];
@@ -197,6 +211,7 @@ const additionalCastPlans = (card, state) => {
         const field = atom?.kind === 'sacrifice' ? 'sacrificeIds' : 'discardIds';
         const selection = { ...plan.selection,
           additionalCostChoices: [...plan.selection.additionalCostChoices, option.optionIndex],
+          ...(tapIds ? { tapIds: [...(plan.selection.tapIds || []), ...tapIds] } : {}),
           ...(atom ? { [field]: [...(plan.selection[field] || []), ...picked.map(c => c.instanceId)] } : {}) };
         // EDHREC cluster 243 — a copy of the spell is worth about a card:
         // casualty gives up a creature for it (so a token or a small one), and
@@ -205,7 +220,7 @@ const additionalCastPlans = (card, state) => {
         const copyBonus = group.copies && option.optionIndex === 0 ? (group.copies === 'conspire' && beforeCombat ? -2 : 6) : 0;
         // EDHREC cluster 520 — and the card back is worth about a card too.
         const buybackBonus = group.buyback && option.optionIndex === 0 ? 6 : 0;
-        const score = plan.score + picked.reduce((n, c) => n + valueOf(c, atom.kind), 0) - copyBonus - buybackBonus +
+        const score = plan.score + picked.reduce((n, c) => n + valueOf(c, atom.kind), 0) - copyBonus - buybackBonus - (kicking ? 5 : 0) +
           (lifeCost ? lifeCost + ((state.aiLife || 0) - lifeCost < 12 ? 16 : 0) : 0);
         next.push({ selection, score });
       }
@@ -504,6 +519,9 @@ const RESPONSE_SPENDABLE = /counter target|destroy target|exile target/;
 // kicked, the opponent who controls the most creatures; unkicked, the
 // opposing creature with the greatest power. None at all: null (held).
 const kickedBoardSpell = card => compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kickedPlayerCreatures));
+// EDHREC cluster 537 — the kicks a seat tries, dearest first: the one printed
+// kicker (`true`), or of "Kicker {A} and/or {B}" both, then each alone.
+const kickPlans = card => { const n = kickerCostTexts(card).length; return n === 1 && !getKickerCost(card).x ? [true] : n === 2 ? [[0, 1], [0], [1]] : []; };
 const kickedBoardAim = (state, card, kicked) => {
   if (kicked) {
     const creatures = side => (state[zoneKey(side, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine || '')).length;
@@ -1576,11 +1594,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           }
           // EDHREC cluster 516 — and the kick, whenever it pays, for a spell
           // whose kicked form takes a whole board (Galadriel's Dismissal).
-          const kick = !card.castFaceDown && kickedBoardSpell(card) && getKickerCost(card);
-          if (kick) {
+          // EDHREC cluster 537 — and for every kick the engine reads (kickRead):
+          // both printed kickers when both pay, else the first that does.
+          for (const kicked of !card.castFaceDown && (kickedBoardSpell(card) || kickRead(card)) ? kickPlans(card) : []) {
+            const kick = getKickerCost({ ...card, kickedWith: kickedWithFor(card, kicked) });
             const withKick = solveManaPayment(addCosts(planCost, kick), aiManaPool, availableSources, proposedX, solveCtx);
             if (withKick.ok && validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: withKick }).ok)
-              return { payment: withKick, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), kicked: true, ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
+              return { payment: withKick, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), kicked, ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
           }
           const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
           if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;

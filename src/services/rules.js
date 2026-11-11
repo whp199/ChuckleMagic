@@ -1,4 +1,5 @@
 import {counterKeywordsOf} from '../engine/counterKeywords';
+import { kickerCostTexts } from '../engine/kicker';
 import { splitSpentRider, restrictedUncounterableRider } from '../engine/spentMana';
 import {conditionalPrintedKeyword} from '../engine/selfStaticShape';
 import {hexproofOnlyFrom} from '../engine/hexproofFrom';
@@ -1619,9 +1620,14 @@ export const getCommanderCost = (commanderCard, taxCount) => {
  * printed Kicker lines in the corpus (Grow from the Ashes, Rite of Replication)
  * are line-initial, which is how Wizards templates the keyword.
  */
+// EDHREC cluster 537 — "Kicker {A} and/or {B}" (CR 702.33c) prints two
+// kicker costs: a cast that named the ones it pays (`kickedWith`,
+// engine/kicker.js) is charged those; any other read is the first printed.
 export const getKickerCost = (card) => {
-  const match = (card?.rulesText || '').match(/(?:^|\n)Kicker ((?:\{[^}]+\})+)/i);
-  return match ? parseManaCost(match[1]) : null;
+  const costs = kickerCostTexts(card);
+  if (!costs.length) return null;
+  const paid = Array.isArray(card?.kickedWith) ? costs.filter(cost => card.kickedWith.includes(cost)) : costs.slice(0, 1);
+  return paid.map(cost => parseManaCost(cost)).reduce((sum, cost) => addCosts(sum, cost), parseManaCost(''));
 };
 
 /**

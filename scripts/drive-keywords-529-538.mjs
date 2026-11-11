@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster529';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533', 'edhrec-werewolves-534', 'edhrec-restrictions-535', 'edhrec-shields-536'] });
+const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533', 'edhrec-werewolves-534', 'edhrec-restrictions-535', 'edhrec-shields-536', 'edhrec-kicker-537'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -1288,6 +1288,112 @@ try {
     assert.deepEqual([s.playerBattlefield.map(c => c.name), marked('Nomads en-Kor'), marked('Hill Giant'), (s.combatPreventionEffects || []).length], [['Nomads en-Kor', 'Hill Giant'], 0, 2, 0], "the Giant takes the Shock's 2; the Nomads live");
     assert.ok(s.logHistory.some(l => /\[Redirection\] "Nomads en-Kor": the next 1 damage that would be dealt to "Nomads en-Kor" this turn is dealt to "Hill Giant" instead\./.test(l)), 'the redirection is logged');
     console.log("PASS 536c: Nomads en-Kor — in response to AI's Shock the human activates them twice for {0}, is refused AI's Craw Wurm and names their Hill Giant; the Shock's 2 damage is dealt to the Giant instead and the Nomads live.");
+  }
+
+  // 537a — Comet Storm: the human pays its multikicker twice, is asked for
+  // three targets — AI's Grizzly Bears, its Craw Wurm and AI itself — and
+  // names X=3 as they pay: the Bears die, the Wurm takes 3 and AI loses 3.
+  {
+    const button = (re, label) => t.cdp.until(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)return false;b.click();return true;`, 10000, label);
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Comet Storm'], battlefield: [], mana: { R: 2, C: 5 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Craw Wurm'] } });
+    const life = (await t.raw()).aiLife;
+    await t.act("cast('Comet Storm')");
+    await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/^×2$/.test(b.textContent.trim()));`, 10000, 'the multikicker count');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Multikicker \{1\}[^]*Choose any target, then choose another target for each time this spell was kicked\./, 'the count is asked with the card\'s own sentence');
+    await shot('537-kicker');
+    await button('/^×2$/', 'two kicks');
+    await t.progress(`p?.kind==='zoneTarget'`, 'the three targets');
+    const p = await t.prompt();
+    assert.deepEqual([p.card, ['Grizzly Bears', 'Craw Wurm', 'AI'].every(n => p.candidates.includes(n)), p.candidates.includes('PLAYER')], ['Comet Storm', true, true], 'creatures and players are offered');
+    await t.act("zoneTargets('Grizzly Bears','Craw Wurm','AI')");
+    await t.progress(`p?.kind==='manaPayment'`, 'the payment');
+    await t.act('payX(3)');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Comet Storm')`, 'the storm');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiBattlefield.map(c => [c.name, c.damageMarked || 0]), s.aiGraveyard.map(c => c.name), s.aiLife, Object.values(s.playerManaPool).reduce((n, v) => n + v, 0), s.playerGraveyard.find(c => c.name === 'Comet Storm').timesKicked],
+      [[['Craw Wurm', 3]], ['Grizzly Bears'], life - 3, 0, undefined], 'three targets, 3 damage each; {X}{R}{R} with X=3 and {1} twice paid');
+    assert.ok(s.logHistory.some(l => /PLAYER casts "Comet Storm" onto the Stack/.test(l)), 'cast from the table');
+    console.log("PASS 537a: Comet Storm — the human pays its multikicker twice, picks AI's Grizzly Bears, its Craw Wurm and AI as the three targets and pays X=3: the Bears die, the Wurm takes 3 and AI loses 3.");
+  }
+
+  // 537b — Thornscape Battlemage ("Kicker {R} and/or {W}"): the prompt offers
+  // either kicker alone or both. The human pays {W} only: the {W} trigger
+  // destroys AI's Sol Ring, the {R} trigger never goes on the stack.
+  {
+    const button = (re, label) => t.cdp.until(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)return false;b.click();return true;`, 10000, label);
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Thornscape Battlemage'], battlefield: [], mana: { G: 1, R: 1, W: 1, C: 2 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Sol Ring', 'Grizzly Bears'] } });
+    const before = await t.raw(), lives = ['ai', 'ai2', 'ai3'].map(seat => before[seat + 'Life']);
+    await t.act("cast('Thornscape Battlemage')");
+    await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/^Pay \\{W\\} only$/.test(b.textContent.trim()));`, 10000, 'the two kickers');
+    const offered = await t.cdp.evaluate(`return [...document.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(x=>/Kicker|^Pay /.test(x));`);
+    assert.deepEqual(offered, ['No Kicker', 'Pay both ({R} + {W})', 'Pay {R} only', 'Pay {W} only'], 'neither, both, or either alone');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Pay either or both of its kicker costs, \{R\} and\/or \{W\}/, 'both costs are named');
+    await button('/^Pay \\{W\\} only$/', 'the {W} kicker');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.playerBattlefield.some(c=>c.name==='Thornscape Battlemage')&&(p?.kind==='targeting'||p?.kind==='zoneTarget'||window.__chuckleFlags?.targeting||(!s.stack.length&&!p)))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the Battlemage and its trigger');
+    s = await t.raw();
+    if (s.stack.length || (await t.prompt())) { await t.aimAt('Sol Ring', 'ai', 1); await t.progress(`!s.stack.length&&!p`, 'the destroy'); }
+    s = await t.raw(); t.noFallback(s);
+    const mage = s.playerBattlefield.find(c => c.name === 'Thornscape Battlemage');
+    assert.deepEqual([s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name), mage.kickedWith, ['ai', 'ai2', 'ai3'].map(x => s[x + 'Life']), s.logHistory.filter(l => /"Thornscape Battlemage ETB Trigger" resolves/.test(l)).length],
+      [['Grizzly Bears'], ['Sol Ring'], ['{W}'], lives, 1], 'the Sol Ring is destroyed; no damage; one trigger only');
+    assert.ok(s.logHistory.some(l => /PLAYER casts "Thornscape Battlemage" onto the Stack \[Kicked\]/.test(l)), 'cast kicked');
+    console.log("PASS 537b: Thornscape Battlemage — offered neither kicker, both, or either alone, the human pays {W} only: its {W} trigger destroys AI's Sol Ring and the {R} trigger never happens.");
+  }
+
+  // 537c — Vicious Offering ("Kicker—Sacrifice a creature."): the human is
+  // offered the kicker beside "No kicker", takes it, gives up their
+  // Ornithopter, and AI's Hill Giant gets -5/-5 and dies.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Vicious Offering'], battlefield: ['Ornithopter', 'Craw Wurm'], mana: { B: 1, C: 1 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+    await t.act("cast('Vicious Offering')");
+    await t.progress(`p?.kind==='castCost'||p?.kind==='targeting'||p?.kind==='zoneTarget'||!!window.__chuckleFlags?.targeting`, 'the target or the kicker');
+    if ((await t.prompt())?.kind !== 'castCost') await t.aimAt('Hill Giant', 'ai', 1);
+    await t.progress(`p?.kind==='castCost'&&Array.isArray(p.options)`, 'the kicker question');
+    let p = await t.prompt();
+    assert.deepEqual(p.options, [{ optionIndex: 0, label: 'Kicker — sacrifice a creature', available: true }, { optionIndex: 1, label: 'No kicker', available: true }], 'the kicker, or none');
+    await t.act('chooseModes(0)');
+    await t.progress(`p?.kind==='castCost'&&p.mode==='sacrifice'`, 'the creature to sacrifice');
+    p = await t.prompt();
+    assert.deepEqual(p.candidates, ['Ornithopter', 'Craw Wurm'], 'their creatures are offered');
+    await t.act("payCost('Ornithopter')");
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Vicious Offering'))return true;if(p?.kind==='targeting'||window.__chuckleFlags?.targeting){window.__chuckle.do.target('Hill Giant','ai');return false;}const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the Offering');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name), s.playerBattlefield.map(c => c.name), s.playerGraveyard.map(c => c.name).sort()],
+      [[], ['Hill Giant'], ['Craw Wurm'], ['Ornithopter', 'Vicious Offering']], 'the Ornithopter is sacrificed; the Giant gets -5/-5 and dies');
+    assert.ok(s.logHistory.some(l => /PLAYER casts "Vicious Offering" onto the Stack \[Kicked\]/.test(l)), 'cast kicked');
+    console.log("PASS 537c: Vicious Offering — offered its kicker beside \"No kicker\", the human sacrifices their Ornithopter for it and AI's Hill Giant gets -5/-5 and dies.");
+  }
+
+  // 537d — Chocobo Kick ("Kicker—Return a land you control to its owner's
+  // hand."): the human aims their Craw Wurm at AI's Hill Giant, takes the
+  // kicker and returns a Forest; the Wurm deals twice its power, 12.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Chocobo Kick'], battlefield: ['Craw Wurm', 'Forest', 'Forest'], mana: { G: 1, C: 1 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+    await t.act("cast('Chocobo Kick')");
+    const seen = [];
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt(),d=window.__chuckle.do,log=window.__chocobo=window.__chocobo||[];
+      if(!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Chocobo Kick'))return true;
+      if(p?.kind==='targeting'||window.__chuckleFlags?.targeting){const first=!(p?.selected>0);log.push('target '+(first?'Craw Wurm':'Hill Giant'));if(first)d.target('Craw Wurm','player');else d.target('Hill Giant','ai');return false;}
+      if(p?.kind==='castCost'&&Array.isArray(p.options)){log.push('options '+p.options.map(o=>o.label).join(' | '));d.chooseModes(0);return false;}
+      if(p?.kind==='castCost'&&p.mode==='sacrifice'){log.push('return '+p.candidates.join(','));d.payCost('Forest');return false;}
+      const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}
+      if(s.stack.length&&s.priorityPlayer==='player'&&!p)d.pass();return false;`, 30000, 'the Kick');
+    seen.push(...await t.cdp.evaluate('const l=window.__chocobo||[];window.__chocobo=[];return l;'));
+    s = await t.raw(); t.noFallback(s);
+    assert.ok(seen.includes("options Kicker — return a land you control to its owner's hand | No kicker") && seen.includes('return Forest,Forest'), `the kicker and the land were asked: ${seen.join('; ')}`);
+    assert.deepEqual([s.playerHand.map(c => c.name), s.playerBattlefield.map(c => c.name).sort(), s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name)],
+      [['Forest'], ['Craw Wurm', 'Forest'], [], ['Hill Giant']], 'a Forest is back in hand; the Giant is dead');
+    assert.ok(s.logHistory.some(l => /"Craw Wurm" deals 12 damage to "Hill Giant"/.test(l)) && s.logHistory.some(l => /PLAYER returns "Forest" to its owner's hand to kick "Chocobo Kick"/.test(l)) &&
+      s.logHistory.some(l => /PLAYER casts "Chocobo Kick" onto the Stack \[Kicked\]/.test(l)), 'kicked: twice the Wurm\'s power');
+    console.log("PASS 537d: Chocobo Kick — the human aims their Craw Wurm at AI's Hill Giant, takes the kicker and returns a Forest to hand; the Wurm deals 12 damage, twice its power.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

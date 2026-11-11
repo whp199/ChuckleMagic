@@ -67,7 +67,7 @@ import { exileForRebound } from './rebound';
 import {hasSuspend,suspendTrigger} from './suspend';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import {setGraveyardReplacementApplier} from './graveyardReplacement';
-import { escapeCostOf, impendingOf } from './abilities';
+import { escapeCostOf, impendingOf, kickerChoiceOf, kickedEntryRead } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters, isOffspring } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource, opponentLandEntersTappedSource, landsEnterUntappedSource, graveyardLibraryEntryLock } from './statics';
 import {enteringCreatureTypeLine} from './continuousTypes';
@@ -147,6 +147,7 @@ import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTy
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
 import { playerCounterLock, permanentCounterLock } from './counterLocks';
 import { gainText, restoreGainedText } from './gainedText';
+import { kickedEntriesOf, kickedEntryApplies, kickerCostTexts, kickCountOf } from './kicker';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 // EDHREC cluster 113 — a split card's face leaving the stack is the whole card again.
 import { restoreCastFace, isAdventureSpell, adventureExileCard, withinManaValueCap, castExileFor } from './castFaces';
@@ -588,6 +589,41 @@ export const seedEnterCountersX = (card, state, side) => {
   return { ...card, counters };
 };
 
+/**
+ * EDHREC cluster 537 — "If this creature was kicked, it enters with two
+ * +1/+1 counters on it and with haste." (engine/kicker.js; CR 614.1c): each
+ * such line whose kick the entering cast paid — any kick, or the kicker the
+ * line names ("with its {1}{G} kicker", read off `kickedWith`) — seeds its
+ * counters, grants its keywords for this stay (`permanentKeywords`) and adds
+ * its quoted ability to the permanent's text (engine/gainedText.js). The
+ * stamps are a cast entry's (enterBattlefield), so any other entry — a blink,
+ * a reanimation, a token copy — seeds nothing. In the seeding chain, so the
+ * CR 614.1c pass still sees the counters. A line whose quoted ability is not
+ * read (abilities.js kickedEntryRead) seeds nothing at all.
+ */
+/** The report's question of one such line (`lineCard` wears only it): the entry it seeds on a cast that paid a kicker `card` prints, or null. */
+export const kickedEntryServed = (lineCard, card) => {
+  const [entry] = kickedEntriesOf(lineCard);
+  if (!entry || !kickedEntryRead(card, entry)) return null;
+  return (entry.with ? kickerCostTexts(card).includes(entry.with) : kickerCostTexts(card).length > 0 || !!kickerChoiceOf(card)) ? entry : null;
+};
+export const seedKickedEntry = (card, state, side) => {
+  const entries = kickedEntriesOf(card).filter(entry => kickedEntryApplies(card, entry) && kickedEntryRead(card, entry));
+  if (!entries.length) return card;
+  let next = card;
+  for (const entry of entries) {
+    // "for each nonbasic land your opponents control" (Myriad Construct), read as it enters.
+    const statics = entry.perEach && state ? computeStatics(state) : null;
+    const times = !entry.perEach ? 1 : !state ? 0 : opponentsOf(state, asSeat(side, 'ai')).flatMap(seat => state[zoneKey(seat, 'Battlefield')] || [])
+      .filter(c => !c.phasedOut && /\bland\b/i.test(effectiveTypeLine(c, statics)) && !/\bbasic\b/i.test(effectiveTypeLine(c, statics))).length;
+    const counters = { ...normalizeCounters(next) };
+    for (const [type, n] of Object.entries(entry.counters)) if (n * times > 0) counters[type] = (counters[type] || 0) + n * times;
+    next = { ...next, counters, ...(entry.keywords.length ? { permanentKeywords: [...new Set([...(next.permanentKeywords || []), ...entry.keywords])] } : {}) };
+    for (const quoted of entry.quoted) next = gainText(next, quoted);
+  }
+  return next;
+};
+
 // EDHREC cluster 250 — bloodthirst (engine/bloodthirst.js): its counters as
 // it enters, off the turn's damage ledger; a granted one (Bloodlord of
 // Vaasgoth's stamp on the spell) is spent by this entry (stampEntering).
@@ -672,7 +708,7 @@ const freshOnEntry = (card) => {
   const clean = restorePrinted(stripUntilEndOfTurn(restoreEarthbent(restoreReconfigured(restoreGainedText(card)))));
 
   // ONLY battlefield residue. Deliberately NOT scrubbed, each with a reason
-  // the suite proved: `squadCount`, `isKicked` and `xValue` are CAST-time
+  // the suite proved: `squadCount` and `xValue` are CAST-time
   // facts the entry itself reads (squad mints its copies inside this very
   // function); `chosenType`/`chosenColor`/`chosenMode` because a re-entering
   // permanent gets a FRESH as-enters choice that DEFAULTS to its previous
@@ -845,6 +881,9 @@ const freshOnEntry = (card) => {
     'monstrous',
     // EDHREC cluster 227 — bargain is the cast's; enterBattlefield re-stamps it for a cast entry.
     'bargained',
+    // EDHREC cluster 537 — and so is the kick, with the kickers it paid: a
+    // permanent that entered without being cast was not kicked (CR 702.33d).
+    'isKicked', 'kickedWith', 'kickCount',
     // EDHREC cluster 238 — and so is collected evidence.
     'evidenceCollected',
     // EDHREC cluster 150 — which source's put brought THIS visit (Kodama).
@@ -1128,7 +1167,7 @@ export const stampEntering = (state, card, controller, {
   }
   const first=entryChoice?.kind==='chapter'?Number(asEntersAnswer||defaultAsEntersAnswer(state,controller,entryChoice)):1;
   let cardToInsert = withFirstLoreCounter(withStartingLoyalty(
-    seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedEnterCounters(card), state, controller), state, controller), state, controller)),first);
+    seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedKickedEntry(seedEnterCounters(card), state, controller), state, controller), state, controller), state, controller)),first);
   // EDHREC cluster 389 — Solemnity: an artifact, creature, enchantment or land
   // enters with no counters (a planeswalker keeps its loyalty).
   if (Object.values(normalizeCounters(cardToInsert)).some(n => Number(n) > 0) && permanentCounterLock(state, cardToInsert)) {
@@ -1878,7 +1917,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const tappedBy = opponentEntersTappedSource(ctx.entryReplacementState || state, seat, scrubbed);
   // EDHREC cluster 167 — and from which zone (Chainer's "if you didn't cast it from your hand").
   // EDHREC cluster 179 — and whether that cast was an escape (Uro's "unless it escaped").
-  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.isKicked ? { isKicked: true, ...(Array.isArray(card.kickedWith) ? { kickedWith: [...card.kickedWith] } : {}) } : {}), ...(ctx.castEntry && kickCountOf(card) > 0 ? { kickCount: kickCountOf(card) } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry && !card.isCopy && card.castManaHasteTurn === turnOrdinal(state) ? { haste: true } : {}),

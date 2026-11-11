@@ -16,6 +16,10 @@ const board = (who, over = {}) => ({ ...fourSeatState({ activePlayer: who, prior
 const ENGINE = SEATS.filter(s => s !== 'player');
 const on = (s, seat, c) => s[seat + 'Battlefield'].find(x => x.instanceId === c.instanceId);
 const enter = (s, who, c) => applyMutations(s, [{ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: who }], who, { forceStackTriggers: true });
+// EDHREC cluster 537 — a kick is the cast's (CR 702.33d): a kicked permanent
+// enters by resolving as the spell that was kicked, never by a put.
+const resolveCast = (s, who, c) => ({ ...s, [who + 'Hand']: s[who + 'Hand'].filter(x => x.instanceId !== c.instanceId),
+  stack: [...s.stack, { instanceId: `stack_${c.instanceId}`, card: c, controller: who, targetCardId: null, countered: false }] });
 
 describe('the reads (EDHREC cluster 332)', () => {
   it('reads each copy', () => {
@@ -33,7 +37,7 @@ describe('the reads (EDHREC cluster 332)', () => {
 describe('copies (EDHREC cluster 332)', () => {
   it.each(ENGINE)('%s: a kicked Skyclave Relic makes two tapped copies of itself, an unkicked one none', who => {
     const relic = card('Skyclave Relic', who, { isKicked: true });
-    const s = drain(enter(board(who, { [who + 'Hand']: [relic] }), who, relic));
+    const s = drain(resolveCast(board(who, { [who + 'Hand']: [relic] }), who, relic));
     const copies = s[who + 'Battlefield'].filter(c => c.isToken && c.name === 'Skyclave Relic');
     expect(copies).toHaveLength(2);
     expect(copies.every(c => c.tapped)).toBe(true);
@@ -44,7 +48,10 @@ describe('copies (EDHREC cluster 332)', () => {
 
   it.each(ENGINE)('%s: a kicked Nullpriest of Oblivion returns a creature card, an unkicked one nothing', who => {
     const kicked = card('Nullpriest of Oblivion', who, { isKicked: true }), giant = card('Hill Giant', who);
-    const s = drain(enter(board(who, { [who + 'Hand']: [kicked], [who + 'Graveyard']: [giant] }), who, kicked));
+    const s = drain(resolveCast(board(who, { [who + 'Hand']: [kicked], [who + 'Graveyard']: [giant] }), who, kicked));
+    // Put onto the battlefield with the same stamp, it was not kicked: nothing returns.
+    const put = card('Nullpriest of Oblivion', who, { isKicked: true }), wurm = card('Hill Giant', who);
+    expect(on(drain(enter(board(who, { [who + 'Hand']: [put], [who + 'Graveyard']: [wurm] }), who, put)), who, wurm)).toBeUndefined();
     expect(on(s, who, giant)).toBeTruthy();
     const plain = card('Nullpriest of Oblivion', who), bears = card('Grizzly Bears', who);
     const t = drain(enter(board(who, { [who + 'Hand']: [plain], [who + 'Graveyard']: [bears] }), who, plain));

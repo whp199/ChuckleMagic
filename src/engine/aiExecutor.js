@@ -15,7 +15,8 @@ import { onceFreeCastSource } from './onceFreeCast';
 import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
-import { castBargained, castLandBuyback } from './bargain';
+import { castBargained, castLandBuyback, castKickerPaid } from './bargain';
+import { kickedWithFor, kickedStamps, withoutKick } from './kicker';
 import { stampCastCopies } from './castCopies';
 import { prototypeOf, prototypeCard } from './prototype';
 import { cleaveCostOf, cleaveCard } from './cleave';
@@ -490,9 +491,20 @@ export const applyAiAction = (state, action, ctx = {}) => {
         }
         // EDHREC cluster 516 — kicker, the same way: stamped before the target
         // spec is read, since a kicked spell may aim elsewhere (Galadriel's Dismissal).
+        // EDHREC cluster 537 — `kicked` is every printed kicker, or the
+        // indexes of the ones paid ("Kicker {A} and/or {B}"); any other cast
+        // is unkicked (engine/kicker.js).
         if (action.kicked) {
-          if (!getKickerCost(card) || card.castFaceDown) { logs.push(`[Validator] Blocked "${card.name}": it has no kicker cost to pay.`); break; }
-          card = { ...card, isKicked: true };
+          const kickedWith = kickedWithFor(card, action.kicked);
+          if (!kickedWith || card.castFaceDown) { logs.push(`[Validator] Blocked "${card.name}": it has no kicker cost to pay.`); break; }
+          card = { ...card, ...kickedStamps(card, kickedWith) };
+        } else card = withoutKick(card);
+        // EDHREC cluster 537 — a multikicker count the action names (Comet
+        // Storm's targets are counted by it): stamped before the targets are
+        // read, charged with the cost below in place of the greedy count.
+        if (Number.isInteger(action.timesKicked) && action.timesKicked > 0) {
+          if (!getMultikickerCost(card) || card.castFaceDown || action.timesKicked > 12) { logs.push(`[Validator] Blocked "${card.name}": it has no multikicker cost to pay that many times.`); break; }
+          card = { ...card, timesKicked: action.timesKicked };
         }
         // EDHREC cluster 57 — the gift promise rides the card (engine/gift.js).
         if (action.giftPromised !== undefined) {
@@ -649,7 +661,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             // EDHREC cluster 214 — buyback is additional mana, like kicker.
             const withBuyback = card.buyback ? addCosts(base, parseManaCost(buybackCostOf(card))) : base;
             // EDHREC cluster 516 — and the kicker.
-            const withKicker = card.isKicked ? addCosts(withBuyback, getKickerCost(card)) : withBuyback;
+            const withKicker = card.isKicked && getKickerCost(card) ? addCosts(withBuyback, getKickerCost(card)) : withBuyback;
             return extra ? addCosts(withKicker, extra) : withKicker; };
           // EDHREC cluster 531 — a commander cast from the command zone for
           // free still pays its tax, an additional cost (CR 903.8; Geode Golem).
@@ -710,7 +722,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // same reason squad carries it: the X clamp below would fight a
           // greedy loop that had already spent the pool.
           const multikicker = getMultikickerCost(card);
-          if (multikicker && cost.x === 0) {
+          if (multikicker && Number.isInteger(action.timesKicked) && action.timesKicked > 0) {
+            // EDHREC cluster 537 — the count the action named.
+            timesKicked = action.timesKicked;
+            cost = castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(multikicker, timesKicked)));
+            logs.push(`[Multikicker] AI pays ${formatManaCost(multikicker)} ${timesKicked} extra time(s) for "${card.name}".`);
+          } else if (multikicker && cost.x === 0) {
             while (timesKicked < 12) {
               const probe = solveManaPayment(castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(multikicker, timesKicked + 1))),
                 updated.aiManaPool, updated.aiBattlefield, 0, solveCtx);
@@ -766,7 +783,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             break;
           }
           const finalCosts = validateAdditionalCastPayment(card, updated, 'ai', {
-            ...action, discardIds: castPayment.discardIds, sacrificeIds: castPayment.sacrificeIds, tapIds: castPayment.tapIds
+            ...action, discardIds: castPayment.discardIds, sacrificeIds: [...castPayment.sacrificeIds, ...(castPayment.returnIds || [])], tapIds: castPayment.tapIds
           }, { payment, checkTarget: true });
           if (!finalCosts.ok) {
             logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalCosts.reason}`);
@@ -840,6 +857,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
             pendingLifeCosts.push({ type: 'CHANGE_LIFE', target: 'ai', amount: -castPayment.lifeCost });
             logs.push(`[Cost] AI pays ${castPayment.lifeCost} life as an additional cost.`);
           }
+          // EDHREC cluster 537 — a kicker's return of a permanent to its owner's hand.
+          if ((castPayment.returnIds || []).length) {
+            pendingDiscards.push(...castPayment.returnIds.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'hand' })));
+            logs.push(`[Cost] AI returns ${castPayment.returnIds.map(id => `"${(updated.aiBattlefield || []).find(c => c.instanceId === id)?.name || id}"`).join(', ')} to its owner's hand to kick "${card.name}".`);
+          }
           if (castPayment.sacrificeIds.length) pendingDiscards.push({
             type: 'SACRIFICE_ALL', filter: { side: 'ai', cardIds: castPayment.sacrificeIds }
           });
@@ -906,6 +928,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
     delete castCard.castBuyback; if (card.buyback || castLandBuyback(card, updated, 'ai', action.additionalCostChoices)) castCard.castBuyback = true; delete castCard.buyback;
     // EDHREC cluster 227 — the bargain branch this cast took.
     delete castCard.bargained; if (castBargained(card, updated, 'ai', action.additionalCostChoices)) castCard.bargained = true;
+    // EDHREC cluster 537 — and a "Kicker—<cost>" this cast paid (a sacrifice, life, a tap).
+    if (castKickerPaid(card, updated, 'ai', action.additionalCostChoices)) castCard.isKicked = true;
     // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.
     stampCastCopies(castCard, card, updated, 'ai', action.additionalCostChoices);
     // EDHREC cluster 238 — "if evidence was collected" reads this cast's stamp.
@@ -988,7 +1012,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             .map(t => `"${everywhere.find(c => c.instanceId === t.targetId)?.name || t.targetId}"`);
           logs.push(`AI casts "${card.name}" onto the Stack (Modes: ${action.chosenModes.map(i => i + 1).join(', ')}${names.length > 0 ? `; Targeting ${names.join(', ')}` : ''}).`);
         } else {
-          logs.push(`AI casts "${card.name}" onto the Stack${card.isKicked ? ' [Kicked]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
+          logs.push(`AI casts "${card.name}" onto the Stack${castCard.isKicked ? ' [Kicked]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
           const flash=requiredFlashCost(card,state,'ai');
           if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
         }

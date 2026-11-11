@@ -666,6 +666,9 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   if(ability.interveningIf.kind==='giftPromised')return !!(ctx.subject||ctx.sourceCard)?.giftPromised;
   // EDHREC cluster 332 — "if it was kicked" (Skyclave Relic): the cast's kick on the entering object.
   if(ability.interveningIf.kind==='subjectKicked')return !!(ctx.subject||ctx.sourceCard)?.isKicked;
+  // EDHREC cluster 537 — "with its {R} kicker" and "kicked twice": the kickers the cast paid, by cost.
+  if(ability.interveningIf.kind==='subjectKickedWith')return ((ctx.subject||ctx.sourceCard)?.kickedWith||[]).includes(ability.interveningIf.cost);
+  if(ability.interveningIf.kind==='subjectKickedTwice')return ((ctx.subject||ctx.sourceCard)?.kickedWith||[]).length>=2;
   // EDHREC cluster 239 — Evercoat Ursine: "if there are cards exiled with it".
   if(ability.interveningIf.kind==='hiddenCardsExist')return hiddenCardsOf(ctx.state,(sourceForCondition(ctx)||ctx.sourceCard)?.instanceId).length>0;
   if(ability.interveningIf.kind==='echo')return (ctx.sourceCard?.controlledSinceUpkeep??0)>=(ctx.state?.upkeepsBegun?.[ctx.controller]||1)-1;

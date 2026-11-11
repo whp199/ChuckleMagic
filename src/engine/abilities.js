@@ -210,6 +210,7 @@ import { manaRetentionOf } from './manaRetention';
 import { FIVE_COLORS } from './chosenMana';
 import { punisherAtomOf, repeatedPunisherOf, perCounterPunisherOf, offeredPunisherOf } from './punisherParse';
 import { conditionBranchClause, conditionBranchAbility } from './conditionBranches';
+import { kickedInsteadTexts, kickedEntriesOf, kickCountOf } from './kicker';
 import { cascadeGrantOf, STORM_GRANT_RE } from './resolutionCast';
 import { findCastAtomOf, discardCastOf, findCastShape } from './freeCastShape';
 export { soleDiscover } from './discover';
@@ -433,6 +434,10 @@ export const parseXDescriptor = (definition) => {
   // EDHREC cluster 255 — converge: "the number of colors of mana spent to cast
   // this spell" (and "for each color of mana spent to cast this spell").
   if (/^(?:the number of colors|colors?) of mana spent to cast (?:this spell|this creature|it)$/i.test(t)) return { kind: 'colorsSpent' };
+  // EDHREC cluster 537 — "for each time it was kicked", "the number of times
+  // this spell was kicked" (multikicker's payments, or the kickers paid of
+  // "Kicker {A} and/or {B}"; engine/kicker.js).
+  if (/^(?:the number of times|times?) (?:it|this spell|this creature) was kicked$/i.test(t)) return { kind: 'timesKicked' };
   // EDHREC cluster 216 — "the number of experience counters you have" (Toph,
   // Earthbending Master): a player counter the controller has.
   const ownPlayerCounters = t.match(/^the number of (experience|energy|poison|rad|ticket) counters you have$/i);
@@ -802,6 +807,10 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       const n = Number(sourceCard?.castColorsSpent ?? sourceCard?.convergeColors);
       return Number.isFinite(n) ? Math.max(0, n) : 0;
     }
+    // EDHREC cluster 537 — the kicks the cast paid: the spell's stamps, or
+    // the count a permanent keeps from its cast entry (`kickCount`). Not cast: 0.
+    case 'timesKicked':
+      return Math.max(0, Number(sourceCard?.kickCount) || 0) || kickCountOf(sourceCard);
     // 0.7.19 — every zone count, through the one evaluator statics.js's CDA
     // stamp also calls. `subjectSide` is the player the ATOM addresses, which
     // only the emitter knows ("for each card in THEIR graveyard"); without one
@@ -5368,6 +5377,13 @@ const EFFECT_TEMPLATES = [
     re: /^destroy target permanent if (?:it is|it's) (white|blue|black|red|green)\.?$/i,
     build: m => ({kind:'destroy',target:'permanent',ifTargetColor:m[1].toLowerCase()})
   },
+  // EDHREC cluster 537 — "Destroy target artifact if its mana value is 2 or
+  // less" (Overload, and its kicked 5): any artifact is a legal target, and
+  // the cap is read as the spell resolves (Fatal Push's `ifTargetMvMax`).
+  {
+    re: /^destroy target (artifact|creature|enchantment|permanent) if its mana value is (\d+) or less\.?$/i,
+    build: m => ({ kind: 'destroy', target: m[1].toLowerCase(), ifTargetMvMax: Number(m[2]) })
+  },
   {
     re: /^destroy (?:(up to one) )?(?:another )?target (.+?)\.?$/i,
     build: (m) => /\bif\b|\bunless\b/i.test(m[2]) ? {kind:'unparsed'} : ({
@@ -5583,7 +5599,8 @@ const EFFECT_TEMPLATES = [
     // EDHREC cluster 132 — "Return up to one target …" (Teferi, Time Raveler's −3).
     // EDHREC cluster 135 — "another target" (Aether Channeler): the source is
     // excluded by triggerTargetSpec, the Brash Taunter precedent.
-    re: /^return (up to one )?(another )?target (.+?) to (?:its|their) owner'?s? hand/i,
+    // EDHREC cluster 537 — and "up to one other target" (Cunning Geysermage).
+    re: /^return (up to one )?(another |other )?target (.+?) to (?:its|their) owner'?s? hand/i,
     // EDHREC cluster 256 — "target creature card from a graveyard" is no
     // permanent to bounce (Revive the Fallen): refused rather than aimed at
     // the battlefield.
@@ -5686,7 +5703,8 @@ const EFFECT_TEMPLATES = [
   // bounce's shape, into the owner's library. A card in a graveyard is
   // another template's.
   {
-    re: /^put (up to one )?target ((?!card\b)[a-z][a-z -]*?) on (top|the bottom) of its owner'?s library\.?$/i,
+    // EDHREC cluster 537 — and "… you don't control" (Rona's Vortex kicked).
+    re: /^put (up to one )?target ((?!card\b)[a-z][a-z '’-]*?) on (top|the bottom) of its owner['’]?s library\.?$/i,
     build: (m) => ({ kind: 'tuckTarget', target: m[2].trim(), position: /bottom/i.test(m[3]) ? 'bottom' : 'top', ...(m[1] ? { targetMin: 0 } : {}) })
   },
   // 0.6.7 M4 — Kiora Bests the Sea God's chapter II, which is TWO sentences:
@@ -8886,7 +8904,10 @@ export const fixedSpellTargetSpec = (card, state, controller, item = null) => {
   // EDHREC cluster 277 — an X count is the spell's X once it is chosen (the
   // stack item's card, or the card being cast); unknown, it stays 'X'.
   const x = Number(item?.card?.xValue ?? card?.xValue), known = Number.isSafeInteger(x) && x >= 0;
-  const count = v => v === 'X' ? (known ? x : 'X') : v;
+  // EDHREC cluster 537 — "another target for each time this spell was kicked"
+  // (Comet Storm): one more for each kick on the card being cast or on the stack.
+  const kicks = e.perKick ? kickCountOf(item?.card ?? card) : 0;
+  const count = v => v === 'X' ? (known ? x : 'X') : kicks ? v + kicks : v;
   return { ...e, min: count(e.min), max: e.ownMainBonus && !ownMain ? count(e.min) : count(e.max), ...(e.max === 'X' ? { xCount: true } : {}), ...(rest ? { rest } : {}),
     ...(handCastAfter ? { handCastAfter: true } : {}) };
 };
@@ -11971,6 +11992,17 @@ export const parseEffectAtoms = (right) => {
     } }
   if (/^exile any number of target spells\.?$/i.test(wholeText))
     return [{ kind: 'fixedTargets', action: 'exileStack', zone: 'stack', types: ['spell'], min: 0, max: Number.MAX_SAFE_INTEGER, raw: wholeText }];
+  // EDHREC cluster 537 — Comet Storm: "Choose any target, then choose another
+  // target for each time this spell was kicked. Comet Storm deals X damage to
+  // each of them." and Strength of the Tajuru's creatures and X +1/+1
+  // counters: one target and one more for each kick the cast paid (CR
+  // 702.33d), every one of them dealt or given the spell's X. The
+  // fixed-target session, its count read off the cast's kicks (`perKick`,
+  // fixedSpellTargetSpec).
+  if (/^Choose any target, then choose another target for each time this spell was kicked\. .+? deals X damage to each of them\.?$/i.test(wholeText))
+    return [{ kind: 'fixedTargets', action: 'damage', anyTarget: true, types: ['creature', 'planeswalker', 'battle'], min: 1, max: 1, perKick: true, per: 1, raw: wholeText }];
+  if (/^Choose target creature, then choose another target creature for each time this spell was kicked\. Put X \+1\/\+1 counters on each of them\.?$/i.test(wholeText))
+    return [{ kind: 'fixedTargets', action: 'counter', types: ['creature'], amount: 'X', counterType: '+1/+1', min: 1, max: 1, perKick: true, raw: wholeText }];
   // EDHREC cluster 521 — Commit: "Put target spell or nonland permanent into
   // its owner's library second from the top." One target, a spell on the
   // stack or a permanent (`spells`, engine/fixedTargets.js); a spell so put
@@ -13128,7 +13160,10 @@ export const parseEffectAtoms = (right) => {
   // don't control" (Rabid Bite, Stump Stomp, Bite Down), with Ram Through's
   // trample excess and Infectious Bite's trailing poison. The fight spell's
   // shape with `oneSided`: only the first target deals damage (fight.js).
-  const bite=wholeText.match(/^target creature you control deals damage equal to its power to (up to one )?target (creature or planeswalker|creature|planeswalker) (you don'?t control|an opponent controls)(?:\.\s+(.+?))?\.?$/i);
+  // EDHREC cluster 537 — and "twice its power" (Chocobo Kick kicked: "deals
+  // twice that much damage instead"), the bite doubled (`twice`, fight.js).
+  const twiceBite=/^target creature you control deals damage equal to twice its power to /i.test(wholeText);
+  const bite=wholeText.replace(/^(target creature you control deals damage equal to) twice (its power to )/i,'$1 $2').match(/^target creature you control deals damage equal to its power to (up to one )?target (creature or planeswalker|creature|planeswalker) (you don'?t control|an opponent controls)(?:\.\s+(.+?))?\.?$/i);
   if(bite){
     const tail=(bite[4]||'').trim();
     const trampleExcess=/^if the creature you control has trample, excess damage is dealt to that creature'?s controller instead$/i.test(tail);
@@ -13138,7 +13173,7 @@ export const parseEffectAtoms = (right) => {
     const after=tail&&!trampleExcess&&!excessTokens?parseEffectAtoms(tail):[];
     if(!after.some(a=>a.kind==='unparsed'))return [{kind:'fightPump',oneSided:true,
       targets:['creature you control',`${bite[2].toLowerCase()} ${bite[3].toLowerCase().replace(/’/g,"'")}`],
-      power:0,toughness:0,secondOptional:!!bite[1],...(trampleExcess?{trampleExcess:true}:{}),...(excessTokens?{excessTokens}:{}),...(after.length?{after}:{}),raw:wholeText}];
+      power:0,toughness:0,secondOptional:!!bite[1],...(twiceBite?{twice:true}:{}),...(trampleExcess?{trampleExcess:true}:{}),...(excessTokens?{excessTokens}:{}),...(after.length?{after}:{}),raw:wholeText}];
   }
   // EDHREC cluster 511 — and to "any target" (Soul's Fire): the second target
   // a player, a creature or a planeswalker, both chosen as it is cast; the
@@ -14403,6 +14438,33 @@ const KICKER_LINE_RE = /^kicker\s*(?:\{[^}]+\}\s*)+$/i;
 // the two keywords are charged by DIFFERENT functions and sharing a pattern is
 // how "Multikicker" came to be read as "Kicker" in the first place.
 const MULTIKICKER_LINE_RE = /^multikicker\s*(?:\{[^}]+\}\s*)+$/i;
+// EDHREC cluster 537 — "Kicker {A} and/or {B}", and "Kicker—<cost>" for a
+// cost that is not mana alone (CR 702.33a: any cost may be a kicker cost).
+const KICKER_PAIR_LINE_RE = /^kicker (?:\{[^}]+\})+ and\/or (?:\{[^}]+\})+$/i;
+const KICKER_COST_LINE_RE = /^kicker\s*[—–-]\s*(.+?)\.?$/i;
+// The cost as the atoms the cast's additional-cost machinery pays
+// (validateCastCostAtoms): mana, a sacrifice of other permanents, a return
+// of one to its owner's hand, life, tapping untapped permanents. Anything
+// else is null.
+const kickerCostAtoms = (text, card) => {
+  const atoms = [];
+  for (const segment of String(text || '').split(/,\s*/)) {
+    const tapped = segment.match(/^tap (an|two|three) untapped (.+?) you control$/i);
+    // "Return a land you control to its owner's hand" (Chocobo Kick, Arctic
+    // Merfolk): chosen like a sacrifice, paid as a return (`returnToHand`).
+    const returned = segment.match(/^return an? (land|creature|artifact|enchantment|permanent) you control to its owner['’]s hand$/i);
+    const parsed = tapped ? [{ kind: 'tapOther', count: toCount(tapped[1]) ?? 1, filter: tapped[2].trim() }]
+      : returned ? [{ kind: 'sacrifice', self: false, count: 1, filter: returned[1].toLowerCase(), returnToHand: true }] : parseCostSegment(segment, card);
+    if (!parsed?.length) return null;
+    for (const atom of parsed) {
+      const payable = (atom.kind === 'mana' && atom.cost && !atom.cost.x) || (atom.kind === 'life' && Number.isInteger(atom.amount)) || atom.kind === 'tapOther' ||
+        (atom.kind === 'sacrifice' && !atom.self && Number.isInteger(atom.count) && atom.count >= 1 && !!atom.filter);
+      if (!payable) return null;
+      atoms.push(atom);
+    }
+  }
+  return atoms.length ? atoms : null;
+};
 const ESCALATE_TAP_LINE_RE = /^escalate\s*[—–-]\s*tap an untapped creature you control\.?$/i;
 // EDHREC cluster 115 — the mana form: "Escalate {G}", "Escalate {1}{R}".
 const ESCALATE_MANA_LINE_RE = /^escalate\s*((?:\{[^}]+\})+)\.?$/i;
@@ -14667,11 +14729,26 @@ const withConditionBranches = (ability, branched, clause) => {
   return { ...ability, raw: clause, conditionBranches: branches };
 };
 
-const classifyClause = (clause, card, index) => {
+const classifyClause = (clause, card, index, kickRead = true) => {
   // EDHREC cluster 259 — Battlebond's "your team": a Commander game has no
   // teams, so the creatures your team controls are the ones you control.
   if (/\byour team controls\b/i.test(String(clause || '')))
     return classifyClause(String(clause).replace(/\byour team controls\b/gi, 'you control'), card, index);
+  // EDHREC cluster 537 — "<effect>. If this spell was kicked, <effect>
+  // instead." (CR 702.33d; engine/kicker.js): a line no older reader takes
+  // whole compiles as the text its cast made it — the kicked sentence in
+  // place of the one before it on a kicked spell (`isKicked`), the printed
+  // one otherwise — and only when BOTH texts are read whole.
+  const kickedTexts = kickRead && /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') ? kickedInsteadTexts(clause) : null;
+  if (kickedTexts) {
+    const whole = a => a?.kind === 'spell' && a.confidence !== 'unparsed' && (a.effects || []).length > 0 && a.effects.every(e => e.kind !== 'unparsed');
+    const printed = classifyClause(clause, card, index, false);
+    if (whole(printed)) return printed;
+    const base = classifyClause(kickedTexts.base, card, index, false), kicked = classifyClause(kickedTexts.kicked, card, index, false);
+    // The targets a cast announces serve either text: the same phrases, in order.
+    const aims = a => JSON.stringify(a.effects.map(e => [e.target ?? null, e.targets ?? null]));
+    return whole(base) && whole(kicked) && aims(base) === aims(kicked) ? { ...(card?.isKicked ? kicked : base), raw: clause, kickedInstead: true } : printed;
+  }
   // EDHREC cluster 255 — "Converge — <instruction>" on a spell or a static: an
   // ability word with no rules meaning, so the instruction is read without it
   // (a trigger's is stripped below, as every ability word is).
@@ -15548,7 +15625,14 @@ const classifyClause = (clause, card, index) => {
     const bargainedIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if it was bargained,\s*(.+)$/i) : null;
     // EDHREC cluster 332 — "When this artifact enters, if it was kicked, …"
     // (Skyclave Relic, Nullpriest of Oblivion): the kick on the entering object.
-    const kickedIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if it was kicked,\s*(.+)$/i) : null;
+    // EDHREC cluster 537 — and "if it was kicked with its {R} kicker"
+    // (Thornscape Battlemage; CR 702.33c), "if it was kicked twice"
+    // (Archangel of Wrath), on the entry or on "When you cast this spell"
+    // (Wastescape Battlemage): the kickers the cast paid, by cost.
+    const kickedGate = (bargainEntry && namesCard(bargainEntry[1], card)) || /^when you cast this spell$/i.test(split?.trigger || '')
+      ? effectText.match(/^if it was kicked(?: with its ((?:\{[^}]+\})+) kicker| (twice))?,\s*(.+)$/i) : null;
+    const kickedIf = kickedGate && (bargainEntry || kickedGate[1]) ? [kickedGate[0], kickedGate[3]] : null;
+    const kickedIfKind = !kickedIf ? null : kickedGate[1] ? { kind: 'subjectKickedWith', cost: kickedGate[1] } : kickedGate[2] ? { kind: 'subjectKickedTwice' } : { kind: 'subjectKicked' };
     // EDHREC cluster 238 — "When this creature enters, if evidence was collected, …" (Vitu-Ghazi Inspector).
     const evidenceIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if evidence was collected,\s*(.+)$/i) : null;
     // EDHREC cluster 257 — "When this creature enters, if tribute wasn't paid, …" (engine/tribute.js).
@@ -15790,7 +15874,11 @@ const classifyClause = (clause, card, index) => {
     return {
       ...base, kind: 'triggered', costs: [], timing: 'triggered',
       trigger: split ? split.trigger : triggerText,
-      effectText,
+      // EDHREC cluster 537 — a kick gate is the matcher's (interveningIf): for
+      // a return from the graveyard to hand, which its rung reads off the
+      // trigger's text, that text is the effect the gate guards (Ghitu
+      // Chronicler, Tazeem Roilmage).
+      effectText: kickedIf && triggeredEffects.length === 1 && triggeredEffects[0].kind === 'regrowth' ? `${kickedIf[1].charAt(0).toUpperCase()}${kickedIf[1].slice(1)}` : effectText,
       effects: triggeredEffects,
       ...(linkedPump?{interveningIf:{kind:'linkedCastCard'}}:{}),
       ...(ringOther?{interveningIf:{kind:'ringBearerOther'}}:{}),
@@ -15839,7 +15927,7 @@ const classifyClause = (clause, card, index) => {
       ...(noneAtYou ? { interveningIf: { kind: 'attackersAtYou', max: 0 } } : {}),
       ...(subjectIf ? { interveningIf: subjectIf } : {}),
       ...(bargainedIf ? { interveningIf: { kind: 'subjectBargained' } } : {}),
-      ...(kickedIf ? { interveningIf: { kind: 'subjectKicked' } } : {}),
+      ...(kickedIf ? { interveningIf: kickedIfKind } : {}),
       ...(notSuspected ? { interveningIf: { kind: 'selfNotSuspected' } } : {}),
       ...(renownedIf ? { interveningIf: { kind: 'sourceRenowned' } } : {}),
       ...(tappedIf ? { interveningIf: { kind: 'sourceTapped' } } : {}),
@@ -16156,12 +16244,27 @@ const classifyClause = (clause, card, index) => {
     return {...base,kind:'additionalCost',keyword:'escalate',
       costs:[{kind:'discard',amount:1}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
   }
-  if (KICKER_LINE_RE.test(clause) || MULTIKICKER_LINE_RE.test(clause)) {
+  // EDHREC cluster 537 — "Kicker {A} and/or {B}" (CR 702.33c): two kicker
+  // costs on one line, either or both paid, charged like the one-cost line
+  // (rules.js getKickerCost reads the kickers the cast named, `kickedWith`).
+  if (KICKER_LINE_RE.test(clause) || MULTIKICKER_LINE_RE.test(clause) || KICKER_PAIR_LINE_RE.test(clause)) {
     return {
       ...base, kind: 'additionalCost', costs: [], effects: [], timing: null,
       targetSpec: null, confidence: 'exact'
     };
   }
+  // EDHREC cluster 537 — "Kicker—Sacrifice a creature." (Vicious Offering),
+  // "Kicker—Pay 3 life." (Phyrexian Scuta), "Kicker—{2}{R}, Sacrifice a
+  // land." (Dwarven Landslide): a kicker cost that is not mana alone is an
+  // optional additional cost chosen as the spell is cast (CR 601.2b),
+  // bargain's choice shape; the paying branch stamps `isKicked`
+  // (engine/bargain.js castKickerPaid). An engine seat that names no choice
+  // declines. A cost the cast cannot pay this way leaves the line unread.
+  { const kickerCost = KICKER_COST_LINE_RE.exec(clause), atoms = kickerCost && kickerCostAtoms(kickerCost[1], card);
+    if (atoms) return { ...base, kind: 'additionalCost', keyword: 'kicker',
+      costs: [{ kind: 'choice', kicker: true, declined: 1, options: [atoms, []],
+        labels: [`Kicker — ${kickerCost[1].charAt(0).toLowerCase()}${kickerCost[1].slice(1)}`, 'No kicker'] }],
+      effects: [], timing: null, targetSpec: null, confidence: 'exact' }; }
 
   // 0.7.4 T4 — Fabricate N. The reminder text is the ONLY place the rules
   // meaning is written, and stripReminder deletes it, so the bare keyword
@@ -17055,8 +17158,37 @@ const compilePrintedAbilities = (card) => {
     });
     return {...a,...(effects?{effects}:{}),...(a.modes?{modes:a.modes.map(ownGrants)}:{})};
   };
-  return withCommanderGrants(withQuotedGrants(linkExilePermission(foldSpellRiders(refuseSecondRoleTargets(abilities.map(ownGrants).map(a => bindItsStat(a, card))), card)), card), card);
+  return withCommanderGrants(withQuotedGrants(linkExilePermission(foldSpellRiders(refuseSecondRoleTargets(withAskedKickerTargets(abilities.map(ownGrants).map(a => bindItsStat(a, card)), card)), card)), card), card);
 };
+
+// EDHREC cluster 537 — a kicked rider that aims at a target of its own
+// ("If this spell was kicked, destroy another target land", Dwarven
+// Landslide) is a second target the cast does not ask for, and a kick
+// nothing on the card reads (Pollen Remedy's prevention) buys nothing. Its
+// "Kicker—<cost>" line stays unread, so the spell is never kicked that way.
+const kickedRiderAims = e => e?.kind === 'conditional' && e.condition?.kind === 'kicked' && /\btarget\b/i.test(String(e.raw || ''));
+/**
+ * EDHREC cluster 537 — whether an "it enters with …" line (engine/kicker.js
+ * kickedEntryOf) is one the entry carries out whole: every ability it enters
+ * with in quotation marks is a trigger or an activated ability read whole.
+ */
+export const kickedEntryRead = (card, entry) => entry.quoted.every(quoted => {
+  const abilities = compileAbilities({ ...card, rulesText: quoted, keywords: [] });
+  return abilities.length > 0 && abilities.every(a => ['triggered', 'activated'].includes(a.kind) && a.confidence !== 'unparsed' &&
+    (a.effects || []).length > 0 && a.effects.every(e => e.kind !== 'unparsed') && (a.costs || []).every(c => c.kind !== 'unparsed'));
+});
+// Whether these abilities, or the card's entry lines, read what a kick buys.
+const readsKick = (abilities, card) => {
+  const reads = e => !!e && (e.kickedAmount != null || !!e.kickedTarget || !!e.kickedInstead || !!e.kickedPlayerCreatures ||
+    (e.kind === 'conditional' && e.condition?.kind === 'kicked' && !kickedRiderAims(e)) || e.xFrom?.kind === 'timesKicked' || !!e.perKick ||
+    [...(e.then || []), ...(e.otherwise || [])].some(reads));
+  return abilities.some(a => a.kickedInstead || ['subjectKicked', 'subjectKickedWith', 'subjectKickedTwice'].includes(a.interveningIf?.kind) ||
+    (a.effects || []).some(reads) || (a.modes || []).some(mode => (mode.effects || []).some(reads))) || kickedEntriesOf(card).some(entry => kickedEntryRead(card, entry));
+};
+const withAskedKickerTargets = (abilities, card) => !abilities.some(a => a.keyword === 'kicker' && a.kind === 'additionalCost') ||
+  (!abilities.some(a => (a.effects || []).some(kickedRiderAims)) && readsKick(abilities, card)) ? abilities
+  : abilities.map(a => a.keyword === 'kicker' && a.kind === 'additionalCost'
+    ? { id: a.id, source: a.source, raw: a.raw, kind: 'spell', costs: [], effects: [{ kind: 'unparsed', raw: a.raw }], timing: null, targetSpec: null, confidence: 'unparsed' } : a);
 
 // EDHREC cluster 65 — a rider printed as its own clause of an instant or
 // sorcery folds onto the clause before it: Tragic Slip's "Morbid — That
@@ -17873,8 +18005,12 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
     }
     return null;
   };
-  const sacrificeIds = choose(0, []);
-  if (!sacrificeIds) return fail('Choose eligible permanents you control to sacrifice as the additional cost.');
+  const chosenIds = choose(0, []);
+  if (!chosenIds) return fail('Choose eligible permanents you control to sacrifice as the additional cost.');
+  // EDHREC cluster 537 — a permanent a kicker returns to its owner's hand is
+  // chosen with the sacrifices and paid apart from them (`returnIds`).
+  const returns = sacrificeAtoms.flatMap(atom => Array.from({ length: atom.count ?? 1 }, () => !!atom.returnToHand));
+  const sacrificeIds = chosenIds.filter((_, i) => !returns[i]), returnIds = chosenIds.filter((_, i) => returns[i]);
   if ((payment?.tapPlan || []).some(tap => tap.sacrifice && sacrificeIds.includes(tap.instanceId)))
     return fail('A permanent cannot be sacrificed both for mana and for the additional cost.');
   const tapAtoms=costs.filter(atom=>atom.kind==='tapOther');
@@ -17886,7 +18022,7 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
     return fail('A creature cannot be tapped both for mana and for the additional cost.');
   // A card pitched cannot also be discarded for the same cast.
   if (pitch.ids.some(id => discardIds.includes(id))) return fail('A card cannot be both exiled and discarded to pay for one cast.');
-  return { ok: true, reason: null, costs, discardIds, sacrificeIds, tapIds, pitchIds: pitch.ids, evidenceIds, lifeCost,
+  return { ok: true, reason: null, costs, discardIds, sacrificeIds, returnIds, tapIds, pitchIds: pitch.ids, evidenceIds, lifeCost,
     remainingLife: (Number(state?.[zoneKey(controller, 'Life')]) || 0) - lifeCost - manaLife - manaPain };
 };
 
@@ -17899,8 +18035,14 @@ export const additionalCastCostOptions = (card, state, controller) => {
     ...(choice.casualty || choice.conspire ? { copies: choice.casualty ? 'casualty' : 'conspire' } : {}),
     // EDHREC cluster 520 — a branch that buys the spell back (Constant Mists' land).
     ...(choice.buyback ? { buyback: true } : {}),
+    // EDHREC cluster 537 — a branch that kicks the spell ("Kicker—Sacrifice a creature").
+    ...(choice.kicker ? { kicker: true } : {}),
     options: choice.options.map((costs, optionIndex) => {
-      const result = validateCastCostAtoms(card, state, controller, costs);
+      // EDHREC cluster 537 — a branch that taps permanents ("Kicker—Tap an
+      // untapped Vampire you control") is available while enough of them are
+      // untapped; which ones is asked, or named, after the branch is chosen.
+      const taps = costs.filter(atom => atom.kind === 'tapOther').reduce((n, atom) => n + atom.count, 0);
+      const result = validateCastCostAtoms(card, state, controller, costs, taps ? { tapIds: tapCostCandidates(card, state, controller, costs).slice(0, taps).map(c => c.instanceId) } : {});
       const candidates = costs.flatMap(atom => atom.kind === 'discard'
         ? (state?.[zoneKey(controller, 'Hand')] || []).filter(c => c.instanceId !== card.instanceId &&
           (!atom.filter || (atom.filter === 'land' && /\bland\b/i.test(c.typeLine || ''))))
@@ -21465,6 +21607,17 @@ export const compiledSpellTargetSpec = card => {
   const spec = spellTargetSpecOf(card);
   return spec?.zone === 'players' ? { ...spec, sourceCard: card } : spec;
 };
+
+/** EDHREC cluster 537 — a card's "Kicker—<cost>" choice (the paying branch first), or null. */
+export const kickerChoiceOf = (card) => compileAbilities(card).find(a => a.kind === 'additionalCost' && a.keyword === 'kicker')?.costs?.[0] || null;
+
+/**
+ * EDHREC cluster 537 — whether the engine reads what kicking this card buys:
+ * a kicked text ("… instead"), a kicked rider, number or target, a trigger's
+ * "if it was kicked", or what it enters with if kicked (engine/kicker.js).
+ * An engine seat pays a kick only for one of these.
+ */
+export const kickRead = (card) => readsKick(compileAbilities(card), card);
 
 /** A single mandatory battlefield target on an alternative-cost spell. */
 export const additionalCostSpellTargetSpec = card => {
