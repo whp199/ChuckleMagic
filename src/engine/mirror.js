@@ -125,7 +125,12 @@ export const SIDE_KEYED_MAPS = new Set([
   'creatureDeathsBySeatThisTurn',
   // EDHREC cluster 534 — the spells each seat cast during the previous turn
   // (the older Werewolves' "last turn"; services/gameEngine.js keeps it).
-  'spellsCastLastTurn'
+  'spellsCastLastTurn',
+  // EDHREC cluster 541 — the turn's noncombat damage by source colour per
+  // seat (Temple of Power), and the seats that descended this turn (Brass's
+  // Tunnel-Grinder): an engine seat's activation and trigger read both
+  // through its view.
+  'noncombatDamageByColorThisTurn', 'descendedThisTurn'
 ]);
 
 /** Fields whose VALUE names a seat (a string, or an array of them), anywhere in the tree. */
@@ -175,7 +180,10 @@ export const SIDE_VALUE_KEYS = new Set([
   // EDHREC cluster 185 — the controller of the land a Manabarbs trigger saw tapped.
   'tappedSubjectController',
   // EDHREC cluster 239 — the seat that hid a card away (engine/hideaway.js).
-  'hiddenBy'
+  'hiddenBy',
+  // EDHREC cluster 541 — the player a Saga's "no maximum hand size for as
+  // long as you control this Saga" names (The Great Synthesis).
+  'noMaxHandFor'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

@@ -9,6 +9,7 @@ import {boardTriggerConditionHolds,sourceForCondition} from './boardTriggerCondi
 import {normalizeCounters} from '../services/rules';
 import {chapterReached} from './sagaShape';
 import { spellManaValue } from './delayedMana';
+import { spentManaProducedBy } from './spentMana';
 // Compiled triggered abilities (0.3.0 R4).
 //
 // Reads the "When[ever] <condition>" half of a triggered ability and decides
@@ -689,6 +690,12 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const spent=Number(ctx.subject?.castManaSpent),source=sourceForCondition(ctx);
     return Number.isFinite(spent)&&!!source&&!!ctx.state&&spent>effectiveStats(ctx.state,source).power;
   }
+  // EDHREC cluster 541 — The Emperor of Palamecia: "if at least four mana was
+  // spent to cast it" (a cast that never said how much reads as none).
+  if(ability.interveningIf.kind==='manaSpentAtLeast'){
+    const spent=Number(ctx.subject?.castManaSpent);
+    return Number.isFinite(spent)&&spent>=ability.interveningIf.min;
+  }
   if(ability.interveningIf.kind==='departedNoCounters')return !!(ctx.subjectLastKnown||ctx.subject)&&Object.keys(normalizeCounters(ctx.subjectLastKnown||ctx.subject)).length===0;
   if(ability.interveningIf.kind==='subjectLacksKeyword'){const s=ctx.subjectLastKnown||ctx.subject;return !!s&&!hasKeyword(s,ability.interveningIf.keyword);}
   if(ability.interveningIf.kind==='subjectHasKeyword'){const s=ctx.subjectLastKnown||ctx.subject,kw=ability.interveningIf.keyword;
@@ -858,6 +865,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (ability.keyword === 'training' && eventType === 'attack' && !trainingPartnerAttacks(card, ctx)) return false;
   // EDHREC cluster 232 — "Max speed — Whenever …" triggers only at max speed.
   if (ability.maxSpeed && !(ctx.state && hasMaxSpeed(ctx.state, ctx.controller))) return false;
+  // EDHREC cluster 541 — "… using mana produced by Tecutlan": only a cast that
+  // spent mana this permanent produced (the cast's own record).
+  if (ability.manaProducedBySelf && !(eventType === 'cast' && spentManaProducedBy(ctx.subject, card))) return false;
   // EDHREC cluster 269 — "∞ — …" triggers only while its permanent is harnessed.
   if (ability.infinity && !((ctx.state && findPermanent(ctx.state, card?.instanceId)?.card?.harnessed) || card?.harnessed)) return false;
   // EDHREC cluster 236 — "attacks while saddled": the Mount as it attacks. A

@@ -63,9 +63,10 @@ describe('136: what compiles', () => {
     expect(decisionServedActivated(kefka)).toBe(true);
   });
   // EDHREC cluster 482 serves Primal Amulet's optional transform.
-  it('what stays unread: Temple of Power, a targeted blink-and-transform', () => {
+  // EDHREC cluster 541 serves Temple of Power's condition (the turn's noncombat damage by red sources).
+  it('Temple of Power reads; what stays unread: a targeted blink-and-transform', () => {
     const power = compileAbilities(transformFace(card('Ojer Axonil, Deepest Might // Temple of Power'), 1)).find(a => a.kind === 'activated' && a.effects.some(e => e.kind === 'transformSelf'));
-    expect(power.effects.some(e => e.kind === 'unparsed') || power.confidence !== 'parsed').toBe(true);
+    expect([power.confidence, power.activationCondition]).toEqual(['parsed', { kind: 'colorNoncombatDamageAtLeast', color: 'red', min: 4 }]);
     const blink = compileAbilities({ ...card('Ephemerate'), rulesText: "Exile target creature you control, then return it to the battlefield transformed under its owner's control." });
     expect(blink.flatMap(a => a.effects).some(e => e.kind === 'exileReturnSelf')).toBe(false);
   });

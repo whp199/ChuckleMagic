@@ -153,11 +153,15 @@ describe('145: granted cascade', () => {
 });
 
 describe('145: the review', () => {
-  it('Tecutlan\'s "using mana produced by Tecutlan" is not read, so its discover is the enactor\'s', () => {
+  // EDHREC cluster 541 reads the qualifier on the permanent it names: the
+  // cast trigger, heard only for a cast that spent mana Tecutlan produced.
+  it('Tecutlan\'s "using mana produced by Tecutlan" is read on Tecutlan itself, and stays the enactor\'s on a permanent it does not name', () => {
     const tecutlan = { instanceId: 'x', name: 'Tecutlan, the Searing Rift', typeLine: 'Legendary Land — Cave', keywords: [],
       rulesText: '{T}: Add {R}.\nWhenever you cast a permanent spell using mana produced by Tecutlan, discover X, where X is that spell\'s mana value.' };
     const trigger = compileAbilities(tecutlan).find(a => a.kind === 'triggered');
-    expect(trigger.effects.map(e => e.kind)).toEqual(['unparsed']);
+    expect([trigger.trigger, trigger.manaProducedBySelf, trigger.effects.map(e => e.kind)]).toEqual(['Whenever you cast a permanent spell', true, ['discover']]);
+    const other = compileAbilities({ ...tecutlan, name: 'Some Other Land' }).find(a => a.kind === 'triggered');
+    expect([other.manaProducedBySelf, other.effects.map(e => e.kind)]).toEqual([undefined, ['unparsed']]);
   });
   it('a copy of Hit the Mother Lode discovers too, and is not filed', () => {
     const copy = { ...card('Hit the Mother Lode'), isCopy: true };

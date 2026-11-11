@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster539';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540'] });
+const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -392,6 +392,112 @@ try {
       [s.playerBattlefield.find(c => c.name === 'Grizzly Bears').instanceId, Array(4).fill('Plains'), ['Craw Wurm', 'Forest', 'Hill Giant', 'Island', 'Rancor']], 'on the Bears; the other five at the bottom');
     assert.ok(!s.logHistory.some(l => /Rancor|Craw Wurm|Hill Giant/.test(l)), 'the cards only looked at are never named');
     console.log('PASS 540e: Armored Skyhunter — attacking, the human looks at six cards, puts the Bonesplitter onto the battlefield, is asked which creature it goes onto and chooses the Grizzly Bears; the other five go to the bottom of the library.');
+  }
+
+  // 541a — Ojer Axonil, Deepest Might // Temple of Power: the human controls
+  // the Temple (the back face up) with three Mountains and {R}{R} floating.
+  // Its transform is refused while red sources have dealt no noncombat damage
+  // this turn. They cast Lightning Bolt at AI (3) and Shock at AI's Craw Wurm
+  // (2) — five by red sources — and the Temple, tapped with the three
+  // Mountains, turns back into Ojer Axonil: the same permanent, still tapped.
+  {
+    const TEMPLE = 'Temple of Power', OJER = 'Ojer Axonil, Deepest Might // Temple of Power';
+    // Casts `spell` at what `aim` picks, pays for it and passes until it has resolved.
+    const castAt = async (spell, aim, done) => {
+      await t.act(`cast(${JSON.stringify(spell)})`);
+      await aim();
+      await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${done})return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, `${spell} resolves`);
+    };
+    // Opens the Temple's abilities and takes the one that transforms it; pays through the dialog when one opens.
+    const turnIt = async () => {
+      await t.act(`activate(${JSON.stringify(TEMPLE)})`);
+      await t.cdp.until(`const pick=[...document.querySelectorAll('button:not(:disabled)')].find(b=>/Transform this land/i.test(b.textContent));if(pick){pick.click();return true;}return !!window.__chuckle.state.stack.length||window.__chuckle.state.logHistory.some(l=>/Activate only if red sources/.test(l));`, 8000, 'the transform ability');
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Lightning Bolt', 'Shock'], battlefield: [{ name: OJER, transformed: true, counters: { charge: 1 } }, ...Array(3).fill('Mountain')], mana: { R: 2 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Craw Wurm'] } });
+    s = await t.raw();
+    const temple = s.playerBattlefield[0];
+    assert.deepEqual([temple.name, temple.typeLine, temple.transformFaceIndex, !!temple.tapped], [TEMPLE, 'Land', 1, false], 'the Temple is on the table, its back face up');
+    await turnIt();
+    await t.cdp.until(`return window.__chuckle.state.logHistory.some(l=>/Activate only if red sources you controlled dealt 4 or more noncombat damage this turn \\(they dealt 0\\)/.test(l));`, 8000, 'the refusal');
+    s = await t.raw();
+    assert.deepEqual([s.stack.length, s.playerBattlefield[0].name, s.playerBattlefield.filter(c => c.tapped).length], [0, TEMPLE, 0], 'refused: nothing was paid, nothing turned');
+    await t.cdp.evaluate(`const close=[...document.querySelectorAll('[role=dialog] button')].find(b=>/^(Cancel|Close)$/i.test(b.textContent.trim()));if(close)close.click();return true;`);
+    await castAt('Lightning Bolt', () => t.aimAt('AI', 'ai', 1), `!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Lightning Bolt')`);
+    await castAt('Shock', () => t.aimAt('Craw Wurm', 'ai', 1), `!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Shock')`);
+    s = await t.raw();
+    assert.deepEqual([s.noncombatDamageByColorThisTurn, s.aiLife, s.aiBattlefield.find(c => c.name === 'Craw Wurm').damageMarked], [{ player: { red: 5 } }, 37, 2], 'three to AI and two to its Wurm: five by red sources');
+    await turnIt();
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerBattlefield[0].transformFaceIndex===0)return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/^(Pay|Activate|Pay & Activate|Confirm)/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the Temple turns');
+    s = await t.raw(); t.noFallback(s);
+    const ojer = s.playerBattlefield[0];
+    assert.deepEqual([ojer.name, ojer.typeLine, ojer.instanceId, ojer.enteredAt, ojer.counters, !!ojer.tapped, s.playerBattlefield.filter(c => c.tapped).length],
+      [OJER, 'Legendary Creature — God', temple.instanceId, temple.enteredAt, temple.counters, true, 4], 'Ojer Axonil again — the same permanent with its counter, tapped; every land paid');
+    assert.ok(s.logHistory.some(l => /^\[Transform\] "Temple of Power" transforms into "Ojer Axonil, Deepest Might \/\/ Temple of Power"\.$/.test(l)), 'the transform is logged');
+    await shot('541-turnover');
+    console.log("PASS 541a: Ojer Axonil, Deepest Might // Temple of Power — the Temple's transform is refused with no red noncombat damage dealt this turn; after the human's Lightning Bolt at AI and Shock at AI's Craw Wurm (five by red sources) it is paid with {2}{R} and the Temple's own tap, and the land turns back into Ojer Axonil, the same permanent, tapped.");
+  }
+
+  // 541b — Thousand Moons Smithy // Barracks of the Thousand: as the human's
+  // first main phase begins the Smithy's trigger asks which five untapped
+  // artifacts and/or creatures to tap — their six are offered (not the
+  // tapped Hill Giant, not the Plains), and exactly five or none must be
+  // chosen. With four picked the choice cannot be confirmed; with the four
+  // Grizzly Bears and the Sol Ring it is, and the Smithy becomes Barracks of
+  // the Thousand, untapped.
+  {
+    const SMITHY = 'Thousand Moons Smithy // Barracks of the Thousand';
+    const pick = id => t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(id)}).click();return true;`);
+    const confirmable = () => t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`);
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [SMITHY, 'Grizzly Bears', 'Grizzly Bears', 'Grizzly Bears', 'Grizzly Bears', 'Sol Ring', { name: 'Hill Giant', tapped: true }, 'Plains', 'Plains'], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'draw' });
+    await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='tapGate'`, "the Smithy's question");
+    const p = await t.prompt();
+    s = await t.raw();
+    assert.deepEqual([s.currentPhase, p.choiceKind, p.min, p.max, p.cards.map(c => c.name)],
+      ['main1', 'cards', 0, 5, [SMITHY, 'Grizzly Bears', 'Grizzly Bears', 'Grizzly Bears', 'Grizzly Bears', 'Sol Ring']], 'the six untapped artifacts and creatures are offered, five at most');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /you may tap 5 untapped artifacts and\/or creatures you control/i, 'the question is on the table');
+    const bears = p.cards.filter(c => c.name === 'Grizzly Bears'), ring = p.cards.find(c => c.name === 'Sol Ring');
+    for (const c of bears) await pick(c.instanceId);
+    assert.equal(await confirmable(), false, 'four is no answer: exactly five, or none');
+    await pick(ring.instanceId);
+    await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'confirm five');
+    await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&s.playerBattlefield[0].transformFaceIndex===1`, 'the Smithy turns');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield[0].name, s.playerBattlefield[0].typeLine, !!s.playerBattlefield[0].tapped, s.playerBattlefield.filter(c => c.tapped).map(c => c.name).sort()],
+      ['Barracks of the Thousand', 'Legendary Artifact Land', false, ['Grizzly Bears', 'Grizzly Bears', 'Grizzly Bears', 'Grizzly Bears', 'Hill Giant', 'Sol Ring']], 'five tapped, and the Smithy is Barracks of the Thousand, untapped');
+    console.log('PASS 541b: Thousand Moons Smithy // Barracks of the Thousand — at the human\'s first main phase the table offers their six untapped artifacts and creatures (not the tapped Hill Giant or the Plains); four cannot be confirmed, the four Grizzly Bears and the Sol Ring are tapped, and the Smithy becomes Barracks of the Thousand.');
+  }
+
+  // 541c — Brass's Tunnel-Grinder // Tecutlan, the Searing Rift: the human
+  // controls Tecutlan (the back face up) and three Mountains and casts a Hill
+  // Giant with all four. Tecutlan's mana paid for a permanent spell, so its
+  // trigger goes on the stack above the Giant and discovers 4: the Plains and
+  // the Craw Wurm (6) are passed over, the Grizzly Bears is offered, and the
+  // human casts it without paying; the other two go to the bottom.
+  {
+    const GRINDER = "Brass's Tunnel-Grinder // Tecutlan, the Searing Rift", TECUTLAN = 'Tecutlan, the Searing Rift';
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Hill Giant'], battlefield: [{ name: GRINDER, transformed: true }, 'Mountain', 'Mountain', 'Mountain'], mana: {}, library: ['Plains', 'Craw Wurm', 'Grizzly Bears', ...Array(5).fill('Plains')] },
+      { phase: 'main1' });
+    await t.act("cast('Hill Giant')");
+    await t.cdp.until(`const s=window.__chuckle.state;if(s.stack.some(i=>i.card.name==='Hill Giant'))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled)b.click();return false;`, 15000, 'the Hill Giant is cast');
+    s = await t.raw();
+    assert.deepEqual([s.stack.map(i => i.card.name), s.playerBattlefield.map(c => [c.name, !!c.tapped]), s.stack[0].card.castManaRiders.map(r => [r.kind, r.source])],
+      [['Hill Giant', `${TECUTLAN} Cast Trigger`], [[TECUTLAN, true], ['Mountain', true], ['Mountain', true], ['Mountain', true]], [['producedBy', TECUTLAN]]], "Tecutlan's mana is on the Giant, and its trigger above it");
+    await t.progress(`!!s.pendingResolutionCast?.discover`, 'the discover');
+    s = await t.raw();
+    assert.deepEqual([s.pendingResolutionCast.discover.amount, s.pendingResolutionCast.discover.candidateName, (await t.prompt())?.kind], [4, 'Grizzly Bears', 'resolutionCast'], 'discover 4 found the Grizzly Bears');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Cast Grizzly Bears without paying its mana cost/, 'the offer is on the table');
+    await t.act('chooseModes(0)');
+    await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionCast&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'both creatures resolve');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => c.name).filter(n => n !== 'Mountain').sort(), s.playerLibrary.length, s.playerLibrary.slice(-2).map(c => c.name).sort(), s.playerExile.length, s.playerHand.length],
+      [['Grizzly Bears', 'Hill Giant', TECUTLAN], 7, ['Craw Wurm', 'Plains'], 0, 0], 'the Bears cast free, the Giant resolved, the two passed over on the bottom');
+    console.log("PASS 541c: Brass's Tunnel-Grinder // Tecutlan, the Searing Rift — the human casts a Hill Giant with Tecutlan and three Mountains; Tecutlan's trigger discovers 4 past a Plains and a Craw Wurm, and the human casts the Grizzly Bears it found without paying.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

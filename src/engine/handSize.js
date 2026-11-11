@@ -44,7 +44,11 @@ const handFor = (state, side) => state?.[zoneKey(asSeat(side, 'ai'), 'Hand')] ||
 // EDHREC cluster 235 — a permanent's text without the emblems it makes:
 // Wrenn and Seven prints "You get an emblem with "You have no maximum hand
 // size."", which is the emblem's rule, never the walker's own.
-const ownText = card => String(card?.rulesText || '').replace(/(\bemblem with )["“][^"”]*["”]/gi, '$1""');
+// EDHREC cluster 541 — nor a Saga chapter's "You have no maximum hand size for
+// as long as you control this Saga" (The Great Synthesis): that begins when
+// the chapter resolves, as the `noMaxHandFor` stamp on the Saga.
+const ownText = card => String(card?.rulesText || '').replace(/(\bemblem with )["“][^"”]*["”]/gi, '$1""')
+  .replace(/\byou have no maximum hand size for as long as you control this saga\b/gi, '');
 
 /**
  * A side's maximum hand size — a number, or Infinity for "no maximum".
@@ -62,7 +66,7 @@ export const maxHandSizeFor = (state, side) => {
   // Restoration) is a seat flag SET_NO_MAX_HAND_SIZE writes.
   if (state?.noMaximumHandSize?.[asSeat(side, 'ai')]) return Infinity;
   const field = fieldFor(state, side);
-  if (field.some(c => NO_MAXIMUM.test(ownText(c)))) return Infinity;
+  if (field.some(c => NO_MAXIMUM.test(ownText(c)) || (!c.phasedOut && c.noMaxHandFor === asSeat(side, 'ai')))) return Infinity;
   if ([...field, ...otherFields(state, side)].some(c => PLAYERS_NO_MAXIMUM.test(ownText(c)))) return Infinity;
   // EDHREC cluster 235 — the emblem (Wrenn and Seven's, Tamiyo, Inquisitive Student's).
   if (liveEmblems(state || {}).some(e => e.kind === 'quoted' && e.controller === asSeat(side, 'ai') && NO_MAXIMUM.test(e.text || ''))) return Infinity;

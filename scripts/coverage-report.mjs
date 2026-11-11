@@ -1746,7 +1746,8 @@ export const classifyPerAbility = (card, engine) => {
   // effects, inside "if you do" and conditionals too), and only when that
   // ability's own row is served: a transform beside an unread clause, or
   // behind an unread activation condition, reaches nothing.
-  const transformsSelf=e=>e?.kind==='transformSelf'||(['returnDepartedSelf','exileReturnSelf'].includes(e?.kind)&&e.transformed)||
+  // EDHREC cluster 541 — or an Aura's return as its back face when its creature dies (Journey to Eternity).
+  const transformsSelf=e=>e?.kind==='transformSelf'||(['returnDepartedSelf','exileReturnSelf'].includes(e?.kind)&&e.transformed)||e?.kind==='returnHostThenSelfTransformed'||
     (['ifYouDo','conditional'].includes(e?.kind)&&(e.then||[]).some(transformsSelf));
   const fronts=abilitiesOf(card,engine);
   // EDHREC cluster 222 — or cast from the graveyard as the back face (disturb).

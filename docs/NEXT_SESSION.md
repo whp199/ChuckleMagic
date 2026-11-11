@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.94.0: cluster 541 — Cards that turn over
+(2026-11-11).** [The milestone](milestones/edhrec-turnover-541.md): Seven
+double-faced permanents from Temple of Power to Cryptolith Fragment turn over
+under their printed conditions — red noncombat damage this turn, a descent,
+five permanents tapped, seven cards in hand, an enchanted creature's death,
+four mana spent on a spell, every player at 10 life — and their back faces
+then play, Tecutlan and Barracks of the Thousand reading the mana they
+produced and The Great Synthesis casting any number of spells from the hand
+for free. Top 3,000 5,712 → 5,721 served rows (2,896 executable, unchanged);
+top 5,000 4,628 → 4,629 and 9,343 → 9,368. 18,916 passing tests plus one
+expected failure across 1,103 files; the browser drive and a four-seat
+Practice game (222 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 542.
+
 **Development checkpoint after 0.94.0: cluster 540 — Auras and Equipment that
 move (2026-11-11).** [The milestone](milestones/edhrec-attach-540.md): Twelve
 cards from Mantle of the Ancients to Kellan, the Fae-Blooded return Auras and

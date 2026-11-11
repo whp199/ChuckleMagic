@@ -1,6 +1,6 @@
 import {counterKeywordsOf} from '../engine/counterKeywords';
 import { kickerCostTexts } from '../engine/kicker';
-import { splitSpentRider, restrictedUncounterableRider } from '../engine/spentMana';
+import { splitSpentRider, restrictedUncounterableRider, producedManaRider } from '../engine/spentMana';
 import {conditionalPrintedKeyword} from '../engine/selfStaticShape';
 import {hexproofOnlyFrom} from '../engine/hexproofFrom';
 import {stationBandKeyword,liveStationText} from '../engine/station';
@@ -663,7 +663,10 @@ export const getManaProduction = (card, ctx = {}) => {
   // EDHREC cluster 274 — "If that mana is spent on …" / "When that mana is
   // spent to cast …" (engine/spentMana.js): the rider rides every option of
   // that line, and the solver tracks whether it reached the spell.
-  let lineRider = null;
+  // EDHREC cluster 541 — and a permanent whose own trigger asks about "mana
+  // produced by" it (Tecutlan) marks all of its mana, whatever line adds it.
+  const cardRider = producedManaRider(card);
+  let lineRider = cardRider;
   // Becoming tapped is an independent stack trigger (City of Brass). Only
   // damage printed in the mana ability itself is paid with its production.
   const pushOption = (bundle, cost = 0, restriction = null) => {
@@ -690,7 +693,7 @@ export const getManaProduction = (card, ctx = {}) => {
   // EDHREC cluster 119 — a Station permanent taps only for the bands it has reached.
   const lines = [...liveStationText(card).split('\n'), ...(transformed?.manaGrants || [])];
   for (const rawLine of lines) {
-    lineIsSelfSac = false; lineUsesTap = true; linePain = 0; lineRider = null;
+    lineIsSelfSac = false; lineUsesTap = true; linePain = 0; lineRider = cardRider;
     let line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
     // EDHREC cluster 231 — an exhaust mana ability (Loot, the Pathfinder) is
     // activated once per object, which a tap plan cannot spend: never offered.
@@ -818,7 +821,7 @@ export const getManaProduction = (card, ctx = {}) => {
     }
     if (!/^add\b/i.test(effect)) continue;
     linePain = Number((effect.match(/\bthis (?:artifact|land|creature|permanent) deals (\d+) damage to you\b/i) || [])[1] || 0);
-    lineRider = splitSpentRider(effect)?.rider || restrictedUncounterableRider(effect) || null;
+    lineRider = splitSpentRider(effect)?.rider || restrictedUncounterableRider(effect) || cardRider;
 
     // Activation cost: generic numerals are supported ({1},{T}: Signets);
     // colored pips or worded costs (Sacrifice/Pay/Discard/Exile) disqualify.

@@ -1,0 +1,831 @@
+{
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Ojer Axonil, Deepest Might // Temple of Power",
+   "typeLine": "Legendary Creature — God",
+   "rulesText": "Trample\nIf a red source you control would deal an amount of noncombat damage less than Ojer Axonil's power to an opponent, that source deals damage equal to Ojer Axonil's power instead.\nWhen Ojer Axonil dies, return it to the battlefield tapped and transformed under its owner's control.",
+   "manaCost": "{2}{R}{R}",
+   "cmc": 4,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "transform",
+   "backRulesText": "(Transforms from Ojer Axonil, Deepest Might.)\n{T}: Add {R}.\n{2}{R}, {T}: Transform this land. Activate only if red sources you controlled dealt 4 or more noncombat damage this turn and only as a sorcery.",
+   "cardFaces": [
+    {
+     "name": "Ojer Axonil, Deepest Might",
+     "keywords": [
+      "Trample"
+     ],
+     "typeLine": "Legendary Creature — God",
+     "rulesText": "Trample\nIf a red source you control would deal an amount of noncombat damage less than Ojer Axonil's power to an opponent, that source deals damage equal to Ojer Axonil's power instead.\nWhen Ojer Axonil dies, return it to the battlefield tapped and transformed under its owner's control.",
+     "manaCost": "{2}{R}{R}",
+     "colors": [
+      "R"
+     ],
+     "power": "4",
+     "toughness": "4"
+    },
+    {
+     "name": "Temple of Power",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Land",
+     "rulesText": "(Transforms from Ojer Axonil, Deepest Might.)\n{T}: Add {R}.\n{2}{R}, {T}: Transform this land. Activate only if red sources you controlled dealt 4 or more noncombat damage this turn and only as a sorcery.",
+     "manaCost": "",
+     "colors": []
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Brass's Tunnel-Grinder // Tecutlan, the Searing Rift",
+   "typeLine": "Legendary Artifact",
+   "rulesText": "When Brass's Tunnel-Grinder enters, discard any number of cards, then draw that many cards plus one.\nAt the beginning of your end step, if you descended this turn, put a bore counter on Brass's Tunnel-Grinder. Then if there are three or more bore counters on it, remove those counters and transform it. (You descended if a permanent card was put into your graveyard from anywhere.)",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "transform",
+   "backRulesText": "(Transforms from Brass's Tunnel-Grinder.)\n{T}: Add {R}.\nWhenever you cast a permanent spell using mana produced by Tecutlan, discover X, where X is that spell's mana value.",
+   "cardFaces": [
+    {
+     "name": "Brass's Tunnel-Grinder",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Legendary Artifact",
+     "rulesText": "When Brass's Tunnel-Grinder enters, discard any number of cards, then draw that many cards plus one.\nAt the beginning of your end step, if you descended this turn, put a bore counter on Brass's Tunnel-Grinder. Then if there are three or more bore counters on it, remove those counters and transform it. (You descended if a permanent card was put into your graveyard from anywhere.)",
+     "manaCost": "{2}{R}",
+     "colors": [
+      "R"
+     ]
+    },
+    {
+     "name": "Tecutlan, the Searing Rift",
+     "keywords": [
+      "Discover"
+     ],
+     "typeLine": "Legendary Land — Cave",
+     "rulesText": "(Transforms from Brass's Tunnel-Grinder.)\n{T}: Add {R}.\nWhenever you cast a permanent spell using mana produced by Tecutlan, discover X, where X is that spell's mana value.",
+     "manaCost": "",
+     "colors": []
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Thousand Moons Smithy // Barracks of the Thousand",
+   "typeLine": "Legendary Artifact",
+   "rulesText": "When Thousand Moons Smithy enters, create a white Gnome Soldier artifact creature token with \"This token's power and toughness are each equal to the number of artifacts and/or creatures you control.\"\nAt the beginning of your first main phase, you may tap five untapped artifacts and/or creatures you control. If you do, transform Thousand Moons Smithy.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "transform",
+   "backRulesText": "(Transforms from Thousand Moons Smithy.)\n{T}: Add {W}.\nWhenever you cast an artifact or creature spell using mana produced by Barracks of the Thousand, create a white Gnome Soldier artifact creature token with \"This token's power and toughness are each equal to the number of artifacts and/or creatures you control.\"",
+   "cardFaces": [
+    {
+     "name": "Thousand Moons Smithy",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Legendary Artifact",
+     "rulesText": "When Thousand Moons Smithy enters, create a white Gnome Soldier artifact creature token with \"This token's power and toughness are each equal to the number of artifacts and/or creatures you control.\"\nAt the beginning of your first main phase, you may tap five untapped artifacts and/or creatures you control. If you do, transform Thousand Moons Smithy.",
+     "manaCost": "{2}{W}{W}",
+     "colors": [
+      "W"
+     ]
+    },
+    {
+     "name": "Barracks of the Thousand",
+     "keywords": [],
+     "typeLine": "Legendary Artifact Land",
+     "rulesText": "(Transforms from Thousand Moons Smithy.)\n{T}: Add {W}.\nWhenever you cast an artifact or creature spell using mana produced by Barracks of the Thousand, create a white Gnome Soldier artifact creature token with \"This token's power and toughness are each equal to the number of artifacts and/or creatures you control.\"",
+     "manaCost": "",
+     "colors": []
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Invasion of Ikoria // Zilortha, Apex of Ikoria",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library and/or graveyard for a non-Human creature card with mana value X or less and put it onto the battlefield. If you search your library this way, shuffle.",
+   "manaCost": "{X}{G}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "transform",
+   "backRulesText": "Reach\nFor each non-Human creature you control, you may have that creature assign its combat damage as though it weren't blocked.",
+   "cardFaces": [
+    {
+     "name": "Invasion of Ikoria",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library and/or graveyard for a non-Human creature card with mana value X or less and put it onto the battlefield. If you search your library this way, shuffle.",
+     "manaCost": "{X}{G}{G}",
+     "colors": [
+      "G"
+     ]
+    },
+    {
+     "name": "Zilortha, Apex of Ikoria",
+     "keywords": [
+      "Reach",
+      "Transform"
+     ],
+     "typeLine": "Legendary Creature — Dinosaur",
+     "rulesText": "Reach\nFor each non-Human creature you control, you may have that creature assign its combat damage as though it weren't blocked.",
+     "manaCost": "",
+     "colors": [
+      "G"
+     ],
+     "power": "8",
+     "toughness": "8"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Jin-Gitaxias // The Great Synthesis",
+   "typeLine": "Legendary Creature — Phyrexian Praetor",
+   "rulesText": "Ward {2}\nWhenever you cast a noncreature spell with mana value 3 or greater, draw a card.\n{3}{U}: Exile Jin-Gitaxias, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery and only if you have seven or more cards in hand.",
+   "manaCost": "{3}{U}{U}",
+   "cmc": 5,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Transform",
+    "Ward"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "transform",
+   "backRulesText": "(As this Saga enters and after your draw step, add a lore counter.)\nI — Draw cards equal to the number of cards in your hand. You have no maximum hand size for as long as you control this Saga.\nII — Return all non-Phyrexian creatures to their owners' hands.\nIII — You may cast any number of spells from your hand without paying their mana costs. Exile this Saga, then return it to the battlefield (front face up).",
+   "cardFaces": [
+    {
+     "name": "Jin-Gitaxias",
+     "keywords": [
+      "Transform",
+      "Ward"
+     ],
+     "typeLine": "Legendary Creature — Phyrexian Praetor",
+     "rulesText": "Ward {2}\nWhenever you cast a noncreature spell with mana value 3 or greater, draw a card.\n{3}{U}: Exile Jin-Gitaxias, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery and only if you have seven or more cards in hand.",
+     "manaCost": "{3}{U}{U}",
+     "colors": [
+      "U"
+     ],
+     "power": "5",
+     "toughness": "5"
+    },
+    {
+     "name": "The Great Synthesis",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Enchantment — Saga",
+     "rulesText": "(As this Saga enters and after your draw step, add a lore counter.)\nI — Draw cards equal to the number of cards in your hand. You have no maximum hand size for as long as you control this Saga.\nII — Return all non-Phyrexian creatures to their owners' hands.\nIII — You may cast any number of spells from your hand without paying their mana costs. Exile this Saga, then return it to the battlefield (front face up).",
+     "manaCost": "",
+     "colors": [
+      "U"
+     ]
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Ojer Pakpatiq, Deepest Epoch // Temple of Cyclical Time",
+   "typeLine": "Legendary Creature — God",
+   "rulesText": "Flying\nWhenever you cast an instant spell from your hand, it gains rebound. (Exile it as it resolves. At the beginning of your next upkeep, you may cast it from exile without paying its mana cost.)\nWhen Ojer Pakpatiq dies, return it to the battlefield tapped and transformed under its owner's control with three time counters on it.",
+   "manaCost": "{2}{U}{U}",
+   "cmc": 4,
+   "power": "4",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "transform",
+   "backRulesText": "(Transforms from Ojer Pakpatiq, Deepest Epoch.)\n{T}: Add {U}. Remove a time counter from this land.\n{2}{U}, {T}: Transform this land. Activate only if it has no time counters on it and only as a sorcery.",
+   "cardFaces": [
+    {
+     "name": "Ojer Pakpatiq, Deepest Epoch",
+     "keywords": [
+      "Flying"
+     ],
+     "typeLine": "Legendary Creature — God",
+     "rulesText": "Flying\nWhenever you cast an instant spell from your hand, it gains rebound. (Exile it as it resolves. At the beginning of your next upkeep, you may cast it from exile without paying its mana cost.)\nWhen Ojer Pakpatiq dies, return it to the battlefield tapped and transformed under its owner's control with three time counters on it.",
+     "manaCost": "{2}{U}{U}",
+     "colors": [
+      "U"
+     ],
+     "power": "4",
+     "toughness": "3"
+    },
+    {
+     "name": "Temple of Cyclical Time",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Land",
+     "rulesText": "(Transforms from Ojer Pakpatiq, Deepest Epoch.)\n{T}: Add {U}. Remove a time counter from this land.\n{2}{U}, {T}: Transform this land. Activate only if it has no time counters on it and only as a sorcery.",
+     "manaCost": "",
+     "colors": []
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Journey to Eternity // Atzal, Cave of Eternity",
+   "typeLine": "Legendary Enchantment — Aura",
+   "rulesText": "Enchant creature you control\nWhen enchanted creature dies, return it to the battlefield under your control, then return this card to the battlefield transformed under your control.",
+   "manaCost": "{1}{B}{G}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Transform",
+    "Enchant"
+   ],
+   "colors": [
+    "B",
+    "G"
+   ],
+   "colorIdentity": [
+    "B",
+    "G"
+   ],
+   "layout": "transform",
+   "backRulesText": "(Transforms from Journey to Eternity.)\n{T}: Add one mana of any color.\n{3}{B}{G}, {T}: Return target creature card from your graveyard to the battlefield.",
+   "cardFaces": [
+    {
+     "name": "Journey to Eternity",
+     "keywords": [
+      "Transform",
+      "Enchant"
+     ],
+     "typeLine": "Legendary Enchantment — Aura",
+     "rulesText": "Enchant creature you control\nWhen enchanted creature dies, return it to the battlefield under your control, then return this card to the battlefield transformed under your control.",
+     "manaCost": "{1}{B}{G}",
+     "colors": [
+      "B",
+      "G"
+     ]
+    },
+    {
+     "name": "Atzal, Cave of Eternity",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Legendary Land",
+     "rulesText": "(Transforms from Journey to Eternity.)\n{T}: Add one mana of any color.\n{3}{B}{G}, {T}: Return target creature card from your graveyard to the battlefield.",
+     "manaCost": "",
+     "colors": []
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Vorinclex // The Grand Evolution",
+   "typeLine": "Legendary Creature — Phyrexian Praetor",
+   "rulesText": "Reach, trample\nWhen Vorinclex enters, search your library for up to two Forest cards, reveal them, put them into your hand, then shuffle.\n{6}{G}{G}: Exile Vorinclex, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.",
+   "manaCost": "{3}{G}{G}",
+   "cmc": 5,
+   "power": "6",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Reach",
+    "Transform",
+    "Trample",
+    "Fight"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "transform",
+   "backRulesText": "(As this Saga enters and after your draw step, add a lore counter.)\nI — Mill ten cards. Put up to two creature cards from among the milled cards onto the battlefield.\nII — Distribute seven +1/+1 counters among any number of target creatures you control.\nIII — Until end of turn, creatures you control gain \"{1}: This creature fights target creature you don't control.\" Exile this Saga, then return it to the battlefield (front face up).",
+   "cardFaces": [
+    {
+     "name": "Vorinclex",
+     "keywords": [
+      "Reach",
+      "Transform",
+      "Trample",
+      "Fight"
+     ],
+     "typeLine": "Legendary Creature — Phyrexian Praetor",
+     "rulesText": "Reach, trample\nWhen Vorinclex enters, search your library for up to two Forest cards, reveal them, put them into your hand, then shuffle.\n{6}{G}{G}: Exile Vorinclex, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.",
+     "manaCost": "{3}{G}{G}",
+     "colors": [
+      "G"
+     ],
+     "power": "6",
+     "toughness": "6"
+    },
+    {
+     "name": "The Grand Evolution",
+     "keywords": [
+      "Transform",
+      "Fight",
+      "Mill"
+     ],
+     "typeLine": "Enchantment — Saga",
+     "rulesText": "(As this Saga enters and after your draw step, add a lore counter.)\nI — Mill ten cards. Put up to two creature cards from among the milled cards onto the battlefield.\nII — Distribute seven +1/+1 counters among any number of target creatures you control.\nIII — Until end of turn, creatures you control gain \"{1}: This creature fights target creature you don't control.\" Exile this Saga, then return it to the battlefield (front face up).",
+     "manaCost": "",
+     "colors": [
+      "G"
+     ]
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Elesh Norn // The Argent Etchings",
+   "typeLine": "Legendary Creature — Phyrexian Praetor",
+   "rulesText": "Vigilance\nWhenever a source an opponent controls deals damage to you or a permanent you control, that source's controller loses 2 life unless they pay {1}.\n{2}{W}, Sacrifice three other creatures: Exile Elesh Norn, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "transform",
+   "backRulesText": "(As this Saga enters and after your draw step, add a lore counter.)\nI — Incubate 2 five times, then transform all Incubator tokens you control.\nII — Creatures you control get +1/+1 and gain double strike until end of turn.\nIII — Destroy all other permanents except for artifacts, lands, and Phyrexians. Exile this Saga, then return it to the battlefield (front face up).",
+   "cardFaces": [
+    {
+     "name": "Elesh Norn",
+     "keywords": [
+      "Vigilance"
+     ],
+     "typeLine": "Legendary Creature — Phyrexian Praetor",
+     "rulesText": "Vigilance\nWhenever a source an opponent controls deals damage to you or a permanent you control, that source's controller loses 2 life unless they pay {1}.\n{2}{W}, Sacrifice three other creatures: Exile Elesh Norn, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.",
+     "manaCost": "{2}{W}{W}",
+     "colors": [
+      "W"
+     ],
+     "power": "3",
+     "toughness": "5"
+    },
+    {
+     "name": "The Argent Etchings",
+     "keywords": [
+      "Incubate",
+      "Transform"
+     ],
+     "typeLine": "Enchantment — Saga",
+     "rulesText": "(As this Saga enters and after your draw step, add a lore counter.)\nI — Incubate 2 five times, then transform all Incubator tokens you control.\nII — Creatures you control get +1/+1 and gain double strike until end of turn.\nIII — Destroy all other permanents except for artifacts, lands, and Phyrexians. Exile this Saga, then return it to the battlefield (front face up).",
+     "manaCost": "",
+     "colors": [
+      "W"
+     ]
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "The Emperor of Palamecia // The Lord Master of Hell",
+   "typeLine": "Legendary Creature — Human Noble Wizard",
+   "rulesText": "{T}: Add {U} or {R}. Spend this mana only to cast a noncreature spell.\nWhenever you cast a noncreature spell, if at least four mana was spent to cast it, put a +1/+1 counter on The Emperor of Palamecia. Then if it has three or more +1/+1 counters on it, transform it.",
+   "manaCost": "{U}{R}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "R",
+    "U"
+   ],
+   "colorIdentity": [
+    "R",
+    "U"
+   ],
+   "layout": "transform",
+   "backRulesText": "Starfall — Whenever The Lord Master of Hell attacks, it deals X damage to each opponent, where X is the number of noncreature, nonland cards in your graveyard.",
+   "cardFaces": [
+    {
+     "name": "The Emperor of Palamecia",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Legendary Creature — Human Noble Wizard",
+     "rulesText": "{T}: Add {U} or {R}. Spend this mana only to cast a noncreature spell.\nWhenever you cast a noncreature spell, if at least four mana was spent to cast it, put a +1/+1 counter on The Emperor of Palamecia. Then if it has three or more +1/+1 counters on it, transform it.",
+     "manaCost": "{U}{R}",
+     "colors": [
+      "R",
+      "U"
+     ],
+     "power": "2",
+     "toughness": "2"
+    },
+    {
+     "name": "The Lord Master of Hell",
+     "keywords": [
+      "Starfall"
+     ],
+     "typeLine": "Legendary Creature — Demon Noble Wizard",
+     "rulesText": "Starfall — Whenever The Lord Master of Hell attacks, it deals X damage to each opponent, where X is the number of noncreature, nonland cards in your graveyard.",
+     "manaCost": "",
+     "colors": [
+      "R",
+      "U"
+     ],
+     "power": "3",
+     "toughness": "3"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Cryptolith Fragment // Aurora of Emrakul",
+   "typeLine": "Artifact",
+   "rulesText": "This artifact enters tapped.\n{T}: Add one mana of any color. Each player loses 1 life.\nAt the beginning of your upkeep, if each player has 10 or less life, transform this artifact.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "transform",
+   "backRulesText": "Flying, deathtouch\nWhenever this creature attacks, each opponent loses 3 life.",
+   "cardFaces": [
+    {
+     "name": "Cryptolith Fragment",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Artifact",
+     "rulesText": "This artifact enters tapped.\n{T}: Add one mana of any color. Each player loses 1 life.\nAt the beginning of your upkeep, if each player has 10 or less life, transform this artifact.",
+     "manaCost": "{3}",
+     "colors": []
+    },
+    {
+     "name": "Aurora of Emrakul",
+     "keywords": [
+      "Deathtouch",
+      "Flying"
+     ],
+     "typeLine": "Creature — Eldrazi Reflection",
+     "rulesText": "Flying, deathtouch\nWhenever this creature attacks, each opponent loses 3 life.",
+     "manaCost": "",
+     "colors": [],
+     "power": "1",
+     "toughness": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Craw Wurm",
+   "typeLine": "Creature — Wurm",
+   "rulesText": "",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Hill Giant",
+   "typeLine": "Creature — Giant",
+   "rulesText": "",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Shock",
+   "typeLine": "Instant",
+   "rulesText": "Shock deals 2 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Sol Ring",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}{C}.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Opt",
+   "typeLine": "Instant",
+   "rulesText": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+   "manaCost": "{U}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Scry"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Harmonize",
+   "typeLine": "Sorcery",
+   "rulesText": "Draw three cards.",
+   "manaCost": "{2}{G}{G}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Divination",
+   "typeLine": "Sorcery",
+   "rulesText": "Draw two cards.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

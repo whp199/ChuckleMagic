@@ -231,7 +231,7 @@ import {
   soleKeepSacrifice, ownSacrificeThenDrawShape, castBranchEdict, edictAfterEffectsShape, edictThenDiscardShape, edictThenTokenShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
-  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse, soleAttackerImpulse,
+  soleGraveyardGate, soleTapGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, spellSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse, soleAttackerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs, modeRungAbility,
   soleAnyTargetDamage, soleTargetPlayerDrawLose, drawLoseAmountsFor, soleSplitSearch, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana, punisherShape, zonePutShape,
@@ -275,6 +275,7 @@ import { resolveDistinctReturn } from './distinctReturn';
 import { resolveGraveyardShuffle, graveyardShuffleSpec } from './graveyardShuffle';
 import { landSacrificeChoice } from './landSacrificeSearch';
 import { resolveTapOrSacrifice } from './tapOrSacrifice';
+import { resolveTapGate } from './tapGate';
 import { keywordChoiceShape, keywordChoiceRecipients, policyKeyword, keywordGrantMutations } from './keywordChoice';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
@@ -2687,6 +2688,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isTrigger&&discardDrawShape(card.ability))return resolveDiscardDraw(state,item,ctx);
   if(card.isTrigger&&soleTapXPump(card.ability))return resolveTapAttack(state,item,ctx);
   if(card.isTrigger&&soleGraveyardGate(card.ability))return resolveGraveyardExileGate(state,item,ctx);
+  // EDHREC cluster 541 — a tap cost paid as the trigger resolves (Thousand Moons Smithy).
+  if(card.isTrigger&&soleTapGate(card.ability))return resolveTapGate(state,item,ctx);
   if(revealedHandShape(card.ability))return resolveRevealedHand(state,item,ctx);
   if(graveyardReturnShape(zoneAbility)&&((card.isTrigger||card.isAbility)||compiledSpellEffects(card).length===1))
     return resolveGraveyardReturn(state,item,ctx,zoneAbility);
@@ -3982,7 +3985,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       : handCast.maxManaValue === 'eventAmount'
         ? Math.max(0, eventAmountOf(item.triggerContext?.eventType, item.triggerContext?.payload, card.ability) || 0)
         : handCast.maxManaValue;
-    const next = beginHandResolutionCast(drawn, item, limit, handCast.types);
+    // EDHREC cluster 541 — any number of spells (The Great Synthesis), and
+    // what the ability does once the window closes (its Saga's exile and return).
+    const after = handCast.after ? toMutations({ effects: handCast.after }, { state: drawn, controller, sourceCard: card.originalCard || card }) : [];
+    const next = beginHandResolutionCast(drawn, item, limit, handCast.types, { multiple: !!handCast.multiple, after });
     return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
   }
   // EDHREC — the hand-renewal SPELL (Wheel of Fortune): the same walk the

@@ -508,6 +508,19 @@ export const activationConditionHolds = (condition, state, side, source = null) 
     const live = findPermanent(state, source?.instanceId)?.card;
     return live && (normalizeCounters(live)[condition.counterType] || 0) >= condition.min ? ok : no(`Activate only if it has ${condition.min} or more ${condition.counterType} counters on it.`);
   }
+  // EDHREC cluster 541 — Temple of Cyclical Time: "it has no time counters
+  // on it"; Temple of Power: the noncombat damage red sources this seat
+  // controlled dealt this turn (mutations.js recordDamageHit keeps it).
+  if (condition.kind === 'sourceCountersAtMost') {
+    const live = findPermanent(state, source?.instanceId)?.card, n = live ? normalizeCounters(live)[condition.counterType] || 0 : 0;
+    return live && n <= condition.max ? ok
+      : no(`Activate only if it has ${condition.max ? `${condition.max} or fewer` : 'no'} ${condition.counterType} counters on it${live ? ` (it has ${n})` : ''}.`);
+  }
+  if (condition.kind === 'colorNoncombatDamageAtLeast') {
+    const n = Number(state?.noncombatDamageByColorThisTurn?.[asSeat(side, 'ai')]?.[condition.color]) || 0;
+    return n >= condition.min ? ok
+      : no(`Activate only if ${condition.color} sources you controlled dealt ${condition.min} or more noncombat damage this turn (they dealt ${n}).`);
+  }
   if (condition.kind === 'sourcePowerAtLeast') {
     const live = findPermanent(state, source?.instanceId)?.card;
     return live && effectiveStats(state, live).power >= condition.min ? ok : no(`Activate only if its power is ${condition.min} or greater.`);

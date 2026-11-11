@@ -49,7 +49,11 @@ const conditions=[
  // cast two or more" is one player casting two (the turn wrap keeps
  // `spellsCastLastTurn`, absent when nobody cast a spell).
  [/^if no spells were cast last turn,\s*(.+)$/i,'noSpellsLastTurn'],
- [/^if a player cast two or more spells last turn,\s*(.+)$/i,'twoSpellsLastTurn']
+ [/^if a player cast two or more spells last turn,\s*(.+)$/i,'twoSpellsLastTurn'],
+ // EDHREC cluster 541 — descend (Brass's Tunnel-Grinder; CR 700.11): a
+ // permanent card was put into this player's graveyard from anywhere this
+ // turn (engine/graveyardArrivalLedger.js keeps `descendedThisTurn`).
+ [/^if you descended this turn,\s*(.+)$/i,'descended']
 ];
 /** EDHREC cluster 353 — the conditions under which a clause functions from the command zone. */
 export const COMMAND_ZONE_CONDITIONS=new Set(['sourceCommandOrBattlefield','sourceInCommandZone']);
@@ -73,6 +77,8 @@ const parameterized=[
  [/^if you created a token this turn,\s*(.+)$/i,'tokenCreated',()=>({})],
  [/^if you attacked this turn,\s*(.+)$/i,'attacked',()=>({})],
  [/^if you have (\w+) or more life,\s*(.+)$/i,'lifeAtLeast',m=>({min:num(m[1])})],
+ // EDHREC cluster 541 — Cryptolith Fragment: "if each player has 10 or less life".
+ [/^if each player has (\w+) or less life,\s*(.+)$/i,'eachPlayerLifeAtMost',m=>({max:num(m[1])})],
  [/^if you have at least (\w+) life more than your starting life total,\s*(.+)$/i,'lifeOverStarting',m=>({over:num(m[1])})],
  [/^if you have exactly (\w+) cards? in your hand,\s*(.+)$/i,'handExactly',m=>({count:num(m[1])})],
  [/^if an opponent is the monarch,\s*(.+)$/i,'opponentMonarch',()=>({})],
@@ -151,6 +157,9 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  // EDHREC cluster 534 — last turn's casts, per seat.
  if(kind==='noSpellsLastTurn')return !Object.values(state.spellsCastLastTurn||{}).some(n=>Number(n)>0);
  if(kind==='twoSpellsLastTurn')return Object.values(state.spellsCastLastTurn||{}).some(n=>Number(n)>=2);
+ // EDHREC cluster 541 — descended this turn; every player at or below a life total (Cryptolith Fragment).
+ if(kind==='descended')return state.descendedThisTurn?.[controller]===true;
+ if(kind==='eachPlayerLifeAtMost')return liveSeats(state).every(side=>(Number(state[zoneKey(side,'Life')])||0)<=params.max);
  if(kind==='opponentLostTwoLife')return opponentsOf(state,controller).some(side=>(state.lifeLostThisTurn?.[side]||0)>=2);
  // EDHREC cluster 144 — the turn's trackers and the player's own numbers.
  if(kind==='lifeGained')return (state.lifeGainedThisTurn?.[controller]||0)>=params.min;

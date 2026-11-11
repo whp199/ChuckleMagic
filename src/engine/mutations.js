@@ -786,6 +786,8 @@ const freshOnEntry = (card) => {
     'harnessed',
     // EDHREC cluster 270 — the next-cast counter rode the spell, not the permanent.
     'nextCastCounters', 'castManaRiders',
+    // EDHREC cluster 541 — "for as long as you control this Saga" ends with the object.
+    'noMaxHandFor',
     // EDHREC cluster 254 — and surge and spectacle.
     'surged', 'spectacled',
     // EDHREC cluster 255 — and converge's colors.
@@ -2538,6 +2540,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   };
   const recordDamageHit = hit => {
     damageHits.push(hit);
+    // EDHREC cluster 541 — the noncombat damage each seat's sources dealt this
+    // turn, by the source's colours ("red sources you controlled dealt 4 or
+    // more noncombat damage this turn", Temple of Power). Combat damage never
+    // passes this applier; a hit naming no source card says no colour.
+    if (hit.amount > 0 && hit.source && hit.sourceSide) {
+      const colors = [...cardColors(hit.source.originalCard || hit.source)];
+      if (colors.length) {
+        const mine = updated.noncombatDamageByColorThisTurn?.[hit.sourceSide] || {};
+        updated.noncombatDamageByColorThisTurn = { ...(updated.noncombatDamageByColorThisTurn || {}),
+          [hit.sourceSide]: { ...mine, ...Object.fromEntries(colors.map(c => [c, (Number(mine[c]) || 0) + hit.amount])) } };
+      }
+    }
     if (!(hit.amount > 0) || !hit.source?.lifelink || isLifeLocked(updated, hit.sourceSide) ||
         isEliminated(updated, hit.sourceSide)) return;
     // Deck D — "can't gain life" reaches lifelink too (CR 702.15b): the
@@ -4520,6 +4534,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // (SIDE_KEYED_MAPS) and saved with a scenario.
         case 'SET_NO_MAX_HAND_SIZE': {
           const who = mut.controller || controller;
+          // EDHREC cluster 541 — "for as long as you control this Saga" (The
+          // Great Synthesis): stamped on that object under that controller,
+          // and gone with it (the zone-change scrub; handSize.js asks who
+          // controls it now).
+          if (mut.whileControlling) {
+            const held = findPermanent(updated, mut.whileControlling);
+            if (!held || held.seat !== who || held.card.phasedOut || (Object.hasOwn(mut, 'enteredAt') && (held.card.enteredAt ?? null) !== mut.enteredAt)) break;
+            const key = zoneKey(who, 'Battlefield');
+            updated[key] = updated[key].map(c => c.instanceId === mut.whileControlling ? { ...c, noMaxHandFor: who } : c);
+            logs.push(`${labelFor(who)} has no maximum hand size for as long as they control "${held.card.name}".`);
+            break;
+          }
           if (updated.noMaximumHandSize?.[who]) break;
           updated.noMaximumHandSize = { ...(updated.noMaximumHandSize || {}), [who]: true };
           logs.push(`${labelFor(who)} has no maximum hand size for the rest of the game.`);

@@ -187,6 +187,9 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
     next = applyMutations(next, [], request.finishController || request.controller, { resolvingCard: request.finishCard,
       exileOnResolve: request.finishZone === 'Exile', rebound: request.finishRebound });
   }
+  // EDHREC cluster 541 — the rest of the resolving ability (The Great
+  // Synthesis: "Exile this Saga, then return it to the battlefield.").
+  if (request.after?.length) next = applyMutations(next, request.after, request.controller, { ...ctx, forceStackTriggers: true });
   return next;
 };
 
@@ -214,7 +217,10 @@ export const beginExiledResolutionCast = (state, item, cards, { multiple = false
 
 // EDHREC cluster 257 — an uncapped cast (`maxManaValue` null) of the named
 // types only (Oracle of Bones: "an instant or sorcery spell").
-export const beginHandResolutionCast = (state, item, maxManaValue, types = null) => {
+// EDHREC cluster 541 — `multiple` keeps the window open after each cast (The
+// Great Synthesis's "any number of spells"), and `after` is what the
+// resolving ability still does once the window closes (finishResolutionCast).
+export const beginHandResolutionCast = (state, item, maxManaValue, types = null, { multiple = false, after = [] } = {}) => {
   const capped = Number.isFinite(maxManaValue);
   const cardIds = (state[zoneKey(item.controller, 'Hand')] || []).filter(c =>
     !/\bland\b/i.test(c.typeLine || '') && (!capped || spellManaValue({ ...c, xValue: 0 }) <= maxManaValue) &&
@@ -224,6 +230,7 @@ export const beginHandResolutionCast = (state, item, maxManaValue, types = null)
   const request = { controller: item.controller, sourceItemId: item.instanceId,
     sourceCardName: source.originalCard?.name || source.name, sourceZone: 'Hand', cardIds,
     exiledIds: [], cleanup: 'stay', ...(capped ? { maxManaValueExclusive: maxManaValue + 1 } : {}),
+    ...(multiple ? { multiple: true } : {}), ...(after.length ? { after } : {}),
     ...(realSpell ? { finishCard: source, finishZone: item.exileOnResolve ? 'Exile' : 'Graveyard', finishRebound: reboundsOnResolution(item) } : {}) };
   const next = { ...state, pendingResolutionCast: request };
   return cardIds.length ? next : finishResolutionCast(next);

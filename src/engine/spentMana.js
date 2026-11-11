@@ -56,6 +56,22 @@ export const restrictedUncounterableRider = (text) =>
   /\bspend this mana only to cast [^.]+?, and that spell can['’]t be countered\b/i.test(String(text || ''))
     ? { kind: 'uncounterable', filter: { types: ANY_SPELL } } : null;
 
+// EDHREC cluster 541 — "Whenever you cast a permanent spell using mana
+// produced by Tecutlan, …" (Tecutlan, the Searing Rift; Barracks of the
+// Thousand): every mana the permanent produces remembers the permanent, and
+// the cast that spends it carries the record (`castManaRiders`) for that
+// permanent's own cast trigger to read (abilityTriggers.js triggerMatches).
+// Nothing happens as the spell is cast; the trigger is the permanent's.
+const PRODUCED_BY = /(?:^|\n)whenever you cast an? [^,\n]*?spell using mana produced by [^,\n]+,/i;
+/** The rider on all of `card`'s mana when it prints such a trigger, or null. */
+export const producedManaRider = (card) =>
+  card?.instanceId && PRODUCED_BY.test(String(card.rulesText || '')) ? { kind: 'producedBy', sourceId: card.instanceId, filter: { types: ANY_SPELL } } : null;
+/** The rider a mana ability of `source` puts on its mana: the line's own, else the permanent's. */
+export const manaAbilityRider = (ability, source) => ability?.effects?.find(e => e.spentRider)?.spentRider || producedManaRider(source);
+/** Did the cast `spell` spend mana `source` produced? */
+export const spentManaProducedBy = (spell, source) =>
+  !!source?.instanceId && (spell?.castManaRiders || []).some(r => r.kind === 'producedBy' && r.sourceId === source.instanceId);
+
 /**
  * Does `rider` apply to the cast `spell`? `typeLine`, `colors` and
  * `creatureTypes` are the spell's; `commanderTypes` the caster's

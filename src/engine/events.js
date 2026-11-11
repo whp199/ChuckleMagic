@@ -816,7 +816,7 @@ const observesCast = (listener, listenerController, event, state = null) => {
   // "their second spell each turn") is asked through it, payload and all: an
   // observer that said yes on the text alone stacked a phantom trigger for
   // the enactor on every unqualified cast (the opponent-draw lesson).
-  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.interveningIf?.kind === 'manaSpentAbovePower' || a.interveningIf?.kind === 'treasureManaSpent' || a.castOrdinal || a.castNotOwned || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger) ||
+  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.interveningIf?.kind === 'manaSpentAbovePower' || a.interveningIf?.kind === 'manaSpentAtLeast' || a.manaProducedBySelf || a.interveningIf?.kind === 'treasureManaSpent' || a.castOrdinal || a.castNotOwned || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger) ||
       // EDHREC cluster 145 — "a creature spell with power 5 or greater".
       !!castStatQualifierOf(a.trigger) ||
       // EDHREC cluster 272 — and where it was cast from ("from exile", Nalfeshnee).

@@ -34,3 +34,23 @@ export const noteGraveyardArrivals = (before, state) => {
   const ids = [...new Set([...kept, ...fresh])];
   return ids.length === kept.length ? state : { ...state, graveyardArrivalsThisTurn: { turn: now, ids } };
 };
+
+// EDHREC cluster 541 — descend (CR 700.11): a player descended this turn if a
+// permanent card was put into their graveyard from anywhere this turn. Every
+// such arrival is noted for the graveyard's owner (`descendedThisTurn`, a map
+// by seat the turn wrap clears), whether or not anything reads it yet: a
+// permanent that asks may enter after the card went there.
+const PERMANENT_CARD = /\b(?:artifact|battle|creature|enchantment|land|planeswalker)\b/i;
+
+/** Note the seats a permanent card reached the graveyard of between `before` and `state`. */
+export const noteDescended = (before, state) => {
+  if (!state) return state;
+  let noted = state.descendedThisTurn;
+  for (const side of liveSeats(state)) {
+    const key = zoneKey(side, 'Graveyard');
+    if (before?.[key] === state[key] || noted?.[side]) continue;
+    const had = new Set((before?.[key] || []).map(c => c.instanceId));
+    if ((state[key] || []).some(c => !had.has(c.instanceId) && !c.isToken && !c.isCopy && PERMANENT_CARD.test(c.typeLine || ''))) noted = { ...(noted || {}), [side]: true };
+  }
+  return noted === state.descendedThisTurn ? state : { ...state, descendedThisTurn: noted };
+};

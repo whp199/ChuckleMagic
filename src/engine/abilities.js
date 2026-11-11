@@ -2973,6 +2973,13 @@ const EFFECT_TEMPLATES = [
   { re: /^if this spell was cast from a graveyard, you may copy this spell and may choose a new target for the copy\.?$/i, build: () => ({ kind: 'selfCopyRider', when: 'castFromGraveyard', mayRetarget: true, optional: true }) },
   { re: /^draw cards equal to the number of cards in your hand plus one\.?$/i, build: () => ({ kind: 'draw', who: 'you', variable: 'handPlusOne' }) },
   { re: /^you have no maximum hand size for the rest of the game\.?$/i, build: () => ({ kind: 'noMaxHandSize' }) },
+  // EDHREC cluster 541 — The Great Synthesis, chapter I: "Draw cards equal to
+  // the number of cards in your hand. You have no maximum hand size for as
+  // long as you control this Saga." The hand as the chapter resolves; the
+  // duration is a stamp on the Saga naming the player who controlled it then
+  // (engine/handSize.js reads it; a new object, or another controller, has none).
+  { re: /^draw cards equal to the number of cards in your hand\.?$/i, build: () => ({ kind: 'draw', who: 'you', variable: 'handSize' }) },
+  { re: /^you have no maximum hand size for as long as you control this saga\.?$/i, build: () => ({ kind: 'noMaxHandSizeWhileControlled' }) },
   // EDHREC — "Draw cards equal to <size>" (Greater Good's sacrificed power,
   // Last March of the Ents' greatest toughness): the same sized draw.
   // A CLOSED capture, not $-anchored: the template loop parses the tail
@@ -3424,6 +3431,13 @@ const EFFECT_TEMPLATES = [
   {
     re: /^(?:you may )?cast an instant or sorcery spell from your hand without paying its mana cost\.?$/i,
     build: () => ({ kind: 'castFromHandFree', maxManaValue: null, types: ['instant', 'sorcery'] })
+  },
+  // EDHREC cluster 541 — The Great Synthesis, chapter III: any number of
+  // spells from the hand, free, one cast window kept open until its
+  // controller is done (the hand-cast rung's `multiple`).
+  {
+    re: /^(?:you may )?cast any number of spells from your hand without paying their mana costs\.?$/i,
+    build: () => ({ kind: 'castFromHandFree', maxManaValue: null, anyNumber: true })
   },
   {
     re: /^exile the top card of each player'?s library, then you may cast any number of spells from among those cards without paying their mana costs\.?$/i,
@@ -11309,6 +11323,14 @@ const parseSentence = (sentence, depth = 0) => {
   // (the resolution rung opens a picker for the player, taps everything for
   // the AI), so every generic emitter still refuses it. Checked before the
   // may-handler, which would otherwise eat the sentence as unparsed.
+  // EDHREC cluster 541 — "you may tap five untapped artifacts and/or creatures
+  // you control" (Thousand Moons Smithy): a cost of that many of its
+  // controller's own untapped permanents, paid as the trigger resolves, with
+  // "If you do, …" as its other half. Rung-only (engine/tapGate.js asks the
+  // human which, and taps for an engine seat); every generic emitter refuses it.
+  { const tapGate = sentence.match(new RegExp(`^(?:you\\s+)?may\\s+tap\\s+${COUNT_RE}\\s+untapped\\s+(artifacts and/or creatures|artifacts|creatures)\\s+you\\s+control\\.?$`, 'i'));
+    const n = tapGate && toCount(tapGate[1]);
+    if (Number.isInteger(n) && n > 0) return [{ kind: 'tapGate', count: n, types: tapGate[2].toLowerCase().split(' and/or ').map(t => t.replace(/s$/, '')), raw: sentence }]; }
   const tapXOfYours = sentence.match(/^(?:you\s+)?may\s+tap\s+(x)\s+untapped\s+([a-z][\w' -]*?)s?\s+you\s+control\.?$/i);
   if (tapXOfYours) {
     return [{ kind: 'tapXOfYours', amount: 'X', filter: tapXOfYours[2].trim(), optional: true, raw: sentence }];
@@ -14665,6 +14687,16 @@ const activationConditionBody = (text) => {
     ?? count(`^a player has ${COUNT_RE} or fewer cards in (?:their )?hand$`, n => ({ kind: 'anyPlayerHandAtMost', max: n }))
     ?? count(`^an opponent has ${COUNT_RE} or more cards in their graveyard$`, n => ({ kind: 'opponentGraveyardAtLeast', min: n }))
     ?? count(`^you['’]ve cast ${COUNT_RE} or more instant and/or sorcery spells this turn$`, n => ({ kind: 'instantSorceryCastAtLeast', min: n }))
+    // EDHREC cluster 541 — Temple of Power: "red sources you controlled dealt 4
+    // or more noncombat damage this turn" (the turn's ledger, mutations.js
+    // recordDamageHit); Temple of Cyclical Time: "it has no time counters on
+    // it"; Jin-Gitaxias: "you have seven or more cards in hand".
+    ?? (() => { const dealt = t.match(new RegExp(`^(white|blue|black|red|green) sources you controlled dealt ${COUNT_RE} or more noncombat damage this turn$`, 'i'));
+      const n = dealt && toCount(dealt[2]);
+      return Number.isFinite(n) ? { kind: 'colorNoncombatDamageAtLeast', color: dealt[1].toLowerCase(), min: n } : undefined; })()
+    ?? (() => { const none = t.match(/^(?:it|this (?:land|artifact|creature|enchantment|permanent)) has no ([\w+/-]+) counters on it$/i);
+      return none ? { kind: 'sourceCountersAtMost', counterType: none[1].toLowerCase(), max: 0 } : undefined; })()
+    ?? count(`^you have ${COUNT_RE} or more cards in hand$`, n => ({ kind: 'handAtLeast', min: n }))
     ?? null;
 };
 
@@ -15616,7 +15648,15 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     return { ...base, kind: 'spell', costs: [], effects: [{ kind: 'unparsed', raw: clause }], timing: null, targetSpec: null, confidence: 'unparsed' };
   }
   if (/^(when|whenever|at )/i.test(triggerText)) {
-    const split = splitTriggerClause(triggerText, card);
+    let split = splitTriggerClause(triggerText, card);
+    // EDHREC cluster 541 — "Whenever you cast a permanent spell using mana
+    // produced by Tecutlan" (and Barracks of the Thousand): the cast trigger
+    // without the qualifier, heard only for a cast that spent mana this
+    // permanent produced (`manaProducedBySelf`; engine/spentMana.js keeps the
+    // record on the cast). A permanent it does not name stays unread below.
+    const producedBy = split && /^(whenever you cast an? .+? spell) using mana produced by (.+)$/i.exec(split.trigger);
+    const producedBySelf = !!producedBy && namesCard(producedBy[2], card);
+    if (producedBySelf) split = { ...split, trigger: producedBy[1] };
     const effectText = split ? split.effect : '';
     // CR 614 replacement. "…instead" rewrites what a SIBLING sentence does, so
     // compiling the siblings and dropping the replacement is a confident wrong
@@ -15690,6 +15730,9 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     // that spell is greater than Liberator's power" (the cast's own record).
     const manaAbovePower = effectText.match(/^if the amount of mana spent to cast (?:that spell|it) is greater than (.+?)['’]s power,\s*(.+)$/i);
     const manaAbove = manaAbovePower && namesCard(manaAbovePower[1], card) ? manaAbovePower : null;
+    // EDHREC cluster 541 — The Emperor of Palamecia: "if at least four mana
+    // was spent to cast it" — the same record, against a printed number.
+    const manaAtLeast = (m => m && Number.isFinite(toCount(m[1])) ? m : null)(effectText.match(new RegExp(`^if at least ${COUNT_RE} mana was spent to cast (?:it|that spell),\\s*(.+)$`, 'i')));
     // EDHREC cluster 350 — and "if it had counters on it" (Reluctant Role Model, Felisa).
     // EDHREC cluster 366 — and "if it had a -1/-1 counter on it" (Blowfly Infestation).
     const subjectCondition = effectText.match(/^if (it had no counters on it|it had counters on it|it had an? (?:[\w+/-]+) counter on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand|it has (madness)|it wasn['’]t cast),\s*(.+)$/i);
@@ -15762,7 +15805,7 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       : batchGraveyardCopy ? [{ kind: 'tokenCopyOfBatchEntrant', fromGraveyard: true, raw: batchGraveyardCopy[1] }, ...(batchGraveyardCopy[2] ? parseEffectAtoms(batchGraveyardCopy[2].trim()) : [])]
       : parseEffectAtoms(attackingIf ? attackingIf[1] : batchGraveyardIf ? batchGraveyardIf[1] : bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : fromHandIf ? fromHandIf[1] : tappedIf ? tappedIf[3].replace(/\b(on|from) it\b/gi, '$1 this creature') : typedHitIf ? typedHitIf[2] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
-        : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
+        : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : manaAtLeast ? manaAtLeast[2] : effectText);
     // EDHREC cluster 252 — "Whenever this creature becomes blocked by a
     // creature, it deals 2 damage to that creature" (Acolyte of the Inferno):
     // "that creature" is the blocker, the block event's subject.
@@ -15902,6 +15945,12 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     if(hostDies&&/^return this card to the battlefield at the beginning of the next end step\.?$/i.test(effectText))triggeredEffects=[{kind:'returnAuraNextEndStep',raw:effectText}];
     if(hostDies&&/^return that card to the battlefield under its owner['’]s control\.\s+return this card to the battlefield attached to that creature at the beginning of the next end step\.?$/i.test(effectText))
       triggeredEffects=[{kind:'returnAuraNextEndStep',withHost:true,raw:effectText}];
+    // EDHREC cluster 541 — Journey to Eternity: "return it to the battlefield
+    // under your control, then return this card to the battlefield
+    // transformed under your control" — the creature card that died, then
+    // the Aura from the graveyard as its back face (a land, enchanting nothing).
+    if(hostDies&&/^return it to the battlefield under your control, then return this card to the battlefield transformed under your control\.?$/i.test(effectText))
+      triggeredEffects=[{kind:'returnHostThenSelfTransformed',raw:effectText}];
     // EDHREC cluster 120 — and Fury's "among any number of target creatures
     // and/or planeswalkers": the same division, no player among the targets.
     // EDHREC cluster 307 — and "one, two, or three targets" (Inferno Titan),
@@ -15967,6 +16016,7 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       ...(linkedPump?{interveningIf:{kind:'linkedCastCard'}}:{}),
       ...(ringOther?{interveningIf:{kind:'ringBearerOther'}}:{}),
       ...(chosenPlayerCast?{chosenPlayerCast:true}:{}),
+      ...(producedBySelf?{manaProducedBySelf:true}:{}),
       ...(optionalOtherCounter?{optionalOtherCounter:true}:{}),
       ...(dragonTargeted ? {dragonTargeted:true} : {}),
       // EDHREC cluster 134 — any creature type, not only Dragons (Risen Reef's
@@ -16027,6 +16077,7 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       ...(evidenceIf ? { interveningIf: { kind: 'subjectEvidenceCollected' } } : {}),
       ...(tributeIf ? { interveningIf: { kind: 'tributeNotPaid' } } : {}),
       ...(manaAbove ? { interveningIf: { kind: 'manaSpentAbovePower' } } : {}),
+      ...(manaAtLeast ? { interveningIf: { kind: 'manaSpentAtLeast', min: toCount(manaAtLeast[1]) } } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
       // list (not card types, so subjectTypeOf cannot see them) and Ledger
       // Shredder's ordinal.
@@ -18326,6 +18377,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'delayedExiledBurn', 'restToGraveyard',
   'lookTopN', 'takeLooked', 'bottomRest', 'librarySelection', 'millSelection',
   'rollDice', 'tapXOfYours',
+  // EDHREC cluster 541 — the tap cost a trigger pays as it resolves (engine/tapGate.js).
+  'tapGate',
   // 0.7.19 — the INLINE dice consumers, listed in the same commit as the
   // templates that build them. Every one reads a number that does not exist
   // until the rung has rolled, so none of them may ever emit: an atom of this
@@ -19389,6 +19442,21 @@ export const massDamageEffect = (ability) =>
   (ability?.effects || []).some(e => e.kind === 'massDamage');
 
 /**
+ * EDHREC cluster 541 — Thousand Moons Smithy's shape: exactly [tapGate,
+ * ifYouDo] with a payoff the emitters carry out whole (its transform). The
+ * tap-gate rung (engine/tapGate.js) asks which permanents are tapped.
+ */
+export const soleTapGate = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2 || effects[0].kind !== 'tapGate' || effects[1].kind !== 'ifYouDo') return null;
+  const then = effects[1].then || [];
+  const undeliverable = e => ['unparsed', 'payGate', 'ifYouDo', 'whenYouDo', 'chooseOne', 'search', 'reorderTop', 'putLandFromHand', 'drawAndRepeat'].includes(e.kind) ||
+    RUNG_ONLY_EFFECT_KINDS.includes(e.kind) || e.optional || needsSequencedTargets(e) || !!(TARGETING_KINDS[e.kind] && e.target && /\btarget\b/i.test(String(e.target)));
+  if (!then.length || then.some(undeliverable)) return null;
+  return { count: effects[0].count, types: effects[0].types, then };
+};
+
+/**
  * 0.7.19 — Myr Battlesphere's attack shape: exactly [tapXOfYours (amount X),
  * ifYouDo] where the payoff raw is the printed "+X/+0 … deals X damage to the
  * player or planeswalker it's attacking" pump-and-burn. The pump half is
@@ -20180,6 +20248,11 @@ export const soleHostDeathImpulse = ability => {
 
 export const handResolutionCastShape = abilities => {
   const effects = (abilities || []).flatMap(a => a.effects || []);
+  // EDHREC cluster 541 — The Great Synthesis, chapter III: any number of
+  // spells, then "Exile this Saga, then return it to the battlefield" once the
+  // window closes (`after`), whatever was or was not cast.
+  if (effects.length === 2 && effects[0].kind === 'castFromHandFree' && effects[0].anyNumber && effects[1].kind === 'exileReturnSelf')
+    return { maxManaValue: null, pre: [], multiple: true, after: [effects[1]] };
   const last = effects.at(-1);
   if (last?.kind !== 'castFromHandFree') return null;
   const pre = effects.slice(0, -1);
@@ -20195,7 +20268,7 @@ export const handResolutionCastShape = abilities => {
   const bounce = pre.length === 1 && pre[0].kind === 'fixedTargets' && pre[0].action === 'bounce' && Number.isFinite(pre[0].max);
   if (!damage && !steal && !bounce && pre.some(e => !plain(e))) return null;
   return { maxManaValue: last.maxManaValue, ...(last.types ? { types: last.types } : {}), pre: damage ? [] : pre, ...(damage ? { damage } : {}),
-    ...(steal ? { targeted: 'single' } : bounce ? { targeted: 'fixed' } : {}) };
+    ...(steal ? { targeted: 'single' } : bounce ? { targeted: 'fixed' } : {}), ...(last.anyNumber ? { multiple: true } : {}) };
 };
 
 export const soleCreatureTypePump = abilities => {
@@ -21036,7 +21109,7 @@ export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) ||
   !!soleAnyTargetDamage(ability)?.riders?.length || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','manifestDread','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted || ability?.exertGate ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
-  (['opponentSequence','dividedDamage','dividedCounters','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'returnAuraNextEndStep', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
+  (['opponentSequence','dividedDamage','dividedCounters','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'returnAuraNextEndStep', 'returnHostThenSelfTransformed', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
     (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
     (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT))) ||
@@ -21313,6 +21386,9 @@ export const decisionServedTrigger = (ability) => {
   if (solePutLandShape(ability)) return true;
   if (soleVillainous(ability)) return true;
   if (soleGraveyardGate(ability)) return true;
+  // EDHREC cluster 541 — the tap gate (Thousand Moons Smithy): its rung asks
+  // the player which permanents to tap and taps for an engine seat.
+  if (ability?.kind === 'triggered' && soleTapGate(ability)) return true;
   if (soleGyToHandLesser(ability)) return true;
   // 0.7.19 — the tap-X pump (Myr Battlesphere): the rung opens a picker for
   // the player, taps everything for the AI. Taught here in the same commit
@@ -22744,6 +22820,11 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'SET_NO_MAX_HAND_SIZE', controller });
         break;
       }
+      // EDHREC cluster 541 — "for as long as you control this Saga" (The
+      // Great Synthesis): a stamp on the Saga, for this object only.
+      case 'noMaxHandSizeWhileControlled':
+        if (sourceCard?.instanceId) out.push({ type: 'SET_NO_MAX_HAND_SIZE', controller, whileControlling: sourceCard.instanceId, enteredAt: sourceCard.enteredAt ?? null });
+        break;
       case 'drawIfOpponentColors':
         out.push(opponentsOf(state, controller).some(side => (state.spellsCastThisTurn?.[side]?.colors || []).some(c => e.colors.includes(c)))
           ? { type: 'DRAW_CARDS', controller, amount: 1 } : { type: 'LOG_MESSAGE', message: 'No opponent has cast a blue or black spell this turn — no card is drawn.' });
@@ -22783,6 +22864,15 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.variable === 'handPlusOne') {
           if (!state) break;
           out.push({ type: 'DRAW_CARDS', controller, amount: (state[zoneKey(asSeat(controller, 'ai'), 'Hand')] || []).length + 1 });
+          break;
+        }
+        // EDHREC cluster 541 — "the number of cards in your hand" (The Great
+        // Synthesis): the hand as it stands; an empty hand draws nothing.
+        if (e.variable === 'handSize') {
+          if (!state) break;
+          const held = (state[zoneKey(asSeat(controller, 'ai'), 'Hand')] || []).length;
+          if (held > 0) out.push({ type: 'DRAW_CARDS', controller, amount: held });
+          else logX0();
           break;
         }
         // 0.6.0 E3 — "the greatest mana value among artifacts you control"
@@ -22939,6 +23029,18 @@ export const toMutations = (ability, ctx = {}) => {
         if (host) out.push({ type: 'MOVE_CARD', cardId: host.instanceId, to: 'battlefield', controller: ownerOf(host, seatOfPermanent(state, host.instanceId) || controller) });
         if (aura) out.push({ type: 'SCHEDULE_DELAYED_RETURN', cardId: aura.instanceId, from: 'graveyard', controller, sourceName: sourceCard?.name || null,
           ...(host ? { attachedTo: host.instanceId } : {}) });
+        break;
+      }
+      // EDHREC cluster 541 — Journey to Eternity: the creature card back under
+      // the trigger's controller, then the Aura from its graveyard as its back
+      // face. Each returns only from the graveyard it was put into (a token is
+      // no card; a card that has moved on stays where it is).
+      case 'returnHostThenSelfTransformed': {
+        const aura = allOf(state, 'Graveyard').find(c => c.instanceId === sourceCard?.instanceId);
+        const hostId = ctx.subject?.instanceId || null;
+        const host = hostId ? allOf(state, 'Graveyard').find(c => c.instanceId === hostId && !c.isToken) : null;
+        if (host) out.push({ type: 'MOVE_CARD', cardId: host.instanceId, to: 'battlefield', controller });
+        if (aura && canTransform(aura)) out.push({ type: 'MOVE_CARD', cardId: aura.instanceId, to: 'battlefield', controller, transformed: true });
         break;
       }
       case 'subjectControllerLifeLoss':

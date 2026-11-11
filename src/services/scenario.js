@@ -1,5 +1,6 @@
 import {playerCountersOf} from '../engine/playerCounters';
 import {landFaceForPlay, modalFaceCard} from '../engine/modalFaces';
+import {transformFace} from '../engine/transform';
 import {sharedExileKey} from '../engine/sharedExileShape';
 import {annihilatorCount,annihilatorDefender,grantedAnnihilatorAbility} from '../engine/annihilator';
 // Scenarios (0.4.2 Y2a) — author a board state instead of playing to it.
@@ -165,8 +166,11 @@ const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filt
 const mintCard = (data, owner, mods = {}) => {
   // EDHREC cluster 129 — a nonland back face (Harnfel on the battlefield) too.
   const faceData=mods.modalFaceIndex!==undefined?(landFaceForPlay(data,mods.modalFaceIndex)||modalFaceCard(data,mods.modalFaceIndex)):null;
+  // EDHREC cluster 541 — `transformed: true`: a transforming double-faced
+  // permanent with its back face up (Temple of Power), as one that has turned over.
+  const turned=mods.transformed===true?transformFace(data,1):null;
   const card = {
-    ...(faceData||data),
+    ...(faceData||(turned?{...turned,transformCount:1}:data)),
     ...(mods.isToken && mods.tokenCopy ? copyCharacteristics(mods.tokenCopy) : {}),
     ...(mods.permanentCopy ? {...copyCharacteristics(mods.permanentCopy),copyOriginal:mods.permanentCopy.copyOriginal,
       cloneOf:mods.permanentCopy.cloneOf,printedName:mods.permanentCopy.printedName} : {}),
@@ -458,6 +462,12 @@ export const loadScenario = async (spec) => {
     ...(spec.spellsCastLastTurn && typeof spec.spellsCastLastTurn === 'object' ? { spellsCastLastTurn: Object.fromEntries(Object.entries(spec.spellsCastLastTurn)
       .filter(([seat, n]) => isSeatId(seat) && Number.isSafeInteger(n) && n >= 0)) } : {}),
     ...(spec.dayNightTurned ? { dayNightTurned: { changed: !!spec.dayNightTurned.changed, transformed: [...(spec.dayNightTurned.transformed || [])] } } : {}),
+    // EDHREC cluster 541 — the turn's noncombat damage by source colour per
+    // seat (Temple of Power) and the seats that descended (Brass's Tunnel-Grinder).
+    ...(spec.noncombatDamageByColorThisTurn && typeof spec.noncombatDamageByColorThisTurn === 'object' ? { noncombatDamageByColorThisTurn: Object.fromEntries(
+      Object.entries(spec.noncombatDamageByColorThisTurn).filter(([seat, by]) => isSeatId(seat) && by && typeof by === 'object').map(([seat, by]) => [seat, { ...by }])) } : {}),
+    ...(spec.descendedThisTurn && typeof spec.descendedThisTurn === 'object' ? { descendedThisTurn: Object.fromEntries(
+      Object.entries(spec.descendedThisTurn).filter(([seat, v]) => isSeatId(seat) && v === true)) } : {}),
     ...(spec.delayedMana?.length ? { delayedMana: spec.delayedMana.map(r => ({ ...r })) } : {}),
     // Load straight into play. The phase automation halts entirely while
     // `mulliganPhase` is true, which from outside looks exactly like a hang —
@@ -1007,7 +1017,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
         if (!mods.permanentKeywords.length) delete mods.permanentKeywords;
       }
     }
-    return Object.keys(mods).length > 0 ? { name: card.modalFront?.name||card.name, ...mods } : card.name;
+    // EDHREC cluster 541 — a permanent with its back face up, by its front's name.
+    if (card.transformFaceIndex === 1 && card.transformFront?.name && !card.isToken && !card.copyOriginal) mods.transformed = true;
+    return Object.keys(mods).length > 0 ? { name: card.modalFront?.name||(mods.transformed?card.transformFront.name:card.name), ...mods } : card.name;
   };
   const side = (key) => ({
     life: state[zoneKey(key, 'Life')],
@@ -1084,6 +1096,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.dayNight ? { dayNight: state.dayNight } : {}),
     ...(state.spellsCastLastTurn ? { spellsCastLastTurn: { ...state.spellsCastLastTurn } } : {}),
     ...(state.dayNightTurned ? { dayNightTurned: { changed: !!state.dayNightTurned.changed, transformed: [...(state.dayNightTurned.transformed || [])] } } : {}),
+    // EDHREC cluster 541 — the turn's noncombat damage by source colour, and who descended.
+    ...(Object.keys(state.noncombatDamageByColorThisTurn || {}).length ? { noncombatDamageByColorThisTurn: JSON.parse(JSON.stringify(state.noncombatDamageByColorThisTurn)) } : {}),
+    ...(Object.values(state.descendedThisTurn || {}).some(Boolean) ? { descendedThisTurn: { ...state.descendedThisTurn } } : {}),
     ...(state.playerCounters ? {playerCounters:{...state.playerCounters}} : {}),
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {

@@ -24,6 +24,7 @@ import { allocateMana, automaticManaAllocation, requestCounterMana, requestAlloc
 import {counterManaShape} from '../engine/counterMana';
 import { payManaPool, applyManaTapPlan, manaSpentFor, spentHasteMana } from '../engine/manaPool';
 import { castRidersFor } from '../engine/castRiders';
+import { manaAbilityRider } from '../engine/spentMana';
 import { rememberAbilityGraveyardTarget, graveyardTargetSpec, playerMillTargetSpec, announcedItemSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision, shareCreatureType, sharedTypeTargetSteps } from '../engine/zoneTargets';
 import DamageDivisionModal from './DamageDivisionModal';
 import {defaultDamageDivision} from '../engine/damageDivision';
@@ -8880,7 +8881,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const result = applyMutations(
         updated,
         [...paid.mutations, ...(!allocation?[{ type: 'ADD_MANA', controller: 'player', mana, ...(ability.effects?.some(e => e.spellHaste) ? { spellHaste: true } : {}), ...(restriction?{restriction}:{}),
-          ...(ability.effects?.find(e => e.spentRider) ? { spentRider: ability.effects.find(e => e.spentRider).spentRider, riderSource: card.name } : {}) }]:[]),
+          ...(manaAbilityRider(ability, card) ? { spentRider: manaAbilityRider(ability, card), riderSource: card.name } : {}) }]:[]),
           ...manaAbilityRiderMutations(ability,card,'player',updated)],
         'player',
         { tokensData }

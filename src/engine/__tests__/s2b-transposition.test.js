@@ -130,6 +130,9 @@ const fourSeatState = () => ({
   spellsCastLastTurn: { player: 0, ai: 2, ai2: 0, ai3: 1 },
   dayNight: 'night',
   dayNightTurned: { changed: true, transformed: ['ai2_wolf_1', 'ai_wolf_2'] },
+  // EDHREC cluster 541 — the turn's noncombat damage by source colour, and who descended.
+  noncombatDamageByColorThisTurn: { ai2: { red: 4 }, ai3: { red: 1, green: 2 } },
+  descendedThisTurn: { ai: true, ai3: true },
   // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
   tokensCreatedThisTurn: { player: 0, ai: 1, ai2: 0, ai3: 0 },
   attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },
@@ -173,7 +176,9 @@ const fourSeatState = () => ({
     // EDHREC cluster 185 — whose land a Manabarbs trigger saw tapped.
     tappedSubjectController: 'ai3',
     // EDHREC cluster 239 — the seat that hid a card away.
-    hiddenBy: 'ai2'
+    hiddenBy: 'ai2',
+    // EDHREC cluster 541 — the player a Saga's lifted maximum hand size names (The Great Synthesis).
+    noMaxHandFor: 'ai2'
   }],
   pendingCardPick: {
     type: 'cardPick', zone: 'ai2Graveyard', zones: ['ai2Graveyard', 'aiGraveyard'], candidateIds: ['ai2_g1', 'ai_g1'],

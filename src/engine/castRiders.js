@@ -26,7 +26,8 @@ export const castRidersFor = (payment, spell, state, side) => {
   const facts = { typeLine: spell.typeLine || '', colors: [...cardColors(spell)], creatureTypes: creatureTypeNames(spell, statics), commanderTypes };
   const seen = new Set();
   return riders.filter(r => spentRiderApplies(r, facts)).filter(r => {
-    const key = `${r.kind}:${r.source}`;
+    // EDHREC cluster 541 — a "mana produced by" record is its permanent's own.
+    const key = `${r.kind}:${r.sourceId || r.source}`;
     if (seen.has(key)) return false;
     seen.add(key); return true;
   });
@@ -48,6 +49,9 @@ export const applyCastRiders = (state, stackItem) => {
   };
   for (const r of riders) {
     const source = r.source || 'Mana';
+    // EDHREC cluster 541 — a "mana produced by" record does nothing here: the
+    // permanent's own cast trigger reads it off the cast.
+    if (r.kind === 'producedBy') continue;
     if (r.kind === 'haste') {
       mapItem(i => ({ ...i, card: { ...i.card, castManaHasteTurn: turnOrdinal(next) } }));
       logs.push(`"${source}": "${stackItem.card.name}" gains haste.`);
