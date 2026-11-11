@@ -7,6 +7,7 @@ import {hasGraveyardCollector,collectGraveyardCollectors} from './graveyardColle
 import {hasGraveyardTrigger,graveyardTriggersForBatch} from './graveyardTriggers';
 import {applyGraveyardReplacements,selfArrivalAbility,selfArrivalItem} from './graveyardReplacement';
 import {stampArrivalOnce} from './graveyardTriggerShape';
+import {noteGraveyardArrivals} from './graveyardArrivalLedger';
 
 // Observe each arrival after its destination is committed, including spells,
 // mill, discard, and death. An arrival stamp prevents an enclosing mutation
@@ -15,8 +16,10 @@ import {stampArrivalOnce} from './graveyardTriggerShape';
 // out of the graveyard (Rest in Peace, Blightsteel Colossus…): a card they
 // move was never there, so no observer below sees it arrive. Then a card's
 // own "When ~ is put into a graveyard from anywhere" trigger (Kozilek).
+// EDHREC cluster 533 — and the turn's arrivals are noted for "put there
+// this turn" (Abyssal Harvester), after the replacements have had their say.
 export const observeGraveyardArrivals = (before,state,ctx={}) => {
- state=applyGraveyardReplacements(before,state,ctx);
+ state=noteGraveyardArrivals(before,applyGraveyardReplacements(before,state,ctx));
  const selfWatch=liveSeats(state).some(side=>{const key=zoneKey(side,'Graveyard');if(before?.[key]===state[key])return false;
   const had=new Set((before?.[key]||[]).map(c=>c.instanceId));
   return (state[key]||[]).some(c=>!c.graveyardArrivalId&&!had.has(c.instanceId)&&selfArrivalAbility(c));});

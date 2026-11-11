@@ -314,6 +314,9 @@ const PROBE_EVENT_PAYLOADS = {
   // Mayor), and a departure batch its permanents, each with whether it died
   // and its last-known power (The Skullspore Nexus).
   tokenEnters: { tokens: [{ instanceId: 'probe_token_1', name: 'Soldier Token', typeLine: 'Token Creature — Soldier', isToken: true, power: 1, toughness: 1 }] },
+  // EDHREC cluster 533 — an entry batch names its permanents and where each
+  // came from (Twilight Diviner's "a copy of one of them").
+  enteredBatch: { entered: [{ cardId: 'probe_entered_1', name: 'Grizzly Bears', typeLine: 'Creature — Bear', isToken: false, from: { zone: 'Graveyard', seat: 'player' }, castFrom: null }] },
   leftBatch: { left: [{ cardId: 'probe_left_1', name: 'Grizzly Bears', typeLine: 'Creature — Bear', isToken: false, controller: 'player', died: true, power: 2 },
     { cardId: 'probe_left_2', name: 'Hill Giant', typeLine: 'Creature — Giant', isToken: false, controller: 'player', died: false, power: 3 }] }
 };

@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.93.1: cluster 533 — Copies with exceptions
+(2026-11-11).** [The milestone](milestones/edhrec-likeness-533.md): Lazotep
+Quarry and Abyssal Harvester make a token copy of a graveyard card as a 4/4
+black Zombie or a Nightmare, Likeness Looter and Court of Vantress become a
+copy that keeps their ability, Saheeli and Gogo copy until end of turn,
+Brudiclad turns every other token into the chosen one, and Thousand-Faced
+Shadow, Twilight Diviner and Yenna make their token copies. Top 3,000 2,887 →
+2,889 executable, 5,692 → 5,700 served rows; top 5,000 4,605 → 4,608 and 9,302
+→ 9,312. 18,367 passing tests plus one expected failure across 1,095 files;
+the browser drive and a four-seat Practice game (363 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 534.
+
 **Development checkpoint after 0.93.1: cluster 532 — Other players' cards,
 played from exile (2026-11-11).**
 [The milestone](milestones/edhrec-stolen-532.md): Eleven cards from Grenzo,

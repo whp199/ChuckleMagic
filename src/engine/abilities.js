@@ -1,5 +1,5 @@
 import { necropotenceExileClause } from './necropotenceShape';
-import { entryBatchShapeOf } from './battlefieldBatch';
+import { entryBatchShapeOf, qualifyingBatch } from './battlefieldBatch';
 import { lifeForManaCost } from './lifeForMana';
 import { anyColorCreatureActivationLine } from './borrowedActivations';
 import { sharedSacrificeText, sharedSacrificeShape } from './sharedSacrificeShape';
@@ -1646,6 +1646,9 @@ export const copyExceptionsOf = (text) => {
   if ((m = /^it's an? (artifact|creature|enchantment|land) in addition to its other types$/i.exec(t))) {
     return { addTypes: [m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase()] };
   }
+  // EDHREC cluster 533 — Abyssal Harvester's "it's a Nightmare in addition to
+  // its other types": a creature type beside the copy's own.
+  if ((m = /^it's an? ([A-Z][a-z]+) in addition to its other types$/.exec(t)) && isCreatureTypeWord(m[1])) return { addSubtypes: [m[1]] };
   if ((m = /^it's a (\d+)\/(\d+) (white|blue|black|red|green) ([A-Z][a-z]+) creature in addition to its other colors and types and it has (.+)$/.exec(t))) {
     const k = keywordsOf(m[5]);
     return k ? { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) }, addColors: [COPY_COLOR_LETTERS[m[3]]],
@@ -4810,6 +4813,10 @@ const EFFECT_TEMPLATES = [
     re: /^create two tokens that are copies of the exiled card\.?$/i,
     build: () => ({ kind: 'tokenCopyOfExiledCost', amount: 2 })
   },
+  // EDHREC cluster 533 — Abyssal Harvester: "Then exile all other Nightmare
+  // tokens you control" — every token of that type its controller had before
+  // the copy just made. A rider of the graveyard-exile rung only.
+  { re: /^(?:then )?exile all other ([A-Z][a-z]+) tokens you control\.?$/, build: (m) => (isCreatureTypeWord(m[1]) ? { kind: 'exileOtherTokens', subtype: m[1] } : { kind: 'unparsed' }) },
   // 0.7.1 Q2 — Second Harvest. "For each token you control, create a token
   // that's a copy of that permanent." A pure board read over the controller's
   // own battlefield: no target, no choice, no rider. `that permanent` is the
@@ -4911,6 +4918,21 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'returnSelfAsEnchantment' })
   },
   { re: /^it'?s an enchantment\.?$/i, build: () => ({ kind: 'noteEnchantment' }) },
+  // EDHREC cluster 533 — Likeness Looter: "This creature becomes a copy of
+  // target creature card in your graveyard with mana value X, except it has
+  // flying and this ability." The card is announced as the ability is
+  // activated and its mana value is the {X} paid (xBoundToTargetMv); the copy
+  // is permanent, and the keyword and the ability are among its copiable
+  // values (CR 707.9b). Served by the graveyard-copy rung alone.
+  {
+    re: /^this creature becomes a copy of target creature card in your graveyard with mana value X, except it has ([a-z ,]+?) and this ability\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[1]);
+      return parsed && parsed.keywords.length && !(parsed.protection && parsed.protection.length)
+        ? { kind: 'becomeCopyFromGraveyard', filter: 'creature', untilEndOfTurn: false, keepOwnAbility: true, mvX: true, keywords: parsed.keywords }
+        : { kind: 'unparsed' };
+    }
+  },
   {
     // 0.8.4 S16 — a permanent that BECOMES a copy of a target: "This land
     // becomes a copy of target land, except it has this ability" (Thespian's
@@ -5349,12 +5371,21 @@ const EFFECT_TEMPLATES = [
   // sits above this one.
   {
     // EDHREC cluster 167 — "up to one" (Lord Skitter): none is a legal choice.
-    re: /^exile (up to one )?target (?:((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) )?card from (a|your|an opponent'?s) graveyard\.?$/i,
+    // EDHREC cluster 533 — "with mana value X" (Lazotep Quarry): the X of the
+    // activation cost is the chosen card's mana value (xBoundToTargetMv), and
+    // only the graveyard-exile rung serves it.
+    // EDHREC cluster 533 — and "that was put there this turn" (Abyssal
+    // Harvester): the turn's arrivals (engine/graveyardArrivalLedger.js),
+    // read by the graveyard-exile rung's target spec alone.
+    re: /^exile (up to one )?target (?:((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) )?card( with mana value X)? from (a|your|an opponent'?s) graveyard( that was put there this turn)?\.?$/i,
     build: (m) => {
       const cardTypes = m[2] ? m[2].split(/[,\s]+/).map(w => w.toLowerCase()).filter(w => w && w !== 'or') : [];
-      const audience = /^your$/i.test(m[3]) ? 'own' : /^an opponent/i.test(m[3]) ? 'opponent' : 'any';
+      const audience = /^your$/i.test(m[4]) ? 'own' : /^an opponent/i.test(m[4]) ? 'opponent' : 'any';
+      if (m[3] && (m[1] || m[5] || audience !== 'own' || cardTypes.join() !== 'creature')) return { kind: 'unparsed' };
+      if (m[5] && (m[1] || !cardTypes.length)) return { kind: 'unparsed' };
       return { kind: 'exileTarget', target: 'card', zone: 'graveyard',
-        ...(cardTypes.length ? { cardTypes } : {}), ...(audience !== 'any' ? { audience } : {}), ...(m[1] ? { targetMin: 0 } : {}) };
+        ...(cardTypes.length ? { cardTypes } : {}), ...(audience !== 'any' ? { audience } : {}), ...(m[1] ? { targetMin: 0 } : {}),
+        ...(m[3] ? { mvX: true } : {}), ...(m[5] ? { putThisTurn: true } : {}) };
     }
   },
   // EDHREC cluster 120 — Endurance's entry: the target player's graveyard to
@@ -5913,6 +5944,23 @@ const EFFECT_TEMPLATES = [
       const targets = [m[1].trim(), m[2].trim()];
       return targets.every(t => EXCHANGE_FILTER_RE.test(t))
         ? { kind: 'exchangeControl', targets }
+        : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 533 — Saheeli, Sublime Artificer's −2: "Target artifact
+  // you control becomes a copy of another target artifact or creature you
+  // control until end of turn, except it's an artifact in addition to its
+  // other types." Two targets with their own filters, in printed order (the
+  // sequenced session): the first becomes a copy of the second — a layer-1
+  // effect that ends at cleanup — and the exception is part of the copy
+  // (CR 707.9b). The filters are the exchange's closed vocabulary; the only
+  // exception read is an added card type.
+  {
+    re: /^target (.+?) becomes a copy of another target (.+?) until end of turn(?:, except (.+?))?\.?$/i,
+    build: (m) => {
+      const targets = [m[1].trim(), m[2].trim()], except = m[3] ? copyExceptionsOf(m[3]) : {};
+      return targets.every(t => EXCHANGE_FILTER_RE.test(t)) && except && Object.keys(except).every(k => k === 'addTypes')
+        ? { kind: 'targetBecomesCopy', targets, untilEndOfTurn: true, ...except }
         : { kind: 'unparsed' };
     }
   },
@@ -9489,6 +9537,18 @@ const parseSentence = (sentence, depth = 0) => {
   // it's legendary in addition to its other types."
   { const becomes = sentence.match(/^you may have ([A-Z][\w' ,-]*?|this creature) become a copy of it until end of turn, except its name is ([A-Z][\w' ,-]+?) and it['’]s legendary in addition to its other types\.?$/);
     if (becomes) return [{ kind: 'becomeCopyOfSubject', on: becomes[1], keepName: becomes[2], legendary: true, untilEndOfTurn: true, optional: true, raw: sentence }]; }
+  // EDHREC cluster 533 — Gogo, Mysterious Mime: "you may have Gogo become a
+  // copy of another target creature you control until end of turn, except its
+  // name is Gogo, Mysterious Mime" — the "may" is the target's, as Sunfrill
+  // Imitator's below; and "If you do, Gogo and that creature each get +2/+0
+  // and gain haste until end of turn and attack this turn if able", which
+  // reads the same target and happens only when the copy did.
+  { const mime = sentence.match(/^you may have ([A-Z][\w' -]*?|it|this creature) become a copy of another target creature you control until end of turn, except its name is ([A-Z][\w' ,-]+?)\.?$/);
+    if (mime) return [{ kind: 'becomeCopyOfTarget', target: 'another creature you control', untilEndOfTurn: true, keepOwnAbility: false, keepName: true, targetMin: 0, raw: sentence }]; }
+  { const pair = sentence.match(/^if you do, ([A-Z][\w' -]*?|it|this creature) and that creature each get \+(\d+)\/\+(\d+) and gain ([a-z ,]+?) until end of turn and attack this turn if able\.?$/i);
+    const gained = pair ? parseKeywordList(pair[4]) : null;
+    if (pair && gained && gained.keywords.length && !gained.protection.length)
+      return [{ kind: 'copyPairBoost', power: Number(pair[2]), toughness: Number(pair[3]), keywords: gained.keywords, mustAttack: true, raw: sentence }]; }
   // EDHREC cluster 345 — Sunfrill Imitator: "you may have it become a copy of
   // another target Dinosaur you control, except its name is Sunfrill Imitator
   // and it has this ability" — the "may" is the target's: none chosen, no copy.
@@ -11519,6 +11579,37 @@ export const parseEffectAtoms = (right) => {
     } }
   if (/^untap this creature\. put a \+1\/\+1 counter on it\.?$/i.test(String(right).trim()))
     return [{ kind: 'untapSelf' }, { kind: 'counter', amount: 1, counterType: '+1/+1', target: 'this creature' }];
+  // EDHREC cluster 533 — Brudiclad, Telchor Engineer: "… Then you may choose
+  // a token you control. If you do, each other token you control becomes a
+  // copy of that token." One atom after whatever precedes it: the choice
+  // (none declines) and the copy effect on every other token.
+  { const tail = String(right || '').trim().match(/^(.+?\.)\s+(Then you may choose a token you control\. If you do, each other token you control becomes a copy of that token)\.?$/i);
+    if (tail) {
+      const head = parseEffectAtoms(tail[1]);
+      if (head.length && !head.some(e => e.kind === 'unparsed' || e.kind === 'noop')) return [...head, { kind: 'tokensBecomeCopy', raw: tail[2] }];
+    } }
+  // EDHREC cluster 533 — Yenna, Redtooth Regent: "Choose target enchantment
+  // you control that doesn't have the same name as another permanent you
+  // control. Create a token that's a copy of it, except it isn't legendary.
+  // If the token is an Aura, untap Yenna, then scry 2." One aimed token copy
+  // with the namesake restriction on its target, then the untap and the scry
+  // asked of the token it made (IF_NEW_TOKEN): no token, or no Aura, and
+  // neither happens. What follows is read as its own sentences.
+  { const head = String(right || '').trim().match(/^(Choose target (enchantment|artifact|creature|permanent) you control that doesn['’]t have the same name as another permanent you control\. Create a token that['’]s a copy of it(?:, except ([^.]+?))?)\.(?:\s+(If the token is an Aura, untap (?:[A-Z][\w' -]*?|it|this creature), then scry (\d+|one|two|three))\.)?(?:\s+(.+))?$/);
+    if (head) {
+      const except = head[3] ? copyExceptionsOf(head[3]) : {}, rest = head[6] ? parseEffectAtoms(head[6]) : [];
+      if (except && !rest.some(e => e.kind === 'unparsed'))
+        return [{ kind: 'tokenCopyOfTarget', target: `${head[2].toLowerCase()} you control`, amount: 1, uniqueName: true, ...except, raw: head[1] },
+          ...(head[4] ? [{ kind: 'ifTokenAura', then: [{ kind: 'untapSelf' }, { kind: 'scry', amount: toCount(head[5]) ?? Number(head[5]) }], raw: head[4] }] : []), ...rest];
+    } }
+  // EDHREC cluster 533 — Court of Vantress: "choose up to one other target
+  // enchantment or artifact. If you're the monarch, you may create a token
+  // that's a copy of it. If you're not the monarch, you may have this
+  // enchantment become a copy of it, except it has this ability." One aimed
+  // atom (none chosen, nothing happens); which copy is offered is asked of
+  // the monarchy as it resolves (MONARCH_COPY_OFFER).
+  { const court = String(right || '').trim().match(/^(choose up to one other target (enchantment or artifact|artifact or enchantment)\. If you['’]re the monarch, you may create a token that['’]s a copy of it\. If you['’]re not the monarch, you may have this (?:enchantment|artifact|permanent) become a copy of it, except it has this ability)\.?$/i);
+    if (court) return [{ kind: 'monarchCopy', target: `another ${court[2].toLowerCase()}`, targetMin: 0, raw: court[1] }]; }
   if (necropotenceExileClause(right)) return [{ kind: 'necropotenceExile' }];
   if (sharedSacrificeText(right)) return [{ kind: 'sharedSacrifice' }];
   // EDHREC cluster 239 — Smuggler's Buggy: the hidden card is CAST while this
@@ -11542,6 +11633,10 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 379 — "Create five … tokens. They have "Sacrifice this
   // token: Add {C}."" (Skittering Invasion, Spawning Bed) is the "with" form.
   right = right.replace(/(\bcreate [^."]+? tokens?)\.\s+(?:they have|it has) ("[^"]+")\.?/i, '$1 with $2');
+  // EDHREC cluster 533 — "… a copy of another target attacking creature. The
+  // token enters tapped and attacking." (Thousand-Faced Shadow) is Flamerush
+  // Rider's "… and that's tapped and attacking".
+  right = right.replace(/(\bcreate a token that's a copy of another target attacking creature)\.\s+The token enters tapped and attacking\.?/i, "$1 and that's tapped and attacking");
   const blockTax=String(right||'').trim().match(/^this turn, creatures can't block unless their controller pays \{(X|\d+)\} for each blocking creature they control\.?$/i);
   if(blockTax)return [{kind:'blockTax',amount:blockTax[1].toUpperCase()==='X'?'X':Number(blockTax[1]),...(blockTax[1].toUpperCase()==='X'?{xFrom:{kind:'activationX'}}:{})}];
   // EDHREC cluster 132 — Mirri, Weatherlight Duelist's attack trigger.
@@ -15367,9 +15462,17 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 397 — "When this creature enters, if you cast it from
     // your hand, …" (Wakening Sun's Avatar): the entering object's cast stamp.
     const fromHandIf = /^when (?:this creature|~|[A-Z][^,]*?) enters$/i.test(split?.trigger || '') ? effectText.match(/^if you cast it from your hand,\s*(.+)$/i) : null;
+    // EDHREC cluster 533 — Thousand-Faced Shadow: "When this creature enters
+    // from your hand, if it's attacking, …": the source as it is now.
+    const attackingIf = /^when this creature enters from your hand$/i.test(split?.trigger || '') ? effectText.match(/^if it['’]s attacking,\s*(.+)$/i) : null;
     // EDHREC cluster 409 — Celes, Rune Knight: "if one or more of them entered
     // from a graveyard or was cast from a graveyard" — the entry batch's own.
     const batchGraveyardIf = entryBatchShapeOf(split?.trigger || '') ? effectText.match(/^if one or more of them entered from a graveyard or (?:was|were) cast from a graveyard,\s*(.+)$/i) : null;
+    // EDHREC cluster 533 — Twilight Diviner: "if they entered or were cast
+    // from a graveyard, create a token that's a copy of one of them" — one of
+    // the batch's creatures that did, chosen as it resolves.
+    const batchGraveyardCopy = entryBatchShapeOf(split?.trigger || '')
+      ? effectText.match(/^if they entered or were cast from a graveyard,\s*(create a token that['’]s a copy of one of them)\.?(\s+This ability triggers only once each turn\.?)?$/i) : null;
     // EDHREC cluster 395 — survival: "At the beginning of your second main
     // phase, if this creature is tapped, …" (Reluctant Role Model; by name,
     // "if Kona is tapped", Kona, Rescue Beastie): the source as it is now.
@@ -15388,7 +15491,8 @@ const classifyClause = (clause, card, index) => {
     const giftIf = bargainEntry && (namesCard(bargainEntry[1], card) || /^this (?:equipment|aura|vehicle)$/i.test(bargainEntry[1])) && !hiddenIf
       ? effectText.match(/^if the gift was promised,\s*(.+)$/i) : null;
     let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
-      : parseEffectAtoms(batchGraveyardIf ? batchGraveyardIf[1] : bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : fromHandIf ? fromHandIf[1] : tappedIf ? tappedIf[3].replace(/\b(on|from) it\b/gi, '$1 this creature') : typedHitIf ? typedHitIf[2] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
+      : batchGraveyardCopy ? [{ kind: 'tokenCopyOfBatchEntrant', fromGraveyard: true, raw: batchGraveyardCopy[1] }, ...(batchGraveyardCopy[2] ? parseEffectAtoms(batchGraveyardCopy[2].trim()) : [])]
+      : parseEffectAtoms(attackingIf ? attackingIf[1] : batchGraveyardIf ? batchGraveyardIf[1] : bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : fromHandIf ? fromHandIf[1] : tappedIf ? tappedIf[3].replace(/\b(on|from) it\b/gi, '$1 this creature') : typedHitIf ? typedHitIf[2] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 252 — "Whenever this creature becomes blocked by a
@@ -15601,6 +15705,9 @@ const classifyClause = (clause, card, index) => {
       // EDHREC cluster 414 — Fecund Greenshell: "or another creature you control with toughness greater than its power".
       ...(/^whenever this creature or another creature you control with toughness greater than its power enters$/i.test(split?.trigger || '') ? {entrySelfOrCardType:'creature',entryToughnessOverPower:true} : {}),
       ...(/^whenever this creature or another creature enters from your graveyard$/i.test(split?.trigger || '') ? { entersFromGraveyard: 'selfOrAnother' } : {}),
+      // EDHREC cluster 533 — "When this creature enters from your hand"
+      // (Thousand-Faced Shadow): its own entry, and only from that zone.
+      ...(/^when this creature enters from your hand$/i.test(split?.trigger || '') ? { entersFromHand: true } : {}),
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
       ...(/^whenever one or more artifact creatures you control enter$/i.test(split?.trigger || '') ? { artifactCreatureEntry: true } : {}),
       // EDHREC — the opponent-draw qualifiers (see abilityTriggers.js).
@@ -15638,6 +15745,10 @@ const classifyClause = (clause, card, index) => {
       ...(tappedIf ? { interveningIf: { kind: 'sourceTapped' } } : {}),
       ...(fromHandIf ? { interveningIf: { kind: 'castFromHand' } } : {}),
       ...(batchGraveyardIf ? { interveningIf: { kind: 'batchFromGraveyard' } } : {}),
+      ...(attackingIf ? { interveningIf: { kind: 'sourceAttacking' } } : {}),
+      // EDHREC cluster 533 — Twilight Diviner hears the batch (never an entry
+      // at a time), so "one of them" is chosen among all that entered together.
+      ...(batchGraveyardCopy ? { interveningIf: { kind: 'batchFromGraveyard' }, entryBatch: true } : {}),
       ...(typedHitIf ? { interveningIf: { kind: 'combatHitBySubtype', subtype: typedHitIf[1] } } : {}),
       ...(hiddenIf ? { interveningIf: { kind: 'hiddenCardsExist' } } : {}),
       ...(giftIf ? { interveningIf: { kind: 'giftPromised' } } : {}),
@@ -18194,13 +18305,23 @@ const targetLabelFor = (filter) => {
   return f;
 };
 
+/** EDHREC cluster 533 — does another permanent its controller controls have this permanent's name? */
+export const hasNamesake = (state, card) => {
+  const seat = card?.instanceId ? seatOfPermanent(state, card.instanceId) : null;
+  return !!seat && (state[zoneKey(seat, 'Battlefield')] || []).some(c => c.instanceId !== card.instanceId && !c.phasedOut && c.name === card.name);
+};
+
 /** Effect kinds that need a target chosen before the spell can resolve. */
 const specFor = (e) => ({
   legal: (card, statics, state) => legalForFilter(e.target)(card, statics) &&
     (!e.controllerGraveyardCap || withinControllerGraveyard(state, card)) &&
     // EDHREC cluster 299 — "that entered the battlefield this turn" (Octomancer).
-    (!e.enteredThisTurn || !state || card?.enteredTurn === turnOrdinal(state)),
-  hint: e.controllerGraveyardCap ? `${e.target} with mana value no greater than its controller's graveyard size` : e.target,
+    (!e.enteredThisTurn || !state || card?.enteredTurn === turnOrdinal(state)) &&
+    // EDHREC cluster 533 — "that doesn't have the same name as another
+    // permanent you control" (Yenna, Redtooth Regent).
+    (!e.uniqueName || !state || !hasNamesake(state, card)),
+  hint: e.controllerGraveyardCap ? `${e.target} with mana value no greater than its controller's graveyard size`
+    : e.uniqueName ? `${e.target} with a name no other permanent you control has` : e.target,
   ...(e.controllerGraveyardCap ? {controllerGraveyardCap:true} : {}),
   // 0.6.2 G4 — battlefield unless the filter says "spell", in which case the
   // question is about the stack. Every consumer reads this rather than
@@ -18375,6 +18496,9 @@ const TARGETING_KINDS = {
   // copiable values, so this is the tokenCopyOfTarget case again. The
   // graveyard form is a different kind and never reaches this table.
   becomeCopyOfTarget: specFor,
+  // EDHREC cluster 533 — Court of Vantress copies an enchantment or artifact
+  // wherever it is: the most valuable one on any side, for an engine seat.
+  monarchCopy: e => ({ ...specFor(e), copyAnywhere: true }),
   // 0.8.4 S16 — "copy target instant or sorcery spell" (Dualcaster Mage,
   // Twincast). The target lives on the STACK, which specFor's zone already
   // says; the emitter refuses without an id, and the copy rung in
@@ -19918,7 +20042,11 @@ export const soleBecomeCopyFromGraveyard = (ability) => {
   if (ability?.kind !== 'activated') return null;
   const effects = ability?.effects || [];
   if (effects.length !== 1 || effects[0].kind !== 'becomeCopyFromGraveyard') return null;
-  return { filter: effects[0].filter || 'permanent', untilEndOfTurn: !!effects[0].untilEndOfTurn, keepOwnAbility: !!effects[0].keepOwnAbility };
+  // EDHREC cluster 533 — "with mana value X" (Likeness Looter) is read only
+  // where the activation's own {X} is that card's mana value.
+  if (effects[0].mvX && !((manaCostOf(ability)?.x || 0) > 0)) return null;
+  return { filter: effects[0].filter || 'permanent', untilEndOfTurn: !!effects[0].untilEndOfTurn, keepOwnAbility: !!effects[0].keepOwnAbility,
+    ...(effects[0].mvX ? { mvX: true, keywords: effects[0].keywords || [] } : {}) };
 };
 
 /**
@@ -19932,7 +20060,17 @@ export const soleBecomeCopyFromGraveyard = (ability) => {
 export const xBoundToTargetMv = (ability) =>
   ability?.kind === 'activated' &&
   (manaCostOf(ability)?.x || 0) > 0 &&
-  (ability.effects || []).some(e => e.kind === 'becomeCopyOfTarget' && e.xBinding === 'targetMv');
+  ((ability.effects || []).some(e => e.kind === 'becomeCopyOfTarget' && e.xBinding === 'targetMv') || xBoundToGraveyardTarget(ability));
+/**
+ * EDHREC cluster 533 — the same binding to a card in a graveyard ("Exile
+ * target creature card with mana value X from your graveyard", Lazotep
+ * Quarry; "… a copy of target creature card in your graveyard with mana
+ * value X", Likeness Looter), and the card either binding reads X from: the
+ * permanent, or the graveyard card.
+ */
+export const xBoundToGraveyardTarget = (ability) => !!graveyardExileRiderShape(ability)?.exile.mvX || !!soleBecomeCopyFromGraveyard(ability)?.mvX;
+export const xBoundTargetCard = (state, ability, targetId) => (!targetId || !state ? null
+  : allOf(state, xBoundToGraveyardTarget(ability) ? 'Graveyard' : 'Battlefield').find(c => c.instanceId === targetId) || null);
 
 /** EDHREC cluster 127 — the activated void-counter play (Dauthi Voidwalker), or null. */
 export const soleVoidPlay = (ability) => ability?.kind === 'activated' && (ability.effects || []).length === 1 &&
@@ -20732,7 +20870,7 @@ export const decisionServedTrigger = (ability) => {
   // over-fires (its own hand-cast ETB) and under-fires (another reanimated
   // creature). Serving its effect would execute a mis-firing trigger with
   // confidence — refuse whole, enactor owns it, declared in the plan.
-  if (/enters from/i.test(ability.trigger || '') && !ability.entersFromGraveyard) return false;
+  if (/enters from/i.test(ability.trigger || '') && !ability.entersFromGraveyard && !ability.entersFromHand) return false;
   if (soleGraveyardReturn(ability)) return true;
   if (soleSearchSpec([ability])) return true;
   if (solePayGateShape(ability)) return true;
@@ -24589,6 +24727,9 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'destroy':
       case 'exileTarget':
+        // EDHREC cluster 533 — a card "with mana value X", or one "put there
+        // this turn", is the graveyard-exile rung's alone.
+        if (e.mvX || e.putThisTurn) break;
         // EDHREC cluster 296 — "When ~ dies, you may exile it" (The Balrog of
         // Moria): "it" is the card it became in its owner's graveyard.
         if (!targetId && e.target === 'that' && e.kind === 'exileTarget' && state && ctx.subject?.instanceId && ctx.subject.instanceId === sourceCard?.instanceId &&
@@ -24803,6 +24944,14 @@ export const toMutations = (ability, ctx = {}) => {
           out.push({ type: 'EXCHANGE_CONTROL', cardIds: [targetIds[0], targetIds[1]], sourceName: sourceCard?.name || null });
         }
         break;
+      // EDHREC cluster 533 — Saheeli's −2: the first target becomes a copy of
+      // the second until end of turn, an artifact in addition.
+      case 'targetBecomesCopy':
+        if (targetIds.length === 2 && targetIds[0] !== targetIds[1]) {
+          out.push({ type: 'BECOME_COPY', cardId: targetIds[0], sourceId: targetIds[1], untilEndOfTurn: !!e.untilEndOfTurn,
+            ...(e.addTypes?.length ? { shape: { addTypes: e.addTypes } } : {}) });
+        }
+        break;
 
       // 0.3.2 T3. An untargeted control effect has nowhere to put the
       // permanent, so it emits nothing and the enactor sees the raw text.
@@ -24924,6 +25073,18 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
+      // EDHREC cluster 533 — Abyssal Harvester: "Then exile all other
+      // Nightmare tokens you control" — the tokens of that type its controller
+      // controls as the graveyard-exile rung reads this (`behindCopy`), before
+      // the copy it then makes exists: every one but that copy.
+      case 'exileOtherTokens': {
+        if (!state || !ctx.behindCopy) break;
+        const statics = computeStatics(state), type = new RegExp(`\\b${e.subtype}\\b`);
+        (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
+          .filter(c => c.isToken && !c.phasedOut && (type.test(String(effectiveTypeLine(c, statics)).split('—')[1] || '') || hasKeywordWithStatics(c, 'changeling', statics)))
+          .forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' }));
+        break;
+      }
       // EDHREC cluster 306 — Canopy Gargantuan: each other creature its own toughness in counters.
       case 'countersByOwnToughness': {
         if (!state) break;
@@ -24989,6 +25150,12 @@ export const toMutations = (ability, ctx = {}) => {
         if (!target) break;
         // EDHREC cluster 299 — "that entered the battlefield this turn" (Octomancer), as it resolves.
         if (e.enteredThisTurn && target.enteredTurn !== turnOrdinal(state)) break;
+        // EDHREC cluster 533 — Yenna: a namesake its controller gained since
+        // makes it an illegal target (CR 608.2b), and nothing is copied.
+        if (e.uniqueName && hasNamesake(state, target)) {
+          out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": "${target.name}" now has the same name as another permanent its controller controls — it is no longer a legal target.` });
+          break;
+        }
         // EDHREC cluster 299 — "If that token is a Squirrel, instead create two" (Hazel).
         const twice = e.ifSubtype && new RegExp(`\\b${e.ifSubtype.subtype}\\b`, 'i').test(String(effectiveTypeLine(target, computeStatics(state)).split('—')[1] || ''));
         // EDHREC cluster 300 — X copies (Devastating Onslaught, Rionya).
@@ -25048,6 +25215,28 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 345 — and its own name (Sunfrill Imitator, Irma).
           ...(e.keepName ? { shape: { keepName: true } } : {})
         });
+        break;
+      }
+      // EDHREC cluster 533 — Court of Vantress: the chosen enchantment or
+      // artifact, the Court itself, and this ability's own text for the copy
+      // that keeps it (CR 707.9b).
+      case 'monarchCopy': {
+        if (!targetId || !sourceCard?.instanceId) break;
+        out.push({ type: 'MONARCH_COPY_OFFER', controller: asSeat(controller, 'ai'), targetId, sourceId: sourceCard.instanceId,
+          sourceEnteredAt: sourceCard.enteredAt ?? null, sourceName: sourceCard.name || null, abilityText: ability?.raw || null });
+        break;
+      }
+      // EDHREC cluster 533 — Gogo, Mysterious Mime's "If you do, Gogo and
+      // that creature each get +2/+0 and gain haste until end of turn and
+      // attack this turn if able": only behind the copy the same ability
+      // made, and only when it was made — the target chosen and both
+      // permanents still there.
+      case 'copyPairBoost': {
+        if (!state || !targetId || !sourceCard?.instanceId || !(ability?.effects || []).some(x => x.kind === 'becomeCopyOfTarget')) break;
+        const self = findPermanent(state, sourceCard.instanceId)?.card, other = findPermanent(state, targetId)?.card;
+        if (!self || !other || self.instanceId === other.instanceId) break;
+        out.push({ type: 'GRANT_TEMP', cardIds: [self.instanceId, other.instanceId], tempPower: e.power, tempToughness: e.toughness, flags: e.keywords,
+          ...(e.mustAttack ? { mustAttackThisTurn: true } : {}) });
         break;
       }
       // 0.8.4 S16 — "copy target instant or sorcery spell" / "copy that
@@ -25626,6 +25815,36 @@ export const toMutations = (ability, ctx = {}) => {
       // EDHREC cluster 291 — populate: the token is chosen as it resolves.
       case 'populate':
         out.push({ type: 'POPULATE', controller: asSeat(controller, 'ai'), sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 533 — Yenna, Redtooth Regent's "If the token is an
+      // Aura, untap Yenna, then scry 2": behind the token copy the atom
+      // before it emitted, when that copy is an Aura — and, as it applies,
+      // only once that token is on the battlefield (IF_NEW_TOKEN).
+      case 'ifTokenAura': {
+        const last = out[out.length - 1];
+        if (!state || !last || last.type !== 'CREATE_TOKEN' || !/\bAura\b/.test(String(last.typeLine || '').split('—')[1] || '')) break;
+        const seat = asSeat(last.controller || controller, 'ai');
+        const then = toMutations({ effects: e.then }, { controller, sourceCard, state });
+        if (then.length) out.push({ type: 'IF_NEW_TOKEN', controller: seat, name: last.name, sourceName: sourceCard?.name || null, then,
+          knownIds: (state[zoneKey(seat, 'Battlefield')] || []).filter(c => c.isToken).map(c => c.instanceId) });
+        break;
+      }
+      // EDHREC cluster 533 — Twilight Diviner: "a copy of one of them" — the
+      // batch's creatures that entered or were cast from a graveyard, as the
+      // trigger's own event listed them; which one is chosen as it resolves
+      // (TOKEN_COPY_OF_ONE).
+      case 'tokenCopyOfBatchEntrant': {
+        const shape = entryBatchShapeOf(ability?.trigger);
+        const items = shape ? qualifyingBatch(shape, ctx.entered, sourceCard)
+          .filter(item => !e.fromGraveyard || item.from?.zone === 'Graveyard' || item.castFrom === 'graveyard') : [];
+        if (!items.length) break;
+        out.push({ type: 'TOKEN_COPY_OF_ONE', controller: asSeat(controller, 'ai'), candidateIds: [...new Set(items.map(item => item.cardId))], sourceName: sourceCard?.name || null });
+        break;
+      }
+      // EDHREC cluster 533 — Brudiclad: the token is chosen as it resolves,
+      // after the token made before it (TOKENS_BECOME_COPY).
+      case 'tokensBecomeCopy':
+        out.push({ type: 'TOKENS_BECOME_COPY', controller: asSeat(controller, 'ai'), sourceName: sourceCard?.name || null });
         break;
       // EDHREC cluster 294 — the gate before this was done: its reflexive
       // ability triggers (STACK_REFLEXIVE), with what the gate recorded.

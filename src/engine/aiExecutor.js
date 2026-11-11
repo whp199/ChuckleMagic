@@ -84,7 +84,7 @@ import {
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { mayhemLandPlayable } from './mayhem';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, isPermanentCard } from './mutations';
-import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, manaAbilityRiderMutations, preferredManaColor } from './abilities';
+import { modalTargetSpecs, xBoundToTargetMv, xBoundTargetCard, manaAbilityChoices, manaAbilityRiderMutations, preferredManaColor } from './abilities';
 import {counterManaShape} from './counterMana';
 import {allocatedManaShape} from './allocatedMana';
 import {requestCounterMana,allocateMana,requestAllocatedMana,automaticManaAllocation,validManaAllocation} from './manaAllocation';
@@ -1226,8 +1226,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (abilityX === null) break;
       }
       if (abilityCost?.x > 0 && xBoundToTargetMv(ability)) {
-        const boundTarget = allOf(updated, 'Battlefield')
-          .find(c => c.instanceId === action.targetCardId);
+        // EDHREC cluster 533 — or a card in a graveyard (Lazotep Quarry).
+        const boundTarget = xBoundTargetCard(updated, ability, action.targetCardId);
         if (!boundTarget) {
           logs.push(`[Validator] Blocked AI activating "${source.name}": its X is the target's mana value and no target was named.`);
           break;

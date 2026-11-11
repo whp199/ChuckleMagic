@@ -118,7 +118,7 @@ import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, equipActivationError } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOptions, graveyardCastOption, evokeCostOf, dashCostOf, blitzCostOf, warpCostOf, pitchOf, evokePitchOf, pitchAvailable, pitchDescription, impendingOf, needsVariableTargets, variableTargetSpec, graveyardVariableSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs, sequencedSpellTargetSpecs } from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOptions, graveyardCastOption, evokeCostOf, dashCostOf, blitzCostOf, warpCostOf, pitchOf, evokePitchOf, pitchAvailable, pitchDescription, impendingOf, needsVariableTargets, variableTargetSpec, graveyardVariableSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, xBoundTargetCard, sequencedTargetSpecs, sequencedSpellTargetSpecs } from '../engine/abilities';
 import { graveyardVariableCandidates, graveyardVariableSelection } from '../engine/graveyardVariable';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
@@ -8526,6 +8526,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (xFromTarget) {
       if (!targetCardId) {
         const spec = triggerTargetSpec(ability);
+        // EDHREC cluster 533 — a card in a graveyard (Lazotep Quarry) is
+        // picked from the zone picker, and comes back here as the Kozilek
+        // spell does.
+        if (spec?.zone === 'graveyard') {
+          if (!zoneTargetCandidates(state, spec, 'player').length) { notifyRule(`"${card.name}": there is no legal target for that ability.`); return; }
+          setZoneTargetChoice({ card, ability, spec, chosen, xFromTarget: true });
+          return;
+        }
         const legal = spec ? legalTargetsForSpec(state, spec, card, 'player') : [];
         if (legal.length === 0) {
           notifyRule(`"${card.name}": there is no legal target for that ability.`);
@@ -8535,7 +8543,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         toast(`${card.name}: choose a target — ${spec.hint} (X will be its mana value).`, 'info', { tag: 'targeting' });
         return;
       }
-      const bound = findPermanent(state, targetCardId)?.card;
+      const bound = xBoundTargetCard(state, ability, targetCardId);
       xValue = Math.max(0, Number(bound?.cmc) || 0);
     }
     // Recompute after the graveyard choice: the earlier plan was for X=0.
@@ -8751,6 +8759,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // EDHREC cluster 528 — Kozilek's spell, then the discard of its mana value.
     if(choice.discardX){const item=(gameStateRef.current?.stack||[]).find(i=>i.instanceId===id);
       if(item)beginAbilityActivation(choice.card,bindDiscardX(choice.ability,spellManaValue(item.card)),choice.chosen||{},0,null,id);return;}
+    // EDHREC cluster 533 — Lazotep Quarry's card, then the {X} it sets.
+    if(choice.xFromTarget){beginAbilityActivation(choice.card,choice.ability,choice.chosen||{},0,null,id);return;}
     if(choice.ability)finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardId:id,...(choice.spec.max>1?{targetCardIds:ids}:{})});
     else executeCastSpell(choice.card,choice.isKicked,id,choice.addlChoice,{isOverloaded:choice.isOverloaded,skipOverload:choice.skipOverload});
   };

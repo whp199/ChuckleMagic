@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster529';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532'] });
+const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -654,6 +654,271 @@ try {
       [36, 'ai', 0, ['Island'], ['Lightning Bolt']], "AI's Giant cast for 4 life, under the human's control");
     assert.equal(await t.cdp.evaluate(`return document.querySelectorAll('.hand-fan-card').length;`), 0, 'the other cards have left the hand fan');
     console.log("PASS 532e: Nashi, Moon Sage's Scion — every player's top card is exiled into the human's hand fan; they cast AI's Hill Giant for 4 life and no mana, and the other three may no longer be played.");
+  }
+
+  // 533a — Lazotep Quarry: with Wind Drake, Sol Ring and Craw Wurm in their
+  // graveyard and six other lands, the human activates the Quarry's last
+  // ability. The graveyard picker offers only the two creature cards; the
+  // Craw Wurm (X=6) is refused for want of mana and nothing is spent; the
+  // Wind Drake sets X=3, {5} is paid, the Desert is the sacrifice (the Quarry
+  // or the Desert are offered, never a Forest), and a 4/4 black Zombie Wind
+  // Drake with flying enters while the card is exiled.
+  {
+    const pickAbility = `const p=window.__chuckle.do.prompt();if(p?.kind==='zoneTarget')return true;if(p?.kind!=='abilityPicker')return false;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/Exile target creature card/i.test(b.textContent));if(!b)return false;b.click();return false;`;
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Lazotep Quarry', 'Desert', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest'], graveyard: ['Wind Drake', 'Sol Ring', 'Craw Wurm'], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: [], graveyard: ['Hill Giant'] } });
+    await t.act("activate('Lazotep Quarry')");
+    await t.cdp.until(pickAbility, 8000, 'the graveyard picker');
+    assert.deepEqual((await t.prompt()).candidates, ['Wind Drake', 'Craw Wurm'], "only the creature cards in the human's own graveyard");
+    await shot('533-likeness');
+    await t.act("zoneTarget('Craw Wurm')");
+    await t.sleep(400);
+    s = await t.raw();
+    assert.deepEqual([s.stack.length, s.playerBattlefield.filter(c => c.tapped).length, s.playerGraveyard.map(c => c.name), !!(await t.prompt())],
+      [0, 0, ['Wind Drake', 'Sol Ring', 'Craw Wurm'], false], 'X=6 cannot be paid: refused, nothing tapped or sacrificed');
+    await t.act("activate('Lazotep Quarry')");
+    await t.cdp.until(pickAbility, 8000, 'the graveyard picker again');
+    await t.act("zoneTarget('Wind Drake')");
+    await t.progress(`p?.kind==='abilityCost'`, 'the Desert to sacrifice');
+    assert.deepEqual([...(await t.prompt()).candidates].sort(), ['Desert', 'Lazotep Quarry'], 'a Desert is offered, never a Forest');
+    await t.act("payCost('Desert')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken)`, 'the Zombie');
+    s = await t.raw(); t.noFallback(s);
+    const zombie = s.playerBattlefield.find(c => c.isToken);
+    assert.deepEqual([zombie.name, zombie.typeLine, Number(zombie.power), Number(zombie.toughness), zombie.colors, zombie.keywords, s.playerExile.map(c => c.name), s.playerGraveyard.map(c => c.name).sort()],
+      ['Wind Drake', 'Token Creature — Zombie', 4, 4, ['B'], ['Flying'], ['Wind Drake'], ['Craw Wurm', 'Desert', 'Sol Ring']], 'a 4/4 black Zombie Wind Drake with flying; the card exiled, the Desert sacrificed');
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Lazotep Quarry').tapped, s.playerBattlefield.filter(c => c.name === 'Forest' && c.tapped).length, s.aiGraveyard.map(c => c.name)],
+      [true, 4, ['Hill Giant']], "the Quarry tapped, {X}{2} = {5} paid by four Forests and the Desert before it went; AI's graveyard untouched");
+    console.log("PASS 533a: Lazotep Quarry — the human is offered only the creature cards in their own graveyard; the Craw Wurm (X=6) is refused unpaid, the Wind Drake costs {5} and a Desert, and a 4/4 black Zombie Wind Drake with flying enters while the card is exiled.");
+  }
+
+  // 533b — Brudiclad, Telchor Engineer: at the human's beginning of combat
+  // the Myr is made first, then they are asked for a token (or none) among
+  // their Craw Wurm token, their Sol Ring token and the new Myr; they pick
+  // the Wurm, and the Ring and the Myr each become a Craw Wurm.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Brudiclad, Telchor Engineer', { name: 'Craw Wurm', isToken: true }, { name: 'Sol Ring', isToken: true }, 'Grizzly Bears'], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+    await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='tokensBecomeCopy'`, 'the token question');
+    s = await t.raw();
+    assert.deepEqual([s.pendingResolutionChoice.cards.map(c => c.name), s.pendingResolutionChoice.min, s.pendingResolutionChoice.max], [['Craw Wurm', 'Sol Ring', 'Phyrexian Myr Token'], 0, 1], 'the three tokens, the new Myr among them; none is allowed');
+    const wurmToken = s.playerBattlefield.find(c => c.isToken && c.name === 'Craw Wurm').instanceId;
+    await t.cdp.evaluate(`document.getElementById(${JSON.stringify(`cost-pick-${wurmToken}`)}).click();`);
+    await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`, 5000, 'Confirm');
+    await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+    await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&s.playerBattlefield.filter(c=>c.isToken&&c.name==='Craw Wurm').length===3`, 'the copies');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.filter(c => c.isToken).map(c => [c.name, /^(?:Token )?Creature — Wurm$/.test(c.typeLine), String(c.power), String(c.toughness)]), s.playerBattlefield.filter(c => !c.isToken).map(c => c.name)],
+      [Array(3).fill(['Craw Wurm', true, '6', '4']), ['Brudiclad, Telchor Engineer', 'Grizzly Bears']], 'every token is a Craw Wurm; the nontoken Bears is not');
+    console.log("PASS 533b: Brudiclad, Telchor Engineer — at the beginning of combat the Myr is made, the human is offered their three tokens (or none) and picks the Craw Wurm token; the Sol Ring token and the new Myr each become a Craw Wurm.");
+  }
+
+  // 533c — Saheeli, Sublime Artificer's −2: two targets in printed order by
+  // two clicks. The Craw Wurm is refused as the first (no artifact); Sol Ring
+  // then the Wurm, and Sol Ring is an Artifact Creature — Wurm 6/4 until end
+  // of turn at 3 loyalty; when the turn has passed it is a Sol Ring again.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Saheeli, Sublime Artificer', 'Sol Ring', 'Craw Wurm'], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+    await t.act(`activate(${JSON.stringify('Saheeli, Sublime Artificer')})`);
+    await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, "Saheeli's first target");
+    await t.act("target('Craw Wurm','player')");
+    s = await t.raw();
+    assert.deepEqual([s.stack.length, (await t.prompt())?.kind], [0, 'targeting'], 'the Wurm is no artifact: refused as the first target');
+    await t.act("target('Sol Ring','player')");
+    await t.act("target('Craw Wurm','player')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.name==='Craw Wurm').length===2`, 'the copy');
+    s = await t.raw(); t.noFallback(s);
+    const ring = s.playerBattlefield.find(c => c.temporaryCopy);
+    assert.deepEqual([ring.name, ring.typeLine, String(ring.power), String(ring.toughness), ring.originalName, s.playerBattlefield.find(c => /Saheeli/.test(c.name)).counters.loyalty],
+      ['Craw Wurm', 'Artifact Creature — Wurm', '6', '4', 'Sol Ring', 3], 'Sol Ring is a Craw Wurm that is also an artifact, until end of turn; −2 paid');
+    await t.act('holdAi(false)');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.activePlayer!=='player')return true;if(p)return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, 30000, 'the turn passes');
+    await t.act('holdAi(true)');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual(s.playerBattlefield.filter(c => !/Saheeli/.test(c.name)).map(c => [c.name, c.typeLine, !!c.temporaryCopy]), [['Sol Ring', 'Artifact', false], ['Craw Wurm', 'Creature — Wurm', false]], 'at cleanup the copy effect ends');
+    console.log("PASS 533c: Saheeli, Sublime Artificer — the human's −2 refuses the Craw Wurm as its first target, takes Sol Ring and then the Wurm; Sol Ring is an Artifact Creature — Wurm 6/4 until end of turn and a Sol Ring again once the turn has passed.");
+  }
+
+  // 533d — Gogo, Mysterious Mime: at the human's beginning of combat the
+  // table asks for another creature of theirs; they click the Craw Wurm, and
+  // Gogo is a copy still named Gogo — both 8/4 with haste, both bound to
+  // attack this turn.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Gogo, Mysterious Mime', summoningSickness: true }, 'Craw Wurm'], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+    await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+    await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, "Gogo's target");
+    await t.act("target('Hill Giant','ai')");
+    s = await t.raw();
+    assert.equal(s.playerBattlefield.find(c => c.cloneOf), undefined, "AI's Hill Giant is not a creature the human controls: refused");
+    await t.act("target('Craw Wurm','player')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.temporaryCopy)`, 'the copy');
+    s = await t.raw(); t.noFallback(s);
+    const gogo = s.playerBattlefield.find(c => c.temporaryCopy), wurm = s.playerBattlefield.find(c => !c.temporaryCopy);
+    assert.deepEqual([gogo.name, gogo.typeLine, String(gogo.power), gogo.tempPower, wurm.tempPower, !!gogo.haste, !!wurm.haste, !!gogo.mustAttackThisTurn, !!wurm.mustAttackThisTurn],
+      ['Gogo, Mysterious Mime', 'Creature — Wurm', '6', 2, 2, true, true, true, true], 'Gogo is a Craw Wurm named Gogo; both get +2/+0 and haste and must attack');
+    console.log("PASS 533d: Gogo, Mysterious Mime — at the beginning of combat the human is refused AI's Hill Giant and clicks their Craw Wurm; Gogo becomes a copy of it still named Gogo, and both are 8/4 with haste and must attack this turn.");
+  }
+
+  // 533e — Twilight Diviner: the human casts Raise the Past with Grizzly
+  // Bears and Llanowar Elves in their graveyard; both return together, the
+  // Diviner triggers once and asks which of the two to copy; they pick the
+  // Elves and a Llanowar Elves token enters.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Raise the Past'], battlefield: ['Twilight Diviner'], graveyard: ['Grizzly Bears', 'Llanowar Elves', 'Craw Wurm'], mana: { W: 2, C: 2 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+    await t.act("cast('Raise the Past')");
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.pendingResolutionChoice?.resumeKey==='tokenCopyOfOne')return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'which creature to copy');
+    s = await t.raw();
+    assert.deepEqual([s.pendingResolutionChoice.cards.map(c => c.name).sort(), s.playerGraveyard.map(c => c.name).sort(), s.playerBattlefield.filter(c => c.isToken).length],
+      [['Grizzly Bears', 'Llanowar Elves'], ['Craw Wurm', 'Raise the Past'], 0], 'the two that returned are offered; the Wurm (mana value 6) stayed in the graveyard');
+    const elves = s.pendingResolutionChoice.cards.find(c => c.name === 'Llanowar Elves').instanceId;
+    await t.cdp.evaluate(`document.getElementById(${JSON.stringify(`cost-pick-${elves}`)}).click();`);
+    await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`, 5000, 'Confirm');
+    await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+    await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&s.playerBattlefield.some(c=>c.isToken)`, 'the token');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual(s.playerBattlefield.map(c => [c.name, !!c.isToken]), [['Twilight Diviner', false], ['Grizzly Bears', false], ['Llanowar Elves', false], ['Llanowar Elves', true]], 'a Llanowar Elves token beside the two returned creatures');
+    console.log("PASS 533e: Twilight Diviner — the human's Raise the Past returns Grizzly Bears and Llanowar Elves together; the Diviner triggers once, asks which of them to copy, and a Llanowar Elves token enters.");
+  }
+
+  // 533f — Yenna, Redtooth Regent: the human copies their Unholy Strength
+  // (the two Glorious Anthems share a name and are refused), chooses the Craw
+  // Wurm for the Aura token to enchant, Yenna untaps, and they scry 2.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Yenna, Redtooth Regent', 'Grizzly Bears', 'Craw Wurm', { name: 'Unholy Strength', attachedToName: 'Grizzly Bears' }, 'Glorious Anthem', 'Glorious Anthem', 'Forest', 'Forest'],
+      library: ['Island', 'Swamp', ...Array(6).fill('Plains')] }, { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+    await t.act(`activate(${JSON.stringify('Yenna, Redtooth Regent')})`);
+    await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, "Yenna's target");
+    await t.act("target('Glorious Anthem','player')");
+    s = await t.raw();
+    assert.deepEqual([s.stack.length, s.playerBattlefield.find(c => /Yenna/.test(c.name)).tapped], [0, false], 'an Anthem has a namesake: refused, nothing paid');
+    await t.act("target('Unholy Strength','player')");
+    await t.progress(`p?.kind==='auraAttachment'`, 'what the Aura token enchants');
+    s = await t.raw();
+    const host = s.playerBattlefield.find(c => c.name === 'Craw Wurm').instanceId;
+    await t.cdp.evaluate(`const b=document.getElementById(${JSON.stringify(`cost-pick-${host}`)});if(!b)throw Error('the Wurm is not offered');b.click();`);
+    await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;`, 5000, 'Confirm');
+    await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='lookOrder'`, 'the scry');
+    s = await t.raw();
+    assert.deepEqual([s.playerBattlefield.filter(c => c.isToken).map(c => [c.name, c.typeLine, c.attachedTo === host]), s.playerBattlefield.find(c => /Yenna/.test(c.name)).tapped, s.pendingResolutionChoice.cards.map(c => c.name)],
+      [[['Unholy Strength', 'Token Enchantment — Aura', true]], false, ['Island', 'Swamp']], 'the Aura token is on the Wurm, Yenna is untapped, and the top two cards are shown');
+    await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice([q.cards[0].instanceId]);return true;`);
+    await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice`, 'the scry settles');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerLibrary[0].name, s.playerLibrary.at(-1).name, s.playerBattlefield.filter(c => c.name === 'Forest' && c.tapped).length], ['Swamp', 'Island', 2], 'the Island went to the bottom; {2} was paid');
+    console.log("PASS 533f: Yenna, Redtooth Regent — the human is refused a Glorious Anthem that has a namesake, copies their Unholy Strength, puts the Aura token on the Craw Wurm, and Yenna untaps before they scry 2.");
+  }
+
+  // 533g — Court of Vantress: at the human's upkeep the table asks for
+  // another enchantment or artifact; they click AI's Gilded Lotus. As the
+  // monarch they are offered the token and take it; with AI the monarch the
+  // offer is for the Court to become the copy, and it keeps its ability.
+  {
+    for (const monarch of ['player', 'ai']) {
+      await t.act('holdAi(true)');
+      await t.load({ hand: [], battlefield: ['Court of Vantress'], library: Array(8).fill('Plains') },
+        { phase: 'untap', monarch, ai: { ...t.base.ai, battlefield: ['Gilded Lotus', 'Grizzly Bears'] } });
+      await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+      await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, "the Court's target");
+      await t.act("target('Grizzly Bears','ai')");
+      await t.act("target('Gilded Lotus','ai')");
+      await t.progress(`s.pendingResolutionChoice?.resumeKey==='acceptOffer'`, 'the offer');
+      s = await t.raw();
+      assert.deepEqual(s.pendingResolutionChoice.labels, [monarch === 'player' ? 'Create a token copy of Gilded Lotus' : 'Become a copy of Gilded Lotus', 'Decline'], 'the offer the monarchy decides');
+      await t.cdp.evaluate('window.__chuckle.do.resolutionChoice(0);');
+      await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&s.playerBattlefield.some(c=>c.name==='Gilded Lotus')`, 'the copy');
+      s = await t.raw(); t.noFallback(s);
+      if (monarch === 'player') assert.deepEqual(s.playerBattlefield.map(c => [c.name, c.typeLine, !!c.isToken]), [['Court of Vantress', 'Enchantment', false], ['Gilded Lotus', 'Token Artifact', true]], 'a Gilded Lotus token; the Court as it was');
+      else assert.deepEqual([s.playerBattlefield.map(c => [c.name, c.typeLine, !!c.isToken]), /At the beginning of your upkeep, choose up to one other target enchantment or artifact/.test(s.playerBattlefield[0].rulesText), s.aiBattlefield.map(c => c.name)],
+        [[['Gilded Lotus', 'Artifact', false]], true, ['Gilded Lotus', 'Grizzly Bears']], "the Court is a Gilded Lotus with its upkeep ability; AI's Lotus is untouched");
+    }
+    console.log("PASS 533g: Court of Vantress — at upkeep the human is refused AI's Grizzly Bears and clicks its Gilded Lotus; as the monarch they take a token copy of it, and with AI the monarch their Court becomes a Gilded Lotus that keeps the upkeep ability.");
+  }
+
+  // 533h — Likeness Looter: the graveyard picker again, with no other cost.
+  // The human pays X=4 and their Looter becomes the Hill Giant in their
+  // graveyard, with flying and this ability; the card stays where it was.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Likeness Looter', 'Island', 'Island', 'Island', 'Island', 'Island'], graveyard: ['Hill Giant', 'Sol Ring', 'Grizzly Bears'], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: [], graveyard: ['Craw Wurm'] } });
+    await t.act("activate('Likeness Looter')");
+    await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='zoneTarget')return true;if(p?.kind!=='abilityPicker')return false;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/becomes a copy/i.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, 'the graveyard picker');
+    assert.deepEqual((await t.prompt()).candidates, ['Hill Giant', 'Grizzly Bears'], "only the creature cards in the human's own graveyard");
+    await t.act("zoneTarget('Hill Giant')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant')`, 'the copy');
+    s = await t.raw(); t.noFallback(s);
+    const looter = s.playerBattlefield.find(c => c.name === 'Hill Giant');
+    assert.deepEqual([looter.typeLine, String(looter.power), looter.keywords, /^Flying\n\{X\}: This creature becomes a copy of target creature card in your graveyard/.test(looter.rulesText), looter.copyOriginal?.name,
+      s.playerBattlefield.filter(c => c.name === 'Island' && c.tapped).length, s.playerGraveyard.map(c => c.name)],
+    ['Creature — Giant', '3', ['Flying'], true, 'Likeness Looter', 4, ['Hill Giant', 'Sol Ring', 'Grizzly Bears']], 'a Hill Giant with flying and this ability for {4}; the card is still in the graveyard');
+    console.log("PASS 533h: Likeness Looter — the human is offered the creature cards in their own graveyard, pays X=4, and the Looter becomes a Hill Giant with flying and this ability.");
+  }
+
+  // 533i — Abyssal Harvester: the human sacrifices their Grizzly Bears to
+  // Lazotep Quarry for mana, and the Harvester is then offered that card
+  // alone — not the Hill Giant that was already in their graveyard, nor AI's
+  // Craw Wurm; the token is a Bear Nightmare and the card is exiled.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Abyssal Harvester', 'Lazotep Quarry', 'Grizzly Bears'], graveyard: ['Hill Giant'], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: [], graveyard: ['Craw Wurm'] } });
+    await t.act("activate('Abyssal Harvester')");
+    await t.sleep(400);
+    assert.ok(!(await t.prompt()) && !(await t.raw()).stack.length, 'nothing was put into a graveyard this turn: no target, no activation');
+    await t.act("activate('Lazotep Quarry')");
+    await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityCost')return true;if(p?.kind!=='abilityPicker')return false;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/Add one mana of any color/i.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, 'the creature to sacrifice');
+    await t.act("payCost('Grizzly Bears')");
+    await t.progress(`p?.kind==='manaColor'`, 'the colour');
+    await t.act("chooseColor('B')");
+    await t.progress(`!p&&s.playerGraveyard.some(c=>c.name==='Grizzly Bears')`, 'the Bears in the graveyard');
+    await t.act("activate('Abyssal Harvester')");
+    await t.progress(`p?.kind==='zoneTarget'`, 'the graveyard picker');
+    assert.deepEqual((await t.prompt()).candidates, ['Grizzly Bears'], 'only the card put into a graveyard this turn');
+    await t.act("zoneTarget('Grizzly Bears')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken)`, 'the Nightmare');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.filter(c => c.isToken).map(c => [c.name, c.typeLine]), s.playerExile.map(c => c.name), s.playerGraveyard.map(c => c.name), s.playerBattlefield.find(c => c.name === 'Abyssal Harvester').tapped],
+      [[['Grizzly Bears', 'Token Creature — Bear Nightmare']], ['Grizzly Bears'], ['Hill Giant'], true], 'a Grizzly Bears token that is a Bear Nightmare; the card exiled');
+    console.log("PASS 533i: Abyssal Harvester — with nothing put into a graveyard this turn it cannot be activated; once the human sacrifices their Grizzly Bears to Lazotep Quarry, that card alone is offered, it is exiled, and a Bear Nightmare token copy enters.");
+  }
+
+  // 533j — Thousand-Faced Shadow: in their declare blockers step, blocks
+  // made, the human ninjutsus it in for their unblocked Grizzly Bears; its
+  // trigger asks for another attacking creature (the Craw Wurm), then whom
+  // the token attacks, and a Craw Wurm token enters tapped and attacking.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Thousand-Faced Shadow'], battlefield: [{ name: 'Grizzly Bears', attacking: 'ai', tapped: true }, { name: 'Craw Wurm', attacking: 'ai', tapped: true }, 'Island', 'Island', 'Island', 'Island'], library: Array(8).fill('Plains') },
+      { activePlayer: 'player', priority: 'player', phase: 'declareBlockers', blocksDeclared: true, blocksDeclaredBy: { ai: true, ai2: true, ai3: true, player: true }, ai: { ...t.base.ai, battlefield: [] } });
+    await t.act("cycle('Thousand-Faced Shadow')");
+    await t.progress(`p?.kind==='abilityCost'`, 'the attacker to return');
+    await t.act("payCost('Grizzly Bears')");
+    await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, "the Shadow's target");
+    s = await t.raw();
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Thousand-Faced Shadow')?.attackingPlayer, s.playerHand.map(c => c.name)], ['ai', ['Grizzly Bears']], 'the Shadow entered attacking AI; the Bears is back in hand');
+    await t.act("target('Thousand-Faced Shadow','player')");
+    assert.equal((await t.raw()).playerBattlefield.filter(c => c.isToken).length, 0, 'the Shadow is not "another" attacking creature: refused');
+    await t.act("target('Craw Wurm','player')");
+    await t.progress(`s.pendingAsEntersChoice?.kind==='attackingDefender'`, 'whom the token attacks');
+    await t.cdp.evaluate(`const dialog=document.querySelector('[role="dialog"]');const b=[...dialog.querySelectorAll('button')].find(b=>!/^Resolve \\(/.test(b.innerText.trim())&&b.innerText.trim());if(!b)throw Error('no defender offered');b.click();`);
+    await t.cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('Resolve ('));if(!b||b.disabled)return false;b.click();return true;`, 5000, 'Resolve');
+    await t.progress(`!s.stack.length&&!p&&!s.pendingAsEntersChoice&&s.playerBattlefield.some(c=>c.isToken)`, 'the token');
+    s = await t.raw(); t.noFallback(s);
+    const token = s.playerBattlefield.find(c => c.isToken);
+    assert.deepEqual([token.name, token.typeLine, !!token.tapped, !!token.attacking, ['ai', 'ai2', 'ai3'].includes(token.attackingPlayer), s.playerBattlefield.filter(c => c.attacking).map(c => c.name).sort()],
+      ['Craw Wurm', 'Token Creature — Wurm', true, true, true, ['Craw Wurm', 'Craw Wurm', 'Thousand-Faced Shadow']], 'a Craw Wurm token, tapped and attacking the opponent the human chose');
+    console.log("PASS 533j: Thousand-Faced Shadow — ninjutsued in for the unblocked Grizzly Bears, it enters attacking; the human is refused the Shadow itself, clicks the attacking Craw Wurm, chooses whom the copy attacks, and a Craw Wurm token enters tapped and attacking.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

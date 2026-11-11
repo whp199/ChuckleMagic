@@ -34,7 +34,9 @@ export const isDrawParkKey = (key) => key === 'firstDrawReveal' || key === 'empt
 // EDHREC cluster 530 — and a chosen mode's step (the MODE_* appliers).
 export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'modeStep' || key === 'lookOrder' || key === 'libraryDig' || key === 'proliferate' || key === 'phaseOutProliferated' || key === 'ringBearer' || key === 'casualtyReturn' || key === 'bolster' || key === 'clash' || key === 'populate' || key === 'chosenMana' || key === 'offeredDraw' || key === 'acceptOffer' || key === 'counterKind' || key === 'commanderPut' || key === 'librarySearchChoice' ||
   // EDHREC cluster 532 — and the choice among the cards just exiled (Party Thrasher).
-  key === 'exiledPick';
+  key === 'exiledPick' ||
+  // EDHREC cluster 533 — and the token every other token becomes a copy of, and the one of several entrants a token copies.
+  key === 'tokensBecomeCopy' || key === 'tokenCopyOfOne';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

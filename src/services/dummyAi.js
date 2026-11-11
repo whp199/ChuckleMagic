@@ -13,7 +13,7 @@ import { protectiveChangeTarget } from '../engine/changeTarget';
 import { spellCantBeCountered } from '../engine/uncounterable';
 import { opponentImpulseChoice, playableExiledLands, ghostHandEntries } from '../engine/abilities';
 import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from '../engine/zoneTargets';
-import { solePutFromHandShape, resolveXAmount, LIVE_COUNT_KINDS, toMutations, CASUALTY_X_KINDS } from '../engine/abilities';
+import { solePutFromHandShape, resolveXAmount, LIVE_COUNT_KINDS, toMutations, CASUALTY_X_KINDS, xBoundToGraveyardTarget, soleBecomeCopyFromGraveyard } from '../engine/abilities';
 import { wipeTakes, isPermanentCard } from '../engine/mutations';
 import { casualtyMatches } from '../engine/lastKnown';
 import { sacrificePreference, drawsPastLibrary, sizedStat, sacrificedSize, WORTH } from '../engine/sacrificePreference';
@@ -615,6 +615,8 @@ const sizedPumpOf = effects => (effects || []).find(e => e.kind === 'doublePower
   (['pumpX', 'targetPumpGrant', 'massPump'].includes(e.kind) && e.xFrom && LIVE_COUNT_KINDS.has(e.xFrom.kind) || ['pumpX', 'targetPumpGrant'].includes(e.kind) && e.xFrom?.kind === 'targetPower'));
 const isShrink = e => e.kind === 'massPump' && ((e.powerSign ?? 1) < 0 || (e.toughnessSign ?? 1) < 0) || e.kind === 'pumpX' && (e.sign ?? 1) < 0;
 
+const betterLikenesses = (state, ability, source) => zoneTargetCandidates(state, graveyardTargetSpec(ability), 'ai')
+  .filter(c => (Number(c.cmc) || 0) > (Number(source?.cmc) || 0));
 const abilityValue = (ability,state,source) => {
   // EDHREC cluster 529 — a d20 table rolled for what its rows give (engine/rollTable.js).
   { const rolled = state ? rollTableWorth(state, 'ai', source, ability) : null; if (rolled !== null) return rolled; }
@@ -689,11 +691,18 @@ const abilityValue = (ability,state,source) => {
   // whenever a legal card sits in any graveyard; the Ooze's conditional wants a
   // creature card; a mana rider floats mana the seat's plan does not spend, so
   // the practice seat leaves that ability to the human.
+  // EDHREC cluster 533 — Likeness Looter becomes a creature card in its
+  // graveyard that costs more than what it is now (so it never trades down,
+  // and never pays to become the same card again).
+  if (soleBecomeCopyFromGraveyard(ability)?.mvX) return state && betterLikenesses(state, ability, source).length ? 6 : 0;
   const exileShape = graveyardExileRiderShape(ability);
   if (exileShape) {
     const candidates = zoneTargetCandidates(state, graveyardTargetSpec(ability), 'ai');
     if (!candidates.length) return 0;
     if (exileShape.riders.some(r => r.kind === 'mana')) return 0;
+    // EDHREC cluster 533 — Lazotep Quarry gives up a land for its token: only
+    // while four other lands stay behind (pickAbility finds the card it can pay for).
+    if (exileShape.exile.mvX) return (state.aiBattlefield || []).filter(c => !c.phasedOut && /\bland\b/i.test(c.typeLine || '')).length >= 5 ? 4 : 0;
     const wanted = exileShape.riders.find(r => r.kind === 'conditional')?.condition?.type;
     if (wanted) return candidates.some(c => new RegExp(`\\b${wanted}\\b`, 'i').test(c.typeLine || '')) ? 3 : 0;
     return 4;
@@ -795,6 +804,15 @@ const abilityValue = (ability,state,source) => {
   if (ability.kind === 'loyalty' && kinds.some(k => WANTED.has(k))) {
     return (ability.costs[0]?.amount ?? 0) >= 0 ? 7 : 6;
   }
+  // EDHREC cluster 533 — Yenna, Redtooth Regent taps for her copy: after the
+  // seat's own combat (pickAbility aims it at its best enchantment, or holds it).
+  if ((ability.effects || []).some(e => e.kind === 'tokenCopyOfTarget' && e.uniqueName))
+    return state?.activePlayer === 'ai' && normalizeStep(state.currentPhase) === 'main2' ? 5 : 0;
+  // EDHREC cluster 533 — Saheeli's −2 lasts the turn: before the seat's own
+  // combat, for an artifact that can attack as the creature it becomes
+  // (aiSequencedTargets names the pair, or holds it).
+  if (kinds.length === 1 && kinds[0] === 'targetBecomesCopy')
+    return state?.activePlayer === 'ai' && normalizeStep(state.currentPhase) === 'main1' ? 6 : 0;
   // EDHREC cluster 152 — Homeward Path: worth its tap when the seat gets back
   // more of its own creatures than it hands back to their owners.
   if (state && kinds.length === 1 && kinds[0] === 'homeward') {
@@ -973,6 +991,19 @@ const pickAbility = (gameState, battlefield, availableSources) => {
         if(!values.length)return;
         xValue=values[0].x;
       }
+      // EDHREC cluster 533 — an {X} that is its graveyard target's mana value
+      // (Lazotep Quarry, Likeness Looter): the costliest creature card the
+      // seat can pay for.
+      let boundAim = null;
+      if (cost?.x && xBoundToGraveyardTarget(ability)) {
+        const payable = x => solveManaPayment(cost, gameState.aiManaPool, manaSourcesFor(availableSources, ability, card), x,
+          { battlefield, abilitySource: card, commanderIdentity: commanderIdentity(gameState.aiCommandZone), staticsMap: computeStatics(gameState) }).ok;
+        const pool = soleBecomeCopyFromGraveyard(ability) ? betterLikenesses(gameState, ability, card) : zoneTargetCandidates(gameState, graveyardTargetSpec(ability), 'ai');
+        const pick = [...pool].sort((a, b) => (b.cmc || 0) - (a.cmc || 0)).find(c => payable(Math.max(0, Number(c.cmc) || 0)));
+        if (!pick) return;
+        xValue = Math.max(0, Number(pick.cmc) || 0);
+        boundAim = { targetCardId: pick.instanceId };
+      }
       if (cost) {
         const payment = solveManaPayment(cost, gameState.aiManaPool,
           manaSourcesFor(availableSources, ability, card), xValue, {
@@ -1005,7 +1036,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       // The ranking bonus stays the NAMED policies' alone — legality is not
       // worth, so an ability aimed here ranks exactly where it always did and
       // no pick order moves.
-      let aim = aimed ? policy : aiSingleTargetFor(gameState, 'ai', ability, card);
+      let aim = boundAim || (aimed ? policy : aiSingleTargetFor(gameState, 'ai', ability, card));
       if (aim === null) return;
       // EDHREC cluster 137 — a pump sized by a count, or a doubled power,
       // goes on a creature that can attack this turn, the biggest first
@@ -1120,8 +1151,9 @@ const paidManaPreparation = (state,candidates) => {
  * blockers step once blocks are made: a ninja it can pay for (hand, or the
  * command zone for commander ninjutsu) takes the place of its weakest
  * unblocked attacker — a nontoken one first; a token only at 1 power, since
- * returning it ends it — when the ninja hits harder or carries a "deals combat
- * damage to a player" trigger. Returns the CYCLE_CARD action, or null.
+ * returning it ends it — when the ninja hits harder, carries a "deals combat
+ * damage to a player" trigger, or copies another attacker as it enters from
+ * hand. Returns the CYCLE_CARD action, or null.
  */
 export const aiNinjutsuPlan = (state) => {
   if (!state || state.activePlayer !== 'ai' || normalizeStep(state.currentPhase) !== 'declareBlockers' || !state.blocksDeclared) return null;
@@ -1142,7 +1174,10 @@ export const aiNinjutsuPlan = (state) => {
       .sort((a, b) => Number(!!a.isToken) === Number(!!b.isToken) ? power(a) - power(b) : Number(!!b.isToken) - Number(!!a.isToken));
     const returned = unblocked[0];
     if (!returned) continue;
-    const payoff = compileAbilities(card).some(a => a.kind === 'triggered' && /deals combat damage to a player/i.test(a.trigger || ''));
+    // EDHREC cluster 533 — or copies another attacker as it enters from hand
+    // (Thousand-Faced Shadow), while one stays in combat to copy.
+    const payoff = compileAbilities(card).some(a => a.kind === 'triggered' && (/deals combat damage to a player/i.test(a.trigger || '') ||
+      (a.entersFromHand && battlefield.some(c => c.attacking && !c.phasedOut && c.instanceId !== returned.instanceId))));
     if (!payoff && power(card) <= power(returned)) continue;
     return { card, ability, returned };
   }

@@ -702,6 +702,11 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.subject||ctx.sourceCard;
     return !!live?.wasCast&&(live.castFromZone??'hand')==='hand';
   }
+  // EDHREC cluster 533 — Thousand-Faced Shadow's "if it's attacking": the source as it is now.
+  if(ability.interveningIf.kind==='sourceAttacking'){
+    const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.sourceCard;
+    return !!live&&!!live.attacking;
+  }
   // EDHREC cluster 395 — survival's "if this creature is tapped": the source as it is now.
   if(ability.interveningIf.kind==='sourceTapped'){
     const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.sourceCard;
@@ -817,14 +822,20 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // printed qualifier, "other" never counting the listener itself.
   {
     const entry = entryBatchShapeOf(ability.trigger);
-    if (entry && eventType === 'etb' && !ability.oncePerTurn) return false;
-    if (eventType === 'enteredBatch' && (!entry || ability.oncePerTurn || ctx.subjectController !== ctx.controller ||
+    // EDHREC cluster 533 — a once-each-turn trigger that reads its batch
+    // (Twilight Diviner's "one of them") hears the batch, not each entry.
+    const perEntry = !!ability.oncePerTurn && !ability.entryBatch;
+    if (entry && eventType === 'etb' && !perEntry) return false;
+    if (eventType === 'enteredBatch' && (!entry || perEntry || ctx.subjectController !== ctx.controller ||
       !qualifyingBatch(entry, ctx.entered ?? ctx.payload?.entered, card).length)) return false;
     const leave = eventType === 'leftBatch' || eventType === 'dies' ? leaveBatchShapeOf(ability.trigger) : null;
     if (eventType === 'dies' && leave?.died && !ability.oncePerTurn) return false;
     if (eventType === 'leftBatch' && (!leave || (leave.died && ability.oncePerTurn) || ctx.subjectController !== ctx.controller ||
       !qualifyingBatch(leave, ctx.left ?? ctx.payload?.left, card).length)) return false;
   }
+  // EDHREC cluster 533 — "enters from your hand" (Thousand-Faced Shadow): the
+  // entry's own zone, its controller's hand (ninjutsu; a put from hand).
+  if (ability.entersFromHand && !(eventType === 'etb' && ctx.from?.zone === 'Hand' && ctx.from?.seat === ctx.controller)) return false;
   if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
   // EDHREC cluster 233 — training: another attacker of this controller with greater power.
   if (ability.keyword === 'training' && eventType === 'attack' && !trainingPartnerAttacks(card, ctx)) return false;
@@ -1764,6 +1775,9 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // EDHREC cluster 333 — the declaration's attacks, for "those creatures"
       // (Frontier Warmonger).
       ...(Array.isArray(ctx.attacks) ? { attacks: ctx.attacks } : {}),
+      // EDHREC cluster 533 — an entry batch's permanents, for "a copy of one
+      // of them" (Twilight Diviner).
+      ...(Array.isArray(ctx.entered) ? { entered: ctx.entered } : {}),
       // EDHREC cluster 523 — the permanent an Equipment became unattached
       // from, for Grafted Exoskeleton's "sacrifice that permanent".
       ...(ctx.unattachedFrom ? { unattachedFrom: ctx.unattachedFrom } : {})

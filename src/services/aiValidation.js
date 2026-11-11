@@ -1304,6 +1304,17 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      choice the engine asks of the human
       //   POPULATE           populate (EDHREC cluster 291): the token copied
       //                      is a choice the engine asks of the human
+      //   TOKENS_BECOME_COPY Brudiclad's "each other token you control becomes a
+      //                      copy of that token" (EDHREC cluster 533): the token
+      //                      is a choice the engine asks of the human
+      //   TOKEN_COPY_OF_ONE  Twilight Diviner's "a copy of one of them" (EDHREC
+      //                      cluster 533): the creatures are the entry batch's
+      //                      own, and which one is asked of the human
+      //   IF_NEW_TOKEN       Yenna's "if the token is an Aura" (EDHREC cluster
+      //                      533): a fact about the token the engine just made
+      //   MONARCH_COPY_OFFER Court of Vantress's copy (EDHREC cluster 533): the
+      //                      monarchy decides which, and the "may" is asked of
+      //                      the human
       //   ADD_CHOSEN_MANA    mana of a chosen colour (EDHREC cluster 309): mana
       //                      is conserved, as ADD_MANA's is, and the split is a
       //                      choice the engine asks of the human

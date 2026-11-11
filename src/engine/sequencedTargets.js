@@ -62,7 +62,9 @@ export const sequencedTargetLegal = (state, spec, id, source, controller, static
   const found = findPermanent(state, id);
   if (!found || found.card.phasedOut) return false;
   const statics = staticsMap || computeStatics(state);
-  if (!spec.legal(found.card, statics)) return false;
+  // EDHREC cluster 533 — with the state, for a filter that reads the board
+  // (Yenna's enchantment with no namesake).
+  if (!spec.legal(found.card, statics, state)) return false;
   if (spec.ownSideOnly && found.seat !== controller) return false;
   if (spec.opponentOnly && found.seat === controller) return false;
   return canTarget(source, controller, found.card, found.seat, statics);
@@ -210,6 +212,20 @@ export const aiSequencedTargets = (state, seat, ability, source, staticsMap = nu
     }
     return best;
   }
+  // EDHREC cluster 533 — Saheeli, Sublime Artificer's −2: its least valuable
+  // untapped artifact that could attack this turn becomes, until end of
+  // turn, a copy of its hardest-hitting creature — when that is a gain.
+  if ((ability?.effects || []).some(e => e.kind === 'targetBecomesCopy')) {
+    const power = c => (/\bcreature\b/i.test(effectiveTypeLine(c, statics)) ? effectiveStats(state, c).power : 0);
+    const ready = c => !c.tapped && (!c.summoningSickness || hasKeywordWithStatics(c, 'haste', statics));
+    const becomes = legalSequencedTargets(state, specs[0], source, seat, statics).filter(({ card }) => ready(card) && !card.isCommander)
+      .sort((a, b) => permanentValue(a.card, statics) - permanentValue(b.card, statics))[0];
+    if (!becomes) return null;
+    const copied = legalSequencedTargets(state, specs[1], source, seat, statics)
+      .filter(({ card }) => card.instanceId !== becomes.card.instanceId && /\bcreature\b/i.test(effectiveTypeLine(card, statics)))
+      .sort((a, b) => power(b.card) - power(a.card) || permanentValue(b.card, statics) - permanentValue(a.card, statics))[0];
+    return copied && power(copied.card) > power(becomes.card) ? [becomes.card.instanceId, copied.card.instanceId] : null;
+  }
   const [giveSpec, takeSpec] = specs;
   const gives = legalSequencedTargets(state, giveSpec, source, seat, statics)
     .filter(({ card }) => card.instanceId !== source?.instanceId && !card.isCommander && (isArtifact(card) || isCreature(card)));
@@ -289,6 +305,17 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
   // for the Ooze's counter), an opponent's card before its own (graveyard
   // hate is the point), the costliest of those; nothing legal holds it.
   const exileShape = graveyardExileRiderShape(ability);
+  // EDHREC cluster 533 — Abyssal Harvester's copy replaces its other
+  // Nightmare tokens: the costliest card put into a graveyard this turn, and
+  // only one that costs more than the Nightmare token it would give up.
+  const replaced = exileShape?.riders.find(r => r.kind === 'exileOtherTokens');
+  if (replaced) {
+    const statics = computeStatics(state), type = new RegExp(`\\b${replaced.subtype}\\b`);
+    const kept = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => c.isToken && !c.phasedOut && type.test(String(effectiveTypeLine(c, statics)).split('—')[1] || ''))
+      .reduce((most, c) => Math.max(most, Number(c.cmc) || 0), -1);
+    const best = [...zoneTargetCandidates(state, graveyardTargetSpec(ability), seat)].sort((a, b) => ((b.cmc || 0) - (a.cmc || 0)) || (Number(b.owner !== seat) - Number(a.owner !== seat)))[0];
+    return best && (Number(best.cmc) || 0) > kept ? { targetCardId: best.instanceId } : null;
+  }
   if (exileShape) {
     const wanted = exileShape.riders.find(r => r.kind === 'conditional')?.condition?.type;
     const wants = c => wanted ? Number(new RegExp(`\\b${wanted}\\b`, 'i').test(c.typeLine || '')) : 0;

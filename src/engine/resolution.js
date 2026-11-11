@@ -2869,6 +2869,27 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     copy.delayedDeparture = { action: graveyardCopy.delayedAction, sourceName: card.originalCard?.name || card.name };
     return { handled: true, state: applyMutations(popStack(state), [copy], controller, { ...ctx, resolvingCard: card }) };
   }
+  // EDHREC cluster 533 — Likeness Looter: the card was announced with the
+  // activation and its mana value is the X paid; both are checked again as
+  // it resolves (CR 608.2b), and only the permanent that activated it
+  // becomes the copy — for good, with flying and this ability among its
+  // copiable values (CR 707.9b), its counters, damage and tapped state as
+  // they were (CR 707.2).
+  const likeness = card.isAbility && zoneAbility ? soleBecomeCopyFromGraveyard(zoneAbility) : null;
+  if (likeness?.mvX) {
+    const source = card.originalCard || card, spec = graveyardTargetSpec(zoneAbility);
+    const target = zoneTargetLegal(state, spec, controller, item.targetCardId)
+      ? zoneTargetCandidates(state, spec, controller).find(c => c.instanceId === item.targetCardId) : null;
+    if (!target) return declineWith(`[Fizzle] "${source.name}" no longer has a legal ${likeness.filter} card in its controller's graveyard to copy.`);
+    if (spellManaValue({ ...target, xValue: 0 }) !== Number(item.xValue ?? NaN)) return declineWith(`[Fizzle] "${source.name}": "${target.name}" is not a card with mana value ${item.xValue ?? 'X'}.`);
+    const live = findPermanent(state, source.instanceId)?.card;
+    const popped = popStack(state);
+    if (!live || (live.enteredAt ?? null) !== (source.enteredAt ?? null)) return { handled: true, state: applyMutations(
+      { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}" has left the battlefield — nothing becomes a copy of "${target.name}".`] }, [], controller, { ...ctx, resolvingCard: card }) };
+    return { handled: true, state: applyMutations(popped,
+      [{ type: 'BECOME_COPY', cardId: live.instanceId, sourceId: target.instanceId, untilEndOfTurn: false, keepOwnAbilityText: zoneAbility.raw || null,
+        ...(likeness.keywords.length ? { shape: { keywords: likeness.keywords } } : {}) }], controller, { ...ctx, resolvingCard: card }) };
+  }
   // EDHREC cluster 60 — the typed graveyard exile with riders (Deathrite
   // Shaman's three abilities, Scavenging Ooze). The announced target is
   // re-checked against the typed spec (CR 608.2b), the card leaves for exile,
@@ -2894,6 +2915,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return declineWith(`[Fizzle] "${original.name}" no longer has a legal ${spec.hint} to exile.${graveNote}`);
     }
     const victim = zoneTargetCandidates(state, spec, controller).find(c => c.instanceId === item.targetCardId);
+    // EDHREC cluster 533 — "with mana value X" (Lazotep Quarry): the X paid is
+    // the card's mana value, checked again as it resolves (CR 608.2b).
+    if (graveyardExile.exile.mvX && spellManaValue({ ...victim, xValue: 0 }) !== Number(item.xValue ?? NaN)) {
+      return declineWith(`[Fizzle] "${original.name}": "${victim.name}" is not a card with mana value ${item.xValue ?? 'X'}.${graveNote}`);
+    }
     const victimSeat = seatsOf(state).find(side => (state[zoneKey(side, 'Graveyard')] || []).some(c => c.instanceId === victim.instanceId)) || controller;
     const snapshot = item.triggerContext?.sourceLastKnown || card.originalCard || card;
     const live = (card.isAbility || card.isTrigger) ? findPermanent(state, snapshot?.instanceId)?.card : null;
@@ -2919,7 +2945,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         muts.push(...toMutations({ effects: thenEffects }, mctx));
         continue;
       }
-      muts.push(...toMutations({ effects: [rider] }, rider.kind === 'tokenCopyOfSubject' ? { ...mctx, subject: victim } : mctx));
+      // EDHREC cluster 533 — "Then exile all other Nightmare tokens" (Abyssal Harvester) is read behind its copy.
+      muts.push(...toMutations({ effects: [rider] }, rider.kind === 'tokenCopyOfSubject' ? { ...mctx, subject: victim } : rider.kind === 'exileOtherTokens' ? { ...mctx, behindCopy: true } : mctx));
     }
     if (anyColor > 0) {
       const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
@@ -8398,7 +8425,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           handled: true,
           state: {
             ...popped,
-            logHistory: [...popped.logHistory, `[Fizzle] "${sourceName}": ${why} — no exchange, it does nothing.`]
+            // EDHREC cluster 533 — "no exchange" only where one was promised.
+            logHistory: [...popped.logHistory, `[Fizzle] "${sourceName}": ${why} — ${(card.ability.effects || []).some(e => e.kind === 'exchangeControl') ? 'no exchange, ' : ''}it does nothing.`]
           }
         };
       }

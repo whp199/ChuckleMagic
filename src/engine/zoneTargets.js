@@ -30,6 +30,7 @@ import {opponentReanimateTargetSpec} from './opponentReanimationShape';
 import { perOpponentTargetsOk, onePerController, perOpponentRefs } from './fixedTargets';
 import { graveyardTypeOk } from './perOpponentGraveyard';
 import { spellManaValue } from './delayedMana';
+import { putIntoGraveyardThisTurn } from './graveyardArrivalLedger';
 
 // EDHREC cluster 63 — mentor (Legion Warboss): "put a +1/+1 counter on target
 // attacking creature with lesser power", the power compared as it stands.
@@ -195,6 +196,9 @@ export const graveyardExileRiderShape = (ability) => {
   if (!exile || exile.kind !== 'exileTarget' || exile.zone !== 'graveyard') return null;
   const riders = effects.slice(1);
   if (!riders.length && !exile.cardTypes?.length && !exile.audience) return null;
+  // EDHREC cluster 533 — "with mana value X" (Lazotep Quarry) is read only
+  // where the activation's own {X} is that card's mana value.
+  if (exile.mvX && !(ability.kind === 'activated' && (ability.costs || []).some(c => c.kind === 'mana' && c.cost?.x > 0))) return null;
   // A SPELL with the any-colour rider would raise the colour question for a
   // real card; no printed spell does, and the chooseOne intake's disposal is
   // pinned to wrappers (impulse-exile-cluster.test.js), so it refuses here.
@@ -202,7 +206,10 @@ export const graveyardExileRiderShape = (ability) => {
   // EDHREC cluster 161 — The Scarab God's "Create a token that's a copy of
   // it": the rung hands the rider the exiled card as its subject.
   // EDHREC cluster 387 — and a plain token mint after it (The Ooze's Mutagen).
-  const riderOk = (e) => e.kind === 'life' || e.kind === 'tokenCopyOfSubject' || (e.kind === 'mana' && (e.anyColor || e.produces) && !e.variable && !e.choice) ||
+  // EDHREC cluster 533 — and the exile of the other tokens of a type behind
+  // that copy (Abyssal Harvester's Nightmares).
+  const riderOk = (e, i) => e.kind === 'life' || e.kind === 'tokenCopyOfSubject' || (e.kind === 'exileOtherTokens' && riders[i - 1]?.kind === 'tokenCopyOfSubject') ||
+    (e.kind === 'mana' && (e.anyColor || e.produces) && !e.variable && !e.choice) ||
     (e.kind === 'token' && Number.isFinite(e.amount) && e.amount > 0 && !e.xFrom && !e.who && !e.target) ||
     (e.kind === 'conditional' && e.condition?.kind === 'exiledCardType' && (e.then || []).length > 0 &&
       (e.then || []).every(t => (t.kind === 'counter' && /^this (?:creature|permanent|artifact)$/i.test(String(t.target || ''))) || t.kind === 'life')) ||
@@ -219,15 +226,16 @@ export const graveyardTargetSpec = (ability,triggerContext=null) => {
   const donated=opponentReanimateTargetSpec(ability);if(donated)return donated;
   const exileShape=graveyardExileRiderShape(ability);
   if(exileShape){
-    const {cardTypes=[],audience}=exileShape.exile;
+    const {cardTypes=[],audience,putThisTurn}=exileShape.exile;
     const typeWords=cardTypes.length?cardTypes.join(' or ')+' card':'card';
     return {zone:'graveyard',ownSideOnly:audience==='own',opponentOnly:audience==='opponent',
       // EDHREC cluster 167 — "up to one" (Lord Skitter).
       ...(exileShape.exile.targetMin===0?{min:0,max:1}:{}),
-      hint:`${typeWords} in ${audience==='own'?'your':audience==='opponent'?"an opponent's":'a'} graveyard`,
+      hint:`${typeWords} in ${audience==='own'?'your':audience==='opponent'?"an opponent's":'a'} graveyard${exileShape.exile.mvX?' (X is its mana value)':putThisTurn?' that was put there this turn':''}`,
       // EDHREC cluster 323 — "permanent card" is any permanent type (Savvy Trader).
-      legal:card=>!cardTypes.length||cardTypes.some(type=>type==='permanent'?/\b(?:artifact|creature|enchantment|land|planeswalker|battle)\b/i.test(card?.typeLine||'')
-        :new RegExp(`\\b${type}\\b`,'i').test(card?.typeLine||''))};
+      // EDHREC cluster 533 — "that was put there this turn" (Abyssal Harvester).
+      legal:(card,statics,state)=>(!cardTypes.length||cardTypes.some(type=>type==='permanent'?/\b(?:artifact|creature|enchantment|land|planeswalker|battle)\b/i.test(card?.typeLine||'')
+        :new RegExp(`\\b${type}\\b`,'i').test(card?.typeLine||'')))&&(!putThisTurn||(!!state&&putIntoGraveyardThisTurn(state,card)))};
   }
   // EDHREC cluster 395 — the plain trigger "exile (up to one) target card from
   // a graveyard" (Veteran Survivor; Soul-Guide Lantern's entry): announced as
@@ -236,6 +244,11 @@ export const graveyardTargetSpec = (ability,triggerContext=null) => {
   { const plain=ability?.kind==='triggered'&&ability.effects?.length===1?ability.effects[0]:null;
     if(plain?.kind==='exileTarget'&&plain.zone==='graveyard'&&!plain.cardTypes?.length&&!plain.audience)
       return {zone:'graveyard',...(plain.targetMin===0?{min:0,max:1}:{}),hint:'card in a graveyard',legal:()=>true}; }
+  // EDHREC cluster 533 — Likeness Looter's creature card, announced as the
+  // ability is activated (its mana value is the {X} paid).
+  { const copy=ability?.kind==='activated'&&ability.effects?.length===1&&ability.effects[0].kind==='becomeCopyFromGraveyard'&&ability.effects[0].mvX?ability.effects[0]:null;
+    if(copy)return {zone:'graveyard',ownSideOnly:true,hint:`${copy.filter} card in your graveyard (X is its mana value)`,
+      legal:card=>new RegExp(`\\b${copy.filter}\\b`,'i').test(card?.typeLine||'')}; }
   if(ability?.effects?.length===1&&ability.effects[0].kind==='exileGraveyardCopySelf')return {
     zone:'graveyard',opponentOnly:true,min:0,max:1,graveyardIdentity:true,
     hint:"creature card in an opponent's graveyard",legal:card=>/\bcreature\b/i.test(card?.typeLine||'')};

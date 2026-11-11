@@ -236,7 +236,7 @@ const atTable = (state, seat) => seatsOf(state).includes(seat);
 // Flayer of the Hatebound's "enters from your graveyard" reads it.
 export const fireEtb = (state, card, controller, ctx = {}) =>
   emitEvent(state, { type: 'etb', controller, subject: card,
-    payload: { from: ctx?.enteredFrom?.cardId === card?.instanceId ? { zone: ctx.enteredFrom.zone, seat: ctx.enteredFrom.seat ?? null } : null,
+    payload: { from: enteredFromOf(ctx, card),
       ...(ctx?.entryTargetHint ? { entryTargetHint: ctx.entryTargetHint } : {}) } }, ctx).state;
 
 /**
@@ -272,7 +272,14 @@ export const fireEnteredBatch = (state, arrivals, ctx = {}) => {
   }
   return next;
 };
-const enteredFromOf = (ctx, card) => ctx?.enteredFrom?.cardId === card?.instanceId ? { zone: ctx.enteredFrom.zone, seat: ctx.enteredFrom.seat ?? null } : null;
+// EDHREC cluster 533 — a simultaneous batch names each entrant's zone by id
+// (`enteredFromById`: a mass return from graveyards, for Twilight Diviner and
+// Celes, Rune Knight); a single entry names its one card.
+function enteredFromOf(ctx, card) {
+  const batch = ctx?.enteredFromById?.[card?.instanceId];
+  if (batch) return { zone: batch.zone, seat: batch.seat ?? null };
+  return ctx?.enteredFrom?.cardId === card?.instanceId ? { zone: ctx.enteredFrom.zone, seat: ctx.enteredFrom.seat ?? null } : null;
+}
 
 // A counter event carries its previous total so a multi-counter instruction
 // can trigger every crossed chapter. Announcement waits for the whole group.
@@ -973,7 +980,9 @@ export const applyCloneOnto = (card, source, shape) => {
   // array keeps the text fallback, which the text now satisfies).
   if (shape?.keywords?.length) {
     const add = shape.keywords.map(k => k.charAt(0).toUpperCase() + k.slice(1));
-    copied.rulesText = [String(copied.rulesText || '').trim(), add.join(', ')].filter(Boolean).join('\n');
+    // EDHREC cluster 533 — a keyword the source already lists is not written twice.
+    const unlisted = add.filter(k => !(Array.isArray(source.keywords) && source.keywords.some(have => String(have).toLowerCase() === k.toLowerCase())));
+    copied.rulesText = [String(copied.rulesText || '').trim(), unlisted.join(', ')].filter(Boolean).join('\n');
     if (Array.isArray(source.keywords)) copied.keywords = [...new Set([...source.keywords, ...add])];
     else delete copied.keywords;
   }
@@ -1014,6 +1023,21 @@ export const applyCloneOnto = (card, source, shape) => {
     });
   }
   return copied;
+};
+
+/**
+ * EDHREC cluster 533 — the engine seat's token for Brudiclad: the one whose
+ * printed power and toughness, taken by every other token, adds the most to
+ * the board (a noncreature token counts as nothing, and becomes that
+ * creature); the newest of a tie. Null — no token chosen — when no choice
+ * would make its tokens bigger in total.
+ */
+export const tokenLikenessPick = (state, tokens) => {
+  const size = c => (/\bcreature\b/i.test(String(c.temporaryCopy ? c.typeLine : c.originalTypeLine ?? c.typeLine ?? ''))
+    ? (Number(c.temporaryCopy || c.originalPower === undefined ? c.power : c.originalPower) || 0) + (Number(c.temporaryCopy || c.originalToughness === undefined ? c.toughness : c.originalToughness) || 0) : 0);
+  const gain = t => tokens.reduce((n, o) => n + (o.instanceId === t.instanceId ? 0 : size(t) - size(o)), 0);
+  const best = [...tokens].sort((a, b) => gain(b) - gain(a) || (b.enteredAt ?? 0) - (a.enteredAt ?? 0))[0];
+  return best && gain(best) > 0 ? best : null;
 };
 
 const bestCloneTarget = (candidates) => [...candidates].sort((a, b) =>
@@ -1354,7 +1378,7 @@ export const selfEntersTapped = (card) => {
     .test(String(card?.rulesText || ''));
 };
 
-const entryContext = ctx => Object.fromEntries(['castEntry','entryCastFrom','auraSpellEntry','entryCastCard','autoClone','exileOnResolve','rebound','deferStateBasedActions','forceStackTriggers','deferTriggerAnnouncement','tokenEtbDepth','enteredFrom'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
+const entryContext = ctx => Object.fromEntries(['castEntry','entryCastFrom','auraSpellEntry','entryCastCard','autoClone','exileOnResolve','rebound','deferStateBasedActions','forceStackTriggers','deferTriggerAnnouncement','tokenEtbDepth','enteredFrom','enteredFromById'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
 const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||req?.deferredMutation||req?.deferredTransaction);
 const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName||answer?.value;};
 const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>a.cardId!==key),
@@ -3440,7 +3464,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const walkerLive = mut.walkerId ? findPermanent(updated, mut.walkerId) : null;
           const defender = mut.defender && seatsOf(updated).includes(mut.defender) && !isEliminated(updated, mut.defender) ? mut.defender : null;
           const currentLogs = logs.splice(0, logs.length);
-          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, ninja, seat, ctx,
+          // EDHREC cluster 533 — and the entry says where it came from
+          // ("enters from your hand", Thousand-Faced Shadow).
+          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, ninja, seat,
+            { ...ctx, enteredFrom: { zone: inHand ? 'Hand' : 'CommandZone', seat, cardId: ninja.instanceId } },
             { tapped: true, summoningSickness: true, ...(defender ? { enterAttacking: { defender, walkerId: walkerLive ? mut.walkerId : null } } : {}) });
           logs.push(...updated.logHistory);
           updated.logHistory = [];
@@ -5104,6 +5131,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             copied.rulesText = [String(copied.rulesText || '').trim(), String(mut.keepOwnAbilityText).trim()]
               .filter(Boolean).join('\n');
           }
+          // EDHREC cluster 533 — a token that becomes a copy is still a
+          // token (Brudiclad), and its line says so as a minted copy's does.
+          if (self.isToken && !/^token\b/i.test(String(copied.typeLine || ''))) copied.typeLine = `Token ${copied.typeLine || ''}`.trim();
           updated[selfZone] = updated[selfZone].map(c => c.instanceId === cardId ? copied : c);
           logs.push(`"${self.name}" becomes a copy of "${source.name}"${temp ? ' until end of turn' : ''}${mut.keepOwnAbilityText ? ', keeping its own ability' : ''}.`);
           break;
@@ -5928,6 +5958,120 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // newest of a tie. Riders stamped on the POPULATE ("The token created
         // this way gains haste", "Sacrifice it at the beginning of the next end
         // step") ride the copy.
+        // EDHREC cluster 533 — Court of Vantress: "If you're the monarch, you
+        // may create a token that's a copy of it. If you're not the monarch,
+        // you may have this enchantment become a copy of it, except it has
+        // this ability." Asked as it resolves: the monarch is offered the
+        // token; any other controller the copy the Court itself becomes, for
+        // good, keeping the ability that made it (CR 707.9b). A human answers
+        // yes or no (the 'acceptOffer' resumer). An engine seat takes the
+        // token, and becomes a copy of a permanent that costs more than what
+        // its Court is now — never an Aura, which would fall off, and never a
+        // copy the legend rule would cost it.
+        case 'MONARCH_COPY_OFFER': {
+          const seat=asSeat(mut.controller||controller,'ai'),name=mut.sourceName||resolvingCard?.name||'The ability';
+          if(!liveSeats(updated).includes(seat))break;
+          const hit=findPermanent(updated,mut.targetId),target=hit&&!hit.card.phasedOut?hit.card:null;
+          if(!target){logs.push(`"${name}": the chosen permanent is gone — nothing is copied.`);break;}
+          const monarch=updated.monarch===seat,self=findPermanent(updated,mut.sourceId);
+          const court=self&&self.seat===seat&&!self.card.phasedOut&&(self.card.enteredAt??null)===(mut.sourceEnteredAt??null)?self.card:null;
+          if(!monarch&&!court){logs.push(`"${name}" has left the battlefield — nothing becomes a copy of "${target.name}".`);break;}
+          if(mut.accepted===undefined&&seatIsHuman(updated,seat)&&!updated.pendingCardPick&&!updated.pendingResolutionChoice&&!updated.pendingAsEntersChoice){
+            updated.pendingResolutionChoice={type:'resolutionChoice',kind:'options',controller:seat,who:seat,audience:seat,sourceCardName:name,
+              choiceLabel:monarch?'Create the token?':'Become a copy?',
+              choiceNote:monarch?`"${name}": you are the monarch — you may create a token that's a copy of "${target.name}".`
+                :`"${name}": you are not the monarch — you may have it become a copy of "${target.name}", except it has this ability.`,
+              labels:[monarch?`Create a token copy of ${target.name}`:`Become a copy of ${target.name}`,'Decline'],min:1,max:1,resumeKey:'acceptOffer',remainingSeats:[],answers:[],
+              payload:{controller:seat,mutation:{...mut,controller:seat},continuations:[],previousStack:state.stack||[],sourceName:name}};
+            logs.push(`"${name}": ${labelFor(seat)} may ${monarch?'create a token that\'s a copy of':'have it become a copy of'} "${target.name}".`);
+            break;
+          }
+          const ownLegend=hit.seat===seat&&/\blegendary\b/i.test(String(target.typeLine||''));
+          const take=mut.accepted??(monarch?!ownLegend:!ownLegend&&!/\bAura\b/.test(String(target.typeLine||'').split('—')[1]||'')&&(Number(target.cmc)||0)>(Number(court.cmc)||0));
+          if(!take){logs.push(`"${name}": ${labelFor(seat)} declines to copy "${target.name}".`);break;}
+          const copy=monarch?tokenCopySpec(target,{controller:seat,amount:1})
+            :{type:'BECOME_COPY',cardId:court.instanceId,sourceId:target.instanceId,untilEndOfTurn:false,keepOwnAbilityText:mut.abilityText||null};
+          if(!copy)break;
+          if(monarch)logs.push(`"${name}": ${labelFor(seat)} is the monarch and creates a token that's a copy of "${target.name}".`);
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},[copy],seat,{...ctx,resolvingCard:null});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
+        // EDHREC cluster 533 — Yenna, Redtooth Regent: what follows "if the
+        // token is an Aura" happens only once the token the mutation before
+        // this made is on the battlefield — a new token of that name its
+        // controller did not have before (an Aura with nothing to enchant is
+        // not created, CR 303.4g). Parked with the rest of the batch while a
+        // human chooses what the Aura enchants.
+        case 'IF_NEW_TOKEN': {
+          const seat=asSeat(mut.controller||controller,'ai'),known=new Set(mut.knownIds||[]);
+          const made=(updated[zoneKey(seat,'Battlefield')]||[]).some(c=>c.isToken&&c.name===mut.name&&!known.has(c.instanceId));
+          if(!made){logs.push(`"${mut.sourceName||'The ability'}": no "${mut.name}" token was created — nothing more happens.`);break;}
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},mut.then||[],seat,{...ctx,resolvingCard:null});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
+        // EDHREC cluster 533 — Twilight Diviner: "create a token that's a
+        // copy of one of them" — the named permanents, each as it is now or,
+        // gone from the battlefield, as the card it is wherever it went (its
+        // last known values). One candidate is copied; of several a human
+        // chooses (the 'tokenCopyOfOne' resumer) and an engine seat copies
+        // the biggest, the costliest of a tie.
+        case 'TOKEN_COPY_OF_ONE': {
+          const seat=asSeat(mut.controller||controller,'ai'),name=mut.sourceName||resolvingCard?.name||'The ability';
+          if(!liveSeats(updated).includes(seat))break;
+          const elsewhere=id=>['Graveyard','Exile','Hand'].flatMap(zone=>allOf(updated,zone)).find(c=>c.instanceId===id)||null;
+          const cands=(mut.candidateIds||[]).map(id=>{const live=findPermanent(updated,id)?.card;return live&&!live.phasedOut?live:elsewhere(id);}).filter(Boolean);
+          if(!cands.length){logs.push(`"${name}": none of those creatures can be found — no token is created.`);break;}
+          let pick=mut.chosenId?cands.find(c=>c.instanceId===mut.chosenId)||null:null;
+          if(!pick&&cands.length>1&&seatIsHuman(updated,seat)&&!updated.pendingCardPick&&!updated.pendingResolutionChoice&&!updated.pendingAsEntersChoice){
+            updated.pendingResolutionChoice={type:'resolutionChoice',kind:'cards',controller:seat,who:seat,audience:seat,sourceCardName:name,
+              cards:cands,selectableIds:cands.map(c=>c.instanceId),min:1,max:1,choiceLabel:'Copy which?',resumeKey:'tokenCopyOfOne',remainingSeats:[],answers:[],
+              prompt:`"${name}": choose one of them — you create a token that's a copy of it.`,
+              payload:{controller:seat,mutation:{...mut,controller:seat},candidateIds:cands.map(c=>c.instanceId),continuations:[],previousStack:state.stack||[],sourceName:name}};
+            logs.push(`"${name}": ${labelFor(seat)} chooses which creature to copy.`);
+            break;
+          }
+          if(!pick){const size=c=>(Number(c.power)||0)+(Number(c.toughness)||0);
+            pick=[...cands].sort((a,b)=>size(b)-size(a)||(Number(b.cmc)||0)-(Number(a.cmc)||0))[0];}
+          const spec=tokenCopySpec(pick,{controller:seat,amount:1});
+          if(!spec)break;
+          logs.push(`"${name}": ${labelFor(seat)} creates a token that's a copy of "${pick.name}".`);
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},[spec],seat,{...ctx,resolvingCard:null});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
+        // EDHREC cluster 533 — Brudiclad, Telchor Engineer: "you may choose
+        // a token you control. If you do, each other token you control
+        // becomes a copy of that token." Chosen as this resolves, among the
+        // tokens the seat controls now (the one made a moment ago included):
+        // a human is asked (the 'tokensBecomeCopy' resumer, none declines); an
+        // engine seat takes `tokenLikenessPick`'s. Every other token takes the
+        // chosen one's copiable values at once (CR 707.2) and for good,
+        // keeping its counters, damage and tapped state.
+        case 'TOKENS_BECOME_COPY': {
+          const seat=asSeat(mut.controller||controller,'ai'),name=mut.sourceName||resolvingCard?.name||'The ability';
+          if(!liveSeats(updated).includes(seat))break;
+          const tokens=(updated[zoneKey(seat,'Battlefield')]||[]).filter(c=>c.isToken&&!c.phasedOut);
+          if(tokens.length<2){logs.push(`"${name}": ${labelFor(seat)} controls ${tokens.length?'one token':'no token'} — no other token becomes a copy.`);break;}
+          let pick=typeof mut.chosenId==='string'?tokens.find(c=>c.instanceId===mut.chosenId&&(c.enteredAt??null)===(mut.chosenEnteredAt??c.enteredAt??null))||undefined:mut.chosenId;
+          if(pick===undefined&&seatIsHuman(updated,seat)&&!updated.pendingCardPick&&!updated.pendingResolutionChoice&&!updated.pendingAsEntersChoice){
+            updated.pendingResolutionChoice={type:'resolutionChoice',kind:'cards',controller:seat,who:seat,audience:seat,sourceCardName:name,
+              cards:tokens,selectableIds:tokens.map(c=>c.instanceId),min:0,max:1,choiceLabel:'Choose a token',resumeKey:'tokensBecomeCopy',remainingSeats:[],answers:[],
+              prompt:`"${name}": you may choose a token you control — each other token you control becomes a copy of it. Choose none to leave them as they are.`,
+              payload:{controller:seat,mutation:{...mut,controller:seat},candidateIds:tokens.map(c=>c.instanceId),
+                candidateEnteredAt:Object.fromEntries(tokens.map(c=>[c.instanceId,c.enteredAt??null])),continuations:[],previousStack:state.stack||[],sourceName:name}};
+            logs.push(`"${name}": ${labelFor(seat)} may choose a token.`);
+            break;
+          }
+          if(pick===undefined)pick=tokenLikenessPick(updated,tokens);
+          if(!pick){logs.push(`"${name}": ${labelFor(seat)} chooses no token.`);break;}
+          const others=tokens.filter(c=>c.instanceId!==pick.instanceId);
+          logs.push(`"${name}": ${labelFor(seat)} chooses "${pick.name}" — each other token ${labelFor(seat)} controls becomes a copy of it.`);
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},others.map(c=>({type:'BECOME_COPY',cardId:c.instanceId,sourceId:pick.instanceId})),seat,{...ctx,resolvingCard:null});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
         case 'POPULATE': {
           const seat=asSeat(mut.controller||controller,'ai'),name=mut.sourceName||resolvingCard?.name||'Populate';
           if(!liveSeats(updated).includes(seat))break;
@@ -7513,8 +7657,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             const entering = group.map(entry => entry.card), groupIds = entering.map(c => c.instanceId);
             if (entering.length) {
               const currentLogs = logs.splice(0, logs.length);
+              // EDHREC cluster 533 — each returned card enters from the graveyard it was in.
+              const enteredFromById = Object.fromEntries(group.map(entry => [entry.card.instanceId,
+                { zone: 'Graveyard', seat: parseZoneKey(entry.origin?.zoneKey)?.seat ?? owner }]));
               updated = enterBattlefieldBatch({ ...updated, logHistory: currentLogs }, entering, owner,
-                { ...ctx, resolvingCard: null }, {preparedEntries:group});
+                { ...ctx, resolvingCard: null, enteredFromById }, {preparedEntries:group});
               logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
             }
             if (mut.haste && entering.length) {
@@ -7656,6 +7803,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // Taskmaster's steals): its trigger is annihilatorGrants.js's.
               if(mut.annihilator>0)next.tempKeywordGrants=[...(next.tempKeywordGrants||[]),{keyword:'annihilator',amount:mut.annihilator,timestamp}];
               flags.forEach(flag => { next[flag] = true; });
+              // EDHREC cluster 533 — "attack this turn if able" (Gogo, Mysterious Mime): the turn's stamp.
+              if (mut.mustAttackThisTurn) next.mustAttackThisTurn = true;
               // EDHREC cluster 333 — the seats whose creatures can't block it this turn (The Black Gate).
               if (Array.isArray(mut.unblockableBySeats) && mut.unblockableBySeats.length) next.unblockableBySeats = [...new Set([...(c.unblockableBySeats || []), ...mut.unblockableBySeats])];
               if (Array.isArray(mut.colors) && mut.colors.length) next.tempColors = mut.colors.filter(c => ['W','U','B','R','G'].includes(c));
@@ -8686,6 +8835,25 @@ registerResumer('chosenMana', (request, ctx) => ({decide:()=>[], settle:(state, 
   const index = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
   if (!Number.isInteger(index) || index < 0 || index >= (request.labels || []).length) return {...state,pendingResolutionChoice:request};
   const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenIndex:index}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 533 — the human's token for Brudiclad, or none: one of the
+// offered tokens, still the same object; anything else asks again.
+registerResumer('tokensBecomeCopy', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Array.isArray(ids) || ids.length > 1 || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},
+    [{...data.mutation,chosenId:ids[0]||null,...(ids[0]?{chosenEnteredAt:data.candidateEnteredAt?.[ids[0]]??null}:{})}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 533 — the human's creature for Twilight Diviner: one of the
+// offered ones; anything else asks again.
+registerResumer('tokenCopyOfOne', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Array.isArray(ids) || ids.length !== 1 || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenId:ids[0]}],seat,
     {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return finishProliferateChoice(next, request, data, ctx);
 }}));
