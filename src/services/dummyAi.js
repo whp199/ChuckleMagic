@@ -42,6 +42,7 @@ import { graveyardVariablePicks } from '../engine/graveyardVariable';
 import { fixedTargetLegal, fixedTargetCandidates, onePerController } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec, spellTargetPlayersEach } from '../engine/abilities';
 import { permissionCastCost } from '../engine/castPermissionCost';
+import { rollTableWorth, rollTableSpell } from '../engine/rollTable';
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
@@ -615,6 +616,8 @@ const sizedPumpOf = effects => (effects || []).find(e => e.kind === 'doublePower
 const isShrink = e => e.kind === 'massPump' && ((e.powerSign ?? 1) < 0 || (e.toughnessSign ?? 1) < 0) || e.kind === 'pumpX' && (e.sign ?? 1) < 0;
 
 const abilityValue = (ability,state,source) => {
+  // EDHREC cluster 529 — a d20 table rolled for what its rows give (engine/rollTable.js).
+  { const rolled = state ? rollTableWorth(state, 'ai', source, ability) : null; if (rolled !== null) return rolled; }
   // EDHREC cluster 217 — a waterbend its mana cannot pay alone would tap the
   // seat's creatures: not before its own combat.
   if (state && (ability.costs || []).some(c => c.kind === 'mana' && c.cost?.waterbend) && state.activePlayer === 'ai' &&
@@ -1416,6 +1419,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // an empty main phase, nor onto an opponent's creature.
       if (compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kind === 'targetDeathReturn'))) {
         thoughts.push(`Holding ${card.name} for a creature about to die.`);
+        continue;
+      }
+      // EDHREC cluster 529 — a d20 table spell (Lae'zel's Acrobatics)
+      // answers something on the stack (generateDummyResponse): it is not
+      // cast into an empty main phase.
+      if (rollTableSpell(card)) {
+        thoughts.push(`Holding ${card.name} for something to answer.`);
         continue;
       }
       // EDHREC cluster 122 — an extra turn that ends in a loss (Final
@@ -2294,6 +2304,22 @@ export const generateDummyResponse = (gameState) => {
       responseCastChoices(gameState, option.card) !== null) : null;
     if (grant) return { thoughtProcess: `Answering "${top.card?.name}" with ${grant.card.name} on ${aimed.name}.`, dialogue: '',
       actions: [{ type: 'CAST_SPELL', cardId: grant.card.instanceId, ...faceOf(grant.card), targetCardId: aimed.instanceId, ...responseCastChoices(gameState, grant.card) }] };
+  }
+
+  // EDHREC cluster 529 — Lae'zel's Acrobatics in response to an opponent's
+  // spell that destroys or exiles this seat's nontoken creatures — one it is
+  // aimed at, or all of them: they are exiled first, out of its reach, and
+  // return at the next end step.
+  if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.countered && !top.isAbility && !top.card?.isAbility && !top.isTrigger && !top.card?.isTrigger) {
+    const rules = String(top.card?.rulesText || '');
+    const mine = (gameState.aiBattlefield || []).filter(c => !c.isToken && !c.phasedOut && /\bcreature\b/i.test(c.typeLine || ''));
+    const aimed = [top.targetCardId, ...(top.targetCardIds || [])].filter(Boolean).some(id => mine.some(c => c.instanceId === id));
+    const lost = (aimed && /\b(?:destroy|exile) target\b/i.test(rules)) ||
+      (mine.length > 0 && /\b(?:destroy|exile) (?:all|each) (?:other )?(?:creatures?|nonland permanents?|permanents?)\b/i.test(rules));
+    const flicker = lost ? options.spells.find(option => rollTableSpell(option.card)?.roll.first?.kind === 'exileOwnCreatures' &&
+      responseCastChoices(gameState, option.card) !== null) : null;
+    if (flicker) return { thoughtProcess: `Answering "${top.card?.name}" with ${flicker.card.name}.`, dialogue: '',
+      actions: [{ type: 'CAST_SPELL', cardId: flicker.card.instanceId, ...faceOf(flicker.card), ...responseCastChoices(gameState, flicker.card) }] };
   }
 
   // Flash exploit creatures counter through a later triggered ability. They

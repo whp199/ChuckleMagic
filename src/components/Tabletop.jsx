@@ -8676,6 +8676,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const seats = prompt.spec.perOpponent ? new Set(prompt.candidates.map(c => c.owner)).size : null;
     // EDHREC cluster 343 — "any number of target players" offers the players at the table.
     const most = prompt.spec.zone === 'players' ? Math.min(prompt.spec.max ?? 1, prompt.candidates.length) : prompt.spec.max ?? 1;
+    // EDHREC cluster 529 — any number of targets under a total mana value cap (Ancient Brass Dragon).
+    if (Number.isFinite(prompt.spec.totalManaValueMax)) return {atom:{kind:'target'},count:prompt.candidates.length,min:0,totalManaValueMax:prompt.spec.totalManaValueMax};
     return {atom:{kind:prompt.spec.zone==='modes'?'mode':'target'},count:seats ?? most,
       min:prompt.spec.eachRequired ? seats : prompt.spec.min ?? 1,...(seats !== null ? {groupBy:'owner'} : {})};
   };

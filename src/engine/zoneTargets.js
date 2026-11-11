@@ -59,6 +59,11 @@ export const fixedAbilityTargets = ability => counterRest(ability) ? { ...abilit
     ? { ...ability.effects[0], zone:'graveyard', ownSideOnly:true, beneficialTarget:true,
       hint:`${ability.effects[0].types.join(' or ')} card with power ${ability.effects[0].powerMax} or less in your graveyard`,
       legal:card=>graveyardTypeOk(ability.effects[0],card)&&Number(card?.power)<=ability.effects[0].powerMax }
+    // EDHREC cluster 529 — or in any graveyard, the targets' total mana value capped (Ancient Brass Dragon).
+    : ability.effects[0].anyGraveyard
+    ? { ...ability.effects[0], zone:'graveyard', beneficialTarget:true,
+      hint:`${ability.effects[0].types.join(' or ')} cards with total mana value ${ability.effects[0].totalManaValueMax} or less in graveyards`,
+      legal:card=>graveyardTypeOk(ability.effects[0],card)&&graveyardManaValue(card)<=ability.effects[0].totalManaValueMax }
     : { ...ability.effects[0], zone:'graveyard', hint:`${ability.effects[0].types.join(' or ')} card in an opponent's graveyard`,
     legal:card=>graveyardTypeOk(ability.effects[0],card) }
   // EDHREC cluster 400 — damage at "any target" (Drakuseth) names players too.
@@ -67,6 +72,15 @@ export const fixedAbilityTargets = ability => counterRest(ability) ? { ...abilit
   // EDHREC cluster 62 — a blink or a phase-out of one's own permanents is a
   // benefit, so the practice seat picks its own (Brago, Guardian of Faith).
   : { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '),beneficialTarget:['counter','blink','blinkEndStep','phaseOut','doubleCounters','untap'].includes(ability.effects[0].action) } : null;
+
+// EDHREC cluster 529 — a session capped by its targets' total mana value
+// (Ancient Brass Dragon): a card's mana value in a graveyard (its X is 0),
+// whether the picks fit, and an engine seat's picks — the greatest mana
+// values that fit, in the order it ranked them.
+const graveyardManaValue = card => spellManaValue({ ...card, xValue: 0 });
+export const withinTotalManaValue = (spec, cards) => !Number.isFinite(spec?.totalManaValueMax) ||
+  cards.reduce((n, c) => n + graveyardManaValue(c), 0) <= spec.totalManaValueMax;
+const fitTotalManaValue = (spec, ranked) => ranked.reduce((picks, c) => withinTotalManaValue(spec, [...picks, c]) ? [...picks, c] : picks, []);
 
 // EDHREC cluster 276 — the refs a fixed-target item follows its targets by:
 // a permanent by its entry, and a per-opponent one by the seat it was chosen
@@ -260,6 +274,12 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   (entryAttachmentShape(ability)&&entryAttachmentShape(ability).scope!=='subjectHost'?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,
     legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))&&(!entryAttachmentShape(ability).legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}:null) ||
   goadTargetSpec(ability,sourceCard) ||
+  // EDHREC cluster 529 — a d20 table's roll line that chooses a target first
+  // (Delina, Wild Mage's "choose target creature you control, then roll a
+  // d20"): aimed as the trigger goes on the stack; an engine seat takes its
+  // creature of the greatest power.
+  (ability?.kind==='triggered'&&(ability.effects||[]).some(e=>e.kind==='rollDice'&&e.target)&&triggerTargetSpec(ability,sourceCard)
+    ?{...triggerTargetSpec(ability,sourceCard),zone:'battlefield',sourceCard,entryIdentity:true,beneficialTarget:true,preferPower:true}:null) ||
   targetRedirectionSpec(ability,stackItemId) || targetedCopySpec(ability,stackItemId) ||
   // EDHREC cluster 307 — "one, two, or three targets" (Inferno Titan); "your opponents control" (Dragonlord Atarka).
   (dividedDamageShape(ability)?{zone:'damageTargets',min:dividedDamageShape(ability).minTargets??0,max:dividedDamageShape(ability).maxTargets??dividedDamageShape(ability).amount,sourceCard,
@@ -562,7 +582,9 @@ export const announceZoneTargets = state => {
         (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||
         // EDHREC cluster 302 — the opponent with the most creatures (Geode Rager's goad).
         (spec.preferCreatures?creatureCount(state,b.owner)-creatureCount(state,a.owner):0)||
-        (spec.preferLandType?landTypeCount(state,b.owner,spec.preferLandType)-landTypeCount(state,a.owner,spec.preferLandType):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(spec.preferGraveyardSize?(state[zoneKey(b.owner,'Graveyard')]||[]).length-(state[zoneKey(a.owner,'Graveyard')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
+        (spec.preferLandType?landTypeCount(state,b.owner,spec.preferLandType)-landTypeCount(state,a.owner,spec.preferLandType):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(spec.preferGraveyardSize?(state[zoneKey(b.owner,'Graveyard')]||[]).length-(state[zoneKey(a.owner,'Graveyard')]||[]).length:0)||
+        // EDHREC cluster 529 — the creature of the greatest power (Delina's copy attacks).
+        (spec.preferPower?(Number(effectiveStats(state,b).power)||0)-(Number(effectiveStats(state,a).power)||0):0)||(b.cmc||0)-(a.cmc||0));
       // Round-3 game (2026-09-18) — the target a model seat named at cast
       // time for this entry trigger (the executor's entry hint) comes first
       // when it is a legal candidate; the policy's ranking decides the rest.
@@ -579,7 +601,9 @@ export const announceZoneTargets = state => {
       // EDHREC cluster 400 — past the targets it must choose, the "up to" ones
       // are aimed at the opposition only (Drakuseth's other two).
       // EDHREC cluster 413 — and a division's: never the seat's own beyond what it must choose.
-      const picks=(spec.perOpponent?onePerController(aimed):aimed).slice(0,spec.max??1).filter((c,i)=>!(spec.amounts||spec.dividedDamage!==undefined&&!spec.dividedCounters)||i<(spec.min??1)||c.owner!==item.controller);
+      // EDHREC cluster 529 — under a total mana value cap, from any graveyard.
+      const picks=Number.isFinite(spec.totalManaValueMax)?fitTotalManaValue(spec,ordered)
+        :(spec.perOpponent?onePerController(aimed):aimed).slice(0,spec.max??1).filter((c,i)=>!(spec.amounts||spec.dividedDamage!==undefined&&!spec.dividedCounters)||i<(spec.min??1)||c.owner!==item.controller);
       // EDHREC cluster 110 — counters go to ONE creature, the seat's most
       // valuable other one (the ranking above), every counter on it.
       if(spec.dividedCounters){stack.push(lockDamageDivision(item,divisionTargets(picks.slice(0,1)),spec.dividedDamage));continue;}
@@ -616,7 +640,8 @@ export const chooseZoneTriggerTarget = (state,selection) => {
   if(spec?.zone==='damageDivision')return state;
   if (!item || ids.length < (spec?.min??1) || ids.length > (spec?.max??1) || new Set(ids).size!==ids.length ||
       !ids.every(id=>zoneTargetLegal(state,spec,item.controller,id)) ||
-      !perOpponentTargetsOk(state,spec,ids,zoneTargetCandidates(state,spec,item.controller).map(c=>c.owner))) return state;
+      !perOpponentTargetsOk(state,spec,ids,zoneTargetCandidates(state,spec,item.controller).map(c=>c.owner)) ||
+      !withinTotalManaValue(spec,zoneTargetCandidates(state,spec,item.controller).filter(c=>ids.includes(c.instanceId)))) return state;
   const target=zoneTargetCandidates(state,spec,item.controller).find(c=>c.instanceId===id);
   if(spec.dividedDamage!==undefined){
     const candidates=zoneTargetCandidates(state,spec,item.controller),targets=divisionTargets(ids.map(id=>candidates.find(c=>c.instanceId===id)));

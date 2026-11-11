@@ -5306,19 +5306,22 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const rest = hitIndex === -1 ? [] : lib.slice(hitIndex + 1);
           const hit = hitIndex === -1 ? null : dug[dug.length - 1];
           const passed = hitIndex === -1 ? dug : dug.slice(0, -1);
-          updated[libKey] = [...rest, ...shuffle(passed)];
+          // EDHREC cluster 529 — "then shuffles the rest into their library"
+          // (Wand of Wonder): the cards passed over go back and the library
+          // is shuffled, where Chaos Wand bottoms them.
+          updated[libKey] = mut.shuffleRest ? shuffle([...rest, ...passed]) : [...rest, ...shuffle(passed)];
           if (hit) {
             const permission = mut.castPermission
               ? { ...mut.castPermission, maxMv: mut.castPermission.maxMv ?? null }
               : null;
             updated[exKey] = [...(updated[exKey] || []),
               permission ? { ...hit, castPermission: permission } : hit];
-            logs.push(`${labelFor(from)} exiles ${dug.length} card(s) from the top of their library and stops on "${hit.name}"; the other ${passed.length} go to the bottom in a random order.`);
+            logs.push(`${labelFor(from)} exiles ${dug.length} card(s) from the top of their library and stops on "${hit.name}"; the other ${passed.length} ${mut.shuffleRest ? 'are shuffled into their library' : 'go to the bottom in a random order'}.`);
             if (permission) {
               logs.push(`${labelFor(permission.by)} may cast "${hit.name}" from exile${permission.free ? ' without paying its mana cost' : ''}.`);
             }
           } else {
-            logs.push(`${labelFor(from)} turns over their whole library (${dug.length} card(s)) and finds nothing matching; all go back on the bottom in a random order.`);
+            logs.push(`${labelFor(from)} turns over their whole library (${dug.length} card(s)) and finds nothing matching; all ${mut.shuffleRest ? 'are shuffled back into it' : 'go back on the bottom in a random order'}.`);
           }
           exiledFromZones.push(from);   // 0.7.6 V1 — batched, fired below
           break;
@@ -6604,6 +6607,20 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
 
         // EDHREC cluster 161 — a delayed "at the beginning of the next end
         // step" record written by an effect (The Scarab God's return to hand).
+        // EDHREC cluster 529 — "When that creature dies, its owner loses the
+        // game." (The Deck of Many Things' 20): the watch on the creature its
+        // ability just put onto the battlefield, while it is that object
+        // (events.js stacks the delayed trigger when it dies and drops the
+        // stamp when it leaves).
+        case 'WATCH_DEATH_LOSS': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || hit.card.phasedOut) break;
+          const key = zoneKey(hit.seat, 'Battlefield'), owner = ownerOf(hit.card, hit.seat);
+          updated = { ...updated, [key]: updated[key].map(c => c !== hit.card ? c
+            : { ...c, diesOwnerLoses: { controller: asSeat(mut.controller || controller, 'ai'), owner, sourceName: mut.sourceName || 'The ability' } }) };
+          logs.push(`"${hit.card.name}": when it dies, ${labelFor(owner)} loses the game${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         case 'SCHEDULE_DELAYED_DEPARTURE': {
           // EDHREC cluster 323 — or a sweep of what a source exiled (Glimpse the Impossible).
           // EDHREC cluster 334 — or an untap of lands, which names no card (Teferi, Hero of Dominaria).

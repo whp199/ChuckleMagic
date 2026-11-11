@@ -60,6 +60,13 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   const total = candidates
     .filter(c => picked.includes(c.instanceId))
     .reduce((n, c) => n + powerOf(c), 0);
+  // EDHREC cluster 529 — a CAP on the picks' total mana value ("any number of
+  // target creature cards with total mana value 9 or less", Ancient Brass
+  // Dragon): any number may be picked while the total fits, and a click that
+  // would pass the cap is refused, as one past a count is.
+  const cap = Number.isFinite(need.totalManaValueMax) ? need.totalManaValueMax : null;
+  const manaValueOf = (c) => Number(c?.cmc) || 0;
+  const capTotal = (ids) => candidates.filter(c => ids.includes(c.instanceId)).reduce((n, c) => n + manaValueOf(c), 0);
 
   const toggle = (instanceId) => {
     if(selectableIds&&!selectableIds.includes(instanceId))return;
@@ -69,6 +76,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
     const group = groupOf(instanceId);
     setPicked(prev => prev.includes(instanceId)
       ? prev.filter(id => id !== instanceId)
+      : cap !== null ? (capTotal([...prev, instanceId]) > cap ? prev : [...prev, instanceId])
       : group !== undefined ? [...prev.filter(id => groupOf(id) !== group), instanceId]
       // A threshold has no upper bound — over-crewing is legal, and refusing
       // the click would be a rule this modal invented.
@@ -80,7 +88,8 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   // and keeps the strict equality. Without this, Myr Battlesphere's "tap up
   // to 4" offered only 0-or-4 — the intermediate X the rules give the
   // controller was unreachable.
-  const ready = threshold !== null ? total >= threshold
+  const ready = cap !== null ? capTotal(picked) <= cap
+    : threshold !== null ? total >= threshold
     : need.exactOrNone ? picked.length === 0 || picked.length === required
     : need.variable
       ? picked.length >= (need.min ?? 1)
@@ -115,7 +124,9 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
             fontSize: '1.05rem', fontWeight: 800, letterSpacing: '0.06em',
             textTransform: 'uppercase', color: '#fb7185'
           }}>
-            {need.prompt || (threshold !== null
+            {need.prompt || (cap !== null
+              ? `Choose any number of targets — total mana value ${cap} or less`
+              : threshold !== null
               ? `${verb} — total ${metricLabel} ${threshold}`
               : need.variable
                 ? `${verb} any number (X)`
@@ -124,7 +135,9 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
                 : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`)}
           </span>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-            {['target','mode','choice'].includes(need.atom.kind) ? `for ${sourceName}` : `to pay ${sourceName}'s cost`} · {threshold !== null
+            {['target','mode','choice'].includes(need.atom.kind) ? `for ${sourceName}` : `to pay ${sourceName}'s cost`} · {cap !== null
+              ? `${capTotal(picked)}/${cap} mana value chosen`
+              : threshold !== null
               ? `${total}/${threshold} ${metricLabel} chosen`
               : `${picked.length}/${required} chosen`}
           </span>

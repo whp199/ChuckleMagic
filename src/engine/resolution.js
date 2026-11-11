@@ -96,6 +96,7 @@ import {resolveManifestDread} from './manifest';
 import {beginMadnessCast} from './madness';
 import {returnsByBuyback} from './buyback';
 import {resolveSacrificeRoll} from './sacrificeRoll';
+import { stagedRollTable, resolveRollTable, resolveDeathLoss } from './rollTable';
 import {resolveArchivedSacrifice,resolveArchiveReturn} from './archiveResolution';
 import {resolveGraveyardCollection} from './graveyardCollection';
 import {resolveExploit} from './exploit';
@@ -237,7 +238,7 @@ import {
   decisionServedActivated,
   // 0.7.19 — the INLINE dice shapes, beside diceTable rather than in front of
   // it: the table is asked first and only a card with none reaches these.
-  soleInlineDiceShape, soleRollTwoChoose, soleBecomeCopyFromGraveyard,
+  soleInlineDiceShape, soleRollTwoChoose, soleBecomeCopyFromGraveyard, rolledPayoffAtoms, reflexivePayoffAbility,
   // 0.8.4 S16 — the copy-a-spell shapes and the spell spec the retarget ask
   // is validated against.
   soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec, soleTemptingOfferEffects,
@@ -2543,6 +2544,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(sacrificeGate)return resolveSacrificeGate(state,item,sacrificeGate,ctx);
   const sacrificeRoll=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='sacrificeRollReanimate')?.effects[0];
   if(sacrificeRoll)return resolveSacrificeRoll(state,item,sacrificeRoll,ctx);
+  // EDHREC cluster 529 — a d20 table whose roll line chooses something first
+  // or reads an X its rows define, whose result is changed before the table
+  // is read, or whose rows are decisions (Delina, Wild Mage; Wand of Wonder;
+  // Lae'zel's Acrobatics; The Deck of Many Things; Treasure Chest):
+  // engine/rollTable.js.
+  // Above the generic fizzle and every targeted rung, which would roll nothing.
+  // The Deck of Many Things' "When that creature dies, its owner loses the game."
+  if (card.isTrigger && card.deathLoss) return resolveDeathLoss(state, item, ctx);
+  // Wand of Wonder's free casts are made as it resolves: an engine seat's
+  // window is answered here, as every other window is.
+  { const rolled = stagedRollTable(item);
+    if (rolled) {
+      const result = resolveRollTable(state, item, rolled, ctx);
+      return result.state?.pendingResolutionCast && seatIsAi(result.state, controller) ? { ...result, state: resolveAutomaticCastChoice(result.state, ctx) } : result;
+    } }
   const emblem=anthemEmblemShape(card.ability);
   if(emblem&&(card.isAbility||card.isTrigger))return {handled:true,state:applyMutations(addAnthemEmblem(popStack(state),controller,emblem,card.originalCard,generateInstanceId),[],controller,ctx)};
   // The Beamtown Bullies — the opponent whose turn it is takes the targeted
@@ -6630,7 +6646,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // One die only. No printed card in the corpus rolls several against a
     // table, and guessing whether they sum or count separately is the kind of
     // invention that reads as executable and plays wrong.
-    if (table && table.count === 1) {
+    // EDHREC cluster 529 — never a staged table: its rung (above) is the
+    // only one that reads its head and its rows.
+    if (table && table.count === 1 && !table.staged) {
       const label = card.originalCard?.name || card.name;
       // 0.7.19 — through `performRoll`, so a dice REPLACEMENT on the roller's
       // battlefield applies to the table cards too. Barbarian Class level 1
@@ -6813,6 +6831,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
       if(kinds[0]==='resultTokens')muts.push(...toMutations({effects:[{...inline.consumers[0].spec,amount:result}]},
         {state,controller,sourceCard:original}));
+
+      // EDHREC cluster 529 — "When you do, …, where X is the result": the
+      // reflexive ability goes on the stack with the roll written in, and its
+      // targets are chosen there, the number known (CR 603.12).
+      if (kinds[0] === 'resultReflexive') {
+        const payoff = rolledPayoffAtoms(inline.consumers[0].payoff, result);
+        if (payoff) muts.push({ type: 'STACK_REFLEXIVE', controller, sourceCard: original,
+          ability: { ...reflexivePayoffAbility(payoff, `When you do, ${inline.consumers[0].payoff.replace(/\bX\b/g, String(result))}.`), source: original.instanceId ?? null } });
+      }
 
       if (kinds[0] === 'resultDoubleSubjectCounters') {
         const damage = item.triggerContext?.payload?.damageBySource ?? item.triggerContext?.payload?.damage;

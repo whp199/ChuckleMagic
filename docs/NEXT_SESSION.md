@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.93.1: cluster 529 — Twenty-sided tables
+(2026-11-11).** [The milestone](milestones/edhrec-tables-529.md): Delina, Wild
+Mage copies a creature once per roll and asks whether to roll again, the
+Ancient Brass and Bronze Dragons choose their targets once the roll is known,
+Wand of Wonder casts up to X of the opponents' instants and sorceries for
+nothing, Lae'zel's Acrobatics flickers its caster's creatures once or twice,
+The Deck of Many Things takes the hand off its roll and Treasure Chest pays
+out by its table. Top 3,000 2,863 → 2,868 executable, 5,654 → 5,666 served
+rows; top 5,000 4,574 → 4,581 and 9,250 → 9,271. 18,031 passing tests plus one
+expected failure across 1,091 files; the browser drive and a four-seat
+Practice game (128 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 530.
+
 **Release 0.93.1 — Blocks and Rewinds (2026-10-27).** [The release
 notes](milestones/blocks-and-rewinds-0931.md): a fix release for a four-seat
 game that hung when a spell was cast before blocks. Confirm Blocks is always

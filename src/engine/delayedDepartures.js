@@ -70,3 +70,15 @@ export const endCombatDepartureTriggersFor = (state, event, makeId) => {
         delayedDeparture: r, rulesText: r.action === 'exile' ? (r.objects?.length === 1 ? 'Exile the token.' : 'Exile those tokens.') : "That creature's controller sacrifices it." } }))
   };
 };
+
+// EDHREC cluster 529 — "When that creature dies, its owner loses the game."
+// (The Deck of Many Things' 20): a delayed trigger of the ability that put
+// the creature onto the battlefield, kept on that object (`diesOwnerLoses`,
+// gone when it leaves) and controlled by that ability's controller.
+export const deathLossTriggersFor = (state, event, makeId) => {
+  const watch = event.type === 'dies' ? event.subject?.diesOwnerLoses : null;
+  if (!watch || !seatsOf(state).includes(watch.controller) || isEliminated(state, watch.controller)) return [];
+  return [{ instanceId: makeId('stack'), controller: watch.controller, isTrigger: true,
+    card: { instanceId: makeId('trigger'), name: `${watch.sourceName} Delayed Loss`, typeLine: 'Triggered Ability', isTrigger: true,
+      deathLoss: { owner: watch.owner, cardName: event.subject.name, sourceName: watch.sourceName }, rulesText: 'Its owner loses the game.' } }];
+};

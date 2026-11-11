@@ -66,7 +66,7 @@ import {orderSimultaneousTriggers} from './simultaneousTriggers';
 export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import {upkeepPaymentTriggersFor} from './upkeepPayments';
-import { departureTriggersFor, upkeepDepartureTriggersFor, endCombatDepartureTriggersFor } from './delayedDepartures';
+import { departureTriggersFor, upkeepDepartureTriggersFor, endCombatDepartureTriggersFor, deathLossTriggersFor } from './delayedDepartures';
 import { extraTurnLossTriggersFor } from './extraTurns';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
 import {ringTriggersFor} from './theRing';
@@ -367,13 +367,14 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   if (controller && !state.permanentLeftThisTurn?.[controller])
     state = { ...state, permanentLeftThisTurn: { ...(state.permanentLeftThisTurn || {}), [controller]: true } };
   state = rememberTappedSource(rememberAttachmentDeparture(state, card, controller),card);
-  if(card.permanentActivatedAbilities?.length||card.tempActivatedAbilities?.length||card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer||card.chosenCardName||card.tempKeywordGrants?.length){
+  // EDHREC cluster 529 — and The Deck of Many Things' watch on the creature it put there.
+  if(card.permanentActivatedAbilities?.length||card.tempActivatedAbilities?.length||card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer||card.chosenCardName||card.tempKeywordGrants?.length||card.diesOwnerLoses){
     state={...state};
     for(const side of seatsOf(state))for(const zone of ['Hand','Graveyard','Exile','Library','CommandZone']){
       const key=zoneKey(side,zone);
       const cleanCard=c=>{
         if(c.instanceId!==card.instanceId)return c;
-        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.tempActivatedAbilities;delete clean.permanentActivatedAbilities;delete clean.damageGrantedAbilities;delete clean.chosenPlayer;delete clean.chosenCardName;delete clean.tempKeywordGrants;return clean;
+        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.tempActivatedAbilities;delete clean.permanentActivatedAbilities;delete clean.damageGrantedAbilities;delete clean.chosenPlayer;delete clean.chosenCardName;delete clean.tempKeywordGrants;delete clean.diesOwnerLoses;return clean;
       };
       if(Array.isArray(state[key]))state[key]=state[key].map(cleanCard);
       else if(state[key]?.instanceId===card.instanceId)state[key]=cleanCard(state[key]);
@@ -566,7 +567,11 @@ const observesDies = (listener, listenerController, event, state) => {
   // (withoutEmblemQuotes, every text gate of this bus). Other quotes — a grant
   // to a commander — still reach the enactor this way until they are served.
   const text = withoutEmblemQuotes(listener.rulesText).replace(/(\btokens?\b[^."“\n]*?\bwith\b[^"“\n]*?)["“][^"”]*["”]/gi, '$1""')
-    .split('\n').map(stripReminder).filter(line=>line&&!HOST_DEPARTURE_RETURN.test(line.split(',')[0])).join('\n')
+    // EDHREC cluster 529 — nor a d20 table's outcome row: "20 | … When that
+    // creature dies, its owner loses the game." (The Deck of Many Things) is
+    // what its roll makes, a delayed trigger of that resolution, and reading
+    // it here made the Deck an observer of every creature's death.
+    .split('\n').map(stripReminder).filter(line=>line&&!HOST_DEPARTURE_RETURN.test(line.split(',')[0])&&!/^\d+(?:\s*[—–-]\s*\d+|\+)?\s*\|/.test(line)).join('\n')
     // EDHREC cluster 310 — "a permanent you control is put into a graveyard"
     // (Aetherworks Marvel): a permanent gets there only from the battlefield.
     .replace(/\b(permanents? you control (?:is|are) put into a graveyard)(?! from)/gi, '$1 from the battlefield')
@@ -2818,6 +2823,8 @@ const emitEventCore = (state, event, ctx = {}) => {
     ?activeDeathReturnGrants(event.subject,computeStatics(powerState)).flatMap((grant,index)=>
       Array.from({length:1+extraTriggerTimes(powerState,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.dies,stackName:c=>`${c.name} — ${grant.sourceName}`},event.subject,event.controller,event,deathReturnGrantAbility(grant,index)))):[];
+  // EDHREC cluster 529 — "When that creature dies, its owner loses the game" (The Deck of Many Things).
+  const deathLosses=leftGameEvent(event)?[]:deathLossTriggersFor(state,event,generateInstanceId);
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
   const myriad = myriadTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Myriad` }, card, side, ev, ability));
@@ -2833,7 +2840,7 @@ const emitEventCore = (state, event, ctx = {}) => {
     buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Exalted` }, card, side, ev, ability));
   const grantedAfflict = grantedAfflictTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.becomesBlocked, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
-  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...myriad,...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...myriad,...deathReturnGrants,...deathLosses,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

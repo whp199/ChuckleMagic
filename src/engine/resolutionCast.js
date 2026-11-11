@@ -84,7 +84,10 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
   if (!request) return state;
   if (castCardId && request.multiple) {
     const cardIds = request.cardIds.filter(id => id !== castCardId);
-    if (cardIds.length) return { ...state, pendingResolutionCast: { ...request, cardIds } };
+    // EDHREC cluster 529 — "up to X … spells" (Wand of Wonder's `castsLeft`):
+    // the window closes with the last one it allows.
+    const left = Number.isFinite(request.castsLeft) ? request.castsLeft - 1 : null;
+    if (cardIds.length && left !== 0) return { ...state, pendingResolutionCast: { ...request, cardIds, ...(left !== null ? { castsLeft: left } : {}) } };
   }
   const remaining = new Set(request.exiledIds.filter(id => id !== castCardId));
   // EDHREC cluster 211 — madness: a card not cast goes to its owner's graveyard.
@@ -175,12 +178,13 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
 
 /** The cards have already been exiled by the resolving effect. This window
  * suspends that resolution until its controller finishes choosing spells. */
-export const beginExiledResolutionCast = (state, item, cards, { multiple = false, maxManaValueExclusive, cleanup = 'remainExiled' } = {}) => {
+export const beginExiledResolutionCast = (state, item, cards, { multiple = false, maxManaValueExclusive, cleanup = 'remainExiled', castsLeft } = {}) => {
   const cardIds = cards.filter(c => !/\bland\b/i.test(c.typeLine || '')).map(c => c.instanceId);
   const request = { controller: item.controller, sourceItemId: item.instanceId,
     sourceCardName: item.card.originalCard?.name || item.card.name, cardIds,
     exiledIds: cards.map(c => c.instanceId), cleanup, multiple,
     ...(Number.isFinite(maxManaValueExclusive) ? { maxManaValueExclusive } : {}),
+    ...(Number.isFinite(castsLeft) ? { castsLeft } : {}),
     ...(!item.card.isAbility && !item.card.isTrigger && !item.card.isCopy ? {
       finishCard: item.card, finishZone: item.exileOnResolve ? 'Exile' : 'Graveyard',
       finishRebound: reboundsOnResolution(item)

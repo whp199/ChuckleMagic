@@ -60,9 +60,14 @@ export const policySearchMutation = (seat, spec, sourceName) => ({
 // EDHREC cluster 314 — "Put it onto the battlefield tapped if it's a land
 // card. Otherwise, put it into your hand." (Archdruid's Charm): a land find
 // goes to the search's land destination, anything else to its destination.
+// EDHREC cluster 529 — "If it's an artifact card, you may put it onto the
+// battlefield. Otherwise, put that card into your hand." (Treasure Chest's
+// 20): a find of the named type goes where `typeDestination` says.
 export const searchPlacementOf = (spec, card) => spec?.landDestination && isLand(card)
   ? { destination: spec.landDestination, tapped: !!spec.landTapped }
-  : { destination: spec?.destination, tapped: !!spec?.tapped };
+  : spec?.typeDestination && new RegExp(`\\b${spec.typeDestination.type}\\b`, 'i').test(card?.typeLine || '')
+    ? { destination: spec.typeDestination.destination, tapped: false }
+    : { destination: spec?.destination, tapped: !!spec?.tapped };
 
 /** A human's picks, assigned to the slot they were found for, with a land find moved to the slot's land destination. */
 export const routeLandFinds = (assignments, slotConfig) => {

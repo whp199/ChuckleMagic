@@ -1346,6 +1346,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //   SCHEDULE_UPKEEP_DRAW delayed timing and trigger ownership are engine-owned
       //   SCHEDULE_UPKEEP_PAYMENT delayed timing and loss conditions are engine-owned
       //   SCHEDULE_DELAYED_DEPARTURE delayed timing and the same-object record are engine-owned
+      //   WATCH_DEATH_LOSS   The Deck of Many Things' "When that creature dies, its owner loses
+      //                      the game" (EDHREC cluster 529): the same-object watch and the
+      //                      delayed trigger's controller are engine-owned
       //   EMIT_ATOMS_LIVE    a compiled ability's own atoms, re-read after its token (EDHREC cluster 168)
       //   ATTACH_TO_NEWEST_TOKEN living weapon's attachment to the Germ it just made (EDHREC cluster 171)
       //   GRANT_UNCOUNTERABLE_THIS_TURN a compiled atom's turn shield (EDHREC cluster 174)

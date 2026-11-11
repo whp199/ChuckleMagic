@@ -13,7 +13,7 @@ import { registerResumer } from './resumers';
 import { applyMutations } from './mutations';
 import { orderSimultaneousTriggers } from './events';
 import { orderNewControllerTriggers } from './triggerOrder';
-import { seatIsHuman, zoneKey, labelFor, opponentsOf } from './seats';
+import { seatIsHuman, zoneKey, labelFor, opponentsOf, liveSeats } from './seats';
 
 export const PER_OPPONENT_GRAVEYARD_KEY = 'perOpponentGraveyard';
 
@@ -28,7 +28,8 @@ export const graveyardTypeOk = (spec, card) => (spec?.types || []).some(t =>
 export const perOpponentGraveyardTargets = (state, item, spec) => {
   const opponents = opponentsOf(state, item.controller);
   return (item.fixedTargetRefs || []).map(ref => {
-    if ((spec.ownGraveyard ? ref.seat !== item.controller : !opponents.includes(ref.seat)) || !ref.graveyardObjectId) return null;
+    // EDHREC cluster 529 — or any graveyard (Ancient Brass Dragon).
+    if ((spec.ownGraveyard ? ref.seat !== item.controller : spec.anyGraveyard ? !liveSeats(state).includes(ref.seat) : !opponents.includes(ref.seat)) || !ref.graveyardObjectId) return null;
     const card = (state[zoneKey(ref.seat, 'Graveyard')] || []).find(c => c.instanceId === ref.cardId);
     return card && card.graveyardObjectId === ref.graveyardObjectId && graveyardTypeOk(spec, card) &&
       (!Number.isFinite(spec.powerMax) || Number(card.power) <= spec.powerMax) ? card : null;
@@ -73,7 +74,7 @@ export const resolvePerOpponentGraveyard = (state, item, spec, ctx = {}) => {
   }
   // The request rides the state, so it keeps the atom's words, never the spec's function.
   const data = { itemId: item.instanceId, spec: { types: spec.types, mayEach: !!spec.mayEach,
-    ...(spec.ownGraveyard ? { ownGraveyard: true } : {}), ...(Number.isFinite(spec.powerMax) ? { powerMax: spec.powerMax } : {}), ...(spec.counterEach ? { counterEach: spec.counterEach } : {}) } };
+    ...(spec.ownGraveyard ? { ownGraveyard: true } : {}), ...(spec.anyGraveyard ? { anyGraveyard: true } : {}), ...(Number.isFinite(spec.powerMax) ? { powerMax: spec.powerMax } : {}), ...(spec.counterEach ? { counterEach: spec.counterEach } : {}) } };
   if (!legal.length || !spec.mayEach || !seatIsHuman(state, item.controller)) return { handled: true, state: finish(state, data, legal.map(c => c.instanceId), ctx) };
   return { handled: true, state: { ...state, pendingResolutionChoice: perOpponentGraveyardRequest(item, legal, data) } };
 };

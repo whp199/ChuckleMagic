@@ -156,6 +156,7 @@ import {printedCommanderPermission,chooseBackground} from './commanderPermission
 import {equippedAbilityCopyOf,activationCopyOf,hasOpposingEntryCopy} from './stackCopies';
 import { splitSpentRider, restrictedUncounterableRider } from './spentMana';
 import {sacrificeRollShape} from './sacrificeRollShape';
+import {rollHeadAtoms,rollRowAtoms,rollRowText,rollHeadStaged,rollRowsAnswer,ROLL_ROW_KINDS} from './rollTableShape';
 import {sacrificeArchiveAbility,archiveReturnEffect} from './sacrificeArchiveShape';
 import {classLevelOf} from './classLevels';
 import {STATION_BAND_RE,hasStationBands,chargeCountersOf,stationBandOf,hasLevelBands,levelCountersOf,LEVEL_BAND_RE} from './station';
@@ -2348,6 +2349,12 @@ const EFFECT_TEMPLATES = [
   // controller's own graveyard.
   { re: /^return up to (two|three) target creature cards with power (\d+) or less from your graveyard to the battlefield\.?$/i,
     build: m => ({ kind: 'fixedTargets', zone: 'graveyard', action: 'reanimate', types: ['creature'], min: 0, max: toCount(m[1]), ownGraveyard: true, powerMax: Number(m[2]) }) },
+  // EDHREC cluster 529 — "put any number of target creature cards with total
+  // mana value N or less from graveyards onto the battlefield under your
+  // control" (Ancient Brass Dragon's reflexive ability, N its roll): the
+  // graveyard session over every graveyard, capped by the targets' total.
+  { re: /^put any number of target creature cards with total mana value (\d+) or less from graveyards onto the battlefield under your control\.?$/i,
+    build: m => ({ kind: 'fixedTargets', zone: 'graveyard', action: 'reanimate', types: ['creature'], min: 0, max: Number.MAX_SAFE_INTEGER, anyGraveyard: true, totalManaValueMax: Number(m[1]) }) },
   { re: /^destroy (two|three|four|five|six|\d+) target creatures\.?$/i,
     build: m => ({kind:'fixedTargets',action:'destroy',types:['creature'],min:toCount(m[1]),max:toCount(m[1])}) },
   // EDHREC cluster 128 — the Eldrazi. "Exile two target permanents." (Ulamog,
@@ -2426,6 +2433,9 @@ const EFFECT_TEMPLATES = [
   // sorcery card at random from your graveyard to your hand".
   { re: /^return (?:a|an) ((?:instant|sorcery|creature|artifact|enchantment|land|planeswalker)(?: or (?:instant|sorcery|creature|artifact|enchantment|land|planeswalker))*) card at random from your graveyard to your hand\.?$/i,
     build: m => ({ kind: 'randomGraveyardReturn', types: m[1].toLowerCase().split(/\s+or\s+/) }) },
+  // EDHREC cluster 529 — "Return a card at random from your graveyard to your
+  // hand" (The Deck of Many Things' 1—9): any card.
+  { re: /^return a card at random from your graveyard to your hand\.?$/i, build: () => ({ kind: 'randomGraveyardReturn', types: null }) },
   // EDHREC cluster 400 — Kroxa, Titan of Death's Hunger: "each opponent
   // discards a card, then each opponent who didn't discard a nonland card
   // this way loses 3 life."
@@ -11057,6 +11067,17 @@ const parseSentence = (sentence, depth = 0) => {
   // 0.6.0 E11a — the REFLEXIVE gate (CR 603.12): "When you do, <effect>"
   // fires only if the may-cost just above it was actually paid (Kroxa and
   // Kunoros). Same recursion contract as ifYouDo.
+  // EDHREC cluster 529 — "Roll a d20. When you do, <effect>, where X is the
+  // result." (Ancient Brass Dragon, Ancient Bronze Dragon): a reflexive
+  // ability (CR 603.12) whose X is the roll, so its targets are chosen once
+  // the number is known. Read with a number in X's place: the payoff must be
+  // one a rung serves as the triggered ability it becomes, and the dice rung
+  // (resolution.js) puts it on the stack with the result written in.
+  const whenRolled = sentence.match(/^when you do,\s*(.+?), where X is the result\.?$/i);
+  if (whenRolled) {
+    const payoff = whenRolled[1].trim(), probe = rolledPayoffAtoms(payoff, 20);
+    return [probe && reflexivePayoffServed(probe) ? { kind: 'resultReflexive', payoff, raw: sentence } : { kind: 'unparsed', raw: sentence }];
+  }
   const whenYouDo = sentence.match(/^when you do,\s*(.+)$/i);
   if (whenYouDo) {
     // EDHREC cluster 296 — "When you do, if <condition>, …" (Ajani, Nacatl
@@ -11365,6 +11386,9 @@ function quotedGrantAbility(text) {
 }
 
 export const parseEffectAtoms = (right) => {
+  // EDHREC cluster 529 — a d20 table's roll line that chooses or does
+  // something first (engine/rollTableShape.js).
+  { const rolled = rollHeadAtoms(right); if (rolled) return rolled; }
   // EDHREC cluster 344 — a whole-text reading survives a trailing restriction:
   // "… It's still a land. Activate only as a sorcery." (Llanowar Loamspeaker)
   // and "… X can't be 0." (Katara, Water Tribe's Hope), whose X atoms then
@@ -17399,6 +17423,10 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  // EDHREC cluster 529 — the rows only the d20 table rung runs (engine/rollTable.js).
+  ...ROLL_ROW_KINDS,
+  // …and the rolled reflexive ability, which the inline dice rung stacks.
+  'resultReflexive',
   // EDHREC cluster 401 — the put from a hand or graveyard (engine/zonePut.js).
   'putFromZones',
   // EDHREC cluster 347 — the hand pick (engine/handPick.js).
@@ -18096,6 +18124,8 @@ const TARGETING_KINDS = {
   // the two are separate questions, and the activation ask-flow must gather the
   // target before a cost is paid (CR 601.2c) whoever ends up executing it.
   resultTuckTarget: specFor,
+  // EDHREC cluster 529 — a roll line that chooses a target first (Delina, Wild Mage): the seat's own creature.
+  rollDice: e => (e.target ? { ...specFor(e), prefersOwn: true } : null),
   // 0.8.4 S18 — "up to one target creature phases out" (Talon Gates of
   // Madara). The emitter refuses an unaimed atom, so this is the P4 case.
   phaseOut: specFor,
@@ -18890,6 +18920,12 @@ export const soleImpulseExile = (ability) => {
  * the ability that rolls, or null. A table with a gap or an unreadable row is
  * refused WHOLE — a d20 that silently does nothing on a 12 is worse than one
  * the engine admits it cannot run.
+ *
+ * EDHREC cluster 529 — a table whose roll line chooses something first or
+ * reads an X its rows define (Wand of Wonder), or with a row that is a
+ * decision (Delina, Wild Mage), is `staged`: its rows
+ * carry the atoms engine/rollTable.js runs, `roll` is its roll atom, and the
+ * plain rung below leaves it to that module.
  */
 const ROW_RE = /^(\d+)(?:\s*[—–-]\s*(\d+))?\s*\|\s*(.+)$/;
 
@@ -18904,7 +18940,10 @@ export const diceTable = (card) => {
   for (let i = rollIndex + 1; i < abilities.length; i++) {
     const m = String(abilities[i].raw || '').match(ROW_RE);
     if (!m) break;                       // the table ends at the first non-row
-    const effects = parseEffectAtoms(m[3]);
+    // EDHREC cluster 529 — a row only the table rung runs is read by its own
+    // reader, here and nowhere else: those atoms never leave a table.
+    // A flavour word in front of a row ("Trapped! — ") is not part of it.
+    const effects = rollRowAtoms(m[3]) || parseEffectAtoms(rollRowText(m[3]));
     // 0.7.3 S4 — a row that IS the G1 self-impulse shape is servable after
     // all: the dice rung hands it to selfImpulseMutation exactly as the G1
     // trigger rung does for the identical sentence pair, so the row is
@@ -18928,6 +18967,16 @@ export const diceTable = (card) => {
     if (sacrifice) {
       rows.push({ min: Number(m[1]), max: Number(m[2] || m[1]), effects,
         text: m[3], keepSacrifice: sacrifice });
+      continue;
+    }
+    // EDHREC cluster 529 — a row the table rung runs. "One of those tokens"
+    // is the token the nearest row above describes; with none, nobody can
+    // say which token, and the table refuses whole.
+    if (effects.length && effects.every(e => ROLL_ROW_KINDS.includes(e.kind))) {
+      const those = rows.flatMap(r => r.effects).filter(e => e.kind === 'rollTokenCopy' && !e.oneOfThose).at(-1);
+      if (effects.some(e => e.oneOfThose) && !those) return null;
+      rows.push({ min: Number(m[1]), max: Number(m[2] || m[1]), text: m[3], staged: true,
+        effects: effects.map(e => e.oneOfThose ? { ...those, raw: e.raw } : e) });
       continue;
     }
     if (effects.some(e => e.kind === 'unparsed')) return null;   // refuse whole
@@ -18961,7 +19010,12 @@ export const diceTable = (card) => {
   rows.forEach(r => { for (let n = r.min; n <= r.max; n++) covered.add(n); });
   for (let face = 1; face <= roll.sides; face++) if (!covered.has(face)) return null;
 
-  return { sides: roll.sides, count: roll.count, ability: abilities[rollIndex], rows };
+  // EDHREC cluster 529 — a roll line's X and the rows that define it (Wand of Wonder).
+  if (!rollRowsAnswer(roll, rows)) return null;
+  const staged = rollHeadStaged(roll) || rows.some(r => r.staged);
+  // …and its rung runs every other row as plain effects: never one tagged for the rung below.
+  if (staged && rows.some(r => r.selfImpulse || r.keepSacrifice)) return null;
+  return { sides: roll.sides, count: roll.count, ability: abilities[rollIndex], rows, ...(staged ? { staged: true, roll } : {}) };
 };
 
 /** The row a result lands in, or null when the table does not cover it. */
@@ -18985,8 +19039,21 @@ export const diceRowFor = (table, result) =>
  *
  * Returns { sides, consumers } or null.
  */
+/**
+ * EDHREC cluster 529 — a rolled reflexive payoff ("put X +1/+1 counters on
+ * each of up to two target creatures") with the result in X's place, as the
+ * atoms of the triggered ability it becomes; null when a sentence stays unread.
+ */
+export const rolledPayoffAtoms = (payoff, result) => {
+  const text = String(payoff || '').replace(/\bX\b/g, String(result));
+  const atoms = parseEffectAtoms(`${text.charAt(0).toUpperCase()}${text.slice(1)}.`);
+  return atoms.length && !atoms.some(e => e.kind === 'unparsed') ? atoms : null;
+};
+
 const INLINE_DICE_CHAINS = [
   ['resultTokens'],
+  // EDHREC cluster 529 — the rolled reflexive ability (Ancient Brass Dragon, Ancient Bronze Dragon).
+  ['resultReflexive'],
   ['resultDoubleSubjectCounters'],
   ['resultAnimateSelf'],
   ['resultTuckTarget'],
@@ -25350,8 +25417,8 @@ export const toMutations = (ability, ctx = {}) => {
       case 'randomGraveyardReturn': {
         if (!state) break;
         const seat = asSeat(controller, 'ai');
-        const pool = (state[zoneKey(seat, 'Graveyard')] || []).filter(c => e.types.some(type => new RegExp(`\\b${type}\\b`, 'i').test(c.typeLine || '')));
-        if (!pool.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": no ${e.types.join(' or ')} card in the graveyard to return.` }); break; }
+        const pool = (state[zoneKey(seat, 'Graveyard')] || []).filter(c => !e.types || e.types.some(type => new RegExp(`\\b${type}\\b`, 'i').test(c.typeLine || '')));
+        if (!pool.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": no ${e.types ? `${e.types.join(' or ')} ` : ''}card in the graveyard to return.` }); break; }
         const pick = pool[Math.floor(Math.random() * pool.length)];
         out.push({ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand' });
         break;
