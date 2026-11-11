@@ -155,7 +155,7 @@ import { canTarget, hasProtectionFromSource, hasShroud, hasHexproof } from '../e
 import { observeTargetEvents } from '../engine/targetEvents';
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
-import { STEPS, turnOrdinal, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, phaseTriggerKey as stepTriggerKey, canDeclareAttackersIn, declarationPending, extraTurnTag } from '../engine/phases';
+import { turnOrdinal, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, phaseTriggerKey as stepTriggerKey, canDeclareAttackersIn, declarationPending, extraTurnTag, stepsAhead, additionalPhaseOf, groupOf } from '../engine/phases';
 import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, nextSeatAfter, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent, findPermanentNamed } from '../engine/seats';
 // 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
 // it is answered through the one resume channel and the engine bins the rest.
@@ -2502,7 +2502,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         triggerAiDecision(seatState, { seat: turnSeat });
       }
     }
-  }, [gameState?.currentPhase, gameState?.activePlayer, gameState?.priorityPlayer, gameState?.stack, isAiThinking, isAiExecuting, aiActionQueue.length, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.mulliganPhase, gameState?.aiBattlefield, gameState?.playerBattlefield, gameState?.seats, gameState?.pendingResolutionChoice, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, stopSettings]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.currentPhase, gameState?.upkeepOrdinal, gameState?.activePlayer, gameState?.priorityPlayer, gameState?.stack, isAiThinking, isAiExecuting, aiActionQueue.length, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.mulliganPhase, gameState?.aiBattlefield, gameState?.playerBattlefield, gameState?.seats, gameState?.pendingResolutionChoice, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, stopSettings]); // eslint-disable-line react-hooks/exhaustive-deps
+  // EDHREC cluster 542 — `upkeepOrdinal` is among the dependencies for an
+  // additional upkeep step (Paradox Haze): the step's name does not change
+  // as it begins, and its walk must still be armed.
   // EDHREC cluster 535 — `pendingResolutionChoice` is among the dependencies
   // above for the untap step's own question ("You may choose not to untap
   // …"): answered "keep it tapped", nothing else on the board changes, and
@@ -4439,7 +4442,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // Arena-style "pass priority to a later step": advance one phase at a time
   // up to the clicked step, firing upkeep triggers we pass through and halting
   // early if something lands on the stack. Player's own turn, forward-only.
-  const PHASE_ORDER = STEPS;
   // The ribbon hands back a GROUP key ('combat'), not a step — clicking the
   // combat chip means "pass priority up to the start of combat".
   const handleJumpToPhase = (groupKey) => {
@@ -4448,9 +4450,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     let state = gameStateRef.current || gameState;
     if (!state || state.activePlayer !== 'player') return;
     const targetKey = firstStepOfGroup(groupKey) || groupKey;
-    const startIdx = PHASE_ORDER.indexOf(normalizeStep(state.currentPhase));
-    const targetIdx = PHASE_ORDER.indexOf(targetKey);
-    if (targetIdx < 0 || targetIdx <= startIdx) return;
+    // EDHREC cluster 542 — the walk follows the turn as it is laid out
+    // (engine/phases.js `stepsAhead`): an additional phase puts steps the
+    // printed order holds earlier ahead of the one in progress, and the walk
+    // ends on the first step of the clicked chip, never past it.
+    const distance = stepsAhead(state).indexOf(targetKey) + 1;
+    if (distance <= 0) return;
     // A ruling the player trips must land in the game log (0.4.3 rule 3):
     // the funnel refuses to leave a step while the stack is occupied, and a
     // silently dead ribbon click reads as a bug.
@@ -4470,10 +4475,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Same funnel as every other step exit (0.4.4 A1) — this used to fire
     // upkeep triggers with its own hand-rolled copy, which is the third list
     // the funnel exists to remove.
-    for (let i = startIdx; i < targetIdx; i++) {
+    for (let i = 0; i < distance; i++) {
       const before = state;
       state = advanceStepFrom(state);
       if ((state.stack || []).length > 0) break; // needs resolution first
+      if (state.activePlayer !== before.activePlayer) break;
+      // EDHREC cluster 542 — a question a step parked on the way (the untap
+      // step of an additional beginning phase asking which land untaps) is
+      // answered before the walk goes any further.
+      if (pendingDecisionOf(state)) break;
       // EDHREC cluster 148 (review) — a creature a requirement compels
       // attacked as the walk declared: the combat is the table's to play.
       if (!anyAttackers(before) && anyAttackers(state)) break;
@@ -11771,6 +11781,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     };
   };
   const activeSeatView = seatViewOf(activePlayer);
+  // EDHREC cluster 542 — the ribbon chips the turn still holds ahead of the
+  // step in progress (engine/phases.js `stepsAhead`).
+  const ribbonAheadGroups = [...new Set(stepsAhead(gameState).map(groupOf))];
   // The PASS-ORDER strip (§10.2): live seats from the active seat, the ones
   // that have passed in succession filled (the `passedInSuccession` integer
   // counts back from the holder — §5's argument that this is exact).
@@ -12832,6 +12845,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           stoppedAt={stoppedAt}
           turnNumber={turnNumber}
           extraTurn={!!gameState.currentExtraTurn}
+          // EDHREC cluster 542 — an additional beginning phase or upkeep step
+          // in progress, and the chips the turn still holds (an additional
+          // phase puts steps the ribbon prints earlier ahead of it again).
+          additionalPhase={additionalPhaseOf(gameState)}
+          aheadGroups={ribbonAheadGroups}
           dayNight={gameState.dayNight || null}
           onNextPhase={handleProgressPhase}
           onJumpToPhase={handleJumpToPhase}

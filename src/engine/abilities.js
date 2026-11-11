@@ -90,7 +90,7 @@ import {hasConvoke} from './convoke';
 import {hasImprovise} from './improvise';
 import {hasDelve} from './delve';
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
-import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,frenzyClause,frenzyShape} from './frenzyShape';
+import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,DECLARE_BLOCKERS_CAST_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
 import {sharedExilePlayable} from './sharedExile';
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE,replicateManaLine,replicateManaCost} from './replicate';
 import {championTypesOf} from './championShape';
@@ -1541,6 +1541,13 @@ export const hostQuoteDeliverable = (quote) => {
 // delivered for anyone (Tandem Lookout, Stormsurge Kraken).
 // EDHREC cluster 143 — a quoted ACTIVATED ability (cost: effect, never mana)
 // served when it compiles whole as the permanent that is given it.
+// EDHREC cluster 542 — a granted loyalty line ("0: Proliferate.") reads
+// whole as one loyalty ability of a planeswalker.
+export const loyaltyQuoteServed = (lineText, name = 'Probe') => {
+  const abilities = compilePrintedAbilities({ instanceId: 'grant_quote_probe', name, typeLine: 'Legendary Planeswalker — Probe', rulesText: String(lineText || '').trim(), keywords: [] });
+  return abilities.length === 1 && abilities[0].kind === 'loyalty' && (abilities[0].effects || []).length > 0 &&
+    abilities[0].effects.every(e => e.kind !== 'unparsed') && (abilities[0].costs || []).every(c => c.kind === 'loyalty');
+};
 export const activatedQuoteServed = (quote, name = 'Probe') => {
   const q = String(quote || '').trim().replace(/\.?$/, '.');
   // EDHREC cluster 223 — a symbol run ("{1}{U}: …") as well as a comma list.
@@ -4627,6 +4634,11 @@ const EFFECT_TEMPLATES = [
     re: /^put that many ([\w+/-]+) counters? on (it|this (?:creature|permanent|artifact|enchantment|land)|each creature you control|target (?:[A-Z][a-z]+ or [A-Z][a-z]+|creature(?: you control)?))\.?$/i,
     build: (m) => ({ kind: 'counter', amount: 'X', xFrom: { kind: 'eventAmount' }, counterType: m[1].toLowerCase(), target: m[2].trim() })
   },
+  // EDHREC cluster 542 — and on the permanent itself, by its name ("put that
+  // many time counters on The Millennium Calendar"); the compiler checks the
+  // name against the card.
+  { re: /^put that many ([\w+/-]+) counters? on ([A-Z][\w'’-]*(?: (?:[A-Z][\w'’-]*|of|the))*)\.?$/,
+    build: (m) => ({ kind: 'counter', amount: 'X', xFrom: { kind: 'eventAmount' }, counterType: m[1].toLowerCase(), target: 'this permanent', subjectName: m[2] }) },
   {
     // 0.7.15 ZJ — the target capture used to be a greedy `(.+)$`, so it ate the
     // NEXT clause: "put an influence counter on Palantír of Orthanc AND SCRY 2"
@@ -6207,6 +6219,28 @@ const EFFECT_TEMPLATES = [
   { re: /^(?:you )?untap all modified creatures you control\.?$/i, build: () => ({ kind: 'untapAll', filter: 'modified' }) },
   { re: /^there(?:'s|’s| is) an additional combat phase after this phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'phase', main: false }) },
   { re: /^after the second main phase this turn, there(?:'s|’s| is) an additional combat phase followed by an additional main phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'secondMain', main: true }) },
+  // EDHREC cluster 542 — the additional beginning phase (Sphinx of the Second
+  // Sun, Shadow of the Second Sun: untap, upkeep and draw again, CR 501.1) and
+  // the additional upkeep step (Paradox Haze). The ADD_PHASE applier keys the
+  // grant to the phase or step it is resolved in, and progressPhase lays its
+  // steps at the head of the turn's queue (CR 500.8, 500.9).
+  // EDHREC cluster 542 — a rule of the additional combat phase the sentence
+  // before it grants: "Only land creatures can attack during that combat
+  // phase." (Bumi, Unleashed). Folded onto that extraCombat; alone it has no
+  // combat to name and re-reads unparsed.
+  { re: /^only land creatures can attack during that combat phase\.?$/i, build: () => ({ kind: 'combatRuleRider', attackOnly: 'landCreatures' }) },
+  // EDHREC cluster 542 — Illusionist's Gambit: every attacking creature
+  // leaves combat untapped, and the additional combat after this phase is
+  // played under two rules about "those creatures" — each attacks if able,
+  // and none may attack the caster or the caster's planeswalkers. The rules
+  // fold onto the extraCombat only behind the removal that names the creatures.
+  { re: /^remove all attacking creatures from combat and untap them\.?$/i, build: () => ({ kind: 'removeAttackers', untap: true }) },
+  { re: /^each of those creatures attacks that combat if able\.?$/i, build: () => ({ kind: 'combatRuleRider', those: 'mustAttack' }) },
+  { re: /^they can['’]t attack you or planeswalkers you control that combat\.?$/i, build: () => ({ kind: 'combatRuleRider', those: 'cantAttackYou' }) },
+  // EDHREC cluster 542 — "End the turn." (Sundial of the Infinite, CR 723).
+  { re: /^end the turn\.?$/i, build: () => ({ kind: 'endTurn' }) },
+  { re: /^there(?:'s|’s| is) an additional beginning phase after this phase\.?$/i, build: () => ({ kind: 'extraPhase', phase: 'beginning' }) },
+  { re: /^that player gets an additional upkeep step after this step\.?$/i, build: () => ({ kind: 'extraPhase', phase: 'upkeep' }) },
   // EDHREC cluster 123 — poison counters given outright: "Each opponent gets
   // a poison counter" (Infectious Inquiry, Prologue to Phyresis, Infectious
   // Bite), "target opponent gets a poison counter" (Venerated Rotpriest),
@@ -10346,6 +10380,14 @@ const parseSentence = (sentence, depth = 0) => {
   const diceCounters = sentence.match(/^if the result is greater than the damage dealt or the result is (\d+), double the number of \+1\/\+1 counters on that creature$/i);
   if (diceCounters) return [{ kind: 'resultDoubleSubjectCounters', alwaysOn: Number(diceCounters[1]), raw: sentence }];
   if (/^sacrifice (?:it|this (?:creature|permanent|token|artifact|enchantment|land|planeswalker|battle|aura))$/i.test(sentence)) return [{ kind: 'sacrificeSelf', raw: sentence }];
+  // EDHREC cluster 542 — The Millennium Calendar: "sacrifice it and each
+  // opponent loses 1,000 life" — its own sacrifice, then the loss, the
+  // number read through its thousands separator.
+  { const calendar = sentence.match(/^sacrifice (?:it|this (?:creature|permanent|artifact|enchantment|land)) and (each opponent loses \d[\d,]* life)\.?$/i);
+    if (calendar) {
+      const loss = parseSentence(calendar[1].replace(/(\d),(?=\d{3}\b)/g, '$1'), depth + 1);
+      if (loss.length && loss.every(e => e.kind === 'life')) return [{ kind: 'sacrificeSelf', raw: sentence }, ...loss.map(e => ({ ...e, raw: sentence }))];
+    } }
   // EDHREC cluster 501 — and by its name ("sacrifice Endrek Sahr"), a name the
   // compiler checks against the card (invalidSelf).
   { const named = sentence.trim().match(/^sacrifice ([A-Z][\w'’-]*(?: [A-Z][\w'’-]*)*)\.?$/);
@@ -13922,12 +13964,20 @@ export const parseEffectAtoms = (right) => {
     }
     atoms = folded;
   }
-  if (atoms.some(a => a.kind === 'combatUntapRider' || a.kind === 'theyGainRider')) {
+  if (atoms.some(a => a.kind === 'combatUntapRider' || a.kind === 'theyGainRider' || a.kind === 'combatRuleRider')) {
     const folded = [];
     for (const a of atoms) {
       const partner = folded.length ? folded[folded.length - 1] : null;
       if (a.kind === 'combatUntapRider') {
         if (partner?.kind === 'extraCombat') folded[folded.length - 1] = { ...partner, untapAtCombat: a.filter };
+        else folded.push({ kind: 'unparsed', raw: a.raw });
+        continue;
+      }
+      // EDHREC cluster 542 — the additional combat's own rule (Bumi, Unleashed).
+      if (a.kind === 'combatRuleRider') {
+        const removal = folded.length > 1 && folded[folded.length - 2].kind === 'removeAttackers';
+        if (a.attackOnly && partner?.kind === 'extraCombat' && !partner.count) folded[folded.length - 1] = { ...partner, attackOnly: a.attackOnly };
+        else if (a.those && partner?.kind === 'extraCombat' && !partner.count && removal) folded[folded.length - 1] = { ...partner, those: [...(partner.those || []), a.those] };
         else folded.push({ kind: 'unparsed', raw: a.raw });
         continue;
       }
@@ -14750,6 +14800,9 @@ const splitTriggerClause = (clause, card) => {
   // a mana ability, …" — the type list and the mana-ability qualifier are the
   // trigger's own (activationTriggerOf reads both).
   masked = masked.replace(/^whenever (?:you|an opponent|a player) activates? an ability of an? (?:[a-z]+, )+or [a-z]+(?: on the battlefield)?, if it isn['’]t a mana ability\b/i, (m) => m.replace(/,/g, '\u0001'));
+  // EDHREC cluster 542 — The Millennium Calendar: "When there are 1,000 or
+  // more time counters …" — a number's thousands separator is not the boundary.
+  masked = masked.replace(/\d,\d{3}\b/g, (m) => m.replace(/,/g, '\u0001'));
   const idx = masked.indexOf(',');
   if (idx === -1) return null;
   return {
@@ -15208,7 +15261,7 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   // layer-2 static applied by the SBA sweep (engine/controlAuras.js).
   if(isControlAuraLine(clause))return {...base,kind:'static',property:'controlAura',costs:[],effects:[],confidence:'exact'};
   if(selfCostClauseServed(clause))return {...base,kind:'property',property:'selfCostReduction',costs:[],effects:[],confidence:'exact'};
-  if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause)||BEFORE_COMBAT_DAMAGE_TIMING.test(clause)||OPPONENT_LOST_LIFE_CAST.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
+  if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause)||BEFORE_COMBAT_DAMAGE_TIMING.test(clause)||OPPONENT_LOST_LIFE_CAST.test(clause)||DECLARE_BLOCKERS_CAST_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
   const shared=sharedExileAbility({rulesText:clause})||sharedPlayAbility({rulesText:clause});if(shared)return {...base,...shared};
   const archive=sacrificeArchiveAbility({rulesText:clause});if(archive)return {...base,...archive};
@@ -16056,6 +16109,8 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       ...(treasureSpent ? { interveningIf: { kind: 'treasureManaSpent' } } : {}),
       ...(mainPhaseCondition ? { interveningIf: { kind: 'yourMainPhase' } } : {}),
       ...(firstCombatCondition ? { interveningIf: { kind: 'firstCombatOfTurn' } } : {}),
+      // EDHREC cluster 542 — Paradox Haze: "… enchanted player's first upkeep each turn".
+      ...(/\bfirst upkeep each turn$/i.test(split?.trigger || '') ? { interveningIf: { kind: 'firstUpkeepOfTurn' } } : {}),
       ...(mostLifeCondition ? { interveningIf: { kind: 'attackingMostLife', ...(/^if no opponent/i.test(effectText) ? { opponentsOnly: true } : {}) } } : {}),
       ...(attackersAtYou ? { interveningIf: { kind: 'attackersAtYou', min: toCount(attackersAtYou[1]) } } : {}),
       ...(noneAtYou ? { interveningIf: { kind: 'attackersAtYou', max: 0 } } : {}),
@@ -17289,6 +17344,8 @@ const compilePrintedAbilities = (card) => {
         e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
         // EDHREC cluster 381 — The Millennium Calendar's own time counters, by its name only.
         e.kind==='doubleCounters'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
+        // EDHREC cluster 542 — and the counters its untap step puts on it.
+        e.kind==='counter'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
         // EDHREC cluster 383 — Charix's own pump, by its name only.
         e.kind==='selfPump'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
         // EDHREC cluster 183 — Alesha's power: its own.
@@ -17427,7 +17484,9 @@ export const compileAbilities = (card, statics) => [
   // (statics `grantedActivations`), compiled as this permanent and only when
   // they read whole.
   ...(statics?.get(card?.instanceId)?.grantedActivations||[]).flatMap(grant=>
-    compilePrintedAbilities({...card,rulesText:grant.text,keywords:[]}).filter(a=>a.kind==='activated'&&
+    // EDHREC cluster 542 — a class grant of loyalty abilities (Ichormoon
+    // Gauntlet) compiles as the planeswalker's own loyalty ability.
+    compilePrintedAbilities({...card,rulesText:grant.text,keywords:[]}).filter(a=>a.kind===(grant.kind==='classLoyalty'?'loyalty':'activated')&&
       (a.effects||[]).length>0&&a.effects.every(e=>e.kind!=='unparsed')&&(a.costs||[]).every(c=>c.kind!=='unparsed'))
       .map(a=>({...a,id:`${card.instanceId}#granted.${grant.sourceId.replace(/^(?:player|ai\d*)_/, '')}.${grant.sourceEnteredAt}.${grant.index}`,activationGrant:grant})))
 ].map(a => a.keyword === 'equip' && statics?.get(card?.instanceId)?.equipInstantSpeed ? { ...a, timing: 'instant' }
@@ -23819,7 +23878,26 @@ export const toMutations = (ability, ctx = {}) => {
       // resolved (the applier reads the phase); and Combat Celebrant's exert.
       case 'extraCombat':
         out.push({ type: 'ADD_COMBAT_PHASE', after: e.after, main: !!e.main, untapAtCombat: e.untapAtCombat || null,
-          ...(e.count > 1 ? { count: e.count } : {}), sourceName: sourceCard?.name || null, controller: asSeat(controller, 'ai') });
+          ...(e.count > 1 ? { count: e.count } : {}),
+          // EDHREC cluster 542 — that combat's own rule (Bumi, Unleashed: only land creatures attack).
+          ...(e.attackOnly ? { rules: { attackOnly: e.attackOnly } } : {}),
+          // …and the rules about the creatures the removal before it took out of combat (Illusionist's Gambit).
+          ...(e.those?.length ? { rules: { those: [...e.those] } } : {}),
+          sourceName: sourceCard?.name || null, controller: asSeat(controller, 'ai') });
+        break;
+      // EDHREC cluster 542 — "Remove all attacking creatures from combat and untap them."
+      case 'removeAttackers':
+        out.push({ type: 'REMOVE_ATTACKERS_FROM_COMBAT', untap: !!e.untap, sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 542 — "End the turn." (CR 723): the applier exiles the
+      // stack, clears combat and goes straight to the cleanup step.
+      case 'endTurn':
+        out.push({ type: 'END_TURN', sourceName: sourceCard?.name || null, controller: asSeat(controller, 'ai') });
+        break;
+      // EDHREC cluster 542 — the additional beginning phase and the additional
+      // upkeep step, granted where the trigger resolves.
+      case 'extraPhase':
+        out.push({ type: 'ADD_PHASE', phase: e.phase === 'upkeep' ? 'upkeep' : 'beginning', sourceName: sourceCard?.name || null, controller: asSeat(controller, 'ai') });
         break;
       // EDHREC cluster 301 — the turn's untaps a spell or trigger creates (Full Throttle, All-Out Assault).
       case 'combatUntapThisTurn':

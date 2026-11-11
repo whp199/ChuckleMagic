@@ -443,6 +443,13 @@ export const loadScenario = async (spec) => {
     ...(spec.phaseQueue?.length ? { phaseQueue: [...spec.phaseQueue] } : {}),
     ...(spec.combatOrdinal ? { combatOrdinal: spec.combatOrdinal } : {}),
     ...(spec.pendingCombatUntap ? { pendingCombatUntap: { ...spec.pendingCombatUntap } } : {}),
+    // EDHREC cluster 542 — the additional beginning phases and upkeep steps,
+    // and the rules of an additional combat (waiting, or in progress).
+    ...(spec.pendingCombatRules ? { pendingCombatRules: JSON.parse(JSON.stringify(spec.pendingCombatRules)) } : {}),
+    ...(spec.combatRules ? { combatRules: JSON.parse(JSON.stringify(spec.combatRules)) } : {}),
+    ...(spec.extraPhases?.length ? { extraPhases: spec.extraPhases.map(r => ({ ...r })) } : {}),
+    ...(spec.beginningOrdinal > 1 ? { beginningOrdinal: spec.beginningOrdinal } : {}),
+    ...(spec.upkeepOrdinal > 1 ? { upkeepOrdinal: spec.upkeepOrdinal } : {}),
     // EDHREC cluster 122 — the waiting extra turns and the one in progress.
     ...(spec.extraTurns?.length ? { extraTurns: spec.extraTurns.map(r => ({ ...r })) } : {}),
     ...(spec.currentExtraTurn ? { currentExtraTurn: { ...spec.currentExtraTurn } } : {}),
@@ -1084,6 +1091,13 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.phaseQueue?.length ? { phaseQueue: [...state.phaseQueue] } : {}),
     ...(state.combatOrdinal ? { combatOrdinal: state.combatOrdinal } : {}),
     ...(state.pendingCombatUntap ? { pendingCombatUntap: { ...state.pendingCombatUntap } } : {}),
+    // EDHREC cluster 542 — the additional beginning phases and upkeep steps,
+    // and the rules of an additional combat (waiting, or in progress).
+    ...(state.pendingCombatRules ? { pendingCombatRules: JSON.parse(JSON.stringify(state.pendingCombatRules)) } : {}),
+    ...(state.combatRules ? { combatRules: JSON.parse(JSON.stringify(state.combatRules)) } : {}),
+    ...(state.extraPhases?.length ? { extraPhases: state.extraPhases.map(r => ({ ...r })) } : {}),
+    ...(state.beginningOrdinal > 1 ? { beginningOrdinal: state.beginningOrdinal } : {}),
+    ...(state.upkeepOrdinal > 1 ? { upkeepOrdinal: state.upkeepOrdinal } : {}),
     // EDHREC cluster 122 — the waiting extra turns and the one in progress.
     ...(state.extraTurns?.length ? { extraTurns: state.extraTurns.map(r => ({ ...r })) } : {}),
     ...(state.currentExtraTurn ? { currentExtraTurn: { ...state.currentExtraTurn } } : {}),

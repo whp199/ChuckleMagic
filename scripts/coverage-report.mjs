@@ -303,6 +303,8 @@ const PROBE_EVENT_PAYLOADS = {
   countersPlaced: { amount: 3, counterType: '+1/+1', total: 3, by: 'player' },
   // EDHREC cluster 448 — becoming monstrous carries its X (Hydra Broodmaster).
   becameMonstrous: { amount: 3 },
+  // EDHREC cluster 542 — an untap step carries how many permanents it untapped (The Millennium Calendar).
+  untapStepUntaps: { count: 3 },
   playerAttack: { attackerCount: 3, defender: 'ai' },
   // EDHREC cluster 288 — an attack carries the player it is aimed at (Mage Slayer).
   attack: { defender: 'ai' },

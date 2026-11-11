@@ -1304,8 +1304,11 @@ const THRESHOLD_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, se
 /** The printed threshold: how many counters of which kind. */
 export const counterThresholdOf = card => {
   for (const line of String(card?.rulesText || '').split('\n')) {
-    const m = /^when (?:this (?:creature|permanent|artifact|land|enchantment)|.+?) has (\d+|[a-z]+) or more ([\w+/-]+) counters on it,/i.exec(line.trim());
-    const n = m && (/^\d+$/.test(m[1]) ? Number(m[1]) : THRESHOLD_WORDS[m[1].toLowerCase()]);
+    // EDHREC cluster 542 — and "When there are 1,000 or more time counters
+    // on The Millennium Calendar" (the number read through its separator).
+    const m = /^when (?:this (?:creature|permanent|artifact|land|enchantment)|.+?) has (\d+|[a-z]+) or more ([\w+/-]+) counters on it,/i.exec(line.trim()) ||
+      /^when there are (\d[\d,]*|[a-z]+) or more ([\w+/-]+) counters on (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?),/i.exec(line.trim());
+    const n = m && (/^\d[\d,]*$/.test(m[1]) ? Number(m[1].replace(/,/g, '')) : THRESHOLD_WORDS[m[1].toLowerCase()]);
     if (n) return { n, type: m[2].toLowerCase() };
   }
   return null;
@@ -1806,6 +1809,15 @@ export const EVENT_CATALOG = {
     patterns: [/whenever you (?:scry or surveil|scry|surveil)\b/i],
     idSuffix: '_looked_top', stackName: card => `${card.name} Scry Trigger`, fallbackRules: card => card.rulesText,
     stackLog: names => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} trigger(s) after a scry or surveil.`
+  },
+  // EDHREC cluster 542 — "Whenever you untap one or more permanents during
+  // your untap step" (The Millennium Calendar): raised once as the upkeep
+  // begins, with the number the step untapped (untap.js `untapStepUntaps`).
+  untapStepUntaps: {
+    mode: 'scan', forceStack: true,
+    patterns: [/whenever you untap one or more permanents during your untap step\b/i],
+    idSuffix: '_untap_step', stackName: card => `${card.name} Untap Trigger`, fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} trigger(s) — ${event.payload?.count ?? 'some'} permanent(s) untapped during the untap step.`
   },
   proliferated: {
     mode: 'scan', forceStack: true,
@@ -3315,6 +3327,11 @@ const emitCardEvent = (state, event, ctx = {}) => {
       if (relevant.length && relevant.every(a => a.stage != null || a.interveningIf) && !matchTriggeredAbilities(c, event.type, {
         state: updated, controller, subjectController: controller, subject: c
       }).length) return;
+      // EDHREC cluster 542 — an Aura on another player whose step triggers
+      // all name "enchanted player's" step (Shadow of the Second Sun cast on
+      // an opponent) has nothing to say on its controller's own.
+      if (c.attachedToPlayer && c.attachedToPlayer !== controller && relevant.length &&
+        relevant.every(a => /\benchanted player['’]s\b/i.test(a.trigger || ''))) return;
       const compiled = applyCompiledTriggers(updated, c, controller, event, ctx);
       if (compiled) {
         updated = compiled;
@@ -3360,16 +3377,33 @@ const emitCardEvent = (state, event, ctx = {}) => {
   // order; `subjectController` on each item is the step owner (the event's
   // controller), which is what the keep-sacrifice rung reads as the single
   // audience of a step-owner trigger (§9.4, §0.4 R1).
-  if (event.type === 'upkeep' || event.type === 'endStep') {
+  // EDHREC cluster 542 — and the enchanted player's postcombat main phase
+  // (Shadow of the Second Sun). A curse whose trigger is an additional phase
+  // or step is stamped with its compiled ability and resolves by the compiled
+  // rung, as the scan above resolves its own; when its condition is not met
+  // ("first upkeep each turn", Paradox Haze) it does not trigger at all. Any
+  // other curse keeps the unstamped item it always had.
+  if (event.type === 'upkeep' || event.type === 'endStep' || event.type === 'secondMain') {
     const curses = [];
+    const phaseGrant = (c, other) => {
+      const relevant = compileAbilities(c).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(event.type));
+      if (!relevant.length || !relevant.every(a => (a.effects || []).length > 0 && a.effects.every(e => e.kind === 'extraPhase'))) return null;
+      return matchTriggeredAbilities(c, event.type, { state: updated, controller: other, subjectController: controller, subject: c });
+    };
     apnapOrder(state).filter(s => s !== controller).forEach(other => {
       (updated[zoneKey(other, 'Battlefield')] || [])
         .filter(c => c.attachedToPlayer === controller && matchesPatterns(entry, c))
-        .forEach(c => curses.push({ card: c, side: other }));
+        .forEach(c => {
+          const granted = phaseGrant(c, other);
+          if (granted && (c.phasedOut || !granted.length)) return;
+          if (!granted && event.type === 'secondMain') return;
+          curses.push({ card: c, side: other, abilities: granted });
+        });
     });
     if (curses.length > 0) {
       const names = [...new Set(curses.map(({ card }) => card.name))];
-      const items = curses.map(({ card, side }) => buildStackItem(entry, card, side, event));
+      const items = curses.flatMap(({ card, side, abilities }) => !abilities ? [buildStackItem(entry, card, side, event)]
+        : abilities.map(ability => { const item = buildStackItem(entry, card, side, event, ability); return { ...item, card: { ...item.card, deferredByResolution: true } }; }));
       updated = {
         ...updated,
         stack: [...(updated.stack || []), ...items],

@@ -1466,6 +1466,18 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      attacking, is the compiled ability's emission after
       //                      its cost returned an unblocked attacker; a model
       //                      minting one would put any hand card into combat.
+      //   END_TURN           EDHREC cluster 542: "End the turn" (Sundial of
+      //                      the Infinite, CR 723) exiles the whole stack and
+      //                      skips to cleanup; the compiled atom's emission
+      //                      alone — a model naming it would end any turn.
+      //   REMOVE_ATTACKERS_FROM_COMBAT  EDHREC cluster 542: Illusionist's
+      //                      Gambit's removal, which the additional combat's
+      //                      rules then name; the compiled spell's emission.
+      //   ADD_PHASE          EDHREC cluster 542: the additional beginning
+      //                      phase (Sphinx of the Second Sun) and the additional
+      //                      upkeep step (Paradox Haze) are the compiled
+      //                      trigger's emission, withheld on ADD_END_STEP's
+      //                      reasoning — turn structure is the engine's alone.
       //   ADD_EXTRA_TURN     EDHREC cluster 122: "take an extra turn after
       //                      this one" is the compiled atom's emission (Time
       //                      Warp, Nexus of Fate, Final Fortune …), withheld

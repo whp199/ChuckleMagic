@@ -19,7 +19,7 @@
 import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zoneKey, isSeatId, findPermanent } from '../engine/seats';
 import { swapSeats, swapLogLine } from '../engine/mirror';
 import { attackersAimedAt } from '../engine/attackers';
-import { normalizeStep, extraTurnTag, isCombatStep } from '../engine/phases';
+import { normalizeStep, extraTurnTag, isCombatStep, additionalStepTag } from '../engine/phases';
 import { stackTargetsOf } from '../engine/stackTargets';
 import { isFaceDownObject } from '../engine/faceDown';
 import {blockChooserFor} from '../engine/blockingControl';
@@ -265,15 +265,18 @@ export const stepStillArmed = (prev, armed) =>
   !!prev && !!armed && prev.currentPhase === armed.currentPhase &&
   prev.turnNumber === armed.turnNumber && prev.activePlayer === armed.activePlayer &&
   extraTurnTag(prev) === (armed.extraTurn || '') &&
+  additionalStepTag(prev) === (armed.additionalStep || '') &&
   (prev.stack || []).length === 0;
 
 /**
  * The fields a step-advance timer is armed on — the step, the turn and the
- * active seat, and (EDHREC cluster 122) which extra turn, if any.
+ * active seat, (EDHREC cluster 122) which extra turn, if any, and (cluster
+ * 542) which additional beginning phase or upkeep step.
  */
 export const stepArmedOn = (state) => (state
   ? { currentPhase: state.currentPhase, turnNumber: state.turnNumber, activePlayer: state.activePlayer,
-    ...(extraTurnTag(state) ? { extraTurn: extraTurnTag(state) } : {}) }
+    ...(extraTurnTag(state) ? { extraTurn: extraTurnTag(state) } : {}),
+    ...(additionalStepTag(state) ? { additionalStep: additionalStepTag(state) } : {}) }
   : null);
 
 /**

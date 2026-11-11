@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.94.0: cluster 542 — Extra phases, ended turns
+and untap limits (2026-11-11).**
+[The milestone](milestones/edhrec-phases-542.md): Sphinx of the Second Sun and
+Shadow of the Second Sun add a second beginning phase after the postcombat
+main phase and Paradox Haze a second upkeep, Sundial of the Infinite ends the
+turn on the spot, Winter Orb and Winter Moon let each untap step untap a
+single land, Bumi, Unleashed and Illusionist's Gambit add a combat phase with
+rules of its own, Ichormoon Gauntlet gives planeswalkers a free proliferate
+and an extra turn for twelve loyalty, and The Millennium Calendar counts every
+untap toward a thousand. Top 3,000 2,896 → 2,900 executable, 5,721 → 5,726
+served rows; top 5,000 4,629 → 4,636 and 9,368 → 9,379. 18,992 passing tests
+plus one expected failure across 1,104 files; the browser drive and a
+four-seat Practice game (174 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 543.
+
 **Development checkpoint after 0.94.0: cluster 541 — Cards that turn over
 (2026-11-11).** [The milestone](milestones/edhrec-turnover-541.md): Seven
 double-faced permanents from Temple of Power to Cryptolith Fragment turn over

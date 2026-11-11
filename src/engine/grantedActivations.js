@@ -53,6 +53,23 @@ export const classActivatedGrantOf = (line) => {
   return { subject: m[2] ? 'otherType' : m[1].toLowerCase(), ...(m[2] ? { type: m[2] } : {}), quote: m[3].trim().replace(/\.?$/, '.') };
 };
 
+// EDHREC cluster 542 — loyalty abilities granted to a class: Planeswalkers you
+// control have "[0]: Proliferate" and "[−12]: Take an extra turn after this
+// one." (Ichormoon Gauntlet). Each quote comes back as the loyalty line a
+// planeswalker prints ("0: Proliferate."), so it compiles as that
+// planeswalker's own loyalty ability — one activation a turn among all of
+// its loyalty abilities, at sorcery speed (CR 606.3). Null unless every quote
+// is a loyalty ability.
+const LOYALTY_QUOTE = /^\[([+−–-]?(?:\d+|X))\]: (.+)$/;
+export const classLoyaltyGrantsOf = (line) => {
+  const text = clean(line);
+  const m = text.match(/^planeswalkers you control have ("[^"]+"(?:(?:,| and|, and) "[^"]+")*)\.?$/i);
+  if (!m) return null;
+  const quotes = [...m[1].matchAll(/"([^"]+)"/g)].map(q => q[1].trim().match(LOYALTY_QUOTE));
+  if (!quotes.length || quotes.some(q => !q)) return null;
+  return quotes.map(q => `${q[1]}: ${q[2].replace(/\.?$/, '.')}`);
+};
+
 // A plural creature type's singular candidates, as the statics' subject
 // reader tries them: "Zombies" → zombie, "Elves" → elf, "Allies" → ally,
 // "Merfolk" → merfolk.

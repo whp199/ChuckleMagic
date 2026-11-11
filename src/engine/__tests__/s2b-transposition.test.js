@@ -156,6 +156,11 @@ const fourSeatState = () => ({
   // EDHREC cluster 122 — the extra turn in progress and the waiting ones.
   currentExtraTurn: { id: 'xt_1', seat: 'ai3', by: 'ai2', slot: 22, slotSeat: 'ai2', index: 1 },
   extraTurns: [{ id: 'xt_2', seat: 'player', by: 'ai3' }],
+  // EDHREC cluster 542 — the waiting additional phases, the untap step's
+  // tally and the rules of an additional combat.
+  extraPhases: [{ phase: 'beginning', after: 'main2', source: 'Sphinx of the Second Sun', controller: 'ai2' }],
+  untapStepUntaps: { seat: 'ai3', count: 2 },
+  combatRules: { mustAttackIds: ['ai2_wurm'], cantAttack: { ids: ['ai2_wurm'], seat: 'player' }, source: "Illusionist's Gambit" },
   stack: [{
     instanceId: 'stack_1', controller: 'ai2', card: card('ai2', 'fp', { typeLine: 'Instant' }), targetCardId: 'player_k', targetCardIds: ['player_k', 'ai3'], modeTargets:[{mode:1,targetId:'ai3'}],
     triggerContext: { eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's'), payload: { affectedPlayer: 'ai3', damagedId: 'ai3', damaged: 'ai3' } },

@@ -3,6 +3,8 @@ export const COMBAT_CAST_TIMING=/^Cast this spell only during combat on (your|an
 export const FRENZY_TIMING=/^Cast this spell only before combat or during combat before blockers are declared\.?$/i;
 // EDHREC cluster 382 — Berserk: "Cast this spell only before the combat damage step."
 export const BEFORE_COMBAT_DAMAGE_TIMING=/^Cast this spell only before the combat damage step\.?$/i;
+// EDHREC cluster 542 — Illusionist's Gambit: "Cast this spell only during the declare blockers step on an opponent's turn."
+export const DECLARE_BLOCKERS_CAST_TIMING=/^Cast this spell only during the declare blockers step on an opponent['’]s turn\.?$/i;
 const LINES=[/^Roll two d20 and ignore the lower roll\.?$/i,
  /^1[—–-]14\s*\|\s*Choose any number of creatures\. They block this turn if able\.?$/i,
  /^15[—–-]20\s*\|\s*You choose which creatures block this turn and how those creatures block\.?$/i];

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster539';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541'] });
+const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -498,6 +498,109 @@ try {
     assert.deepEqual([s.playerBattlefield.map(c => c.name).filter(n => n !== 'Mountain').sort(), s.playerLibrary.length, s.playerLibrary.slice(-2).map(c => c.name).sort(), s.playerExile.length, s.playerHand.length],
       [['Grizzly Bears', 'Hill Giant', TECUTLAN], 7, ['Craw Wurm', 'Plains'], 0, 0], 'the Bears cast free, the Giant resolved, the two passed over on the bottom');
     console.log("PASS 541c: Brass's Tunnel-Grinder // Tecutlan, the Searing Rift — the human casts a Hill Giant with Tecutlan and three Mountains; Tecutlan's trigger discovers 4 past a Plains and a Craw Wurm, and the human casts the Grizzly Bears it found without paying.");
+  }
+
+  // 542a — Sphinx of the Second Sun: the human's postcombat main phase begins,
+  // the Sphinx's trigger resolves, and the ribbon puts Untap, Upkeep and Draw
+  // ahead of the turn again. A click on the Upkeep chip walks into the
+  // additional beginning phase: the lands untap, Phyrexian Arena triggers in
+  // the additional upkeep, the draw step draws, and the end step follows —
+  // still the human's turn, in the same round.
+  {
+    // Passes priority (and steps on) for the human until `condition` holds.
+    const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    const chips = () => t.cdp.evaluate(`return Object.fromEntries([...document.querySelectorAll('[data-cm-phase-chip]')].map(b=>[b.dataset.cmPhaseChip,b.classList.contains('active')?'active':b.classList.contains('clickable')?'ahead':b.classList.contains('done')?'done':'idle']));`);
+    const turnLine = () => t.cdp.evaluate(`return document.querySelector('[data-cm-turn-line]').innerText;`);
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Opt'], battlefield: ['Sphinx of the Second Sun', 'Phyrexian Arena', { name: 'Island', tapped: true }, { name: 'Forest', tapped: true }], mana: {},
+      library: ['Grizzly Bears', 'Craw Wurm', 'Hill Giant', ...Array(8).fill('Plains')] }, { phase: 'endCombat' });
+    await walk(`s.currentPhase==='main2'`, 'the postcombat main phase');
+    await t.progress(`s.currentPhase==='main2'&&!s.stack.length&&(s.extraPhases||[]).length===1`, "the Sphinx's trigger");
+    s = await t.raw();
+    assert.deepEqual(s.extraPhases, [{ phase: 'beginning', after: 'main2', source: 'Sphinx of the Second Sun', controller: 'player' }], 'the additional beginning phase waits behind this main phase');
+    assert.ok(s.logHistory.some(l => /An additional beginning phase is created after this main phase \("Sphinx of the Second Sun"\)/.test(l)), 'the grant is logged');
+    assert.deepEqual(await chips(), { untap: 'ahead', upkeep: 'ahead', draw: 'ahead', main1: 'done', combat: 'done', main2: 'active', end: 'ahead' }, 'the ribbon puts the beginning phase ahead again');
+    // The human's own upkeep stop holds the additional upkeep as it holds the
+    // first: with the Island untapped again, Opt can be cast there.
+    const stops = await t.act('stops()');
+    try {
+      await t.act(`setStops(${JSON.stringify({ mode: 'auto', steps: { ...stops.steps, upkeep: true } })})`);
+      await t.cdp.evaluate(`document.querySelector('[data-cm-phase-chip="upkeep"]').click();`);
+      await t.cdp.until(`const s=window.__chuckle.state;return s.currentPhase==='upkeep'&&s.beginningOrdinal===2&&!s.stack.length&&s.playerHand.length===2&&s.priorityPlayer==='player';`, 15000, 'the additional upkeep');
+      await t.sleep(500);
+      s = await t.raw(); t.noFallback(s);
+      assert.deepEqual([s.currentPhase, s.activePlayer, s.turnNumber, s.upkeepOrdinal, s.phaseQueue, s.extraPhases ?? null], ['upkeep', 'player', 5, 2, ['draw', 'end'], null], 'the same turn, held in its additional upkeep by the stop');
+      assert.deepEqual(s.playerBattlefield.map(c => [c.name, !!c.tapped]), [['Sphinx of the Second Sun', false], ['Phyrexian Arena', false], ['Island', false], ['Forest', false]], 'the lands untapped');
+      assert.deepEqual([s.playerHand.map(c => c.name), s.playerLife], [['Opt', 'Grizzly Bears'], 39], 'the Arena drew a card and took a life in the additional upkeep');
+      assert.match(await turnLine(), /Extra beginning phase/i, 'the turn line names the additional phase');
+      assert.deepEqual(await chips(), { untap: 'done', upkeep: 'active', draw: 'ahead', main1: 'done', combat: 'done', main2: 'done', end: 'ahead' }, 'only Draw and End are still ahead');
+      await shot('542-phases');
+      // On from the stop: the draw step draws, and the End stop holds the end step that follows.
+      await t.act('nextStep()');
+      await t.cdp.until(`const s=window.__chuckle.state;return s.currentPhase==='end'&&s.activePlayer==='player'&&s.priorityPlayer==='player';`, 15000, 'the end step');
+      await t.sleep(300);
+      s = await t.raw(); t.noFallback(s);
+      assert.deepEqual([s.currentPhase, s.activePlayer, s.turnNumber, s.phaseQueue, /Extra/i.test(await turnLine())], ['end', 'player', 5, [], false], 'the end step follows, the additional phase over');
+      assert.deepEqual(s.playerHand.map(c => c.name), ['Opt', 'Grizzly Bears', 'Craw Wurm'], 'the additional draw step drew');
+      assert.deepEqual(s.logHistory.filter(l => /Additional beginning phase|\(additional\)/.test(l)), ['--- Additional beginning phase ---', 'PLAYER entering UNTAP Phase (additional).'], 'one additional beginning phase');
+      assert.deepEqual(await chips(), { untap: 'done', upkeep: 'done', draw: 'done', main1: 'done', combat: 'done', main2: 'done', end: 'active' }, 'nothing is ahead of the end step');
+    } finally { await t.act(`setStops(${JSON.stringify({ mode: stops.mode, steps: stops.steps })})`); }
+    console.log("PASS 542a: Sphinx of the Second Sun — as the human's postcombat main phase begins the trigger grants an additional beginning phase and the ribbon puts Untap, Upkeep and Draw ahead again; a click on Upkeep walks into it — the lands untap, the human's upkeep stop holds the additional upkeep, Phyrexian Arena triggers in it, the draw step draws a second card — and the end step of the same turn follows.");
+  }
+
+  // 542b — Winter Orb: AI's untapped Orb, and the human's untap step with
+  // three tapped lands. Everything else untaps, and the step waits on the
+  // question which land to untap; the human picks the Command Tower through
+  // the picker, the other two stay tapped, and the turn moves on to upkeep.
+  {
+    const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Forest', tapped: true }, { name: 'Command Tower', tapped: true }, { name: 'Island', tapped: true }, { name: 'Grizzly Bears', tapped: true }, { name: 'Sol Ring', tapped: true }],
+      mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'end', activePlayer: 'ai3', priority: 'ai3', ai: { ...t.base.ai, battlefield: ['Winter Orb'] } });
+    await walk(`s.pendingResolutionChoice?.resumeKey==='untapLimit'`, 'the untap question', 45000);
+    s = await t.raw();
+    let p = await t.prompt();
+    assert.deepEqual([s.activePlayer, s.currentPhase, p.choiceKind, p.cards.map(c => c.name), p.min, p.max, p.prompt, p.sourceCardName],
+      ['player', 'untap', 'cards', ['Forest', 'Command Tower', 'Island'], 1, 1, 'Choose the land to untap.', 'Winter Orb'], 'asked which of the three lands untaps');
+    assert.deepEqual(s.playerBattlefield.map(c => [c.name, !!c.tapped]), [['Forest', true], ['Command Tower', true], ['Island', true], ['Grizzly Bears', false], ['Sol Ring', false]], 'everything but the lands has untapped');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /choose the land to untap\.\s+for Winter Orb/i, 'the question is on the table, naming its source');
+    // The step waits on the answer: nothing moves while the picker is open.
+    await t.sleep(600);
+    assert.equal((await t.raw()).currentPhase, 'untap', 'the untap step holds for the answer');
+    const tower = p.cards.find(c => c.name === 'Command Tower').instanceId;
+    await t.cdp.evaluate(`document.getElementById('cost-pick-${tower}').click();`);
+    await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'confirm');
+    await t.cdp.until(`const s=window.__chuckle.state;return !s.pendingResolutionChoice&&s.currentPhase!=='untap';`, 15000, 'the step moving on');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual(s.playerBattlefield.map(c => [c.name, !!c.tapped]), [['Forest', true], ['Command Tower', false], ['Island', true], ['Grizzly Bears', false], ['Sol Ring', false]], 'the Tower alone untapped');
+    assert.ok(s.logHistory.some(l => /\[Untap\] PLAYER untaps "Command Tower" — "Forest", "Island" stay tapped \(Winter Orb\)\./.test(l)), 'the choice is logged');
+    assert.equal(s.activePlayer, 'player', "it is the human's turn");
+    console.log("PASS 542b: Winter Orb — in the human's untap step under AI's untapped Orb the creature and the Sol Ring untap and the step waits on which of three tapped lands to untap; the human picks the Command Tower, the Forest and the Island stay tapped, and the turn moves on.");
+  }
+
+  // 542c — Sundial of the Infinite: the human, holding nine cards, ends their
+  // own turn with AI's Lightning Bolt on the stack. The Bolt is exiled, no
+  // priority is given, the cleanup discard is asked at once, and with two
+  // cards discarded the next player's turn begins.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: Array(9).fill('Plains'), battlefield: ['Sundial of the Infinite'], mana: { C: 1 }, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, hand: ['Lightning Bolt'], battlefield: ['Mountain'] } });
+    await t.act(`aiActions('ai',[{type:'CAST_SPELL',cardId:window.__chuckle.state.aiHand[0].instanceId,targetCardId:'player'}])`);
+    await t.cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.name==='Lightning Bolt');`, 15000, "AI's Lightning Bolt on the stack");
+    await t.act("activate('Sundial of the Infinite')");
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='cleanupDiscard'`, 'the cleanup discard');
+    s = await t.raw();
+    const p = await t.prompt();
+    assert.deepEqual([s.currentPhase, s.priorityPlayer, s.stack.length, s.aiExile.map(c => c.name), s.playerLife, p.min, p.max], ['cleanup', null, 0, ['Lightning Bolt'], 40, 2, 2], 'the Bolt is exiled and the turn is at its cleanup step');
+    assert.ok(s.logHistory.some(l => /\[Turn\] "Sundial of the Infinite" ends the turn — "Lightning Bolt" is exiled from the stack\./.test(l)), 'the ended turn is logged');
+    for (const id of p.cards.slice(0, 2).map(c => c.instanceId)) await t.cdp.evaluate(`document.getElementById('cost-pick-${id}').click();`);
+    await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'confirm');
+    await t.cdp.until(`const s=window.__chuckle.state;return s.activePlayer==='ai'&&!s.pendingResolutionChoice;`, 15000, "AI's turn");
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.length, s.playerGraveyard.length, s.playerLife, s.stack.length], [7, 2, 40, 0], 'seven cards kept, and the Bolt never resolved');
+    console.log("PASS 542c: Sundial of the Infinite — the human ends their turn with AI's Lightning Bolt on the stack: the Bolt is exiled, the cleanup discard is asked with no priority in between, and after two discards AI's turn begins.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

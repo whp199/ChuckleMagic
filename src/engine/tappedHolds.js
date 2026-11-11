@@ -15,7 +15,7 @@
 import { seatsOf, zoneKey, findPermanent, allOf, seatIsHuman, labelFor } from './seats';
 import { selfNamesOf } from './cardNames';
 import { registerResumer } from './resumers';
-import { attemptUntap, collectUntapTriggers } from './untap';
+import { attemptUntap, collectUntapTriggers, noteUntapStepUntaps } from './untap';
 
 const SELF = '(this (?:artifact|creature|land|permanent|enchantment)|[A-Z][^.,]*?)';
 const clean = line => String(line || '').replace(/\([^)]*\)/g, '').replace(/[‘’]/g, "'").trim();
@@ -121,7 +121,9 @@ registerResumer('untapChoice', req => ({ decide: () => null, settle: (state, ans
       if (!untapped.tapped) { logs.push(`[Untap] ${labelFor(seat)} untaps "${found.card.name}".`);
         // "Becomes untapped" observers wait for upkeep with the step's others (CR 502.4).
         const triggers = collectUntapTriggers(state, next, () => true);
-        if (triggers.length) next.pendingUntapTriggers = [...(state.pendingUntapTriggers || []), ...triggers]; }
+        if (triggers.length) next.pendingUntapTriggers = [...(state.pendingUntapTriggers || []), ...triggers];
+        // EDHREC cluster 542 — and it counts among the step's untaps (The Millennium Calendar).
+        next = noteUntapStepUntaps(next, seat, 1); }
     } else logs.push(`[Untap] ${labelFor(seat)} chooses not to untap "${found.card.name}".`);
     next = { ...next, logHistory: [...(next.logHistory || []), ...logs] };
   }

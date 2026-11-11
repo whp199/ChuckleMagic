@@ -112,6 +112,8 @@ export const eventAmountOf = (eventType, payload = {}, ability = null) => {
     // EDHREC cluster 215 — the X of the monstrosity that made it monstrous.
     case 'becameMonstrous': return finite(p.amount);
     case 'lifeGained': return finite(p.lifeGained);
+    // EDHREC cluster 542 — the permanents an untap step untapped (The Millennium Calendar).
+    case 'untapStepUntaps': return finite(p.count);
     case 'damageReceived':
     case 'combatDamageToPlayer': return finite(p.damage);
     case 'damageDealt':

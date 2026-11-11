@@ -23,6 +23,8 @@ import {graftCount} from './counterGrowthShape';
 import {sagaTurn,finalChapter} from './sagaShape';
 import {clearMovedSacrificeLinks} from './sacrificeReturnShape';
 import {answerAiDrawPark} from './drawResolution';
+import {runCleanupStep} from './cleanupStep';
+import {activeForPriority} from './priorityCore';
 import {isDrawParkKey,isInstructionParkKey} from './resumers';
 import {attachDugEquipment,attachOneOf} from './attachMoves';
 import {chosenManaOptions,chosenManaPolicy,manaBundleLabel} from './chosenMana';
@@ -343,6 +345,14 @@ export const fireUpkeepEndTriggers = (state, event, controller, ctx = {}) =>
 // The desktop phase effect calls this as the step begins. The existing exit
 // funnel reads the same latch, so timers, passes and reloads cannot fire twice.
 // Draw-step actions still belong to the draw/Saga path in the step funnel.
+const raiseUntapStepUntaps = (state, ctx) => {
+  const { seat, count } = state.untapStepUntaps;
+  const cleared = { ...state };
+  delete cleared.untapStepUntaps;
+  if (!(count > 0) || isEliminated(cleared, seat)) return cleared;
+  return emitEvent(cleared, { type: 'untapStepUntaps', controller: seat, payload: { count } }, { ...ctx, forceStackTriggers: true }).state;
+};
+
 export const beginPhaseTriggers = (state, ctx = {}) => {
   if (!state || state.gameOver || state.mulliganPhase) return state;
   const event = phaseTriggerEventFor(state.currentPhase);
@@ -351,7 +361,11 @@ export const beginPhaseTriggers = (state, ctx = {}) => {
   const key = phaseTriggerKey(state);
   if (state.phaseTriggersFiredFor === key) return state;
   const latched = { ...state, phaseTriggersFiredFor: key };
-  const withUntaps=['upkeep','beginCombat'].includes(event)?stackPendingUntapTriggers(latched):latched;
+  const withUntapped=['upkeep','beginCombat'].includes(event)?stackPendingUntapTriggers(latched):latched;
+  // EDHREC cluster 542 — "Whenever you untap one or more permanents during
+  // your untap step" (The Millennium Calendar): the step's tally becomes its
+  // trigger as the upkeep begins, with the step's other waiting triggers.
+  const withUntaps=event==='upkeep'&&withUntapped.untapStepUntaps?raiseUntapStepUntaps(withUntapped,ctx):withUntapped;
   const base = event === 'firstMain' ? advanceSagas(withUntaps, state.activePlayer, ctx) : withUntaps;
   // EDHREC cluster 297 — the active player's rad counters trigger as the
   // precombat main phase begins, with the phase's other triggers.
@@ -2496,6 +2510,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   // 0.8.4 S18 — "Exile Teferi's Protection": the resolving spell asked to be
   // exiled instead of binned; read by the disposal fallback below.
   let exileResolvingSpell = false, exileResolvingTime = 0;
+  // EDHREC cluster 542 — this batch ended the turn (END_TURN, CR 723).
+  let turnEnded = false;
+  // …and the creatures it removed from combat ("those creatures", Illusionist's Gambit).
+  let removedAttackerIds = null;
   // 0.7.20 ZB — the cards actually discarded by THIS batch (the AI's
   // heuristic picks and the player's whole-hand fast path). A later
   // DRAW_PER_DISCARDED_TYPES in the same list counts types among them; the
@@ -3496,9 +3514,48 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           updated.extraCombats = [...(updated.extraCombats || []), {
             after, main: !!mut.main, untapAtCombat: mut.untapAtCombat || null,
             ...(count > 1 ? { count } : {}),
+            // EDHREC cluster 542 — the rules that combat is played under
+            // (`combatRules` once it begins; statics.js reads them). "Those
+            // creatures" are the ones this batch removed from combat: each
+            // attacks that combat if able, and none may attack `seat`.
+            ...(mut.rules?.attackOnly ? { rules: { attackOnly: mut.rules.attackOnly } } : {}),
+            ...(mut.rules?.those?.length ? { rules: {
+              ...(mut.rules.those.includes('mustAttack') ? { mustAttackIds: [...(removedAttackerIds || [])] } : {}),
+              ...(mut.rules.those.includes('cantAttackYou') ? { cantAttack: { ids: [...(removedAttackerIds || [])], seat: asSeat(mut.controller || controller, 'ai') } } : {}) } } : {}),
             source: mut.sourceName || null, controller: asSeat(mut.controller || controller, 'ai')
           }];
           logs.push(`[Turn] ${count > 1 ? `${count === 2 ? 'Two' : count} additional combat phases are` : `An additional combat phase${mut.main ? ' followed by an additional main phase' : ''} is`} created after this ${after === 'combat' ? 'combat phase' : 'main phase'}${mut.sourceName ? ` (${who})` : ''}.`);
+          break;
+        }
+
+        // EDHREC cluster 542 — "there is an additional beginning phase after
+        // this phase" (Sphinx of the Second Sun, Shadow of the Second Sun) and
+        // "that player gets an additional upkeep step after this step"
+        // (Paradox Haze). A grant on state keyed, like an additional combat's,
+        // to the phase GROUP — or, for the upkeep, the step — it is resolved
+        // in; progressPhase takes it as that group ends, the most recently
+        // created first (CR 500.8, 500.9). `olderCombats` says an additional
+        // combat after the same phase was already waiting, and so comes
+        // later. Resolved anywhere else there is no "this phase" the sentence
+        // can mean and it is refused with a line; a turn holds at most eight.
+        case 'ADD_PHASE': {
+          const step = normalizeStep(updated.currentPhase);
+          const upkeep = mut.phase === 'upkeep';
+          const after = upkeep ? (step === 'upkeep' ? 'upkeep' : null)
+            : step === 'main1' ? 'main1' : step === 'main2' ? 'main2' : COMBAT_STEPS.includes(step) ? 'combat' : null;
+          const who = mut.sourceName ? `"${mut.sourceName}"` : 'An effect';
+          const what = upkeep ? 'upkeep step' : 'beginning phase';
+          if (!after) { logs.push(`[Turn] ${who}: no additional ${what} — this is not ${upkeep ? 'an upkeep step' : 'a main or combat phase'}.`); break; }
+          if ((updated.beginningOrdinal || 1) + (updated.upkeepOrdinal || 1) - 2 + (updated.extraPhases || []).length >= 8) {
+            logs.push(`[Turn] ${who}: no further additional ${what} this turn (the table's limit).`);
+            break;
+          }
+          const olderCombats = (updated.extraCombats || []).filter(g => g.after === after).length;
+          updated.extraPhases = [...(updated.extraPhases || []), {
+            phase: upkeep ? 'upkeep' : 'beginning', after, ...(olderCombats ? { olderCombats } : {}),
+            source: mut.sourceName || null, controller: asSeat(mut.controller || controller, 'ai')
+          }];
+          logs.push(`[Turn] An additional ${what} is created after this ${upkeep ? 'step' : after === 'combat' ? 'combat phase' : 'main phase'}${mut.sourceName ? ` (${who})` : ''}.`);
           break;
         }
 
@@ -3595,6 +3652,26 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             });
           }
           if (removed) logs.push(`"${removed}" is removed from combat.`);
+          break;
+        }
+
+        // EDHREC cluster 542 — "Remove all attacking creatures from combat and
+        // untap them." (Illusionist's Gambit, CR 506.4): none is attacking any
+        // more, what blocked them blocks nothing, and each untaps. The batch
+        // remembers them for the sentence that speaks of "those creatures".
+        case 'REMOVE_ATTACKERS_FROM_COMBAT': {
+          const removed = battlefieldKeys(updated).flatMap(zone => (updated[zone] || []).filter(c => c.attacking && !c.phasedOut));
+          removedAttackerIds = removed.map(c => c.instanceId);
+          if (!removed.length) { logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'The effect'}: no creature is attacking.`); break; }
+          for (const zone of battlefieldKeys(updated)) {
+            if ((updated[zone] || []).some(c => c.blocking)) updated[zone] = updated[zone].map(c => (c.blocking ? { ...c, blocking: null } : c));
+          }
+          // Each through the one removal and the one untap (its "becomes untapped" observers included).
+          const inner = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
+            removed.flatMap(c => [{ type: 'REMOVE_FROM_COMBAT', cardId: c.instanceId }, ...(mut.untap ? [{ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false }] : [])]),
+            controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true });
+          logs.push(...inner.logHistory);
+          updated = { ...inner, logHistory: [] };
           break;
         }
 
@@ -7164,6 +7241,56 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           updated = scheduleUpkeepDraw(updated, { controller: mut.controller || controller,
             who: mut.who || controller, amount: mut.amount, sourceName: mut.sourceName, optional: !!mut.optional });
           break;
+        // EDHREC cluster 542 — "End the turn." (Sundial of the Infinite, CR
+        // 723.1). Every object on the stack is exiled — a spell's card to its
+        // owner's exile, an ability or a copy ceases to exist, and the
+        // resolving spell itself is exiled by the disposal below; every
+        // creature is removed from combat; the abilities that had triggered
+        // but were not yet on the stack are gone; and the phases and steps
+        // the turn still held are skipped. The batch then goes straight to
+        // the cleanup step (after the loop): nobody receives priority, the
+        // end step never begins — so nothing triggers "at the beginning of
+        // the end step" this turn, and what waits for the next end step keeps
+        // waiting — the active player discards to hand size, and damage and
+        // "until end of turn" effects end.
+        case 'END_TURN': {
+          const exiledNames = [];
+          for (const item of [...(updated.stack || [])]) {
+            updated = rememberCopiedStackItem(updated, item);
+            const spell = item.card, owner = ownerOf(spell, item.controller);
+            const isCard = !!spell && !item.isCopy && !item.isTrigger && !item.isAbility && !spell.isCopy && !spell.isToken && !spell.isAbility && !spell.isTrigger &&
+              spell.typeLine !== 'Activated Ability' && spell.typeLine !== 'Triggered Ability';
+            if (isCard && !isEliminated(updated, owner)) {
+              const key = zoneKey(owner, 'Exile');
+              updated[key] = [...(updated[key] || []), restoreCastFace(endBestow(spell))];
+              exiledNames.push(spell.name);
+            }
+          }
+          updated.stack = [];
+          exileResolvingSpell = true;
+          for (const zone of battlefieldKeys(updated)) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (!c.attacking && !c.blocking && !c.blockedBy?.length && !c.proposedAttack && !c.attackingPlayer && !c.attackingWalkerId && !c.bandId) return c;
+              const next = { ...c, attacking: false, proposedAttack: false, blocking: null, blockedBy: [] };
+              delete next.attackingPlayer; delete next.attackingWalkerId; delete next.attackingWalkerEnteredAt; delete next.proposedDefender; delete next.proposedWalkerId;
+              delete next.bandId; delete next.proposedBandId;
+              return next;
+            });
+          }
+          updated.phaseQueue = [];
+          updated.extraCombats = [];
+          delete updated.extraPhases;
+          updated.extraEndSteps = 0;
+          updated.pendingCombatDamage = null;
+          updated.pendingCombatUntap = null;
+          delete updated.pendingCombatRules;
+          delete updated.combatRules;
+          delete updated.pendingUntapTriggers;
+          delete updated.pendingTappedTriggers;
+          logs.push(`[Turn] ${mut.sourceName ? `"${mut.sourceName}"` : 'An effect'} ends the turn${exiledNames.length ? ` — ${exiledNames.map(n => `"${n}"`).join(', ')} ${exiledNames.length > 1 ? 'are' : 'is'} exiled from the stack` : ''}.`);
+          turnEnded = true;
+          break;
+        }
         case 'EXILE_STACK_SPELLS': {
           const ids = new Set(mut.stackItemIds || []);
           const targets = (updated.stack || []).filter(item => ids.has(item.instanceId) && matchesCounterFilter(item, { any: true }));
@@ -8656,6 +8783,22 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       updated[graveKey] = [...(updated[graveKey] || []), restoreCastFace(resolvingCard)];
       logs.push(`"${resolvingCard.name}" resolves and moves to Graveyard.`);
     }
+  }
+
+  // EDHREC cluster 542 — "End the turn" (CR 723.1c–d): state-based actions
+  // are checked, then the game skips straight to the cleanup step
+  // (engine/cleanupStep.js), which moves on to the next turn unless a
+  // discard is the human's to choose or something triggers during it.
+  // An ability that triggered during the process waits on the stack in that
+  // cleanup step, where the active player receives priority (CR 723.2); the
+  // pass that empties it begins the cleanup again.
+  if (turnEnded) {
+    const checked = runStateBasedActions({ ...updated, currentPhase: 'cleanup', priorityPlayer: null, passedInSuccession: 0, logHistory: logs.splice(0, logs.length) },
+      { ...ctx, resolvingCard: null, forceStackTriggers: true });
+    const held = checked.stack.length || checked.pendingResolutionChoice || checked.pendingDiscardRequest || checked.pendingCardPick || checked.pendingZoneTarget;
+    const ended = held ? { ...checked, priorityPlayer: activeForPriority(checked) } : runCleanupStep(checked, ctx.tokensData ? { tokensData: ctx.tokensData } : {});
+    logs.push(...ended.logHistory);
+    updated = { ...ended, logHistory: [] };
   }
 
   // State-based: auras whose host left the battlefield follow it to the

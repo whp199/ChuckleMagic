@@ -37,7 +37,7 @@ import { effectiveTypeLine } from './replacements';
 import { hasKeyword, hasKeywordWithStatics } from '../services/rules';
 import { creatureTypeNames } from './creatureTypeEffects';
 // 2A — the positional turn clock the once-per-turn latch is keyed by.
-import { turnOrdinal, hasSeating, normalizeStep, extraTurnTag } from './phases';
+import { turnOrdinal, hasSeating, normalizeStep, extraTurnTag, isFirstUpkeep } from './phases';
 // 3D — the 'compiledAudience' resumer (plan §9.3): a parked CHOOSE_PLAYER
 // answers through it. `applyMutations` is reached ONLY when a parked choice
 // is answered — never at load — so the import closes a cycle (mutations →
@@ -86,6 +86,8 @@ const EVENT_PATTERNS = [
   [/^[Ww]hen (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?) has no [\w+/-]+ counters on it$/, 'noCounters'],
   // EDHREC cluster 445 — Darksteel Reactor: "has twenty or more charge counters on it".
   [/^[Ww]hen (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?) has (?:\d+|[a-z]+) or more [\w+/-]+ counters on it$/, 'counterThreshold'],
+  // EDHREC cluster 542 — The Millennium Calendar: "When there are 1,000 or more time counters on …".
+  [/^[Ww]hen there are (?:\d[\d,]*|[a-z]+) or more [\w+/-]+ counters on (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?)$/, 'counterThreshold'],
   // EDHREC cluster 501 — Endrek Sahr: "When you control seven or more Thrulls".
   [/^[Ww]hen you control (?:\d+|[a-z]+) or more [A-Z][a-z]+s$/, 'typeThreshold'],
   // EDHREC cluster 535 — "When you control no Islands" (Dandân): the state
@@ -143,6 +145,8 @@ const EVENT_PATTERNS = [
   [/^whenever you create one or more creature tokens$/i,'tokenCreated'],
   [/^whenever you (?:scry or surveil|scry|surveil)$/i,'lookedTop'],
   [/^whenever you proliferate$/i,'proliferated'],
+  // EDHREC cluster 542 — The Millennium Calendar's untap-step count (gameEngine.js tallies it).
+  [/^whenever you untap one or more permanents during your untap step$/i,'untapStepUntaps'],
   [/^whenever one or more \+1\/\+1 counters are put on this creature$/i,'countersPlaced'],
   // EDHREC cluster 141 — Simic Ascendancy: anyone's counters on your creatures.
   [/^whenever one or more \+1\/\+1 counters are put on a (?:creature|permanent) you control$/i,'countersPlaced'],
@@ -794,6 +798,9 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   if (ability.interveningIf.kind === 'yourMainPhase') return !!ctx.state && !!ctx.controller && ctx.state.activePlayer === ctx.controller &&
     ['main1', 'main2'].includes(normalizeStep(ctx.state.currentPhase));
   if (ability.interveningIf.kind === 'firstCombatOfTurn') return (ctx.state?.combatOrdinal || 1) === 1;
+  // EDHREC cluster 542 — Paradox Haze's "first upkeep each turn": the upkeep
+  // ordinal progressPhase keeps, so its own additional upkeep adds no third.
+  if (ability.interveningIf.kind === 'firstUpkeepOfTurn') return isFirstUpkeep(ctx.state);
   if (ability.interveningIf.kind === 'attackingMostLife') {
     const defender = ctx.defender ?? ctx.payload?.defender;
     if (!ctx.state || !defender) return false;
@@ -1088,6 +1095,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return !!want&&subjectController===controller&&(want==='scry or surveil'?['scry','surveil'].includes(mode):mode===want);
   }
   if(eventType==='proliferated')return /^whenever you proliferate$/i.test(ability.trigger||'')&&subjectController===controller;
+  // EDHREC cluster 542 — the untap step's count is its controller's own.
+  if(eventType==='untapStepUntaps')return /^whenever you untap one or more permanents during your untap step$/i.test(ability.trigger||'')&&subjectController===controller;
   if(['sacrificed','tokenCreated'].includes(eventType)){
     const compound=/^whenever you create or sacrifice a token$/i.test(ability.trigger);
     // EDHREC cluster 165 — Tergrid's sacrifice half ("an opponent sacrifices

@@ -34,7 +34,8 @@ import {attachedDamageAbilities} from './attachedDamageAbility';
 import {LANDWALK_KEYWORDS,conditionalCombatRestriction,defenderAttackRestriction,blockedByRestriction,blockPowerRestriction,opponentsBlockPowerLock} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
 import {damageTokenGrant} from './damageTokenShape';
-import {attachedActivatedGrantsOf,attachedGrantHostKind,classActivatedGrantOf,classGrantReaches} from './grantedActivations';
+import {attachedActivatedGrantsOf,attachedGrantHostKind,classActivatedGrantOf,classGrantReaches,classLoyaltyGrantsOf} from './grantedActivations';
+import {untapLimitServed} from './untapLimits';
 import {borrowedActivationsOf,borrowableLinesOf,anyColorCreatureActivationLine} from './borrowedActivations';
 import {cardsExiledBy} from './linkedExile';
 import {pairGrantSentence} from './soulbondGrant';
@@ -72,7 +73,7 @@ import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, landCountCastLockOf, castLimitClause, isPhyrexianSpell } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
 import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
-import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, commanderTriggerQuoteServed, compiledSpellTargetSpec, soleModalClause } from './abilities';
+import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, loyaltyQuoteServed, commanderTriggerQuoteServed, compiledSpellTargetSpec, soleModalClause } from './abilities';
 import { isAura, enchantScope } from './auras';
 import { commanderGrantQuotes, isTriggerQuote, commanderGrantView } from './commanderGrants';
 import { ENTERS_PREPARED_RE, isPrepareCard } from './prepare';
@@ -3359,6 +3360,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           if(host&&!host.phasedOut&&new RegExp(`\\b${attachedGrantHostKind(line)}\\b`,'i').test(effectiveTypeLine(host,out)))
             attachedActivatedGrantsOf(line).forEach((quote,q)=>stamp(source,host,quote,lineIndex*10+q,'attached'));
         }
+        // EDHREC cluster 542 — loyalty abilities granted to its controller's
+        // planeswalkers (Ichormoon Gauntlet), each stamped as a loyalty line.
+        const loyal=classLoyaltyGrantsOf(line);
+        if(loyal)for(const {card:target,side:targetSide} of everyone)
+          if(targetSide===side&&!target.phasedOut&&/\bplaneswalker\b/i.test(effectiveTypeLine(target,out)))
+            loyal.forEach((text,q)=>stamp(source,target,text,lineIndex*10+q,'classLoyalty'));
         const grant=classActivatedGrantOf(line);
         if(!grant)continue;
         for(const {card:target,side:targetSide} of everyone)
@@ -3618,6 +3625,22 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   for(const stripper of state?.hexproofStrippedBy||[])for(const side of opponentsOf(state,stripper))for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
     if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
     const rec=ensure(c.instanceId);rec.lostKeywords=[...new Set([...(rec.lostKeywords||[]),'hexproof','shroud'])];
+  }
+  // EDHREC cluster 542 — the rules of the additional combat in progress
+  // (`combatRules`, set as it begins and gone as it ends): "Only land
+  // creatures can attack during that combat phase" (Bumi, Unleashed) — every
+  // creature that is not a land can't attack.
+  if(state?.combatRules?.attackOnly==='landCreatures')for(const side of seatsOf(state))for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out))||/\bland\b/i.test(effectiveTypeLine(c,out)))continue;
+    const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||state.combatRules.source||'this combat';
+  }
+  // …and Illusionist's Gambit's two rules about the creatures it removed from
+  // combat: each attacks that combat if able, and none may attack its caster
+  // or the caster's planeswalkers.
+  if(state?.combatRules?.mustAttackIds?.length||state?.combatRules?.cantAttack?.ids?.length)for(const side of seatsOf(state))for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(c.phasedOut)continue;
+    if(state.combatRules.mustAttackIds?.includes(c.instanceId))ensure(c.instanceId).mustAttack=true;
+    if(state.combatRules.cantAttack?.ids?.includes(c.instanceId)){const rec=ensure(c.instanceId);rec.cantAttackSeats=[...new Set([...(rec.cantAttackSeats||[]),state.combatRules.cantAttack.seat])];}
   }
   // EDHREC cluster 177 — Orim's Chant kicked: "creatures can't attack this turn".
   if(state?.noAttacksThisTurn)for(const side of seatsOf(state))for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
@@ -5277,6 +5300,8 @@ export const attackTaxSources = (state, defendingSide, planeswalker=false) => [.
  * every cost reducer in the corpus. Measured, not assumed — Lightning Greaves,
  * Champion's Helm, Etherium Sculptor and Foundry Inspector were the proof.
  */
+// EDHREC cluster 542 — a line granting loyalty abilities to a class, each of which the compiler reads whole.
+const loyaltyGrantServed = (line) => { const lines = classLoyaltyGrantsOf(line); return !!lines && lines.every(text => loyaltyQuoteServed(text)); };
 const ATTACK_ALONE_CLAUSE = /^(?:this creature|~) can only attack alone\.?$/i;
 const LURE_STATIC_CLAUSE = /^all creatures able to block (?:this creature|~|enchanted creature|equipped creature|this creature or enchanted creature) do so\.?$/i;
 export const ownsStaticGrant = (card) => {
@@ -5289,6 +5314,8 @@ export const ownsStaticGrant = (card) => {
   // (Bootleggers' Stash, Zombie Master).
   if (String(card.rulesText || '').split('\n').some(line => attachedManaGrantOf(line.replace(/\([^)]*\)/g, '').trim()))) return true;
   if (String(card.rulesText || '').split('\n').some(line => { const g = classActivatedGrantOf(line); return !!g && activatedQuoteServed(g.quote); })) return true;
+  // EDHREC cluster 542 — a class grant of loyalty abilities that all read whole (Ichormoon Gauntlet).
+  if (String(card.rulesText || '').split('\n').some(loyaltyGrantServed)) return true;
   if(String(card.rulesText||'').split('\n').some(lifeWardGrantOf))return true;
   if(printedLines(card).some(lifeForManaLine))return true;
   if(printedLines(card).some(line=>borrowedActivationsOf(line,card)||anyColorCreatureActivationLine(line)))return true;
@@ -5855,6 +5882,10 @@ export const staticClauseServed = (card, sentence) => {
   if(onceFreeCastOf(s))return true;
   // EDHREC cluster 122 — Trouble in Pairs' skip, read where a turn begins.
   if(extraTurnSkipClause(s))return true;
+  // EDHREC cluster 542 — Ichormoon Gauntlet's loyalty abilities (stamped as granted activations).
+  if(loyaltyGrantServed(s))return true;
+  // …and the untap step's limits (Winter Orb, Winter Moon; engine/untapLimits.js, read by progressPhase).
+  if(untapLimitServed(s,card))return true;
   // …and Teferi, Master of Time's instant-speed loyalty (compiled timing, untap reset).
   if(instantLoyaltyClause(s))return true;
   // EDHREC cluster 124 — Silver-Fur Master's ninjutsu discount (abilities.js manaCostOf).

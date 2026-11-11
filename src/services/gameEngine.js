@@ -4,8 +4,9 @@ import { activeDrawReplacements, emptyLibraryDrawRequest, dredgeOptions, dredgeD
 import {backgroundPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
 import { manaRetentionFor } from '../engine/manaRetention';
-import {attemptUntap,collectUntapTriggers} from '../engine/untap';
+import {attemptUntap,collectUntapTriggers,noteUntapStepUntaps} from '../engine/untap';
 import { untapChoiceFor, beginUntapChoices } from '../engine/tappedHolds';
+import { untapLimitsInForce, inUntapLimitClass, applyUntapLimits } from '../engine/untapLimits';
 // Core MTG Commander Game State Engine
 
 // engine/ownership imports only the seats leaf, so this cannot cycle back
@@ -14,7 +15,7 @@ import { ownerOf, revertControlWhere } from '../engine/ownership';
 import {settleLinkedControl} from '../engine/linkedControl';
 // 0.4.0 W1: the turn structure lives in one place now. engine/phases imports
 // only the seats leaf, so this cannot cycle either.
-import { STEPS, COMBAT_STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal, nextTurnOf, extraTurnOf } from '../engine/phases';
+import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal, nextTurnOf, extraTurnOf, takePhaseGrants } from '../engine/phases';
 import { skipsOpponentsExtraTurns } from '../engine/extraTurnShape';
 import { activatesLoyaltyAtInstantSpeed } from '../engine/loyaltyTiming';
 // EDHREC cluster 336 — the statics map, computed only when an emblem could grant instant loyalty.
@@ -727,6 +728,8 @@ export const progressPhase = (state) => {
   let nextHasPlayedLandThisTurn = state.hasPlayedLandThisTurn;
   // EDHREC cluster 534 — the turn this call ends, for the untap step's day/night check.
   let endedTurn = null;
+  // EDHREC cluster 542 — does this call begin a turn (the wrap below)?
+  let turnBegins = false;
   const newLogs = [...state.logHistory];
   // Every seat at the table in turn order — eliminated seats included: their
   // zones still exist and the sweeps below must keep reaching them.
@@ -742,19 +745,21 @@ export const progressPhase = (state) => {
   // until it drains. "end" is always the queue's last entry, so the wrap
   // below runs only once the queue is empty; the additional end step keeps
   // its own count. A grant inside an additional combat queues behind it.
+  // EDHREC cluster 542 — and so do an additional beginning phase and an
+  // additional upkeep step (`extraPhases`), taken with it as their group
+  // ends, the most recently created first (engine/phases.js `takePhaseGrants`).
+  const leaving = normalizeStep(state.currentPhase === 'cleanup' ? 'end' : state.currentPhase);
   {
-    const leaving = normalizeStep(state.currentPhase === 'cleanup' ? 'end' : state.currentPhase);
-    const leavingGroup = leaving === 'main1' ? 'main1' : leaving === 'endCombat' ? 'combat' : leaving === 'main2' ? 'main2' : null;
-    let phaseQueue = [...(state.phaseQueue || [])];
-    const extraCombats = [...(state.extraCombats || [])];
-    const grantIndex = leavingGroup ? extraCombats.findIndex(g => g.after === leavingGroup) : -1;
-    if (grantIndex >= 0) {
-      const [grant] = extraCombats.splice(grantIndex, 1);
-      const owed = phaseQueue.length ? phaseQueue : phaseOrder.slice(currentIndex + 1);
-      // EDHREC cluster 301 — Full Throttle's two combats, back to back.
-      phaseQueue = [...Array.from({ length: grant.count || 1 }, () => COMBAT_STEPS).flat(), ...(grant.main ? ['main2'] : []), ...owed];
+    const taken = takePhaseGrants(state, leaving);
+    let phaseQueue = taken.phaseQueue;
+    if (taken.combat) {
+      const grant = taken.combat;
       updatedState.pendingCombatUntap = grant.untapAtCombat
         ? { filter: grant.untapAtCombat, controller: grant.controller, source: grant.source } : null;
+      // EDHREC cluster 542 — the rules that combat is played under (Bumi,
+      // Unleashed: only land creatures attack), in force from its beginning.
+      if (grant.rules) updatedState.pendingCombatRules = { ...grant.rules, source: grant.source || null };
+      else delete updatedState.pendingCombatRules;
       newLogs.push(`--- Additional combat phase${(grant.count || 1) > 1 ? 's' : ''}${grant.main ? ' and main phase' : ''}${grant.source ? ` ("${grant.source}")` : ''} ---`);
     }
     if (phaseQueue.length) {
@@ -762,7 +767,10 @@ export const progressPhase = (state) => {
       phaseQueue = phaseQueue.slice(1);
     }
     updatedState.phaseQueue = phaseQueue;
-    updatedState.extraCombats = extraCombats;
+    updatedState.extraCombats = taken.extraCombats;
+    if (taken.phases.length) {
+      if (taken.extraPhases.length) updatedState.extraPhases = taken.extraPhases; else delete updatedState.extraPhases;
+    }
   }
 
   // 0.7.19 — an additional end step (Y'shtola Rhul: "there is an additional
@@ -811,6 +819,7 @@ export const progressPhase = (state) => {
     // it, in the same round, and the turn order resumes after the chain's
     // slot seat once the queue drains (`upcomingTurn`).
     nextIndex = 0;
+    turnBegins = true;
     const upcoming = upcomingTurn(state);
     nextActivePlayer = upcoming.activePlayer;
     nextTurnNumber = upcoming.turnNumber;
@@ -965,6 +974,13 @@ export const progressPhase = (state) => {
     updatedState.phaseQueue = [];
     updatedState.combatOrdinal = 0;
     updatedState.pendingCombatUntap = null;
+    // EDHREC cluster 542 — nor about additional beginning phases and upkeep
+    // steps, or an additional combat's own rules.
+    delete updatedState.pendingCombatRules;
+    delete updatedState.combatRules;
+    delete updatedState.extraPhases;
+    delete updatedState.beginningOrdinal;
+    delete updatedState.upkeepOrdinal;
     // EDHREC cluster 301 — and the turn's untap riders (Full Throttle, All-Out Assault).
     if (updatedState.turnUntapRiders?.length) updatedState.turnUntapRiders = [];
     if (updatedState.blockLimits?.length) updatedState.blockLimits = [];
@@ -988,11 +1004,33 @@ export const progressPhase = (state) => {
   }
 
   if (phaseOrder[nextIndex] === 'draw' && skipsDrawStep(updatedState, nextActivePlayer)) {
-    nextIndex = phaseOrder.indexOf('main1');
+    // EDHREC cluster 542 — inside a queue of steps the skipped draw step
+    // gives way to the queue's next entry, not to a main phase it may not hold.
+    if (updatedState.phaseQueue?.length) {
+      nextIndex = phaseOrder.indexOf(updatedState.phaseQueue[0]);
+      updatedState.phaseQueue = updatedState.phaseQueue.slice(1);
+    } else nextIndex = phaseOrder.indexOf('main1');
     newLogs.push(`${labelFor(nextActivePlayer)} skips their draw step.`);
   }
   const nextPhaseName = phaseOrder[nextIndex];
-  newLogs.push(`${labelFor(nextActivePlayer)} entering ${nextPhaseName.toUpperCase()} Phase.`);
+  // EDHREC cluster 542 — an untap step the turn did not begin with opens an
+  // additional beginning phase (Sphinx of the Second Sun), and an upkeep step
+  // that follows anything but the turn's first untap step is an additional
+  // one (Paradox Haze, or that phase's own): both are counted from 2, which
+  // re-keys the step trigger latch (phases.js `phaseTriggerKey`) and answers
+  // "first upkeep each turn". Permanents untap and phase again, but the turn
+  // is not a new one: summoning sickness, the once-a-turn loyalty mark and
+  // "until your next turn" stay as they are (CR 302.6, 606.3, 500.7).
+  const additionalUntap = nextPhaseName === 'untap' && !turnBegins;
+  if (additionalUntap) {
+    updatedState.beginningOrdinal = (updatedState.beginningOrdinal || 1) + 1;
+    newLogs.push('--- Additional beginning phase ---');
+  }
+  if (nextPhaseName === 'upkeep' && !turnBegins && (leaving !== 'untap' || (updatedState.beginningOrdinal || 1) > 1)) {
+    updatedState.upkeepOrdinal = (updatedState.upkeepOrdinal || 1) + 1;
+    if (leaving !== 'untap') newLogs.push('--- Additional upkeep step ---');
+  }
+  newLogs.push(`${labelFor(nextActivePlayer)} entering ${nextPhaseName.toUpperCase()} Phase${additionalUntap || (nextPhaseName === 'upkeep' && leaving !== 'untap' && !turnBegins) ? ' (additional)' : ''}.`);
 
   // Reset combat flags when entering combat — at BEGIN COMBAT specifically.
   // 0.4.0 W1: this used to fire on entering the single `combat` phase. Now
@@ -1041,12 +1079,18 @@ export const progressPhase = (state) => {
       });
     });
   }
+  if (nextPhaseName === 'main2' && updatedState.combatRules) delete updatedState.combatRules;
   if (nextPhaseName === 'beginCombat') {
     // EDHREC cluster 61 — which combat of the turn this is (Karlach's "first
     // combat phase of the turn"; the once-per-step trigger latch), and the
     // untap an additional combat's grant asked for "at the beginning of that
     // combat" (Moraug, World at War), landed before the step's triggers.
     updatedState.combatOrdinal = (updatedState.combatOrdinal || 0) + 1;
+    // EDHREC cluster 542 — an additional combat's own rules begin with it and
+    // end with it (computeStatics reads `combatRules`).
+    if (updatedState.pendingCombatRules) updatedState.combatRules = updatedState.pendingCombatRules;
+    else delete updatedState.combatRules;
+    delete updatedState.pendingCombatRules;
     // EDHREC cluster 132 — Mirri's "this combat" block cap ends with it.
     if (updatedState.blockLimits?.length) updatedState.blockLimits = [];
     // EDHREC cluster 301 — "At the beginning of each combat this turn, untap
@@ -1089,7 +1133,7 @@ export const progressPhase = (state) => {
   // Moment): the extra turn's untap step does not happen — nothing untaps
   // and nothing phases in (CR 502.1) — though the turn is still a new turn
   // for summoning sickness and once-per-turn loyalty.
-  const skippedUntap = nextPhaseName === 'untap' && extraTurnOf(updatedState)?.skipUntap;
+  const skippedUntap = nextPhaseName === 'untap' && !additionalUntap && extraTurnOf(updatedState)?.skipUntap;
   if (skippedUntap) {
     // "Until your next turn" still ends: the turn has begun (0.8.4 S18).
     if (updatedState.playerProtection?.[nextActivePlayer]) {
@@ -1131,17 +1175,17 @@ export const progressPhase = (state) => {
     // phased out phases in BEFORE the untap below, so it untaps normally
     // (CR 702.26b). Both are read off `updatedState`, which the turn-wrap
     // block above has already filled for every zone it touched.
-    if (updatedState.playerProtection?.[nextActivePlayer]) {
+    if (!additionalUntap && updatedState.playerProtection?.[nextActivePlayer]) {
       updatedState = clearPlayerProtection(updatedState, nextActivePlayer);
       newLogs.push(`[Protection] ${labelFor(nextActivePlayer)}'s protection from everything ends — a new turn has begun.`);
     }
     // EDHREC cluster 273 — and a tax until that player's next turn (Summon: Yojimbo).
-    if ((updatedState.temporaryAttackTaxes || []).some(tax => tax.seat === nextActivePlayer)) {
+    if (!additionalUntap && (updatedState.temporaryAttackTaxes || []).some(tax => tax.seat === nextActivePlayer)) {
       updatedState = { ...updatedState, temporaryAttackTaxes: updatedState.temporaryAttackTaxes.filter(tax => tax.seat !== nextActivePlayer) };
       newLogs.push(`[Attack tax] ${labelFor(nextActivePlayer)}'s attack tax ends — a new turn has begun.`);
     }
     // EDHREC cluster 328 — and a spell tax until that player's next turn (Elspeth Conquers Death II).
-    if ((updatedState.temporarySpellTaxes || []).some(tax => tax.seat === nextActivePlayer)) {
+    if (!additionalUntap && (updatedState.temporarySpellTaxes || []).some(tax => tax.seat === nextActivePlayer)) {
       updatedState = { ...updatedState, temporarySpellTaxes: updatedState.temporarySpellTaxes.filter(tax => tax.seat !== nextActivePlayer) };
       newLogs.push(`[Spell tax] ${labelFor(nextActivePlayer)}'s spell tax ends — a new turn has begun.`);
     }
@@ -1193,8 +1237,19 @@ export const progressPhase = (state) => {
     // something ("for as long as this artifact remains tapped"); the human is
     // asked, after the rest has untapped, where something depends on it.
     const untapQuestions = [];
+    // EDHREC cluster 542 — the step's limits ("Players can't untap more than
+    // one land during their untap steps", Winter Orb while it is untapped;
+    // Winter Moon's nonbasic lands), read before anything untaps. What a
+    // limit covers of the active player's waits in a pool, and the player
+    // keeps the limit's number of it once the rest has untapped
+    // (engine/untapLimits.js): an engine seat by worth, a human by answer.
+    const untapLimits = untapLimitsInForce(updatedState, c => !hasLostAllAbilities(untapStatics, c));
+    const limitPool = [], limitTypeLines = {};
+    delete updatedState.untapStepUntaps;
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => {
-      const common = {
+      // EDHREC cluster 542 — an additional beginning phase's untap step is
+      // not a new turn: sickness and the loyalty mark stay.
+      const common = additionalUntap ? { floatingFrom: undefined } : {
         summoningSickness: false, // Remove sickness on untap
         floatingFrom: undefined,  // stale pre-float dies with the untap
         // A planeswalker may use one loyalty ability per turn (0.3.0 R5)
@@ -1220,13 +1275,24 @@ export const progressPhase = (state) => {
       if (card.tapped && untapStatics?.get?.(card.instanceId)?.doesntUntap) return { ...card, ...common };
       if (card.tapped && untapLocked(card)) return { ...card, ...common };
       const choice = hasLostAllAbilities(untapStatics, card) ? null : untapChoiceFor(updatedState, nextActivePlayer, card);
-      if (choice === 'ask' && !updatedState.pendingResolutionChoice) { untapQuestions.push(card.instanceId); return { ...card, ...common }; }
-      if (choice) {
+      const limited = card.tapped && untapLimits.length > 0 && untapLimits.some(l => inUntapLimitClass(l.cls, effectiveTypeLine(card, untapStatics)));
+      if (choice === 'ask' && !limited && !updatedState.pendingResolutionChoice) { untapQuestions.push(card.instanceId); return { ...card, ...common }; }
+      if (choice && !(choice === 'ask' && limited)) {
         newLogs.push(`[Untap] ${labelFor(nextActivePlayer)} chooses not to untap "${card.name}".`);
+        return { ...card, ...common };
+      }
+      if (limited) {
+        limitPool.push(card.instanceId);
+        limitTypeLines[card.instanceId] = effectiveTypeLine(card, untapStatics);
         return { ...card, ...common };
       }
       return { ...attemptUntap(card, newLogs), ...common };
     });
+    if (limitPool.length) {
+      const limitedState = applyUntapLimits({ ...updatedState, logHistory: [] }, nextActivePlayer, untapLimits, limitPool, limitTypeLines, untapQuestions);
+      newLogs.push(...(limitedState.logHistory || []));
+      updatedState = { ...limitedState, logHistory: updatedState.logHistory };
+    }
     if (untapQuestions.length) updatedState = beginUntapChoices(updatedState, nextActivePlayer, untapQuestions);
     // 0.8.0 S7 — "Untap this artifact during each other player's untap step"
     // (Bender's Waterskin): every OTHER live seat's field, at this seat's
@@ -1255,7 +1321,7 @@ export const progressPhase = (state) => {
     // player's turn (Teferi, Master of Time) gets its once-per-turn mark back
     // at EVERY untap step, so it may activate once in each player's turn.
     const loyaltyMap = instantLoyaltyStatics(updatedState);
-    seats.filter(seat => seat !== nextActivePlayer).forEach(seat => {
+    seats.filter(seat => seat !== nextActivePlayer && !additionalUntap).forEach(seat => {
       const key = zoneKey(seat, 'Battlefield');
       // EDHREC cluster 336 — or one an emblem lets activate at instant speed (statics `instantLoyalty`).
       updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
@@ -1263,6 +1329,13 @@ export const progressPhase = (state) => {
     });
     const untapTriggers=collectUntapTriggers(beforeUntap,updatedState,c=>!hasLostAllAbilities(computeStatics(updatedState),c));
     if (untapTriggers.length) updatedState.pendingUntapTriggers=[...(updatedState.pendingUntapTriggers||[]),...untapTriggers];
+    // EDHREC cluster 542 — how many permanents the active player untapped
+    // this step (The Millennium Calendar's trigger waits for upkeep with it).
+    {
+      const now = new Map((updatedState[fieldKey] || []).map(c => [c.instanceId, c]));
+      const count = (beforeUntap[fieldKey] || []).filter(c => c.tapped && !c.phasedOut && now.get(c.instanceId) && !now.get(c.instanceId).tapped && !now.get(c.instanceId).phasedOut).length;
+      updatedState = noteUntapStepUntaps(updatedState, nextActivePlayer, count);
+    }
 
     // Reset active player's mana pool — EDHREC cluster 146: but for what
     // its retention keeps (Ashling's red, Upwelling's all).

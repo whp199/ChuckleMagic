@@ -37,6 +37,9 @@ export const COMBAT_STEPS = [
   'endCombat'
 ];
 
+/** The beginning phase's steps (CR 501.1). */
+export const BEGINNING_STEPS = ['untap', 'upkeep', 'draw'];
+
 /**
  * The pre-0.4.0 name for the whole of combat.
  *
@@ -247,7 +250,102 @@ export const phaseTriggerKey = state =>
     normalizeStep(state?.currentPhase) === 'end' && (state?.endStepOrdinal || 1) > 1 ? `:${state.endStepOrdinal}` : ''}${
     // EDHREC cluster 61 — an additional combat phase (and the main phase that
     // follows it) is a new step: its beginning-of-combat triggers fire again.
-    (COMBAT_STEPS.includes(normalizeStep(state?.currentPhase)) || normalizeStep(state?.currentPhase) === 'main2') && (state?.combatOrdinal || 1) > 1 ? `:c${state.combatOrdinal}` : ''}`;
+    (COMBAT_STEPS.includes(normalizeStep(state?.currentPhase)) || normalizeStep(state?.currentPhase) === 'main2') && (state?.combatOrdinal || 1) > 1 ? `:c${state.combatOrdinal}` : ''}${
+    // EDHREC cluster 542 — and so is a step of an additional beginning phase,
+    // or an additional upkeep step: its "at the beginning of" triggers fire again.
+    additionalStepTag(state)}`;
+
+// ---------------------------------------------------------------------------
+// EDHREC cluster 542 — additional beginning phases and upkeep steps (CR 500.8,
+// 500.9): "there is an additional beginning phase after this phase" (Sphinx
+// of the Second Sun, Shadow of the Second Sun) and "that player gets an
+// additional upkeep step after this step" (Paradox Haze). A grant
+// (`state.extraPhases`, the ADD_PHASE applier) names the phase GROUP or the
+// step it follows, exactly as an additional combat's does; as that group
+// ends, `progressPhase` lays its steps at the head of the turn's queue of
+// steps (`phaseQueue`), the most recently created first.
+//
+// `beginningOrdinal` counts the turn's beginning phases and `upkeepOrdinal`
+// its upkeep steps, from 2 — both are absent in a turn that has had one of
+// each, so an ordinary turn's state and keys read exactly as they did.
+// ---------------------------------------------------------------------------
+/** '' in a step the turn has had once; `:b<n>` in an additional beginning phase's steps, `:u<n>` in an upkeep step after the first. */
+export const additionalStepTag = (state) => {
+  const step = normalizeStep(state?.currentPhase);
+  if (!BEGINNING_STEPS.includes(step)) return '';
+  return `${(state?.beginningOrdinal || 1) > 1 ? `:b${state.beginningOrdinal}` : ''}${step === 'upkeep' && (state?.upkeepOrdinal || 1) > 1 ? `:u${state.upkeepOrdinal}` : ''}`;
+};
+
+/** Is this upkeep the first of its turn ("first upkeep each turn")? */
+export const isFirstUpkeep = (state) => (state?.upkeepOrdinal || 1) === 1;
+
+/**
+ * The additional phase or step in progress, for the ribbon: 'beginning' in a
+ * step of an additional beginning phase, 'upkeep' in an additional upkeep
+ * step of the turn's own beginning phase, else null.
+ */
+export const additionalPhaseOf = (state) => {
+  const step = normalizeStep(state?.currentPhase);
+  if (!BEGINNING_STEPS.includes(step)) return null;
+  if ((state?.beginningOrdinal || 1) > 1) return 'beginning';
+  return step === 'upkeep' && (state?.upkeepOrdinal || 1) > 1 ? 'upkeep' : null;
+};
+
+/**
+ * The grants taken as the step `leavingStep` ends, and the queue of steps the
+ * turn holds once they are laid out:
+ * `{ phaseQueue, extraCombats, extraPhases, combat, phases }`.
+ *
+ * EDHREC cluster 61 — an additional combat's grant names the phase GROUP it
+ * follows; the first one waiting after the group that is ending is taken,
+ * its combat (or combats, cluster 301) and its additional main phase laid
+ * ahead of whatever the turn still owed. Cluster 542 — every additional
+ * beginning phase and upkeep step waiting after that group (or after the
+ * upkeep step) is taken with it, the most recently created first (CR 500.8):
+ * a grant that found the combat's already waiting was created after it and
+ * comes before it, the others behind. "end" stays the queue's last entry.
+ */
+export const takePhaseGrants = (state, leavingStep) => {
+  const leaving = normalizeStep(leavingStep === 'cleanup' ? 'end' : leavingStep);
+  const group = leaving === 'main1' ? 'main1' : leaving === 'endCombat' ? 'combat' : leaving === 'main2' ? 'main2' : leaving === 'upkeep' ? 'upkeep' : null;
+  let phaseQueue = [...(state?.phaseQueue || [])];
+  const extraCombats = [...(state?.extraCombats || [])];
+  const waiting = state?.extraPhases || [];
+  const combatIndex = group ? extraCombats.findIndex(g => g.after === group) : -1;
+  const combat = combatIndex >= 0 ? extraCombats.splice(combatIndex, 1)[0] : null;
+  const phases = group ? waiting.filter(g => g.after === group) : [];
+  if (combat || phases.length) {
+    const owed = phaseQueue.length ? phaseQueue : STEPS.slice(stepIndex(leaving) + 1);
+    const stepsOf = g => g.phase === 'upkeep' ? ['upkeep'] : BEGINNING_STEPS;
+    // EDHREC cluster 301 — Full Throttle's two combats, back to back.
+    const combatSteps = combat ? [...Array.from({ length: combat.count || 1 }, () => COMBAT_STEPS).flat(), ...(combat.main ? ['main2'] : [])] : [];
+    const newer = phases.filter(g => combat && g.olderCombats > 0).reverse();
+    const older = phases.filter(g => !(combat && g.olderCombats > 0)).reverse();
+    phaseQueue = [...newer.flatMap(stepsOf), ...combatSteps, ...older.flatMap(stepsOf), ...owed];
+  }
+  return { phaseQueue, extraCombats, extraPhases: phases.length ? waiting.filter(g => !phases.includes(g)) : waiting, combat, phases };
+};
+
+/**
+ * The steps the turn still holds after the one in progress, in order — the
+ * printed turn, with every additional phase and step already granted where
+ * `progressPhase` will take it. What the ribbon offers and a jump walks.
+ */
+export const stepsAhead = (state) => {
+  const out = [];
+  let step = normalizeStep(state?.currentPhase === 'cleanup' ? 'end' : state?.currentPhase);
+  if (stepIndex(step) < 0) return out;
+  let rest = { phaseQueue: state?.phaseQueue, extraCombats: state?.extraCombats, extraPhases: state?.extraPhases };
+  while (out.length < 128) {
+    rest = takePhaseGrants(rest, step);
+    const next = rest.phaseQueue.length ? rest.phaseQueue[0] : nextStep(step);
+    if (!next) break;
+    rest = { ...rest, phaseQueue: rest.phaseQueue.slice(1) };
+    out.push(next);
+    step = next;
+  }
+  return out;
+};
 
 // ---------------------------------------------------------------------------
 // 0.6.2 G1 — turn windows for impulse exile.

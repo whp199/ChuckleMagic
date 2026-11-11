@@ -824,6 +824,14 @@ const abilityValue = (ability,state,source) => {
   if (ability.kind === 'loyalty' && kinds.some(k => WANTED.has(k))) {
     return (ability.costs[0]?.amount ?? 0) >= 0 ? 7 : 6;
   }
+  // EDHREC cluster 542 — the loyalty abilities Ichormoon Gauntlet grants: the
+  // extra turn as soon as the loyalty floor allows it, and the free
+  // proliferate — a counter on each of the seat's planeswalkers at least —
+  // when the walker's own abilities offer nothing above.
+  if (ability.kind === 'loyalty' && ability.activationGrant?.kind === 'classLoyalty') {
+    if (kinds.includes('extraTurn')) return 8;
+    if (kinds.includes('proliferate')) return 5;
+  }
   // EDHREC cluster 533 — Yenna, Redtooth Regent taps for her copy: after the
   // seat's own combat (pickAbility aims it at its best enchantment, or holds it).
   if ((ability.effects || []).some(e => e.kind === 'tokenCopyOfTarget' && e.uniqueName))

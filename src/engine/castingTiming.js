@@ -4,7 +4,7 @@ import {combatDeclarationProblem} from './declarationWindow';
 import { computeStatics, hasLostAllAbilities, castForbiddenBySource } from './statics';
 import { labelFor } from './seats';
 import { zoneKey, liveSeats, opponentsOf } from './seats';
-import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST} from './frenzyShape';
+import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,DECLARE_BLOCKERS_CAST_TIMING} from './frenzyShape';
 import {normalizeStep,isCombatStep} from './phases';
 import {printedFlashCost} from './flashCost';
 import {resolutionCastAllowed} from './resolutionCastPermission';
@@ -57,6 +57,10 @@ export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
   if(!isCombatStep(normalizeStep(state.currentPhase))||(side&&(state.activePlayer===side)!==own))
    return `Cast this spell only during combat on ${own?'your':"an opponent's"} turn.`;
  }
+ // EDHREC cluster 542 — Illusionist's Gambit: the declare blockers step of an opponent's turn.
+ if(state?.currentPhase&&String(card?.rulesText||'').split('\n').some(line=>DECLARE_BLOCKERS_CAST_TIMING.test(line.trim()))&&
+  (normalizeStep(state.currentPhase)!=='declareBlockers'||(side&&state.activePlayer===side)))
+  return "Cast this spell only during the declare blockers step on an opponent's turn.";
  // EDHREC cluster 382 — Berserk: any step of the turn before its combat damage step.
  if(state?.currentPhase&&String(card?.rulesText||'').split('\n').some(line=>BEFORE_COMBAT_DAMAGE_TIMING.test(line.trim()))&&
   !['untap','upkeep','draw','main1','beginCombat','declareAttackers','declareBlockers'].includes(normalizeStep(state.currentPhase)))

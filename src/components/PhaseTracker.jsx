@@ -100,6 +100,12 @@ export default function PhaseTracker({
   turnNumber,
   // EDHREC cluster 122 — the turn in progress is an extra turn.
   extraTurn = false,
+  // EDHREC cluster 542 — 'beginning' in an additional beginning phase's
+  // steps, 'upkeep' in an additional upkeep step, else null; and the ribbon
+  // groups the turn still holds ahead of the step in progress (null: the
+  // printed order), which an additional phase or combat rearranges.
+  additionalPhase = null,
+  aheadGroups = null,
   // EDHREC cluster 534 — 'day' or 'night' once the game has one (CR 730).
   dayNight = null,
   onNextPhase,
@@ -269,7 +275,7 @@ export default function PhaseTracker({
               every lane under the pointer. */}
           <div data-cm-turn-line="1" style={{ whiteSpace: 'nowrap' }}>
             <span style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
-              Turn {turnNumber}{extraTurn ? ' · Extra turn' : ''}
+              Turn {turnNumber}{extraTurn ? ' · Extra turn' : ''}{additionalPhase === 'beginning' ? ' · Extra beginning phase' : additionalPhase === 'upkeep' ? ' · Extra upkeep' : ''}
             </span>
             {/* EDHREC cluster 534 — day or night: public information, shown
                 from the moment the game has one (it starts with neither). */}
@@ -342,8 +348,11 @@ export default function PhaseTracker({
         <div className="phase-ribbon" style={ribbonVars}>
           {PHASES.map((p, idx) => {
             const isActive = idx === currentIndex;
-            const isDone = idx < currentIndex;
-            const isFuture = idx > currentIndex;
+            // EDHREC cluster 542 — a chip is ahead when the turn still holds
+            // one of its steps: after an additional phase is granted, that
+            // can be a chip the ribbon prints before the one in progress.
+            const isFuture = !isActive && (aheadGroups ? aheadGroups.includes(p.key) : idx > currentIndex);
+            const isDone = !isActive && !isFuture && (aheadGroups ? true : idx < currentIndex);
             const clickable = canControl && isFuture && onJumpToPhase;
             // 0.51.0 — the steps under this chip a stop can be set on, and
             // which of them are set in the row for THIS turn: yours on your
