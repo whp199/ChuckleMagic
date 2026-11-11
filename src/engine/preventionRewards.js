@@ -31,6 +31,9 @@ export const preventionRewardMutations = (state, reward) => {
   if (r.kind === 'selfMill')
     return live(reward.controller) ? [{ type: 'MILL', controller: reward.controller, amount: n * (Number(r.factor) || 1) }] : [];
   if (r.kind === 'redirect') {
+    // EDHREC cluster 536 — a redirection to a player (Vassal's Duty, Zhalfirin
+    // Crusader's "any target"): the damage dealt to them, from the same source.
+    if (r.seat) return live(r.seat) ? [{ type: 'CHANGE_LIFE', target: r.seat, amount: -n, isDamage: true, ...(e.sourceCard ? { sourceCard: e.sourceCard } : {}), sourceSide: e.sourceSide }] : [];
     const host = findPermanent(state, r.cardId)?.card;
     if (!host || host.phasedOut || (r.enteredAt != null && (host.enteredAt ?? null) !== r.enteredAt)) return [];
     return [{ type: 'DAMAGE_CREATURE', cardId: host.instanceId, amount: n, sourceName: e.sourceName || reward.source,

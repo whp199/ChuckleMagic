@@ -127,7 +127,10 @@ const probeStateFor = (ability, baseState, source = null) => {
   // EDHREC cluster 172 — and "Tap enchanted creature" (Freed from the Real),
   // on the creature the Aura is on.
   // EDHREC cluster 251 — and "Exile enchanted creature" (Cooped Up).
-  if (source && (ability?.effects || []).some(e => e.kind === 'tapHost' || e.kind === 'exileHost')) baseState = {
+  // EDHREC cluster 536 — and "Regenerate enchanted creature" (Blessing of
+  // Leeches), "Prevent the next 1 damage that would be dealt to enchanted
+  // creature this turn" (Fylgja), and Ward of Piety's redirection from it.
+  if (source && (ability?.effects || []).some(e => e.kind === 'tapHost' || e.kind === 'exileHost' || e.kind === 'regenerateHost' || (e.kind === 'combatShield' && e.host) || (e.kind === 'redirectShield' && e.from === 'host'))) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield, { ...source, attachedTo: 'probe_c1' }]
   };
   // EDHREC cluster 237 — "suspect enchanted creature" reads the Aura's host,

@@ -202,7 +202,7 @@ import { fixedTargetLegal } from './fixedTargets';
 import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
 import { resolvePerOpponentGraveyard } from './perOpponentGraveyard';
 import { resolveChosenSourceShield } from './chosenSourceShield';
-import { soleChosenSourceShield } from './abilities';
+import { soleChosenSourceShield, anyTargetShieldSpec } from './abilities';
 import { exileHandMutations } from './emerge';
 import { modalRecordLegal } from './modalTargets';
 import { fixedSpellTargetSpec, compileAbilities, sharedTypeGrantSpec } from './abilities';
@@ -2746,6 +2746,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if(answers.length&&!mutations.length)return declineWith(`"${card.name}" has no legal damage targets and does not resolve.`);
     const rest=spellDivision?.rest?.length?toMutations({effects:spellDivision.rest},{controller,sourceCard:card,state}):[];
     return {handled:true,state:applyMutations(popStack(state),[...mutations,...rest],controller,{...ctx,resolvingCard:card,simultaneousDamage:true})};
+  }
+  // EDHREC cluster 536 — a shield aimed at any target by an ability or a
+  // trigger (Barrenton Medic, Dawnfluke): the creature, planeswalker or
+  // player it was aimed at takes the shield while the any-target zone still
+  // offers it — the same object as when it was chosen (CR 608.2b).
+  if((card.isAbility||card.isTrigger)&&anyTargetShieldSpec(zoneAbility)){
+    const source=card.originalCard||card,target=findPermanent(state,item.targetCardId);
+    if(!zoneTargetLegal(state,anyTargetShieldSpec(zoneAbility,source),controller,item.targetCardId)||target&&Object.hasOwn(item,'targetEnteredAt')&&
+      (target.card.enteredAt??null)!==item.targetEnteredAt)return declineWith(`[Fizzle] "${card.name}" resolves with no legal targets and does nothing.`);
+    const popped=popStack(state);
+    return {handled:true,state:applyMutations({...popped,logHistory:[...popped.logHistory,`[${card.isTrigger?'Trigger':'Ability'}] "${source.name}": ${zoneAbility.effectText||zoneAbility.raw}`]},
+      toMutations(zoneAbility,{controller,sourceCard:source,targetId:item.targetCardId,state,costPaid:item.costPaid||null}),controller,{...ctx,resolvingCard:card})};
   }
   if(card.isAbility&&item.announcedDamageTarget||card.isTrigger&&item.zoneTargetAnnounced&&triggeredFlatDamageTargetSpec(zoneAbility)||
     !card.isAbility&&!card.isTrigger&&item.targetCardId&&compiledSpellTargetSpec(card)?.spellDamageTarget){

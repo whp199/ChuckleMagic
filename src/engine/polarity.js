@@ -105,8 +105,14 @@ export const atomPolarity = (e) => {
     case 'doublePower':
       return POLARITY.GIFT;
     // EDHREC cluster 525 — a shield on damage dealt TO the target (Eiganjo Castle).
+    // EDHREC cluster 536 — and a shield read as printed: damage dealt TO its
+    // target is a gift, damage dealt BY it a harm (engine/shieldShape.js).
     case 'combatShield':
-      return e.scope === 'toObject' ? POLARITY.GIFT : POLARITY.UNKNOWN;
+      return e.scope === 'toObject' || e.aim === 'to' ? POLARITY.GIFT : e.aim === 'by' ? POLARITY.HARM : POLARITY.UNKNOWN;
+    // EDHREC cluster 536 — a redirection: the target it takes damage FROM is
+    // spared, the target the damage is dealt TO instead is harmed.
+    case 'redirectShield':
+      return e.from === 'target' ? POLARITY.GIFT : POLARITY.HARM;
     case 'damage':
       return POLARITY.HARM;
     // Rite of Replication's copy belongs to the CASTER, so the best aim is the

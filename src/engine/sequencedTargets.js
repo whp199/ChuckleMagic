@@ -44,6 +44,7 @@ import { sequencedTargetSpecs, triggerTargetSpec, soleFight, resolveXAmount, sac
 // one classifier that already answers it for the modal cast path. Imports
 // only `./seats`, so there is no cycle back into this module.
 import { aimSeats, aimedPolarity, POLARITY } from './polarity';
+import { protectionAim, doomOf } from './shieldAim';
 
 const isCreature = (c) => /\bcreature\b/i.test(String(c?.typeLine || ''));
 const isArtifact = (c) => /\bartifact\b/i.test(String(c?.typeLine || ''));
@@ -480,6 +481,8 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
   }
   if(zoneSpec?.zone==='damageTargets'){
     const candidates=zoneTargetCandidates(state,{...zoneSpec,sourceCard:source},seat);
+    // EDHREC cluster 536 — a shield on any target: what is about to die, else the seat's own face.
+    if(zoneSpec.shieldTarget){const kept=protectionAim(state,seat,candidates);return kept?{targetCardId:kept.instanceId}:null;}
     const pick=candidates.find(c=>c.isPlayerTarget&&c.instanceId!==seat)||candidates.find(c=>c.owner!==seat)||candidates[0];
     return pick?{targetCardId:pick.instanceId}:null;
   }
@@ -497,6 +500,11 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     .filter(({card}) => !['equip','reconfigure'].includes(ability.keyword) || canAttachEquipment(source,card,statics))
     .filter(({ card, seat: at }) => eligible.includes(at) && aiMayAim(card, at, seat, statics));
   if (pool.length === 0) return null;
+  // EDHREC cluster 536 — protection (a regeneration, a shield on damage dealt
+  // to its target) goes on the seat's creature that is about to die, when one is.
+  { const guard = (ability?.effects || []).find(e => e.target && (e.kind === 'regenerateTarget' || (e.kind === 'combatShield' && (e.scope === 'toObject' || e.aim === 'to'))));
+    const doomed = guard ? protectionAim(state, seat, pool.filter(x => x.seat === seat).map(x => ({ ...x.card, owner: seat })), { regenerating: guard.kind === 'regenerateTarget' }) : null;
+    if (doomed && doomOf(state, seat, doomed, statics)) return { targetCardId: doomed.instanceId }; }
   // EDHREC cluster 146 — an ability that may double its target's +1/+1
   // counters (Scythecat Cub's second landfall) grows the creature carrying the most.
   const doubles = [...(ability?.nthResolution || []), ...(ability?.nthBranches || [])].some(b => (b.effects || []).some(e => e.kind === 'doubleCounters' && e.scope === 'thatTarget'));

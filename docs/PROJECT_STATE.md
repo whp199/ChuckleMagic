@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.93.1: cluster 536 — Prevented, redirected,
+regenerated (2026-11-11).** [The milestone](milestones/edhrec-shields-536.md):
+One hundred and eighty-five cards now prevent, redirect or regenerate as
+printed: shields for the turn and standing ones, the next few damage kept off
+any target, damage sent to another creature instead, and a second life for the
+creature an Aura or Equipment is on. Top 3,000 unchanged; top 5,000 unchanged.
+18,556 passing tests plus one expected failure across 1,098 files; the browser
+drive and a four-seat Practice game (107 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 537.
+
 **Development checkpoint after 0.93.1: cluster 535 — Kept tapped, and who may
 block (2026-11-11).** [The milestone](milestones/edhrec-restrictions-535.md):
 A hundred and seventy-one cards now play their printed untap choice or combat

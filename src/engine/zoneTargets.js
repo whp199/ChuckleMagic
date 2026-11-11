@@ -16,7 +16,7 @@ import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
 import { spellDivisionShape,spellDivisionAmount } from './abilities';
-import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec,chosenManaPlayerSpec,offeredDrawPlayerSpec,searchPlayerSpec,soleTargetPlayersEach } from './abilities';
+import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec,chosenManaPlayerSpec,offeredDrawPlayerSpec,searchPlayerSpec,soleTargetPlayersEach,anyTargetShieldSpec } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,dividedCountersShape,lockDamageDivision,validDamageDivision} from './damageDivision';
@@ -31,6 +31,7 @@ import { perOpponentTargetsOk, onePerController, perOpponentRefs } from './fixed
 import { graveyardTypeOk } from './perOpponentGraveyard';
 import { spellManaValue } from './delayedMana';
 import { putIntoGraveyardThisTurn } from './graveyardArrivalLedger';
+import { protectionAim } from './shieldAim';
 
 // EDHREC cluster 63 — mentor (Legion Warboss): "put a +1/+1 counter on target
 // attacking creature with lesser power", the power compared as it stands.
@@ -323,6 +324,8 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   opponentSequenceTargetSpec(ability) ||
   revealedHandTargetSpec(ability) ||
   activatedDamageTargetSpec(ability,sourceCard) ||
+  // EDHREC cluster 536 — a trigger's shield on any target (Dawnfluke), aimed as it goes on the stack.
+  (ability?.kind==='triggered'&&anyTargetShieldSpec(ability,sourceCard)?{...anyTargetShieldSpec(ability,sourceCard),entryIdentity:true}:null) ||
   (linkedControlShape(ability)?{zone:'battlefield',opponentOnly:true,sourceCard,hint:`opponent's ${linkedControlShape(ability).creatureType} or ${linkedControlShape(ability).cardType}`,
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||
       creatureTypeNames(card,statics).includes(linkedControlShape(ability).creatureType)}:null) ||
@@ -624,7 +627,8 @@ export const announceZoneTargets = state => {
       // are aimed at the opposition only (Drakuseth's other two).
       // EDHREC cluster 413 — and a division's: never the seat's own beyond what it must choose.
       // EDHREC cluster 529 — under a total mana value cap, from any graveyard.
-      const picks=Number.isFinite(spec.totalManaValueMax)?fitTotalManaValue(spec,ordered)
+      // EDHREC cluster 536 — a shield on any target: what is about to die, else the seat's own face.
+      const picks=spec.shieldTarget?[protectionAim(state,item.controller,candidates)].filter(Boolean):Number.isFinite(spec.totalManaValueMax)?fitTotalManaValue(spec,ordered)
         :(spec.perOpponent?onePerController(aimed):aimed).slice(0,spec.max??1).filter((c,i)=>!(spec.amounts||spec.dividedDamage!==undefined&&!spec.dividedCounters)||i<(spec.min??1)||c.owner!==item.controller);
       // EDHREC cluster 110 — counters go to ONE creature, the seat's most
       // valuable other one (the ranking above), every counter on it.

@@ -31,6 +31,7 @@ import { phaseInFor } from '../engine/phasing';
 import { untapDayNight } from '../engine/dayNight';
 import { computeStatics, hasLostAllAbilities, skipsDrawStep, expireCastLocks, effectiveStats } from '../engine/statics';
 import { effectiveTypeLine, KEEPS_DAMAGE_LINE } from '../engine/replacements';
+import { lastingPreventions } from '../engine/combatPrevention';
 import { cardColors } from '../engine/colors';
 import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapsAllColorsOf, untapLockClassOf } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
@@ -701,7 +702,9 @@ export const clearCleanupEffects = (state) => {
   updatedState.uncounterableThisTurn={};
   updatedState.tokenMultipliersThisTurn={};
   updatedState.nextSpellImprovise={};
-  delete updatedState.combatPreventionEffects;
+  // EDHREC cluster 536 — but for a shield made "until your next turn".
+  { const lasting=lastingPreventions(updatedState.combatPreventionEffects,nextActivePlayer);
+    if(lasting.length)updatedState.combatPreventionEffects=lasting;else delete updatedState.combatPreventionEffects; }
   delete updatedState.temporaryManaBonuses;
   seats.forEach(seat=>{
     updatedState[zoneKey(seat,'ManaPool')]=emptyManaAtBoundary(updatedState[zoneKey(seat,'ManaPool')],turnOrdinal(nextClock),manaRetentionFor(updatedState,seat));
@@ -849,7 +852,9 @@ export const progressPhase = (state) => {
     updatedState.flashThisTurn = {};
     // EDHREC cluster 132 — Teferi's "until your next turn" ends as that turn begins.
     if (updatedState.flashUntilNextTurn?.length) updatedState.flashUntilNextTurn = updatedState.flashUntilNextTurn.filter(g => g.seat !== nextActivePlayer);
-    delete updatedState.combatPreventionEffects;
+    // EDHREC cluster 536 — but for a shield made "until your next turn".
+    { const lasting = lastingPreventions(updatedState.combatPreventionEffects, nextActivePlayer);
+      if (lasting.length) updatedState.combatPreventionEffects = lasting; else delete updatedState.combatPreventionEffects; }
     updatedState.castLockThisTurn = [];
     delete updatedState.noAttacksThisTurn;
     delete updatedState.hexproofStrippedBy;

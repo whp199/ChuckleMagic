@@ -80,6 +80,7 @@ import { compiledSpellTargetSpec, compiledSpellEffects, survivorWipeShape } from
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
 import { aiPolicyTargetsFor, aiSingleTargetFor, playersEachPicks, aiFightPair } from '../engine/sequencedTargets';
+import { protectionAim } from '../engine/shieldAim';
 // EDHREC — the fight spell and the target-power sweep policies (engine/fight.js).
 import { aiFightSpellTargets, aiPowerSweepTarget } from '../engine/fight';
 import { imprintedCards } from '../engine/imprintHand';
@@ -1478,6 +1479,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         thoughts.push(`Holding ${card.name} for a creature about to die.`);
         continue;
       }
+      // EDHREC cluster 536 — an instant that is nothing but a prevention
+      // shield for the turn (Ethereal Haze, Safe Passage, Shielded Passage,
+      // Heal) answers damage: the practice seat does not cast it into its own
+      // main phase.
+      if (/\binstant\b/i.test(card.typeLine || '') && compiledSpellEffects(card).length > 0 &&
+          compiledSpellEffects(card).every(a => (a.effects || []).length > 0 && a.effects.every(e => e.kind === 'combatShield' && (e.shield || e.next) && !e.untilNextTurn))) {
+        thoughts.push(`Holding ${card.name} for damage to prevent.`);
+        continue;
+      }
       // EDHREC cluster 529 — a d20 table spell (Lae'zel's Acrobatics)
       // answers something on the stack (generateDummyResponse): it is not
       // cast into an empty main phase.
@@ -1734,6 +1744,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             // Charm): the seat's own, the most expensive first.
             : spec.zone === 'graveyard' && spec.beneficialTarget
             ? zoneTargetCandidates(gameState,{...spec,ownSideOnly:true},'ai').filter(c => !skip.has(c.instanceId)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0)).map(c => ({card:c,side:'ai'}))[0]
+            // EDHREC cluster 536 — a shield mode on any target (Healing Salve):
+            // what is about to die, else the seat's own face.
+            : spec.shieldTarget
+            ? [protectionAim(gameState,'ai',zoneTargetCandidates(gameState,spec,'ai'))].filter(Boolean).map(c => ({card:c,side:c.owner}))[0]
             : (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter))
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
               .filter(c => !changeTargetSpec(modal.modes[i])||protectiveChangeTarget(gameState,gameState.stack.find(item=>item.instanceId===c.instanceId),'ai'))
@@ -1998,7 +2012,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // (Fling) goes at the opponent it finishes, as additionalCastPlans
           // chose it.
           const given=costSizedDamage(card)?(gameState.aiBattlefield||[]).find(c=>c.instanceId===castChoices.sacrificeIds?.[0]):null;
-          const target=costSizedDamage(card)?(given&&lethalDamageTarget(gameState,card,sacrificedSize(compiledSpellEffects(card).flatMap(a=>a.effects||[]),gameState,given)))
+          // EDHREC cluster 536 — a shield on any target (Bandage) goes on what is about to die, else on the seat's own face.
+          const target=compiledSpellTargetSpec(card).shieldTarget?protectionAim(gameState,'ai',candidates)
+            :costSizedDamage(card)?(given&&lethalDamageTarget(gameState,card,sacrificedSize(compiledSpellEffects(card).flatMap(a=>a.effects||[]),gameState,given)))
             :candidates.find(c=>c.isPlayerTarget&&c.instanceId!=='ai')||candidates.find(c=>c.owner!=='ai');
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});

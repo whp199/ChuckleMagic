@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster529';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533', 'edhrec-werewolves-534', 'edhrec-restrictions-535'] });
+const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533', 'edhrec-werewolves-534', 'edhrec-restrictions-535', 'edhrec-shields-536'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -1212,6 +1212,82 @@ try {
     s = await t.raw(); t.noFallback(s);
     assert.equal(s.aiBattlefield.find(c => c.instanceId === s.playerBattlefield[0].blocking).name, 'Hill Giant', 'the Wurm blocks the Hill Giant');
     console.log("PASS 535h: Sidar Kondo of Jamuraa — the human's Craw Wurm is refused as a blocker of AI's 2-power Grizzly Bears, with the reason, and blocks the Hill Giant instead.");
+  }
+
+  // 536a — Diamond Weapon: "Immune — Prevent all combat damage that would be
+  // dealt to Diamond Weapon." The human blocks AI's Craw Wurm with it: the
+  // Wurm's 6 combat damage is prevented and the Wurm dies. A Lightning Bolt is
+  // no combat damage: aimed at the Weapon afterwards, it marks its 3.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Diamond Weapon'], library: Array(8).fill('Plains') },
+      { phase: 'declareBlockers', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [{ name: 'Craw Wurm', attacking: 'player', tapped: true }] } });
+    await t.act("block('Diamond Weapon','Craw Wurm')");
+    await t.cdp.evaluate("const b=[...document.querySelectorAll('button')].find(b=>/Confirm Blocks|Declare Blockers/i.test(b.textContent)&&!b.disabled);if(b)b.click();return b?.textContent||null;");
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.aiGraveyard.some(c=>c.name==='Craw Wurm')&&!s.stack.length&&!s.pendingCombatDamage)return true;if(p)return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, 30000, 'the Wurm dies');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([Number(s.playerBattlefield.find(c => c.name === 'Diamond Weapon')?.damageMarked || 0), s.aiGraveyard.map(c => c.name), s.playerLife], [0, ['Craw Wurm'], 40], 'the Weapon is dealt no combat damage; the Wurm dies');
+    assert.ok(s.logHistory.some(l => /"Diamond Weapon": 6 damage becomes 0 \(all prevented\)/.test(l)), 'the prevention is logged');
+    await shot('536-shields');
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Diamond Weapon'], library: Array(8).fill('Plains') },
+      { phase: 'main1', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [] }, stack: [{ card: 'Lightning Bolt', controller: 'ai', target: 'Diamond Weapon' }] });
+    await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Lightning Bolt')`, 'the Bolt');
+    s = await t.raw(); t.noFallback(s);
+    assert.equal(Number(s.playerBattlefield.find(c => c.name === 'Diamond Weapon')?.damageMarked || 0), 3, 'a Lightning Bolt is not combat damage');
+    console.log("PASS 536a: Diamond Weapon — blocking AI's Craw Wurm, it is dealt none of the Wurm's 6 combat damage and kills it; a Lightning Bolt aimed at it afterwards still marks 3.");
+  }
+
+  // 536b — Barrenton Medic: AI's Shock targets the human's Grizzly Bears; in
+  // response the human taps the Medic and is asked through the any-target
+  // picker — every player and every creature — and names the Bears. The
+  // shield resolves first; the Shock's 2 becomes 1 and the Bears live.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Barrenton Medic', 'Grizzly Bears'], library: Array(8).fill('Plains') },
+      { phase: 'main1', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: ['Craw Wurm'] }, stack: [{ card: 'Shock', controller: 'ai', target: 'Grizzly Bears' }] });
+    await t.act("activate('Barrenton Medic')");
+    await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='zoneTarget')return true;if(p?.kind!=='abilityPicker')return false;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/Prevent the next 1 damage/i.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, 'the any-target picker');
+    const offered = (await t.prompt()).candidates;
+    assert.ok(offered.length === 7 && ['Barrenton Medic', 'Grizzly Bears', 'Craw Wurm'].every(name => offered.includes(name)), 'four players and the three creatures are offered');
+    await t.act("zoneTarget('Grizzly Bears')");
+    await t.cdp.until(`return window.__chuckle.state.stack.length===2;`, 15000, 'the shield on the stack');
+    s = await t.raw();
+    assert.deepEqual([s.stack.map(i => i.card.name), s.playerBattlefield.find(c => c.name === 'Barrenton Medic').tapped], [['Shock', 'Barrenton Medic Ability'], true], 'the shield above the Shock; the Medic tapped');
+    await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Shock')`, 'the shield, then the Shock');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([Number(s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.damageMarked || 0), (s.combatPreventionEffects || []).length, s.playerGraveyard.length], [1, 0, 0], 'the Bears take 1 and live; the shield is used up');
+    assert.ok(s.logHistory.some(l => /\[Prevention\] "Barrenton Medic": the next 1 damage that would be dealt to "Grizzly Bears" this turn is prevented\./.test(l)), 'the shield is logged');
+    assert.ok(s.logHistory.some(l => /"Barrenton Medic": 2 damage becomes 1 \(1 prevented\)/.test(l)), 'the prevention is logged');
+    console.log("PASS 536b: Barrenton Medic — in response to AI's Shock the human taps it, is offered every player and creature through the any-target picker and shields the Grizzly Bears; the Shock's 2 damage becomes 1 and the Bears live.");
+  }
+
+  // 536c — Nomads en-Kor: AI's Shock targets the Nomads; the human activates
+  // them twice for {0}, is refused AI's Craw Wurm as the creature that takes
+  // the damage (not theirs), and names their Hill Giant both times. The
+  // Shock's 2 damage is dealt to the Giant instead; the 1/1 Nomads live.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Nomads en-Kor', 'Hill Giant'], library: Array(8).fill('Plains') },
+      { phase: 'main1', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: ['Craw Wurm'] }, stack: [{ card: 'Shock', controller: 'ai', target: 'Nomads en-Kor' }] });
+    const redirect = async (size) => {
+      await t.act("activate('Nomads en-Kor')");
+      await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, "the Nomads' target");
+      if (size === 2) {
+        await t.act("target('Craw Wurm','ai')");
+        assert.equal((await t.raw()).stack.length, 1, "AI's Wurm is not a creature the human controls: refused");
+      }
+      await t.act("target('Hill Giant','player')");
+      await t.cdp.until(`return window.__chuckle.state.stack.length===${size};`, 15000, 'the redirection on the stack');
+    };
+    await redirect(2);
+    await redirect(3);
+    await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Shock')`, 'the redirections, then the Shock');
+    s = await t.raw(); t.noFallback(s);
+    const marked = name => Number(s.playerBattlefield.find(c => c.name === name)?.damageMarked || 0);
+    assert.deepEqual([s.playerBattlefield.map(c => c.name), marked('Nomads en-Kor'), marked('Hill Giant'), (s.combatPreventionEffects || []).length], [['Nomads en-Kor', 'Hill Giant'], 0, 2, 0], "the Giant takes the Shock's 2; the Nomads live");
+    assert.ok(s.logHistory.some(l => /\[Redirection\] "Nomads en-Kor": the next 1 damage that would be dealt to "Nomads en-Kor" this turn is dealt to "Hill Giant" instead\./.test(l)), 'the redirection is logged');
+    console.log("PASS 536c: Nomads en-Kor — in response to AI's Shock the human activates them twice for {0}, is refused AI's Craw Wurm and names their Hill Giant; the Shock's 2 damage is dealt to the Giant instead and the Nomads live.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

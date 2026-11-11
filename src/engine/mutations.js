@@ -93,6 +93,7 @@ import { ownerOf } from './ownership';
 import { untilLeavesDue } from './linkedExile';
 import { meetsDiscardUnless, discardUnlessLabel } from './discardUnless';
 import { preventionRewardMutations, preventedEventsOf, consumedShieldsOf, spendShields } from './preventionRewards';
+import { shieldNames } from './shieldShape';
 import { roomOnEntry, lockedDoors, unlockedDoors, doorFace, roomWithDoors } from './rooms';
 import { printedExileSelfCast } from './graveyardCasting';
 // Four-seat series, step 1A — every zone is reached through the seat
@@ -4181,8 +4182,27 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
         case 'PREVENT_COMBAT_DAMAGE': {
+          // EDHREC cluster 536 — a shield read as printed (engine/shieldShape.js):
+          // each object it names is followed by its entry, and one that is
+          // gone as it resolves leaves no shield (CR 608.2b); "until your
+          // next turn" outlasts the turn (combatPrevention.js lastingPreventions).
+          if(mut.shield){
+            const refs=Object.fromEntries(Object.entries(mut.refs||{}).filter(([ref])=>shieldNames(mut.shield,ref)).map(([ref,r])=>[ref,findPermanent(updated,r.id)?.card])
+              .filter(([,c])=>c&&!c.phasedOut).map(([ref,c])=>[ref,{id:c.instanceId,enteredAt:c.enteredAt??null}]));
+            if(['target','self','it'].some(ref=>shieldNames(mut.shield,ref)&&!refs[ref]))break;
+            updated={...updated,combatPreventionEffects:[...(updated.combatPreventionEffects||[]),{id:generateInstanceId('prevention'),controller:mut.controller||controller,
+              source:mut.source,targetCardId:null,targetEnteredAt:null,shield:mut.shield,refs,...(mut.allDamage?{allDamage:true}:{}),
+              ...(mut.untilNextTurn?{until:mut.controller||controller}:{})}]};
+            logs.push(`[Prevention] "${mut.source}": ${String(mut.text||'damage is prevented').replace(/\.$/,'')}.`);
+            break;
+          }
           const target=mut.cardId?findPermanent(updated,mut.cardId)?.card:null;
           if(mut.cardId&&!target)break;
+          // EDHREC cluster 536 — a redirection shield (CR 614.9): where the
+          // damage goes instead — a player, or a permanent followed by its
+          // entry; with none there as it resolves, no shield.
+          const redirectTo=mut.redirect?.cardId?findPermanent(updated,mut.redirect.cardId)?.card:null;
+          if(mut.redirect&&!(mut.redirect.seat||redirectTo))break;
           updated={...updated,combatPreventionEffects:[...(updated.combatPreventionEffects||[]),{
             id:generateInstanceId('prevention'),controller:mut.controller||controller,source:mut.source,
             targetCardId:target?.instanceId||null,targetEnteredAt:target?.enteredAt??null,
@@ -4193,9 +4213,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ...(mut.allDamage?{allDamage:true}:{}),...(mut.sourceScope?{sourceScope:mut.sourceScope}:{}),...(mut.nonSubtype?{nonSubtype:mut.nonSubtype}:{}),
             ...(mut.targetSeat?{targetSeat:mut.targetSeat}:{}),...(mut.sourceColors?{sourceColors:mut.sourceColors}:{}),
             // EDHREC cluster 525 — what is left of a shield of the next N damage.
-            ...(mut.next>0?{remaining:mut.next}:{})
+            ...(mut.next>0?{remaining:mut.next}:{}),
+            ...(mut.redirect?{redirect:redirectTo?{cardId:redirectTo.instanceId,enteredAt:redirectTo.enteredAt??null,name:redirectTo.name}:{seat:mut.redirect.seat,name:labelFor(mut.redirect.seat)}}:{})
           }]};
+          if(mut.redirect&&target){logs.push(`[Redirection] "${mut.source}": the next ${mut.next} damage that would be dealt to "${target.name}" this turn is dealt to ${redirectTo?`"${redirectTo.name}"`:labelFor(mut.redirect.seat)} instead.`);break;}
           if(mut.next>0&&target){logs.push(`[Prevention] "${mut.source}": the next ${mut.next} damage that would be dealt to "${target.name}" this turn is prevented.`);break;}
+          // EDHREC cluster 536 — the same shield on a player.
+          if(mut.next>0&&mut.scope==='toSeat'){logs.push(`[Prevention] "${mut.source}": the next ${mut.next} damage that would be dealt to ${labelFor(mut.targetSeat)} this turn is prevented.`);break;}
           const what=mut.allDamage?'damage':'combat damage';
           const from=mut.sourceScope==='fromOpponentCreatures'?` from creatures ${labelFor(mut.controller||controller)}'s opponents control`:
             mut.sourceScope==='fromCreaturesNotOfSubtype'?` from non-${mut.nonSubtype} creatures`:

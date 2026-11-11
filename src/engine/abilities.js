@@ -226,6 +226,7 @@ import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsA
 import { chooseOpponent } from './threat';
 import { replaceMutation, effectiveTypeLine } from './replacements';
 import { equipHostAllowed } from './equipFilter';
+import { preventAllAtom, preventNextAtom, redirectNextAtom, shieldNames } from './shieldShape';
 
 // EDHREC cluster 248 — a cleave card's square brackets are print, not words:
 // read as printed, its bracketed words stay and the brackets go (a cleaved
@@ -2389,6 +2390,19 @@ const EFFECT_TEMPLATES = [
   {re:/^regenerate target creature\.?$/i,build:()=>({kind:'regenerateTarget',target:'creature'})},
   // EDHREC cluster 397 — Welding Jar: "Regenerate target artifact."
   {re:/^regenerate target artifact\.?$/i,build:()=>({kind:'regenerateTarget',target:'artifact'})},
+  // EDHREC cluster 536 — the regeneration the same sentence prints on many
+  // cards: "Regenerate enchanted creature." / "Regenerate equipped creature."
+  // (Ring of Xathrid, Blessing of Leeches: a shield on the creature the source
+  // is attached to, as it was when the cost was paid), "Regenerate target
+  // Golem you control." (Vital Splicer), and a target the filter reads —
+  // "target green creature", "target artifact creature", "target creature
+  // with a +1/+1 counter on it" / "with power 5 or greater", "target permanent".
+  {re:/^regenerate (?:enchanted|equipped) creature\.?$/i,build:()=>({kind:'regenerateHost'})},
+  {re:/^regenerate target ([a-z]+) you control\.?$/i,build:m=>{
+    const subtype=CREATURE_TYPES.find(t=>t.toLowerCase()===m[1].toLowerCase());
+    return subtype?{kind:'regenerateTarget',target:'creature you control',subtypes:[subtype]}:{kind:'unparsed'};}},
+  {re:/^regenerate target ((?:artifact |white |blue |black |red |green )?creature(?: with a \+1\/\+1 counter on it| with power \d+ or (?:greater|less))?|permanent)\.?$/i,
+    build:m=>({kind:'regenerateTarget',target:m[1].toLowerCase()})},
   // EDHREC cluster 182 — Swarmyard: "Regenerate target Insect, Rat, Spider, or Squirrel".
   // EDHREC cluster 186 — and one type, "another" (Ezuri: "Regenerate another target Elf").
   {re:/^regenerate (another )?target ([a-z]+(?:, [a-z]+)*(?:,? or [a-z]+)?)\.?$/i,build:m=>{
@@ -5573,7 +5587,10 @@ const EFFECT_TEMPLATES = [
     // EDHREC cluster 256 — "target creature card from a graveyard" is no
     // permanent to bounce (Revive the Fallen): refused rather than aimed at
     // the battlefield.
-    build: (m) => /\bcards?\b[^]*\bgraveyards?\b/i.test(m[3]) ? { kind: 'unparsed' }
+    // EDHREC cluster 536 — and "target Aura attached to a creature" (Seedling
+    // Charm): the filter cannot ask what an Aura is attached to, and would
+    // have aimed at creatures. Refused.
+    build: (m) => /\bcards?\b[^]*\bgraveyards?\b/i.test(m[3]) || /\battached to\b/i.test(m[3]) ? { kind: 'unparsed' }
       : ({ kind: 'bounce', target: `${m[2] ? 'another ' : ''}${m[3].trim()}`, ...(m[1] ? { targetMin: 0 } : {}) })
   },
   // EDHREC cluster 249 — Merfolk Cave-Diver: "this creature gets +1/+0 until
@@ -8177,6 +8194,9 @@ const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode 
     const damage = mode.effects?.length === 1 && mode.effects[0].kind === 'damage' && /^any target$/i.test(mode.effects[0].target || '') &&
       Number.isFinite(mode.effects[0].amount) && mode.effects[0];
     if (damage) return { zone: 'damageTargets', hint: 'any target', legal: () => false };
+    // EDHREC cluster 536 — a shield mode on any target (Healing Salve, Healing Leaves).
+    if (mode.effects?.length === 1 && mode.effects[0].kind === 'combatShield' && mode.effects[0].anyTarget)
+      return { zone: 'damageTargets', hint: 'any target', legal: () => false, beneficialTarget: true, shieldTarget: true };
     // EDHREC cluster 257 — "deals 3 damage to target opponent or planeswalker"
     // (Collective Defiance) and "deals 1 damage to each creature target
     // opponent controls" (Savage Alliance).
@@ -11020,6 +11040,16 @@ const parseSentence = (sentence, depth = 0) => {
   // much on the object, from any source, used up by what it prevents (CR 615.7).
   { const next = sentence.match(/^prevent the next (\d+) damage that would be dealt to target legendary creature this turn\.?$/i);
     if (next && Number(next[1]) > 0) return [{ kind: 'combatShield', target: 'legendary creature', scope: 'toObject', allDamage: true, next: Number(next[1]), raw: sentence }]; }
+  // EDHREC cluster 536 — "Prevent all (combat) damage that would be dealt to
+  // <A> / by <B> / to and dealt by <C> this turn", and "Until your next turn,
+  // …": the sentence read whole (engine/shieldShape.js), after the readers
+  // above, whose atoms stay theirs.
+  // … and "Prevent the next N damage that would be dealt to any target / target
+  // creature / you / this creature / enchanted creature this turn.": Eiganjo
+  // Castle's shield (cluster 525) on each of those recipients.
+  // … and "The next N damage that would be dealt to <A> this turn is dealt to
+  // <B> instead." (the en-Kor): a redirection shield (CR 614.9).
+  { const shield = preventAllAtom(sentence) || preventNextAtom(sentence) || redirectNextAtom(sentence); if (shield) return [{ ...shield, raw: sentence }]; }
   if (/^prevent all combat damage that would be dealt to you and planeswalkers you control this turn\.?$/i.test(sentence))
     return [{ kind: 'combatShield', scope: 'toYouAndPlaneswalkers', raw: sentence }];
   { const others = sentence.match(/^[Pp]revent all combat damage that would be dealt this turn by creatures other than ([A-Z][a-z]+) and ([A-Z][a-z]+)\.?$/);
@@ -17382,6 +17412,10 @@ const classifyModal = (clause, card, index) => {
   // per mode, so such a modal collapses to its announced mode instead, whose
   // targets are announced with it.
   if (clause.condition && modes.some(m => m.effects.some(e => e.kind === 'fixedTargets' && e.action === 'untap'))) allReadable = false;
+  // EDHREC cluster 536 — and an ability's or a trigger's mode that shields
+  // "any target" (Balm of Restoration): that path reads battlefields alone,
+  // so the mode could not be aimed at a player. Unread, not half-served.
+  if (clause.condition && modes.some(m => m.effects.some(e => e.kind === 'combatShield' && e.anyTarget))) allReadable = false;
   // EDHREC cluster 135 — a mode a trigger rung serves when it is the whole
   // ability: every atom emits and any target has a trigger spec, or the mode is
   // a fight, a finite self-impulse or a finite look-pick. A closed list: a
@@ -18554,6 +18588,9 @@ const TARGETING_KINDS = {
   // EDHREC cluster 317 — a toggle is aimed like a tap: an opponent's untapped creature first.
   tapTarget: e => ({ ...specFor(e), ...(e.untap ? { prefersOwn: true } : {}), ...(e.toggle ? { action: 'tap' } : {}) }),
   combatShield:e=>e.target?specFor(e):null,
+  // EDHREC cluster 536 — a redirection's one target: the creature that takes
+  // the damage instead (the en-Kor), or the one it is taken from (Vassal's Duty).
+  redirectShield:e=>e.target?{...specFor(e),...(e.from==='target'?{prefersOwn:true}:{})}:null,
   // EDHREC cluster 63 — Reconnaissance's "target attacking creature you control".
   removeFromCombat: specFor,
   // EDHREC cluster 123 — Vraska's −9 aims at a player (an opponent, by any
@@ -18726,7 +18763,8 @@ const legalForFilter = (filter) => {
   // EDHREC cluster 519 — "with flying" / "without flying" (Bow of Nylea's
   // "target creature with flying", Plummet's): the keyword the creature has
   // now. It used to restrict nothing.
-  const flying = want.match(/\bwith(out)? flying\b/);
+  // EDHREC cluster 536 — and "with shadow" (Maze of Shadows' "target attacking creature with shadow").
+  const flying = want.match(/\bwith(out)? (flying|shadow)\b/);
   const scan = want.replace(/\bnon-?(artifact|creature|enchantment|planeswalker|land|battle)\b/g, ' ')
     .replace(/\bwith power or toughness \d+ or less\b/g, ' ').replace(/\bwith power \d+ or (?:less|greater)\b/g, ' ')
     .replace(/\bwith mana value \d+ or (?:less|greater)\b/g, ' ');
@@ -18796,7 +18834,7 @@ const legalForFilter = (filter) => {
     if (/\bwith an? counter on it\b/.test(want) && !Object.values(normalizeCounters(c)).some(n => n > 0)) return false;
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
     if (tokenOnly && !(c?.isToken || /^token\b/.test(tl))) return false;
-    if (flying && hasKeywordWithStatics(c, 'flying', staticsMap) === !!flying[1]) return false;
+    if (flying && hasKeywordWithStatics(c, flying[2], staticsMap) === !!flying[1]) return false;
     if (/\blegendary\b/.test(want) && !/\blegendary\b/.test(tl)) return false;
     if (subtypeWord && !new RegExp(`\\b${subtypeWord}\\b`).test(tl.split('—')[1] || '')) return false;
     // EDHREC cluster 178 — "target commander" (Witch's Clinic): the stamp, not a type.
@@ -21197,6 +21235,17 @@ export const searchPlayerSpec = ability => {
     : { zone: 'players', hint: 'player', beneficialTarget: true, legal: () => false };
 };
 
+// EDHREC cluster 536 — "Prevent the next N damage that would be dealt to any
+// target this turn." (Bandage, Barrenton Medic, Dawnfluke): aimed through the
+// any-target zone — a creature, a planeswalker or a player — at the seat's own
+// side first (engine/shieldAim.js picks for an engine seat).
+// A redirection "to any target" (Zhalfirin Crusader) is aimed the same way,
+// as damage is: at the opposition.
+export const anyTargetShieldSpec = (ability, sourceCard = null) => {
+  const e = (ability?.effects || []).find(x => ['combatShield', 'redirectShield'].includes(x.kind) && x.anyTarget && !x.optional);
+  return e ? { zone: 'damageTargets', hint: 'any target', sourceCard, legal: () => false, ...(e.kind === 'combatShield' ? { beneficialTarget: true, shieldTarget: true } : {}) } : null;
+};
+
 export const triggerTargetSpec = (ability, source = null) => {
   if (subjectBackReference(ability)) return null;
   // EDHREC cluster 528 — Kozilek, the Great Distortion's counter aims at a
@@ -21230,6 +21279,8 @@ export const triggerTargetSpec = (ability, source = null) => {
   // EDHREC cluster 264 — Hydroelectric Specimen's entry aims at a spell.
   if((ability?.effects||[]).length===1&&ability.effects[0].kind==='changeTarget'&&ability.effects[0].toSelf)return changeTargetSpec(ability);
   const activatedDamage=activatedDamageTargetSpec(ability,source);if(activatedDamage)return activatedDamage;
+  // EDHREC cluster 536 — a shield on "any target" (Barrenton Medic, Dawnfluke).
+  { const shielded=anyTargetShieldSpec(ability,source);if(shielded)return shielded; }
   const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
   const entryDamage=entryDamageTargetSpec(ability,source);if(entryDamage)return entryDamage;
   const sacrificeDamage=sacrificeOrDamageTargetSpec(ability);if(sacrificeDamage)return sacrificeDamage;
@@ -21324,6 +21375,8 @@ const spellTargetSpecOf = (card) => {
     // (Fling's sacrificed power): the target is chosen as the spell is cast
     // (CR 601.2c); the amount is read off the paid record as it resolves.
     if(damage&&(Number.isFinite(damage.amount)||/^sacrificed/.test(damage.fromCost||'')||damage.spellX)&&!damage.riders?.length)return {zone:'damageTargets',hint:'any target',sourceCard:card,spellDamageTarget:true};
+    // EDHREC cluster 536 — a shield on any target (Bandage, Heal), aimed as it is cast.
+    { const shielded=anyTargetShieldSpec(ability,card);if(shielded)return shielded; }
     // EDHREC cluster 266 — Electrodominance's damage, aimed at cast; the hand-cast rung deals it.
     if(handResolutionCastShape([ability])?.damage)return {zone:'damageTargets',hint:'any target',sourceCard:card,handCastDamage:true};
     // EDHREC cluster 385 — "deals N damage to target player or planeswalker"
@@ -24854,6 +24907,32 @@ export const toMutations = (ability, ctx = {}) => {
       case 'regenerateTarget':
         if (targetId) out.push({ type: 'ADD_REGENERATION_SHIELD', cardId: targetId });
         break;
+      // EDHREC cluster 536 — a redirection shield (CR 614.9): the next N
+      // damage that would be dealt to one object is dealt to another object,
+      // or to a player, instead. Either may be the target, the source ("this
+      // creature", or the card's own name) or the creature it is attached to.
+      case 'redirectShield': {
+        const home = sourceCard?.originalCard || sourceCard, live = state && home?.instanceId ? findPermanent(state, home.instanceId)?.card : null;
+        if (e.on && !namesCard(e.on, home)) break;
+        const named = which => which === 'target' ? targetId : which === 'self' ? home?.instanceId : which === 'host' ? (live || home)?.attachedTo : null;
+        const toSeat = e.to === 'you' ? controller : e.to === 'any' && state && liveSeats(state).includes(targetId) ? targetId : null;
+        const fromId = named(e.from), toId = toSeat ? null : e.to === 'any' ? targetId : named(e.to);
+        if (fromId && (toSeat || toId)) out.push({ type: 'PREVENT_COMBAT_DAMAGE', controller, cardId: fromId, source: home?.name || 'Redirection', allDamage: true, scope: 'toObject',
+          next: e.next, redirect: toSeat ? { seat: toSeat } : { cardId: toId } });
+        else if (e.from === 'host' && !fromId) out.push({ type: 'LOG_MESSAGE', message: `${home?.name || 'This ability'}: it is attached to no creature — no damage is redirected.` });
+        break;
+      }
+      // EDHREC cluster 536 — "Regenerate enchanted creature." / "… equipped
+      // creature.": the creature the source is attached to — as it last was,
+      // when its own sacrifice paid the cost (Carapace; CR 113.7a).
+      case 'regenerateHost': {
+        const home = sourceCard?.originalCard || sourceCard;
+        const live = state && home?.instanceId ? findPermanent(state, home.instanceId)?.card : null;
+        const hostId = live?.attachedTo || home?.attachedTo || null;
+        if (hostId && state && findPermanent(state, hostId)) out.push({ type: 'ADD_REGENERATION_SHIELD', cardId: hostId });
+        else out.push({ type: 'LOG_MESSAGE', message: `${home?.name || 'This ability'}: it is attached to no creature — nothing regenerates.` });
+        break;
+      }
       case 'preventRegeneration':
         out.forEach(m => {if(m.type==='DESTROY_ALL'||m.destroy)m.noRegeneration=true;});
         break;
@@ -25877,6 +25956,34 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'combatShield':
         if(e.target&&!targetId)break;
+        // EDHREC cluster 536 — a shield read as printed (engine/shieldShape.js):
+        // the objects its wording names are bound as it resolves — the target,
+        // the source ("this creature"), and "it" (the target, else the
+        // creature the trigger is about, else the source). The applier follows
+        // each by its entry.
+        if(e.shield){
+          const refs={...(targetId?{target:{id:targetId}}:{}),...(sourceCard?.instanceId?{self:{id:sourceCard.originalCard?.instanceId||sourceCard.instanceId}}:{})};
+          const it=targetId||ctx.subject?.instanceId||refs.self?.id;
+          if(it)refs.it={id:it};
+          if(['target','self','it'].some(ref=>shieldNames(e.shield,ref)&&!refs[ref]))break;
+          out.push({type:'PREVENT_COMBAT_DAMAGE',controller,source:sourceCard?.name||'Prevention',shield:e.shield,refs,text:e.raw||null,
+            ...(e.allDamage?{allDamage:true}:{}),...(e.untilNextTurn?{untilNextTurn:true}:{})});
+          break;
+        }
+        // EDHREC cluster 536 — a shield of the next N damage on "any target"
+        // (a player or a permanent), on its controller, on its source, or on
+        // the creature its source is attached to.
+        // ("You may prevent …" at any target, Sunfire Balm's cycling trigger, is not read.)
+        if(e.anyTarget&&e.optional)break;
+        if(e.next&&(e.anyTarget||e.you||e.self||e.host)){
+          const home=sourceCard?.originalCard||sourceCard,live=state&&home?.instanceId?findPermanent(state,home.instanceId)?.card:null;
+          const shieldSeat=e.you?controller:e.anyTarget&&state&&liveSeats(state).includes(targetId)?targetId:null;
+          const cardId=shieldSeat?null:e.anyTarget?targetId:e.self?home?.instanceId:(live||home)?.attachedTo;
+          if(shieldSeat||cardId)out.push({type:'PREVENT_COMBAT_DAMAGE',controller,cardId:cardId||null,source:home?.name||'Prevention',allDamage:true,
+            scope:shieldSeat?'toSeat':'toObject',...(shieldSeat?{targetSeat:shieldSeat}:{}),next:e.next});
+          else if(e.host)out.push({type:'LOG_MESSAGE',message:`${home?.name||'This ability'}: it is attached to no creature — nothing is shielded.`});
+          break;
+        }
         // EDHREC cluster 258 — the targeted opponent's creatures (Encircling Fissure).
         if(e.targetPlayer&&!(state&&liveSeats(state).includes(targetId)&&targetId!==controller))break;
         if(e.untap)out.push({type:'TAP_UNTAP_CARD',cardId:targetId,tapped:false});

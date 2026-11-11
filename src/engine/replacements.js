@@ -18,7 +18,8 @@ import { computeStatics, hasLostAllAbilities } from './statics';
 import { triggerSuppressions } from './triggerSuppressionShape';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import {scopedTriggerDoublers,hasScopedTriggerDoubler} from './triggerDoublerShape';
-import {getStats} from '../services/rules';
+import {getStats,hasKeywordWithStatics} from '../services/rules';
+import { staticShieldOf, shieldNames } from './shieldShape';
 import { zoneKey, asSeat, seatsOf, liveSeats, findPermanent, seatOfPermanent } from './seats';
 import { selfNamesOf } from './cardNames';
 // Replacement effects (CR 614). 0.5.0 B1.
@@ -350,8 +351,57 @@ const selfWords = (text, card) => {
 // prevented" (Selfless Squire): a watcher, not a replacement; the layer
 // reports each prevention to its player as an event the trigger reads.
 const PREVENTION_WATCH = /(?:^|\n)whenever damage that would be dealt to you is prevented,/i;
+// EDHREC cluster 536 — a line outside the table, read as printed
+// (engine/shieldShape.js): "Prevent all damage that would be dealt to
+// creature tokens you control." (Emmara Tandris), "… dealt by enchanted
+// creature." (Temporal Isolation), "During your turn, …" (Frodo, Determined
+// Hero) and the rest of that grammar, answered by the `shield` scope below.
+// (Losheel's line keeps its own reader above.)
+const readShieldLine = line => { const read = COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(line) ? null : staticShieldOf(line);
+  return read ? [{ entry: { build: () => ({ mode: 'preventAll', scope: 'shield', ...read }) }, m: null }] : []; };
 const staticPreventionLines = (text, card = null) => selfWords(text, card).split('\n').map(line => line.trim())
-  .flatMap(line => STATIC_PREVENTION.map(entry => ({ entry, m: line.match(entry.re) })).filter(({ m }) => m).slice(0, 1));
+  .flatMap(line => { const listed = STATIC_PREVENTION.map(entry => ({ entry, m: line.match(entry.re) })).filter(({ m }) => m).slice(0, 1); return listed.length ? listed : readShieldLine(line); });
+
+// EDHREC cluster 536 — is this damage event one a shield read as printed
+// prevents? Each side of the event is asked against the shield's groups: a
+// player, an object the shield follows by its entry (`refs`), or a class of
+// permanents or sources read off the event's own cards.
+const shieldApplies = (r, event, statics) => {
+  const refIs = (name, card) => { const ref = r.refs?.[name]; return !!ref && !!card && card.instanceId === ref.id && (ref.enteredAt === undefined || (card.enteredAt ?? null) === ref.enteredAt); };
+  const has = (group, who, facing) => group.some(a => {
+    if (a.p) return !!who.player && (a.p === 'any' || who.side === r.side);
+    if (who.player) return false;
+    if (a.ref) return refIs(a.ref, who.card);
+    const c = a.c, card = who.card;
+    if (a.ctrl && !(who.side && (a.ctrl === 'you') === (who.side === r.side))) return false;
+    if (c.type === 'source') {
+      if (!card && (c.artifact || c.colorless)) return false;
+      return (!c.artifact || /\bartifact\b/i.test(effectiveTypeLine(card, statics))) && (!c.colorless || cardColors(card.originalCard || card, statics).size === 0);
+    }
+    if (!card) return false;
+    const line = effectiveTypeLine(card, statics);
+    if (c.type === 'creature' && !/\bcreature\b/i.test(line)) return false;
+    if (c.artifact && !/\bartifact\b/i.test(line)) return false;
+    if (c.token && !(card.isToken || /^token\b/i.test(line))) return false;
+    if (c.subtype && !creatureTypeNames(card, statics).some(t => String(t).toLowerCase() === c.subtype.toLowerCase())) return false;
+    if (c.combat === 'attacking' && !(card.attacking || who.attacking)) return false;
+    if (c.combat === 'unblocked' && !(card.attacking && !(card.blockedBy || []).length)) return false;
+    if (c.combat === 'blocked' && !(card.attacking && (card.blockedBy || []).length > 0)) return false;
+    if (c.notColor && cardColors(card.originalCard || card, statics).has(c.notColor)) return false;
+    if (c.flying !== undefined && hasKeywordWithStatics(card, 'flying', statics) !== c.flying) return false;
+    if (a.other && card.instanceId === r.sourceInstanceId) return false;
+    if (c.exceptTarget && refIs('target', card)) return false;
+    // "creatures it's blocking" / "creatures blocking it": the creature the damage is dealt to.
+    if (c.rel === 'blockedByIt' && facing?.blocking !== card.instanceId) return false;
+    if (c.rel === 'blockingIt' && !(facing && card.blocking === facing.instanceId)) return false;
+    return true;
+  });
+  const source = { card: event.sourceCard || null, side: event.sourceSide || null };
+  const recipient = event.targetKind === 'player' ? { player: true, side: event.targetSide } : { card: event.targetCard || null, side: event.targetSide || null, attacking: !!event.targetAttacking };
+  const { to, by, both } = r.shield;
+  if (both) return has(both, source) || has(both, recipient);
+  return (!to || has(to, recipient)) && (!by || has(by, source, event.targetCard || null));
+};
 
 /**
  * Every replacement effect in play, from every seat's battlefield.
@@ -606,8 +656,16 @@ export const collectReplacements = (state) => {
       }
       staticPreventionLines(text, source).forEach(({ entry, m }, i) => {
         if (!entry.build) return;
+        const built = entry.build(m);
+        // EDHREC cluster 536 — a shield read as printed: on its controller's
+        // turns only ("During your turn"), and for an Aura or Equipment only
+        // while it is attached; "this creature" is the permanent, "enchanted
+        // creature" its host.
+        if (built.during && state.activePlayer !== side) return;
+        if (built.shield && shieldNames(built.shield, 'host') && !source.attachedTo) return;
         out.push({ id: `${source.instanceId}:staticPrevention${i}`, source: source.name, side,
-          sourceInstanceId: source.instanceId, event: 'damage', ...entry.build(m) });
+          sourceInstanceId: source.instanceId, event: 'damage', ...built,
+          ...(built.shield ? { refs: { self: { id: source.instanceId }, ...(source.attachedTo ? { host: { id: source.attachedTo } } : {}) } } : {}) });
       });
       // EDHREC cluster 364 — the redirections, to a host that is a creature on the battlefield.
       for (const line of selfWords(text, source).split('\n').map(l => l.trim())) {
@@ -738,7 +796,8 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
     if (r.event !== 'damage') return false;
     if (r.combatOnly && !event.isCombat) return false;
     // EDHREC cluster 525 — a "prevent the next N" shield already used up.
-    if (r.mode === 'preventNext' && !(r.shield?.left > 0)) return false;
+    // EDHREC cluster 536 — and a redirection shield already used up.
+    if (['preventNext', 'redirectNext'].includes(r.mode) && !(r.shield?.left > 0)) return false;
     // EDHREC — Solphim's noncombat-only, and Torbran's coloured source (an
     // event naming no source card cannot say its colour: it does not apply).
     if (r.noncombatOnly && event.isCombat) return false;
@@ -866,6 +925,13 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
         // EDHREC cluster 390 — or several (Moonmist's Werewolves and Wolves).
         return /creature/i.test(tl) && ![].concat(r.nonSubtype).some(t => new RegExp(`\\b${t}\\b`, 'i').test(tl)) && !/\bchangeling\b/i.test(src.rulesText || '');
       }
+      // EDHREC cluster 536 — a shield on one player ("any target" aimed at a
+      // player, "… dealt to you": Bandage, Thought Lash).
+      case 'toSeat':
+        return event.targetKind === 'player' && !!r.targetSeat && event.targetSide === r.targetSeat;
+      // EDHREC cluster 536 — a shield read as printed (engine/shieldShape.js).
+      case 'shield':
+        return shieldApplies(r, event, state && computeStatics(state));
       case 'toOwnAttackingArtifacts':
         return event.targetSide === r.side && event.targetKind === 'permanent' &&
           !!event.targetAttacking && !!event.targetCard &&
@@ -897,6 +963,9 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
     // EDHREC cluster 525 — a shield of the next N damage after the other
     // preventions: what they leave is what it spends itself on.
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventNext'),
+    // EDHREC cluster 536 — a redirection shield of the next N (the en-Kor)
+    // takes what the preventions leave; it is no prevention itself.
+    ...applicable.filter(r => r.mode === 'redirectNext'),
     ...applicable.filter(r => r.mode === 'redirect').slice(0, 1),
     ...applicable.filter(r => r.mode === 'multiply'),
     ...applicable.filter(r => r.mode === 'add'),
@@ -934,6 +1003,7 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
     // EDHREC cluster 525 — the shield spends what it prevents from its ledger
     // (the next event of the same batch sees the rest), and reports the use.
     else if (r.mode === 'preventNext') { amount = Math.max(0, amount - r.shield.left); r.shield.left -= was - amount; }
+    else if (r.mode === 'redirectNext') { amount = Math.max(0, amount - r.shield.left); r.shield.left -= was - amount; }
     else if (r.mode === 'redirect') amount = 0;
     else if (r.mode === 'add') amount = amount + (r.amount || 0);
     else if (r.mode === 'raiseTo') amount = Math.max(amount, r.amount || 0);
@@ -942,7 +1012,10 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
       if(r.rewardToken&&amount<was)preventionRewards.push({controller:r.side,source:r.source,token:r.rewardToken,amount:was-amount});
       if(r.reward&&amount<was)preventionRewards.push({controller:r.side,source:r.source,sourceInstanceId:r.sourceInstanceId,reward:r.reward,effectId:r.id,amount:was-amount,event:rewardEvent});
       if(['preventAll','preventHalf','preventAllBut','preventNext'].includes(r.mode)&&amount<was)prevented+=was-amount;
-      notes.push(r.mode === 'redirect' ? `[Replacement] "${r.source}": ${was} damage is dealt to ${r.reward?.cardId === r.sourceInstanceId ? `"${r.source}"` : 'its creature'} instead.`
+      // EDHREC cluster 536 — what a redirection shield took is spent from it.
+      if(r.mode==='redirectNext'&&amount<was)preventionRewards.push({controller:r.side,source:r.source,reward:{kind:'spendShield'},effectId:r.id,amount:was-amount});
+      notes.push(r.mode === 'redirectNext' ? `[Replacement] "${r.source}": ${was - amount} of ${was} damage is dealt to ${r.reward.cardId ? `"${r.reward.name}"` : r.reward.name} instead.`
+        : r.mode === 'redirect' ? `[Replacement] "${r.source}": ${was} damage is dealt to ${r.reward?.cardId === r.sourceInstanceId ? `"${r.source}"` : 'its creature'} instead.`
         : `[Replacement] "${r.source}": ${was} damage becomes ${amount}${
         r.mode === 'preventHalf' || r.mode === 'preventAllBut' || r.mode === 'preventNext' ? ` (${was - amount} prevented)` :
         r.mode === 'preventAll' ? ' (all prevented)' : ''}.`);
