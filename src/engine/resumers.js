@@ -36,7 +36,9 @@ export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'modeSt
   // EDHREC cluster 532 — and the choice among the cards just exiled (Party Thrasher).
   key === 'exiledPick' ||
   // EDHREC cluster 533 — and the token every other token becomes a copy of, and the one of several entrants a token copies.
-  key === 'tokensBecomeCopy' || key === 'tokenCopyOfOne';
+  key === 'tokensBecomeCopy' || key === 'tokenCopyOfOne' ||
+  // EDHREC cluster 534 — and the Human Werewolves Tovolar transforms.
+  key === 'transformAny';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

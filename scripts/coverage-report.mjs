@@ -453,7 +453,11 @@ const KEYWORDS = new Set([
   // trigger, its entry counters sunburst's (mutations.js seedEnterCounters).
   'modular—sunburst',
   // EDHREC cluster 232 — start your engines!: the seat's speed (engine/speed.js sweepSpeed).
-  'start your engines!'
+  'start your engines!',
+  // EDHREC cluster 534 — daybound and nightbound: the face day and night
+  // keep up (engine/dayNight.js: the designation, the untap step's check,
+  // the transform, the entry at night, and no transform any other way).
+  'daybound', 'nightbound'
 ]);
 
 // EDHREC cluster 359 — "hexproof from <quality>" is the keyword only for a
@@ -1319,6 +1323,9 @@ const classifyFaceAbilities = (card, engine) => {
         engine.events?.vanishingCounterType?.(card)) {
       return { text, served: true, by: 'vanishing' };
     }
+    // EDHREC cluster 534 — "If it's neither day nor night, it becomes day as
+    // this creature enters.": the entry funnel asks engine/dayNight.js.
+    if (engine.dayNight?.becomesDayOnEntry?.(clauseCard(a))) return { text, served: true, by: 'day/night' };
     // 0.7.0 P1 — an enters-with-counters clause is run by seedEnterCounters on
     // the single battlefield-entry path. Asked by MUTATING the probe, because
     // the rung's answer is a card and not a boolean. 0.7.19 — its state-aware
@@ -1703,7 +1710,9 @@ export const classifyPerAbility = (card, engine) => {
   const reachesBack=!!engine.transform?.canTransform(card)&&(fronts.some((a,k)=>
     ['activated','triggered'].includes(a.kind)&&(a.effects||[]).some(transformsSelf)&&front.rows[k]?.served)||!!engine.disturb?.disturbCostText?.(card)||
     // EDHREC cluster 260 — or cast from the hand converted (More Than Meets the Eye).
-    !!engine.convert?.mtmteCostOf?.(card));
+    !!engine.convert?.mtmteCostOf?.(card)||
+    // EDHREC cluster 534 — or turned over as day becomes night (daybound).
+    !!engine.dayNight?.dayboundCard?.(card));
   for(const [i,face] of card.cardFaces.entries()){
     if(i===0)continue;
     // EDHREC cluster 129 — a land face is reached by playing it only on a

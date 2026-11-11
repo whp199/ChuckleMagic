@@ -29,6 +29,7 @@ import { ringLevel, isRingBearer } from './theRing';
 import { isInstructionParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
 import { syncPrepared } from './prepare';
+import { settleDayNight } from './dayNight';
 import {settleLinkedControl} from './linkedControl';
 import {settleLinkedPhasing} from './phasing';
 import { sweepControlAuras, controlAuraLost } from './controlAuras';
@@ -41,7 +42,7 @@ import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, staticsFor, legendRuleExemptionOf, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf, emitUnattached } from './events';
+import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf, emitUnattached, emitDayNight } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
@@ -561,6 +562,13 @@ export const runStateBasedActions = (state,ctx={}) => {
     updated = updateCityBlessing(updated);
     // EDHREC cluster 380 — prepared permanents and their castable copies (engine/prepare.js).
     updated = syncPrepared(updated);
+    // EDHREC cluster 534 — day and night (engine/dayNight.js): a daybound
+    // permanent makes it day while it is neither, and every daybound or
+    // nightbound permanent shows the face the designation asks (CR 702.145c–g:
+    // immediate, not a state-based action — settled here, before anyone acts).
+    let lostMap = null;
+    const dayNight = settleDayNight(updated, { hasAbilities: c => !hasLostAllAbilities(lostMap ||= computeStatics(updated), c) });
+    if (dayNight.state !== updated) updated = orderSimultaneousTriggers(emitDayNight(dayNight.state, dayNight, { ...ctx, forceStackTriggers: true, deferTriggerAnnouncement: true }), updated.stack);
     const pass = sbaPass(updated,ctx);
     updated = pass.state;
     // 0.3.2 T3: control granted by a permanent ends when that permanent leaves
@@ -650,7 +658,7 @@ export const runStateBasedActions = (state,ctx={}) => {
     // it has to keep the fixed point running.
     if(pass.changed||walkers.changed||legends.changed||sagas.changed||roles.changed||speed.changed||attachmentsChanged||control.changed||departed.changed)ctx.onStateBasedAction?.();
     if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed && !roles.changed && !speed.changed &&
-        !attachmentsChanged && !control.changed && !departed.changed) break;
+        !attachmentsChanged && !control.changed && !departed.changed && !dayNight.transformed.length) break;
   }
   return raiseStateTriggers(observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack)),ctx);
 };

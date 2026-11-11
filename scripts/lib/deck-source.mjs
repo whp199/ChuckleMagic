@@ -375,6 +375,7 @@ export const loadEngine = async () => {
     // EDHREC cluster 129 — adventure faces and modal back faces.
     castFaces: await server.ssrLoadModule('/src/engine/castFaces.js'),
     transform: await server.ssrLoadModule('/src/engine/transform.js'),
+    dayNight: await server.ssrLoadModule('/src/engine/dayNight.js'),
     disturb: await server.ssrLoadModule('/src/engine/disturb.js'),
     // EDHREC cluster 260 — More Than Meets the Eye's converted cast.
     convert: await server.ssrLoadModule('/src/engine/convert.js'),

@@ -44,10 +44,14 @@ const callbacks = (item, shape, ctx) => ({
     if (shape.loot) {
       // EDHREC — the draw is the shape's (Mask of Memory draws two); the
       // discard is always one card.
-      const next = applyMutations(popped, selected.length ? [
-        { type:'DRAW_CARDS', controller:item.controller, amount:shape.draw },
-        ...(lootDiscards(state, item, shape) ? [{ type:'DISCARD', controller:item.controller, amount:1 }] : [])
-      ] : [], item.controller, { ...ctx, resolvingCard:null, deferStateBasedActions:true });
+      // EDHREC cluster 534 — The Celestus's life comes first, drawn or not.
+      const next = applyMutations(popped, [
+        ...(shape.gainFirst ? [{ type:'CHANGE_LIFE', target:item.controller, amount:shape.gainFirst }] : []),
+        ...(selected.length ? [
+          { type:'DRAW_CARDS', controller:item.controller, amount:shape.draw },
+          ...(lootDiscards(state, item, shape) ? [{ type:'DISCARD', controller:item.controller, amount:1 }] : [])
+        ] : [])
+      ], item.controller, { ...ctx, resolvingCard:null, deferStateBasedActions:true });
       if (next.pendingDiscardRequest) return { ...next, pendingDiscardRequest:{ ...next.pendingDiscardRequest,
         sourceName:item.card.originalCard?.name || item.card.name, audience:item.controller,
         remainingSeats:[], answers:[], resumeKey:'optionalLootDiscard', payload:{ controller:item.controller } } };

@@ -12757,6 +12757,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           stoppedAt={stoppedAt}
           turnNumber={turnNumber}
           extraTurn={!!gameState.currentExtraTurn}
+          dayNight={gameState.dayNight || null}
           onNextPhase={handleProgressPhase}
           onJumpToPhase={handleJumpToPhase}
           onSkipToEnd={handleSkipToEnd}

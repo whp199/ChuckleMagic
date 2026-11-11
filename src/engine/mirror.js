@@ -122,7 +122,10 @@ export const SIDE_KEYED_MAPS = new Set([
   // EDHREC cluster 530 — the turn's creature deaths under each seat's control
   // (cluster 290's ledger), which an engine seat weighing Season of Loss's
   // draw reads through its view.
-  'creatureDeathsBySeatThisTurn'
+  'creatureDeathsBySeatThisTurn',
+  // EDHREC cluster 534 — the spells each seat cast during the previous turn
+  // (the older Werewolves' "last turn"; services/gameEngine.js keeps it).
+  'spellsCastLastTurn'
 ]);
 
 /** Fields whose VALUE names a seat (a string, or an array of them), anywhere in the tree. */

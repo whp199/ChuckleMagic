@@ -1618,6 +1618,13 @@ export const validateEnactorMutations = (state, mutations) => {
       //   EXILE_TOP_CHOOSE   added by cluster 532 for Party Thrasher: the exile,
       //                      the choice among those cards and the one stamp
       //                      are one resolution's — withheld like EXILE_UNTIL.
+      //   BECOME_DAY_NIGHT   added by cluster 534: "it becomes day/night" —
+      //                      the designation, the daybound permanents it turns
+      //                      and its triggers are the engine's (dayNight.js);
+      //                      a model minting it would turn every Werewolf.
+      //   TRANSFORM_ANY      added by cluster 534 for Tovolar, Dire Overlord:
+      //                      which Human Werewolves transform is a choice the
+      //                      engine asks of the human — withheld like TRANSFORM.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine
       //                      is the one source of randomness, engine/dice the one
       //                      place replacements are applied). This verb only

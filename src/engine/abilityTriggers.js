@@ -119,6 +119,10 @@ const EVENT_PATTERNS = [
   [/^when this card becomes plotted$/i,'plotted'],
   // EDHREC cluster 215 — "When this creature becomes monstrous".
   [/\bbecomes monstrous\b/i,'becameMonstrous'],
+  // EDHREC cluster 534 — "Whenever this creature transforms into Ravager of
+  // the Fells", and "Whenever day becomes night or night becomes day".
+  [/^when(?:ever)? this creature transforms into .+$/i,'transformed'],
+  [/^whenever day becomes night or night becomes day$/i,'dayNightChanged'],
   [/\bexploits a creature\b/i,'exploited'],
   [/\bbecomes level \d+\b/i,'classLevel'],
   // EDHREC cluster 281 — a Room's door (engine/rooms.js).
@@ -478,6 +482,8 @@ export const triggerEventsOf = (condition) => {
   if (/\benters or is turned face up\b/i.test(text)) return ['etb', 'turnedFaceUp'];
   // EDHREC cluster 215 — "When this creature enters or becomes monstrous".
   if (/\benters or becomes monstrous\b/i.test(text)) return ['etb', 'becameMonstrous'];
+  // EDHREC cluster 534 — "Whenever this creature enters or transforms into Huntmaster of the Fells".
+  if (/^when(?:ever)? this creature enters or transforms into .+$/i.test(text)) return ['etb', 'transformed'];
   // EDHREC — Orcish Bowmasters: "When this creature enters and whenever an
   // opponent draws a card except the first one they draw in each of their
   // draw steps" — one trigger on two events, each half with its own scope
@@ -953,6 +959,15 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if((eventType==='combatDamageBatch'||eventType==='combatDamageBatchAll')&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;
   // EDHREC cluster 215 — only the creature that became monstrous.
   if(eventType==='becameMonstrous')return !!subject&&subject.instanceId===card.instanceId;
+  // EDHREC cluster 534 — only the permanent that transformed, and only into
+  // the face the trigger names (the face it shows now).
+  if(eventType==='transformed'){
+    const face=/\btransforms into (.+)$/i.exec(ability.trigger||'')?.[1].trim().toLowerCase();
+    const shown=String(card.transformFaceIndex===1?card.name:String(card.name||'').split(' // ')[0]).toLowerCase();
+    return !!subject&&subject.instanceId===card.instanceId&&!!face&&face===shown;
+  }
+  // …and day turning to night, or night to day: every listener's.
+  if(eventType==='dayNightChanged')return true;
   // EDHREC cluster 209 — its own turning face up, or (Secret Plans, Trail of
   // Mystery) a permanent or creature its controller controls.
   if(eventType==='turnedFaceUp'){

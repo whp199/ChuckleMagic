@@ -2846,6 +2846,9 @@ const EFFECT_TEMPLATES = [
   // the rung in engine/cardSelectionResolution.js asks a human and answers
   // by policy for a practice seat.
   { re: /^put any number of cards from your hand on the bottom of your library, then draw that many cards plus one\.?$/i, build: () => ({ kind: 'handBottomDraw', plus: 1 }) },
+  // EDHREC cluster 534 — Into the Night: "Discard any number of cards, then
+  // draw that many cards plus one." — the same choice, the cards discarded.
+  { re: /^discard any number of cards, then draw that many cards plus one\.?$/i, build: () => ({ kind: 'handBottomDraw', plus: 1, discard: true }) },
   // EDHREC cluster 108 — "draw that many cards" (Terrasymbiosis): the number
   // the trigger's event carried — the counters just placed — read off the
   // context by the emitter, which emits nothing without one.
@@ -6117,6 +6120,13 @@ const EFFECT_TEMPLATES = [
   { re: /^they gain (.+?) until end of turn\.?$/i, build: (m) => ({ kind: 'theyGainRider', keywords: m[1].split(/\s*,\s*(?:and\s+)?|\s+and\s+/).map(k => k.trim().toLowerCase()).filter(Boolean) }) },
   // 0.8.0 S7 — "Untap this artifact" (Basalt Monolith's {3}, Grim Monolith's
   // {4}, Mana Vault's upkeep "If you do, untap this artifact").
+  // EDHREC cluster 534 — "it becomes day" / "it becomes night" (CR 730.1;
+  // engine/dayNight.js): Unnatural Moonrise, Into the Night, Tovolar.
+  { re: /^it becomes (day|night)\.?$/i, build: m => ({ kind: 'becomeDayNight', to: m[1].toLowerCase() }) },
+  // EDHREC cluster 534 — Tovolar, Dire Overlord: "Then transform any number
+  // of Human Werewolves you control." — the permanents that are both, chosen
+  // as it resolves (the TRANSFORM_ANY applier).
+  { re: /^(?:then )?transform any number of ([A-Z][a-z]+) ([A-Z][a-z]+?)(?:ves|s) you control\.?$/, build: m => ({ kind: 'transformAnyNumber', subtypes: [m[1], /ves\b/.test(m[0]) ? `${m[2]}f` : m[2]] }) },
   { re: /^transform (.+?)\.?$/i, build: m => ({kind:'transformSelf',subjectName:m[1]}) },
   // EDHREC cluster 260 — "convert it" / "convert Starscream": transform (CR 701.28a).
   { re: /^convert (.+?)\.?$/i, build: m => ({kind:'transformSelf',subjectName:m[1]}) },
@@ -11690,6 +11700,10 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  // EDHREC cluster 534 — The Celestus: "If it's night, it becomes day.
+  // Otherwise, it becomes night." — one switch, read whole (neither is not
+  // night, so the game's first switch makes it night).
+  if (/^if it['’]s night, it becomes day\. otherwise, it becomes night\.?$/i.test(wholeText)) return [{ kind: 'becomeDayNight', to: 'other', raw: wholeText }];
   // EDHREC cluster 530 — Great Train Heist: "Choose target opponent. Whenever
   // a creature you control deals combat damage to that player this turn,
   // create a tapped Treasure token." A delayed trigger for the rest of the
@@ -20600,7 +20614,12 @@ export const soleCopyThatSpell = (ability) => {
 };
 
 export const optionalLootShape = ability => {
-  const effects = ability?.effects || [];
+  const all = ability?.effects || [];
+  // EDHREC cluster 534 — The Celestus: "you gain 1 life. You may draw a card.
+  // If you do, discard a card." — the life first, whatever is then chosen.
+  const gain = all.length === 3 && all[0].kind === 'life' && all[0].who === 'you' && Number.isInteger(all[0].amount) && all[0].amount > 0 &&
+    !all[0].scope && !all[0].target && !all[0].optional ? all[0].amount : 0;
+  const effects = gain ? all.slice(1) : all;
   const [draw, gate] = effects;
   // EDHREC — "you may draw two cards. If you do, discard a card." (Mask of
   // Memory) is the same shape with a larger draw; the rung reads `draw`.
@@ -20610,7 +20629,7 @@ export const optionalLootShape = ability => {
   const discard = conditional ? conditional.then[0] : gate?.then?.[0];
   if (effects.length !== 2 || draw.kind !== 'draw' || !draw.optional || !(Number.isInteger(draw.amount) && draw.amount >= 1) ||
       gate.kind !== 'ifYouDo' || gate.then?.length !== 1 || discard?.kind !== 'discard' || discard.amount !== 1 || discard.unless) return null;
-  return { audience:'own', draw:draw.amount, loot:true, ...(conditional ? { discardIf: conditional.condition } : {}) };
+  return { audience:'own', draw:draw.amount, loot:true, ...(gain ? { gainFirst: gain } : {}), ...(conditional ? { discardIf: conditional.condition } : {}) };
 };
 
 /** EDHREC — the connive trigger (Ledger Shredder), served by engine/connive.js. */
@@ -26150,6 +26169,14 @@ export const toMutations = (ability, ctx = {}) => {
       case 'attackerDamagesController':
         if (ctx.subject && ctx.subjectController) out.push({ type: 'CHANGE_LIFE', target: ctx.subjectController,
           amount: -e.amount, isDamage: true, sourceCard: ctx.subject, sourceSide: ctx.subjectController });
+        break;
+      // EDHREC cluster 534 — "it becomes day/night" (engine/dayNight.js).
+      case 'becomeDayNight':
+        out.push({ type: 'BECOME_DAY_NIGHT', to: e.to });
+        break;
+      // EDHREC cluster 534 — "transform any number of Human Werewolves you control" (Tovolar).
+      case 'transformAnyNumber':
+        out.push({ type: 'TRANSFORM_ANY', controller, subtypes: e.subtypes, ...(sourceCard?.name ? { sourceName: sourceCard.name } : {}) });
         break;
       case 'transformSelf':
         // EDHREC cluster 483 — an offered transform asks as it applies (Search for Azcanta).

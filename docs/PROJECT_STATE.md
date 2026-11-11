@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.93.1: cluster 534 — Day and night
+(2026-11-11).** [The milestone](milestones/edhrec-werewolves-534.md):
+Seventy-eight Werewolves and day/night cards now play by the turn's spells:
+the game has day and night, thirty-five daybound cards turn over as it
+changes, thirty-two older Werewolves transform at upkeep on last turn's casts,
+and twelve cards make it day or night or trigger when it changes. Top 3,000
+unchanged; top 5,000 unchanged. 18,420 passing tests plus one expected failure
+across 1,096 files; the browser drive and a four-seat Practice game (225
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 535.
+
 **Development checkpoint after 0.93.1: cluster 533 — Copies with exceptions
 (2026-11-11).** [The milestone](milestones/edhrec-likeness-533.md): Lazotep
 Quarry and Abyssal Harvester make a token copy of a graveyard card as a 4/4

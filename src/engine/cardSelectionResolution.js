@@ -48,7 +48,8 @@ const handBottomRequest = (state, item, shape) => {
   return {
     type: 'resolutionChoice', kind: 'cards', controller: item.controller, who: item.controller, audience: item.controller,
     sourceCardName: nameOf(item), cards: hand, selectableIds: hand.map(c => c.instanceId), min: 0, max: hand.length,
-    prompt: `Put any number of cards from your hand on the bottom of your library, then draw that many plus ${shape.plus}. Choose none to draw ${shape.plus}.`,
+    prompt: shape.discard ? `Discard any number of cards, then draw that many plus ${shape.plus}. Choose none to draw ${shape.plus}.`
+      : `Put any number of cards from your hand on the bottom of your library, then draw that many plus ${shape.plus}. Choose none to draw ${shape.plus}.`,
     resumeKey: HAND_BOTTOM_KEY, remainingSeats: [], answers: [], payload: { itemId: item.instanceId }
   };
 };
@@ -59,6 +60,12 @@ const finishHandBottom = (state, item, ids, shape, ctx) => {
   const chosenIds = new Set(chosen.map(c => c.instanceId));
   const amount = chosen.length + shape.plus;
   let next = popped(state, item);
+  // EDHREC cluster 534 — Into the Night discards them instead (the chosen
+  // cards, through the one discard applier), then draws.
+  if (shape.discard) return applyMutations({ ...next, logHistory: [...next.logHistory,
+    `[Stack Resolve] "${nameOf(item)}": ${labelFor(controller)} discards ${chosen.length} card${chosen.length === 1 ? '' : 's'} and draws ${amount}.`] },
+  [...(chosen.length ? [{ type: 'DISCARD', controller, amount: chosen.length, cardIds: chosen.map(c => c.instanceId) }] : []),
+    { type: 'DRAW_CARDS', controller, amount }], controller, { ...ctx, resolvingCard: item.card });
   // The cards go under the owner's library (CR 400.3), unrevealed: the log
   // counts them, as the table would see.
   next = { ...next, [handKey]: hand.filter(c => !chosenIds.has(c.instanceId)) };
@@ -73,6 +80,10 @@ const finishHandBottom = (state, item, ids, shape, ctx) => {
 
 export const resolveHandBottomDraw = (state, item, ctx = {}) => {
   const shape = handBottomDrawForItem(item), controller = item.controller;
+  // EDHREC cluster 534 — "It becomes night." comes first, before anything is
+  // chosen (once: while it is already night the applier changes nothing).
+  if (shape.first?.kind === 'becomeDayNight') state = applyMutations(state, [{ type: 'BECOME_DAY_NIGHT', to: shape.first.to }], controller,
+    { ...ctx, resolvingCard: null, deferStateBasedActions: true, forceStackTriggers: true, deferTriggerAnnouncement: true });
   const hand = state[zoneKey(controller, 'Hand')] || [];
   if (hand.length && seatIsHuman(state, controller)) return { handled: true, state: { ...state, pendingResolutionChoice: handBottomRequest(state, item, shape) } };
   return { handled: true, state: finishHandBottom(state, item, hand.length ? handBottomPolicy(state, controller) : [], shape, ctx) };

@@ -2820,6 +2820,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }), controller, { ...ctx, resolvingCard:card }) };
   }
   const loot = card.isTrigger && optionalLootShape(zoneAbility);
+  // EDHREC cluster 534 — a loot behind a life gain (The Celestus) still gains the life.
+  if(loot&&loot.gainFirst&&!canChooseDraw(state,controller,loot.draw))return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+    `[Draw limit] "${card.originalCard?.name}": the optional draw cannot be chosen.`]},[{type:'CHANGE_LIFE',target:controller,amount:loot.gainFirst}],controller,{...ctx,resolvingCard:null})};
   if(loot&&!canChooseDraw(state,controller,loot.draw))return declineWith(`[Draw limit] "${card.originalCard?.name}": the optional draw cannot be chosen.`);
   if (loot) return resolveHandRenewal(state, item, loot, ctx);
   // EDHREC — connive (Ledger Shredder): draw, the discard pick, the counter.
@@ -4144,7 +4147,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     });
     // EDHREC cluster 264 — a search whose rider is the target (Sword of
     // Hearth and Home's blink) is the search rung's, below.
-    const targetedAbility = abilities.find(a => triggerTargetSpec(a) &&
+    // EDHREC cluster 534 — a targeted edict ("target opponent sacrifices three
+    // creatures of their choice", Abolisher of Bloodlines; Shrike Harpy;
+    // Custodi Lich) is the edict walk's below, which reads the trigger's
+    // player: this rung's emitter has no mutation for it, so the trigger
+    // resolved and nobody sacrificed. An engine seat names the opponent it
+    // would sweep; with no legal player the refusals here still speak.
+    const edictSeat = (() => {
+      const edict = abilities.map(a => soleKeepSacrifice(a)).find(k => k?.targetPlayer);
+      if (!edict) return null;
+      const legal = legalPlayerTargets(state, controller, card).filter(seat => !edict.opponentOnly || seat !== controller);
+      const named = item.targetCardIds?.[0] || item.targetCardId || null;
+      return legal.includes(named) ? named : !named && seatIsAi(state, controller) ? opponentsByPreference(state, controller, 'wipe').find(seat => legal.includes(seat)) || null : null;
+    })();
+    if (edictSeat && !item.targetCardId) item = { ...item, targetCardId: edictSeat };
+    const targetedAbility = edictSeat ? null : abilities.find(a => triggerTargetSpec(a) &&
       !(a.effects || []).some(e => e.kind === 'unparsed' || e.kind === 'chooseOne') &&
       !(soleSearchSpec([a])?.riderEffects || []).some(e => e.kind === 'blinkOwned'));
     if (targetedAbility) {

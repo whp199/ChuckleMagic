@@ -1,0 +1,899 @@
+{
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Outland Liberator // Frenzied Trapbreaker",
+   "typeLine": "Creature — Human Werewolf",
+   "rulesText": "{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Transform",
+    "Daybound"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "transform",
+   "backRulesText": "{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nWhenever this creature attacks, destroy target artifact or enchantment defending player controls.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+   "cardFaces": [
+    {
+     "name": "Outland Liberator",
+     "keywords": [
+      "Transform",
+      "Daybound"
+     ],
+     "typeLine": "Creature — Human Werewolf",
+     "rulesText": "{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)",
+     "manaCost": "{1}{G}",
+     "colors": [
+      "G"
+     ],
+     "power": "2",
+     "toughness": "2"
+    },
+    {
+     "name": "Frenzied Trapbreaker",
+     "keywords": [
+      "Transform",
+      "Nightbound"
+     ],
+     "typeLine": "Creature — Werewolf",
+     "rulesText": "{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nWhenever this creature attacks, destroy target artifact or enchantment defending player controls.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+     "manaCost": "",
+     "colors": [
+      "G"
+     ],
+     "power": "3",
+     "toughness": "3"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Ill-Tempered Loner // Howlpack Avenger",
+   "typeLine": "Creature — Human Werewolf",
+   "rulesText": "Whenever this creature is dealt damage, it deals that much damage to any target.\n{1}{R}: This creature gets +2/+0 until end of turn.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)",
+   "manaCost": "{2}{R}{R}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Transform",
+    "Daybound"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "transform",
+   "backRulesText": "Whenever a permanent you control is dealt damage, this creature deals that much damage to any target.\n{1}{R}: This creature gets +2/+0 until end of turn.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+   "cardFaces": [
+    {
+     "name": "Ill-Tempered Loner",
+     "keywords": [
+      "Transform",
+      "Daybound"
+     ],
+     "typeLine": "Creature — Human Werewolf",
+     "rulesText": "Whenever this creature is dealt damage, it deals that much damage to any target.\n{1}{R}: This creature gets +2/+0 until end of turn.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)",
+     "manaCost": "{2}{R}{R}",
+     "colors": [
+      "R"
+     ],
+     "power": "3",
+     "toughness": "3"
+    },
+    {
+     "name": "Howlpack Avenger",
+     "keywords": [
+      "Transform",
+      "Nightbound"
+     ],
+     "typeLine": "Creature — Werewolf",
+     "rulesText": "Whenever a permanent you control is dealt damage, this creature deals that much damage to any target.\n{1}{R}: This creature gets +2/+0 until end of turn.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+     "manaCost": "",
+     "colors": [
+      "R"
+     ],
+     "power": "4",
+     "toughness": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Kessig Naturalist // Lord of the Ulvenwald",
+   "typeLine": "Creature — Human Werewolf",
+   "rulesText": "Whenever this creature attacks, add {R} or {G}. Until end of turn, you don't lose this mana as steps and phases end.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)",
+   "manaCost": "{R}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Transform",
+    "Daybound"
+   ],
+   "colors": [
+    "G",
+    "R"
+   ],
+   "colorIdentity": [
+    "G",
+    "R"
+   ],
+   "layout": "transform",
+   "backRulesText": "Other Wolves and Werewolves you control get +1/+1.\nWhenever this creature attacks, add {R} or {G}. Until end of turn, you don't lose this mana as steps and phases end.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+   "cardFaces": [
+    {
+     "name": "Kessig Naturalist",
+     "keywords": [
+      "Transform",
+      "Daybound"
+     ],
+     "typeLine": "Creature — Human Werewolf",
+     "rulesText": "Whenever this creature attacks, add {R} or {G}. Until end of turn, you don't lose this mana as steps and phases end.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)",
+     "manaCost": "{R}{G}",
+     "colors": [
+      "G",
+      "R"
+     ],
+     "power": "2",
+     "toughness": "2"
+    },
+    {
+     "name": "Lord of the Ulvenwald",
+     "keywords": [
+      "Transform",
+      "Nightbound"
+     ],
+     "typeLine": "Creature — Werewolf",
+     "rulesText": "Other Wolves and Werewolves you control get +1/+1.\nWhenever this creature attacks, add {R} or {G}. Until end of turn, you don't lose this mana as steps and phases end.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+     "manaCost": "",
+     "colors": [
+      "G",
+      "R"
+     ],
+     "power": "3",
+     "toughness": "3"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Howlpack Piper // Wildsong Howler",
+   "typeLine": "Creature — Human Werewolf",
+   "rulesText": "This spell can't be countered.\n{1}{G}, {T}: You may put a creature card from your hand onto the battlefield. If it's a Wolf or Werewolf, untap this creature. Activate only as a sorcery.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)",
+   "manaCost": "{3}{G}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Transform",
+    "Daybound"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "transform",
+   "backRulesText": "Whenever this creature enters or transforms into Wildsong Howler, look at the top six cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+   "cardFaces": [
+    {
+     "name": "Howlpack Piper",
+     "keywords": [
+      "Transform",
+      "Daybound"
+     ],
+     "typeLine": "Creature — Human Werewolf",
+     "rulesText": "This spell can't be countered.\n{1}{G}, {T}: You may put a creature card from your hand onto the battlefield. If it's a Wolf or Werewolf, untap this creature. Activate only as a sorcery.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)",
+     "manaCost": "{3}{G}",
+     "colors": [
+      "G"
+     ],
+     "power": "2",
+     "toughness": "2"
+    },
+    {
+     "name": "Wildsong Howler",
+     "keywords": [
+      "Transform",
+      "Nightbound"
+     ],
+     "typeLine": "Creature — Werewolf",
+     "rulesText": "Whenever this creature enters or transforms into Wildsong Howler, look at the top six cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+     "manaCost": "",
+     "colors": [
+      "G"
+     ],
+     "power": "4",
+     "toughness": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Duskwatch Recruiter // Krallenhorde Howler",
+   "typeLine": "Creature — Human Warrior Werewolf",
+   "rulesText": "{2}{G}: Look at the top three cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the bottom of your library in any order.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "transform",
+   "backRulesText": "Creature spells you cast cost {1} less to cast.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+   "cardFaces": [
+    {
+     "name": "Duskwatch Recruiter",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Creature — Human Warrior Werewolf",
+     "rulesText": "{2}{G}: Look at the top three cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the bottom of your library in any order.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.",
+     "manaCost": "{1}{G}",
+     "colors": [
+      "G"
+     ],
+     "power": "2",
+     "toughness": "2"
+    },
+    {
+     "name": "Krallenhorde Howler",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Creature — Werewolf",
+     "rulesText": "Creature spells you cast cost {1} less to cast.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+     "manaCost": "",
+     "colors": [
+      "G"
+     ],
+     "power": "3",
+     "toughness": "3"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Huntmaster of the Fells // Ravager of the Fells",
+   "typeLine": "Creature — Human Werewolf",
+   "rulesText": "Whenever this creature enters or transforms into Huntmaster of the Fells, create a 2/2 green Wolf creature token and you gain 2 life.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.",
+   "manaCost": "{2}{R}{G}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "G",
+    "R"
+   ],
+   "colorIdentity": [
+    "G",
+    "R"
+   ],
+   "layout": "transform",
+   "backRulesText": "Trample\nWhenever this creature transforms into Ravager of the Fells, it deals 2 damage to target opponent or planeswalker and 2 damage to up to one target creature that player or that planeswalker's controller controls.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+   "cardFaces": [
+    {
+     "name": "Huntmaster of the Fells",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Creature — Human Werewolf",
+     "rulesText": "Whenever this creature enters or transforms into Huntmaster of the Fells, create a 2/2 green Wolf creature token and you gain 2 life.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.",
+     "manaCost": "{2}{R}{G}",
+     "colors": [
+      "G",
+      "R"
+     ],
+     "power": "2",
+     "toughness": "2"
+    },
+    {
+     "name": "Ravager of the Fells",
+     "keywords": [
+      "Transform",
+      "Trample"
+     ],
+     "typeLine": "Creature — Werewolf",
+     "rulesText": "Trample\nWhenever this creature transforms into Ravager of the Fells, it deals 2 damage to target opponent or planeswalker and 2 damage to up to one target creature that player or that planeswalker's controller controls.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+     "manaCost": "",
+     "colors": [
+      "G",
+      "R"
+     ],
+     "power": "4",
+     "toughness": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Mayor of Avabruck // Howlpack Alpha",
+   "typeLine": "Creature — Human Advisor Werewolf",
+   "rulesText": "Other Human creatures you control get +1/+1.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "transform",
+   "backRulesText": "Each other creature you control that's a Werewolf or a Wolf gets +1/+1.\nAt the beginning of your end step, create a 2/2 green Wolf creature token.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+   "cardFaces": [
+    {
+     "name": "Mayor of Avabruck",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Creature — Human Advisor Werewolf",
+     "rulesText": "Other Human creatures you control get +1/+1.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.",
+     "manaCost": "{1}{G}",
+     "colors": [
+      "G"
+     ],
+     "power": "1",
+     "toughness": "1"
+    },
+    {
+     "name": "Howlpack Alpha",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Creature — Werewolf",
+     "rulesText": "Each other creature you control that's a Werewolf or a Wolf gets +1/+1.\nAt the beginning of your end step, create a 2/2 green Wolf creature token.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+     "manaCost": "",
+     "colors": [
+      "G"
+     ],
+     "power": "3",
+     "toughness": "3"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "The Celestus",
+   "typeLine": "Legendary Artifact",
+   "rulesText": "If it's neither day nor night, it becomes day as The Celestus enters.\n{T}: Add one mana of any color.\n{3}, {T}: If it's night, it becomes day. Otherwise, it becomes night. Activate only as a sorcery.\nWhenever day becomes night or night becomes day, you gain 1 life. You may draw a card. If you do, discard a card.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Vadrik, Astral Archmage",
+   "typeLine": "Legendary Creature — Human Wizard",
+   "rulesText": "If it's neither day nor night, it becomes day as Vadrik enters.\nInstant and sorcery spells you cast cost {X} less to cast, where X is Vadrik's power.\nWhenever day becomes night or night becomes day, put a +1/+1 counter on Vadrik.",
+   "manaCost": "{1}{U}{R}",
+   "cmc": 3,
+   "power": "1",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R",
+    "U"
+   ],
+   "colorIdentity": [
+    "R",
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Tovolar, Dire Overlord // Tovolar, the Midnight Scourge",
+   "typeLine": "Legendary Creature — Human Werewolf",
+   "rulesText": "Whenever a Wolf or Werewolf you control deals combat damage to a player, draw a card.\nAt the beginning of your upkeep, if you control three or more Wolves and/or Werewolves, it becomes night. Then transform any number of Human Werewolves you control.\nDaybound",
+   "manaCost": "{1}{R}{G}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Daybound",
+    "Transform"
+   ],
+   "colors": [
+    "G",
+    "R"
+   ],
+   "colorIdentity": [
+    "G",
+    "R"
+   ],
+   "layout": "transform",
+   "backRulesText": "Whenever a Wolf or Werewolf you control deals combat damage to a player, draw a card.\n{X}{R}{G}: Target Wolf or Werewolf you control gets +X/+0 and gains trample until end of turn.\nNightbound",
+   "cardFaces": [
+    {
+     "name": "Tovolar, Dire Overlord",
+     "keywords": [
+      "Daybound",
+      "Transform"
+     ],
+     "typeLine": "Legendary Creature — Human Werewolf",
+     "rulesText": "Whenever a Wolf or Werewolf you control deals combat damage to a player, draw a card.\nAt the beginning of your upkeep, if you control three or more Wolves and/or Werewolves, it becomes night. Then transform any number of Human Werewolves you control.\nDaybound",
+     "manaCost": "{1}{R}{G}",
+     "colors": [
+      "G",
+      "R"
+     ],
+     "power": "3",
+     "toughness": "3"
+    },
+    {
+     "name": "Tovolar, the Midnight Scourge",
+     "keywords": [
+      "Nightbound"
+     ],
+     "typeLine": "Legendary Creature — Werewolf",
+     "rulesText": "Whenever a Wolf or Werewolf you control deals combat damage to a player, draw a card.\n{X}{R}{G}: Target Wolf or Werewolf you control gets +X/+0 and gains trample until end of turn.\nNightbound",
+     "manaCost": "",
+     "colors": [
+      "G",
+      "R"
+     ],
+     "power": "4",
+     "toughness": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Brimstone Vandal",
+   "typeLine": "Creature — Devil",
+   "rulesText": "Menace (This creature can't be blocked except by two or more creatures.)\nIf it's neither day nor night, it becomes day as this creature enters.\nWhenever day becomes night or night becomes day, this creature deals 1 damage to each opponent.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Menace"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Firmament Sage",
+   "typeLine": "Creature — Human Wizard",
+   "rulesText": "If it's neither day nor night, it becomes day as this creature enters.\nWhenever day becomes night or night becomes day, draw a card.",
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Obsessive Astronomer",
+   "typeLine": "Creature — Human Wizard",
+   "rulesText": "If it's neither day nor night, it becomes day as this creature enters.\nWhenever day becomes night or night becomes day, discard up to two cards, then draw that many cards.",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Component Collector",
+   "typeLine": "Creature — Homunculus",
+   "rulesText": "If it's neither day nor night, it becomes day as this creature enters.\nWhenever day becomes night or night becomes day, you may tap or untap target nonland permanent.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": "1",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Sunrise Cavalier",
+   "typeLine": "Creature — Human Knight",
+   "rulesText": "Trample, haste\nIf it's neither day nor night, it becomes day as this creature enters.\nWhenever day becomes night or night becomes day, put a +1/+1 counter on target creature you control.",
+   "manaCost": "{1}{R}{W}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Haste",
+    "Trample"
+   ],
+   "colors": [
+    "R",
+    "W"
+   ],
+   "colorIdentity": [
+    "R",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Sunstreak Phoenix",
+   "typeLine": "Creature — Phoenix",
+   "rulesText": "Flying\nIf it's neither day nor night, it becomes day as this creature enters.\nWhenever day becomes night or night becomes day, you may pay {1}{R}. If you do, return this card from your graveyard to the battlefield tapped.",
+   "manaCost": "{2}{R}{R}",
+   "cmc": 4,
+   "power": "4",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Unnatural Moonrise",
+   "typeLine": "Sorcery",
+   "rulesText": "It becomes night. Until end of turn, target creature gets +1/+0 and gains trample and \"Whenever this creature deals combat damage to a player, draw a card.\"\nFlashback {2}{R}{G} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{R}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "G",
+    "R"
+   ],
+   "colorIdentity": [
+    "G",
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Into the Night",
+   "typeLine": "Sorcery",
+   "rulesText": "It becomes night. Discard any number of cards, then draw that many cards plus one.",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Voldaren Pariah // Abolisher of Bloodlines",
+   "typeLine": "Creature — Vampire Horror",
+   "rulesText": "Flying\nSacrifice three other creatures: Transform this creature.\nMadness {B}{B}{B} (If you discard this card, discard it into exile. When you do, cast it for its madness cost or put it into your graveyard.)",
+   "manaCost": "{3}{B}{B}",
+   "cmc": 5,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Transform",
+    "Madness"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "transform",
+   "backRulesText": "Flying\nWhen this creature transforms into Abolisher of Bloodlines, target opponent sacrifices three creatures of their choice.",
+   "cardFaces": [
+    {
+     "name": "Voldaren Pariah",
+     "keywords": [
+      "Flying",
+      "Transform",
+      "Madness"
+     ],
+     "typeLine": "Creature — Vampire Horror",
+     "rulesText": "Flying\nSacrifice three other creatures: Transform this creature.\nMadness {B}{B}{B} (If you discard this card, discard it into exile. When you do, cast it for its madness cost or put it into your graveyard.)",
+     "manaCost": "{3}{B}{B}",
+     "colors": [
+      "B"
+     ],
+     "power": "3",
+     "toughness": "3"
+    },
+    {
+     "name": "Abolisher of Bloodlines",
+     "keywords": [
+      "Flying"
+     ],
+     "typeLine": "Creature — Eldrazi Vampire",
+     "rulesText": "Flying\nWhen this creature transforms into Abolisher of Bloodlines, target opponent sacrifices three creatures of their choice.",
+     "manaCost": "",
+     "colors": [],
+     "power": "6",
+     "toughness": "5"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Craw Wurm",
+   "typeLine": "Creature — Wurm",
+   "rulesText": "",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_25",
+   "owner": "player",
+   "name": "Shock",
+   "typeLine": "Instant",
+   "rulesText": "Shock deals 2 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_26",
+   "owner": "player",
+   "name": "Moonmist",
+   "typeLine": "Instant",
+   "rulesText": "Transform all Humans. Prevent all combat damage that would be dealt this turn by creatures other than Werewolves and Wolves. (Only double-faced cards can be transformed.)",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_27",
+   "owner": "player",
+   "name": "Darksteel Mutation",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

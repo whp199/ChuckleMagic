@@ -125,6 +125,11 @@ const fourSeatState = () => ({
   entriesThisTurn: { ai2: [{ instanceId: 'frog_1', name: 'Spore Frog', typeLine: 'Creature — Frog' }] },
   // EDHREC cluster 530 — the turn's creature deaths under each seat's control (Season of Loss).
   creatureDeathsBySeatThisTurn: { ai2: 2, ai3: 1 },
+  // EDHREC cluster 534 — the previous turn's casts per seat, day or night,
+  // and what the untap step's check turned (ids only, for the upkeep to raise).
+  spellsCastLastTurn: { player: 0, ai: 2, ai2: 0, ai3: 1 },
+  dayNight: 'night',
+  dayNightTurned: { changed: true, transformed: ['ai2_wolf_1', 'ai_wolf_2'] },
   // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
   tokensCreatedThisTurn: { player: 0, ai: 1, ai2: 0, ai3: 0 },
   attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },

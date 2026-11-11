@@ -12,9 +12,13 @@
  * then draw that many cards plus one." (Valakut Awakening) — the spell's
  * ONE ability with that ONE effect, or null.
  */
+// EDHREC cluster 534 — and Into the Night's "It becomes night. Discard any
+// number of cards, then draw that many cards plus one.": the same one effect
+// behind "it becomes night" (`first`, applied before the choice is asked).
 export const soleHandBottomDraw = (abilities) => {
   if (!Array.isArray(abilities) || abilities.length !== 1) return null;
   const effects = abilities[0]?.effects || [];
+  if (effects.length === 2 && effects[0].kind === 'becomeDayNight' && effects[1].kind === 'handBottomDraw' && effects[1].discard) return { ...effects[1], first: effects[0] };
   return effects.length === 1 && effects[0].kind === 'handBottomDraw' ? effects[0] : null;
 };
 

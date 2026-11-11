@@ -452,6 +452,12 @@ export const loadScenario = async (spec) => {
     gameOver: null,
     ...(spec.monarch ? { monarch: spec.monarch } : {}),
     ...(spec.cityBlessing ? {cityBlessing:{...spec.cityBlessing}} : {}),
+    // EDHREC cluster 534 — day or night (CR 730), the previous turn's casts
+    // per seat, and a day/night change the upkeep has yet to raise.
+    ...(spec.dayNight === 'day' || spec.dayNight === 'night' ? { dayNight: spec.dayNight } : {}),
+    ...(spec.spellsCastLastTurn && typeof spec.spellsCastLastTurn === 'object' ? { spellsCastLastTurn: Object.fromEntries(Object.entries(spec.spellsCastLastTurn)
+      .filter(([seat, n]) => isSeatId(seat) && Number.isSafeInteger(n) && n >= 0)) } : {}),
+    ...(spec.dayNightTurned ? { dayNightTurned: { changed: !!spec.dayNightTurned.changed, transformed: [...(spec.dayNightTurned.transformed || [])] } } : {}),
     ...(spec.delayedMana?.length ? { delayedMana: spec.delayedMana.map(r => ({ ...r })) } : {}),
     // Load straight into play. The phase automation halts entirely while
     // `mulliganPhase` is true, which from outside looks exactly like a hang —
@@ -1074,6 +1080,10 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     activePlayer: state.activePlayer,
     ...(state.monarch ? { monarch: state.monarch } : {}),
     ...(state.cityBlessing ? {cityBlessing:{...state.cityBlessing}} : {}),
+    // EDHREC cluster 534 — day or night, last turn's casts, a change not yet raised.
+    ...(state.dayNight ? { dayNight: state.dayNight } : {}),
+    ...(state.spellsCastLastTurn ? { spellsCastLastTurn: { ...state.spellsCastLastTurn } } : {}),
+    ...(state.dayNightTurned ? { dayNightTurned: { changed: !!state.dayNightTurned.changed, transformed: [...(state.dayNightTurned.transformed || [])] } } : {}),
     ...(state.playerCounters ? {playerCounters:{...state.playerCounters}} : {}),
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {

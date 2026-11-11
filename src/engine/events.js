@@ -2016,6 +2016,32 @@ export const EVENT_CATALOG = {
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] "${event.subject?.name}" becomes monstrous — ${names.join(', ')} trigger(s) go on the Stack.`
   },
+  // EDHREC cluster 534 — "Whenever this creature transforms into Ravager of
+  // the Fells": only the permanent that transformed, as the face it now shows.
+  transformed: {
+    mode: 'observed', forceStack: true, checkSubject: true,
+    selfMatches: (card, event, state) => !!event && matchTriggeredAbilities(card, 'transformed', { controller: event.controller, subjectController: event.controller, subject: event.subject || card, state, ...event.payload }).length > 0,
+    observes: () => false,
+    // The permanent's own transform only: "Whenever a permanent you control
+    // transforms into a Phyrexian" (Norn's Inquisitor) is not delivered.
+    patterns: [/\bwhen(?:ever)? this creature (?:enters or )?transforms into\b/i],
+    idSuffix: '_transform_trigger', stackName: card => `${card.name} Transform Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" transforms — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
+  // EDHREC cluster 534 — "Whenever day becomes night or night becomes day"
+  // (The Celestus, Vadrik): every permanent that prints it (engine/dayNight.js),
+  // and Sunstreak Phoenix from its graveyard only (its return functions
+  // there and nowhere else, CR 113.6m — the Ring listeners' rule).
+  dayNightChanged: {
+    mode: 'observed', forceStack: true, checkSubject: false,
+    selfMatches: () => false,
+    observes: (card, side, event, state) => !!event && ringListenerMatches(card, side, event, state, 'dayNightChanged'),
+    patterns: [/\bwhenever day becomes night or night becomes day\b/i],
+    idSuffix: '_daynight_trigger', stackName: card => `${card.name} Day/Night Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] It becomes ${event.payload?.dayNight || 'day or night'} — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   // EDHREC cluster 213 — "When this card becomes plotted" (Pyretic Charge):
   // only the plotted card listens, from exile.
   plotted: {
@@ -2718,7 +2744,30 @@ const commandZoneListeners = (state, side) => commandersInZone(state[zoneKey(sid
   return abilities.length ? [{ ...commander, rulesText: abilities.map(a => a.raw).join('\n') }] : [];
 });
 
+// EDHREC cluster 534 — what a change of day and night raises (engine/
+// dayNight.js reports it, and the TRANSFORM applier its own transform): one
+// `transformed` event per permanent that turned over and listens for it,
+// then one `dayNightChanged` event when day became night or night became day.
+const TRANSFORMS_INTO = /\bwhen(?:ever)? this creature (?:enters or )?transforms into\b/i;
+export const listensToTransform = card => TRANSFORMS_INTO.test(String(card?.rulesText || ''));
+export const emitDayNight = (state, { transformed = [], changed = false } = {}, ctx = {}) => {
+  let next = state;
+  for (const id of transformed) {
+    const found = findPermanent(next, id);
+    if (found && listensToTransform(found.card)) next = emitEvent(next, { type: 'transformed', controller: found.seat, subject: found.card }, ctx).state;
+  }
+  if (changed) next = emitEvent(next, { type: 'dayNightChanged', controller: next.activePlayer, subject: null, payload: { dayNight: next.dayNight } }, ctx).state;
+  return next;
+};
+
 export const emitEvent = (state, event, ctx = {}) => {
+  // EDHREC cluster 534 — what the untap step's day/night check turned (the
+  // turn wrap cannot emit; it stamps `dayNightTurned`) triggers as the
+  // upkeep begins, ahead of the upkeep's own triggers.
+  if (event.type === 'upkeep' && state.dayNightTurned) {
+    const { dayNightTurned, ...rest } = state;
+    state = emitDayNight(rest, dayNightTurned, { ...ctx, forceStackTriggers: true, deferTriggerAnnouncement: true });
+  }
   // EDHREC cluster 242 — mayhem's "if you discarded it this turn": the card,
   // wherever it was discarded to its graveyard, remembers the turn.
   if (event.type === 'discard' && event.subject?.instanceId) state = stampDiscarded(state, event.subject.instanceId);

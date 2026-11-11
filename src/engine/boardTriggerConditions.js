@@ -43,7 +43,13 @@ const conditions=[
  [/^if [^,]+? is in the command zone or on the battlefield,\s*(.+)$/i,'sourceCommandOrBattlefield'],
  [/^if [^,]+? is in the command zone,\s*(.+)$/i,'sourceInCommandZone'],
  // EDHREC cluster 421 — Twilight Prophet's upkeep: the city's blessing (engine/ascend.js).
- [/^if you have the city['’]s blessing,\s*(.+)$/i,'cityBlessing']
+ [/^if you have the city['’]s blessing,\s*(.+)$/i,'cityBlessing'],
+ // EDHREC cluster 534 — the older Werewolves' upkeep (Duskwatch Recruiter //
+ // Krallenhorde Howler): the previous turn's casts, every seat's — "a player
+ // cast two or more" is one player casting two (the turn wrap keeps
+ // `spellsCastLastTurn`, absent when nobody cast a spell).
+ [/^if no spells were cast last turn,\s*(.+)$/i,'noSpellsLastTurn'],
+ [/^if a player cast two or more spells last turn,\s*(.+)$/i,'twoSpellsLastTurn']
 ];
 /** EDHREC cluster 353 — the conditions under which a clause functions from the command zone. */
 export const COMMAND_ZONE_CONDITIONS=new Set(['sourceCommandOrBattlefield','sourceInCommandZone']);
@@ -58,6 +64,8 @@ const WORDS={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,ni
  fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50};
 const num=w=>{const n=/^\d+$/.test(w)?Number(w):WORDS[String(w).toLowerCase()];return Number.isSafeInteger(n)?n:null;};
 const PERMANENT_WORD='(?:enchantment|artifact|creature|permanent|land)';
+// "Wolves" → "Wolf", "Werewolves" → "Werewolf", "Elves" → "Elf".
+const singularType=w=>/ves$/.test(w)?w.replace(/ves$/,'f'):w.replace(/s$/,'');
 const parameterized=[
  [/^if you(?:['’]ve| have)? gained life this turn,\s*(.+)$/i,'lifeGained',()=>({min:1})],
  [/^if you(?:['’]ve| have)? gained (\w+) or more life this turn,\s*(.+)$/i,'lifeGained',m=>({min:num(m[1])})],
@@ -117,7 +125,10 @@ const parameterized=[
  [/^if you control (\w+) or more ([A-Z][a-z]+)s,\s*(.+)$/,'typeCountAtLeast',m=>({min:num(m[1]),type:m[2]})],
  // EDHREC cluster 418 — Valakut, the Molten Pinnacle: "if you control at least
  // five other Mountains" — permanents of that type, the one that entered not counted.
- [/^if you control at least (\w+) other ([A-Z][a-z]+)s,\s*(.+)$/,'otherTypeCountAtLeast',m=>({min:num(m[1]),type:m[2]})]
+ [/^if you control at least (\w+) other ([A-Z][a-z]+)s,\s*(.+)$/,'otherTypeCountAtLeast',m=>({min:num(m[1]),type:m[2]})],
+ // EDHREC cluster 534 — Tovolar, Dire Overlord: "if you control three or more
+ // Wolves and/or Werewolves" — permanents that are either, each counted once.
+ [/^if you control (\w+) or more ([A-Z][a-z]+) and\/or ([A-Z][a-z]+),\s*(.+)$/,'eitherTypeCountAtLeast',m=>({min:num(m[1]),types:[singularType(m[2]),singularType(m[3])]})]
 ];
 export const boardTriggerCondition=text=>{
  for(const [re,kind] of conditions){const match=re.exec(text);if(match)return {kind,effect:match[1]};}
@@ -137,6 +148,9 @@ export const sourceForCondition=ctx=>{
 export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  const {state,controller}=ctx;if(!state||!controller)return false;
  if(kind==='cityBlessing')return hasCityBlessing(state,controller);
+ // EDHREC cluster 534 — last turn's casts, per seat.
+ if(kind==='noSpellsLastTurn')return !Object.values(state.spellsCastLastTurn||{}).some(n=>Number(n)>0);
+ if(kind==='twoSpellsLastTurn')return Object.values(state.spellsCastLastTurn||{}).some(n=>Number(n)>=2);
  if(kind==='opponentLostTwoLife')return opponentsOf(state,controller).some(side=>(state.lifeLostThisTurn?.[side]||0)>=2);
  // EDHREC cluster 144 — the turn's trackers and the player's own numbers.
  if(kind==='lifeGained')return (state.lifeGainedThisTurn?.[controller]||0)>=params.min;
@@ -203,6 +217,7 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='noneControlled')return !own.some(c=>isType(c,params.type));
  if(kind==='distinctNamedType')return new Set(own.filter(c=>!c.phasedOut&&creatureTypeNames(c,statics).includes(params.type)).map(c=>c.name)).size>=params.min;
  if(kind==='typeCountAtLeast')return own.filter(c=>!c.phasedOut&&creatureTypeNames(c,statics).includes(params.type)).length>=params.min;
+ if(kind==='eitherTypeCountAtLeast')return own.filter(c=>!c.phasedOut&&params.types.some(t=>creatureTypeNames(c,statics).includes(t))).length>=params.min;
  if(kind==='otherTypeCountAtLeast')return own.filter(c=>c.instanceId!==ctx.subject?.instanceId&&isType(c,params.type)).length>=params.min;
  if(kind==='greatestPower'){
   const all=allOf(state,'Battlefield').filter(c=>isType(c,'creature'));

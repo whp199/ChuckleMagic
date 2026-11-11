@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster529';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533'] });
+const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533', 'edhrec-werewolves-534'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -919,6 +919,89 @@ try {
     assert.deepEqual([token.name, token.typeLine, !!token.tapped, !!token.attacking, ['ai', 'ai2', 'ai3'].includes(token.attackingPlayer), s.playerBattlefield.filter(c => c.attacking).map(c => c.name).sort()],
       ['Craw Wurm', 'Token Creature — Wurm', true, true, true, ['Craw Wurm', 'Craw Wurm', 'Thousand-Faced Shadow']], 'a Craw Wurm token, tapped and attacking the opponent the human chose');
     console.log("PASS 533j: Thousand-Faced Shadow — ninjutsued in for the unblocked Grizzly Bears, it enters attacking; the human is refused the Shadow itself, clicks the attacking Craw Wurm, chooses whom the copy attacks, and a Craw Wurm token enters tapped and attacking.");
+  }
+
+  // 534a — Duskwatch Recruiter and Outland Liberator: the human casts the
+  // daybound Liberator and it becomes day (the header says so). They end the
+  // turn having cast one spell, so the day holds and the Recruiter stays a
+  // Human through AI's upkeep. AI casts nothing: in AI2's untap step it
+  // becomes night and the Liberator turns into Frenzied Trapbreaker, and at
+  // AI2's upkeep the Recruiter's "no spells were cast last turn" trigger
+  // turns it into Krallenhorde Howler.
+  {
+    const walk = (condition, label, timeout = 60000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    const sky = () => t.cdp.evaluate(`const e=document.querySelector('[data-cm-day-night]');return e?[e.getAttribute('data-cm-day-night'),e.textContent.trim()]:null;`);
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Outland Liberator // Frenzied Trapbreaker'], battlefield: ['Duskwatch Recruiter // Krallenhorde Howler'], mana: { G: 2 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    assert.equal(await sky(), null, 'neither day nor night: the header shows nothing');
+    await t.act("cast('Outland Liberator // Frenzied Trapbreaker')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.length===2&&s.dayNight==='day'`, 'the Liberator, and the day');
+    s = await t.raw();
+    assert.deepEqual([s.dayNight, await sky(), s.playerBattlefield.map(c => c.name)], ['day', ['day', '☀ Day'], ['Duskwatch Recruiter // Krallenhorde Howler', 'Outland Liberator // Frenzied Trapbreaker']], 'it becomes day as the daybound creature arrives');
+    await t.act('holdAi(false)');
+    await walk(`s.dayNight==='night'&&!s.stack.length&&s.playerBattlefield.some(c=>c.name==='Krallenhorde Howler')`, 'night, and the Howler');
+    await t.act('holdAi(true)');
+    s = await t.raw(); t.noFallback(s);
+    const at = re => s.logHistory.findIndex(l => re.test(l));
+    const turnOfAi = at(/--- Turn \d+: AI's Turn ---/), turnOfAi2 = at(/--- Turn \d+: AI2's Turn ---/), nightfall = at(/^\[Day\/Night\] AI cast no spells last turn — it becomes night\.$/);
+    assert.ok(turnOfAi > 0 && turnOfAi2 > turnOfAi && nightfall > turnOfAi2, "the day holds through AI's turn (the human cast a spell) and ends as AI2's turn begins");
+    assert.ok(at(/^\[Day\/Night\] It becomes day \("Outland Liberator"\)\.$/) > 0 && at(/^\[Transform\] "Outland Liberator \/\/ Frenzied Trapbreaker" transforms into "Frenzied Trapbreaker" — it is night\.$/) > nightfall, 'the daybound creature turns over with the night');
+    const howl = at(/^\[Transform\] "Duskwatch Recruiter \/\/ Krallenhorde Howler" transforms into "Krallenhorde Howler"\.$/);
+    assert.ok(howl > nightfall && !s.logHistory.slice(turnOfAi, turnOfAi2).some(l => /Duskwatch Recruiter/.test(l)), "the Recruiter's trigger waits for a turn without a spell");
+    assert.deepEqual([s.dayNight, await sky(), s.playerBattlefield.map(c => [c.name, c.typeLine, String(c.power), String(c.toughness)])],
+      ['night', ['night', '☾ Night'], [['Krallenhorde Howler', 'Creature — Werewolf', '3', '3'], ['Frenzied Trapbreaker', 'Creature — Werewolf', '3', '3']]], 'both are Werewolves now, and the header says night');
+    await shot('534-werewolves');
+    console.log("PASS 534a: Duskwatch Recruiter and Outland Liberator — the human casts the daybound Liberator and the header shows Day; one spell cast, so nothing changes through AI's upkeep; AI casts nothing, so in AI2's untap step it becomes night and the Liberator turns into Frenzied Trapbreaker, and at AI2's upkeep the Recruiter transforms into Krallenhorde Howler.");
+  }
+
+  // 534b — Tovolar, Dire Overlord: at the human's upkeep, with three
+  // Werewolves, it becomes night — Tovolar turns over with it — and the table
+  // asks which Human Werewolves to transform: the two older ones, any number.
+  // The human takes the Mayor of Avabruck and leaves the Recruiter.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Tovolar, Dire Overlord // Tovolar, the Midnight Scourge', 'Duskwatch Recruiter // Krallenhorde Howler', 'Mayor of Avabruck // Howlpack Alpha'], library: Array(8).fill('Plains') },
+      { phase: 'untap', dayNight: 'day', spellsCastLastTurn: { ai3: 1 } });
+    await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='transformAny'`, "Tovolar's question");
+    let p = await t.prompt();
+    s = await t.raw();
+    assert.deepEqual([s.dayNight, s.playerBattlefield[0].name, p.choiceKind, p.choiceLabel, p.min, p.max, p.cards.map(c => c.name)],
+      ['night', 'Tovolar, the Midnight Scourge', 'cards', 'Transform which?', 0, 2, ['Duskwatch Recruiter // Krallenhorde Howler', 'Mayor of Avabruck // Howlpack Alpha']], 'night has fallen, Tovolar has turned, and the two older Human Werewolves are offered');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /transform any number of Human Werewolf permanents you control/i, 'the question is on the table');
+    await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(p.cards[1].instanceId)}).click();`);
+    await t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled)b.click();`);
+    await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice`, 'the transform');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual(s.playerBattlefield.map(c => c.name), ['Tovolar, the Midnight Scourge', 'Duskwatch Recruiter // Krallenhorde Howler', 'Howlpack Alpha'], 'the Mayor is Howlpack Alpha; the Recruiter was left as it was');
+    console.log("PASS 534b: Tovolar, Dire Overlord — at the human's upkeep with three Werewolves it becomes night and Tovolar turns into the Midnight Scourge; the table offers the two older Human Werewolves, the human picks the Mayor of Avabruck, and it alone transforms into Howlpack Alpha.");
+  }
+
+  // 534c — The Celestus: cast while it is neither day nor night, it makes it
+  // day as it enters (nothing triggers: day did not become night). Its
+  // switch, {3} and a tap at sorcery speed, brings the night: Firmament Sage
+  // draws, and The Celestus gains its 1 life and asks whether to draw and
+  // discard. The human draws, and discards the Island.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['The Celestus', 'Island'], battlefield: ['Firmament Sage'], mana: { C: 6 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    await t.act("cast('The Celestus')");
+    await t.progress(`!s.stack.length&&!p&&s.dayNight==='day'`, 'The Celestus, and the day');
+    s = await t.raw();
+    assert.deepEqual([s.playerHand.map(c => c.name), s.playerLife, s.logHistory.some(l => /^\[Day\/Night\] It becomes day as "The Celestus" enters\.$/.test(l))], [['Island'], 40, true], 'day, and no trigger: it was neither');
+    await t.act("activate('The Celestus')");
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.stack.length)return true;if(p?.kind!=='abilityPicker')return false;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/it becomes night/i.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, 'the switch on the stack');
+    await t.progress(`p?.kind==='chooseOne'&&/The Celestus/.test(p.source||'')`, "The Celestus's question");
+    s = await t.raw();
+    assert.deepEqual([s.dayNight, (await t.prompt()).labels], ['night', ['Draw a card, then discard a card', 'Do not draw']], 'night has fallen, and the loot is offered');
+    await t.act('choose(0)');
+    await t.progress(`p?.kind==='discard'`, 'the discard');
+    await t.act("discard('Island')");
+    await t.progress(`!s.stack.length&&!p`, 'everything resolved');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.dayNight, s.playerLife, s.playerHand.map(c => c.name), s.playerGraveyard.map(c => c.name), s.playerLibrary.length, s.playerBattlefield.find(c => c.name === 'The Celestus').tapped],
+      ['night', 41, ['Plains', 'Plains'], ['Island'], 6, true], "1 life and a loot from The Celestus, a card from the Sage");
+    console.log("PASS 534c: The Celestus — cast while it is neither, it makes it day and nothing triggers; the human pays {3} and taps it and it becomes night: Firmament Sage draws a card, The Celestus gains 1 life and offers its draw, and the human draws and discards an Island.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

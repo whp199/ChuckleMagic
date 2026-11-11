@@ -27,6 +27,7 @@ import {expireAttackRequirementsAtTurn} from '../engine/attackRequirements';
 import { stripUntilEndOfTurn } from '../engine/temporary';
 import { clearPlayerProtection, clearPlayerHexproof } from '../engine/playerProtection';
 import { phaseInFor } from '../engine/phasing';
+import { untapDayNight } from '../engine/dayNight';
 import { computeStatics, hasLostAllAbilities, skipsDrawStep, expireCastLocks, effectiveStats } from '../engine/statics';
 import { effectiveTypeLine, KEEPS_DAMAGE_LINE } from '../engine/replacements';
 import { cardColors } from '../engine/colors';
@@ -720,6 +721,8 @@ export const progressPhase = (state) => {
   let nextActivePlayer = state.activePlayer;
   let nextTurnNumber = state.turnNumber;
   let nextHasPlayedLandThisTurn = state.hasPlayedLandThisTurn;
+  // EDHREC cluster 534 — the turn this call ends, for the untap step's day/night check.
+  let endedTurn = null;
   const newLogs = [...state.logHistory];
   // Every seat at the table in turn order — eliminated seats included: their
   // zones still exist and the sweeps below must keep reaching them.
@@ -895,6 +898,17 @@ export const progressPhase = (state) => {
         if (goads) next.goads = goads.filter(g => g.controller !== extraForSeat);
         return (grants && next.nextTurnGrants === card.nextTurnGrants && !goads && (!chars || next.tempCharacteristics === chars)) ? card : next;
       }); });
+    }
+    // EDHREC cluster 534 — the spells each seat cast during the turn that is
+    // ending, kept through the next one: its active player's count decides
+    // the untap step's day/night check below (CR 730.2), and the older
+    // Werewolves' upkeep triggers read "last turn" (boardTriggerConditions.js).
+    // Absent when nobody cast a spell, which every reader takes as zero.
+    {
+      const cast = seats.map(s => [s, Number(state.spellsCastThisTurn?.[s]?.all) || 0]);
+      endedTurn = { player: state.activePlayer, casts: Number(state.spellsCastThisTurn?.[state.activePlayer]?.all) || 0 };
+      if (cast.some(([, n]) => n > 0)) updatedState.spellsCastLastTurn = Object.fromEntries(cast);
+      else delete updatedState.spellsCastLastTurn;
     }
     // 0.4.2 Y5 — "their FIRST noncreature spell EACH TURN" (Esper Sentinel).
     // Counted per seat and cleared with the turn, exactly like the land drop.
@@ -1127,6 +1141,21 @@ export const progressPhase = (state) => {
       if (phasedIn !== before) {
         newLogs.push(...phasedIn.logHistory);
         updatedState = { ...phasedIn, logHistory: updatedState.logHistory };
+      }
+    }
+    // EDHREC cluster 534 — the day/night check (CR 730.2, 502.2), after
+    // phasing and before the untap: day becomes night if the previous turn's
+    // active player cast no spells during it, night becomes day if they cast
+    // two or more, and the daybound and nightbound permanents turn with it
+    // (engine/dayNight.js). This function cannot emit, so what changed is
+    // stamped for the upkeep to raise (events.js emitEvent).
+    if (updatedState.dayNight && endedTurn) {
+      let lostMap = null;
+      const checked = untapDayNight({ ...updatedState, logHistory: [] }, endedTurn.player, endedTurn.casts,
+        { hasAbilities: c => !hasLostAllAbilities(lostMap ||= computeStatics(updatedState), c) });
+      if (checked.state.dayNight !== updatedState.dayNight) {
+        newLogs.push(...checked.state.logHistory);
+        updatedState = { ...checked.state, logHistory: updatedState.logHistory, dayNightTurned: { changed: checked.changed, transformed: checked.transformed } };
       }
     }
     // Untap active player's permanents

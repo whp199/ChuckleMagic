@@ -11,7 +11,8 @@ export {chosenTypeEntryCounterOf} from './counterAnthemShape';
 import {proliferateCandidates} from './proliferate';
 import {addPlayerCounter,playerCountersOf,playerCounterChoices,spendEnergy,clearPlayerCounters} from './playerCounters';
 import {energyBonusFor} from './energyBonus';
-import {transformPermanent,transformFace} from './transform';
+import {transformPermanent,transformFace,canTransform} from './transform';
+import { dayboundEntryFace, isDayNightBound, becomeDayNight, becomesDayOnEntry } from './dayNight';
 import {clearMovedDepartureLinks} from './departureReturnShape';
 import {restoreModalZoneFaces} from './modalFaces';
 import {finishDrawAfter} from './drawAfterResolution';
@@ -73,7 +74,7 @@ import {enteringCreatureTypeLine} from './continuousTypes';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss, cantGainLife, floorDamageLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
-import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch } from './events';
+import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch, emitDayNight, listensToTransform } from './events';
 import { entryBatchItem, entryBatchListened, leaveBatchListened } from './battlefieldBatch';
 import { interveningConditionHolds } from './abilityTriggers';
 import { stackRadTrigger, radCountersOf } from './radCounters';
@@ -1106,6 +1107,12 @@ export const stampEntering = (state, card, controller, {
 } = {}) => {
   const seat = asSeat(controller, 'ai');
   const logs = [];
+  // EDHREC cluster 534 — daybound (CR 702.145b): while it's night, the
+  // permanent enters transformed (its back face's loyalty and seeds below).
+  {
+    const night = dayboundEntryFace(state, card);
+    if (night !== card) { logs.push(`"${String(card.name).split(' // ')[0]}" enters transformed as "${night.name}" — it is night.`); card = night; }
+  }
   // 0.7.19 — seedEnterCountersX reads the PRE-entry battlefield (the entering
   // card is excluded by id anyway) and sits inside this chain so the CR 614.1c
   // replacement pass below still sees what it seeded.
@@ -1938,6 +1945,11 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     entryOrdinal: stamped.entryOrdinal,
     [fieldKey]: [...(state[fieldKey] || []), cardToInsert]
   };
+  // EDHREC cluster 534 — "If it's neither day nor night, it becomes day as
+  // this creature enters." (The Celestus, Vadrik): part of entering, so no
+  // event — day did not become night (engine/dayNight.js).
+  if (!updated.dayNight && becomesDayOnEntry(cardToInsert)) updated = { ...updated, dayNight: 'day',
+    logHistory: [...updated.logHistory, `[Day/Night] It becomes day as "${cardToInsert.name}" enters.`] };
   if (dashed) updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), {
     controller: seat, cardId: cardToInsert.instanceId, dashId, enteredAt: cardToInsert.enteredAt ?? null, action: 'hand',
     sourceName: cardToInsert.name, after: endStepKeyOf(state, seat) }],
@@ -4574,6 +4586,53 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 534 — "it becomes day" / "it becomes night" (CR
+        // 730.1): the designation, the daybound and nightbound permanents it
+        // turns over, and "whenever day becomes night or night becomes day"
+        // (engine/dayNight.js). `to: 'other'` is The Celestus's switch: day
+        // if it's night, otherwise night.
+        case 'BECOME_DAY_NIGHT': {
+          const to = mut.to === 'other' ? (updated.dayNight === 'night' ? 'day' : 'night') : mut.to;
+          if (!['day', 'night'].includes(to)) break;
+          if (updated.dayNight === to) { logs.push(`[Day/Night] It is already ${to}.`); break; }
+          let lostMap = null;
+          const result = becomeDayNight({ ...updated, logHistory: logs.splice(0) }, to,
+            { hasAbilities: c => !hasLostAllAbilities(lostMap ||= computeStatics(updated), c) });
+          updated = emitDayNight(result.state, result, { ...ctx, forceStackTriggers: true, deferTriggerAnnouncement: true });
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
+        // EDHREC cluster 534 — Tovolar, Dire Overlord: "transform any number
+        // of Human Werewolves you control" — the permanents its controller
+        // controls that are every named type and can transform this way (a
+        // daybound one can't, CR 702.145b). A human chooses which (the
+        // 'transformAny' resumer, the rest of the batch parked behind it);
+        // an engine seat transforms them all — every one shows its Human face.
+        case 'TRANSFORM_ANY': {
+          const seat = asSeat(mut.controller || controller, 'ai'), name = String(mut.sourceName || resolvingCard?.name || 'The ability').split(' // ')[0];
+          if (!liveSeats(updated).includes(seat)) break;
+          const statics = computeStatics(updated);
+          const cands = (updated[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && canTransform(c) &&
+            (!isDayNightBound(c) || hasLostAllAbilities(statics, c)) &&
+            (mut.subtypes || []).every(t => creatureTypeNames(c, statics).includes(t)));
+          if (!cands.length) break;
+          let chosen = Array.isArray(mut.chosenIds) ? cands.filter(c => mut.chosenIds.includes(c.instanceId)) : null;
+          if (!chosen && seatIsHuman(updated, seat) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', controller: seat, who: seat, audience: seat, sourceCardName: name,
+              cards: cands, selectableIds: cands.map(c => c.instanceId), min: 0, max: cands.length, choiceLabel: 'Transform which?',
+              resumeKey: 'transformAny', remainingSeats: [], answers: [],
+              prompt: `"${name}": transform any number of ${(mut.subtypes || []).join(' ')} permanents you control. Choose none to leave them as they are.`,
+              payload: { controller: seat, mutation: { ...mut, controller: seat }, candidateIds: cands.map(c => c.instanceId), continuations: [], previousStack: state.stack || [], sourceName: name } };
+            logs.push(`"${name}": ${labelFor(seat)} chooses which permanents to transform.`);
+            break;
+          }
+          chosen ||= cands;
+          if (!chosen.length) { logs.push(`"${name}": ${labelFor(seat)} transforms nothing.`); break; }
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0) },
+            chosen.map(c => ({ type: 'TRANSFORM', cardId: c.instanceId, enteredAt: c.enteredAt ?? null, count: c.transformCount || 0 })), seat, { ...ctx, resolvingCard: null });
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
         // EDHREC cluster 215 — the monstrous designation (CR 701.37b) and its trigger.
         case 'BECOME_MONSTROUS': {
           const hit = findPermanent(updated, mut.cardId);
@@ -6886,6 +6945,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'TRANSFORM': {
           const found=findPermanent(updated,mut.cardId);
           if(!found)break;
+          // EDHREC cluster 534 — a daybound or nightbound permanent transforms
+          // only as day and night change (CR 702.145b/e; engine/dayNight.js).
+          if(isDayNightBound(found.card)&&!hasLostAllAbilities(computeStatics(updated),found.card)){
+            if(!found.card.phasedOut)logs.push(`"${found.card.name}" can't transform — only day and night turn it.`);
+            break;
+          }
           const changed=transformPermanent(found.card,mut);
           if(changed===found.card)break;
           // EDHREC cluster 483 — "you may transform" asked as it applies (Search
@@ -6903,6 +6968,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if(mut.accepted===false){logs.push(`"${found.card.name}" does not transform.`);break;}
           updated[zoneKey(found.seat,'Battlefield')]=updated[zoneKey(found.seat,'Battlefield')].map(c=>c===found.card?changed:c);
           logs.push(`[Transform] "${found.card.name}" transforms into "${changed.name}".`);
+          // EDHREC cluster 534 — "Whenever this creature transforms into …" (Ravager of the Fells).
+          if(listensToTransform(changed)){
+            updated=emitDayNight({...updated,logHistory:logs.splice(0)},{transformed:[changed.instanceId]},{...ctx,deferTriggerAnnouncement:true});
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          }
           break;
         }
         case 'ANNOUNCE_UNTAP_COST': {
@@ -8845,6 +8915,15 @@ registerResumer('tokensBecomeCopy', (request, ctx) => ({decide:()=>[], settle:(s
   if (!Array.isArray(ids) || ids.length > 1 || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
   const next = applyMutations({...state,pendingResolutionChoice:null},
     [{...data.mutation,chosenId:ids[0]||null,...(ids[0]?{chosenEnteredAt:data.candidateEnteredAt?.[ids[0]]??null}:{})}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 534 — the human's Human Werewolves for Tovolar: any of the
+// offered ones, or none; anything else asks again.
+registerResumer('transformAny', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenIds:ids}],seat,
     {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return finishProliferateChoice(next, request, data, ctx);
 }}));

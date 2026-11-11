@@ -100,6 +100,8 @@ export default function PhaseTracker({
   turnNumber,
   // EDHREC cluster 122 — the turn in progress is an extra turn.
   extraTurn = false,
+  // EDHREC cluster 534 — 'day' or 'night' once the game has one (CR 730).
+  dayNight = null,
   onNextPhase,
   onJumpToPhase,
   onSkipToEnd,
@@ -269,6 +271,19 @@ export default function PhaseTracker({
             <span style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
               Turn {turnNumber}{extraTurn ? ' · Extra turn' : ''}
             </span>
+            {/* EDHREC cluster 534 — day or night: public information, shown
+                from the moment the game has one (it starts with neither). */}
+            {dayNight && (
+              <span
+                data-cm-day-night={dayNight}
+                title={dayNight === 'day'
+                  ? 'It is day. It becomes night as a turn begins if the previous turn\u2019s player cast no spells during it.'
+                  : 'It is night. It becomes day as a turn begins if the previous turn\u2019s player cast two or more spells during it.'}
+                style={{ marginLeft: '6px', fontSize: '0.62rem', fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', whiteSpace: 'nowrap', cursor: 'help', color: dayNight === 'day' ? '#fbbf24' : '#a5b4fc' }}
+              >
+                {dayNight === 'day' ? '\u2600 Day' : '\u263E Night'}
+              </span>
+            )}
             {/* 0.51.0 — the "Your stop" pill: the table is waiting on an
                 opponent's turn because one of YOUR stops fired, and here is
                 what you could do. Without it a stop looked like the AI
