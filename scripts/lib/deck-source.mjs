@@ -340,6 +340,8 @@ export const toEngineCard = (c, index) => {
     power: c.power ?? face?.power ?? null,
     toughness: c.toughness ?? face?.toughness ?? null,
     loyalty: c.loyalty ?? face?.loyalty ?? null,
+    // EDHREC cluster 544 — a battle's printed defense (CR 310.4), on its front face.
+    ...((c.defense ?? face?.defense) != null ? { defense: c.defense ?? face?.defense } : {}),
     keywords: keywordsForFace(c),
     colors: face?.colors || c.colors || [],
     // EDHREC cluster 274 — as an imported card has it (services/deckImport.js):
@@ -348,7 +350,7 @@ export const toEngineCard = (c, index) => {
     layout: c.layout,
     backRulesText:c.card_faces?.[1]?.oracle_text,
     cardFaces:c.card_faces?.map((f,index)=>({name:f.name,keywords:keywordsForFace(c,index),typeLine:f.type_line,rulesText:f.oracle_text,manaCost:f.mana_cost,
-      colors:f.colors,power:f.power,toughness:f.toughness,loyalty:f.loyalty}))
+      colors:f.colors,power:f.power,toughness:f.toughness,loyalty:f.loyalty,...(f.defense!=null?{defense:f.defense}:{})}))
   };
 };
 
@@ -377,6 +379,8 @@ export const loadEngine = async () => {
     transform: await server.ssrLoadModule('/src/engine/transform.js'),
     dayNight: await server.ssrLoadModule('/src/engine/dayNight.js'),
     disturb: await server.ssrLoadModule('/src/engine/disturb.js'),
+    // EDHREC cluster 544 — a Siege's back face is cast transformed when the battle is defeated.
+    battles: await server.ssrLoadModule('/src/engine/battles.js'),
     // EDHREC cluster 260 — More Than Meets the Eye's converted cast.
     convert: await server.ssrLoadModule('/src/engine/convert.js'),
     // getManaProduction / hasKeyword are rungs too — coverage-report scores

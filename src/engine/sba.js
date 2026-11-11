@@ -51,6 +51,8 @@ import { sweepSoulbondPairs } from './soulbond';
 import { sweepRedundantRoles } from './roles';
 import { sweepSpeed } from './speed';
 import { sweepDeadPlaneswalkers } from './planeswalkers';
+import { sweepBattles, isSiege, hasKnownDefense, defenseOf, siegeDefeatTrigger } from './battles';
+import { generateInstanceId } from '../services/gameEngine';
 import { sweepFinishedSagas } from './sagas';
 import { ownerOf, revertControlWhere } from './ownership';
 // Four-seat series, step 1A — every battlefield at the table, through the
@@ -524,6 +526,15 @@ const raiseStateTriggers = (state, ctx) => {
         next = { ...next, [key]: (next[key] || []).map(c => c.instanceId === card.instanceId ? cleared(c) : c) };
         if (!card.phasedOut) next = emitUnattached(next, cleared(card), seat, card.unattachedFrom, ctx);
       }
+      // EDHREC cluster 544 — a Siege whose last defense counter is gone
+      // (CR 310.11b): its defeat trigger, once for this object.
+      if (!card.phasedOut && isSiege(card) && !card.defeated && hasKnownDefense(card) && defenseOf(card) <= 0 &&
+        !staticsFor(computeStatics(next), card).losesAbilities) {
+        const key = zoneKey(seat, 'Battlefield'), defeated = { ...card, defeated: true };
+        next = { ...next, [key]: (next[key] || []).map(c => c.instanceId === card.instanceId ? defeated : c),
+          stack: [...(next.stack || []), siegeDefeatTrigger(defeated, seat, generateInstanceId)],
+          logHistory: [...next.logHistory, `[Battle] "${card.name}" is defeated — its last defense counter is removed.`] };
+      }
       // EDHREC cluster 179 — Dark Depths with no ice counters left.
       const kind = !card.phasedOut && noCountersTriggerType(card);
       if (kind && !(normalizeCounters(card)[kind] > 0) && !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${NO_COUNTERS_SUFFIX}`) &&
@@ -637,6 +648,21 @@ export const runStateBasedActions = (state,ctx={}) => {
         {...ctx,beforeBattlefieldState:beforeWalkers},{toGraveyard:destination==='Graveyard'}).state;
       updated=orderSimultaneousTriggers(updated,beforeWalkers.stack);
     }
+    // EDHREC cluster 544 — battles (engine/battles.js): a protector who may no
+    // longer protect is replaced, and a battle with no defense counters that
+    // is not waiting on its own trigger goes to its owner's graveyard
+    // (CR 310.7). A Siege that still has its defeat trigger to raise waits
+    // for it (`raiseStateTriggers` below).
+    const beforeBattles = updated;
+    let battleStatics = null;
+    const battles = sweepBattles(updated, { triggers: c => isSiege(c) && !c.defeated && !hasLostAllAbilities(battleStatics ||= computeStatics(beforeBattles), c) });
+    updated = battles.state;
+    if (battles.departures.length) {
+      updated = observeGraveyardArrivals(beforeBattles, updated, ctx);
+      for (const { card, side } of battles.departures) updated = emitPermanentLeft(updated, card, side,
+        { ...ctx, beforeBattlefieldState: beforeBattles }, { toGraveyard: true }).state;
+      updated = orderSimultaneousTriggers(updated, beforeBattles.stack);
+    }
     // 0.8.5 S19 / CR 704.5j — the legend rule, before the attachment sweeps
     // so an Aura on a binned legend is orphaned in the same iteration.
     const legends = sweepLegendRule(updated,ctx);
@@ -668,8 +694,8 @@ export const runStateBasedActions = (state,ctx={}) => {
     updated = departed.state;
     // A reverted permanent can orphan an aura in the same way a death can, so
     // it has to keep the fixed point running.
-    if(pass.changed||walkers.changed||legends.changed||sagas.changed||roles.changed||speed.changed||attachmentsChanged||control.changed||departed.changed)ctx.onStateBasedAction?.();
-    if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed && !roles.changed && !speed.changed &&
+    if(pass.changed||walkers.changed||battles.changed||legends.changed||sagas.changed||roles.changed||speed.changed||attachmentsChanged||control.changed||departed.changed)ctx.onStateBasedAction?.();
+    if (!pass.changed && !walkers.changed && !battles.changed && !legends.changed && !sagas.changed && !roles.changed && !speed.changed &&
         !attachmentsChanged && !control.changed && !departed.changed && !dayNight.transformed.length) break;
   }
   return raiseStateTriggers(observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack)),ctx);

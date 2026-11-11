@@ -722,7 +722,8 @@ export const cloneShapeOf = (card) => {
 export const namesCard = (phrase, card) => {
   const p = String(phrase || '').trim().toLowerCase().replace(/[‘’]/g, "'");
   if (!p) return false;
-  if (/^(?:this (?:creature|permanent|artifact|enchantment|land|saga)|it)$/.test(p)) return true;
+  // EDHREC cluster 544 — "this Siege" and "this battle" (the Invasions' enters triggers).
+  if (/^(?:this (?:creature|permanent|artifact|enchantment|land|saga|siege|battle)|it)$/.test(p)) return true;
   // EDHREC cluster 131 — a legendary card's text uses its first name: "Samwise"
   // for Samwise the Stouthearted, "Galadriel" for Galadriel of Lothlórien.
   // Cluster 138 — the rule lives in cardNames.js, shared with the statics.
@@ -3895,7 +3896,8 @@ const EFFECT_TEMPLATES = [
   // with a counter on it (Metamorphosis Fanatic's lifelink, Yuna's finality).
   {
     // The plain creature return stays the reanimation it always was.
-    re: /^return (?!target creature card from your graveyard to the battlefield\.?$)(another |up to one )?target (artifact|creature|enchantment|permanent|nonland permanent) card (?:with mana value (\d+) or less )?from your graveyard to the battlefield(?: with an? ([\w+/-]+) counter on it)?\.?$/i,
+    // EDHREC cluster 544 — "target nonbattle permanent card" (Invasion of Tolvada).
+    re: /^return (?!target creature card from your graveyard to the battlefield\.?$)(another |up to one )?target (artifact|creature|enchantment|permanent|nonland permanent|nonbattle permanent) card (?:with mana value (\d+) or less )?from your graveyard to the battlefield(?: with an? ([\w+/-]+) counter on it)?\.?$/i,
     build: m => ({ kind: 'graveyardReturn', filter: m[2].toLowerCase(), destination: 'battlefield',
       ...(/up to one/i.test(m[1] || '') ? { targetMin: 0 } : {}), ...(/another/i.test(m[1] || '') ? { another: true } : {}),
       ...(m[3] ? { maxManaValue: Number(m[3]) } : {}), ...(m[4] ? { entryCounter: m[4].toLowerCase() } : {}) })
@@ -7506,6 +7508,12 @@ function parseWipeFilter(raw) {
   }
   const colorCount = text.match(/^(multicolored|monocolored)\s+/);
   if (colorCount) { flags[colorCount[1]] = true; text = text.slice(colorCount[0].length).trim(); }
+  // EDHREC cluster 544 — the supertype at the head (Invasion of Fiora's
+  // "legendary creatures" and "nonlegendary creatures"): read off the type
+  // line, never as a creature type — "non-legendary" used to be filed as a
+  // subtype exclusion, which no creature but a changeling has.
+  const supertype = text.match(/^(non-?legendary|legendary)\s+/);
+  if (supertype) { flags[/^non/.test(supertype[1]) ? 'nonlegendary' : 'legendary'] = true; text = text.slice(supertype[0].length).trim(); }
   // EDHREC cluster 130 — "tapped creatures" / "untapped creatures" (Split Up).
   let tapped;
   const tapState = text.match(/^(tapped|untapped)\s+/);
@@ -7675,7 +7683,9 @@ const TUTOR_SUBTYPES = [
   'eldrazi',
   // EDHREC cluster 349 — Lupinflower Village's "a Bat, Bird, Mouse, or Rabbit
   // card", and the rest of that set's creature types.
-  'bat', 'mouse', 'rabbit', 'otter', 'raccoon', 'lizard', 'frog'
+  'bat', 'mouse', 'rabbit', 'otter', 'raccoon', 'lizard', 'frog',
+  // EDHREC cluster 544 — Invasion of Theros's "an Aura, God, or Demigod card".
+  'demigod'
 ];
 
 /**
@@ -9713,8 +9723,13 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 384 — a token, then a mill (Argoth, Sanctum of Nature's
   // Bear), and a Food and an exile from a graveyard (Restless Cottage): each
   // half read as its own sentence, both or neither.
+  // EDHREC cluster 544 — a mill for everyone, then a discard and a draw
+  // (Invasion of Amonkhet), and a tap with a stun counter on what it tapped
+  // (Invasion of Kamigawa).
   { const pair = sentence.match(/^(create .+? tokens?), then (mill (?:a|one|two|three|four|\d+) cards?)\.?$/i) ||
-      sentence.match(/^(create an? (?:Food|Treasure|Clue|Blood) token) and (exile up to one target card from a graveyard)\.?$/i);
+      sentence.match(/^(create an? (?:Food|Treasure|Clue|Blood) token) and (exile up to one target card from a graveyard)\.?$/i) ||
+      sentence.match(/^(each player mills (?:a|one|two|three|four|\d+) cards?), then (each opponent discards (?:a|one|two|\d+) cards? and you draw (?:a|one|two|\d+) cards?)\.?$/i) ||
+      sentence.match(/^(tap target (?:artifact or creature|creature|artifact|permanent|nonland permanent)(?: an opponent controls| you don['’]t control)?) and (put a stun counter on it)\.?$/i);
     if (pair && depth < 6) {
       const first = parseSentence(pair[1], depth + 1), second = parseSentence(pair[2], depth + 1);
       if (first.length && second.length && ![...first, ...second].some(a => a.kind === 'unparsed')) return [...first, ...second];
@@ -12506,7 +12521,8 @@ export const parseEffectAtoms = (right) => {
   // of the Sanctum). The payoff is a reflexive ability: it triggers once the
   // sacrifice is made, its targets are chosen as it goes on the stack, and
   // "that creature" is the sacrificed one, read off the gate's record.
-  const reflexiveSacrifice = wholeText.match(/^(?:(.+?)\.\s+then\s+)?(you may )?sacrifice (another creature|this (?:land|creature|artifact|enchantment|permanent)|an? ([a-z]+))(?: you control)?\.\s+when you do,\s+(.+?)\.?$/i);
+  // EDHREC cluster 544 — and "an artifact or creature" (Invasion of New Capenna), either type.
+  const reflexiveSacrifice = wholeText.match(/^(?:(.+?)\.\s+then\s+)?(you may )?sacrifice (another creature|this (?:land|creature|artifact|enchantment|permanent)|an? (artifact or creature|[a-z]+))(?: you control)?\.\s+when you do,\s+(.+?)\.?$/i);
   if (reflexiveSacrifice) {
     const [, preText, may, noun, word, payoffText] = reflexiveSacrifice;
     const gateFilter = /^another creature$/i.test(noun) ? { filter: 'creature', another: true }
@@ -27428,6 +27444,7 @@ export const toMutations = (ability, ctx = {}) => {
             ...(e.notEnchanted ? { notEnchanted: true } : {}),
             ...(e.enteredThisTurn ? { enteredThisTurn: true } : {}),
             ...(e.nonlegendary ? { nonlegendary: true } : {}),
+            ...(e.legendary ? { legendary: true } : {}),
             // EDHREC cluster 374 — the source's own survival ("all other …")
             // and the colour count ("multicolored permanents").
             ...(e.excludeSelf && sourceCard?.instanceId ? { excludeIds: [sourceCard.instanceId] } : {}),

@@ -97,6 +97,7 @@ import { fetchCardDetails } from './scryfall';
 import { generateInstanceId, createEmptyManaPool } from './gameEngine';
 import { STEPS, normalizeStep, turnOrdinal } from '../engine/phases';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf } from '../engine/asEnters';
+import { withStartingDefense, protectorOf } from '../engine/battles';
 import { withStartingLoyalty } from '../engine/planeswalkers';
 import { compileAbilities } from '../engine/abilities';
 import { triggerEventsOf } from '../engine/abilityTriggers';
@@ -232,6 +233,9 @@ const mintCard = (data, owner, mods = {}) => {
   if (Array.isArray(mods.imprintedColors)) card.imprintedColors = [...mods.imprintedColors];
   if (mods.imprintedName) card.imprintedName = mods.imprintedName;
   if (mods.chosenPlayer) card.chosenPlayer = mods.chosenPlayer;
+  // EDHREC cluster 544 — a battle's protector and its defeat (engine/battles.js).
+  if (isSeatId(mods.protector)) card.protector = mods.protector;
+  if (mods.defeated) card.defeated = true;
   if (isSeatId(mods.attachedToPlayer)) card.attachedToPlayer = mods.attachedToPlayer;
   if (mods.unearthed?.id) card.unearthed={...mods.unearthed};
   if (mods.putHaste) card.putHaste=true;
@@ -566,7 +570,7 @@ export const loadScenario = async (spec) => {
     if(!ref || !attacker?.attacking)return;
     const field=state[zoneKey(ref.seat,'Battlefield')] || [];
     const hit=Number.isInteger(ref.index)?field[ref.index]:field.find(c=>c.name===ref.name);
-    attacker.attackingWalkerId=hit?.name===ref.name && /planeswalker/i.test(hit.typeLine||'')
+    attacker.attackingWalkerId=hit?.name===ref.name && /planeswalker|battle/i.test(hit.typeLine||'')
       ? hit.instanceId : generateInstanceId('departed_walker');
   }));
 
@@ -823,9 +827,11 @@ export const loadScenario = async (spec) => {
   sides.forEach(side => {
     const fieldKey = zoneKey(side, 'Battlefield');
     state[fieldKey] = (state[fieldKey] || []).map(card => {
-      const stamped = withStartingLoyalty(card);
+      // EDHREC cluster 544 — and a battle's printed defense; its protector is
+      // the as-enters choice below unless the scenario states one.
+      const stamped = withStartingDefense(withStartingLoyalty(card));
       const choice = asEntersChoice(stamped);
-      if (!choice || chosenValueOf(stamped)) return stamped;
+      if (!choice || chosenValueOf(stamped) || protectorOf(stamped)) return stamped;
       const answer = defaultAsEntersAnswer(state, side, choice);
       warnings.push(`"${stamped.name}" has an as-enters choice the scenario did not state — defaulted to ${answer} (set \`chosenType\`/\`chosenColor\` to control it).`);
       return withAsEntersChoice(stamped, choice.kind, answer);
@@ -974,6 +980,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     // unstamped board state without any author error.
     if (card.chosenType) mods.chosenType = card.chosenType;
     if (card.chosenPlayer) mods.chosenPlayer = card.chosenPlayer;
+    // EDHREC cluster 544 — a battle's protector and its defeat.
+    if (isSeatId(card.protector)) mods.protector = card.protector;
+    if (card.defeated) mods.defeated = true;
     if (card.unearthed) mods.unearthed={...card.unearthed};
     // EDHREC cluster 59 — the put riders' stamps (Sneak Attack).
     if (card.putHaste) mods.putHaste=true;

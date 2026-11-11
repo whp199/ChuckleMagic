@@ -183,7 +183,9 @@ export const SIDE_VALUE_KEYS = new Set([
   'hiddenBy',
   // EDHREC cluster 541 — the player a Saga's "no maximum hand size for as
   // long as you control this Saga" names (The Great Synthesis).
-  'noMaxHandFor'
+  'noMaxHandFor',
+  // EDHREC cluster 544 — the player protecting a battle (engine/battles.js).
+  'protector'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

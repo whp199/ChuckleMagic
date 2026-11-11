@@ -53,6 +53,7 @@ import { cantAttackItsOwner } from './selfRestrictions';
 import { emitEvent,stackPendingTappedTriggers } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { isPlaneswalker } from './planeswalkers';
+import { isBattle, attackableBattles, battleAttackTarget, protectorOf } from './battles';
 import { turnOrdinal } from './phases';
 import { creatureTypeNames } from './creatureTypeEffects';
 import { chooseOpponent } from './threat';
@@ -126,12 +127,17 @@ export const canAttackSeat = (card, seat, statics = null, { walker = false } = {
  */
 export const attackOptionsFor = (state, side, card, statics = computeStatics(state)) => {
   const goaders = [...goadersOf(state, card, statics),...attackRequirementsFor(state,side).filter(r=>r.otherPlayer).map(r=>r.controller)];
-  const options = opponentsOf(state, side).flatMap(defender => [
+  const options = [...opponentsOf(state, side).flatMap(defender => [
     ...(canAttackSeat(card, defender, statics) ? [{ defender, walkerId: null, tax: attackTaxFor(state, defender),
       score: goaders.filter(g => g !== defender).length }] : []),
     ...(canAttackSeat(card, defender, statics, { walker: true }) ? (state[zoneKey(defender, 'Battlefield')] || []).filter(c => !c.phasedOut && isPlaneswalker(c))
       .map(c => ({ defender, walkerId: c.instanceId, tax: attackTaxFor(state,defender,true), score: 0 })) : [])
-  ]);
+  ]),
+  // EDHREC cluster 544 — every battle this seat does not protect, its own
+  // included (CR 310.8b, 508.1b). The defending player is the battle's
+  // protector (CR 506.4d); a tax on attacking a player or their
+  // planeswalkers does not reach it, and it is no "other player" for goad.
+  ...attackableBattles(state, side).map(({ card: battle }) => ({ defender: protectorOf(battle), walkerId: battle.instanceId, battle: true, tax: 0, score: 0 }))];
   if (!goaders.length) return options;
   const required = Math.max(0, ...options.filter(o => o.tax === 0).map(o => o.score));
   return options.filter(o => o.score >= required);
@@ -239,9 +245,11 @@ export const toggleProposedAttacker = (state, side, cardId, walkerIdOrTarget = u
   if (!card) return state;
   const marking = !card.proposedAttack;
   const opponents = opponentsOf(state, side);
-  const walker = marking ? walkerOn(state, target.walkerId, opponents) : null;
+  // EDHREC cluster 544 — or a battle, on any battlefield, this seat does not protect.
+  const battle = marking ? battleAttackTarget(state, target.walkerId, side) : null;
+  const walker = battle || (marking ? walkerOn(state, target.walkerId, opponents) : null);
   const walkerName = walker ? walker.card.name : null;
-  const wantedDefender = marking && isSeatId(target.defender) ? target.defender : undefined;
+  const wantedDefender = battle ? battle.protector : (marking && isSeatId(target.defender) ? target.defender : undefined);
   // The seat suffix only when there is a choice to record — never at two seats.
   const aimed = walkerName
     ? ` "${walkerName}"`
@@ -477,6 +485,14 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
 
   /** Whom `card` attacks for `entry`: `{ defender, walker }` or `{ reason }`. */
   const resolveTarget = (card, entry) => {
+    // EDHREC cluster 544 — a battle: any player but its protector may attack
+    // it (CR 310.8b), and its protector is the defending player.
+    const aimed = entry.walkerId ? findPermanent(state, entry.walkerId) : null;
+    if (aimed && isBattle(aimed.card)) {
+      const battle = battleAttackTarget(state, entry.walkerId, side);
+      if (!battle) return { reason: `"${card.name}" can't attack "${aimed.card.name}" — ${protectorOf(aimed.card) === side ? 'its protector can never attack it' : 'nobody protects it'}.` };
+      return { defender: battle.protector, walker: battle.card };
+    }
     const named = isSeatId(entry.defender) ? entry.defender
       : (isSeatId(marks.get(card.instanceId)) ? marks.get(card.instanceId) : null);
     if (named) {
@@ -606,7 +622,8 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     }
     if (capped) { refused.push({ card, reason: capped }); return; }
 
-    const { tax, taxNames } = taxFor(defender,!!walker);
+    // EDHREC cluster 544 — no tax on attacking a player reaches a battle.
+    const { tax, taxNames } = walker && isBattle(walker) ? { tax: 0, taxNames: '' } : taxFor(defender,!!walker);
     if (tax > 0) {
       const cost = parseManaCost(`{${tax}}`);
       // The attackers themselves are about to tap; none may pay for its own

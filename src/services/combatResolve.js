@@ -53,6 +53,7 @@ import { isLifeLocked } from '../engine/playerProtection';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss, floorDamageLoss } from '../engine/lifeGain';
 import { ownerOf } from '../engine/ownership';
 import { damagePlaneswalker, loyaltyOf } from '../engine/planeswalkers';
+import { isBattle, damageBattle, defenseOf } from '../engine/battles';
 import { isCombatStep, turnOrdinal } from '../engine/phases';
 import { seatsOf, liveSeats, seatIsHuman, isEliminated, zoneKey, labelFor } from '../engine/seats';
 import { defenderOf, defenderFallbackNote } from '../engine/attackers';
@@ -193,6 +194,8 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
       defenders: fields[pair.defenderSeat],
       statics: combatStatics,
       attackerSide: pair.attackerSeat, defenderSide: pair.defenderSeat, damageReplacements,
+      // EDHREC cluster 544 — a battle is on its controller's battlefield, defended by its protector.
+      attackedPermanent: id => { for (const seat of seats) { const card = fields[seat].find(c => c.instanceId === id); if (card) return isBattle(card) ? { card, seat } : null; } return null; },
       replacementChoiceContext:{choices:damageReplacementChoices,humanSeats:liveSeats(prev).filter(side=>seatIsHuman(prev,side))},
       deferCasualties,
       counterDamageAmount:(target,side,amount,damageReplaced)=>{
@@ -413,6 +416,18 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
   results.forEach(({ defenderSeat, combat }) => {
     const key = fieldKey(defenderSeat);
     combat.walkerDamage.forEach(({ instanceId, amount }) => {
+      // EDHREC cluster 544 — a battle that was attacked loses that many defense
+      // counters (CR 310.6), on whichever battlefield it is; the state-based
+      // actions raise a Siege's defeat.
+      const battleSeat = seats.find(seat => (next[fieldKey(seat)] || []).some(c => c.instanceId === instanceId && isBattle(c)));
+      if (battleSeat) {
+        const bKey = fieldKey(battleSeat), battle = next[bKey].find(c => c.instanceId === instanceId);
+        next = { ...next, [bKey]: next[bKey].map(c => c.instanceId === instanceId ? damageBattle(c, amount) : c) };
+        next.logHistory = [...next.logHistory,
+          `Combat: "${battle.name}" loses ${Math.min(amount, defenseOf(battle))} defense (${defenseOf(next[bKey].find(c => c.instanceId === instanceId))} remaining).`];
+        walkerDamage.push({ defenderSeat, instanceId, amount });
+        return;
+      }
       const walker = (next[key] || []).find(c => c.instanceId === instanceId);
       if (!walker) return;
       next = {

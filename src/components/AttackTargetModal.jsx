@@ -1,5 +1,6 @@
 import { Swords, User, X } from 'lucide-react';
 import { loyaltyOf } from '../engine/planeswalkers';
+import { defenseOf } from '../engine/battles';
 import CardHover from './CardHover';
 import ChoiceOverlay from './ChoiceOverlay';
 
@@ -107,6 +108,13 @@ export default function AttackTargetModal({
                 row(w.instanceId, <CardHover card={w} className="cm-hover-name" />, `Planeswalker · ${loyaltyOf(w)} loyalty${r.walkerTax > 0 ? ` · attacking costs {${r.walkerTax}}` : ''}`,
                   <Swords size={16} style={{ color: '#fb7185' }} />,
                   () => onChoose({ defender: r.seat, walkerId: w.instanceId }),
+                  rows.length > 1))}
+              {/* EDHREC cluster 544 — a battle this seat protects (CR 310.8):
+                  the attack is at the battle, and this player may block it. */}
+              {(r.battles || []).map(b =>
+                row(b.card.instanceId, <CardHover card={b.card} className="cm-hover-name" />, `Battle · ${defenseOf(b.card)} defense · ${b.whose} · ${r.name} protects it`,
+                  <Swords size={16} style={{ color: '#fb7185' }} />,
+                  () => onChoose({ defender: r.seat, walkerId: b.card.instanceId }),
                   rows.length > 1))}
             </div>
           ))}

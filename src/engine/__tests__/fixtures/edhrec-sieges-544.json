@@ -1,0 +1,988 @@
+{
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Invasion of Ikoria // Zilortha, Apex of Ikoria",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library and/or graveyard for a non-Human creature card with mana value X or less and put it onto the battlefield. If you search your library this way, shuffle.",
+   "manaCost": "{X}{G}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "6",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "transform",
+   "backRulesText": "Reach\nFor each non-Human creature you control, you may have that creature assign its combat damage as though it weren't blocked.",
+   "cardFaces": [
+    {
+     "name": "Invasion of Ikoria",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library and/or graveyard for a non-Human creature card with mana value X or less and put it onto the battlefield. If you search your library this way, shuffle.",
+     "manaCost": "{X}{G}{G}",
+     "colors": [
+      "G"
+     ],
+     "defense": "6"
+    },
+    {
+     "name": "Zilortha, Apex of Ikoria",
+     "keywords": [
+      "Reach",
+      "Transform"
+     ],
+     "typeLine": "Legendary Creature — Dinosaur",
+     "rulesText": "Reach\nFor each non-Human creature you control, you may have that creature assign its combat damage as though it weren't blocked.",
+     "manaCost": "",
+     "colors": [
+      "G"
+     ],
+     "power": "8",
+     "toughness": "8"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Invasion of Zendikar // Awakened Skyclave",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.",
+   "manaCost": "{3}{G}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "3",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "transform",
+   "backRulesText": "Vigilance, haste\nAs long as this creature is on the battlefield, it's a land in addition to its other types.\n{T}: Add one mana of any color.",
+   "cardFaces": [
+    {
+     "name": "Invasion of Zendikar",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.",
+     "manaCost": "{3}{G}",
+     "colors": [
+      "G"
+     ],
+     "defense": "3"
+    },
+    {
+     "name": "Awakened Skyclave",
+     "keywords": [
+      "Vigilance",
+      "Transform",
+      "Haste"
+     ],
+     "typeLine": "Creature — Elemental",
+     "rulesText": "Vigilance, haste\nAs long as this creature is on the battlefield, it's a land in addition to its other types.\n{T}: Add one mana of any color.",
+     "manaCost": "",
+     "colors": [
+      "G"
+     ],
+     "power": "4",
+     "toughness": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Invasion of Segovia // Caetus, Sea Tyrant of Segovia",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, create two 1/1 blue Kraken creature tokens with trample.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "4",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "transform",
+   "backRulesText": "Noncreature spells you cast have convoke. (Your creatures can help cast those spells. Each creature you tap while casting a noncreature spell pays for {1} or one mana of that creature's color.)\nAt the beginning of your end step, untap up to four target creatures.",
+   "cardFaces": [
+    {
+     "name": "Invasion of Segovia",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, create two 1/1 blue Kraken creature tokens with trample.",
+     "manaCost": "{2}{U}",
+     "colors": [
+      "U"
+     ],
+     "defense": "4"
+    },
+    {
+     "name": "Caetus, Sea Tyrant of Segovia",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Legendary Creature — Serpent",
+     "rulesText": "Noncreature spells you cast have convoke. (Your creatures can help cast those spells. Each creature you tap while casting a noncreature spell pays for {1} or one mana of that creature's color.)\nAt the beginning of your end step, untap up to four target creatures.",
+     "manaCost": "",
+     "colors": [
+      "U"
+     ],
+     "power": "3",
+     "toughness": "3"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Invasion of Fiora // Marchesa, Resolute Monarch",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, choose one or both —\n• Destroy all legendary creatures.\n• Destroy all nonlegendary creatures.",
+   "manaCost": "{4}{B}{B}",
+   "cmc": 6,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "4",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "transform",
+   "backRulesText": "Menace, deathtouch\nWhenever Marchesa attacks, remove all counters from up to one target permanent.\nAt the beginning of your upkeep, if you haven't been dealt combat damage since your last turn, you draw a card and you lose 1 life.",
+   "cardFaces": [
+    {
+     "name": "Invasion of Fiora",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, choose one or both —\n• Destroy all legendary creatures.\n• Destroy all nonlegendary creatures.",
+     "manaCost": "{4}{B}{B}",
+     "colors": [
+      "B"
+     ],
+     "defense": "4"
+    },
+    {
+     "name": "Marchesa, Resolute Monarch",
+     "keywords": [
+      "Transform",
+      "Menace",
+      "Deathtouch"
+     ],
+     "typeLine": "Legendary Creature — Human Noble",
+     "rulesText": "Menace, deathtouch\nWhenever Marchesa attacks, remove all counters from up to one target permanent.\nAt the beginning of your upkeep, if you haven't been dealt combat damage since your last turn, you draw a card and you lose 1 life.",
+     "manaCost": "",
+     "colors": [
+      "B"
+     ],
+     "power": "3",
+     "toughness": "6"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Invasion of Theros // Ephara, Ever-Sheltering",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library for an Aura, God, or Demigod card, reveal it, put it into your hand, then shuffle.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "4",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "U",
+    "W"
+   ],
+   "layout": "transform",
+   "backRulesText": "Ephara has lifelink and indestructible as long as you control at least three other enchantments.\nWhenever another enchantment you control enters, draw a card.",
+   "cardFaces": [
+    {
+     "name": "Invasion of Theros",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library for an Aura, God, or Demigod card, reveal it, put it into your hand, then shuffle.",
+     "manaCost": "{2}{W}",
+     "colors": [
+      "W"
+     ],
+     "defense": "4"
+    },
+    {
+     "name": "Ephara, Ever-Sheltering",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Legendary Enchantment Creature — God",
+     "rulesText": "Ephara has lifelink and indestructible as long as you control at least three other enchantments.\nWhenever another enchantment you control enters, draw a card.",
+     "manaCost": "",
+     "colors": [
+      "U",
+      "W"
+     ],
+     "power": "4",
+     "toughness": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Invasion of Amonkhet // Lazotep Convert",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, each player mills three cards, then each opponent discards a card and you draw a card. (To mill three cards, a player puts the top three cards of their library into their graveyard.)",
+   "manaCost": "{1}{U}{B}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "4",
+   "keywords": [
+    "Transform",
+    "Mill"
+   ],
+   "colors": [
+    "B",
+    "U"
+   ],
+   "colorIdentity": [
+    "B",
+    "U"
+   ],
+   "layout": "transform",
+   "backRulesText": "You may have this creature enter as a copy of any creature card in a graveyard, except it's a 4/4 black Zombie in addition to its other colors and types.",
+   "cardFaces": [
+    {
+     "name": "Invasion of Amonkhet",
+     "keywords": [
+      "Transform",
+      "Mill"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, each player mills three cards, then each opponent discards a card and you draw a card. (To mill three cards, a player puts the top three cards of their library into their graveyard.)",
+     "manaCost": "{1}{U}{B}",
+     "colors": [
+      "B",
+      "U"
+     ],
+     "defense": "4"
+    },
+    {
+     "name": "Lazotep Convert",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Creature — Zombie",
+     "rulesText": "You may have this creature enter as a copy of any creature card in a graveyard, except it's a 4/4 black Zombie in addition to its other colors and types.",
+     "manaCost": "",
+     "colors": [
+      "B",
+      "U"
+     ],
+     "power": "4",
+     "toughness": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Invasion of Tolvada // The Broken Sky",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, return target nonbattle permanent card from your graveyard to the battlefield.",
+   "manaCost": "{3}{W}{B}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "5",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "B",
+    "W"
+   ],
+   "colorIdentity": [
+    "B",
+    "W"
+   ],
+   "layout": "transform",
+   "backRulesText": "Creature tokens you control get +1/+0 and have lifelink.\nAt the beginning of your end step, create a 1/1 white and black Spirit creature token with flying.",
+   "cardFaces": [
+    {
+     "name": "Invasion of Tolvada",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, return target nonbattle permanent card from your graveyard to the battlefield.",
+     "manaCost": "{3}{W}{B}",
+     "colors": [
+      "B",
+      "W"
+     ],
+     "defense": "5"
+    },
+    {
+     "name": "The Broken Sky",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Enchantment",
+     "rulesText": "Creature tokens you control get +1/+0 and have lifelink.\nAt the beginning of your end step, create a 1/1 white and black Spirit creature token with flying.",
+     "manaCost": "",
+     "colors": [
+      "B",
+      "W"
+     ]
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Invasion of New Capenna // Holy Frazzle-Cannon",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, you may sacrifice an artifact or creature. When you do, exile target artifact or creature an opponent controls.",
+   "manaCost": "{W}{B}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "4",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "B",
+    "W"
+   ],
+   "colorIdentity": [
+    "B",
+    "W"
+   ],
+   "layout": "transform",
+   "backRulesText": "Whenever equipped creature attacks, put a +1/+1 counter on that creature and each other creature you control that shares a creature type with it.\nEquip {1}",
+   "cardFaces": [
+    {
+     "name": "Invasion of New Capenna",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, you may sacrifice an artifact or creature. When you do, exile target artifact or creature an opponent controls.",
+     "manaCost": "{W}{B}",
+     "colors": [
+      "B",
+      "W"
+     ],
+     "defense": "4"
+    },
+    {
+     "name": "Holy Frazzle-Cannon",
+     "keywords": [
+      "Transform",
+      "Equip"
+     ],
+     "typeLine": "Artifact — Equipment",
+     "rulesText": "Whenever equipped creature attacks, put a +1/+1 counter on that creature and each other creature you control that shares a creature type with it.\nEquip {1}",
+     "manaCost": "",
+     "colors": [
+      "B",
+      "W"
+     ]
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Invasion of New Phyrexia // Teferi Akosa of Zhalfir",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, create X 2/2 white and blue Knight creature tokens with vigilance.",
+   "manaCost": "{X}{W}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "6",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "U",
+    "W"
+   ],
+   "colorIdentity": [
+    "U",
+    "W"
+   ],
+   "layout": "transform",
+   "backRulesText": "+1: Draw two cards. Then discard two cards unless you discard a creature card.\n−2: You get an emblem with \"Knights you control get +1/+0 and have ward {1}.\"\n−3: Tap any number of untapped creatures you control. When you do, shuffle target nonland permanent an opponent controls with mana value X or less into its owner's library, where X is the number of creatures tapped this way.",
+   "cardFaces": [
+    {
+     "name": "Invasion of New Phyrexia",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, create X 2/2 white and blue Knight creature tokens with vigilance.",
+     "manaCost": "{X}{W}{U}",
+     "colors": [
+      "U",
+      "W"
+     ],
+     "defense": "6"
+    },
+    {
+     "name": "Teferi Akosa of Zhalfir",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Legendary Planeswalker — Teferi",
+     "rulesText": "+1: Draw two cards. Then discard two cards unless you discard a creature card.\n−2: You get an emblem with \"Knights you control get +1/+0 and have ward {1}.\"\n−3: Tap any number of untapped creatures you control. When you do, shuffle target nonland permanent an opponent controls with mana value X or less into its owner's library, where X is the number of creatures tapped this way.",
+     "manaCost": "",
+     "colors": [
+      "U",
+      "W"
+     ],
+     "loyalty": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Invasion of Dominaria // Serra Faithkeeper",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, you gain 4 life and draw a card.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "5",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "transform",
+   "backRulesText": "Flying, vigilance",
+   "cardFaces": [
+    {
+     "name": "Invasion of Dominaria",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, you gain 4 life and draw a card.",
+     "manaCost": "{2}{W}",
+     "colors": [
+      "W"
+     ],
+     "defense": "5"
+    },
+    {
+     "name": "Serra Faithkeeper",
+     "keywords": [
+      "Flying",
+      "Vigilance",
+      "Transform"
+     ],
+     "typeLine": "Creature — Angel",
+     "rulesText": "Flying, vigilance",
+     "manaCost": "",
+     "colors": [
+      "W"
+     ],
+     "power": "4",
+     "toughness": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Invasion of Kamigawa // Rooftop Saboteurs",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, tap target artifact or creature an opponent controls and put a stun counter on it. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "4",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "transform",
+   "backRulesText": "Flying\nWhenever this creature deals combat damage to a player or battle, draw a card.",
+   "cardFaces": [
+    {
+     "name": "Invasion of Kamigawa",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, tap target artifact or creature an opponent controls and put a stun counter on it. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
+     "manaCost": "{3}{U}",
+     "colors": [
+      "U"
+     ],
+     "defense": "4"
+    },
+    {
+     "name": "Rooftop Saboteurs",
+     "keywords": [
+      "Flying",
+      "Transform"
+     ],
+     "typeLine": "Creature — Moonfolk Ninja",
+     "rulesText": "Flying\nWhenever this creature deals combat damage to a player or battle, draw a card.",
+     "manaCost": "",
+     "colors": [
+      "U"
+     ],
+     "power": "2",
+     "toughness": "3"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Invasion of Kylem // Valor's Reach Tag Team",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, up to two target creatures each get +2/+0 and gain vigilance and haste until end of turn.",
+   "manaCost": "{2}{R}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "5",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "R",
+    "W"
+   ],
+   "colorIdentity": [
+    "R",
+    "W"
+   ],
+   "layout": "transform",
+   "backRulesText": "Create two 3/2 red and white Warrior creature tokens with \"Whenever this token and at least one other creature token attack, put a +1/+1 counter on this token.\"",
+   "cardFaces": [
+    {
+     "name": "Invasion of Kylem",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, up to two target creatures each get +2/+0 and gain vigilance and haste until end of turn.",
+     "manaCost": "{2}{R}{W}",
+     "colors": [
+      "R",
+      "W"
+     ],
+     "defense": "5"
+    },
+    {
+     "name": "Valor's Reach Tag Team",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Sorcery",
+     "rulesText": "Create two 3/2 red and white Warrior creature tokens with \"Whenever this token and at least one other creature token attack, put a +1/+1 counter on this token.\"",
+     "manaCost": "",
+     "colors": [
+      "R",
+      "W"
+     ]
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Invasion of Belenon // Belenon War Anthem",
+   "typeLine": "Battle — Siege",
+   "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, create a 2/2 white and blue Knight creature token with vigilance.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "defense": "5",
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "transform",
+   "backRulesText": "Creatures you control get +1/+1.",
+   "cardFaces": [
+    {
+     "name": "Invasion of Belenon",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Battle — Siege",
+     "rulesText": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, create a 2/2 white and blue Knight creature token with vigilance.",
+     "manaCost": "{2}{W}",
+     "colors": [
+      "W"
+     ],
+     "defense": "5"
+    },
+    {
+     "name": "Belenon War Anthem",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Enchantment",
+     "rulesText": "Creatures you control get +1/+1.",
+     "manaCost": "",
+     "colors": [
+      "W"
+     ]
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Craw Wurm",
+   "typeLine": "Creature — Wurm",
+   "rulesText": "",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Hill Giant",
+   "typeLine": "Creature — Giant",
+   "rulesText": "",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Serra Angel",
+   "typeLine": "Creature — Angel",
+   "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Isamaru, Hound of Konda",
+   "typeLine": "Legendary Creature — Dog",
+   "rulesText": "",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Rancor",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen this Aura is put into a graveyard from the battlefield, return it to its owner's hand.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Sol Ring",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}{C}.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_25",
+   "owner": "player",
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_26",
+   "owner": "player",
+   "name": "Shock",
+   "typeLine": "Instant",
+   "rulesText": "Shock deals 2 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

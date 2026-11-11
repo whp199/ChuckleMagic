@@ -8,7 +8,7 @@ import { resolveCombatDamage } from '../services/combatResolve';
 import { emitDamageEvents } from './damageEvents';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
 import { runStateBasedActions } from './sba';
-import { allOf, seatsOf, zoneKey,liveSeats,seatIsHuman } from './seats';
+import { allOf, seatsOf, zoneKey,liveSeats,seatIsHuman,findPermanent } from './seats';
 import { beginStepPriority } from './priority';
 import { hasOpenRequest } from './requests';
 import { finishBlockDeclarations } from './combatDeclarations';
@@ -74,7 +74,8 @@ const assignmentOptions=(state,options,continuation)=>{
     const trample=hasKeywordWithStatics(card,'trample',statics),deathtouch=hasKeywordWithStatics(card,'deathtouch',statics);
     const blockers=bandingBlockersOf(card,defender)
       .map(c=>({card:c,lethal:lethalAssignment(getStats(c,statics.get(c.instanceId)).toughness,c.damageMarked||0,deathtouch)}));
-    const walker=(state[zoneKey(defender,'Battlefield')]||[]).find(c=>c.instanceId===card.attackingWalkerId);
+    // EDHREC cluster 544 — a battle it attacks may sit on any battlefield.
+    const walker=card.attackingWalkerId?findPermanent(state,card.attackingWalkerId)?.card:null;
     return {attacker:card,controller:chooser,defender,defenderName:walker?.name||defender.toUpperCase(),power,trample,blockers,
       ...(chooser!==controller?{note:'Banding: you divide this attacking creature’s damage among your blockers.',protective:true}:{})};
   };

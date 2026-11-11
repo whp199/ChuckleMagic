@@ -312,6 +312,7 @@ import {
   labelFor, asSeat, isSeatId, opponentsOf, apnapOrder, defaultDefender, seatPersonaId, staleAnswerReason
 } from './seats';
 import { computeStatics, effectiveStats, countMatching, evaluateCount } from './statics';
+import { canTransform } from './transform';
 import { windowExpiry, turnOrdinal,endStepKeyOf } from './phases';
 // Wave-3 3E — "the opponent" is a SET (`opponentsOf`), a CHOICE (`chooseOpponent`
 // for an AI controller, a `choosePlayer` request parked in `pendingPlayerChoice`
@@ -3919,6 +3920,29 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const hidden = hiddenCardsOf(state, source.instanceId).at(-1);
     let next = beginExiledResolutionCast(state, item, hidden && !/\bland\b/i.test(hidden.typeLine || '') ? [hidden] : []);
     if (next.pendingResolutionCast && hiddenCast.returnSource) next = { ...next, pendingResolutionCast: { ...next.pendingResolutionCast, ifCastReturn: source.instanceId } };
+    return { handled: true, state: next.pendingResolutionCast && seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
+  }
+  // EDHREC cluster 544 — a Siege's defeat (CR 310.11b): "exile it, then you
+  // may cast it transformed without paying its mana cost." The same object
+  // only (CR 400.7); a token ceases to exist in exile, and a card that went
+  // anywhere else is not cast. The cast is the resolution-cast window's, the
+  // spell its back face (engine/castFaces.js).
+  if (card.isTrigger && card.siegeDefeat) {
+    const { cardId, enteredAt } = card.siegeDefeat, name = card.originalCard?.name || card.name;
+    const hit = findPermanent(state, cardId);
+    if (!hit || (hit.card.enteredAt ?? null) !== enteredAt) {
+      const popped = popStack(state);
+      return { handled: true, state: { ...popped, logHistory: [...popped.logHistory, `[Battle] "${name}" is no longer on the battlefield — it is not exiled.`] } };
+    }
+    let next = applyMutations(state, [{ type: 'MOVE_CARD', cardId, to: 'exile' }], controller, punisherDeferred(ctx));
+    const exiled = seatsOf(next).flatMap(seat => next[zoneKey(seat, 'Exile')] || []).find(c => c.instanceId === cardId);
+    next = { ...next, logHistory: [...next.logHistory, `[Battle] "${name}" is exiled${exiled && canTransform(exiled) ? ` — ${labelFor(controller)} may cast it transformed without paying its mana cost` : ''}.`] };
+    next = beginExiledResolutionCast(next, item, exiled && canTransform(exiled) ? [exiled] : []);
+    if (next.pendingResolutionCast) {
+      const key = seatsOf(next).map(seat => zoneKey(seat, 'Exile')).find(k => (next[k] || []).some(c => c.instanceId === cardId));
+      next = { ...next, [key]: next[key].map(c => c.instanceId === cardId ? { ...c, castPermission: { ...c.castPermission, transformed: true } } : c),
+        pendingResolutionCast: { ...next.pendingResolutionCast, siegeDefeat: true } };
+    }
     return { handled: true, state: next.pendingResolutionCast && seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
   }
   if (card.isTrigger && card.rebound) {

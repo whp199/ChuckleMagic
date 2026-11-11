@@ -45,6 +45,7 @@ import { zoneKey, asSeat, liveSeats } from './seats';
 import creatureCatalog from './creatureTypes.json';
 import { cardNameChoicesForCard, normalizeCardName } from './cardNames';
 import { namedActivationProhibitionServed, namedActivationScopeOf } from './namedActivations';
+import { isBattle, isSiege, protectorChoice } from './battles';
 
 // Which of a seat's piles a "what does this deck have" scan reads. Any seat
 // (four-seat series, step 1D); an unknown side reads the AI's, as before.
@@ -102,6 +103,9 @@ export const CARD_TYPES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchan
 /** What this card asks as it enters, or null. */
 export const asEntersChoice = (card, fullCard = card) => {
   const text = String(card?.rulesText || '');
+  // EDHREC cluster 544 — "As a Siege enters, choose an opponent to protect
+  // it" (CR 310.11a): the player choice, among its controller's opponents.
+  if (isSiege(card)) return { kind: 'player', protector: true, heading: 'choose an opponent to protect it' };
   if(hasReadAhead(card)&&finalChapter(fullCard)>0)return {kind:'chapter',options:Array.from({length:finalChapter(fullCard)},(_,i)=>String(i+1))};
   const named=CARD_NAME.exec(text),lines=String(fullCard?.rulesText||'').split(/[.\n]+/);
   if(named&&lines.some(namedActivationProhibitionServed))
@@ -210,6 +214,8 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
     return best?best[0]:(choice.options||['1'])[0];
   }
   if(kind==='cardName')return cardNameOptions(state,side,choice)[0];
+  // EDHREC cluster 544 — a Siege's protector: the opponent least able to block.
+  if(kind==='player'&&choice.protector)return protectorChoice(state,asSeat(side,'ai'));
   // A harmful choice (Stuffy Doll) names the live opponent with the least
   // life, never the chooser; any other names the largest graveyard.
   if(kind==='player'&&choice.harms)return liveSeats(state).filter(s=>s!==side)
@@ -270,6 +276,8 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
 export const withAsEntersChoice = (card, kind, answer) => {
   if (!kind || !answer) return card;
   if (kind === 'chapter') return card; // The lore seed is set before counter replacements.
+  // EDHREC cluster 544 — a battle's chosen player is its protector.
+  if (kind === 'player' && isBattle(card)) return {...card,protector:answer};
   if (kind === 'player') return {...card,chosenPlayer:answer};
   if (kind === 'cardName') return {...card,chosenCardName:answer};
   if (kind === 'creatureType') return { ...card, chosenType: answer };

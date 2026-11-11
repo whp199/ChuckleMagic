@@ -27,6 +27,7 @@ import { spellManaValue } from './delayedMana';
 import { castableHalves, physicalOf, restoreSplitFace, splitFaceCard, splitFacesOf } from './splitFaces';
 import { modalFaceCard, restoreModalFront } from './modalFaces';
 import { castsDisturbed, disturbFaceOf } from './disturb';
+import { castsTransformed, transformedCastOf } from './battles';
 
 const COST_LETTERS = ['W', 'U', 'B', 'R', 'G'];
 const isLandType = typeLine => /\bland\b/i.test(String(typeLine || ''));
@@ -176,6 +177,8 @@ export const castFaceOf = (card, zone, chosen = card?.chosenHalf) => {
   if (!card || card.castFace != null || card.modalFront) return card;
   // EDHREC cluster 222 — a disturb cast from the graveyard is the back face, transformed.
   if (/graveyard/i.test(String(zone || '')) && castsDisturbed(card)) return disturbFaceOf(card);
+  // EDHREC cluster 544 — a defeated Siege is cast transformed from exile: the spell is its back face (CR 310.11b, 712.8e).
+  if (castZoneWord(zone) === 'exile' && castsTransformed(card)) return transformedCastOf(card);
   const faces = castableFaces(card, zone);
   if (faces.length === 0) return withoutChoice(card);
   const index = faces.includes(Number(chosen)) ? Number(chosen) : faces[0];
@@ -197,11 +200,13 @@ export const restoreCastFace = card => {
   const out = restored === card ? withoutChoice(card) : restored;
   // EDHREC cluster 133 — the stack-only exile mark never leaves the stack.
   // EDHREC cluster 212 — nor the cast's origin stamps.
-  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.bargained === undefined && out?.evidenceCollected === undefined && out?.giftPromised === undefined && out?.discardedTurn === undefined && out?.casualtyPaid === undefined && out?.conspired === undefined && out?.emerged === undefined && out?.emergeSacrificed === undefined && out?.prowled === undefined && out?.freerun === undefined && out?.surged === undefined && out?.spectacled === undefined && out?.awakened === undefined && out?.awakenTargetId === undefined && out?.onceFree === undefined && out?.isKicked === undefined && out?.kickedWith === undefined && out?.timesKicked === undefined) return out;
+  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.castTransformed === undefined && out?.bargained === undefined && out?.evidenceCollected === undefined && out?.giftPromised === undefined && out?.discardedTurn === undefined && out?.casualtyPaid === undefined && out?.conspired === undefined && out?.emerged === undefined && out?.emergeSacrificed === undefined && out?.prowled === undefined && out?.freerun === undefined && out?.surged === undefined && out?.spectacled === undefined && out?.awakened === undefined && out?.awakenTargetId === undefined && out?.onceFree === undefined && out?.isKicked === undefined && out?.kickedWith === undefined && out?.timesKicked === undefined) return out;
   const clean = { ...out };
   delete clean.castExile; delete clean.castFromExile; delete clean.foretold; delete clean.castBuyback;
   // EDHREC cluster 222 — the disturb stamp is the spell's.
   delete clean.castDisturbed;
+  // EDHREC cluster 544 — and a transformed cast's.
+  delete clean.castTransformed;
   // EDHREC cluster 227 — and bargain's; cluster 238 — and collected evidence.
   delete clean.bargained;
   delete clean.evidenceCollected;

@@ -89,7 +89,9 @@ export const COUNTER_TYPES = {
   charge:  { color: '#a78bfa', border: '#c4b5fd', abbrev: 'charge' },
   // Planeswalker loyalty (0.3.0 R5) — rendered as the card's own big badge
   // rather than a chip, but it needs metadata for logs and any generic chip UI.
-  loyalty: { color: '#0f172a', border: '#e2e8f0', abbrev: 'loyalty' }
+  loyalty: { color: '#0f172a', border: '#e2e8f0', abbrev: 'loyalty' },
+  // EDHREC cluster 544 — a battle's defense (CR 310.4c), shown as its chip.
+  defense: { color: '#0c4a6e', border: '#7dd3fc', abbrev: 'defense' }
 };
 export const counterTypeMeta = (type) =>
   COUNTER_TYPES[type] || { color: '#64748b', border: '#94a3b8', abbrev: type };

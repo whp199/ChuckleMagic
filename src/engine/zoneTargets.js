@@ -485,7 +485,9 @@ export const zoneTargetCandidates = (state,spec,controller) => {
       // EDHREC cluster 307 — only the opponents' permanents (Dragonlord Atarka).
       ...liveSeats(state).filter(side=>!spec.opponentOnly||side!==controller).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut && !(spec.excludeCommanders&&card.isCommander) &&
         // EDHREC cluster 540 — "target permanent or player" (Ardenn): every permanent.
-        (spec.anyPermanent||(spec.planeswalkersOnly?/\bplaneswalker\b/i:spec.creaturesOnly?/\bcreature\b/i:/\b(?:creature|planeswalker)\b/i).test(effectiveTypeLine(card,statics))) && canTarget(source,controller,card,side,statics))
+        // EDHREC cluster 544 — "any target" is a creature, player, planeswalker
+        // or battle (CR 115.4); "creatures and/or planeswalkers" names no battle.
+        (spec.anyPermanent||(spec.planeswalkersOnly?/\bplaneswalker\b/i:spec.creaturesOnly?/\bcreature\b/i:spec.permanentsOnly?/\b(?:creature|planeswalker)\b/i:/\b(?:creature|planeswalker|battle)\b/i).test(effectiveTypeLine(card,statics))) && canTarget(source,controller,card,side,statics))
         .map(card=>({...card,owner:side})))];
   }
   if (spec?.zone === 'players') return legalPlayerTargets(state,controller,spec.sourceCard)

@@ -2,6 +2,8 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { RotateCw, Plus, Minus, Shield, Swords } from 'lucide-react';
 import { normalizeCounters, counterTypeMeta, counterChipLabel } from '../services/rules';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
+import { isBattle, defenseOf, protectorOf } from '../engine/battles';
+import { labelFor } from '../engine/seats';
 import {classLevelOf,isClass} from '../engine/classLevels';
 import {modalLandFaces} from '../engine/modalFaces';
 import CardActionMenu from './CardActionMenu';
@@ -417,6 +419,21 @@ export default function CardWidget({
             + {card.permanentAddedTypes.join(', ')}
           </div>
         )}
+
+        {/* EDHREC cluster 544 — a battle names its protector (public
+            information, CR 310.8): any other player may attack it, and its
+            protector may block for it. Its defense is the counter chip. */}
+        {zone === 'battlefield' && isBattle(card) && protectorOf(card) && (() => {
+          const protector = menuContext?.()?.nameOf?.(card.protector) || labelFor(card.protector);
+          return (
+            <div data-battle-protector={card.protector} data-battle-defense={defenseOf(card)}
+              title={`Battle — ${defenseOf(card)} defense. Protected by ${protector}: any other player may attack it, and ${protector} may block for it.`}
+              style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: 4, padding: '1px 6px', borderRadius: 8, whiteSpace: 'nowrap',
+                background: 'rgba(12,45,72,.95)', border: '1px solid #7dd3fc', color: '#e0f2fe', fontSize: 9, fontWeight: 800, letterSpacing: '0.04em', pointerEvents: 'none', zIndex: 5 }}>
+              Protector: {protector}
+            </div>
+          );
+        })()}
 
         {/* Loyalty badge (0.3.0 R5) — a planeswalker's life total, bottom-right
             like the printed card, so it reads at a glance during combat. */}

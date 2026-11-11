@@ -41,6 +41,7 @@ import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { validateCosts, candidatesFor } from '../engine/abilityCosts';
 import { isMainPhase, normalizeStep, labelOf, canDeclareAttackersIn } from '../engine/phases';
 import { isPlaneswalker, canActivateLoyalty } from '../engine/planeswalkers';
+import { battleAttackTarget, isBattle } from '../engine/battles';
 import { pickZonesFor, zoneAllowsAction } from '../engine/cardPick';
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop } from './triggers';
 import { mayhemLandPlayable } from '../engine/mayhem';
@@ -163,6 +164,12 @@ const resolveAttackTarget = (state, attacker, target) => {
       : { defender, walkerId: null };
   };
   if (target === undefined || target === null || target === '') return policy(null);
+  // EDHREC cluster 544 — a battle on any battlefield, the AI's own included,
+  // that it does not protect: the defending player is the battle's protector.
+  const battle = battleAttackTarget(state, target, 'ai');
+  if (battle) return { defender: battle.protector, walkerId: battle.card.instanceId, battle: true };
+  // …and a battle it protects is refused, not turned into an attack on a player.
+  if (isBattle(findPermanent(state, target)?.card)) return { reason: `"${attacker.name}" can't attack "${findPermanent(state, target).card.name}" — its protector can never attack it.` };
   const named = asSeat(target, null);
   if (named) {
     if (opponents.includes(named)) return { defender: named, walkerId: null };
@@ -726,7 +733,7 @@ export const validateAiAction = (state, action) => {
       // costs mana, and an AI that ignores it is cheating. Per DEFENDER
       // (§0.4 R9): Propaganda taxes creatures attacking ITS controller.
       {
-        const tax = attackTaxFor(state, aim.defender, !!aim.walkerId);
+        const tax = aim.battle ? 0 : attackTaxFor(state, aim.defender, !!aim.walkerId);
         if (tax > 0) {
           const sources = (state.aiBattlefield || []).filter(c => c.instanceId !== action.cardId);
           // EDHREC cluster 132 — with the statics, so a locked mana source (Cursed Totem) pays nothing here either.

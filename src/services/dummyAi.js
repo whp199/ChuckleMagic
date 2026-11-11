@@ -64,6 +64,7 @@ import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes, modeVeto, sequencedModes } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, costNeeds, candidatesFor as candidatesForCost, discardBoundX } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
+import { attackableBattles, isSiege, defenseOf, castsTransformed, transformedCastOf } from '../engine/battles';
 import { survivorWipeForecast } from '../engine/survivorWipe';
 import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
 import { effectiveStats, staticClauses } from '../engine/statics';
@@ -1337,7 +1338,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     // so the land filter and the held-for-response rule judge the face: a
     // Town's Adventure is a spell, and an instant Adventure is held while its
     // creature is cast.
-    const expandFaces = (c, zone) => { const faces = castableFaces(c, zone); return faces.length ? faces.map(index => faceForCast(c, index)) : [c]; };
+    // EDHREC cluster 544 — a defeated Siege in exile is cast transformed: its back face is the candidate.
+    const expandFaces = (c, zone) => { if (zone === 'exile' && castsTransformed(c)) return [transformedCastOf(c)]; const faces = castableFaces(c, zone); return faces.length ? faces.map(index => faceForCast(c, index)) : [c]; };
     // EDHREC cluster 132 — under an opponent's Teferi, Time Raveler there is
     // no other turn to answer on: removal held for a response is spent now
     // (a counterspell still waits: nothing is on the stack to counter).
@@ -2183,7 +2185,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       .filter(c => (c.typeLine || '').toLowerCase().includes('creature') && !c.tapped)
       .reduce((n, c) => n + getStats(c, attackStatics.get(c.instanceId)).toughness, 0);
     const theirBlockPotential = opponents.length > 0 ? Math.min(...opponents.map(blockPotentialOf)) : 0;
-    const candidatesFor = (c) => [...new Set(attackOptionsFor(gameState, 'ai', c, attackStatics).map(o => o.defender))];
+    // (a battle's protector is the defending player of an attack on the battle, not a player this creature may attack)
+    const candidatesFor = (c) => [...new Set(attackOptionsFor(gameState, 'ai', c, attackStatics).filter(o => !o.battle).map(o => o.defender))];
     // EDHREC cluster 535 — a creature that can't attack alone (Loyal Pegasus)
     // stays home when it would be the only attacker.
     const able = legalAttackers.filter(c => candidatesFor(c).length > 0);
@@ -2284,6 +2287,36 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // does not ask again this turn (it re-asks if a card reaches the hand).
       passThrough = !resolutionCardId && !(gameState.extraCombats || []).length &&
         (generateDummyActions({ ...gameState, currentPhase: 'main2' }).actions || []).every(a => a.type === 'PASS_PHASE');
+    }
+    // EDHREC cluster 544 — its own Siege (CR 310.8b: a battle's controller may
+    // attack it, and defeating it casts its back face). The creatures this
+    // plan sends at no player go at the Siege with the least defense when
+    // together they defeat it this turn or the next: the strongest first,
+    // and no more of them than its defense asks.
+    {
+      const sent = new Set(actions.filter(a => a.type === 'DECLARE_ATTACK').map(a => a.cardId));
+      const siege = attackableBattles(gameState, 'ai').filter(b => b.seat === 'ai' && isSiege(b.card) && defenseOf(b.card) > 0)
+        .map(b => b.card).sort((a, b) => defenseOf(a) - defenseOf(b))[0];
+      const powerOf = c => Math.max(0, getStats(c, attackStatics.get(c.instanceId)).power);
+      const idle = siege ? legalAttackers.filter(c => !sent.has(c.instanceId) && powerOf(c) > 0 &&
+        attackOptionsFor(gameState, 'ai', c, attackStatics).some(o => o.walkerId === siege.instanceId)).sort((a, b) => powerOf(b) - powerOf(a)) : [];
+      const total = idle.reduce((n, c) => n + powerOf(c), 0);
+      if (siege && total * 2 >= defenseOf(siege) && !(idle.length === 1 && !sent.size && cantAttackAlone(idle[0], attackStatics) && !aiBattlefield.some(c => c.attacking))) {
+        const limits = liveAttackLimits(gameState, attackStatics);
+        const aims = limits.length ? [...aiBattlefield.filter(c => c.attacking).map(c => ({ defender: defenderOf(gameState, c, 'ai'), walkerId: c.attackingWalkerId || null })),
+          ...actions.filter(a => a.type === 'DECLARE_ATTACK').map(a => ({ defender: a.target === ATTACK_TOKEN.player ? 'player' : isSeatId(a.target) ? a.target : null, walkerId: null }))] : [];
+        const aim = { defender: siege.protector, walkerId: siege.instanceId };
+        let left = defenseOf(siege), count = 0;
+        for (const c of idle) {
+          if (left <= 0 || attackLimitError(limits, aims, aim)) break;
+          actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: siege.instanceId });
+          aims.push(aim); left -= powerOf(c); count += 1;
+        }
+        if (count) {
+          thoughts.push(`Attacking my own "${String(siege.name).split(' // ')[0]}" (${defenseOf(siege)} defense) with ${count} creature(s).`);
+          passThrough = false;
+        }
+      }
     }
   }
 

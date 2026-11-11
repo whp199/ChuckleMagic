@@ -79,6 +79,8 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
    const type=shape.filter==='permanent'?/\b(?:creature|land|artifact|enchantment|planeswalker|battle)\b/i:
     // EDHREC cluster 326 — "nonland permanent".
     shape.filter==='nonland permanent'?/^(?!.*\bland\b).*\b(?:creature|artifact|enchantment|planeswalker|battle)\b/i:
+    // EDHREC cluster 544 — "nonbattle permanent" (Invasion of Tolvada).
+    shape.filter==='nonbattle permanent'?/^(?!.*\bbattle\b).*\b(?:creature|land|artifact|enchantment|planeswalker)\b/i:
     // EDHREC cluster 326 — "creature or planeswalker card".
     new RegExp(`\\b(?:${shape.filter.split(/\s+or\s+/).join('|')})\\b`,'i');
    const value=spellManaValue({...card,xValue:0});

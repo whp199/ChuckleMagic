@@ -2225,7 +2225,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   for(const side of seatsOf(layerFourState))for(const source of layerFourState?.[zoneKey(side,'Battlefield')]||[]){
     if(source.phasedOut||out.get(source.instanceId)?.losesAbilitiesInLayerFour)continue;
     for(const grant of creatureLandGrants(source))for(const card of state[zoneKey(side,'Battlefield')]||[]){
-      if(card.phasedOut||grant.nontoken&&card.isToken||!/\bcreature\b/i.test(effectiveTypeLine(card,out)))continue;
+      // EDHREC cluster 544 — a grant to its own source alone (Awakened Skyclave).
+      if(card.phasedOut||grant.self&&card.instanceId!==source.instanceId||grant.nontoken&&card.isToken||!/\bcreature\b/i.test(effectiveTypeLine(card,out)))continue;
       const rec=ensure(card.instanceId);rec.typeGrants=[...(rec.typeGrants||[]),{...grant,timestamp:creatureGrantTimestamp(source,card)}];
     }
   }

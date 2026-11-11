@@ -10546,13 +10546,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         sub: solo ? `Damage hits their life total${tax > 0 ? ` · attacking costs {${tax}}` : ''}` : parts.join(' · '),
         walkerTax: attackTaxFor(state,seat,true),
         canAttackPlayer: options.some(o => o.defender === seat && !o.walkerId),
-        walkers: planeswalkersOn(field).filter(w => options.some(o => o.walkerId === w.instanceId))
+        walkers: planeswalkersOn(field).filter(w => options.some(o => o.walkerId === w.instanceId)),
+        // EDHREC cluster 544 — the battles this seat protects, on whichever
+        // battlefield they are (the attacker's own Siege among them).
+        battles: options.filter(o => o.battle && o.defender === seat).map(o => findPermanent(state, o.walkerId)).filter(Boolean)
+          .map(hit => ({ card: hit.card, whose: hit.seat === side ? (side === 'player' ? 'yours' : 'its own') : `${seatShortIn(state, hit.seat)}'s` }))
       };
     });
   };
 
   /** How many things the modal would offer: a seat is a row, and so is each walker. */
-  const attackRowCount = (rows) => rows.reduce((n, r) => n + (r.canAttackPlayer === false ? 0 : 1) + (r.walkers || []).length, 0);
+  const attackRowCount = (rows) => rows.reduce((n, r) => n + (r.canAttackPlayer === false ? 0 : 1) + (r.walkers || []).length + (r.battles || []).length, 0);
 
   /**
    * The remembered default defender for THIS combat and THIS seat, or
@@ -10655,7 +10659,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return;
         } else if (rows[0].canAttackPlayer === false) {
           defender = rows[0].seat;
-          walkerId = rows[0].walkers[0].instanceId;
+          walkerId = (rows[0].walkers[0] || rows[0].battles[0].card).instanceId;
         } else if (opponentsOf(live, side).length > 1) {
           // One attackable seat out of several (a restriction ruled the
           // others out): nothing to ask, but the choice is still recorded.
@@ -11247,7 +11251,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const remembered = attackDefault?.sticky ? declarationDefaultFor(live, side) : undefined;
       const unanswered = viable.filter(c => !c.proposedDefender && !c.proposedWalkerId);
       if (unanswered.length > 0 && !remembered) {
-        const rows = attackTargetRows(live, side, unanswered[0]).map(r => ({ ...r, walkers: [] }));
+        const rows = attackTargetRows(live, side, unanswered[0]).map(r => ({ ...r, walkers: [], battles: [] })).filter(r => r.canAttackPlayer !== false);
         if (rows.length > 1) {
           setAttackTarget({
             cardId: null, side, bulk: true,
@@ -14428,14 +14432,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           modes={[...candidates.map(c => req.alternativeCost ? `Cast ${c.name} for ${req.alternativeCost}${req.cleanup === 'madness' && madnessLifeOf(c) ? ` and ${madnessLifeOf(c)} life` : ''}`
               // EDHREC cluster 323 — a window at the card's own cost (Chandra, Torch of Defiance).
               // EDHREC cluster 532 — or a graveyard card's, with mana of any type (Tinybones, the Pickpocket).
-              : c.castPermission?.free === false || req.ownCost ? `Cast ${c.name} for ${c.manaCost || 'its mana cost'}${req.anyType ? ' (mana of any type)' : ''}` : `Cast ${c.name} without paying its mana cost`),
+              : c.castPermission?.free === false || req.ownCost ? `Cast ${c.name} for ${c.manaCost || 'its mana cost'}${req.anyType ? ' (mana of any type)' : ''}`
+              // EDHREC cluster 544 — a defeated Siege is cast transformed: the spell is its back face.
+              : c.castPermission?.transformed ? `Cast ${castFaceOf(c, 'exile').name} (the other face of ${String(c.name).split(' // ')[0]}) without paying its mana cost`
+              : `Cast ${c.name} without paying its mana cost`),
             // EDHREC cluster 145 — discover: the card not cast goes to the hand.
             req.multiple ? 'Finish casting' : req.discover?.candidateName ? `Put ${req.discover.candidateName} into your hand`
               // EDHREC cluster 211 — madness: the card not cast goes to the graveyard.
               : req.cleanup === 'madness' ? 'Put it into your graveyard'
               // EDHREC cluster 323 — Chandra's "If you don't, … deals 2 damage to each opponent".
               : req.uncastBurn ? `Decline — ${req.sourceCardName} deals ${req.uncastBurn.amount} damage to each opponent` : 'Decline']}
-          modeCards={[...candidates, null]}
+          modeCards={[...candidates.map(c => (c.castPermission?.transformed ? castFaceOf(c, 'exile') : c)), null]}
           min={1} max={1}
           onComplete={handleResolutionCastChoice}
         />;

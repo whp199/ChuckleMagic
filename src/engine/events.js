@@ -906,7 +906,8 @@ const combatDamageWatches = (listener, subject, sameSide) => {
   // stacked a second, unmatched item beside the real trigger.
   const fullText = withoutEmblemQuotes(listener?.rulesText);
   // EDHREC cluster 324 — and "When RMS Titanic deals combat damage to a player".
-  const clauseMatches = [...fullText.matchAll(/when(?:ever)? [^.\n]*?deals combat damage to a player(?! or planeswalker)[^.\n]*/gi)];
+  // EDHREC cluster 544 — and so is "… to a player or battle" (Rooftop Saboteurs).
+  const clauseMatches = [...fullText.matchAll(/when(?:ever)? [^.\n]*?deals combat damage to a player(?! or planeswalker| or battle)[^.\n]*/gi)];
   const clauses = clauseMatches.map(m => m[0]);
   // EDHREC cluster 142 — a self clause INSIDE a quotation an Aura or
   // Equipment grants its creature ("Enchanted creature has "Whenever this

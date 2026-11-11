@@ -186,6 +186,8 @@ export const extractCardProperties = (scryfallData) => {
   let power = scryfallData.power || null;
   let toughness = scryfallData.toughness || null;
   let loyalty = scryfallData.loyalty || null;
+  // EDHREC cluster 544 — a battle's printed defense (CR 310.4).
+  let defense = scryfallData.defense || null;
   let manaCost = scryfallData.mana_cost || '';
   let typeLine = scryfallData.type_line || '';
   
@@ -231,6 +233,7 @@ export const extractCardProperties = (scryfallData) => {
     toughness = frontFace.toughness || toughness;
     // A walker on the back face (Jace, Vryn's Prodigy) carries loyalty there
     loyalty = frontFace.loyalty || backFace.loyalty || loyalty;
+    defense = frontFace.defense || defense;
     // EDHREC cluster 129 — an adventurer's characteristics outside the stack
     // are its main face's alone (CR 715.4): a Town's land face has no mana
     // cost, not the Adventure's joined one Scryfall prints at the top level.
@@ -246,7 +249,7 @@ export const extractCardProperties = (scryfallData) => {
       name: face.name, typeLine: face.type_line || '', rulesText: face.oracle_text || '',
       keywords:frontFaceKeywords(scryfallData,true,index),
       manaCost: face.mana_cost || '', power: face.power ?? null, toughness: face.toughness ?? null,
-      loyalty: face.loyalty ?? null, colors: face.colors || [], imageUrl: face.image_uris?.normal || ''
+      loyalty: face.loyalty ?? null, ...(face.defense != null ? { defense: face.defense } : {}), colors: face.colors || [], imageUrl: face.image_uris?.normal || ''
     })) } : {}),
     imageUrl,
     backImageUrl,
@@ -257,6 +260,7 @@ export const extractCardProperties = (scryfallData) => {
     power,
     toughness,
     loyalty,
+    ...(defense != null ? { defense } : {}),
     cmc: scryfallData.cmc || 0,
     colors: scryfallData.colors || (isDoubleFaced ? scryfallData.card_faces[0].colors : []) || [],
     colorIdentity: scryfallData.color_identity || [],
@@ -314,9 +318,12 @@ export const fetchCardDetails = async (cardName) => {
 // EDHREC cluster 129 — and any multi-face record whose faces lack their own
 // cost or text (the 0.12-0.14 cache kept names and type lines only): the table
 // casts faces now, and a face without its cost would be free.
+// EDHREC cluster 544 — and a battle cached before its printed defense was
+// kept: without it the Siege would enter with no defense counters.
 const needsFaceRefresh=card=>card?.name?.includes(' // ')&&(!card.layout||!card.cardFaces?.length||
  card.layout==='modal_dfc'&&card.cardFaces.some(face=>typeof face.rulesText!=='string')&&!card.backRulesText||
- card.cardFaces.some(face=>typeof face?.manaCost!=='string'||typeof face?.rulesText!=='string'));
+ card.cardFaces.some(face=>typeof face?.manaCost!=='string'||typeof face?.rulesText!=='string')||
+ /\bbattle\b/i.test(card.typeLine||'')&&card.defense==null);
 
 // Naming a card can choose either face, independently of which face the game
 // currently represents. Refresh legacy combined-name records that predate the

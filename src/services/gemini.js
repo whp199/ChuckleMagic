@@ -70,6 +70,7 @@ import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { sacrificePreference, paidStats } from '../engine/sacrificePreference';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
+import { attackableBattles, defenseOf } from '../engine/battles';
 import { computeStatics, castRestrictionsFor } from '../engine/statics';
 import { liveAttackLimits, blockRoomFor } from '../engine/combatLimits';
 import { wardCosts } from '../engine/targeting';
@@ -981,6 +982,14 @@ ${(() => {
     return walkers.map(({ w, s }) =>
       `[ID: ${w.instanceId}] "${w.name}" — ${loyaltyOf(w)} loyalty${legacy ? '' : `, controlled by ${seatTag(s)}`}. Attack it with DECLARE_ATTACK target: "${w.instanceId}".`
     ).join('\n');
+  })()}${(() => {
+    // EDHREC cluster 544 — the battles this seat may attack (its own Sieges
+    // among them), said only when there is one.
+    const battles = attackableBattles(gameState, 'ai');
+    if (battles.length === 0) return '';
+    return `\n\n-- BATTLES (attackable; when one is defeated its CONTROLLER casts its other face for free) --\n${battles.map(({ card: b, seat: s }) =>
+      `[ID: ${b.instanceId}] "${b.name}" — ${defenseOf(b)} defense, controlled by ${{ ai: 'YOU' }[s] || (legacy ? 'the player' : seatTag(s))}, protected by ${legacy ? 'the player' : seatTag(b.protector)} (who may block for it). Attack it with DECLARE_ATTACK target: "${b.instanceId}".`
+    ).join('\n')}`;
   })()}
 
 ${legacy

@@ -293,6 +293,8 @@ const EVENT_PATTERNS = [
   [/whenever one or more[^,]*\bdeal combat damage to one or more players/i, 'combatDamageBatchAll'],
   [/whenever one or more[^,]*\bdeal combat damage to a player/i, 'combatDamageBatch'],
   [/deals combat damage to a player or planeswalker/i, 'damageDealt'],
+  // EDHREC cluster 544 — "… to a player or battle" (Rooftop Saboteurs): the damage event's, like the line above.
+  [/deals combat damage to a player or battle/i, 'damageDealt'],
   [/deals combat damage to a player/i, 'combatDamageToPlayer'],
   [/\bdeals combat damage\b/i, 'damageDealt'],
   // EDHREC cluster 441 — "Whenever you're dealt damage" (Darien, King of
@@ -1312,8 +1314,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (/deals noncombat damage/i.test(ability.trigger || '') && ctx.isCombat === true) return false;
     const threshold = String(ability.trigger || '').match(/deals (\d+) or more damage to a player/i);
     if (threshold && ctx.damage != null && (ctx.targetKind !== 'player' || ctx.damage < Number(threshold[1]))) return false;
-    const playerOrWalker=/deals combat damage to a player or planeswalker/i.test(ability.trigger);
-    if(playerOrWalker&&!(ctx.targetKind==='player'||/\bplaneswalker\b/i.test(ctx.targetTypeLine||'')))return false;
+    const playerOrBattle=/deals combat damage to a player or battle/i.test(ability.trigger);
+    const playerOrWalker=playerOrBattle||/deals combat damage to a player or planeswalker/i.test(ability.trigger);
+    if(playerOrWalker&&!(ctx.targetKind==='player'||(playerOrBattle?/\bbattle\b/i:/\bplaneswalker\b/i).test(ctx.targetTypeLine||'')))return false;
     // EDHREC cluster 141 — "a source deals damage to THIS creature" (Phyrexian
     // Obliterator): the hit was on the listener, from any source.
     const toSelf = /deals (?:combat |noncombat )?damage to this (?:creature|permanent)\b/i.test(ability.trigger || '');
@@ -1321,7 +1324,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // EDHREC cluster 142 — "… to a creature" (Kaldra Compleat): a creature hit.
     const toCreature = /deals (?:combat |noncombat )?damage to a creature\b(?! or\b)/i.test(ability.trigger || '');
     if (toCreature && (ctx.targetKind === 'player' || (ctx.targetTypeLine && !/\bcreature\b/i.test(ctx.targetTypeLine)))) return false;
-    const recipientNamed = toSelf || toCreature || /deals (?:combat |noncombat )?damage to (?:a player|an opponent|one of your opponents|you)\b(?! or planeswalker)/i.test(ability.trigger || '') ||
+    const recipientNamed = toSelf || toCreature || /deals (?:combat |noncombat )?damage to (?:a player|an opponent|one of your opponents|you)\b(?! or planeswalker| or battle)/i.test(ability.trigger || '') ||
       // EDHREC cluster 441 — "Whenever you're dealt damage" names its recipient too.
       /^whenever you(?:'|’)re dealt damage$/i.test(ability.trigger || '');
     // A trigger that names who was hit fires once per source AND recipient (a
@@ -1337,7 +1340,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // planeswalker" keeps its own arm above.
     // EDHREC cluster 441 — "you're dealt damage" is "a source deals damage to you".
     const toPlayer = String(ability.trigger || '').replace(/^whenever you(?:'|’)re dealt damage$/i, 'whenever a source deals damage to you')
-      .match(/deals (?:\d+ or more )?(?:combat |noncombat )?damage to (a player|an opponent|one of your opponents|you)\b(?! or planeswalker)/i);
+      .match(/deals (?:\d+ or more )?(?:combat |noncombat )?damage to (a player|an opponent|one of your opponents|you)\b(?! or planeswalker| or battle)/i);
     if (toPlayer && ctx.targetKind && ctx.targetKind !== 'player') return false;
     if (toPlayer && ctx.defender && controller && (toPlayer[1].toLowerCase() === 'you' ? ctx.defender !== controller : toPlayer[1].toLowerCase() !== 'a player' && ctx.defender === controller)) return false;
   }

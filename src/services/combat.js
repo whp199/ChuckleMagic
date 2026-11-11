@@ -706,6 +706,10 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   // the shape `marked` is returned. Both absent: the two steps run back to
   // back exactly as they always have — every existing caller passes neither.
   stepFilter = null, priorMarked = null, firstStrikeIds = null, replacementChoiceContext = {},deferCasualties=false,
+  // EDHREC cluster 544 — the permanent an attacker attacks when it is not on
+  // the defending player's battlefield: a battle sits with its controller,
+  // and its protector defends it. `(id) => ({ card, seat }) | null`.
+  attackedPermanent = null,
   counterDamageAmount = (_target,_side,amount) => amount }) => {
   const events = [];
   const preventionRewards=[],replacementChoices=[];
@@ -841,16 +845,18 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     // the player. Lifelink still applies; commander damage and "deals combat
     // damage to a PLAYER" triggers do not, because no player was damaged.
     if (attacker.attackingWalkerId) {
-      const walker=defenders.find(c=>c.instanceId===attacker.attackingWalkerId);
+      const elsewhere=defenders.some(c=>c.instanceId===attacker.attackingWalkerId)?null:attackedPermanent?.(attacker.attackingWalkerId)||null;
+      const walker=elsewhere?elsewhere.card:defenders.find(c=>c.instanceId===attacker.attackingWalkerId);
+      const walkerSide=elsewhere?elsewhere.seat:defenderSide;
       amount = replaceAmt({
         amount, sourceCard: attacker, sourceSide: attackerSide,
-        targetKind: 'permanent', targetSide: defenderSide,
+        targetKind: 'permanent', targetSide: walkerSide,
         targetCard: walker, targetAttacking: false
       }).amount;
       if (amount <= 0) return 0;
       walkerDamage.set(attacker.attackingWalkerId,
         (walkerDamage.get(attacker.attackingWalkerId) || 0) + amount);
-      damageHits.push({ source: attacker, sourceSide: attackerSide, targetSide: defenderSide, targetKind: 'permanent', target:walker, amount, step: damageStep });
+      damageHits.push({ source: attacker, sourceSide: attackerSide, targetSide: walkerSide, targetKind: 'permanent', target:walker, amount, step: damageStep });
       if (kwOf(attacker, 'lifelink')) {
         attackerLifeGain += amount;
         creditLifelink(attacker, amount, true);

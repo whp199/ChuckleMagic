@@ -9,6 +9,7 @@ import PlayerNameplate from './PlayerNameplate';
 import { PLAYER_COUNTER_NOTES, otherPlayerCounters } from './playerCounterChips';
 import { MANA_COLORS, normalizeCounters, counterTypeMeta, counterChipLabel } from '../services/rules';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
+import { isBattle, defenseOf, protectorOf } from '../engine/battles';
 import { stackPermanents } from '../services/stackPermanents';
 import { isAura } from '../engine/auras';
 import { isEquipment } from '../engine/equipment';
@@ -207,6 +208,13 @@ function LiteCard({ card, live, onHover }) {
         )}
         {card.isToken && (
           <div style={{ position: 'absolute', bottom: '4px', left: '50%', transform: 'translateX(-50%)', background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(203, 213, 225, 0.55)', color: 'var(--text-soft)', borderRadius: '6px', padding: '0px 6px', fontSize: '0.46rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: 'Outfit', pointerEvents: 'none', zIndex: 5 }}>Token</div>
+        )}
+        {/* EDHREC cluster 544 — a battle's protector, as the full widget names it. */}
+        {isBattle(card) && protectorOf(card) && (
+          <div data-battle-protector={card.protector} data-battle-defense={defenseOf(card)} title={`Battle — ${defenseOf(card)} defense. Protected by ${labelFor(card.protector)}.`}
+            style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: 4, padding: '1px 6px', borderRadius: 8, whiteSpace: 'nowrap', background: 'rgba(12,45,72,.95)', border: '1px solid #7dd3fc', color: '#e0f2fe', fontSize: 9, fontWeight: 800, letterSpacing: '0.04em', pointerEvents: 'none', zIndex: 5 }}>
+            Protector: {labelFor(card.protector)}
+          </div>
         )}
         {walker && (
           <div title={`${loyaltyOf(card)} loyalty`} style={{ position: 'absolute', bottom: '4px', right: '4px', backgroundColor: 'rgba(15, 23, 42, 0.92)', border: '2px solid #e2e8f0', borderRadius: '50%', minWidth: '26px', height: '26px', padding: '0 4px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-heading)', fontWeight: 900, fontSize: '0.74rem', boxShadow: '0 2px 8px rgba(0,0,0,0.6)' }}>{loyaltyOf(card)}</div>

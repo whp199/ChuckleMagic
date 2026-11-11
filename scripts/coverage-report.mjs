@@ -1052,6 +1052,12 @@ const classifyAs = (card, engine) => {
   // entry replacement (CR 614.1c) seedKickedEntry runs for a cast that paid
   // the kicker; it has no compiled clause for the rungs above to see.
   if (meaningful.some(a => engine.mutations?.kickedEntryServed?.({ ...card, rulesText: a.raw || '' }, card))) return { bucket: 'replacementExecutes', executable: true };
+  // EDHREC cluster 544 — a Siege's intrinsic abilities (CR 310.4b, 310.11):
+  // it enters with its printed defense under a protector its controller
+  // chooses, is attacked, and its defeat casts its back face. They are
+  // printed as reminder text only, so no clause above can see them; a front
+  // line that does not read stays a dead row of a half-working card.
+  if (engine.battles?.isSiege?.(card) && engine.battles.printedDefense(card) > 0 && engine.transform?.canTransform?.(card)) return { bucket: 'replacementExecutes', executable: true };
 
   return { bucket: 'silent', executable: false, blockers: unparsedRaws(abilities) };
 };
@@ -1457,7 +1463,9 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     // effectiveTypeLine. Both shipped in 0.5.0/0.5.1; neither was ever asked,
     // and both sat under the card-level `replacement` arm that used to answer
     // for every row on the card.
-    if (engine.asEnters?.asEntersChoice?.(clauseCard(a),card)) {
+    // EDHREC cluster 544 — a Siege's protector is its type's choice
+    // (CR 310.11a), answered for the card and never for one of its clauses.
+    if (engine.asEnters?.asEntersChoice?.(clauseCard(a),card) && !engine.asEnters.asEntersChoice(clauseCard(a),card).protector) {
       return { text, served: true, by: 'asEnters' };
     }
     if (engine.replacements?.effectiveTypeLine &&
@@ -1763,7 +1771,11 @@ export const classifyPerAbility = (card, engine) => {
     // EDHREC cluster 260 — or cast from the hand converted (More Than Meets the Eye).
     !!engine.convert?.mtmteCostOf?.(card)||
     // EDHREC cluster 534 — or turned over as day becomes night (daybound).
-    !!engine.dayNight?.dayboundCard?.(card));
+    !!engine.dayNight?.dayboundCard?.(card)||
+    // EDHREC cluster 544 — or cast transformed when the Siege is defeated
+    // (CR 310.11b): a battle with a printed defense is attacked and damaged
+    // down to it (engine/battles.js).
+    (!!engine.battles?.isSiege?.(card)&&engine.battles.printedDefense(card)>0));
   for(const [i,face] of card.cardFaces.entries()){
     if(i===0)continue;
     // EDHREC cluster 129 — a land face is reached by playing it only on a

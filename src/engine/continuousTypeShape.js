@@ -7,7 +7,11 @@ export const typeEffectText=card=>card?.vanillaOf?.rulesText??card?.rulesText??'
 export const everyCreatureTypeSource=card=>String(typeEffectText(card)).split('\n').some(everyCreatureTypeGrantOf);
 
 export const creatureLandGrantOf=text=>{
- const m=/^(nontoken )?creatures you control are (Plains|Island|Swamp|Mountain|Forest) lands in addition to their other types\.?$/i.exec(String(text||'').replace(/\([^)]*\)/g,'').trim());
+ const line=String(text||'').replace(/\([^)]*\)/g,'').trim();
+ // EDHREC cluster 544 — Awakened Skyclave: "As long as this creature is on
+ // the battlefield, it's a land in addition to its other types." — itself only.
+ if(/^as long as this creature is on the battlefield, it['’]s a land in addition to its other types\.?$/i.test(line))return {self:true,addTypes:['Land'],addSubtypes:[]};
+ const m=/^(nontoken )?creatures you control are (Plains|Island|Swamp|Mountain|Forest) lands in addition to their other types\.?$/i.exec(line);
  return m?{nontoken:!!m[1],addTypes:['Land'],addSubtypes:[m[2][0].toUpperCase()+m[2].slice(1).toLowerCase()]}:null;
 };
 export const creatureLandGrants=card=>String(typeEffectText(card)).split('\n').map(creatureLandGrantOf).filter(Boolean);

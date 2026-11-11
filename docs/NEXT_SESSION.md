@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.94.0: cluster 544 — Under siege
+(2026-11-11).** [The milestone](milestones/edhrec-sieges-544.md): Thirty-six
+Sieges now enter with their defense under a protector, are attacked like a
+player, and are cast as their other face when their last counter is removed.
+Top 3,000 2,900 → 2,901 executable, 5,732 → 5,734 served rows; top 5,000 4,636
+→ 4,637 and 9,394 → 9,400. 19,180 passing tests plus one expected failure
+across 1,106 files; the browser drive and a four-seat Practice game (169
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 545.
+
 **Development checkpoint after 0.94.0: cluster 543 — Ultimates, emblems and a
 second loyalty activation (2026-11-11).**
 [The milestone](milestones/edhrec-ultimates-543.md): Planeswalker ultimates

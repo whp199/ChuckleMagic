@@ -31,6 +31,8 @@ export const buildCompleteCard = (cardName, scryfallData = {}) => {
     // Printed starting loyalty (0.3.0 R5); dropping it made every imported
     // planeswalker enter with 0 and die to the next state-based action.
     loyalty: data.loyalty !== undefined ? data.loyalty : null,
+    // EDHREC cluster 544 — a battle's printed defense (CR 310.4), the counters it enters with.
+    ...(data.defense != null ? { defense: data.defense } : {}),
     cmc: data.cmc || 0,
     colors: data.colors || [],
     colorIdentity: data.colorIdentity || [],

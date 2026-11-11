@@ -90,6 +90,7 @@ import { imprintHandKey } from './imprint';
 // import is reachable through sba.js already; the cycle is function-body only).
 import { resolveGameEffect } from './elimination';
 import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf, grantVeilActivations } from './planeswalkers';
+import { withStartingDefense, damageBattle, isBattle, defenseOf, protectorCandidates } from './battles';
 import { emitDamageEvents } from './damageEvents';
 import {activeDamageGrants} from './grantedTriggers';
 import { ownerOf } from './ownership';
@@ -191,7 +192,9 @@ export const isPermanentCard = (card) => {
     typeLower.includes('land') ||
     typeLower.includes('artifact') ||
     typeLower.includes('enchantment') ||
-    typeLower.includes('planeswalker');
+    typeLower.includes('planeswalker') ||
+    // EDHREC cluster 544 — a battle is a permanent (CR 110.4, 310.2).
+    /\bbattle\b/.test(typeLower);
 };
 
 /** Every seat's battlefield key, in seat order — the loops that used to spell out the two. */
@@ -857,6 +860,9 @@ const freshOnEntry = (card) => {
     'devoured',
     // EDHREC cluster 222 — a disturb cast's stamp belongs to the spell.
     'castDisturbed',
+    // EDHREC cluster 544 — and a transformed cast's; a battle's protector and
+    // its defeat are this object's (CR 400.7).
+    'castTransformed', 'protector', 'defeated',
     // EDHREC cluster 223 — a pair is this object's.
     'pairedWith',
     // EDHREC cluster 119 — warp, the same way: `warped` is the cast's fact,
@@ -1183,8 +1189,9 @@ export const stampEntering = (state, card, controller, {
     card={...card,chosenType:asEntersAnswer};
   }
   const first=entryChoice?.kind==='chapter'?Number(asEntersAnswer||defaultAsEntersAnswer(state,controller,entryChoice)):1;
-  let cardToInsert = withFirstLoreCounter(withStartingLoyalty(
-    seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedKickedEntry(seedEnterCounters(card), state, controller), state, controller), state, controller), state, controller)),first);
+  // EDHREC cluster 544 — and a battle with its printed defense (CR 310.4b).
+  let cardToInsert = withFirstLoreCounter(withStartingDefense(withStartingLoyalty(
+    seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedKickedEntry(seedEnterCounters(card), state, controller), state, controller), state, controller), state, controller))),first);
   // EDHREC cluster 389 — Solemnity: an artifact, creature, enchantment or land
   // enters with no counters (a planeswalker keeps its loyalty).
   if (Object.values(normalizeCounters(cardToInsert)).some(n => Number(n) > 0) && permanentCounterLock(state, cardToInsert)) {
@@ -1375,6 +1382,7 @@ export const stampEntering = (state, card, controller, {
     delete fresh.chosenMode;               // 0.6.5 K2 — same per-ENTRY rule
     delete fresh.chosenPlayer;
     delete fresh.chosenCardName;
+    delete fresh.protector;                // EDHREC cluster 544 — a Siege's protector, per entry
     const answer = asEntersAnswer || (['player','cardName','chapter'].includes(entersChoice.kind)?null:previous)
       || defaultAsEntersAnswer(state, controller, entersChoice);
     cardToInsert = withAsEntersChoice(fresh, entersChoice.kind, answer);
@@ -1386,7 +1394,12 @@ export const stampEntering = (state, card, controller, {
     // the one member of PENDING_REQUEST_SLOTS with no entry in
     // ANSWER_SLOT_ORDER, so parking it for an AI seat would stop the table
     // (services/tableSeats.js states that invariant and pins it).
-    if (seatIsHuman(state, seat) && !asEntersAnswer) {
+    // EDHREC cluster 544 — a Siege's protector is named before it enters (a
+    // human with two or more opponents is asked then); with one opponent
+    // there is nothing to choose, and nothing to change afterwards.
+    if (entersChoice.protector) {
+      logs.push(`[Battle] "${cardToInsert.name}" enters with ${defenseOf(cardToInsert)} defense — ${answer ? `${labelFor(answer)} protects it` : 'nobody is left to protect it'}.`);
+    } else if (seatIsHuman(state, seat) && !asEntersAnswer) {
       choice = {
         cardId: cardToInsert.instanceId,
         cardName: cardToInsert.name,
@@ -1457,13 +1470,15 @@ const riotRequest=(state,card,controller,payload,choiceCard=card)=>{
  return {kind:'riot',cardId:generateInstanceId('riot_choice'),cardName:choiceCard.name,choiceCard,controller,
    chosen:null,options,...(heading?{heading}:{}),...(playerOptions?{playerOptions,tributeOpponents}:{}),...(seat!==controller?{audience:seat}:{}),...payload};
 };
-const mustChooseBeforeEntry = card => !!chosenTypeEntryCounterOf(card)||['player','cardName','chapter','number'].includes(asEntersChoice(card)?.kind);
+// EDHREC cluster 544 — a Siege's protector among one opponent is no question (`state` and `seat` say how many there are).
+const mustChooseBeforeEntry = (card,state=null,seat=null) => !!chosenTypeEntryCounterOf(card)||(['player','cardName','chapter','number'].includes(asEntersChoice(card)?.kind)&&
+  !(asEntersChoice(card).protector&&state&&protectorCandidates(state,seat).length<2));
 const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => {
   const choice=asEntersChoice(choiceCard);
   return {cardId:generateInstanceId('entry_choice'),cardName:choiceCard.name,controller,...choice,chosen:null,
     ...(choice.kind==='chapter'||chosenTypeEntryCounterOf(choiceCard)?{choiceCard}:{}),
     ...(choice.kind==='cardName'?{options:[...new Set([...cardNameOptions(state,controller,choice),
-      ...cardNameChoicesForCard(choiceCard,choice)])]}:choice.kind==='player'?{playerOptions:liveSeats(state)}:
+      ...cardNameChoicesForCard(choiceCard,choice)])]}:choice.kind==='player'?{playerOptions:choice.protector?protectorCandidates(state,controller):liveSeats(state)}:
       {options:choice.kind==='creatureType'?creatureTypeOptions(state,controller,{complete:true}):
         choice.kind==='cardType'?(choice.options||CARD_TYPES):choice.kind==='color'?COLORS:choice.options||[]}),...payload};
 };
@@ -1548,7 +1563,7 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
       };
       own = { ...own, discardEntryAnswer: answer ?? lands[0]?.instanceId ?? 'decline' };
     }
-    if(mustChooseBeforeEntry(card)&&seatIsHuman(state,side)&&!entryAnswer(preparedMutation.asEntersAnswers,key)){
+    if(mustChooseBeforeEntry(card,state,side)&&seatIsHuman(state,side)&&!entryAnswer(preparedMutation.asEntersAnswers,key)){
       return {state:queueAsEntersChoices(state,[deferredEntryRequest(state,entry.card,side,{
         deferredMutation:{mutation:preparedMutation,controller:effectController,context:entryContext(ctx),answerKey:key,origin}
       },card)]),pending:true,ready,blocked};
@@ -1866,7 +1881,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     }]);
   }
   const choiceCard=overrides.copyUntilEndOfTurn?.source||card;
-  if((mustChooseBeforeEntry(choiceCard)||overrides.allAsEntersChoices&&asEntersChoice(choiceCard))&&seatIsHuman(state,seat)&&!overrides.asEntersAnswer){
+  if((mustChooseBeforeEntry(choiceCard,state,seat)||overrides.allAsEntersChoices&&asEntersChoice(choiceCard)&&!asEntersChoice(choiceCard).protector)&&seatIsHuman(state,seat)&&!overrides.asEntersAnswer){
     return queueAsEntersChoices(state,[deferredEntryRequest(state,card,seat,{deferredEntry:{card,controller,
       context:entryContext(ctx),overrides}},choiceCard)]);
   }
@@ -2266,7 +2281,7 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
       };
       own = { ...own, discardEntryAnswer: answer ?? lands[0]?.instanceId ?? 'decline' };
     }
-    if((mustChooseBeforeEntry(prepared)||overrides.allAsEntersChoices&&asEntersChoice(prepared))&&seatIsHuman(state,controller)&&!own.asEntersAnswer)return {
+    if((mustChooseBeforeEntry(prepared,state,controller)||overrides.allAsEntersChoices&&asEntersChoice(prepared)&&!asEntersChoice(prepared).protector)&&seatIsHuman(state,controller)&&!own.asEntersAnswer)return {
       entries,blockedIds,choice:deferredEntryRequest(state,original,controller,{deferredBatch},prepared)
     };
     if(humanEntryChoice(ctx.entryReplacementState||state,prepared,controller,state)&&!own.riotAnswer)return {
@@ -2394,6 +2409,8 @@ const wipeFilterMatcher = (state, filter, statics) => (c) => {
     /\baura\b/i.test(effectiveTypeLine(a, statics)))) return false;
   if (filter.enteredThisTurn && c.enteredTurn !== turnOrdinal(state)) return false;
   if (filter.nonlegendary && /\blegendary\b/i.test(effectiveTypeLine(c, statics))) return false;
+  // EDHREC cluster 544 — and the supertype asked for (Invasion of Fiora's "all legendary creatures").
+  if (filter.legendary && !/\blegendary\b/i.test(effectiveTypeLine(c, statics))) return false;
   if (filter.mvMax !== undefined && spellManaValue({ ...c, xValue: 0 }) > filter.mvMax) return false;
   // EDHREC cluster 398 — an exact mana value (Dauntless Dismantler).
   if (filter.mvExact !== undefined && spellManaValue({ ...c, xValue: 0 }) !== filter.mvExact) return false;
@@ -5523,6 +5540,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               c.instanceId === victim.instanceId ? damagePlaneswalker(c, mut.amount) : c);
             const left = loyaltyOf(updated[vKey].find(c => c.instanceId === victim.instanceId));
             logs.push(`"${mut.sourceName || 'An effect'}" deals ${mut.amount} damage to "${victim.name}" — it loses ${mut.amount} loyalty (${left} remaining).`);
+            break;
+          }
+          // EDHREC cluster 544 — CR 310.6: damage to a battle removes that many
+          // defense counters; the state-based actions raise a Siege's defeat.
+          if (isBattle(victim)) {
+            recordDamageHit({ source: mut.sourceCard, sourceSide: mut.sourceSide || controller,
+              targetKind: 'permanent', target: victim, targetSide: parseZoneKey(vKey).seat, amount: mut.amount });
+            updated[vKey] = updated[vKey].map(c => c.instanceId === victim.instanceId ? damageBattle(c, mut.amount) : c);
+            const left = defenseOf(updated[vKey].find(c => c.instanceId === victim.instanceId));
+            logs.push(`"${mut.sourceName || 'An effect'}" deals ${mut.amount} damage to "${victim.name}" — it loses ${Math.min(mut.amount, defenseOf(victim))} defense (${left} remaining).`);
             break;
           }
           if (!String(victim.typeLine || '').toLowerCase().includes('creature')) {

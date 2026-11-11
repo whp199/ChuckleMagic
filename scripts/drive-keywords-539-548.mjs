@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster539';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543'] });
+const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543', 'edhrec-sieges-544'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -704,6 +704,99 @@ try {
     assert.deepEqual([s.playerBattlefield.map(c => c.name), s.playerExile.map(c => c.name), Object.values(s.playerManaPool).filter(n => typeof n === 'number').reduce((a, b) => a + b, 0)],
       [['Sol Ring'], ['Wurmcoil Engine'], 0], 'Sol Ring is cast from exile for no mana; the Engine waits in exile');
     console.log("PASS 543c: Ugin, Eye of the Storms — the human's −11 searches for any number of colorless nonland cards, takes Sol Ring and Wurmcoil Engine (Mind Stone is left; the Island and the Bears cannot be taken), exiles them face up, and casts Sol Ring from exile for no mana.");
+  }
+
+  // 544a — Invasion of Zendikar // Awakened Skyclave: the human casts the
+  // Siege and is asked which opponent protects it; they name Jace, and it
+  // enters with three defense counters and fetches two basic lands. In
+  // combat the attack choice offers the three opponents and their own Siege;
+  // the Craw Wurm goes at the Siege, Jace has nothing to block with, and the
+  // six damage removes its last counter: it is exiled, and the human casts
+  // Awakened Skyclave, its other face, without paying its mana cost.
+  {
+    const button = re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
+    const option = async re => { await button(re); await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve'); await button('/^Resolve [(]1/'); };
+    const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    const siegeOf = st => st.playerBattlefield.find(c => /^Invasion of Zendikar/.test(c.name));
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Invasion of Zendikar'], battlefield: ['Craw Wurm'], mana: { G: 4 }, library: ['Forest', 'Island', 'Grizzly Bears', ...Array(8).fill('Plains')] },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] }, ai3: { ...t.base.ai3, battlefield: ['Hill Giant'] } });
+    await t.act("cast('Invasion of Zendikar')");
+    await t.progress(`s.pendingAsEntersChoice?.kind==='player'`, '544a: the protector');
+    s = await t.raw();
+    assert.deepEqual([s.pendingAsEntersChoice.protector, s.pendingAsEntersChoice.playerOptions, s.playerBattlefield.map(c => c.name), s.stack.length],
+      [true, ['ai', 'ai2', 'ai3'], ['Craw Wurm'], 0], 'the three opponents are offered before the Siege is on the battlefield');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /choose an opponent to protect it/i, 'the question is on the table');
+    await option('/^Jace$/');
+    await t.progress(`p?.kind==='librarySearch'||!!s.isSearchingLibrary`, '544a: the search');
+    await t.cdp.until(`return document.querySelectorAll('[data-search-card]').length>0;`, 5000, 'the search cards');
+    for (const name of ['Forest', 'Island'])
+      await t.cdp.evaluate(`const c=document.querySelector('[data-search-card=${JSON.stringify(name)}]');if(!c)throw Error(${JSON.stringify(name + ' unavailable')});c.click();`);
+    await t.cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>/^Confirm Selection/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'the confirm');
+    await t.progress(`!s.stack.length&&!p&&!s.isSearchingLibrary&&s.playerBattlefield.length===4`, '544a: the lands');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([siegeOf(s).typeLine, siegeOf(s).counters, siegeOf(s).protector, s.playerBattlefield.filter(c => /Land/.test(c.typeLine)).map(c => [c.name, !!c.tapped]).sort()],
+      ['Battle — Siege', { defense: 3 }, 'ai2', [['Forest', true], ['Island', true]]], 'the Siege has three defense under Jace; the two basic lands enter tapped');
+    assert.ok(s.logHistory.some(l => /^\[Battle\] "Invasion of Zendikar \/\/ Awakened Skyclave" enters with 3 defense — AI2 protects it\.$/.test(l)), 'the entry is logged');
+    await t.cdp.until(`return !!document.querySelector('[data-battle-protector="ai2"]');`, 5000, 'the protector on the card');
+    assert.deepEqual(await t.cdp.evaluate(`const e=document.querySelector('[data-battle-protector="ai2"]');return [e.textContent.trim(),e.dataset.battleDefense];`), ['Protector: Jace', '3'], 'the table names the protector on the battle');
+    await shot('544-sieges');
+    // Combat: the Wurm may attack any opponent, or the human's own Siege.
+    await walk(`s.currentPhase==='declareAttackers'&&s.activePlayer==='player'`, '544a: the declare attackers step');
+    await t.act("mark('Craw Wurm')");
+    const siegeId = siegeOf(await t.raw()).instanceId;
+    await t.cdp.until(`return !!document.getElementById(${JSON.stringify('btn-attack-target-' + siegeId)});`, 5000, 'the attack choice');
+    assert.deepEqual(await t.cdp.evaluate(`return [...document.querySelectorAll('[id^="btn-attack-target-"]')].map(b=>b.id.replace('btn-attack-target-',''));`), ['ai', 'ai2', siegeId, 'ai3'], 'three opponents, and the Siege under its protector');
+    assert.match(await t.cdp.evaluate(`return document.getElementById(${JSON.stringify('btn-attack-target-' + siegeId)}).textContent;`), /Battle · 3 defense · yours · Jace protects it/, 'the Siege row says whose it is and who protects it');
+    await t.cdp.evaluate(`document.getElementById(${JSON.stringify('btn-attack-target-' + siegeId)}).click();return true;`);
+    await t.cdp.until(`return !!window.__chuckle.state.playerBattlefield.find(c=>c.name==='Craw Wurm')?.proposedAttack;`, 5000, 'the mark');
+    await t.act('confirmAttackers()');
+    await t.cdp.until(`return !!window.__chuckle.state.playerBattlefield.find(c=>c.name==='Craw Wurm')?.attacking;`, 5000, 'the declaration');
+    s = await t.raw();
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Craw Wurm').attackingPlayer, s.playerBattlefield.find(c => c.name === 'Craw Wurm').attackingWalkerId], ['ai2', siegeId], 'the Wurm attacks the Siege; Jace is the defending player');
+    await walk(`p?.kind==='resolutionCast'`, '544a: the defeat');
+    const p = await t.prompt();
+    s = await t.raw();
+    assert.deepEqual([p.cards, s.playerExile.map(c => c.name), !!siegeOf(s), s.ai2Life], [['Invasion of Zendikar // Awakened Skyclave'], ['Invasion of Zendikar // Awakened Skyclave'], false, 40], 'the Siege is exiled and offered; Jace took no damage');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Cast Awakened Skyclave \(the other face of Invasion of Zendikar\) without paying its mana cost/, 'the window names the back face');
+    await t.act('chooseModes(0)');
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Awakened Skyclave')`, '544a: Awakened Skyclave');
+    s = await t.raw(); t.noFallback(s);
+    const skyclave = s.playerBattlefield.find(c => c.name === 'Awakened Skyclave');
+    assert.deepEqual([skyclave.typeLine, skyclave.transformFaceIndex, skyclave.protector ?? null, s.playerExile.length, s.stack.length], ['Creature — Elemental', 1, null, 0, 0], 'the back face is on the battlefield, cast from exile for nothing');
+    console.log('PASS 544a: Invasion of Zendikar // Awakened Skyclave — the human names Jace its protector as it enters with three defense and fetches two basic lands; the attack choice offers their own Siege, the Craw Wurm removes its last counter, and they cast Awakened Skyclave, its other face, without paying its mana cost.');
+  }
+
+  // 544b — Invasion of Dominaria // Serra Faithkeeper, on the other side of
+  // the table: Chandra controls the Siege and the human protects it. Out-
+  // muscled by every board, Chandra holds back from the players and sends
+  // her Craw Wurm at her own Siege. The human is the defending player: their
+  // Grizzly Bears may block, and they let it through. The Siege is defeated
+  // and Chandra casts Serra Faithkeeper without paying its mana cost.
+  {
+    const walls = { battlefield: ['Craw Wurm', 'Craw Wurm', 'Craw Wurm'] };
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Grizzly Bears', 'Craw Wurm', 'Craw Wurm'], mana: {}, library: Array(8).fill('Plains') },
+      { turn: 3, activePlayer: 'ai', priority: 'ai', phase: 'untap',
+        ai: { ...t.base.ai, battlefield: [{ name: 'Invasion of Dominaria', protector: 'player' }, 'Craw Wurm'] }, ai2: { ...t.base.ai2, ...walls }, ai3: { ...t.base.ai3, ...walls } });
+    s = await t.raw();
+    const siege = s.aiBattlefield[0];
+    assert.deepEqual([siege.counters, siege.protector], [{ defense: 5 }, 'player'], 'the Siege loads with its printed defense under the human');
+    assert.equal(await t.cdp.evaluate(`return document.querySelector('[data-battle-protector="player"]')?.textContent.trim()||null;`), 'Protector: you', 'the human is named its protector');
+    await t.act('holdAi(false)');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.aiBattlefield.some(c=>c.attacking)&&s.currentPhase==='declareBlockers')return true;if(!p&&s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`, 45000, '544b: the attack');
+    s = await t.raw();
+    const wurm = s.aiBattlefield.find(c => c.name === 'Craw Wurm');
+    assert.deepEqual([wurm.attackingPlayer, wurm.attackingWalkerId, s.playerLife], ['player', siege.instanceId, 40], "Chandra's Wurm attacks her own Siege; the human is the defending player");
+    assert.ok(s.logHistory.some(l => /^Combat: AI declares attackers: "Craw Wurm" → attacking "Invasion of Dominaria \/\/ Serra Faithkeeper" \(PLAYER\)\.$/.test(l)), 'the declaration names the battle and its protector');
+    await t.act('confirmBlocks()');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.aiBattlefield.some(c=>c.name==='Serra Faithkeeper')&&!s.stack.length)return true;if(!p&&s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`, 45000, '544b: Serra Faithkeeper');
+    await t.act('holdAi(true)');
+    s = await t.raw(); t.noFallback(s);
+    const angel = s.aiBattlefield.find(c => c.name === 'Serra Faithkeeper');
+    assert.deepEqual([angel.typeLine, angel.transformFaceIndex, s.aiExile.length, s.playerLife, s.aiBattlefield.some(c => /^Invasion/.test(c.name))], ['Creature — Angel', 1, 0, 40, false], 'the Siege is gone and its back face is on the battlefield; the human took no damage');
+    assert.ok(s.logHistory.some(l => /^\[Battle\] "Invasion of Dominaria \/\/ Serra Faithkeeper" is defeated — its last defense counter is removed\.$/.test(l)), 'the defeat is logged');
+    console.log("PASS 544b: Invasion of Dominaria // Serra Faithkeeper — Chandra holds back from the players and sends her Craw Wurm at her own Siege; the human, its protector, is offered the block and lets it through; the Siege is defeated and Chandra casts Serra Faithkeeper without paying its mana cost.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
