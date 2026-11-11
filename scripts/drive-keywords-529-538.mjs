@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster529';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533', 'edhrec-werewolves-534'] });
+const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533', 'edhrec-werewolves-534', 'edhrec-restrictions-535'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -1002,6 +1002,216 @@ try {
     assert.deepEqual([s.dayNight, s.playerLife, s.playerHand.map(c => c.name), s.playerGraveyard.map(c => c.name), s.playerLibrary.length, s.playerBattlefield.find(c => c.name === 'The Celestus').tapped],
       ['night', 41, ['Plains', 'Plains'], ['Island'], 6, true], "1 life and a loot from The Celestus, a card from the Sage");
     console.log("PASS 534c: The Celestus — cast while it is neither, it makes it day and nothing triggers; the human pays {3} and taps it and it becomes night: Firmament Sage draws a card, The Celestus gains 1 life and offers its draw, and the human draws and discards an Island.");
+  }
+
+  // 535a — Toby, Beastie Befriender: the human casts Toby and his trigger
+  // makes a 4/4 Beast token with "This token can't attack or block alone."
+  // A turn later the Beast marked to attack by itself is refused with the
+  // reason and stays marked; with Toby marked beside it, both attack.
+  {
+    const beasts = state => state.playerBattlefield.filter(c => c.isToken);
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Toby, Beastie Befriender'], battlefield: ['Plains', 'Plains', 'Plains'], library: Array(8).fill('Plains') }, { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+    await t.act("cast('Toby, Beastie Befriender')");
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&s.playerBattlefield.some(c=>c.isToken))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 15000, 'the Beast');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual(beasts(s).map(c => [c.name, c.typeLine, c.rulesText, c.power, c.toughness]), [['Beast Token', 'Token Creature — Beast', "This token can't attack or block alone.", 4, 4]], 'a 4/4 Beast with its restriction printed on it');
+    // The same board at the human's next declare-attackers step.
+    const spec = await t.act("save('toby')");
+    const later = { ...spec, phase: 'declareAttackers', phaseTriggersFiredFor: null, player: { ...spec.player, battlefield: spec.player.battlefield.map(c => ({ ...c, tapped: false, summoningSickness: false })) } };
+    await t.cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(later)});`);
+    await t.act("mark('Beast Token','ai')");
+    await t.act('confirmAttackers()');
+    await t.cdp.until(`return window.__chuckle.state.logHistory.some(l=>/Rules: "Beast Token" can't attack alone\\./.test(l));`, 5000, 'the refusal');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.filter(c => c.attacking).length, !!s.attackersDeclared, beasts(s)[0].proposedAttack], [0, false, true], 'alone, the Beast is refused: nothing is declared and the mark stays');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /"Beast Token" can't attack alone\./, 'the reason is on the table');
+    await shot('535-restrictions');
+    await t.act("mark('Toby, Beastie Befriender','ai')");
+    await t.act('confirmAttackers()');
+    await t.cdp.until(`return window.__chuckle.state.playerBattlefield.filter(c=>c.attacking).length===2;`, 5000, 'the two attackers');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual(s.playerBattlefield.filter(c => c.attacking).map(c => [c.name, c.attackingPlayer]).sort(), [['Beast Token', 'ai'], ['Toby, Beastie Befriender', 'ai']], 'beside Toby it attacks AI');
+    console.log("PASS 535a: Toby, Beastie Befriender — the human casts Toby and gets a 4/4 Beast token that can't attack or block alone; marked to attack by itself it is refused with the reason and stays marked, and with Toby marked beside it both attack AI.");
+  }
+
+  // 535b — Vedalken Shackles: with four Islands the human is refused AI's
+  // Craw Wurm and takes its Grizzly Bears "for as long as this artifact
+  // remains tapped". At their next untap step everything else untaps and the
+  // table asks whether to untap the Shackles: kept tapped, they keep the
+  // Bears; untapped, the Bears go home.
+  {
+    const reload = spec => t.cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(spec)});`);
+    const holder = (state, name) => ['player', 'ai', 'ai2', 'ai3'].find(seat => state[seat + 'Battlefield'].some(c => c.name === name));
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Vedalken Shackles', 'Island', 'Island', 'Island', 'Island'], library: Array(8).fill('Island') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Craw Wurm'] } });
+    await t.act("activate('Vedalken Shackles')");
+    await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, "the Shackles' target");
+    await t.act("target('Craw Wurm','ai')");
+    s = await t.raw();
+    assert.deepEqual([s.stack.length, s.playerBattlefield.find(c => c.name === 'Vedalken Shackles').tapped], [0, false], 'a 6-power Wurm against four Islands: refused, nothing paid');
+    await t.act("target('Grizzly Bears','ai')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears change sides');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([holder(s, 'Grizzly Bears'), holder(s, 'Craw Wurm'), s.playerBattlefield.find(c => c.name === 'Vedalken Shackles').tapped, s.playerBattlefield.filter(c => c.name === 'Island' && c.tapped).length,
+      s.logHistory.some(l => /PLAYER gains control of "Grizzly Bears" for as long as "Vedalken Shackles" remains tapped\./.test(l))], ['player', 'ai', true, 2, true], 'the Bears are the human\'s while the Shackles stays tapped');
+    // The same board as the turn before the human's ends.
+    const spec = await t.act("save('shackles')");
+    const before = { ...spec, activePlayer: 'ai3', priority: 'ai3', phase: 'end', phaseTriggersFiredFor: null };
+    for (const answer of [0, 1]) {
+      await reload(before);
+      await t.act('holdAi(true)');
+      await t.cdp.until(`const s=window.__chuckle.state;if(s.pendingResolutionChoice?.resumeKey==='untapChoice')return true;if(s.activePlayer==='ai3'&&!s.stack.length)window.__chuckle.do.nextStep();return false;`, 20000, 'the untap question');
+      s = await t.raw();
+      const q = s.pendingResolutionChoice;
+      assert.deepEqual([s.activePlayer, s.currentPhase, q.sourceCardName, q.labels, q.choiceNote, s.playerBattlefield.filter(c => c.name === 'Island' && c.tapped).length, s.playerBattlefield.find(c => c.name === 'Vedalken Shackles').tapped],
+        ['player', 'untap', 'Vedalken Shackles', ['Keep it tapped', 'Untap it'], 'You may choose not to untap "Vedalken Shackles" during your untap step.\nWhile it stays tapped it holds "Grizzly Bears".', 0, true],
+        'the Islands have untapped; the Shackles waits for the answer');
+      assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Keep it tapped[\s\S]*Untap it/, 'the question is on the table');
+      await t.act(`resolutionChoice(${answer})`);
+      await t.cdp.until(`const s=window.__chuckle.state;return !s.pendingResolutionChoice&&s.activePlayer==='player'&&s.currentPhase==='main1';`, 20000, "the human's main phase");
+      s = await t.raw(); t.noFallback(s);
+      assert.deepEqual([holder(s, 'Grizzly Bears'), s.playerBattlefield.find(c => c.name === 'Vedalken Shackles').tapped], answer === 0 ? ['player', true] : ['ai', false],
+        answer === 0 ? 'kept tapped: the Bears stay' : 'untapped: the Bears go home');
+    }
+    console.log("PASS 535b: Vedalken Shackles — the human is refused AI's Craw Wurm (four Islands), takes its Grizzly Bears for as long as the Shackles remains tapped, and at their untap step is asked whether to untap it: kept tapped they keep the Bears, untapped the Bears return to AI.");
+  }
+
+  // 535c — Dandân: the human's Dandân is offered only AI and AI3, the
+  // opponents who control an Island — not AI2 — and attacks AI; aimed at AI2
+  // it is refused; with no Island of its controller's left its "When you
+  // control no Islands" trigger goes on the stack once and sacrifices it.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Dandân', 'Island'], library: Array(8).fill('Island') },
+      { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: ['Island'] }, ai2: { ...t.base.ai2, battlefield: ['Forest'] }, ai3: { ...t.base.ai3, battlefield: ['Island'] } });
+    await t.act("mark('Dandân')");
+    await t.cdp.until(`return !!document.getElementById('btn-attack-target-ai');`, 5000, 'whom it attacks');
+    assert.deepEqual(await t.cdp.evaluate(`return [...document.querySelectorAll('[id^="btn-attack-target-"]')].map(b=>b.id.replace('btn-attack-target-',''));`), ['ai', 'ai3'], "only the Islands' controllers are offered");
+    await t.cdp.evaluate(`document.getElementById('btn-attack-target-ai').click();`);
+    await t.cdp.until(`return window.__chuckle.state.playerBattlefield.some(c=>c.name==='Dandân'&&c.proposedAttack);`, 5000, 'the mark');
+    await t.act('confirmAttackers()');
+    await t.cdp.until(`return window.__chuckle.state.playerBattlefield.some(c=>c.name==='Dandân'&&c.attacking);`, 5000, 'the attack');
+    s = await t.raw(); t.noFallback(s);
+    assert.equal(s.playerBattlefield.find(c => c.name === 'Dandân').attackingPlayer, 'ai', 'Dandân attacks AI');
+    // Aimed at a player with no Island it is refused.
+    await t.load({ hand: [], battlefield: ['Dandân', 'Island'], library: Array(8).fill('Island') },
+      { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: ['Island'] }, ai2: { ...t.base.ai2, battlefield: ['Forest'] } });
+    await t.act("attack('Dandân','ai2')");
+    await t.cdp.until(`return window.__chuckle.state.logHistory.some(l=>/"Dandân" can't attack AI2\\./.test(l));`, 5000, 'the refusal');
+    assert.equal((await t.raw()).playerBattlefield.some(c => c.attacking), false, 'no attack on a player without an Island');
+    // No Island of its controller's: the state trigger.
+    await t.load({ hand: [], battlefield: ['Dandân', 'Forest'], library: Array(8).fill('Island') }, { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Island'] } });
+    await t.cdp.until(`return window.__chuckle.state.stack.some(i=>i.card?.name==='Dandân State Trigger');`, 8000, 'the state trigger');
+    assert.equal((await t.raw()).stack.length, 1, 'raised once');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Dandân')`, 'the sacrifice');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => c.name), s.playerGraveyard.map(c => c.name), s.stack.length], [['Forest'], ['Dandân'], 0], 'Dandân is sacrificed, and nothing triggers again');
+    console.log("PASS 535c: Dandân — the attack choice offers only AI and AI3, the opponents with an Island, and Dandân attacks AI; aimed at AI2 it is refused; with no Island of its controller's its state trigger goes on the stack once and sacrifices it.");
+  }
+
+  // 535d — Juggernaut: AI's Juggernaut attacks the human, whose Wall of
+  // Omens is refused as a blocker with the reason; their Grizzly Bears may
+  // block it, and the blocks are confirmed.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Wall of Omens', 'Grizzly Bears'], library: Array(8).fill('Plains') },
+      { activePlayer: 'ai', priority: 'ai', phase: 'declareBlockers', attackersDeclared: true, ai: { ...t.base.ai, battlefield: [{ name: 'Juggernaut', attacking: 'player', tapped: true }] } });
+    await t.act("block('Wall of Omens','Juggernaut')");
+    await t.cdp.until(`return window.__chuckle.state.logHistory.some(l=>/illegal block refused — "Juggernaut" can't be blocked by Walls — "Wall of Omens" is one\\./.test(l));`, 5000, 'the refusal');
+    s = await t.raw();
+    assert.equal(s.playerBattlefield.find(c => c.name === 'Wall of Omens').blocking ?? null, null, 'the Wall does not block');
+    await t.act("block('Grizzly Bears','Juggernaut')");
+    await t.act('confirmBlocks()');
+    await t.cdp.until(`return !!window.__chuckle.state.blocksDeclaredBy?.player;`, 5000, 'the blocks');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.filter(c => c.blocking).map(c => c.name), s.aiBattlefield[0].blockedBy.length], [['Grizzly Bears'], 1], 'the Bears block the Juggernaut');
+    console.log("PASS 535d: Juggernaut — the human's Wall of Omens is refused as its blocker with the reason (it can't be blocked by Walls); their Grizzly Bears block it and the blocks are confirmed.");
+  }
+
+  // 535e — The Foretold Soldier and Mogg Flunkies: AI attacks the human with
+  // the Soldier, which must be blocked if able. Confirming no blocks is
+  // refused; so is the Flunkies as the only blocker, which can't block alone;
+  // with the Bears on the Hill Giant beside it the blocks are confirmed.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Mogg Flunkies', 'Grizzly Bears'], library: Array(8).fill('Plains') },
+      { activePlayer: 'ai', priority: 'ai', phase: 'declareBlockers', attackersDeclared: true,
+        ai: { ...t.base.ai, battlefield: [{ name: 'The Foretold Soldier', attacking: 'player', tapped: true }, { name: 'Hill Giant', attacking: 'player', tapped: true }] } });
+    await t.act('confirmBlocks()');
+    await t.cdp.until(`return window.__chuckle.state.logHistory.some(l=>/Rules: "The Foretold Soldier" must be blocked if able\\./.test(l));`, 5000, 'the requirement');
+    assert.ok(!(await t.raw()).blocksDeclaredBy?.player, 'no blocks is not a declaration the table accepts');
+    await t.act("block('Mogg Flunkies','The Foretold Soldier')");
+    await t.act('confirmBlocks()');
+    await t.cdp.until(`return window.__chuckle.state.logHistory.some(l=>/Rules: "Mogg Flunkies" can't block alone\\./.test(l));`, 5000, 'the restriction');
+    assert.ok(!(await t.raw()).blocksDeclaredBy?.player, 'the Flunkies alone is refused');
+    await t.act("block('Grizzly Bears','Hill Giant')");
+    await t.act('confirmBlocks()');
+    await t.cdp.until(`return !!window.__chuckle.state.blocksDeclaredBy?.player;`, 5000, 'the blocks');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual(s.playerBattlefield.filter(c => c.blocking).map(c => [c.name, s.aiBattlefield.find(a => a.instanceId === c.blocking).name]), [['Mogg Flunkies', 'The Foretold Soldier'], ['Grizzly Bears', 'Hill Giant']], 'both block');
+    console.log("PASS 535e: The Foretold Soldier and Mogg Flunkies — the human may not confirm no blocks (the Soldier must be blocked if able) nor the Flunkies as the only blocker (it can't block alone); with the Bears blocking the Hill Giant beside it the blocks are confirmed.");
+  }
+
+  // 535f — Torchling: the human pays {R} for "Target creature blocks this
+  // creature this turn if able" on AI's Grizzly Bears and attacks AI with
+  // Torchling; AI, which would let a 3/3 through, blocks it with the Bears.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Torchling', 'Mountain'], library: Array(8).fill('Mountain') }, { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+    await t.act("activate('Torchling')");
+    await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='targeting'||window.__chuckleFlags?.targeting)return true;if(p?.kind!=='abilityPicker')return false;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/blocks this creature this turn if able/i.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, "Torchling's target");
+    await t.act("target('Grizzly Bears','ai')");
+    await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>(c.mustBlockIdsThisTurn||[]).length)`, 'the bind');
+    s = await t.raw(); t.noFallback(s);
+    assert.ok(s.logHistory.some(l => /"Grizzly Bears" blocks "Torchling" this turn if able\./.test(l)) && s.playerBattlefield.find(c => c.name === 'Mountain').tapped, 'the Bears are bound for {R}');
+    await t.cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='declareAttackers')return true;if(!s.stack.length&&!window.__chuckle.do.prompt())window.__chuckle.do.nextStep();return false;`, 15000, 'the declare-attackers step');
+    await t.act("attack('Torchling','ai')");
+    await t.cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='declareBlockers')return true;if(s.priorityPlayer==='player'&&!s.stack.length&&!window.__chuckle.do.prompt())window.__chuckle.do.pass();return false;`, 15000, 'the declare-blockers step');
+    await t.cdp.until(`const s=window.__chuckle.state;if(s.blocksDeclaredBy?.ai||s.blocksDeclared)return true;window.__chuckle.do.aiBlocks('ai');return false;`, 15000, "AI's blocks");
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiBattlefield.filter(c => c.blocking).map(c => c.name), s.playerBattlefield.find(c => c.name === 'Torchling').blockedBy.length], [['Grizzly Bears'], 1], 'AI blocks Torchling with the bound Bears');
+    console.log("PASS 535f: Torchling — the human binds AI's Grizzly Bears for {R} and attacks with Torchling; AI's own declaration blocks it with the Bears, as the requirement asks.");
+  }
+
+  // 535g — Alluring Scent: the human casts it on their Hill Giant and
+  // attacks AI; every creature of AI's that can block the Giant does.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Alluring Scent'], battlefield: ['Hill Giant', 'Forest', 'Forest', 'Forest'], library: Array(8).fill('Forest') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears', 'Elite Vanguard', { name: 'Craw Wurm', tapped: true }] } });
+    await t.act("cast('Alluring Scent')");
+    await t.aimAt('Hill Giant', 'player', 0);
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&s.playerBattlefield.some(c=>c.lureThisTurn))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 15000, 'the lure');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Hill Giant').lureThisTurn, s.playerGraveyard.map(c => c.name)], [true, ['Alluring Scent']], 'the Giant is a lure this turn');
+    await t.cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='declareAttackers')return true;if(!s.stack.length&&!window.__chuckle.do.prompt())window.__chuckle.do.nextStep();return false;`, 15000, 'the declare-attackers step');
+    await t.act("attack('Hill Giant','ai')");
+    await t.cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='declareBlockers')return true;if(s.priorityPlayer==='player'&&!s.stack.length&&!window.__chuckle.do.prompt())window.__chuckle.do.pass();return false;`, 15000, 'the declare-blockers step');
+    await t.cdp.until(`const s=window.__chuckle.state;if(s.blocksDeclaredBy?.ai||s.blocksDeclared)return true;window.__chuckle.do.aiBlocks('ai');return false;`, 15000, "AI's blocks");
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiBattlefield.filter(c => c.blocking).map(c => c.name).sort(), s.playerBattlefield.find(c => c.name === 'Hill Giant').blockedBy.length], [['Elite Vanguard', 'Grizzly Bears'], 2], 'both untapped creatures block the Giant; the tapped Wurm cannot');
+    console.log("PASS 535g: Alluring Scent — cast on the human's Hill Giant, it makes AI block the Giant with both of its untapped creatures; its tapped Craw Wurm stays out.");
+  }
+
+  // 535h — Sidar Kondo of Jamuraa: with AI's Sidar Kondo out, the human's
+  // Craw Wurm (no flying, no reach) is refused as a blocker of AI's 2-power
+  // Grizzly Bears, with the reason, and may block the Hill Giant beside them.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Craw Wurm'], library: Array(8).fill('Forest') },
+      { activePlayer: 'ai', priority: 'ai', phase: 'declareBlockers', attackersDeclared: true,
+        ai: { ...t.base.ai, battlefield: ['Sidar Kondo of Jamuraa', { name: 'Grizzly Bears', attacking: 'player', tapped: true }, { name: 'Hill Giant', attacking: 'player', tapped: true }] } });
+    await t.act("block('Craw Wurm','Grizzly Bears')");
+    await t.cdp.until(`return window.__chuckle.state.logHistory.some(l=>/illegal block refused — "Craw Wurm" can't block creatures with power 2 or less \\("Sidar Kondo of Jamuraa"\\) — "Grizzly Bears" has 2\\./.test(l));`, 5000, 'the refusal');
+    assert.equal((await t.raw()).playerBattlefield[0].blocking ?? null, null, 'the Wurm does not block the Bears');
+    await t.act("block('Craw Wurm','Hill Giant')");
+    await t.act('confirmBlocks()');
+    await t.cdp.until(`return !!window.__chuckle.state.blocksDeclaredBy?.player;`, 5000, 'the blocks');
+    s = await t.raw(); t.noFallback(s);
+    assert.equal(s.aiBattlefield.find(c => c.instanceId === s.playerBattlefield[0].blocking).name, 'Hill Giant', 'the Wurm blocks the Hill Giant');
+    console.log("PASS 535h: Sidar Kondo of Jamuraa — the human's Craw Wurm is refused as a blocker of AI's 2-power Grizzly Bears, with the reason, and blocks the Hill Giant instead.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

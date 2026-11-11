@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.93.1: cluster 535 — Kept tapped, and who may
+block (2026-11-11).** [The milestone](milestones/edhrec-restrictions-535.md):
+A hundred and seventy-one cards now play their printed untap choice or combat
+rule: permanents that may stay tapped to keep what they hold, creatures that
+attack only a player with an Island, can't be blocked by Walls, must be
+blocked, or can't attack or block alone. Top 3,000 unchanged; top 5,000 9,312
+→ 9,313 served rows (4,608 executable, unchanged). 18,485 passing tests plus
+one expected failure across 1,097 files; the browser drive and a four-seat
+Practice game (257 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 536.
+
 **Development checkpoint after 0.93.1: cluster 534 — Day and night
 (2026-11-11).** [The milestone](milestones/edhrec-werewolves-534.md):
 Seventy-eight Werewolves and day/night cards now play by the turn's spells:

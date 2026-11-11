@@ -1324,6 +1324,29 @@ export const typeThresholdOf = card => {
   return null;
 };
 
+// EDHREC cluster 535 — "When you control no Islands, sacrifice this
+// creature." (Dandân, Pirate Ship, Seasinger): a state trigger (CR 603.8)
+// engine/sba.js raises while its controller controls none and it is not
+// already on the stack. What is counted: a basic land type, "snow lands",
+// "lands", "artifacts", "enchantments".
+export const CONTROL_NONE_SUFFIX = '_control_none';
+const CONTROL_NONE_RE = /^[Ww]hen you control no (Plains|Islands|Swamps|Mountains|Forests|snow lands|lands|artifacts|enchantments)$/;
+export const controlNoneTrigger = text => { const m = CONTROL_NONE_RE.exec(String(text || '').trim());
+  if (!m) return null;
+  const what = m[1].toLowerCase();
+  return what === 'snow lands' ? { words: ['snow', 'land'], label: 'snow lands' } : ['lands', 'artifacts', 'enchantments'].includes(what) ? { words: [what.slice(0, -1)], label: what }
+    : { words: ['land', what === 'plains' ? 'plains' : what.slice(0, -1)], label: m[1] };
+};
+/** What a permanent's "When you control no …," line counts, or null. */
+export const controlNoneOf = card => {
+  for (const line of String(card?.rulesText || '').split('\n')) {
+    const head = /^(When you control no [^,]+),/.exec(line.trim());
+    const read = head && controlNoneTrigger(head[1]);
+    if (read) return read;
+  }
+  return null;
+};
+
 export const EVENT_CATALOG = {
   // EDHREC cluster 131 — "Whenever the Ring tempts you" (Nazgûl, Ringwraiths)
   // and "Whenever you choose a creature as your Ring-bearer" (Call of the Ring).
@@ -2317,6 +2340,18 @@ export const EVENT_CATALOG = {
     stackName: card => `${card.name} State Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] ${typeThresholdOf(event.subject)?.n || ''} or more ${typeThresholdOf(event.subject)?.subtype || ''}s — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // EDHREC cluster 535 — "When you control no Islands" (Dandân, Pirate
+  // Ship): raised by the state-based check while its controller controls
+  // none and its trigger is not already on the stack (CR 603.8).
+  controlNone: {
+    mode: 'observed', checkSubject: true, forceStack: true,
+    selfMatches: card => !!controlNoneOf(card),
+    observes: () => false,
+    idSuffix: CONTROL_NONE_SUFFIX,
+    stackName: card => `${card.name} State Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} controls no ${controlNoneOf(event.subject)?.label || ''} — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
   // EDHREC cluster 523 — Grafted Exoskeleton: "Whenever this Equipment
   // becomes unattached from a permanent", raised by the state-based check

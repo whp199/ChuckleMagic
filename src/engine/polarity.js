@@ -71,6 +71,13 @@ export const atomPolarity = (e) => {
     case 'fixedTargets':
       // EDHREC cluster 245 — tapping (and stunning) them is aimed at an opponent's.
       return e.action==='grantKeywords'?(e.keywords.includes('cantBlock')?POLARITY.HARM:POLARITY.GIFT):e.action==='tap'?POLARITY.HARM:POLARITY.UNKNOWN;
+    // EDHREC cluster 535 — a creature bound to block, or barred from
+    // blocking, the ability's source (Torchling, Kozilek's Pathfinder).
+    case 'blockBind':
+      return POLARITY.HARM;
+    // …and a lure for the turn goes on the caster's own creature (Roar of Challenge).
+    case 'lure':
+      return POLARITY.GIFT;
     // EDHREC cluster 130 — a regeneration shield is protection.
     case 'targetAnimation':
     case 'targetGrant':

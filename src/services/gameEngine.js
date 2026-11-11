@@ -5,6 +5,7 @@ import {backgroundPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
 import { manaRetentionFor } from '../engine/manaRetention';
 import {attemptUntap,collectUntapTriggers} from '../engine/untap';
+import { untapChoiceFor, beginUntapChoices } from '../engine/tappedHolds';
 // Core MTG Commander Game State Engine
 
 // engine/ownership imports only the seats leaf, so this cannot cycle back
@@ -1171,6 +1172,12 @@ export const progressPhase = (state) => {
       if (floor && !(effectiveStats(updatedState, card).power >= Number(floor))) return false;
       return cls === 'permanents' || new RegExp(`\\b${cls.slice(0, -1)}\\b`, 'i').test(effectiveTypeLine(card, untapStatics));
     });
+    // EDHREC cluster 535 — "You may choose not to untap this artifact during
+    // your untap step." (CR 502.3): the choice is made as the step untaps
+    // permanents. An engine seat keeps the permanent tapped while it holds
+    // something ("for as long as this artifact remains tapped"); the human is
+    // asked, after the rest has untapped, where something depends on it.
+    const untapQuestions = [];
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => {
       const common = {
         summoningSickness: false, // Remove sickness on untap
@@ -1197,8 +1204,15 @@ export const progressPhase = (state) => {
       // controller's untap step" (Claustrophobia): the Aura's lock on its host.
       if (card.tapped && untapStatics?.get?.(card.instanceId)?.doesntUntap) return { ...card, ...common };
       if (card.tapped && untapLocked(card)) return { ...card, ...common };
+      const choice = hasLostAllAbilities(untapStatics, card) ? null : untapChoiceFor(updatedState, nextActivePlayer, card);
+      if (choice === 'ask' && !updatedState.pendingResolutionChoice) { untapQuestions.push(card.instanceId); return { ...card, ...common }; }
+      if (choice) {
+        newLogs.push(`[Untap] ${labelFor(nextActivePlayer)} chooses not to untap "${card.name}".`);
+        return { ...card, ...common };
+      }
       return { ...attemptUntap(card, newLogs), ...common };
     });
+    if (untapQuestions.length) updatedState = beginUntapChoices(updatedState, nextActivePlayer, untapQuestions);
     // 0.8.0 S7 — "Untap this artifact during each other player's untap step"
     // (Bender's Waterskin): every OTHER live seat's field, at this seat's
     // untap step (2A — "each other player" is every live opponent).

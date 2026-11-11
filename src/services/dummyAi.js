@@ -235,7 +235,7 @@ import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } 
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { awakenCostOf, awakenAvailable } from '../engine/awaken';
 import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from '../engine/convert';
-import { attackersAimedAt, attackOptionsFor, defenderOf } from '../engine/attackers';
+import { attackersAimedAt, attackOptionsFor, defenderOf, cantAttackAlone } from '../engine/attackers';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
 import { castableFaces, faceForCast } from '../engine/castFaces';
 
@@ -852,6 +852,12 @@ const abilityValue = (ability,state,source) => {
   if (kinds.length === 1 && kinds[0] === 'discard' && ability.effects[0].who === 'opponent' && ability.effects[0].scope === 'each' && source &&
       compileAbilities(source).some(a => (a.effects || []).some(e => e.kind === 'exileSubjectFromGraveyard' && e.stashPlay)))
     return state && opponentsOf(state, 'ai').some(seat => (state[zoneKey(seat, 'Hand')] || []).length > 0) ? 4 : 0;
+  // EDHREC cluster 535 — the holds "for as long as this artifact remains
+  // tapped": a tap that keeps its target down (Amber Prison, Sand Squid) is a
+  // lasting lock, aimed by aiSingleTargetFor at an opponent's best permanent;
+  // a hold with a minus in it (Ashnod's Battle Gear's +2/-2) is left alone.
+  if (kinds[0] === 'tapTarget' && kinds[1] === 'holdUntapRider') return 4;
+  if ((ability.effects || []).some(e => e.kind === 'pump' && e.whileSourceTapped && ((e.power ?? 0) < 0 || (e.toughness ?? 0) < 0))) return 0;
   if (!kinds.some(k => WANTED.has(k))) return 0;
   // Prefer cheap, repeatable value; deprioritise anything that costs cards.
   const cost = (ability.costs || []);
@@ -2114,7 +2120,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       .reduce((n, c) => n + getStats(c, attackStatics.get(c.instanceId)).toughness, 0);
     const theirBlockPotential = opponents.length > 0 ? Math.min(...opponents.map(blockPotentialOf)) : 0;
     const candidatesFor = (c) => [...new Set(attackOptionsFor(gameState, 'ai', c, attackStatics).map(o => o.defender))];
-    const attackers = legalAttackers.filter(c => candidatesFor(c).length > 0);
+    // EDHREC cluster 535 — a creature that can't attack alone (Loyal Pegasus)
+    // stays home when it would be the only attacker.
+    const able = legalAttackers.filter(c => candidatesFor(c).length > 0);
+    const attackers = able.length === 1 && cantAttackAlone(able[0], attackStatics) && !aiBattlefield.some(c => c.attacking) ? [] : able;
 
     // Attack when we out-muscle the defense, or late-game regardless
     if (attackers.length > 0 && (myPower >= theirBlockPotential || turnNumber >= 6)) {
@@ -2169,6 +2178,14 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         }
         perSeat.set(seat, (perSeat.get(seat) || 0) + 1);
       });
+      // EDHREC cluster 535 — …and when the attack limits left it the only one declared.
+      {
+        const attacks = actions.filter(a => a.type === 'DECLARE_ATTACK');
+        if (attacks.length === 1 && !aiBattlefield.some(c => c.attacking) && cantAttackAlone(attackers.find(c => c.instanceId === attacks[0].cardId), attackStatics)) {
+          actions.splice(actions.indexOf(attacks[0]), 1);
+          perSeat.clear();
+        }
+      }
       // EDHREC cluster 121 — banding: the attackers with banding band with
       // the one most valuable attacker without it that goes at the same
       // target, so this seat divides the blockers' damage among them.

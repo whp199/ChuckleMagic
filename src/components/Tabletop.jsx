@@ -2500,7 +2500,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         triggerAiDecision(seatState, { seat: turnSeat });
       }
     }
-  }, [gameState?.currentPhase, gameState?.activePlayer, gameState?.priorityPlayer, gameState?.stack, isAiThinking, isAiExecuting, aiActionQueue.length, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.mulliganPhase, gameState?.aiBattlefield, gameState?.playerBattlefield, gameState?.seats, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, stopSettings]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.currentPhase, gameState?.activePlayer, gameState?.priorityPlayer, gameState?.stack, isAiThinking, isAiExecuting, aiActionQueue.length, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.mulliganPhase, gameState?.aiBattlefield, gameState?.playerBattlefield, gameState?.seats, gameState?.pendingResolutionChoice, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, stopSettings]); // eslint-disable-line react-hooks/exhaustive-deps
+  // EDHREC cluster 535 — `pendingResolutionChoice` is among the dependencies
+  // above for the untap step's own question ("You may choose not to untap
+  // …"): answered "keep it tapped", nothing else on the board changes, and
+  // the step must still move on.
 
   // 0.4.0 W1: combat steps with no decision in them tick past on their own —
   // begin-combat and end-of-combat always, declare-blockers and combat-damage
@@ -10612,6 +10616,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // EDHREC cluster 121 — and the band the marked creature was put in.
     // 0.51.0 — built by engine/attackers.js, the one builder "Next Step"
     // shares.
+    // EDHREC cluster 535 — a creature that can't attack alone (Loyal Pegasus,
+    // Toby's Beast), marked with nothing to attack beside it: the press is
+    // refused with the reason and the marks stay, so the declaration is not
+    // spent on an attack that cannot be made (CR 508.1c).
+    if (!sandboxMode) {
+      const dry = declareAttackers(live, side, proposedDeclarationEntries(live, side), {
+        tokensData, solveCtxFor: declareSolveCtxFor(side), defaultDefender: declarationDefaultFor(live, side)
+      });
+      const lone = dry.declared.length === 0 && dry.refused.find(r => /can't attack alone\.$/.test(r.reason));
+      if (lone) { notifyRule(lone.reason); return; }
+    }
     commitAttackers(side, proposedDeclarationEntries(live, side));
   };
 
@@ -10974,7 +10989,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         maxBlockers: blockRoomFor(prev, 'ai', blockStatics).room
       });
       logs.push(...blockLogs);
-      if(prev.aiBattlefield.some(c=>c.mustBlockThisTurn)||blockLimitLive(prev,'ai')){
+      // EDHREC cluster 535 — every declaration is held to the requirements
+      // and restrictions (a printed "must be blocked if able", a lure for the
+      // turn, "can't block alone"), not only a creature told to block.
+      {
         const plan=Object.entries(attackerBlockers).flatMap(([attackerId,ids])=>ids.map(blockerId=>({blockerId,attackerId})));
         if(blockPlanProblem(prev,'ai',plan)){
           attackerBlockers={};for(const pair of requiredBlockPlan(prev,'ai').assignments)(attackerBlockers[pair.attackerId]||=[]).push(pair.blockerId);

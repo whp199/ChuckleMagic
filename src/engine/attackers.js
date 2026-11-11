@@ -60,6 +60,7 @@ import { goadersOf } from './goad';
 import {attackRequirementsFor} from './attackRequirements';
 import { bandProblem } from './banding';
 import { liveAttackLimits, attackLimitError } from './combatLimits';
+import { aloneRestrictionsOf } from './combatLimitShape';
 import {
   zoneKey, asSeat, isSeatId, seatOf, seatIsAi, isEliminated, opponentsOf, liveSeats,
   defaultDefender, nextSeatAfter, findPermanent, seatOfPermanent, labelFor, allOf
@@ -80,6 +81,11 @@ const poolKeyFor = (side) => zoneKey(asSeat(side, 'ai'), 'ManaPool');
 const ATTACK_ALONE_LINE = /^(?:this creature|~) can only attack alone\.?$/i;
 export const attacksOnlyAlone = (card, statics = null) => !hasLostAllAbilities(statics, card) &&
   String(card?.rulesText || '').split('\n').some(line => ATTACK_ALONE_LINE.test(line.replace(/\([^)]*\)/g, '').trim()));
+
+// EDHREC cluster 535 — "This creature can't attack alone." / "… can't attack
+// or block alone." (Loyal Pegasus, Mogg Flunkies, Bonded Construct): it may
+// attack only when another creature attacks in the same combat (CR 506.5).
+export const cantAttackAlone = (card, statics = null) => !!card && !hasLostAllAbilities(statics, card) && aloneRestrictionsOf(card).some(r => r.attack);
 
 export const DECLARE_FIRST_RULE =
   'Declare your attackers first — nobody receives priority in the declare attackers step until the declaration is made (CR 508.1). ' +
@@ -533,8 +539,17 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     const required = new Set((state[fieldKey] || []).filter(c => wanted.some(e => e.cardId === c.instanceId) && underRequirement(c)).map(c => c.instanceId));
     wanted.sort((a, b) => Number(required.has(b.cardId)) - Number(required.has(a.cardId)));
   }
+  // EDHREC cluster 535 — "can't attack alone" is checked against the whole
+  // declaration (CR 506.5, 508.1c): such a creature is declared after the
+  // others, and refused when no other creature attacks this combat — nothing
+  // declared before it, already attacking, or still able to be declared
+  // after it. A requirement to attack does not lift the restriction.
+  const shy = (id) => cantAttackAlone((state[fieldKey] || []).find(c => c.instanceId === id), statics);
+  const anyShy = !sandbox && wanted.some(e => shy(e.cardId));
+  if (anyShy) wanted.sort((a, b) => Number(shy(a.cardId)) - Number(shy(b.cardId)));
+  const alreadyAttacking = (state[fieldKey] || []).some(c => c.attacking && !c.phasedOut);
 
-  wanted.forEach((entry) => {
+  wanted.forEach((entry, index) => {
     const { cardId } = entry;
     const card = field.find(c => c.instanceId === cardId);
     if (!card || card.attacking) return;
@@ -544,6 +559,13 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         refused.push({ card, reason: legality.reason });
         return;
       }
+    }
+    if (anyShy && shy(cardId) && !alreadyAttacking && declared.length === 0 && !wanted.slice(index + 1).some(e => {
+      const other = field.find(c => c.instanceId === e.cardId);
+      return !!other && !other.attacking && canDeclareAttacker(other, statics).ok;
+    })) {
+      refused.push({ card, reason: `"${card.name}" can't attack alone.` });
+      return;
     }
     let target = resolveTarget(card, entry);
     if (target.reason && !sandbox && playerRequirement(card)) {

@@ -31,7 +31,7 @@ import {instantLoyaltyClause} from './loyaltyTiming';
 import {hasToxic, toxicLordOf} from './toxic';
 import {playerCountersOf,ENERGY_BONUS_LINE} from './playerCounters';
 import {attachedDamageAbilities} from './attachedDamageAbility';
-import {LANDWALK_KEYWORDS,conditionalCombatRestriction} from './evasion';
+import {LANDWALK_KEYWORDS,conditionalCombatRestriction,defenderAttackRestriction,blockedByRestriction,blockPowerRestriction,opponentsBlockPowerLock} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
 import {damageTokenGrant} from './damageTokenShape';
 import {attachedActivatedGrantsOf,attachedGrantHostKind,classActivatedGrantOf,classGrantReaches} from './grantedActivations';
@@ -51,6 +51,7 @@ import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts, hasKeywordWithStatics, hasKeyword } from '../services/rules';
 import {counterAnthemOf,powerBlockRestrictionOf,sharedCreatureTypeAnthemOf,typedCountAnthemOf,typedWardTriggerOf} from './powerStaticShape';
 import {hostLockOf} from './hostLocks';
+import { holdSource, optionalUntapLine } from './tappedHolds';
 import {printedUnleash} from './riotShape';
 import {requiredFlashCost} from './castingTiming';
 import { effectiveTypeLine } from './replacements';
@@ -2016,6 +2017,24 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // Every seat's battlefield in seat order (the four-seat series, step 1B).
   const allPermanents = allOf(state, 'Battlefield');
 
+  // EDHREC cluster 535 — the effects that last "for as long as this artifact
+  // remains tapped" (Zelyon Sword's +2/+0, a Courier's +2/+2 and keyword,
+  // Amber Prison's "doesn't untap during its controller's untap step"): each
+  // hold stamped on the permanent counts while its source is that object and
+  // tapped (engine/tappedHolds.js).
+  allPermanents.forEach(card => {
+    if (!card?.tappedHolds?.length || card.phasedOut) return;
+    for (const hold of card.tappedHolds) {
+      const source = holdSource(state, hold);
+      if (!source) continue;
+      const rec = ensure(card.instanceId);
+      rec.powerDelta += Number(hold.power) || 0;
+      rec.toughnessDelta += Number(hold.toughness) || 0;
+      if (hold.keywords?.length) grantKeywords(rec, hold.keywords, source.card);
+      if (hold.freeze) rec.doesntUntap = true;
+    }
+  });
+
   // EDHREC cluster 119 — a Spacecraft with its creature band's charge
   // counters is an artifact creature (CR 702.184): read derived, so a copy
   // (no counters) and the card in any other zone are what they print.
@@ -3516,6 +3535,46 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       const rec=ensure(source.instanceId);
       if(shape.attack){rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||source.name;}
       if(shape.block)rec.cantBlock=true;
+    }
+  }
+  // EDHREC cluster 535 — "This creature can't attack unless defending player
+  // controls an Island." (Dandân, Pirate Ship) and "… can't attack if
+  // defending player controls an untapped creature with power 3 or greater"
+  // (Goblin Mutant): each opponent it can't attack, read off that opponent's
+  // battlefield now (CR 508.1c) — their planeswalkers included, whose
+  // controller is the defending player (CR 506.2).
+  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+    for(const shape of printedLines(source).map(line=>defenderAttackRestriction(line,source.name)).filter(Boolean)){
+      for(const other of seatsOf(state)){
+        if(other===side)continue;
+        const theirs=(state?.[zoneKey(other,'Battlefield')]||[]).filter(c=>!c.phasedOut);
+        const want=shape.needs||shape.forbids;
+        const has=theirs.some(c=>{
+          const line=effectiveTypeLine(c,out);
+          if(want.kind==='landType')return /\bland\b/i.test(line)&&new RegExp(`\\b${want.type}\\b`,'i').test(line);
+          if(want.kind==='snowLand')return /\bsnow\b/i.test(line)&&/\bland\b/i.test(line);
+          if(want.kind==='flyingCreature')return /\bcreature\b/i.test(line)&&hasKeywordWithStatics(c,'flying',out);
+          if(want.kind==='colorPermanent')return cardColors(c,out).has(want.color);
+          if(want.kind==='enchantmentOrEnchanted')return /\benchantment\b/i.test(line)||allPermanents.some(a=>!a.phasedOut&&a.attachedTo===c.instanceId&&/\baura\b/i.test(effectiveTypeLine(a,out)));
+          if(want.kind==='untappedCreaturePower')return !c.tapped&&/\bcreature\b/i.test(line)&&getStats(c,staticsFor(out,c)).power>=want.min;
+          return false;
+        });
+        if(shape.needs?!has:has){const rec=ensure(source.instanceId);rec.cantAttackSeats=[...new Set([...(rec.cantAttackSeats||[]),other])];}
+      }
+    }
+  }
+  // EDHREC cluster 535 — Sidar Kondo of Jamuraa: "Creatures your opponents
+  // control without flying or reach can't block creatures with power 2 or
+  // less." — each such creature, its keywords as they are after every grant.
+  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+    for(const lock of printedLines(source).map(opponentsBlockPowerLock).filter(Boolean)){
+      for(const other of opponentsOf(state,side))for(const c of state?.[zoneKey(other,'Battlefield')]||[]){
+        if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out))||hasKeywordWithStatics(c,'flying',out)||hasKeywordWithStatics(c,'reach',out))continue;
+        const rec=ensure(c.instanceId);
+        rec.cantBlockPowerAtMost=Math.max(rec.cantBlockPowerAtMost??-Infinity,lock.max);rec.cantBlockPowerBy=rec.cantBlockPowerBy||source.name;
+      }
     }
   }
   // EDHREC cluster 182 — Arcane Lighthouse: hexproof and shroud are lost,
@@ -5167,7 +5226,7 @@ export const attackTaxSources = (state, defendingSide, planeswalker=false) => [.
  * Champion's Helm, Etherium Sculptor and Foundry Inspector were the proof.
  */
 const ATTACK_ALONE_CLAUSE = /^(?:this creature|~) can only attack alone\.?$/i;
-const LURE_STATIC_CLAUSE = /^all creatures able to block (?:this creature|~|enchanted creature|equipped creature) do so\.?$/i;
+const LURE_STATIC_CLAUSE = /^all creatures able to block (?:this creature|~|enchanted creature|equipped creature|this creature or enchanted creature) do so\.?$/i;
 export const ownsStaticGrant = (card) => {
   if (!card) return false;
   // EDHREC cluster 142 — an Aura's or Equipment's quoted trigger the bus
@@ -5749,6 +5808,14 @@ export const staticClauseServed = (card, sentence) => {
   // EDHREC clusters 149/153 — "This creature can only attack alone"
   // (engine/attackers.js) and the Lure requirement (engine/blockRequirements.js).
   if(ATTACK_ALONE_CLAUSE.test(s)||LURE_STATIC_CLAUSE.test(s))return true;
+  // EDHREC cluster 535 — "You may choose not to untap this artifact during
+  // your untap step." (engine/tappedHolds.js, asked by gameEngine's untap step).
+  if(optionalUntapLine(s,card))return true;
+  // …and the combat restrictions read off the creature's own line: "can't
+  // attack unless defending player controls an Island" (marked above as the
+  // seats it can't attack) and "can't be blocked by Walls" (services/combat.js
+  // blockPairError).
+  if(defenderAttackRestriction(s,card.name)||blockedByRestriction(s,card.name)||blockPowerRestriction(s,card.name)||opponentsBlockPowerLock(s))return true;
   // EDHREC cluster 334 — a counter-gated untap during each other player's
   // untap step (Quest for Renewal), which gameEngine's untap step reads with
   // its gate; staticClauses leaves every "as long as" sentence out.

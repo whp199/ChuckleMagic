@@ -721,6 +721,8 @@ const freshOnEntry = (card) => {
     'attackingPlayer', 'proposedDefender',
     // Borrowed control, and mana provenance.
     'controlSourceId', 'controlUntilEndOfTurn', 'controlEffects', 'controlledSinceUpkeep', 'floatingFrom',
+    // EDHREC cluster 535 — a hold "for as long as … remains tapped" is on that object.
+    'tappedHolds',
     // Per-turn locks. Both are cleared by a LATER step than end of turn —
     // `skipNextUntap` has to reach the next untap step or the lock never
     // fires, and `loyaltyActivatedThisTurn` is cleared at untap — so neither
@@ -8008,7 +8010,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // steal between two AI seats is the same move as any other.
           const found = findPermanent(updated, cardId);
           if (!found) break;
-          if (found.seat === taker && !found.card.controlEffects && !mut.whileSourcePresent) {
+          // EDHREC cluster 535 — "for as long as this artifact remains tapped"
+          // (Vedalken Shackles): a source already untapped, or gone, ended
+          // the duration before it began (CR 611.2b) — nothing changes hands.
+          if (mut.whileSourceTapped) {
+            const source = findPermanent(updated, sourceId);
+            if (!source || !source.card.tapped || (source.card.enteredAt ?? null) !== (mut.sourceEnteredAt ?? null) ||
+                (mut.requiresSourceControl && source.seat !== taker)) {
+              logs.push(`"${mut.sourceName || source?.card.name || 'The source'}" is no longer tapped — control of "${found.card.name}" does not change.`);
+              break;
+            }
+          }
+          if (found.seat === taker && !found.card.controlEffects && !mut.whileSourcePresent && !mut.whileSourceTapped) {
             // EDHREC cluster 152 — no control changes hands, but the riders
             // still happen: Zealous Conscripts on its controller's own
             // permanent untaps it and gives it haste; Alexios at its
@@ -8046,13 +8059,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // EDHREC cluster 433 — until the end of the taker's next turn (Treasure Nabber).
           if (duration === 'endOfYourNextTurn' && Number.isFinite(mut.untilOrdinal)) taken.controlUntilOrdinal = mut.untilOrdinal;
           if (sourceId) taken.controlSourceId = sourceId;
-          if(card.controlEffects||mut.whileSourcePresent){
+          if(card.controlEffects||mut.whileSourcePresent||mut.whileSourceTapped){
             const source=findPermanent(updated,sourceId)?.card;
             const timestamp=mut.lockAbilitiesAndCombat?nextEffectTimestamp(updated):null;
             if(timestamp!==null)updated.entryOrdinal=timestamp;
             taken=addControlEffect(updated,card,found.seat,ownerOf(card,found.seat),{controller:taker,
               ...(duration==='endOfTurn'?{endOfTurn:true}:{}),
-              ...(sourceId?{sourceId,sourceEnteredAt:mut.sourceEnteredAt??source?.enteredAt,requiresSourceControl:!mut.whileSourcePresent}:{}),
+              ...(sourceId?{sourceId,sourceEnteredAt:mut.sourceEnteredAt??source?.enteredAt,requiresSourceControl:mut.whileSourceTapped?!!mut.requiresSourceControl:!mut.whileSourcePresent}:{}),
+              ...(mut.whileSourceTapped?{requiresSourceTapped:true}:{}),
               ...(mut.lockAbilitiesAndCombat?{lockAbilitiesAndCombat:true,id:generateInstanceId('control'),timestamp}:{})});
             if(haste)taken.haste=true;
             if(haste)taken=withPostControlGrants(taken,['haste']);
@@ -8071,7 +8085,57 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
 
           updated[fromKey] = updated[fromKey].filter((_, i) => i !== idx);
           updated[toKey] = [...(updated[toKey] || []), taken];
-          logs.push(`${labelFor(taker)} gains control of "${card.name}"${duration === 'endOfTurn' ? ' until end of turn' : ''}.`);
+          logs.push(`${labelFor(taker)} gains control of "${card.name}"${duration === 'endOfTurn' ? ' until end of turn' : mut.whileSourceTapped ? ` for as long as "${mut.sourceName || 'its source'}" remains tapped` : ''}.`);
+          break;
+        }
+
+        // EDHREC cluster 535 — "Target creature blocks this creature this
+        // turn if able." (Torchling) / "… can't block this creature this
+        // turn." (Kozilek's Pathfinder): the edge is stamped on the target
+        // for the turn (temporary.js clears it). A source that has left the
+        // battlefield is no longer "this creature": nothing is bound.
+        case 'BIND_BLOCK': {
+          const target = findPermanent(updated, mut.cardId), source = findPermanent(updated, mut.attackerId);
+          if (!target) break;
+          if (!source || (source.card.enteredAt ?? null) !== (mut.attackerEnteredAt ?? null)) {
+            logs.push(`"${mut.attackerName || 'The source'}" has left the battlefield — "${target.card.name}" is not bound.`);
+            break;
+          }
+          const field = mut.must ? 'mustBlockIdsThisTurn' : 'cantBlockIdsThisTurn', key = zoneKey(target.seat, 'Battlefield');
+          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, [field]: [...(c[field] || []), mut.attackerId] } : c);
+          logs.push(mut.must ? `"${target.card.name}" blocks "${source.card.name}" this turn if able.` : `"${target.card.name}" can't block "${source.card.name}" this turn.`);
+          break;
+        }
+
+        // EDHREC cluster 535 — an effect that lasts "for as long as this
+        // artifact remains tapped" (Zelyon Sword's +2/+0, Amber Prison's
+        // "doesn't untap during its controller's untap step", a Courier's
+        // +2/+2 and keyword): stamped on each permanent it affects and read
+        // by the statics scan while the source is that object and tapped
+        // (engine/tappedHolds.js). A source already untapped ended it before
+        // it began (CR 611.2b).
+        case 'HOLD_WHILE_TAPPED': {
+          const source = findPermanent(updated, mut.sourceId);
+          const ids = (mut.cardIds || []).filter(id => findPermanent(updated, id));
+          if (!ids.length) break;
+          if (!source || !source.card.tapped || (source.card.enteredAt ?? null) !== (mut.sourceEnteredAt ?? null)) {
+            logs.push(`"${mut.sourceName || source?.card.name || 'The source'}" is no longer tapped — its effect does not begin.`);
+            break;
+          }
+          const hold = { sourceId: mut.sourceId, sourceEnteredAt: mut.sourceEnteredAt ?? null, sourceName: source.card.name,
+            ...(mut.power ? { power: mut.power } : {}), ...(mut.toughness ? { toughness: mut.toughness } : {}),
+            ...(mut.keywords?.length ? { keywords: [...mut.keywords] } : {}), ...(mut.freeze ? { freeze: true } : {}) };
+          const names = [];
+          for (const zone of battlefieldKeys(updated)) updated[zone] = (updated[zone] || []).map(c => {
+            if (!ids.includes(c.instanceId) || c.phasedOut) return c;
+            names.push(c.name);
+            return { ...c, tappedHolds: [...(c.tappedHolds || []), hold] };
+          });
+          if (!names.length) break;
+          const pt = hold.power || hold.toughness ? `get${names.length === 1 ? 's' : ''} ${hold.power >= 0 || !hold.power ? '+' : ''}${hold.power || 0}/${hold.toughness >= 0 || !hold.toughness ? '+' : ''}${hold.toughness || 0}` : '';
+          const kw = hold.keywords?.length ? `ha${names.length === 1 ? 's' : 've'} ${hold.keywords.join(', ')}` : '';
+          const what = hold.freeze ? `do${names.length === 1 ? 'es' : ''}n't untap during ${names.length === 1 ? "its controller's" : "their controllers'"} untap step` : [pt, kw].filter(Boolean).join(' and ');
+          logs.push(`${names.map(n => `"${n}"`).join(', ')} ${what} for as long as "${source.card.name}" remains tapped.`);
           break;
         }
 

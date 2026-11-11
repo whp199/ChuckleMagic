@@ -87,6 +87,9 @@ const EVENT_PATTERNS = [
   [/^[Ww]hen (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?) has (?:\d+|[a-z]+) or more [\w+/-]+ counters on it$/, 'counterThreshold'],
   // EDHREC cluster 501 — Endrek Sahr: "When you control seven or more Thrulls".
   [/^[Ww]hen you control (?:\d+|[a-z]+) or more [A-Z][a-z]+s$/, 'typeThreshold'],
+  // EDHREC cluster 535 — "When you control no Islands" (Dandân): the state
+  // trigger engine/sba.js raises (events.js controlNoneTrigger reads the kind).
+  [/^[Ww]hen you control no (?:Plains|Islands|Swamps|Mountains|Forests|snow lands|lands|artifacts|enchantments)$/, 'controlNone'],
   // EDHREC cluster 523 — Grafted Exoskeleton: "Whenever this Equipment
   // becomes unattached from a permanent" (engine/equipment.js notes it).
   [/^whenever this equipment becomes unattached from a permanent$/i, 'unattached'],
@@ -954,6 +957,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if(eventType==='noCounters')return subject?.instanceId===card.instanceId;
   if(eventType==='counterThreshold')return subject?.instanceId===card.instanceId;
   if(eventType==='typeThreshold')return subject?.instanceId===card.instanceId;
+  if(eventType==='controlNone')return subject?.instanceId===card.instanceId;
   // EDHREC cluster 523 — the Equipment's own unattaching.
   if(eventType==='unattached')return subject?.instanceId===card.instanceId;
   if((eventType==='combatDamageBatch'||eventType==='combatDamageBatchAll')&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;

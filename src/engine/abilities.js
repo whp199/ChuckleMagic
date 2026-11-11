@@ -118,6 +118,7 @@ export { graveyardExileRiderShape };
 import {namedActivationProhibitionServed, activationProhibitionOf} from './namedActivations';
 import { castLimitClause } from './castLimitShape';
 import { blockLimitThisCombatOf, combatLimitClause } from './combatLimitShape';
+import { optionalUntapLine, HOLD_CONTROL_BOUND_RE, HOLD_CONTROL_RE, HOLD_FREEZE_RE, HOLD_PUMP_RE, HOLD_KEYWORD_RE, HOLD_PUMP_ALL_RE, holdKeywordsOf } from './tappedHolds';
 import {hasHauntedOneGrant} from './grantedTriggers';
 import { commanderGrantQuotes, isTriggerQuote, ownCommanderCreatures } from './commanderGrants';
 import { ENTERS_PREPARED_RE, isPrepareCard, preparedSourceLive } from './prepare';
@@ -1747,7 +1748,9 @@ export const parseTokenSpec = (sentence) => {
   }
   // EDHREC cluster 284 — and beside keywords (The Raven Man's Bird "with
   // flying and "This token can't block.""): the keyword line, then the quote.
-  const cantBlockToken=text.match(/^(create .+? tokens?) with (?:(.+?),? and )?"(This (?:token|creature) can't block\.)"$/i);
+  // EDHREC cluster 535 — and "This token can't attack or block alone." (Toby,
+  // Beastie Befriender's Beast), read where declarations read it (combatLimitShape.js).
+  const cantBlockToken=text.match(/^(create .+? tokens?) with (?:(.+?),? and )?"(This (?:token|creature) can't (?:block|(?:attack or block|attack|block) alone)\.)"$/i);
   // A keyword phrase this reader does not take (toxic, below) falls through.
   if(cantBlockToken&&!/^toxic\b/i.test(cantBlockToken[2]||'')){
     const token=parseTokenSpec(cantBlockToken[2]?`${cantBlockToken[1]} with ${cantBlockToken[2]}`:cantBlockToken[1]);
@@ -2148,7 +2151,59 @@ const zonePutAtom = m => {
     ...(m[7] ? { entryCounters: { finality: 1 } } : {}), label: `${m[3] ? `${m[3]} ` : ''}${m[4]} card` };
 };
 
+// EDHREC cluster 535 — a hold's source as its sentence names it: "this
+// artifact", or a name the compiler holds to the card (withOwnBoundName).
+const holdSelf = phrase => (/^this (?:artifact|creature|land|permanent|enchantment)$/i.test(phrase.trim()) ? {} : { boundName: phrase.trim() });
+// "Gain control of target creature with power less than or equal to the
+// number of Islands you control …" (Vedalken Shackles) and "… whose
+// controller controls an Island …" (Seasinger): the bound the target spec
+// and the emitter both read (holdTargetBound).
+const holdControlTarget = phrase => {
+  const cap = /^(.+?) with power less than or equal to the number of (Plains|Islands|Swamps|Mountains|Forests) you control$/i.exec(phrase);
+  if (cap) return { target: cap[1].trim(), powerAtMostLands: cap[2].replace(/s$/i, '').replace(/^./, c => c.toUpperCase()) };
+  const whose = /^(.+?) whose controller controls an? (Plains|Island|Swamp|Mountain|Forest)$/i.exec(phrase);
+  if (whose) return { target: whose[1].trim(), controllerControls: whose[2].replace(/^./, c => c.toUpperCase()) };
+  return /\b(?:less than or equal to|whose|that isn't|of an opponent's choice)\b/i.test(phrase) ? null : { target: phrase.trim() };
+};
+
 const EFFECT_TEMPLATES = [
+  // EDHREC cluster 535 — the effects that last "for as long as this artifact
+  // remains tapped" (engine/tappedHolds.js). Control: "Gain control of target
+  // creature for as long as you control Rubinia Soulsinger and Rubinia
+  // Soulsinger remains tapped" (its controller's while they control it) and
+  // "… for as long as this artifact remains tapped" (Vedalken Shackles).
+  { re: HOLD_CONTROL_BOUND_RE, whole: true, build: m => { const aim = holdControlTarget(m[1]);
+    return aim ? { kind: 'gainControl', ...aim, boundToSource: true, whileSourceTapped: true, ...holdSelf(m[2]) } : { kind: 'unparsed' }; } },
+  { re: HOLD_CONTROL_RE, whole: true, build: m => { const aim = holdControlTarget(m[1]);
+    return aim ? { kind: 'gainControl', ...aim, whileSourceTapped: true, ...holdSelf(m[2]) } : { kind: 'unparsed' }; } },
+  // "That creature doesn't untap during its controller's untap step for as
+  // long as this artifact remains tapped." (Amber Prison): rides the tap
+  // before it, as the "next untap step" rider does.
+  { re: HOLD_FREEZE_RE, whole: true, build: m => ({ kind: 'holdUntapRider', ...holdSelf(m[1]) }) },
+  // "Target creature gets +2/+0 for as long as this artifact remains tapped."
+  // (Zelyon Sword), "… gets +2/+2 and has vigilance …" (Pearlspear Courier),
+  // "Target creature you control other than this creature has shroud …"
+  // (Hisoka's Guard), "All creatures get +2/+2 …" (Thran Weaponry).
+  { re: HOLD_PUMP_RE, whole: true, build: m => { const keywords = m[4] ? holdKeywordsOf(m[4]) : [];
+    return keywords ? { kind: 'pump', target: m[1].trim(), power: parseInt(m[2], 10), toughness: parseInt(m[3], 10), keywords, whileSourceTapped: true, ...holdSelf(m[5]) } : { kind: 'unparsed' }; } },
+  { re: HOLD_KEYWORD_RE, whole: true, build: m => { const keywords = holdKeywordsOf(m[2]), other = /^(.+?) other than this creature$/i.exec(m[1].trim());
+    return keywords ? { kind: 'pump', target: other ? `another ${other[1]}` : m[1].trim(), power: 0, toughness: 0, keywords, whileSourceTapped: true, ...holdSelf(m[3]) } : { kind: 'unparsed' }; } },
+  { re: HOLD_PUMP_ALL_RE, whole: true, build: m => ({ kind: 'holdPumpAll', power: parseInt(m[1], 10), toughness: parseInt(m[2], 10), ...holdSelf(m[3]) }) },
+  // EDHREC cluster 535 — "Target creature blocks this creature this turn if
+  // able." (Torchling, Tangle Angler) and "Target creature can't block this
+  // creature this turn." (Kozilek's Pathfinder, Duct Crawler): an edge
+  // between the target and the ability's source for the turn, read by the
+  // block requirements and by blockPairError.
+  // EDHREC cluster 535 — "All creatures able to block target creature this
+  // turn do so." (Roar of Challenge, Alluring Scent), "… able to block it
+  // this turn do so" after the sentence that aimed at it (Declare Dominance),
+  // "… able to block this creature this turn do so" (Mortipede): a lure for
+  // the turn, read by the block requirements (blockRequirements.js lureCount).
+  { re: /^all creatures able to block target creature this turn do so\.?$/i, whole: true, build: () => ({ kind: 'lure', target: 'creature' }) },
+  { re: /^all creatures able to block (?:it|that creature) this turn do so\.?$/i, whole: true, build: () => ({ kind: 'lureIt' }) },
+  { re: /^[Aa]ll creatures able to block (this creature|[A-Z][^.,]*?) this turn do so\.?$/, whole: true, build: m => ({ kind: 'selfUnblockable', on: m[1].trim(), flag: 'lureThisTurn' }) },
+  { re: /^[Tt]arget creature blocks (this creature|[A-Z][^.,]*?) this turn if able\.?$/, whole: true, build: m => ({ kind: 'blockBind', target: 'creature', must: true, ...holdSelf(m[1]) }) },
+  { re: /^[Tt]arget creature can't block (this creature|[A-Z][^.,]*?) this turn\.?$/, whole: true, build: m => ({ kind: 'blockBind', target: 'creature', must: false, ...holdSelf(m[1]) }) },
   // EDHREC cluster 413 — a SPELL's divided damage, its targets and division
   // announced as it is cast (Forked Bolt, Arc Lightning, Electrolyze, Fire,
   // Rolling Thunder's X, Pyrokinesis's and Fire Covenant's creatures):
@@ -10096,7 +10151,8 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 177 — Temur Battle Rage's Ferocious rider: "That creature
   // also gains trample until end of turn if you control a creature with power
   // 4 or greater" — the same target, while the condition holds.
-  { const also = sentence.match(/^that creature also gains (.+?) until end of turn if you control (.+?)\.?$/i);
+  // EDHREC cluster 535 — and without "also" (Roar of Challenge's indestructible).
+  { const also = sentence.match(/^that creature (?:also )?gains (.+?) until end of turn if you control (.+?)\.?$/i);
     const parsed = also && parseKeywordList(also[1]), condition = also && parseControlCondition(also[2]);
     if (parsed && condition) return [{ kind: 'conditional', condition, then: [{ kind: 'targetGrant', target: 'creature', keywords: parsed.keywords, protection: parsed.protection }], raw: sentence }]; }
   // EDHREC cluster 177 — "Target artifact or creature gains hexproof and
@@ -16418,6 +16474,12 @@ const classifyClause = (clause, card, index) => {
       /^this creature can['’]t attack a player it has already attacked this turn\.?$/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
+  // EDHREC cluster 535 — "You may choose not to untap this artifact during
+  // your untap step." (CR 502.3), claimed where gameEngine's untap step asks
+  // it (engine/tappedHolds.js).
+  if (optionalUntapLine(clause, card)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
   // EDHREC cluster 149 — "This creature can only attack alone" (Master of
   // Cruelties), claimed where the attack declaration reads it
   // (engine/attackers.js `attacksOnlyAlone`).
@@ -17024,13 +17086,22 @@ function foldSpellRiders(abilities, card) {
 // EDHREC cluster 152 — "for as long as you control Kellogg": a name that is
 // not this card's own is a wording the compiler cannot read (Xantcha-class).
 const foreignBound = (e, card) => !!e?.boundName && !namesCard(e.boundName, card);
+// EDHREC cluster 535 — a hold's "doesn't untap … for as long as …" rides the
+// tap before it; a tap aimed by a bound no target spec reads ("with power X
+// or less", Entrancing Lyre) leaves the whole ability unread.
+const withReadHoldTap = a => {
+  const effects = a.effects || [];
+  if (!effects.some((e, i) => e.kind === 'holdUntapRider' && !(effects[i - 1]?.kind === 'tapTarget' && !effects[i - 1].untap && !effects[i - 1].toggle && !/\bX\b/.test(effects[i - 1].target || '')))) return a;
+  return { ...a, effects: effects.map(e => e.kind === 'holdUntapRider' ? { kind: 'unparsed', raw: e.raw } : e), confidence: 'partial' };
+};
 const withOwnBoundName = (a, card) => {
   if (!(a.effects || []).some(e => foreignBound(e, card))) return a;
   const effects = a.effects.map(e => foreignBound(e, card) ? { kind: 'unparsed', raw: e.raw } : e);
   return { ...a, effects, confidence: effects.every(e => e.kind === 'unparsed') ? 'unparsed' : 'partial' };
 };
 // EDHREC cluster 153 — the block requirement (engine/blockRequirements.js).
-export const LURE_CLAUSE = /^all creatures able to block (?:this creature|~|enchanted creature|equipped creature) do so\.?$/i;
+// EDHREC cluster 535 — and a bestow creature's "this creature or enchanted creature" (Noble Quarry).
+export const LURE_CLAUSE = /^all creatures able to block (?:this creature|~|enchanted creature|equipped creature|this creature or enchanted creature) do so\.?$/i;
 // EDHREC cluster 406 — "the exiled card" is an imprint's only on a card that
 // imprints (Ugin's Labyrinth); Champions of the Perfect's beheld card is not,
 // so its return stays unread rather than finding nothing.
@@ -17038,7 +17109,7 @@ const withImprintReaders = abilities => abilities.some(a => (a.effects || []).so
   : abilities.map(a => (a.effects || []).some(e => e.kind === 'returnImprinted')
     ? { ...a, effects: a.effects.map(e => e.kind === 'returnImprinted' ? { kind: 'unparsed', raw: e.raw } : e), confidence: 'unparsed' } : a);
 export const compileAbilities = (card, statics) => [
-  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : withImprintReaders(compilePrintedAbilities(card)).map(a => withOwnBoundName(withOwnRansomOnly(a, card), card))),
+  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : withImprintReaders(compilePrintedAbilities(card)).map(a => withReadHoldTap(withOwnBoundName(withOwnRansomOnly(a, card), card)))),
   ...activeBorrowedAbilities(card, statics),
   ...(statics?.get(card?.instanceId)?.equipGrants||[]).flatMap(grant=>
     compilePrintedAbilities({...card,rulesText:`Equip ${grant.cost}`,keywords:[]}).filter(a=>a.keyword==='equip')
@@ -18326,6 +18397,20 @@ export const hasNamesake = (state, card) => {
 };
 
 /** Effect kinds that need a target chosen before the spell can resolve. */
+// EDHREC cluster 535 — the bound a hold's control target prints: "with power
+// less than or equal to the number of Islands you control" (Vedalken
+// Shackles, the controller's Islands now) and "whose controller controls an
+// Island" (Seasinger). `found` is the target as `{ card, seat }`.
+const landsNamed = (state, seat, type, statics) => (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut &&
+  new RegExp(`\\bland\\b[^\\n]*\\b${type}\\b`, 'i').test(effectiveTypeLine(c, statics))).length;
+export const holdTargetBound = (e, state, controller, found) => {
+  if (!e?.powerAtMostLands && !e?.controllerControls) return true;
+  if (!state || !found) return false;
+  const statics = computeStatics(state);
+  if (e.powerAtMostLands && getStats(found.card, staticsFor(statics, found.card)).power > landsNamed(state, controller, e.powerAtMostLands, statics)) return false;
+  if (e.controllerControls && !landsNamed(state, found.seat, e.controllerControls, statics)) return false;
+  return true;
+};
 const specFor = (e) => ({
   legal: (card, statics, state) => legalForFilter(e.target)(card, statics) &&
     (!e.controllerGraveyardCap || withinControllerGraveyard(state, card)) &&
@@ -18443,6 +18528,10 @@ const TARGETING_KINDS = {
   // EDHREC cluster 302 — a player whose creatures are goaded (Geode Rager).
   goad: e => e.targetPlayer ? { zone: 'players', hint: e.opponentOnly ? 'opponent' : 'player', ...(e.opponentOnly ? { opponentOnly: true } : {}), preferCreatures: true, legal: () => false } : specFor(e),
   gainControl: specFor,
+  // EDHREC cluster 535 — the creature bound to (or barred from) blocking the source.
+  blockBind: specFor,
+  // …and the creature every able creature must block this turn.
+  lure: specFor,
   // 0.8.5 S19 — Oko's +1 ("Target artifact or creature loses all abilities and
   // becomes a green Elk creature …"). The emitter refuses an unaimed atom, so
   // this is the P4 case: aimed, it emits the whole effect.
@@ -21162,7 +21251,7 @@ export const triggerTargetSpec = (ability, source = null) => {
   const spec = TARGETING_KINDS[targeted[0].kind](targeted[0]);
   if (!spec) return null;
   const another = /\banother\b/i.test(targeted[0].target || '');
-  return { ...spec, optional: !!targeted[0].optional,
+  const aimed = { ...spec, optional: !!targeted[0].optional,
     ...(targeted[0].targetMin===0?{min:0,max:1}:{}),
     ...(ability.targetSeat ? { targetSeat: ability.targetSeat } : {}),
     ...(another && source ? { legal: (card, statics) => card?.instanceId !== source.instanceId && spec.legal(card, statics) } : {}),
@@ -21172,6 +21261,22 @@ export const triggerTargetSpec = (ability, source = null) => {
     // target is checked again on resolution (CR 113.7a, 608.2b, 608.2h).
     ...(spec.blockedBySource ? { legal: (card, statics) => !!source?.blocking && card?.instanceId === source.blocking && !!card.attacking &&
       /\bcreature\b/i.test(effectiveTypeLine(card, statics)) } : {}) };
+  // EDHREC cluster 535 — the bounds a hold's target prints, each narrowing
+  // the spec above for the live source: Vedalken Shackles' "with power less
+  // than or equal to the number of Islands you control", Seasinger's "whose
+  // controller controls an Island", Ice Floe's "that's attacking you" (the
+  // player, not a planeswalker) and Whip Vine's "blocked by this creature".
+  const self = source?.originalCard || source, phrase = String(targeted[0].target || '');
+  const narrow = (hint, test) => { const inner = aimed.legal; aimed.legal = (card, statics, state) => inner(card, statics, state) && test(card, state); if (hint) aimed.hint = hint; };
+  if (self && (targeted[0].powerAtMostLands || targeted[0].controllerControls))
+    narrow(targeted[0].powerAtMostLands ? `${phrase} with power no greater than the number of ${targeted[0].powerAtMostLands}s you control`
+      : `${phrase} whose controller controls ${/^[AEIOU]/.test(targeted[0].controllerControls) ? 'an' : 'a'} ${targeted[0].controllerControls}`,
+    (card, state) => !state || holdTargetBound(targeted[0], state, seatOfPermanent(state, self.instanceId), findPermanent(state, card?.instanceId)));
+  if (self && /\bthat's attacking you$/i.test(phrase))
+    narrow(null, (card, state) => !!card?.attacking && !card.attackingWalkerId && (!state || !card.attackingPlayer || card.attackingPlayer === seatOfPermanent(state, self.instanceId)));
+  if (self && /\bblocked by this creature$/i.test(phrase))
+    narrow(null, card => !!card?.attacking && (card.blockedBy || []).includes(self.instanceId));
+  return aimed;
 };
 
 /** 0.8.5 S19 — does this atom name several targets with DIFFERENT filters? */
@@ -23683,6 +23788,14 @@ export const toMutations = (ability, ctx = {}) => {
       }
       case 'pump': {
         if (!targetId) break;
+        // EDHREC cluster 535 — "… for as long as this artifact remains
+        // tapped" (Zelyon Sword, the Couriers): a hold, not a turn's pump.
+        if (e.whileSourceTapped) {
+          const self = sourceCard?.originalCard || sourceCard;
+          if (self?.instanceId) out.push({ type: 'HOLD_WHILE_TAPPED', cardIds: [targetId], sourceId: self.instanceId, sourceEnteredAt: self.enteredAt ?? null,
+            sourceName: self.name, power: e.power, toughness: e.toughness, ...(e.keywords?.length ? { keywords: e.keywords } : {}) });
+          break;
+        }
         // EDHREC cluster 65 — Tragic Slip's morbid: the larger numbers
         // INSTEAD when a creature died this turn.
         const morbid = e.morbid && !!state?.creatureDiedThisTurn;
@@ -24979,6 +25092,22 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 152 — "for as long as you control Kellogg": the
           // bound name must be this source's own.
           if (e.boundName && !namesCard(e.boundName, sourceCard)) break;
+          // EDHREC cluster 535 — "for as long as this artifact remains
+          // tapped" (Vedalken Shackles; Rubinia Soulsinger's "you control …
+          // and … remains tapped"): the applier asks whether the source is
+          // still that object and tapped (CR 611.2b). A target the printed
+          // bound no longer admits is illegal as the ability resolves.
+          if (e.whileSourceTapped) {
+            const self = sourceCard?.originalCard || sourceCard;
+            if (!self?.instanceId) break;
+            if (state && !holdTargetBound(e, state, controller, state && findPermanent(state, targetId))) {
+              out.push({ type: 'LOG_MESSAGE', message: `"${self.name}": its target is no longer legal — no control changes.` });
+              break;
+            }
+            out.push({ type: 'GAIN_CONTROL', cardId: targetId, controller, sourceId: self.instanceId, sourceEnteredAt: self.enteredAt ?? null,
+              sourceName: self.name, whileSourceTapped: true, ...(e.boundToSource ? { requiresSourceControl: true } : {}) });
+            break;
+          }
           // EDHREC cluster 393 — Sower of Temptation: a source already gone
           // ends the duration before it begins (CR 611.2b) — nothing changes hands.
           if (e.whileSourcePresent) {
@@ -25770,8 +25899,46 @@ export const toMutations = (ability, ctx = {}) => {
           if (live) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: !live.tapped }); break; }
         if (targetId) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: !e.untap,
           ...(!e.untap && effects[idx + 1]?.kind === 'skipNextUntap' ? { skipNextUntap: true } : {}) });
+        // EDHREC cluster 535 — "It doesn't untap during its controller's
+        // untap step for as long as this artifact remains tapped." (Amber
+        // Prison, Sand Squid): the hold on the permanent just tapped.
+        if (targetId && !e.untap && effects[idx + 1]?.kind === 'holdUntapRider') {
+          const self = sourceCard?.originalCard || sourceCard;
+          if (self?.instanceId) out.push({ type: 'HOLD_WHILE_TAPPED', cardIds: [targetId], sourceId: self.instanceId, sourceEnteredAt: self.enteredAt ?? null,
+            sourceName: self.name, freeze: true });
+        }
         if (targetId && e.goad) out.push({ type: 'GOAD', cardIds: [targetId], controller });
         break;
+      // Consumed by the tap above; on its own it names no permanent.
+      case 'holdUntapRider':
+        break;
+      // EDHREC cluster 535 — a lure for the turn on the spell's or ability's
+      // target ("All creatures able to block target creature this turn do so").
+      case 'lure':
+      case 'lureIt':
+        if (targetId && state && findPermanent(state, targetId)) out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: ['lureThisTurn'] });
+        break;
+      // EDHREC cluster 535 — the target blocks, or can't block, this
+      // creature this turn: the source as the object that activated it.
+      case 'blockBind': {
+        const self = sourceCard?.originalCard || sourceCard;
+        if (targetId && self?.instanceId) out.push({ type: 'BIND_BLOCK', cardId: targetId, attackerId: self.instanceId, attackerEnteredAt: self.enteredAt ?? null,
+          attackerName: self.name, must: !!e.must });
+        break;
+      }
+      // EDHREC cluster 535 — "All creatures get +2/+2 for as long as this
+      // artifact remains tapped." (Thran Weaponry): the creatures on the
+      // battlefield as it resolves (CR 611.2c).
+      case 'holdPumpAll': {
+        const self = sourceCard?.originalCard || sourceCard;
+        if (!state || !self?.instanceId) break;
+        const map = computeStatics(state);
+        const ids = allOf(state, 'Battlefield').filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, map))).map(c => c.instanceId);
+        if (ids.length) out.push({ type: 'HOLD_WHILE_TAPPED', cardIds: ids, sourceId: self.instanceId, sourceEnteredAt: self.enteredAt ?? null,
+          sourceName: self.name, power: e.power, toughness: e.toughness });
+        else out.push({ type: 'LOG_MESSAGE', message: `"${self.name}": there are no creatures on the battlefield.` });
+        break;
+      }
       case 'attackerAndYouDrawLose': {
         const sides = [...new Set([ctx.subjectController, controller].filter(Boolean))];
         out.push(...sides.map(side => ({ type: 'DRAW_CARDS', controller: side, amount: 1 })),

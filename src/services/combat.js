@@ -8,9 +8,9 @@ import { hasKeywordWithStatics, staticsFor } from '../engine/statics';
 import { protectionFrom, protectionBlocksSource, cardColors } from '../engine/targeting';
 import { qualityLabel } from '../engine/protectionTypes';
 import { replaceDamageAmount, effectiveTypeLine } from '../engine/replacements';
-import { LANDWALK_KEYWORDS, selfBlockingRestriction, hasSelfBlockingRestriction, conditionalCombatRestriction } from '../engine/evasion';
+import { LANDWALK_KEYWORDS, selfBlockingRestriction, hasSelfBlockingRestriction, conditionalCombatRestriction, defenderAttackRestriction, blockedByRestriction, blockedByRestrictionsOf, blockPowerRestriction, blockPowerRestrictionsOf, opponentsBlockPowerLock } from '../engine/evasion';
 import {validDamageAssignments,lethalAssignment} from '../engine/combatDistribution';
-import { minBlockersOf, blocksOnlyFlyingOf } from '../engine/combatLimitShape';
+import { minBlockersOf, blocksOnlyFlyingOf, aloneRestrictionsOf } from '../engine/combatLimitShape';
 import { protectiveDivision } from '../engine/banding';
 import { toxicTotal } from '../engine/toxic';
 import { creatureTypeNames } from '../engine/creatureTypeEffects';
@@ -112,7 +112,11 @@ const colorsOf = cardColors;
 
 const colorBlockLine = /(?:^|\n)this creature can't be blocked by (white|blue|black|red|green) creatures\.?(?:\n|$)/i;
 export const combatRestrictionClauseServed = card =>
-  !!selfBlockingRestriction(card?.rulesText, card?.name) || !!conditionalCombatRestriction(card?.rulesText, card?.name) || /^this creature can't be blocked by (?:white|blue|black|red|green) creatures\.?$/i.test((card?.rulesText || '').trim());
+  !!selfBlockingRestriction(card?.rulesText, card?.name) || !!conditionalCombatRestriction(card?.rulesText, card?.name) || /^this creature can't be blocked by (?:white|blue|black|red|green) creatures\.?$/i.test((card?.rulesText || '').trim()) ||
+  // EDHREC cluster 535 — the restrictions this cluster reads, each asked of
+  // the one printed line the report hands in.
+  !!defenderAttackRestriction(card?.rulesText, card?.name) || !!blockedByRestriction(card?.rulesText, card?.name) ||
+  !!blockPowerRestriction(card?.rulesText, card?.name) || !!opponentsBlockPowerLock(card?.rulesText);
 
 const isArtifactCreature = (c) => /\bartifact\b/i.test(String(c?.typeLine || ''));
 
@@ -160,6 +164,11 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // player controls this turn" — the defending player's, who blocks it.
   if(!atDamage&&Array.isArray(attacker.unblockableBySeats)&&attacker.unblockableBySeats.includes(attacker.attackingPlayer))
     return `"${attacker.name}" can't be blocked by creatures its defending player controls this turn.`;
+  // EDHREC cluster 535 — "Target creature can't block this creature this
+  // turn." (Kozilek's Pathfinder, Duct Crawler): the one attacker it was
+  // barred from, as blocks are declared.
+  if(!atDamage&&Array.isArray(blocker.cantBlockIdsThisTurn)&&blocker.cantBlockIdsThisTurn.includes(attacker.instanceId))
+    return `"${blocker.name}" can't block "${attacker.name}" this turn.`;
   // EDHREC cluster 333 — Legion Loyalist: "can't be blocked by creature tokens this turn".
   if(!atDamage&&attacker.unblockableByTokens===true&&blocker.isToken)
     return `"${attacker.name}" can't be blocked by creature tokens this turn.`;
@@ -178,6 +187,22 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   if (blocker.cantBlock || staticsMap?.get(blocker.instanceId)?.cantBlock || blocker.nextTurnGrants?.some(g => String(g.keyword).toLowerCase() === 'cantblock') ||
       (!staticsFor(staticsMap,blocker).losesAbilities && hasSelfBlockingRestriction(blocker,'cantBlock'))) {
     return `"${blocker.name}" can't block.`;
+  }
+  // EDHREC cluster 535 — the blocker's own bound on what it may block: "can't
+  // block creatures with power 2 or greater" (Zurgo Bellstriker), "… 2 or
+  // less" (Sunweb), "… greater than this creature's power" (Spitfire
+  // Handler), and Sidar Kondo's on his opponents' creatures without flying or
+  // reach — powers as they are when blocks are declared (CR 509.1b).
+  if (!atDamage) {
+    const own = staticsFor(staticsMap, blocker).losesAbilities ? [] : blockPowerRestrictionsOf(blocker);
+    for (const bound of own) {
+      if (bound.min !== undefined && attackerPower >= bound.min) return `"${blocker.name}" can't block creatures with power ${bound.min} or greater — "${attacker.name}" has ${attackerPower}.`;
+      if (bound.max !== undefined && attackerPower <= bound.max) return `"${blocker.name}" can't block creatures with power ${bound.max} or less — "${attacker.name}" has ${attackerPower}.`;
+      if (bound.overOwn && attackerPower > blockerPower) return `"${blocker.name}" can't block creatures with power greater than its own — "${attacker.name}" has ${attackerPower}.`;
+    }
+    const lock = staticsFor(staticsMap, blocker);
+    if (Number.isFinite(lock.cantBlockPowerAtMost) && attackerPower <= lock.cantBlockPowerAtMost)
+      return `"${blocker.name}" can't block creatures with power ${lock.cantBlockPowerAtMost} or less ("${lock.cantBlockPowerBy}") — "${attacker.name}" has ${attackerPower}.`;
   }
   // EDHREC cluster 132 — Void Winnower: "Your opponents can't block with
   // creatures with even mana values." Checked as blocks are declared, not
@@ -258,6 +283,18 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   const colorBan = !(staticsMap && staticsFor(staticsMap,attacker).losesAbilities) && String(attacker.rulesText || '').match(colorBlockLine);
   if (colorBan && colorsOf(blocker).has(colorBan[1].toLowerCase())) {
     return `"${attacker.name}" can't be blocked by ${colorBan[1].toLowerCase()} creatures.`;
+  }
+
+  // EDHREC cluster 535 — "This creature can't be blocked by Walls." and its
+  // kin (engine/evasion.js blockedByRestriction): the blocker as it is when
+  // blocks are declared (CR 509.1b), its types and keywords through the statics.
+  if (!atDamage && !(staticsMap && staticsFor(staticsMap, attacker).losesAbilities)) for (const ban of blockedByRestrictionsOf(attacker)) {
+    const line = effectiveTypeLine(blocker, staticsMap);
+    const hit = ban.artifactCreatures ? /\bartifact\b/i.test(line)
+      : ban.tokens ? !!blocker.isToken
+      : ban.keyword ? hasKeywordWithStatics(blocker, ban.keyword, staticsMap)
+      : ban.types.some(all => { const mine = creatureTypeNames(blocker, staticsMap); return all.every(type => mine.includes(type)); });
+    if (hit) return `"${attacker.name}" can't be blocked by ${ban.label} — "${blocker.name}" is one.`;
   }
 
   // PROTECTION (CR 702.16e) — a creature with protection from a quality can't
@@ -405,7 +442,8 @@ export const blockDeclarationError = (attacker, blocker, { currentBlockerIds = [
  *
  * Returns { assignments: { [attackerId]: [blockerId, …] }, logs: [string] }.
  */
-export const assignAiBlocks = ({ attackers = [], blockers = [], defenderLife = undefined, aiLife = 40, staticsMap = null, defendingField = null, maxBlockers = Infinity } = {}) => {
+export const assignAiBlocks = (args = {}) => {
+  const { attackers = [], blockers = [], defenderLife = undefined, aiLife = 40, staticsMap = null, defendingField = null, maxBlockers = Infinity } = args;
   // 0.7.1 Q6 — the AI's blocker assignment reads the same legality answer the
   // player's declaration does, and now sees the same evasion. This call site is
   // the one the live report came from: it chose a 3/3 to block a 1/1 with skulk.
@@ -487,6 +525,15 @@ export const assignAiBlocks = ({ attackers = [], blockers = [], defenderLife = u
     logs.push(`AI: "${best.name}" blocks "${attacker.name}" (${kind.replace('_', ' ')}).`);
   });
 
+  // EDHREC cluster 535 — "This creature can't block alone." (Mogg Flunkies,
+  // Craven Hulk): a plan whose only blocker is such a creature is made again
+  // without it (CR 506.5).
+  {
+    const used = Object.values(assignments).flat();
+    const lone = used.length === 1 ? blockers.find(b => b.instanceId === used[0]) : null;
+    if (lone && !staticsFor(staticsMap, lone).losesAbilities && aloneRestrictionsOf(lone).some(r => r.block))
+      return assignAiBlocks({ ...args, blockers: blockers.filter(b => b.instanceId !== lone.instanceId) });
+  }
   if (Object.keys(assignments).length === 0) {
     logs.push('AI: Decided not to block any attackers (no legal or favorable blocks available).');
   }

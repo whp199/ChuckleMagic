@@ -74,5 +74,35 @@ export const minBlockersOf = line => {
 /** "This creature can block only creatures with flying." (Brazen Borrower) */
 export const blocksOnlyFlyingOf = line => /^this creature can block only creatures with flying$/i.test(norm(line));
 
+/**
+ * EDHREC cluster 535 — "This creature must be blocked if able." (The Foretold
+ * Soldier; "Maarika, Brutal Gladiator must be …", "Raphael must be …" by
+ * name) -> {}; "As long as Frodo Baggins is your Ring-bearer, it must be
+ * blocked if able." -> { when: 'ringBearer' }; "As long as Enkira is
+ * equipped, it must be blocked if able." -> { when: 'equipped' }. A
+ * requirement on the defending player (CR 509.1c), read by
+ * blockRequirements.js.
+ */
+export const mustBeBlockedOf = (line, card) => {
+  const s = norm(String(line || '').replace(/\([^)]*\)/g, ''));
+  const when = /^as long as (.+?) is (your ring-bearer|equipped), it must be blocked if able$/i.exec(s);
+  if (when) return namesSelf(when[1], card) ? { when: /ring/i.test(when[2]) ? 'ringBearer' : 'equipped' } : null;
+  const plain = /^(.+?) must be blocked if able$/i.exec(s);
+  return plain && (namesSelf(plain[1], card) || /^this (?:creature|token)$/i.test(plain[1].trim())) ? {} : null;
+};
+
+/**
+ * EDHREC cluster 535 — "This creature can't attack or block alone." (Loyal
+ * Pegasus, Mogg Flunkies) -> { attack, block }; "… can't attack alone."
+ * (Bonded Construct), "… can't block alone." (Craven Hulk). Checked against
+ * the whole declaration (CR 506.5): engine/attackers.js and
+ * engine/blockRequirements.js.
+ */
+export const aloneRestrictionOf = line => {
+  const m = /^this (?:creature|token) can't (attack or block|attack|block) alone$/i.exec(norm(String(line || '').replace(/\([^)]*\)/g, '')));
+  return m ? { attack: !/^block$/i.test(m[1]), block: !/^attack$/i.test(m[1]) } : null;
+};
+export const aloneRestrictionsOf = card => String(card?.rulesText || '').split('\n').map(aloneRestrictionOf).filter(Boolean);
+
 export const combatLimitClause = (line, card) => !!attackLimitOf(line, card) || !!blockLimitOf(line) || !!keywordAttackRestrictionOf(line) ||
-  !!minBlockersOf(line) || blocksOnlyFlyingOf(line);
+  !!minBlockersOf(line) || blocksOnlyFlyingOf(line) || !!mustBeBlockedOf(line, card) || !!aloneRestrictionOf(line);

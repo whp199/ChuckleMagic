@@ -37,8 +37,10 @@ export const settleLinkedControl=(state,{endOfTurn=false,departedSeat=null}={})=
     if(effect.controller===departedSeat||isEliminated(state,effect.controller)||endOfTurn&&effect.endOfTurn)return false;
     if(!effect.sourceId)return true;
     const found=findPermanent(state,effect.sourceId);
+    // EDHREC cluster 535 — "for as long as this artifact remains tapped"
+    // (Vedalken Shackles): the source untapped ends it, for good.
     return found&&!found.card.phasedOut&&found.card.enteredAt===effect.sourceEnteredAt&&
-     (!effect.requiresSourceControl||found.seat===effect.controller);
+     (!effect.requiresSourceControl||found.seat===effect.controller)&&(!effect.requiresSourceTapped||!!found.card.tapped);
    });
    const controller=effects.at(-1)?.controller||side;
    const current=zone==='PhasedOut'?(card.phasedOutFrom||side):side;

@@ -1,4 +1,4 @@
-import {zoneKey,allOf} from './seats';
+import {zoneKey,allOf,seatOfPermanent} from './seats';
 import {selfNamesOf} from './cardNames';
 import {blockTaxFor} from './blockCosts';
 import {attackersAimedAt} from './attackers';
@@ -6,6 +6,8 @@ import {computeStatics,hasLostAllAbilities} from './statics';
 import {effectiveTypeLine} from './replacements';
 import {blockPairError,menaceError,minBlockersFor} from '../services/combat';
 import {blockRoomFor,blockRoomError} from './combatLimits';
+import {mustBeBlockedOf,aloneRestrictionsOf} from './combatLimitShape';
+import {seatsOf} from './seats';
 import {mustBlockEachCombat} from '../services/triggers';
 
 export const blockingContext=(state,defender)=>{
@@ -24,28 +26,61 @@ const weight=(card,map)=>Math.max(0,Number(card.mustBlockThisTurn)||0)+(mustBloc
 // (Breaker of Armies), and an attachment's "… enchanted/equipped creature do
 // so" (Lure): each is a requirement on every creature able to block that
 // attacker, obeyed only by blocking IT (CR 509.1c) — counted per pair.
-const LURE_ATTACHED=/\ball creatures able to block (?:enchanted|equipped) creature do so\b/i;
+// EDHREC cluster 535 — a bestow creature's "All creatures able to block this
+// creature or enchanted creature do so." (Noble Quarry) is the creature's own
+// lure, and its host's while it is an Aura.
+const LURE_ATTACHED=/\ball creatures able to block (?:this creature or )?(?:enchanted|equipped) creature do so\b/i;
 const lureSelf=card=>{
  const names=selfNamesOf(card).map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
- return new RegExp(`\\ball creatures able to block (?:this creature|~${names.map(n=>`|${n}`).join('')}) do so\\b`,'i').test(card?.rulesText||'');
+ return new RegExp(`\\ball creatures able to block (?:this creature|~${names.map(n=>`|${n}`).join('')})(?: or enchanted creature)? do so\\b`,'i').test(card?.rulesText||'');
 };
 export const lureCount=(state,attacker,map)=>{
  if(!attacker)return 0;
  const own=!hasLostAllAbilities(map,attacker)&&lureSelf(attacker)?1:0;
  const attached=allOf(state,'Battlefield').filter(c=>!c.phasedOut&&c.attachedTo===attacker.instanceId&&LURE_ATTACHED.test(c.rulesText||'')).length;
- return own+attached;
+ // EDHREC cluster 535 — and a lure made for the turn ("All creatures able to
+ // block target creature this turn do so", Roar of Challenge).
+ return own+attached+(attacker.lureThisTurn?1:0);
 };
-const pairScore=(state,map,blocker,attacker)=>weight(blocker,map)+(attacker?lureCount(state,attacker,map):0);
+// EDHREC cluster 535 — "Target creature blocks this creature this turn if
+// able." (Torchling, Tangle Angler): a requirement on that one creature,
+// obeyed only by blocking the creature it was bound to (CR 509.1c) — once
+// for each time it was bound.
+const boundTo=(blocker,attacker)=>(blocker?.mustBlockIdsThisTurn||[]).filter(id=>id===attacker?.instanceId).length;
+const pairScore=(state,map,blocker,attacker)=>weight(blocker,map)+(attacker?lureCount(state,attacker,map)+boundTo(blocker,attacker):0);
 // EDHREC cluster 333 — "must be blocked if able" (CR 509.1c): one requirement
 // on the defending player, obeyed by blocking that attacker with any creature.
 // Anzrag's activation marks the attacker for the turn; The
 // Masamune's "as long as equipped creature is attacking, it … must be
 // blocked if able" rides its Equipment.
 const MUST_BE_BLOCKED_ATTACHED=/\bas long as equipped creature is attacking, it has [^.\n]*?\bmust be blocked if able\b/i;
+// EDHREC cluster 535 — and the creature's own printed line: "This creature
+// must be blocked if able." (The Foretold Soldier, Maarika), Frodo Baggins
+// while he is his controller's Ring-bearer, Enkira while she is equipped —
+// while it keeps its abilities.
+const printedMustBeBlocked=(state,attacker)=>{
+ if(!/\bmust be blocked if able\b/i.test(attacker.rulesText||'')||hasLostAllAbilities(computeStatics(state),attacker))return 0;
+ return String(attacker.rulesText||'').split('\n').map(line=>mustBeBlockedOf(line,attacker)).filter(Boolean).filter(must=>!must.when||
+  (must.when==='ringBearer'?attacker.ringBearer?.controller===seatOfPermanent(state,attacker.instanceId)
+   :allOf(state,'Battlefield').some(c=>!c.phasedOut&&c.attachedTo===attacker.instanceId&&/\bequipment\b/i.test(c.typeLine||'')))).length;
+};
 export const mustBeBlockedCount=(state,attacker)=>{
  if(!attacker)return 0;
  const attached=allOf(state,'Battlefield').filter(c=>!c.phasedOut&&c.attachedTo===attacker.instanceId&&MUST_BE_BLOCKED_ATTACHED.test(c.rulesText||'')).length;
- return (attacker.mustBeBlockedThisTurn?1:0)+attached;
+ return (attacker.mustBeBlockedThisTurn?1:0)+attached+printedMustBeBlocked(state,attacker);
+};
+// EDHREC cluster 535 — "This creature can't block alone." / "… can't attack
+// or block alone." (Loyal Pegasus, Mogg Flunkies, Craven Hulk): it may block
+// only when another creature blocks this combat (CR 506.5) — one of this
+// declaration's, or one another defending player has already declared.
+export const cantBlockAlone=(card,map)=>!!card&&!hasLostAllAbilities(map,card)&&aloneRestrictionsOf(card).some(r=>r.block);
+const blocksElsewhere=(state,defender)=>seatsOf(state).some(seat=>seat!==defender&&(state[zoneKey(seat,'Battlefield')]||[]).some(c=>c.blocking&&!c.phasedOut));
+// The lone blocker of `plan` that can't block alone, or null.
+const loneShyBlocker=(state,defender,plan,blockers,map)=>{
+ const ids=[...new Set(plan.map(p=>p.blockerId))];
+ if(ids.length!==1||blocksElsewhere(state,defender))return null;
+ const card=blockers.find(c=>c.instanceId===ids[0]);
+ return cantBlockAlone(card,map)?card:null;
 };
 const mustScore=(state,attackers,plan)=>attackers.reduce((n,a)=>n+(plan.some(p=>p.attackerId===a.instanceId)?mustBeBlockedCount(state,a):0),0);
 
@@ -59,13 +94,15 @@ export const requiredBlockPlan=(state,defender)=>{
  if(blockTaxFor(state)>0)return {score:0,assignments:[]};
  const lures=new Map(attackers.map(a=>[a.instanceId,lureCount(state,a,map)]));
  const lure=a=>lures.get(a.instanceId)||0;
+ // What blocking `a` with `card` obeys beyond the creature's own "must block": the attacker's lures and the turn's bind.
+ const pull=(card,a)=>lure(a)+boundTo(card,a);
  const eligible=blockers.map(card=>({card,targets:attackers.filter(a=>legal(card,a))}));
- const required=eligible.filter(e=>e.targets.length&&(weight(e.card,map)||e.targets.some(lure))).sort((a,b)=>a.targets.length-b.targets.length||weight(b.card,map)-weight(a.card,map));
+ const required=eligible.filter(e=>e.targets.length&&(weight(e.card,map)||e.targets.some(a=>pull(e.card,a)))).sort((a,b)=>a.targets.length-b.targets.length||weight(b.card,map)-weight(a.card,map));
  const musts=new Map(attackers.map(a=>[a.instanceId,mustBeBlockedCount(state,a)]));
  const must=a=>musts.get(a.instanceId)||0;
  // EDHREC cluster 333 — what the attackers that must be blocked can add, at most.
  const mustUpper=attackers.filter(a=>must(a)&&eligible.some(e=>e.targets.includes(a))).reduce((n,a)=>n+must(a),0);
- const upper=required.reduce((n,e)=>n+weight(e.card,map)+Math.max(0,...e.targets.map(lure)),0)+mustUpper;let best={score:0,assignments:[]};
+ const upper=required.reduce((n,e)=>n+weight(e.card,map)+Math.max(0,...e.targets.map(a=>pull(e.card,a))),0)+mustUpper;let best={score:0,assignments:[]};
  const complete=(plan,remaining=[])=>{
   const used=new Set(plan.map(p=>p.blockerId)),counts=new Map();
   for(const p of plan)counts.set(p.attackerId,(counts.get(p.attackerId)||0)+1);
@@ -99,19 +136,35 @@ export const requiredBlockPlan=(state,defender)=>{
   }
   return out;
  };
+ // EDHREC cluster 535 — a lone blocker that can't block alone takes a free
+ // creature with it (any legal block within the caps); with none, that plan
+ // is no plan — a requirement never forces an illegal block (CR 509.1c).
+ const accompanied=result=>{
+  const lone=loneShyBlocker(state,defender,result,blockers,map);
+  if(!lone)return result;
+  for(const e of eligible){
+   if(e.card.instanceId===lone.instanceId)continue;
+   for(const a of e.targets){
+    const next=[...result,{blockerId:e.card.instanceId,attackerId:a.instanceId}];
+    if(next.length>room||attackers.some(x=>menaceError(x,next.filter(p=>p.attackerId===x.instanceId).length,map)))continue;
+    return next;
+   }
+  }
+  return null;
+ };
  const visit=(index,plan,score)=>{
   if(best.score===upper)return;
   // Even remaining required creatures cannot complete these menace blocks.
   // Prune here instead of exploring every subset of an impossible board.
   if(!complete(plan,required.slice(index)))return;
-  if(index===required.length){const base=complete(plan);if(!base)return;const result=extendMusts(base);
-   const total=result.reduce((n,p)=>n+weight(blockers.find(c=>c.instanceId===p.blockerId),map)+lure(attackers.find(c=>c.instanceId===p.attackerId)),0)+mustScore(state,attackers,result);
+  if(index===required.length){const base=complete(plan);if(!base)return;const result=accompanied(extendMusts(base));if(!result)return;
+   const total=result.reduce((n,p)=>{const card=blockers.find(c=>c.instanceId===p.blockerId);return n+weight(card,map)+pull(card,attackers.find(c=>c.instanceId===p.attackerId));},0)+mustScore(state,attackers,result);
    if(total>best.score)best={score:total,assignments:result};return;
   }
-  const remaining=required.slice(index).reduce((n,e)=>n+weight(e.card,map)+Math.max(0,...e.targets.map(lure)),0);
+  const remaining=required.slice(index).reduce((n,e)=>n+weight(e.card,map)+Math.max(0,...e.targets.map(a=>pull(e.card,a))),0);
   if(score+remaining+mustUpper<=best.score)return;
   const {card,targets}=required[index];
-  for(const attacker of targets)visit(index+1,[...plan,{blockerId:card.instanceId,attackerId:attacker.instanceId}],score+weight(card,map)+lure(attacker));
+  for(const attacker of targets)visit(index+1,[...plan,{blockerId:card.instanceId,attackerId:attacker.instanceId}],score+weight(card,map)+pull(card,attacker));
   visit(index+1,plan,score);
  };
  visit(0,[],0);return best;
@@ -124,6 +177,7 @@ export const blockPlanProblem=(state,defender,plan)=>{
  }
  {const capped=blockRoomError(state,defender,plan.length);if(capped)return capped;}
  for(const attacker of attackers){const error=menaceError(attacker,plan.filter(p=>p.attackerId===attacker.instanceId).length,map);if(error)return error;}
+ {const lone=loneShyBlocker(state,defender,plan,blockers,map);if(lone)return `"${lone.name}" can't block alone.`;}
  const score=plan.reduce((n,p)=>n+pairScore(state,map,blockers.find(c=>c.instanceId===p.blockerId),attackers.find(c=>c.instanceId===p.attackerId)),0)+mustScore(state,attackers,plan);
  const best=requiredBlockPlan(state,defender);
  if(score<best.score){

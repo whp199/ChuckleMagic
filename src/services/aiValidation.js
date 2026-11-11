@@ -1315,6 +1315,12 @@ export const validateEnactorMutations = (state, mutations) => {
       //   MONARCH_COPY_OFFER Court of Vantress's copy (EDHREC cluster 533): the
       //                      monarchy decides which, and the "may" is asked of
       //                      the human
+      //   HOLD_WHILE_TAPPED  an effect that lasts "for as long as this artifact
+      //                      remains tapped" (EDHREC cluster 535): bound to the
+      //                      source object the engine's own activation tapped
+      //   BIND_BLOCK         "target creature blocks / can't block this creature
+      //                      this turn" (EDHREC cluster 535): an edge to the
+      //                      ability's own source, stamped by its resolution
       //   ADD_CHOSEN_MANA    mana of a chosen colour (EDHREC cluster 309): mana
       //                      is conserved, as ADD_MANA's is, and the split is a
       //                      choice the engine asks of the human

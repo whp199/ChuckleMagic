@@ -31,6 +31,7 @@ import { updateCityBlessing } from './ascend';
 import { syncPrepared } from './prepare';
 import { settleDayNight } from './dayNight';
 import {settleLinkedControl} from './linkedControl';
+import { settleTappedHolds } from './tappedHolds';
 import {settleLinkedPhasing} from './phasing';
 import { sweepControlAuras, controlAuraLost } from './controlAuras';
 import {observeGraveyardArrivals} from './graveyardArrivals';
@@ -42,7 +43,7 @@ import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, staticsFor, legendRuleExemptionOf, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf, emitUnattached, emitDayNight } from './events';
+import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType, CONTROL_NONE_SUFFIX, controlNoneOf, COUNTER_THRESHOLD_SUFFIX, counterThresholdOf, TYPE_THRESHOLD_SUFFIX, typeThresholdOf, emitUnattached, emitDayNight } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
@@ -542,6 +543,15 @@ const raiseStateTriggers = (state, ctx) => {
         if (count >= typed.n && !staticsFor(statics, card).losesAbilities)
           next = emitEvent(next, { type: 'typeThreshold', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
       }
+      // EDHREC cluster 535 — "When you control no Islands" (Dandân, Pirate
+      // Ship): its controller's permanents as they are now, itself included.
+      const none = !card.phasedOut && controlNoneOf(card);
+      if (none && !(next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${CONTROL_NONE_SUFFIX}`)) {
+        const statics = computeStatics(next);
+        const has = (next[zoneKey(seat, 'Battlefield')] || []).some(c => !c.phasedOut && none.words.every(word => new RegExp(`\\b${word}\\b`, 'i').test(effectiveTypeLine(c, statics))));
+        if (!has && !staticsFor(statics, card).losesAbilities)
+          next = emitEvent(next, { type: 'controlNone', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
+      }
       if (card.phasedOut || ownerOf(card, seat) === seat || !EVENT_CATALOG.nonOwnerControl.selfMatches(card)) continue;
       if ((next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${NON_OWNER_CONTROL_SUFFIX}`)) continue;
       next = emitEvent(next, { type: 'nonOwnerControl', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
@@ -557,6 +567,8 @@ export const runStateBasedActions = (state,ctx={}) => {
   // creature to lethal. Cap iterations to avoid pathological loops.
   for (let i = 0; i < 8; i++) {
     updated = settleLinkedControl(updated);
+    // EDHREC cluster 535 — a hold whose source has untapped or left (engine/tappedHolds.js).
+    updated = settleTappedHolds(updated);
     // EDHREC cluster 394 — a permanent held out until its source leaves (Oubliette).
     updated = settleLinkedPhasing(updated);
     updated = updateCityBlessing(updated);
