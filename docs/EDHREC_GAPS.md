@@ -1,15 +1,18 @@
 # EDHREC gap audit
 
-The latest [0.93.0 audit](milestones/graces-and-grafts-0930.md) covers
-clusters 519–528: every mode of a Fungus and a Bow, bought back with a land,
-second from the top, spell or permanent, no more than your lands, what it
-leaves behind, two for a gift, a shield for a legend, cards and life by
-creature type, not this turn, and like for like. The fixed top 1,000 still
-serves every row: 1,822/1,822 served rows and 995/1,000 executable buckets.
-The historical inventory below is the cluster 148 checkpoint; use a fresh
-coverage report to select the next batch, 529–538. Of the whole-pool keyword
-survey, mutate, craft and splice remain; the other batches come from the
-top-3,000 and top-5,000 dead rows grouped by mechanism.
+The latest [0.94.0 audit](milestones/dice-and-daylight-0940.md) covers
+clusters 529–538, each a family of cards sharing one mechanism: twenty-sided
+tables, modes bought with a budget, free casts off the top of a library, other
+players' cards played from exile, copies with exceptions, day and night,
+printed untap choices and combat restrictions, prevention shields and
+regeneration, kicker in all its forms, and seven older keywords. The fixed top
+1,000 still serves every row: 1,822/1,822 served rows and 995/1,000 executable
+buckets. The historical inventory below is the cluster 148 checkpoint; use a
+fresh coverage report to select the next batch, 539–548. Of the whole-pool
+keyword survey, mutate, craft, splice, haunt, ripple, recover, epic, provoke
+and amplify remain; the other batches come from the top-5,000 dead rows
+grouped by mechanism and from sentences printed on many cards across the whole
+Commander pool.
 
 ## Historical inventory after cluster 148
 

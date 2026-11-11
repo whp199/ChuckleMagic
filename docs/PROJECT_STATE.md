@@ -1,5 +1,24 @@
 # ChuckleMagic — Project State
 
+**Release 0.94.0 — Dice and Daylight (2026-11-11).** [The release
+notes](milestones/dice-and-daylight-0940.md): clusters 529 (twenty-sided
+tables), 530 (modes bought with a budget), 531 (free off the top), 532 (other
+players' cards, played from exile), 533 (copies with exceptions), 534 (day and
+night), 535 (kept tapped, and who may block), 536 (prevented, redirected,
+regenerated), 537 (what a kick buys) and 538 (seven old keywords) — from this
+batch on a cluster is a family of cards sharing one mechanism, and 534–538 are
+sentences printed on many cards across the whole Commander pool. Validation:
+18,672 passing tests plus one expected failure across 1,100 files. All 53
+browser flows pass; every cluster's four-seat Practice game passed with zero
+stalls or validator refusals. Lint has no errors and one existing hook
+warning; build and included-precon checks pass. The coverage comparisons have
+no card or ability regressions. The top 5,000 goes from 4,574 to 4,610
+executable buckets and from 9,250 to 9,315 served rows. The fixed top 1,000
+has 995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000
+has 2,890/3,000 and 5,701/5,888; the presets 547/553 and 988/993; the supplied
+corpus 305/310 and 562/583. Publication status is in release/STATUS-0.94.0.md.
+Next: clusters 539–548 toward 0.95.0.
+
 **Development checkpoint after 0.93.1: cluster 538 — Seven old keywords
 (2026-11-11).** [The milestone](milestones/edhrec-keywords-538.md): Ninety-six
 cards now soulshift, replicate, enlist, champion, phase out and in, reinforce

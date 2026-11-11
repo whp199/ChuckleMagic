@@ -10,7 +10,20 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.93.1 — Blocks and Rewinds** fixes a four-seat game that hung when
+Version **0.94.0 — Dice and Daylight** brings whole families of cards at a
+time: twenty-sided tables (Delina, Wild Mage; Ancient Brass Dragon; Treasure
+Chest); modes bought with a budget (Great Train Heist; the four Seasons; Tooth
+and Nail); free casts off the top of a library (Sunbird's Invocation; Jodah,
+the Unifier; Geode Golem); other players' cards played from exile (Grenzo,
+Havoc Raiser; Gonti, Night Minister; Thief of Sanity); copies with exceptions
+(Brudiclad; Saheeli, Sublime Artificer; Court of Vantress); day and night,
+with seventy-eight Werewolves and their kin; printed untap choices and combat
+restrictions on 171 cards; prevention shields, redirection and regeneration on
+185; kicker's "instead", two-cost and non-mana forms on 86 (Comet Storm); and
+soulshift, replicate, enlist, champion, phasing, reinforce and rampage on 96
+([release notes](docs/milestones/dice-and-daylight-0940.md)).
+
+Version 0.93.1 — Blocks and Rewinds fixed a four-seat game that hung when
 a spell was cast before blocks: Confirm Blocks is always on screen while your
 blocks are owed, nothing goes on the stack until every defender has declared,
 and an attack aimed at you waits for you before blocks and after them whenever
@@ -525,9 +538,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.93.1 includes Commander rules clusters 109–528, the card menu, the
+Version 0.94.0 includes Commander rules clusters 109–538, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/blocks-and-rewinds-0931.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/dice-and-daylight-0940.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
