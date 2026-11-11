@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster539';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543', 'edhrec-sieges-544', 'edhrec-craft-545', 'edhrec-prepared-546', 'edhrec-returns-547'] });
+const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543', 'edhrec-sieges-544', 'edhrec-craft-545', 'edhrec-prepared-546', 'edhrec-returns-547', 'edhrec-transformers-548'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -1123,6 +1123,107 @@ try {
     assert.deepEqual([walker.name, walker.typeLine, walker.counters, walker.transformFaceIndex, walker.enteredAt !== jace.enteredAt, !!walker.tapped, s.playerGraveyard.length, s.playerHand.map(c => c.name), s.playerExile.length],
       [WALKER, 'Legendary Planeswalker — Jace', { loyalty: 5 }, 1, true, false, 5, ['Island'], 0], 'the discarded Shock is the fifth card: Jace returns as Jace, Telepath Unbound, a new object with loyalty 5');
     console.log("PASS 547c: Jace, Vryn's Prodigy — the human taps Jace with four cards in their graveyard, draws and is asked to discard; the Shock they choose is the fifth card there, and Jace is exiled and returns as Jace, Telepath Unbound with loyalty 5.");
+  }
+
+  // 548a — Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel: the human
+  // controls Sephiroth and casts Pyroclasm at a table where AI has four Grizzly
+  // Bears. The four die together and Sephiroth (a 3/3) lives: four of its
+  // triggers go on the stack, and each asks the human for the opponent who
+  // loses 1 life. Three resolve and nothing turns; the fourth transforms him
+  // into Sephiroth, One-Winged Angel — the same permanent — and as he turns
+  // the human gets the emblem. A Shock on AI2's Hill Giant afterwards is a
+  // death for the emblem, which asks for its own opponent.
+  {
+    const FRONT = 'Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel', ANGEL = 'Sephiroth, One-Winged Angel';
+    const EMBLEM = 'Whenever a creature dies, target opponent loses 1 life and you gain 1 life.';
+    // Casts `spell`, aims it when it asks, pays for it and passes until `done` holds; a trigger's "target opponent" is answered with `foe`.
+    const castUntil = async (spell, aim, done, foe) => {
+      await t.act(`cast(${JSON.stringify(spell)})`);
+      if (aim) await aim();
+      await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${done})return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.pendingResolutionChoice?.resumeKey==='triggerOrder'){const req=s.pendingResolutionChoice,confirm=document.getElementById('btn-cost-confirm');if(confirm&&!confirm.disabled)confirm.click();else document.getElementById('cost-pick-'+req.cards[0].instanceId)?.click();return false;}if(s.pendingPlayerChoice){window.__chuckle.do.choosePlayer(${JSON.stringify(foe)});return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 40000, `${spell} and what it kills`);
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Pyroclasm', 'Shock'], battlefield: [{ name: FRONT, counters: { '+1/+1': 1 } }, 'Mountain', 'Mountain', 'Mountain'], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: Array(4).fill('Grizzly Bears') }, ai2: { ...t.base.ai2, battlefield: ['Hill Giant'] } });
+    s = await t.raw();
+    const front = s.playerBattlefield[0];
+    assert.deepEqual([front.name, front.typeLine, front.transformFaceIndex ?? 0, s.emblems?.length ?? 0], [FRONT, 'Legendary Creature — Human Avatar Soldier', 0, 0], 'Sephiroth is on the table, his front face up');
+    // Three of the four triggers resolve: three drains, and he is still the SOLDIER.
+    await castUntil('Pyroclasm', null, `s.playerLife===43&&s.stack.length===1&&!s.pendingPlayerChoice`, 'ai');
+    s = await t.raw();
+    assert.deepEqual([s.playerBattlefield[0].name, s.aiLife, s.aiBattlefield.length, s.aiGraveyard.length, s.emblems?.length ?? 0], [FRONT, 37, 0, 4, 0], 'three resolutions: AI lost 3, nothing has turned');
+    // The fourth: the drain, the transform, and the emblem as he turns.
+    await t.progress(`!s.stack.length&&!p&&!s.pendingPlayerChoice&&s.playerBattlefield[0].transformFaceIndex===1||(s.pendingPlayerChoice&&(window.__chuckle.do.choosePlayer('ai'),false))`, 'the fourth resolution');
+    s = await t.raw(); t.noFallback(s);
+    const angel = s.playerBattlefield[0];
+    assert.deepEqual([angel.name, angel.typeLine, angel.instanceId, angel.enteredAt, angel.counters, angel.transformCount, s.playerLife, s.aiLife],
+      [ANGEL, 'Legendary Creature — Angel Nightmare Avatar', front.instanceId, front.enteredAt, { '+1/+1': 1 }, 1, 44, 36], 'the same permanent, its counter kept, turned over on the fourth resolution');
+    assert.deepEqual(s.emblems.map(e => [e.controller, e.kind, e.text]), [['player', 'quoted', EMBLEM]], 'the emblem is the human\'s, given as he transformed');
+    assert.ok(s.logHistory.some(l => /^\[Transform\] "Sephiroth, Fabled SOLDIER \/\/ Sephiroth, One-Winged Angel" transforms into "Sephiroth, One-Winged Angel"\.$/.test(l)), 'the transform is logged');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Sephiroth, One-Winged Angel/, 'the Angel is on the table');
+    await shot('548-transformers');
+    // A fifth creature dies — the emblem's trigger, with its own target.
+    await castUntil('Shock', () => t.aimAt('Hill Giant', 'ai2', 2), `!s.stack.length&&!p&&!s.pendingPlayerChoice&&s.ai2Graveyard.some(c=>c.name==='Hill Giant')&&s.playerLife===45`, 'ai3');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerLife, s.ai3Life, s.emblems.length, s.playerBattlefield[0].name], [45, 39, 1, ANGEL], 'the emblem drains AI3 for the Hill Giant\'s death');
+    console.log("PASS 548a: Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel — the human's Pyroclasm kills AI's four Grizzly Bears; each of Sephiroth's four triggers asks which opponent loses 1 life, the fourth resolution turns him into Sephiroth, One-Winged Angel (the same permanent, its counter kept) and gives the human the emblem as he transforms, and a Shock on AI2's Hill Giant then triggers the emblem, which drains AI3.");
+  }
+
+  // 548b — Arguel's Blood Fast // Temple of Aclazotz: the human is at 5 life
+  // as their upkeep begins. The trigger's "if you have 5 or less life" holds,
+  // and the table offers the transform as a yes or no; they take it and the
+  // enchantment becomes Temple of Aclazotz, a land. At 6 life nothing triggers.
+  {
+    const FAST = "Arguel's Blood Fast // Temple of Aclazotz", TEMPLE = 'Temple of Aclazotz';
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [FAST, 'Swamp'], mana: {}, life: 6, library: Array(8).fill('Plains') }, { phase: 'untap' });
+    await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+    await t.cdp.until(`const s=window.__chuckle.state;return s.currentPhase!=='untap'&&s.logHistory.some(l=>/entering UPKEEP/.test(l));`, 8000, 'the upkeep at 6 life');
+    s = await t.raw();
+    assert.deepEqual([s.stack.length, s.playerBattlefield[0].name, !!(await t.prompt()), s.logHistory.some(l => /\[Trigger\].*Blood Fast/.test(l))], [0, FAST, false, false], 'at 6 life the upkeep passes and nothing triggers');
+    await t.load({ hand: [], battlefield: [FAST, 'Swamp'], mana: {}, life: 5, library: Array(8).fill('Plains') }, { phase: 'untap' });
+    await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+    await t.progress(`p?.kind==='mayGate'`, "the Blood Fast's offer");
+    const p = await t.prompt();
+    assert.match(p.source || '', /Arguel's Blood Fast/, 'the offer is the Blood Fast\'s');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /you may transform Arguel's Blood Fast/i, 'the question is on the table');
+    s = await t.raw();
+    assert.deepEqual([s.currentPhase, s.playerBattlefield[0].name, s.playerLife], ['upkeep', FAST, 5], 'asked at the upkeep, before anything turns');
+    await t.act('chooseModes(0)');
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield[0].transformFaceIndex===1`, 'the Blood Fast turns');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield[0].name, s.playerBattlefield[0].typeLine, s.playerLife], [TEMPLE, 'Legendary Land', 5], 'Temple of Aclazotz, a land');
+    console.log("PASS 548b: Arguel's Blood Fast // Temple of Aclazotz — at 6 life the human's upkeep raises no trigger; at 5 the table offers \"you may transform\" as a yes or no, the human takes it, and the enchantment becomes Temple of Aclazotz.");
+  }
+
+  // 548c — Ambitious Farmhand // Seasoned Cathar: coven. With the Farmhand (1)
+  // and two Grizzly Bears (2, 2) there are two different powers and the
+  // transform is refused, saying so; with a Craw Wurm (6) in a Bears' place
+  // there are three, {1}{W}{W} is paid, and the Farmhand becomes Seasoned
+  // Cathar.
+  {
+    const FARMHAND = 'Ambitious Farmhand // Seasoned Cathar', CATHAR = 'Seasoned Cathar';
+    const turnIt = async () => {
+      await t.act(`activate(${JSON.stringify(FARMHAND)})`);
+      await t.cdp.until(`const pick=[...document.querySelectorAll('button:not(:disabled)')].find(b=>/Transform this creature/i.test(b.textContent));if(pick){pick.click();return true;}return !!window.__chuckle.state.stack.length||window.__chuckle.state.logHistory.some(l=>/Activate only if you control 3 or more creatures with different powers/.test(l))||!!document.querySelector('[role=dialog]');`, 8000, 'the coven ability');
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [FARMHAND, 'Grizzly Bears', 'Grizzly Bears', 'Plains', 'Plains', 'Plains'], mana: {}, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    await turnIt();
+    await t.cdp.until(`return window.__chuckle.state.logHistory.some(l=>/Activate only if you control 3 or more creatures with different powers \\(you control 2\\)/.test(l));`, 8000, 'the refusal');
+    s = await t.raw();
+    assert.deepEqual([s.stack.length, s.playerBattlefield[0].name, s.playerBattlefield.filter(c => c.tapped).length], [0, FARMHAND, 0], 'refused: nothing was paid, nothing turned');
+    await t.cdp.evaluate(`const close=[...document.querySelectorAll('[role=dialog] button')].find(b=>/^(Cancel|Close)$/i.test(b.textContent.trim()));if(close)close.click();return true;`);
+    await t.load({ hand: [], battlefield: [FARMHAND, 'Grizzly Bears', 'Craw Wurm', 'Plains', 'Plains', 'Plains'], mana: {}, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    s = await t.raw();
+    const farmhand = s.playerBattlefield[0];
+    await turnIt();
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerBattlefield[0].transformFaceIndex===1)return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/^(Pay|Activate|Pay & Activate|Confirm)/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'the Farmhand turns');
+    s = await t.raw(); t.noFallback(s);
+    const cathar = s.playerBattlefield[0];
+    assert.deepEqual([cathar.name, cathar.typeLine, cathar.instanceId, cathar.enteredAt, s.playerBattlefield.filter(c => c.tapped).map(c => c.name)],
+      [CATHAR, 'Creature — Human Knight', farmhand.instanceId, farmhand.enteredAt, ['Plains', 'Plains', 'Plains']], 'Seasoned Cathar — the same permanent; three Plains paid');
+    console.log('PASS 548c: Ambitious Farmhand // Seasoned Cathar — with two different powers among the human\'s creatures the coven transform is refused, saying they control 2; with a Craw Wurm beside the Bears there are three, {1}{W}{W} is paid, and the Farmhand becomes Seasoned Cathar, the same permanent.');
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -24,7 +24,7 @@ export {consultationShape} from './consultationShape';
 import {targetedCopyShape,targetedCopySpec} from './targetedCopyShape';
 export {targetedCopyShape,targetedCopySpec} from './targetedCopyShape';
 import {combatPoisonShape, playerCountersOf} from './playerCounters';
-import {withTransformCopyExceptions,canTransform,isFlipCard} from './transform';
+import {withTransformCopyExceptions,canTransform,isFlipCard,isTransformEmblemLine} from './transform';
 import {parseLibrarySelection,librarySelectionShape} from './librarySelectionShape';
 export {librarySelectionShape} from './librarySelectionShape';
 // EDHREC cluster 66 — the card-selection spells' shapes (a leaf).
@@ -737,6 +737,9 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // event carried (engine/eventAmount.js). No event, no number.
     case 'eventAmount':
       return Number.isFinite(eventAmount) && eventAmount >= 0 ? eventAmount : null;
+    // EDHREC cluster 548 — the mana spent to cast the spell the event named (Smoldering Egg).
+    case 'subjectManaSpent':
+      return subject ? Math.max(0, Number(subject.castManaSpent) || 0) : null;
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
     // EDHREC cluster 545 — "the mana value of the exiled card used to craft
@@ -3126,6 +3129,9 @@ const EFFECT_TEMPLATES = [
   { re: new RegExp(`^mill ${COUNT_RE} cards?`, 'i'), build: (m) => ({ kind: 'mill', amount: toCount(m[1]) ?? 1 }) },
   { re: new RegExp(`^target player mills ${COUNT_RE} cards?\\.?$`, 'i'),
     build: m => ({kind:'millPlayer',target:'any player',amount:toCount(m[1])}) },
+  // EDHREC cluster 548 — "Target opponent mills thirteen cards." (Startled Awake).
+  { re: new RegExp(`^target opponent mills ${COUNT_RE} cards?\\.?$`, 'i'),
+    build: m => ({kind:'millPlayer',target:'opponent',amount:toCount(m[1])}) },
   // EDHREC cluster 130 — "Target player mills twice X cards." (Drown in Dreams).
   // EDHREC cluster 229 — "three times X" (Jace, the Perfected Mind's −X).
   { re: /^target player mills (twice|three times) X cards?\.?$/i,
@@ -3839,6 +3845,15 @@ const EFFECT_TEMPLATES = [
     re: /^return this card from your graveyard to (your hand|the battlefield)( tapped)?\.?$/i,
     build: m => ({ kind: 'returnSelfFromGraveyard', destination: /hand/i.test(m[1]) ? 'hand' : 'battlefield', tapped: !!m[2] })
   },
+  // EDHREC cluster 548 — "Return this card from your graveyard to the
+  // battlefield transformed." (Garland, Knight of Cornelia), "Put this card
+  // from your graveyard onto the battlefield transformed." (Startled Awake):
+  // a new object, its back face up — it enters transformed, it does not
+  // transform (CR 701.28).
+  {
+    re: /^(?:return this card from your graveyard to|put this card from your graveyard onto) the battlefield transformed\.?$/i,
+    build: () => ({ kind: 'returnSelfFromGraveyard', destination: 'battlefield', tapped: false, transformed: true })
+  },
   // EDHREC cluster 246 — Auntie's Snitch: "…, if this card is in your
   // graveyard, you may return this card to your hand." The listener is the
   // card in its graveyard (events.js), so the intervening-if is the zone.
@@ -4157,6 +4172,11 @@ const EFFECT_TEMPLATES = [
   {
     re: /^you gain that much life\.?$/i,
     build: () => ({ kind: 'life', amount: 'thatMuch', sign: 1, who: 'you' })
+  },
+  // EDHREC cluster 548 — Cecil, Dark Knight: "you lose that much life" (the damage it dealt).
+  {
+    re: /^you lose that much life\.?$/i,
+    build: () => ({ kind: 'life', amount: 'thatMuch', sign: -1, who: 'you' })
   },
   // EDHREC cluster 141 — Angel of Destiny: the controller and the player the
   // creature hit (the event's defender).
@@ -4679,6 +4699,11 @@ const EFFECT_TEMPLATES = [
     re: /^put that many ([\w+/-]+) counters? on (it|this (?:creature|permanent|artifact|enchantment|land)|each creature you control|target (?:[A-Z][a-z]+ or [A-Z][a-z]+|creature(?: you control)?))\.?$/i,
     build: (m) => ({ kind: 'counter', amount: 'X', xFrom: { kind: 'eventAmount' }, counterType: m[1].toLowerCase(), target: m[2].trim() })
   },
+  // EDHREC cluster 548 — Smoldering Egg: "put a number of ember counters on
+  // this creature equal to the amount of mana spent to cast that spell" — the
+  // cast's own record (a cast that never said how much spent none).
+  { re: /^put a number of ([\w+/-]+) counters on (it|this (?:creature|permanent|artifact|enchantment|land)) equal to the amount of mana spent to cast (?:that spell|it)\.?$/i,
+    build: (m) => ({ kind: 'counter', amount: 'X', xFrom: { kind: 'subjectManaSpent' }, counterType: m[1].toLowerCase(), target: m[2].trim() }) },
   // EDHREC cluster 542 — and on the permanent itself, by its name ("put that
   // many time counters on The Millennium Calendar"); the compiler checks the
   // name against the card.
@@ -6356,6 +6381,10 @@ const EFFECT_TEMPLATES = [
   // of Human Werewolves you control." — the permanents that are both, chosen
   // as it resolves (the TRANSFORM_ANY applier).
   { re: /^(?:then )?transform any number of ([A-Z][a-z]+) ([A-Z][a-z]+?)(?:ves|s) you control\.?$/, build: m => ({ kind: 'transformAnyNumber', subtypes: [m[1], /ves\b/.test(m[0]) ? `${m[2]}f` : m[2]] }) },
+  // EDHREC cluster 548 — "transform Archangel Avacyn at the beginning of the
+  // next upkeep" (and Aang, at the Crossroads): a delayed trigger of the
+  // permanent, whoever's upkeep comes next (engine/delayedDepartures.js).
+  { re: /^transform (.+?) at the beginning of the next upkeep\.?$/i, build: m => ({kind:'transformSelfNextUpkeep',subjectName:m[1]}) },
   { re: /^transform (.+?)\.?$/i, build: m => ({kind:'transformSelf',subjectName:m[1]}) },
   // EDHREC cluster 260 — "convert it" / "convert Starscream": transform (CR 701.28a).
   { re: /^convert (.+?)\.?$/i, build: m => ({kind:'transformSelf',subjectName:m[1]}) },
@@ -6808,8 +6837,11 @@ const EFFECT_TEMPLATES = [
   // turn." (Overprotect). GRANT_TEMP carries both halves in one mutation.
   {
     // EDHREC cluster 248 — "target ATTACKING creature …" (the bloodrush pumps).
-    re: /^target (attacking )?creature( you control)? gets ([+-](?:\d+|X))\s*\/\s*([+-](?:\d+|X)) and gains (.+?) until end of turn\.?$/i,
-    build: (mm) => {
+    // EDHREC cluster 548 — and "up to one target creature …" (Dowsing Device,
+    // Arlinn Kord's +1): the same pump, with no target allowed.
+    re: /^(up to one )?target (attacking )?creature( you control)? gets ([+-](?:\d+|X))\s*\/\s*([+-](?:\d+|X)) and gains (.+?) until end of turn\.?$/i,
+    build: (full) => {
+      const mm = [full[0], ...full.slice(2)];
       const m = [mm[0], mm[2], mm[3], mm[4], mm[5]];
       const parsed = parseKeywordList(m[4]);
       if (!parsed) return { kind: 'unparsed' };
@@ -6826,7 +6858,7 @@ const EFFECT_TEMPLATES = [
         target: `${mm[1] ? 'attacking ' : ''}creature${m[1] || ''}`.trim(),
         power: /X/i.test(m[2]) ? 'X' : Number(m[2]), toughness: /X/i.test(m[3]) ? 'X' : Number(m[3]),
         ...(/X/i.test(m[2]+m[3]) ? {xFrom:{kind:'costX'},powerSign:m[2][0]==='-'?-1:1,toughnessSign:m[3][0]==='-'?-1:1} : {}),
-        keywords: parsed.keywords, protection: parsed.protection
+        keywords: parsed.keywords, protection: parsed.protection, ...(full[1] ? { targetMin: 0 } : {})
       };
     }
   },
@@ -9324,6 +9356,12 @@ const graveyardCountAfterDiscard = (e, effects, idx) => idx > 0 && e.condition?.
   (e.then || []).length > 0 && e.then.every(x => x.kind === 'exileReturnSelf') && !e.otherwise;
 const CAST_STAMP_READS = new Set(['altKeywordPaid', 'emergePaid', 'altCostPaid', 'kicked', 'castFromExile', 'foretold', 'bargained', 'evidenceCollected']);
 
+const BOARD_CONDITION_WORDS = {
+  lifeOverStarting: p => `you have at least ${p.over} life more than your starting life total`,
+  lifeAtMostHalfStarting: () => 'your life total is at most half your starting life total',
+  graveyardColorlessCreature: () => 'a colorless creature card is in your graveyard',
+  typeCountAtLeast: p => `you control ${p.min} or more ${p.type}s`
+};
 export const conditionDescription = (condition) => {
   if (!condition) return 'condition';
   if (condition.kind === 'playerMost') return `that player has strictly more ${condition.metric === 'hand' ? 'cards in hand' : condition.metric} than each other player`;
@@ -9380,6 +9418,10 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'allHandsEmpty') return 'each player has no cards in hand';
   if (condition.kind === 'legendaryCreaturesAtLeast') return `you control ${condition.min} or more legendary creatures`;
   if (condition.kind === 'differentPowersAtLeast') return `you control ${condition.min} or more creatures with different powers`;
+  // EDHREC cluster 548 — the conditions that turn a permanent over.
+  if (condition.kind === 'targetCountersAtLeast') return `that creature has ${condition.min} or more ${condition.counterType} counters`;
+  if (condition.kind === 'targetToughnessAtLeast') return `that creature has toughness ${condition.min} or greater`;
+  if (condition.kind === 'board') return BOARD_CONDITION_WORDS[condition.board]?.(condition.params || {}) || 'its condition';
   return `${condition.min ?? 1}+ ${condition.filter}${condition.another ? ', another' : ''}`;
 };
 
@@ -9452,6 +9494,14 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     const dead = live ? null : seatsOf(state).map(s => (state[zoneKey(s, 'Graveyard')] || []).find(c => c.instanceId === condition.subjectId)).find(Boolean);
     const hit = live ? ((Number(live.damageMarked) || 0) > 0 ? live : null) : dead;
     return !!hit && creatureTypeNames(hit, statics).some(n => n.toLowerCase() === String(condition.type).toLowerCase());
+  }
+  // EDHREC cluster 548 — the ability's target as it is now (Hadana's Climb's
+  // counters, Dormant Grove's toughness): none once it has left.
+  if (condition.kind === 'targetCountersAtLeast' || condition.kind === 'targetToughnessAtLeast') {
+    const hit = state && condition.targetId ? findPermanent(state, condition.targetId)?.card : null;
+    if (!hit || hit.phasedOut) return false;
+    return condition.kind === 'targetCountersAtLeast' ? (Number(normalizeCounters(hit)[condition.counterType]) || 0) >= condition.min
+      : (Number(effectiveStats(state, hit).toughness) || 0) >= condition.min;
   }
   // EDHREC cluster 361 — no counters of a kind on the source, as it is now.
   if (condition.kind === 'sourceNoCounters') {
@@ -9957,7 +10007,11 @@ const parseSentence = (sentence, depth = 0) => {
     // EDHREC cluster 352 — and a count of one creature type, the token the
     // ability just made included (Lord of the Nazgûl's nine Wraiths).
     // EDHREC cluster 380 — and the creature cards in a graveyard after a surveil (Grave Researcher).
-    if (board?.params && ['totalToughness', 'totalPower', 'typeCountAtLeast', 'graveyardCreatures'].includes(board.kind)) {
+    // EDHREC cluster 548 — and the conditions that turn a permanent over once
+    // the instruction before them is done: a life total over the starting one
+    // (Chalice of Life), at or under half of it (Cecil, Dark Knight), and a
+    // colorless creature card among the cards just milled (Grizzled Angler).
+    if (board?.params && ['totalToughness', 'totalPower', 'typeCountAtLeast', 'graveyardCreatures', 'lifeOverStarting', 'lifeAtMostHalfStarting', 'graveyardColorlessCreature'].includes(board.kind)) {
       const effects = parseSentence(board.effect, depth + 1);
       if (effects.length && !effects.some(a => a.kind === 'unparsed'))
         return [{ kind: 'conditional', live: true, condition: { kind: 'board', board: board.kind, params: board.params }, then: effects, raw: sentence }];
@@ -10333,20 +10387,60 @@ const parseSentence = (sentence, depth = 0) => {
   // read live, after the counter this ability just put on it.
   // EDHREC cluster 482 — and "you may remove those counters and transform it"
   // (Primal Amulet): the whole payoff optional, asked only once it is due.
-  { const tally = sentence.match(/^[Tt]hen if (?:there are|it has) (\w+) or more ([\w+/-]+) counters on it, (you may )?remove (?:those counters|them all|all of them)(?:,| and) (.+?)\.?$/);
+  // EDHREC cluster 548 — and the permanent called by its kind ("Then if this
+  // creature has seven or more ember counters on it, remove them and transform
+  // this creature", Smoldering Egg; Heirloom Mirror's "remove them"), and the
+  // untap after the transform ("remove those counters, transform it, then
+  // untap it", Hostile Hostel).
+  { const tally = sentence.match(/^[Tt]hen if (?:there are|it has|this (?:artifact|creature|enchantment|land|permanent) has) (\w+) or more ([\w+/-]+) counters on it, (you may )?remove (?:those counters|them all|all of them|them)(?:,| and) (.+?)\.?$/);
     if (tally && Number.isFinite(toCount(tally[1])) && depth < 6) {
       const then = tally[4].split(/,? and (?=transform|create|that player|you )|, (?=transform|create|that player|you )/i).flatMap(piece =>
-        /^transform (?:it|this (?:artifact|creature|enchantment|land|permanent))$/i.test(piece.trim()) ? [{ kind: 'transformSelf', subjectName: 'it', raw: piece.trim() }] : parseSentence(piece.trim(), depth + 1));
+        /^transform (?:it|this (?:artifact|creature|enchantment|land|permanent))$/i.test(piece.trim()) ? [{ kind: 'transformSelf', subjectName: 'it', raw: piece.trim() }]
+          : /^transform (?:it|this (?:artifact|creature|enchantment|land|permanent)), then untap it$/i.test(piece.trim()) ? [{ kind: 'transformSelf', subjectName: 'it', untap: true, raw: piece.trim() }]
+            : parseSentence(piece.trim(), depth + 1));
       if (then.length && !then.some(a => a.kind === 'unparsed' || (TARGETING_KINDS[a.kind] && a.target)))
         return [{ kind: 'conditional', live: true, condition: { kind: 'selfCountersAtLeast', counterType: tally[2].toLowerCase(), min: toCount(tally[1]) },
           then: [{ kind: 'removeAllOwnCounters', counterType: tally[2].toLowerCase(), raw: 'remove those counters' }, ...then], ...(tally[3] ? { optional: true } : {}), raw: sentence }];
     } }
   // EDHREC cluster 324 — "Then if it has four or more quest counters on it,
   // draw a card." (Waterbender Ascension): read live, after its counter.
-  { const threshold = sentence.match(/^[Tt]hen if it has (\w+) or more ([\w+/-]+) counters on it, (.+?)\.?$/);
+  // EDHREC cluster 548 — and "Then if there are three or more dread counters
+  // on it, transform it" (Grasping Shadows), "Then if this enchantment has
+  // three or more invitation counters on it, transform it" (Wedding
+  // Announcement): the same count, the permanent worded either way.
+  { const threshold = sentence.match(/^[Tt]hen if it has (\w+) or more ([\w+/-]+) counters on it, (.+?)\.?$/) ||
+      sentence.match(/^[Tt]hen if (?:there are|this (?:artifact|creature|enchantment|land|permanent) has) (\w+) or more ([\w+/-]+) counters on it, (transform (?:it|this (?:artifact|creature|enchantment|land|permanent)))\.?$/);
     const then = threshold && Number.isFinite(toCount(threshold[1])) ? parseEffectAtoms(threshold[3]) : [];
     if (then.length && then.every(e => e.kind !== 'unparsed' && !(TARGETING_KINDS[e.kind] && e.target)))
       return [{ kind: 'conditional', live: true, condition: { kind: 'selfCountersAtLeast', counterType: threshold[2].toLowerCase(), min: toCount(threshold[1]) }, then, raw: sentence }]; }
+  // EDHREC cluster 548 — Arlinn Kord's +1, said with the duration first: "Until
+  // end of turn, up to one target creature gets +2/+2 and gains vigilance and
+  // haste" — the pump and grant, read as printed the other way round.
+  { const first = sentence.match(/^until end of turn, ((?:up to one )?target creature(?: you control)? gets [+-]\d+\/[+-]\d+ and gains [a-z, ]+?)\.?$/i);
+    if (first && depth < 6) {
+      const atoms = parseSentence(`${first[1]} until end of turn`, depth + 1);
+      if (atoms.length === 1 && atoms[0].kind === 'targetPumpGrant') return [{ ...atoms[0], raw: sentence }];
+    } }
+  // EDHREC cluster 548 — the creature the ability just put its counter on:
+  // "Then if that creature has three or more +1/+1 counters on it, transform
+  // Hadana's Climb", "Then if that creature has toughness 6 or greater,
+  // transform this enchantment" (Dormant Grove) — the target as it is once
+  // the counter is on it, and only a transform of the source.
+  { const grown = sentence.match(new RegExp(`^then if that creature has (?:${COUNT_RE} or more ([\\w+/-]+) counters on it|toughness (\\d+) or greater), (transform .+?)\\.?$`, 'i'));
+    if (grown && depth < 6) {
+      const then = parseSentence(grown[4], depth + 1), n = grown[3] ? Number(grown[3]) : toCount(grown[1]);
+      if (then.length === 1 && then[0].kind === 'transformSelf' && !then[0].optional && Number.isInteger(n))
+        return [{ kind: 'conditional', live: true, condition: grown[3] ? { kind: 'targetToughnessAtLeast', min: n } : { kind: 'targetCountersAtLeast', counterType: grown[2].toLowerCase(), min: n }, then, raw: sentence }];
+      return [{ kind: 'unparsed', raw: sentence }];
+    } }
+  // EDHREC cluster 548 — Dowsing Device: "Then transform this artifact if you
+  // control four or more artifacts." — the count read as it resolves.
+  { const trailing = sentence.match(/^then (transform (?:this (?:artifact|creature|enchantment|land|permanent)|it)) if you control ([^,.]+?)\.?$/i);
+    const condition = trailing ? parseControlCondition(trailing[2]) : null;
+    if (condition && depth < 6) {
+      const then = parseSentence(trailing[1], depth + 1);
+      if (then.length === 1 && then[0].kind === 'transformSelf') return [{ kind: 'conditional', live: true, condition, then, raw: sentence }];
+    } }
   // EDHREC cluster 182 — Nezahal, Primal Tide: "Exile Nezahal. Return it to
   // the battlefield tapped under its owner's control at the beginning of the
   // next end step." The name must be the card's own (ownGrants checks it).
@@ -10663,6 +10757,18 @@ const parseSentence = (sentence, depth = 0) => {
   // it.": one atom, the untap bound to the same object.
   const transformUntap = sentence.match(/^transform (this (?:land|creature|artifact|permanent|enchantment)|~), then untap it\.?$/i);
   if (transformUntap) return [{ kind: 'transformSelf', subjectName: transformUntap[1], untap: true, raw: sentence }];
+  // EDHREC cluster 548 — and the tap or untap printed before the transform:
+  // "untap it, then transform it" (Foreboding Statue), "untap this creature,
+  // then transform it" (Civilized Scholar), "untap Cecil and transform it"
+  // (Cecil, Dark Knight), "tap this creature, then transform it" (Homicidal
+  // Brute) — one atom, both bound to the same object. A name must be the
+  // card's own (ownGrants).
+  // EDHREC cluster 548 — "unattach Elbrus, then transform it" (Elbrus, the
+  // Binding Blade): the Equipment comes off, then turns over.
+  { const off = sentence.match(/^[Uu]nattach (this Equipment|[A-Z][\w'’-]*(?: [A-Z][\w'’-]*)*), then transform it\.?$/);
+    if (off) return [{ kind: 'unattachSelf', raw: sentence }, { kind: 'transformSelf', subjectName: off[1], raw: sentence }]; }
+  { const turned = sentence.match(/^([Uu]ntap|[Tt]ap) (it|this (?:land|creature|artifact|permanent|enchantment)|[A-Z][\w'’-]*(?: [A-Z][\w'’-]*)*)(?:, then| and) transform (?:it|this (?:land|creature|artifact|permanent|enchantment))\.?$/);
+    if (turned) return [{ kind: 'transformSelf', subjectName: turned[2], before: turned[1].toLowerCase(), raw: sentence }]; }
   // EDHREC cluster 264 — Buster Sword: draw, then a free spell from the hand
   // whose mana value is at most the combat damage (the event's amount).
   if (/^draw a card, then you may cast a spell from your hand with mana value less than or equal to that damage without paying its mana cost\.?$/i.test(sentence))
@@ -10791,6 +10897,15 @@ const parseSentence = (sentence, depth = 0) => {
       ...(/historic/i.test(eachBounce[3] || '') ? { notHistoric: true } : {}),
       ...(cap ? (xFrom ? { toughnessMax: 'X', xFrom } : { toughnessMax: Number(cap) }) : {}), raw: sentence }];
   }
+  // EDHREC cluster 548 — Avacyn, the Purifier: "it deals 3 damage to each
+  // other creature and each opponent" — the sweep and each opponent, dealt
+  // together by the one source.
+  { const both = sentence.match(/^(.+?) deals (\d+) damage to (each (?:other )?creature) and each opponent\.?$/i);
+    if (both && depth < 6) {
+      const sweep = parseSentence(`${both[1]} deals ${both[2]} damage to ${both[3]}`, depth + 1), faces = parseSentence(`${both[1]} deals ${both[2]} damage to each opponent`, depth + 1);
+      if (sweep.length === 1 && sweep[0].kind === 'massDamage' && faces.length === 1 && faces[0].kind === 'damage' && faces[0].target === 'each opponent')
+        return [{ ...sweep[0], raw: sentence }, { ...faces[0], raw: sentence }];
+    } }
   // EDHREC cluster 318 — "each creature and planeswalker your opponents
   // control" (Volcanic Torrent) is the sweep with its planeswalkers, the
   // same side's.
@@ -11034,6 +11149,16 @@ const parseSentence = (sentence, depth = 0) => {
     if (then.length === 1 && then[0].kind === 'flipSelf' && !then[0].optional) return [{ kind: 'conditional', live: true, condition, then, raw: sentence }];
     return [{ kind: 'conditional', condition, then, raw: sentence, ...(then.every(a => a.optional) ? { optional: true } : {}) }];
   }
+  // EDHREC cluster 548 — Wedding Announcement: "If you attacked with two or
+  // more creatures this turn, draw a card." (its "Otherwise, …" folds in as
+  // the other branch): the turn's declared attackers.
+  { const attackedWith = sentence.match(new RegExp(`^if you attacked with ${COUNT_RE} or more creatures this turn,\\s*(.+)$`, 'i'));
+    const n = attackedWith ? toCount(attackedWith[1]) : null;
+    if (attackedWith && Number.isInteger(n) && depth < 6) {
+      const then = parseSentence(attackedWith[2].trim(), depth + 1);
+      if (then.length && !then.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind: 'attackedWithAtLeast', min: n }, then, raw: sentence }];
+      return [{ kind: 'unparsed', raw: sentence }];
+    } }
   // EDHREC cluster 483 — and "if you have seven or more cards in your
   // graveyard" (Search for Azcanta), the same graveyard count.
   const cond = sentence.match(/^(?:[\w'\s]+\s*—\s*)?(?:then\s+)?if (?:you control\s+([^,]+)|there are\s+([^,]+?)\s+in (your|their|an opponent's) graveyard|you have\s+([^,]+?)\s+in your graveyard),\s*(.+)$/i);
@@ -14943,7 +15068,8 @@ const LOYALTY_RE = /^([+−-]?(?:\d+|X)):\s*(.+)$/s;
 // it is what keeps "Choose one —" mode lists and bullet chapters from being
 // eaten, because neither is followed by a trigger word.
 // EDHREC cluster 282 — and a number may lead it ("10,000 Needles —", Jumbo Cactuar).
-const ABILITY_WORD_RE = /^(?:•\s*)?(?:[A-Z][A-Za-z'’-]*|\d[\d,]*)(?: [A-Z]?[a-z'’-]+){0,4}!?\s+—\s+(?=(?:when|whenever|at the beginning)\b)/i;
+// EDHREC cluster 548 — or end it ("Descend 8 —", The Everflowing Well).
+const ABILITY_WORD_RE = /^(?:•\s*)?(?:[A-Z][A-Za-z'’-]*|\d[\d,]*)(?: [A-Z]?[a-z'’-]+){0,4}(?: \d+)?!?\s+—\s+(?=(?:when|whenever|at the beginning)\b)/i;
 
 const stripAbilityWord = (clause) => clause.replace(ABILITY_WORD_RE, '');
 
@@ -15037,6 +15163,8 @@ const activationConditionBody = (text) => {
     ?? (() => { const none = t.match(/^(?:it|this (?:land|artifact|creature|enchantment|permanent)) has no ([\w+/-]+) counters on it$/i);
       return none ? { kind: 'sourceCountersAtMost', counterType: none[1].toLowerCase(), max: 0 } : undefined; })()
     ?? count(`^you have ${COUNT_RE} or more cards in hand$`, n => ({ kind: 'handAtLeast', min: n }))
+    // EDHREC cluster 548 — coven (Ambitious Farmhand): "you control three or more creatures with different powers".
+    ?? count(`^you control ${COUNT_RE} or more creatures with different powers$`, n => ({ kind: 'differentPowersAtLeast', min: n }))
     ?? null;
 };
 
@@ -15550,6 +15678,10 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   // EDHREC cluster 241 — a control Aura's "You control enchanted …": a
   // layer-2 static applied by the SBA sweep (engine/controlAuras.js).
   if(isControlAuraLine(clause))return {...base,kind:'static',property:'controlAura',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 548 — "As this creature transforms into …, you get an
+  // emblem with "…"": applied by the TRANSFORM applier as the permanent turns
+  // to that face (engine/transform.js transformEmblemOf).
+  if(isTransformEmblemLine(clause))return {...base,kind:'static',property:'transformEmblem',costs:[],effects:[],confidence:'exact'};
   if(selfCostClauseServed(clause))return {...base,kind:'property',property:'selfCostReduction',costs:[],effects:[],confidence:'exact'};
   if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause)||BEFORE_COMBAT_DAMAGE_TIMING.test(clause)||OPPONENT_LOST_LIFE_CAST.test(clause)||DECLARE_BLOCKERS_CAST_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
@@ -16402,7 +16534,8 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       // Elementals, Pantlaza's Dinosaurs).
       ...(entrySelfOrTypeOf(split?.trigger, card) ? {entrySelfOrType:entrySelfOrTypeOf(split?.trigger, card)} : {}),
       ...(entrySelfOrTypeAnyOf(split?.trigger, card) ? {entrySelfOrTypeAny:entrySelfOrTypeAnyOf(split?.trigger, card)} : {}),
-      ...(/^whenever this creature or another artifact you control enters$/i.test(split?.trigger || '') ? {entrySelfOrCardType:'artifact'} : {}),
+      // EDHREC cluster 548 — and an artifact that says "this artifact" (Dowsing Device).
+      ...(/^whenever this (?:creature|artifact) or another artifact you control enters$/i.test(split?.trigger || '') ? {entrySelfOrCardType:'artifact'} : {}),
       // EDHREC cluster 414 — Fecund Greenshell: "or another creature you control with toughness greater than its power".
       ...(/^whenever this creature or another creature you control with toughness greater than its power enters$/i.test(split?.trigger || '') ? {entrySelfOrCardType:'creature',entryToughnessOverPower:true} : {}),
       ...(/^whenever this creature or another creature enters from your graveyard$/i.test(split?.trigger || '') ? { entersFromGraveyard: 'selfOrAnother' } : {}),
@@ -17684,13 +17817,17 @@ const compilePrintedAbilities = (card) => {
       const invalidSelf=(e.kind==='sacrificeSelf'&&e.subjectName&&!selfNamed(e.subjectName,e.kind)) ||
         // EDHREC cluster 507 — and an animation by name must name this card (Nogi).
         (e.kind==='animateSelf'&&e.subjectName&&!selfNamed(e.subjectName,e.kind)) ||
-        ['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf','delayedBounceSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
+        ['grantSelfActivated','transformSelf','transformSelfNextUpkeep','landThresholdTokenCopy','exileReturnSelf','delayedBounceSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
         // EDHREC cluster 546 — a flip names this card, and only a flip card flips.
         e.kind==='flipSelf'&&(!isFlipCard(card)||!namesCard(e.subjectName,card)) ||
         // …and a creature that becomes prepared by name is this prepare card.
         e.kind==='becomePrepared'&&!!e.subjectName&&(!isPrepareCard(card)||!namesCard(e.subjectName,card)) ||
         // …and its combat watch follows the one creature the ability targets.
         e.kind==='prepareOnCombatHit'&&(!isPrepareCard(card)||a.kind!=='triggered'||a.effects.length!==2||a.effects[0].kind!=='targetGrant'||a.effects[0].target!=='creature') ||
+        // EDHREC cluster 548 — and a transform behind a condition read live
+        // ("Then if that creature has three or more +1/+1 counters on it,
+        // transform Hadana's Climb"): the name is this card's, or it is unread.
+        (e.kind==='conditional'&&e.live&&(e.then||[]).some(t=>t.kind==='transformSelf'&&!selfNamed(t.subjectName,t.kind))) ||
         // EDHREC cluster 182 — "Exile Nezahal": only the card's own name.
         e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
         // EDHREC cluster 381 — The Millennium Calendar's own time counters, by its name only.
@@ -21371,7 +21508,10 @@ export const soleAnyTargetDamage = (ability) => {
   const riders = effects.slice(1);
   // EDHREC cluster 158 — and, on a trigger, "and you draw a card" / "you
   // gain N life" (Sword of Fire and Ice): riders that follow any target.
-  const plainRider = e => e.kind === 'amass' || (ability?.kind === 'triggered' &&
+  // EDHREC cluster 548 — and, on a planeswalker's or a permanent's own
+  // ability, the transform that follows the damage ("Arlinn deals 3 damage to
+  // any target. Transform Arlinn."): no decision, it rides wherever the damage goes.
+  const plainRider = e => e.kind === 'amass' || (['loyalty', 'activated'].includes(ability?.kind) && e.kind === 'transformSelf' && !e.optional && !e.offer) || (ability?.kind === 'triggered' &&
     ((e.kind === 'draw' && (!e.who || e.who === 'you') && Number.isFinite(e.amount)) ||
      (e.kind === 'life' && (!e.who || e.who === 'you') && Number.isFinite(e.amount) && e.amount > 0) ||
      // EDHREC cluster 294 — a reflexive payoff's riders: Ziatora's three
@@ -23177,7 +23317,9 @@ export const toMutations = (ability, ctx = {}) => {
           const thenMuts = toMutations({ effects: e.then || [] }, ctx);
           const condition = e.condition.kind === 'playerMost' ? { ...e.condition, defender: ctx.defender ?? ctx.damaged ?? null }
             // EDHREC cluster 495 — which creature was dealt the damage: the event's.
-            : e.condition.kind === 'dealtDamageThisWayType' ? { ...e.condition, subjectId: ctx.subject?.instanceId ?? null } : e.condition;
+            : e.condition.kind === 'dealtDamageThisWayType' ? { ...e.condition, subjectId: ctx.subject?.instanceId ?? null }
+            // EDHREC cluster 548 — which creature the counter went on: the ability's target.
+            : ['targetCountersAtLeast', 'targetToughnessAtLeast'].includes(e.condition.kind) ? { ...e.condition, targetId: targetId ?? null } : e.condition;
           // EDHREC cluster 546 — "Then if that player has no cards in hand"
           // (Nezumi Shortfang): the seat the discard before it named, read
           // once that discard is chosen (mutations.js parks `afterDiscardOf`).
@@ -23839,6 +23981,17 @@ export const toMutations = (ability, ctx = {}) => {
         if (sourceCard?.instanceId && namesCard(e.subjectName, sourceCard)) out.push({ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { controller, cardId: sourceCard.instanceId,
           enteredAt: sourceCard.enteredAt ?? null, action: 'hand', sourceName: sourceCard.name } });
         break;
+      // EDHREC cluster 548 — "transform it at the beginning of the next upkeep":
+      // the permanent as it is now, and only if it has not transformed since
+      // (CR 701.28g: `count`, read as the delayed trigger is created).
+      case 'transformSelfNextUpkeep': {
+        if (!sourceCard?.instanceId) break;
+        const found = state ? findPermanent(state, sourceCard.instanceId)?.card : null;
+        const live = found && (found.enteredAt ?? null) === (sourceCard.enteredAt ?? null) ? found : sourceCard;
+        out.push({ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { controller, cardId: sourceCard.instanceId,
+          enteredAt: sourceCard.enteredAt ?? null, count: live.transformCount || 0, action: 'transform', at: 'upkeep', anyUpkeep: true, sourceName: sourceCard.name } });
+        break;
+      }
       case 'removeAllOwnCounters':
         if (sourceCard?.instanceId) out.push({ type: 'REMOVE_COUNTER', cardId: sourceCard.instanceId, counterType: e.counterType, amount: 'all' });
         break;
@@ -24639,8 +24792,11 @@ export const toMutations = (ability, ctx = {}) => {
       case 'returnSelfFromGraveyard': {
         const source = (state?.[zoneKey(controller, 'Graveyard')] || [])
           .find(c => c.instanceId === ctx.sourceCard?.instanceId);
+        // EDHREC cluster 548 — "… to the battlefield transformed": only a
+        // double-faced card has a back face to enter as.
+        if (source && e.transformed && !canTransform(source)) break;
         if (source) out.push({ type: 'MOVE_CARD', cardId: source.instanceId, to: e.destination,
-          controller, ...(e.tapped ? { tapped: true } : {}) });
+          controller, ...(e.tapped ? { tapped: true } : {}), ...(e.transformed ? { transformed: true } : {}) });
         break;
       }
 
@@ -27410,6 +27566,8 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'transformSelf':
         // EDHREC cluster 483 — an offered transform asks as it applies (Search for Azcanta).
+        // EDHREC cluster 548 — "untap it, then transform it" / "tap this creature, then transform it": the tap or untap first, the same object.
+        if(e.before&&sourceCard?.instanceId)out.push({type:'TAP_UNTAP_CARD',cardId:sourceCard.instanceId,tapped:e.before==='tap',enteredAt:sourceCard.enteredAt??null});
         if(sourceCard?.instanceId)out.push({type:'TRANSFORM',cardId:sourceCard.instanceId,enteredAt:sourceCard.enteredAt??null,count:sourceCard.transformCount||0,...(e.offer?{optional:true}:{})});
         // EDHREC cluster 136 — Westvale's untap, for the same object only.
         if(e.untap&&sourceCard?.instanceId)out.push({type:'TAP_UNTAP_CARD',cardId:sourceCard.instanceId,tapped:false,enteredAt:sourceCard.enteredAt??null});

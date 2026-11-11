@@ -45,6 +45,23 @@ export const transformPermanent = (card,expected={}) => {
   return {...transformFace(card,card.transformFaceIndex === 1 ? 0 : 1),transformCount:(card.transformCount || 0)+1};
 };
 
+// EDHREC cluster 548 — "As this creature transforms into Sephiroth,
+// One-Winged Angel, you get an emblem with "…"": what happens as the
+// permanent turns to the face that prints it (no trigger, nothing on the
+// stack). Read on the face now showing, and only when it names that face;
+// returns the emblem sentence ("you get an emblem with "…"") or null.
+const AS_TRANSFORMS = /^(?:[^—\n]{1,40}\s+—\s+)?as this (?:creature|permanent|artifact|enchantment|land) transforms into (.+?), (you get an emblem with ["“].+["”])\.?$/i;
+export const isTransformEmblemLine = line => AS_TRANSFORMS.test(String(line || '').trim());
+export const transformEmblemOf = card => {
+  if (!canTransform(card)) return null;
+  const shown = String(card.transformFaceIndex === 1 ? card.name : String(card.name || '').split(' // ')[0]).trim().toLowerCase();
+  for (const line of String(card.rulesText || '').split('\n')) {
+    const m = AS_TRANSFORMS.exec(line.trim());
+    if (m && m[1].trim().toLowerCase() === shown) return m[2];
+  }
+  return null;
+};
+
 export const restoreTransformFront = card => {
   if (!card?.transformFront) return card;
   const next={...card};

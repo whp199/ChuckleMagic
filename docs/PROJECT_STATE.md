@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.94.0: cluster 548 — Transforming in place
+(2026-11-11).** [The milestone](milestones/edhrec-transformers-548.md):
+Thirty-five double-faced permanents now turn over in place when their printed
+condition is met — a count, an offer, a payment, coven, a loyalty ability or
+the next upkeep — and their back faces then play, Sephiroth giving his emblem
+as he transforms. Top 3,000 5,734 → 5,738 served rows (2,901 executable,
+unchanged); top 5,000 9,433 → 9,437 served rows (4,641 executable, unchanged).
+19,510 passing tests plus one expected failure across 1,110 files; the browser
+drive and a four-seat Practice game (210 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: release 0.95.0.
+
 **Development checkpoint after 0.94.0: cluster 547 — Gone, and back with the
 other face up (2026-11-11).**
 [The milestone](milestones/edhrec-returns-547.md): Twenty-three double-faced

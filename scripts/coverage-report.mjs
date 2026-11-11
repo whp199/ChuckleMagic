@@ -1352,6 +1352,14 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     if (isKeywordLine(a.raw)) return { text, served: true, by: 'keywords' };
     // EDHREC cluster 241 — a control Aura's static, applied by the SBA sweep.
     if (engine.controlAuras?.isControlAuraLine?.(a.raw)) return { text, served: true, by: 'controlAura' };
+    // EDHREC cluster 548 — "As this creature transforms into …, you get an
+    // emblem with "…"": the TRANSFORM applier gives the emblem as the permanent
+    // turns to the face that prints it; served when the quote is one the
+    // engine reads (quotedEmblemServed) and the line names that face.
+    if (engine.transform?.isTransformEmblemLine?.(a.raw)) {
+      const grant = engine.quotedEmblem?.quotedEmblemGrant?.(engine.transform.transformEmblemOf(clauseCard(a)));
+      return grant?.who === 'you' && A.quotedEmblemServed?.(grant.text) ? { text, served: true, by: 'emblem' } : { text, served: false, by: null };
+    }
     if (engine.targeting?.protectionClauseServed(clauseCard(a))) return { text, served: true, by: 'protection' };
     if (engine.targeting?.wardClauseServed(clauseCard(a))) return { text, served: true, by: 'ward payment' };
     if(A.graveyardGrantOf?.(a.raw))return {text,served:true,by:'graveyard casting grant'};
@@ -1780,7 +1788,9 @@ export const classifyPerAbility = (card, engine) => {
   // (Loyal Cathar's death, Biolume Egg's sacrifice).
   // …or its exile at end of combat and return (Conqueror's Galleon).
   // …or the delayed return its own fight sets up for the turn (Golden Guardian).
-  const transformsSelf=e=>e?.kind==='transformSelf'||(['returnDepartedSelf','exileReturnSelf','returnSubjectNextEndStep','exileReturnSelfEndCombat'].includes(e?.kind)&&e.transformed)||(e?.kind==='fight'&&e.diesReturnTransformed)||e?.kind==='returnSelfTransformedAttached'||e?.kind==='returnHostThenSelfTransformed'||e?.kind==='craft'||
+  // EDHREC cluster 548 — or at the beginning of the next upkeep (Archangel Avacyn).
+  // …or returned from the graveyard with its back face up (Garland, Knight of Cornelia).
+  const transformsSelf=e=>e?.kind==='transformSelf'||e?.kind==='transformSelfNextUpkeep'||(e?.kind==='returnSelfFromGraveyard'&&e.transformed)||(['returnDepartedSelf','exileReturnSelf','returnSubjectNextEndStep','exileReturnSelfEndCombat'].includes(e?.kind)&&e.transformed)||(e?.kind==='fight'&&e.diesReturnTransformed)||e?.kind==='returnSelfTransformedAttached'||e?.kind==='returnHostThenSelfTransformed'||e?.kind==='craft'||
     (['ifYouDo','conditional'].includes(e?.kind)&&(e.then||[]).some(transformsSelf));
   const fronts=abilitiesOf(card,engine);
   // EDHREC cluster 547 — or a spell that puts itself onto the battlefield
@@ -1790,8 +1800,11 @@ export const classifyPerAbility = (card, engine) => {
     fronts.some((a,k)=>a.keyword==='flashback'&&front.rows[k]?.served);
   // EDHREC cluster 222 — or cast from the graveyard as the back face (disturb).
   // EDHREC cluster 546 — or a mode of a front triggered ability (Henrika Domnathi's "Transform Henrika.").
+  // EDHREC cluster 548 — a loyalty ability transforms its planeswalker too
+  // (Arlinn Kord's 0), and so does the Nth resolution of a trigger in a turn
+  // (Sephiroth, Fabled SOLDIER's fourth), which the trigger's own row measures.
   const reachesBack=!!engine.transform?.canTransform(card)&&(graveyardTurnover||fronts.some((a,k)=>
-    ['activated','triggered'].includes(a.kind)&&((a.effects||[]).some(transformsSelf)||(a.modes||[]).some(mode=>(mode.effects||[]).some(transformsSelf)))&&front.rows[k]?.served)||!!engine.disturb?.disturbCostText?.(card)||
+    ['activated','triggered','loyalty'].includes(a.kind)&&([...(a.effects||[]),...(a.nthResolution||[]).flatMap(n=>n.effects||[])].some(transformsSelf)||(a.modes||[]).some(mode=>(mode.effects||[]).some(transformsSelf)))&&front.rows[k]?.served)||!!engine.disturb?.disturbCostText?.(card)||
     // EDHREC cluster 260 — or cast from the hand converted (More Than Meets the Eye).
     !!engine.convert?.mtmteCostOf?.(card)||
     // EDHREC cluster 534 — or turned over as day becomes night (daybound).

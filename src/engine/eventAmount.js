@@ -38,6 +38,8 @@ export const attackDeclarationOf = (trigger) => {
   // EDHREC cluster 239 — "create that many" (Rabble Rousing): every creature declared.
   // EDHREC cluster 444 — "When …" too (Legion's Landing).
   if ((m = t.match(/^when(?:ever)? you attack with (one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more creatures$/i))) return { who: 'you', min: countOf(m[1]), counts: true };
+  // EDHREC cluster 548 — "When you attack with exactly two creatures" (Alluring Suitor): that many declared, no more.
+  if ((m = t.match(/^when(?:ever)? you attack with exactly (one|two|three|four|five|six|seven|eight|nine|ten|\d+) creatures?$/i))) return { who: 'you', min: countOf(m[1]), max: countOf(m[1]) };
   // EDHREC cluster 333 — battalion: "Whenever this creature and at least two
   // other creatures attack" (Legion Loyalist): it among the declared, and N more.
   if ((m = t.match(/^whenever this creature and at least (one|two|three|four|five|six|seven|eight|nine|ten|\d+) other creatures? attack$/i))) return { who: 'you', min: countOf(m[1]) + 1, withSelf: true };

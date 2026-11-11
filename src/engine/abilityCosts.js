@@ -561,6 +561,13 @@ export const activationConditionHolds = (condition, state, side, source = null) 
     const most = Math.max(0, ...names.values());
     return most >= condition.min ? ok : no(`Activate only if you control ${condition.min} or more lands with the same name (the most is ${most}).`);
   }
+  // EDHREC cluster 548 — coven (Ambitious Farmhand): the different powers among its controller's creatures, statics applied.
+  if (condition.kind === 'differentPowersAtLeast') {
+    const statics = computeStatics(state);
+    const n = new Set((state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
+      .map(c => effectiveStats(state, c).power)).size;
+    return n >= condition.min ? ok : no(`Activate only if you control ${condition.min} or more creatures with different powers (you control ${n}).`);
+  }
   if (condition.kind === 'handAtLeast') {
     const n = (state?.[zoneKey(asSeat(side, 'ai'), 'Hand')] || []).length;
     return n >= condition.min ? ok : no(`Activate only if you have ${condition.min} or more cards in your hand (you have ${n}).`);

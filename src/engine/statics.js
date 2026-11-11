@@ -4310,7 +4310,9 @@ export const selfCountBoostServed = (sentence, card = null) => !!selfCountBoostO
  * baked in at parse time: "Elves" and "Zombies" have no naive singular rule.
  */
 const countFilterMatches = (card, word, statics = null) => {
-  if (/^permanents?$/i.test(word)) return true; // typeLines never say "permanent"
+  // typeLines never say "permanent". EDHREC cluster 548 — but a "permanent
+  // card" in a graveyard is never an instant or a sorcery (Neo Exdeath's power).
+  if (/^permanents?$/i.test(word)) return !/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '');
   // EDHREC cluster 137 — a token copy carries the copied type line, so
   // "tokens" is the token flag, never a type-line word.
   if (/^tokens?$/i.test(word)) return !!card?.isToken;

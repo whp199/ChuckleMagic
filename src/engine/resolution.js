@@ -3190,6 +3190,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         `[Delayed] "${live.name}" is exiled at end of combat, then returns transformed.`]},
         [{type:'EXILE_RETURN_SELF',cardId:live.instanceId,enteredAt:live.enteredAt??null,transformed:true,...(record.underYourControl?{controller}:{})}],controller,ctx)};
     }
+    // EDHREC cluster 548 — "transform it at the beginning of the next upkeep"
+    // (Archangel Avacyn; Aang, at the Crossroads): the same object, and only
+    // if it has not transformed since the trigger was created (CR 701.28g).
+    if(record.action==='transform'){
+      const hit=findPermanent(state,record.cardId),live=hit&&(hit.card.enteredAt??null)===(record.enteredAt??null)&&!hit.card.phasedOut?hit.card:null;
+      if(!live||(live.transformCount||0)!==(record.count||0))return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+        `[Delayed] "${record.sourceName}" ${live?'has transformed since':'is no longer on the battlefield'} — it does not transform.`]},[],controller,ctx)};
+      return {handled:true,state:applyMutations(popStack(state),[{type:'TRANSFORM',cardId:live.instanceId,enteredAt:record.enteredAt??null,count:record.count||0}],controller,ctx)};
+    }
     // EDHREC cluster 382 — Berserk: the same creature, destroyed if it attacked this turn.
     if(record.action==='destroyIfAttacked'){
       const hit=findPermanent(state,record.cardId),live=hit&&(hit.card.enteredAt??null)===(record.enteredAt??null)&&!hit.card.phasedOut?hit.card:null;
@@ -4444,10 +4453,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           if (pick) { targetId = pick.instanceId; break; }
         }
       }
-      if (!targetId && legalTargetsForSpec(state, spec, original, controller).length === 0) {
+      // EDHREC cluster 548 — "up to one target" with nothing to target still
+      // resolves its other instructions (Dowsing Device's transform): no
+      // target is chosen, and nobody is asked for one.
+      const noneLegal = !targetId && legalTargetsForSpec(state, spec, original, controller).length === 0;
+      const restResolves = noneLegal && spec.min === 0 && (targetedAbility.effects || []).length > 1;
+      if (noneLegal && !restResolves) {
         return declineWith(`[Trigger] "${original.name}": no legal target remains.`);
       }
-      if (!targetId && seatIsHuman(state, controller) && !ctx.skipTargeting) {
+      if (!targetId && !restResolves && seatIsHuman(state, controller) && !ctx.skipTargeting) {
         // The Tabletop ask-flow owns the question — it enters click-to-target
         // and re-resolves with targetCardId on the item (Esc arrives here as
         // ctx.skipTargeting, which for an optional target means declined).
@@ -4466,6 +4480,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const popped = popStack(state);
         const line = targetId
           ? `[Trigger] "${original.name}": ${targetedAbility.effectText || targetedAbility.raw}`
+          : restResolves ? `[Trigger] "${original.name}": no legal target — ${targetedAbility.effectText || targetedAbility.raw}`
           : `[Trigger] "${original.name}": no target chosen — the optional effect is declined.`;
         const next = applyMutations(
           { ...popped, logHistory: [...popped.logHistory, line] },
@@ -6575,13 +6590,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // Before this, the atom emitted nothing (its `if (!targetId) break;`) and
     // the ability fell through to the enactor — so in Practice Mode Shivan
     // Hellkite's ability spent mana and did nothing at all.
-    const activatedAny = soleAnyTargetDamage({ effects: atoms });
+    const activatedAny = soleAnyTargetDamage({ effects: atoms, kind: card.ability?.kind });
     const activatedAmount = anyTargetDamageAmount(activatedAny, state, controller, item);
     if (activatedAny && activatedAmount > 0) {
       const source = card.originalCard || card;
+      // EDHREC cluster 548 — what follows the damage wherever it goes (Arlinn,
+      // Embraced by the Moon's transform) rides every option.
+      const riders = activatedAny.riders?.length ? toMutations({ effects: activatedAny.riders }, { controller, sourceCard: source, state, costPaid: item.costPaid || null }) : [];
       const options = anyTargetDamageOptions(state, {
         source, controller, amount: activatedAmount
-      });
+      }).map(o => (riders.length ? { ...o, muts: [...o.muts, ...riders] } : o));
       if (seatIsHuman(state, controller)) {
         return {
           handled: true,

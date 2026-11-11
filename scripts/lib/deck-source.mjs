@@ -377,6 +377,8 @@ export const loadEngine = async () => {
     // EDHREC cluster 129 — adventure faces and modal back faces.
     castFaces: await server.ssrLoadModule('/src/engine/castFaces.js'),
     transform: await server.ssrLoadModule('/src/engine/transform.js'),
+    // EDHREC cluster 548 — the emblem a permanent gives as it transforms.
+    quotedEmblem: await server.ssrLoadModule('/src/engine/quotedEmblem.js'),
     dayNight: await server.ssrLoadModule('/src/engine/dayNight.js'),
     disturb: await server.ssrLoadModule('/src/engine/disturb.js'),
     // EDHREC cluster 544 — a Siege's back face is cast transformed when the battle is defeated.

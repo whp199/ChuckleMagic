@@ -82,7 +82,7 @@ import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, inlineRefused, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds , combatBatchQualifierHolds, LEGENDARY_CAST_RE } from './abilityTriggers';
+import { compiledTriggerMutations, inlineRefused, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds , combatBatchQualifierHolds, LEGENDARY_CAST_RE, diedOfExcludedType } from './abilityTriggers';
 import { CREATURE_TYPES } from './creatureTypeEffects';
 import { cardColors } from './colors';
 import { extortTriggersFor } from './extort';
@@ -518,8 +518,11 @@ const observesLeavesBattlefield = (listener, listenerController, event, state) =
   if(matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(departureReturnShape))return true;
   if(compileAbilities(listener).some(a=>counterStorageShape(a)?.kind==='storeDepartedCounters'))return matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(a=>counterStorageShape(a)?.kind==='storeDepartedCounters');
   const text = withoutEmblemQuotes(listener.rulesText);
+  // EDHREC cluster 548 — and "When another creature you control leaves the
+  // battlefield" (Aang, at the Crossroads): another permanent's departure,
+  // said with "When".
   const line = (text.split('\n')
-    .find(l => /\bwhenever\b[^\n.]{0,80}?\bleaves the battlefield\b/i.test(l)) || '');
+    .find(l => /\b(?:whenever|when another)\b[^\n.]{0,80}?\bleaves the battlefield\b/i.test(l)) || '');
   if (!line) return false;
   const condition = (line.split(',')[0] || '').toLowerCase();
   const sameSide = event.controller === listenerController;
@@ -631,6 +634,9 @@ const observesDies = (listener, listenerController, event, state) => {
   // the type gate read the same or less, never more.
   const whenAt = line.search(/\bwhen(?:ever)?\b/i);
   const condition = ((whenAt >= 0 ? line.slice(whenAt) : line).split(',')[0] || clause).toLowerCase();
+  // EDHREC cluster 548 — "a non-Angel creature you control dies" (Archangel
+  // Avacyn): never a creature of the excluded type, as it last existed.
+  if (diedOfExcludedType(condition, event.subject)) return false;
   // 0.7.6 V2 — a HOST-bound observer ("whenever EQUIPPED creature dies" —
   // Skullclamp) watches the permanent this listener is attached to and
   // nothing else. Reported live: it drew two cards for every creature that
@@ -959,10 +965,12 @@ const combatDamageWatches = (listener, subject, sameSide) => {
     // listener has no host and watches nothing (the 'host' scope rule). Mask
     // of Memory's draw was unreachable before this — the bus refused the
     // clause outright.
-    if (/^whenever (?:equipped|enchanted) (?:creature|permanent) /.test(c)) {
+    // EDHREC cluster 548 — and "When equipped creature deals combat damage to
+    // a player" (Elbrus, the Binding Blade), the one-shot wording.
+    if (/^when(?:ever)? (?:equipped|enchanted) (?:creature|permanent) /.test(c)) {
       return !!listener?.attachedTo && !!subject && subject.instanceId === listener.attachedTo;
     }
-    if (/^whenever equipped |^whenever enchanted /.test(c)) return false;
+    if (/^when(?:ever)? equipped |^when(?:ever)? enchanted /.test(c)) return false;
 
     // "another" excludes the listener; anything else includes it.
     if (/\banother\b/.test(c) && isSelf) return false;
@@ -1865,9 +1873,10 @@ export const EVENT_CATALOG = {
   },
   sacrificed: {
     mode:'observed',forceStack:true,checkSubject:true,
-    patterns:[/whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)/i,/whenever you create or sacrifice a token/i,/whenever an opponent sacrifices a nontoken permanent or discards a permanent card/i],
-    // EDHREC cluster 547 — and "When you sacrifice this creature" (Biolume Egg).
-    selfMatches:(card,event)=>!event ? /whenever (?:you|a player|an opponent) sacrifices?|whenever you create or sacrifice|when you sacrifice this creature/i.test(card.rulesText||'')
+    // EDHREC cluster 548 — and "When you sacrifice a Clue" (Daring Sleuth).
+    patterns:[/whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)/i,/whenever you create or sacrifice a token/i,/whenever an opponent sacrifices a nontoken permanent or discards a permanent card/i,/when you sacrifice (?:a|an) (?:Clue|Food|Treasure|Blood)\b/i],
+    // EDHREC cluster 547 — and "When you sacrifice this creature" (Biolume Egg), which the same "when you sacrifice" matches.
+    selfMatches:(card,event)=>!event ? /when(?:ever)? (?:you|a player|an opponent) sacrifices?|whenever you create or sacrifice/i.test(card.rulesText||'')
       : matchTriggeredAbilities(card,'sacrificed',{controller:event.controller,subjectController:event.controller,subject:card}).length>0,
     observes:(card,controller,event)=>matchTriggeredAbilities(card,'sacrificed',{controller,subjectController:event?.controller,subject:event?.subject}).length>0,
     idSuffix:'_sacrificed',stackName:card=>`${card.name} Sacrifice Trigger`,fallbackRules:card=>card.rulesText,
@@ -1875,11 +1884,13 @@ export const EVENT_CATALOG = {
   },
   tokenCreated: {
     mode:'observed',forceStack:true,checkSubject:true,
-    patterns:[/whenever you create(?: or sacrifice)? a token/i,/whenever you create one or more creature tokens/i],
-    selfMatches:(card,event)=>!event ? /whenever you create(?: or sacrifice)? a token/i.test(card.rulesText||'')
+    // EDHREC cluster 548 — and a token of one subtype ("Whenever you create a Blood token", Voldaren Bloodcaster).
+    patterns:[/whenever you create(?: or sacrifice)? a token/i,/whenever you create one or more creature tokens/i,/whenever you create (?:a|an) (?:Clue|Food|Treasure|Blood) token/i],
+    selfMatches:(card,event)=>!event ? /whenever you create(?: or sacrifice)? (?:a|an) (?:(?:Clue|Food|Treasure|Blood) )?token/i.test(card.rulesText||'')
       : matchTriggeredAbilities(card,'tokenCreated',{controller:event.controller,subjectController:event.controller,subject:card,...(event.payload||{})}).length>0,
     // EDHREC cluster 378 — with the payload (the batch's first creature token).
-    observes:(card,controller,event)=>matchTriggeredAbilities(card,'tokenCreated',{controller,subjectController:event?.controller,subject:event?.subject,...(event?.payload||{})}).length>0,
+    // EDHREC cluster 548 — and the board, for an intervening "if" that counts it (Voldaren Bloodcaster's five Blood tokens).
+    observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'tokenCreated',{state,controller,subjectController:event?.controller,subject:event?.subject,...(event?.payload||{})}).length>0,
     idSuffix:'_token_created',stackName:card=>`${card.name} Creation Trigger`,fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} trigger(s) after a token is created.`
   },
@@ -2119,10 +2130,13 @@ export const EVENT_CATALOG = {
   transformed: {
     mode: 'observed', forceStack: true, checkSubject: true,
     selfMatches: (card, event, state) => !!event && matchTriggeredAbilities(card, 'transformed', { controller: event.controller, subjectController: event.controller, subject: event.subject || card, state, ...event.payload }).length > 0,
-    observes: () => false,
+    // EDHREC cluster 548 — and the Equipment on it ("When equipped creature
+    // transforms", Neglected Heirloom).
+    observes: (card, side, event, state) => !!event?.subject && card.attachedTo === event.subject.instanceId &&
+      matchTriggeredAbilities(card, 'transformed', { controller: side, subjectController: event.controller, subject: event.subject, state, ...event.payload }).length > 0,
     // The permanent's own transform only: "Whenever a permanent you control
     // transforms into a Phyrexian" (Norn's Inquisitor) is not delivered.
-    patterns: [/\bwhen(?:ever)? this creature (?:enters or )?transforms into\b/i],
+    patterns: [/\bwhen(?:ever)? this (?:creature|land|artifact|enchantment|permanent) (?:enters or )?transforms into\b/i, /\bwhen(?:ever)? equipped creature transforms\b/i],
     idSuffix: '_transform_trigger', stackName: card => `${card.name} Transform Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] "${event.subject?.name}" transforms — ${names.join(', ')} trigger(s) go on the Stack.`
@@ -2252,7 +2266,7 @@ export const EVENT_CATALOG = {
         (/^when this (?:creature|permanent|enchantment|artifact|token) leaves the battlefield$/i.test(String(a.trigger || '')) &&
           (a.effects || []).length > 0 && a.effects.every(e => e.kind !== 'unparsed'))),
     observes: observesLeavesBattlefield,
-    patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i],
+    patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i, /when another [^\n.]{0,80}?leaves the battlefield/i],
     idSuffix: '_leaves_trigger',
     stackName: (card) => `${card.name} Leaves Trigger`,
     fallbackRules: (card, event) =>
@@ -2871,13 +2885,20 @@ const commandZoneListeners = (state, side) => commandersInZone(state[zoneKey(sid
 // dayNight.js reports it, and the TRANSFORM applier its own transform): one
 // `transformed` event per permanent that turned over and listens for it,
 // then one `dayNightChanged` event when day became night or night became day.
-const TRANSFORMS_INTO = /\bwhen(?:ever)? this creature (?:enters or )?transforms into\b/i;
+// EDHREC cluster 548 — any permanent's own "transforms into" (Havengul
+// Mystery, a land), and an Equipment that watches the creature it is on
+// ("When equipped creature transforms", Neglected Heirloom).
+const TRANSFORMS_INTO = /\bwhen(?:ever)? this (?:creature|land|artifact|enchantment|permanent) (?:enters or )?transforms into\b/i;
+const HOST_TRANSFORMS = /\bwhen(?:ever)? equipped creature transforms\b/i;
 export const listensToTransform = card => TRANSFORMS_INTO.test(String(card?.rulesText || ''));
+/** Does the permanent's own text, or an Equipment attached to it, listen for its transform? */
+export const transformHeard = (state, card) => listensToTransform(card) ||
+  allOf(state, 'Battlefield').some(c => !c.phasedOut && c.attachedTo === card?.instanceId && HOST_TRANSFORMS.test(String(c.rulesText || '')));
 export const emitDayNight = (state, { transformed = [], changed = false } = {}, ctx = {}) => {
   let next = state;
   for (const id of transformed) {
     const found = findPermanent(next, id);
-    if (found && listensToTransform(found.card)) next = emitEvent(next, { type: 'transformed', controller: found.seat, subject: found.card }, ctx).state;
+    if (found && transformHeard(next, found.card)) next = emitEvent(next, { type: 'transformed', controller: found.seat, subject: found.card }, ctx).state;
   }
   if (changed) next = emitEvent(next, { type: 'dayNightChanged', controller: next.activePlayer, subject: null, payload: { dayNight: next.dayNight } }, ctx).state;
   return next;

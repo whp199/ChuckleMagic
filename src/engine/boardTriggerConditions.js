@@ -68,6 +68,7 @@ const WORDS={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,ni
  fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50};
 const num=w=>{const n=/^\d+$/.test(w)?Number(w):WORDS[String(w).toLowerCase()];return Number.isSafeInteger(n)?n:null;};
 const PERMANENT_WORD='(?:enchantment|artifact|creature|permanent|land)';
+const PERMANENT_CARD=/\b(?:artifact|battle|creature|enchantment|land|planeswalker)\b/i;
 // "Wolves" → "Wolf", "Werewolves" → "Werewolf", "Elves" → "Elf".
 const singularType=w=>/ves$/.test(w)?w.replace(/ves$/,'f'):w.replace(/s$/,'');
 const parameterized=[
@@ -147,7 +148,36 @@ const parameterized=[
  [/^if you control at least (\w+) other ([A-Z][a-z]+)s,\s*(.+)$/,'otherTypeCountAtLeast',m=>({min:num(m[1]),type:m[2]})],
  // EDHREC cluster 534 — Tovolar, Dire Overlord: "if you control three or more
  // Wolves and/or Werewolves" — permanents that are either, each counted once.
- [/^if you control (\w+) or more ([A-Z][a-z]+) and\/or ([A-Z][a-z]+),\s*(.+)$/,'eitherTypeCountAtLeast',m=>({min:num(m[1]),types:[singularType(m[2]),singularType(m[3])]})]
+ [/^if you control (\w+) or more ([A-Z][a-z]+) and\/or ([A-Z][a-z]+),\s*(.+)$/,'eitherTypeCountAtLeast',m=>({min:num(m[1]),types:[singularType(m[2]),singularType(m[3])]})],
+ // EDHREC cluster 548 — the conditions under which a double-faced permanent
+ // turns over: the permanent cards (The Everflowing Well, Exdeath) or all the
+ // cards (Sidequest: Card Collection) in its controller's graveyard; other
+ // legendary creatures (Serah Farron), creature tokens (Poppet Stitcher),
+ // tokens of a subtype (Voldaren Bloodcaster's Blood) and creatures with
+ // toughness greater than their power (Catapult Fodder) they control; a life
+ // total at most a number (Arguel's Blood Fast) or exactly one (Jerren); a
+ // discard of theirs this turn (Ragged Recluse); the source equipped
+ // (Avacynian Missionaries) or not having attacked this turn (Homicidal
+ // Brute); a player dealt that much combat damage this turn (Sidequest: Play
+ // Blitzball); and a creature dead under an opponent's control this turn
+ // (Sidequest: Hunt the Mark).
+ [/^if there are (\w+) or more permanent cards in your graveyard,\s*(.+)$/i,'graveyardPermanents',m=>({min:num(m[1])})],
+ [/^if (\w+) or more cards are in your graveyard,\s*(.+)$/i,'graveyardCards',m=>({min:num(m[1])})],
+ [/^if you control (\w+) or more other legendary creatures,\s*(.+)$/i,'otherLegendaryCreatures',m=>({min:num(m[1])})],
+ [/^if you control (\w+) or more creature tokens,\s*(.+)$/i,'creatureTokens',m=>({min:num(m[1])})],
+ [/^if you control (\w+) or more ([A-Z][a-z]+) tokens,\s*(.+)$/,'subtypeTokens',m=>({min:num(m[1]),type:m[2]})],
+ [/^if you control (\w+) or more creatures that each have toughness greater than their power,\s*(.+)$/i,'toughCreatures',m=>({min:num(m[1])})],
+ [/^if you have (\w+) or less life,\s*(.+)$/i,'lifeAtMost',m=>({max:num(m[1])})],
+ [/^if you have exactly (\w+) life,\s*(.+)$/i,'lifeExactly',m=>({count:num(m[1])})],
+ [/^if you discarded a card this turn,\s*(.+)$/i,'discarded',()=>({})],
+ [/^if this creature is equipped,\s*(.+)$/i,'sourceEquipped',()=>({})],
+ [/^if this creature didn['’]t attack this turn,\s*(.+)$/i,'sourceDidNotAttack',()=>({})],
+ [/^if a player was dealt (\w+) or more combat damage this turn,\s*(.+)$/i,'playerCombatDamage',m=>({min:num(m[1])})],
+ [/^if a creature died under an opponent['’]s control this turn,\s*(.+)$/i,'opponentCreatureDied',()=>({})],
+ // …and the two read as an instruction resolves: Cecil, Dark Knight's life at
+ // or under half the starting total, Grizzled Angler's colorless creature card.
+ [/^if your life total is less than or equal to half your starting life total,\s*(.+)$/i,'lifeAtMostHalfStarting',()=>({})],
+ [/^if there is a colorless creature card in your graveyard,\s*(.+)$/i,'graveyardColorlessCreature',()=>({})]
 ];
 export const boardTriggerCondition=text=>{
  for(const [re,kind] of conditions){const match=re.exec(text);if(match)return {kind,effect:match[1]};}
@@ -173,6 +203,32 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  // EDHREC cluster 541 — descended this turn; every player at or below a life total (Cryptolith Fragment).
  if(kind==='descended')return state.descendedThisTurn?.[controller]===true;
  if(kind==='eachPlayerLifeAtMost')return liveSeats(state).every(side=>(Number(state[zoneKey(side,'Life')])||0)<=params.max);
+ // EDHREC cluster 548 — what turns a double-faced permanent over: the turn's
+ // ledgers (a discard, the creatures that attacked, combat damage dealt to
+ // one player, a death under an opponent's control), its controller's life
+ // and graveyard, and the source's own Equipment.
+ if(kind==='discarded')return (Number(state.discardsThisTurn?.[controller])||0)>0;
+ if(kind==='opponentCreatureDied')return opponentsOf(state,controller).some(side=>(Number(state.creatureDeathsBySeatThisTurn?.[side])||0)>0);
+ if(kind==='playerCombatDamage'){
+  const dealt={};
+  for(const hit of state.combatPlayerDamageThisTurn||[])dealt[hit.defender]=(dealt[hit.defender]||0)+(Number(hit.amount)||0);
+  return Object.values(dealt).some(n=>n>=params.min);
+ }
+ if(kind==='lifeAtMost')return (Number(state[zoneKey(controller,'Life')])||0)<=params.max;
+ if(kind==='lifeExactly')return (Number(state[zoneKey(controller,'Life')])||0)===params.count;
+ if(kind==='lifeAtMostHalfStarting'){const start=state.startingLife?.[controller];return (Number(state[zoneKey(controller,'Life')])||0)*2<=(Number.isFinite(start)?start:40);}
+ if(kind==='graveyardColorlessCreature')return (state[zoneKey(controller,'Graveyard')]||[]).some(c=>/\bcreature\b/i.test(c.typeLine||'')&&cardColors(c).size===0);
+ if(kind==='graveyardPermanents'||kind==='graveyardCards'){
+  const cards=(state[zoneKey(controller,'Graveyard')]||[]).filter(c=>!c.isToken&&!c.isCopy);
+  return (kind==='graveyardCards'?cards:cards.filter(c=>PERMANENT_CARD.test(c.typeLine||''))).length>=params.min;
+ }
+ if(kind==='sourceEquipped'||kind==='sourceDidNotAttack'){
+  const source=sourceForCondition(ctx);
+  if(!source?.instanceId)return false;
+  if(kind==='sourceDidNotAttack')return !(state.attackedCreatureRefsThisTurn||[]).some(r=>r.cardId===source.instanceId&&(r.enteredAt??null)===(source.enteredAt??null));
+  const statics=computeStatics(state);
+  return allOf(state,'Battlefield').some(c=>!c.phasedOut&&c.attachedTo===source.instanceId&&/\bequipment\b/i.test(effectiveTypeLine(c,statics)));
+ }
  if(kind==='opponentLostTwoLife')return opponentsOf(state,controller).some(side=>(state.lifeLostThisTurn?.[side]||0)>=2);
  // EDHREC cluster 144 — the turn's trackers and the player's own numbers.
  if(kind==='lifeGained')return (state.lifeGainedThisTurn?.[controller]||0)>=params.min;
@@ -247,9 +303,21 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='noKeywordCreatures')return !own.some(c=>isType(c,'creature')&&hasKeywordWithStatics(c,params.keyword,statics));
  if(kind==='noneControlled')return !own.some(c=>isType(c,params.type));
  if(kind==='distinctNamedType')return new Set(own.filter(c=>!c.phasedOut&&creatureTypeNames(c,statics).includes(params.type)).map(c=>c.name)).size>=params.min;
- if(kind==='typeCountAtLeast')return own.filter(c=>!c.phasedOut&&creatureTypeNames(c,statics).includes(params.type)).length>=params.min;
+ // EDHREC cluster 548 — or a subtype no creature has (Sidequest: Hunt the Mark's Treasures), read off the type line.
+ if(kind==='typeCountAtLeast')return own.filter(c=>!c.phasedOut&&(creatureTypeNames(c,statics).includes(params.type)||new RegExp(`[—–-].*\\b${params.type}\\b`).test(effectiveTypeLine(c,statics)))).length>=params.min;
  if(kind==='eitherTypeCountAtLeast')return own.filter(c=>!c.phasedOut&&params.types.some(t=>creatureTypeNames(c,statics).includes(t))).length>=params.min;
  if(kind==='otherTypeCountAtLeast')return own.filter(c=>c.instanceId!==ctx.subject?.instanceId&&isType(c,params.type)).length>=params.min;
+ // EDHREC cluster 548 — the controller's permanents, now: legendary creatures
+ // other than the source, creature tokens, tokens of a subtype, and creatures
+ // whose toughness is greater than their power.
+ if(kind==='otherLegendaryCreatures')return own.filter(c=>c.instanceId!==ctx.sourceCard?.instanceId&&isType(c,'creature')&&isType(c,'legendary')).length>=params.min;
+ if(kind==='creatureTokens')return own.filter(c=>c.isToken&&isType(c,'creature')).length>=params.min;
+ if(kind==='subtypeTokens')return own.filter(c=>c.isToken&&!c.phasedOut&&new RegExp(`[—–-].*\\b${params.type}\\b`).test(effectiveTypeLine(c,statics))).length>=params.min;
+ if(kind==='toughCreatures')return own.filter(c=>{
+  if(!isType(c,'creature'))return false;
+  const stats=effectiveStats(state,c);
+  return (Number(stats.toughness)||0)>(Number(stats.power)||0);
+ }).length>=params.min;
  if(kind==='greatestPower'){
   const all=allOf(state,'Battlefield').filter(c=>isType(c,'creature'));
   if(!all.length)return false;

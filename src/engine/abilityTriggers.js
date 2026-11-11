@@ -134,6 +134,10 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 534 — "Whenever this creature transforms into Ravager of
   // the Fells", and "Whenever day becomes night or night becomes day".
   [/^when(?:ever)? this creature transforms into .+$/i,'transformed'],
+  // EDHREC cluster 548 — "When this land transforms into Havengul Mystery",
+  // and an Equipment's "When equipped creature transforms" (Neglected Heirloom).
+  [/^when(?:ever)? this (?:land|artifact|enchantment|permanent) transforms into .+$/i,'transformed'],
+  [/^when(?:ever)? equipped creature transforms$/i,'transformed'],
   [/^whenever day becomes night or night becomes day$/i,'dayNightChanged'],
   [/\bexploits a creature\b/i,'exploited'],
   [/\bbecomes level \d+\b/i,'classLevel'],
@@ -142,6 +146,11 @@ const EVENT_PATTERNS = [
   [/\bbecomes untapped\b/i, 'untapped'],
   // EDHREC cluster 349 — and a Food, a Treasure or a Blood (Trail of Crumbs).
   [/^whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue|Food|Treasure|Blood)$/i,'sacrificed'],
+  // EDHREC cluster 548 — "When you sacrifice a Clue" (Daring Sleuth), and a
+  // token of one subtype's creation ("Whenever you create a Blood token",
+  // Voldaren Bloodcaster).
+  [/^when you sacrifice (?:a|an) (?:Clue|Food|Treasure|Blood)$/i,'sacrificed'],
+  [/^whenever you create (?:a|an) (?:Clue|Food|Treasure|Blood) token$/i,'tokenCreated'],
   // EDHREC cluster 367 — a card type (Baloth Prime's land, Riveteers Ascendancy's creature).
   [/^whenever you sacrifice (?:a|an) (?:land|creature|artifact|enchantment)$/i,'sacrificed'],
   // EDHREC cluster 547 — "When you sacrifice this creature" (Biolume Egg): its own sacrifice.
@@ -369,6 +378,8 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 444 — and "When you attack with three or more creatures"
   // (Legion's Landing, which transforms the first time).
   [/^[Ww]hen you attack with (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more creatures$/, 'attackDeclared'],
+  // EDHREC cluster 548 — "When you attack with exactly two creatures" (Alluring Suitor).
+  [/^[Ww]hen(?:ever)? you attack with exactly (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) creatures?$/, 'attackDeclared'],
   [/^[Ww]henever (?:you attack with (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more (?:non-[A-Z][a-z]+ )?creatures|another player attacks with (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more creatures|one or more [A-Z][a-z]+ you control attack|one or more creatures you control with power \d+ or greater attack|one or more modified creatures you control attack|an opponent attacks with creatures|you attack with this creature and\/or your commander|you attack with one or more [A-Z][a-z]+s|you attack with [A-Z][^,]*? and another legendary creature)$/, 'attackDeclared'],
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
   // EDHREC cluster 61 — "Whenever you attack" (Karlach): once per declaration.
@@ -1028,6 +1039,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 534 — only the permanent that transformed, and only into
   // the face the trigger names (the face it shows now).
   if(eventType==='transformed'){
+    // EDHREC cluster 548 — the creature this Equipment is attached to (Neglected Heirloom).
+    if(/^when(?:ever)? equipped creature transforms$/i.test(ability.trigger||''))return !!subject&&!!card.attachedTo&&card.attachedTo===subject.instanceId;
     const face=/\btransforms into (.+)$/i.exec(ability.trigger||'')?.[1].trim().toLowerCase();
     const shown=String(card.transformFaceIndex===1?card.name:String(card.name||'').split(' // ')[0]).toLowerCase();
     return !!subject&&subject.instanceId===card.instanceId&&!!face&&face===shown;
@@ -1141,7 +1154,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // EDHREC cluster 165 — Tergrid's sacrifice half ("an opponent sacrifices
     // a nontoken permanent or discards …").
     const tergrid=eventType==='sacrificed'&&/^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i.test(ability.trigger||'');
-    const match=String(ability.trigger||'').match(/^whenever (you|a player|an opponent) (?:creates?|sacrifices?) (?:a|an) (permanent|token|Clue|Food|Treasure|Blood|land|creature|artifact|enchantment)$/i);
+    const match=String(ability.trigger||'').match(/^whenever (you|a player|an opponent) (?:creates?|sacrifices?) (?:a|an) (permanent|token|Clue|Food|Treasure|Blood|land|creature|artifact|enchantment)$/i)||
+      // EDHREC cluster 548 — "When you sacrifice a Clue"; "Whenever you create a Blood token" (a token of that subtype).
+      (eventType==='sacrificed'?String(ability.trigger||'').match(/^when (you) sacrifice (?:a|an) (Clue|Food|Treasure|Blood)$/i)
+        :String(ability.trigger||'').match(/^whenever (you) create (?:a|an) (Clue|Food|Treasure|Blood) token$/i));
     if(!compound&&!match&&!tergrid)return false;
     const who=compound?'you':tergrid?'an opponent':match[1].toLowerCase(),type=compound?'token':tergrid?'nontoken permanent':match[2].toLowerCase();
     if(!subject||!subjectController)return false;
@@ -1296,7 +1312,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       if (shape.who === 'you' && subjectController !== controller) return false;
       if ((shape.who === 'opponent' || shape.who === 'other') && subjectController === controller) return false;
       const payload = ctx.payload || ctx;
-      return qualifyingAttacks(shape, payload, card).length >= shape.min;
+      const n = qualifyingAttacks(shape, payload, card).length;
+      return n >= shape.min && (shape.max == null || n <= shape.max);
     }
   }
   // EDHREC cluster 168 — your graveyard, and "creature cards" when it says so.
@@ -1412,6 +1429,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // nothing is not refused). Exalted keeps its own gate above.
   if (eventType === 'attack' && ability.keyword !== 'exalted' && /\battacks alone\b/i.test(ability.trigger || '') &&
       (ctx.attackingAlone ?? ctx.payload?.attackingAlone) === false) return false;
+  // EDHREC cluster 548 — "a non-Angel creature you control dies" (Archangel Avacyn).
+  if (eventType === 'dies' && diedOfExcludedType(ability.trigger, ctx.subjectLastKnown || subject)) return false;
   // EDHREC cluster 367 — "a creature you control with a +1/+1 counter on it
   // dies" (Marchesa, the Black Rose): the counter as the creature last existed.
   // EDHREC cluster 546 — "a creature dealt damage by this creature this turn
@@ -1688,6 +1707,16 @@ export const stampOncePerTurn = (state, listener, side, abilities) => {
       ? { ...c, oncePerTurnFired: { ...(c.oncePerTurnFired || {}), ...Object.fromEntries(once.map(a => [a.id, onceKeyOf(a, state)])) } }
       : c)
   };
+};
+
+// EDHREC cluster 548 — "a non-Angel creature … dies" (Archangel Avacyn): did
+// a creature of the type the trigger leaves out die? Read as it last existed;
+// a changeling is every type. (The dies observer in events.js asks it too.)
+export const diedOfExcludedType = (trigger, subject) => {
+  const non = /\bnon-([a-z]+) creature\b/i.exec(String(trigger || ''));
+  if (!non || !subject) return false;
+  const subtypes = String(subject.lastKnownTypeLine || subject.typeLine || '').split(/\s[—–-]\s|—/)[1] || '';
+  return new RegExp(`\\b${non[1]}\\b`, 'i').test(subtypes) || !!(subject.lastKnownChangeling ?? hasKeyword(subject, 'changeling'));
 };
 
 export const matchTriggeredAbilities = (card, eventType, ctx = {}) =>

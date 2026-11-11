@@ -38,13 +38,17 @@ export const departureTriggersFor = (state, event, makeId) => {
 // so a spell resolved during its caster's own upkeep waits for the next one.
 export const upkeepDepartureTriggersFor = (state, event, makeId) => {
   if (event.type !== 'upkeep' || !state.delayedDepartures?.length) return { state, items: [] };
-  const due = state.delayedDepartures.filter(r => r.at === 'upkeep' && r.controller === event.controller && !isEliminated(state, r.controller) && turnOrdinal(state) > (r.since ?? -1));
+  // EDHREC cluster 548 — "at the beginning of the next upkeep" (Archangel
+  // Avacyn's transform): whoever's upkeep it is (`anyUpkeep`), its controller's
+  // trigger.
+  const due = state.delayedDepartures.filter(r => r.at === 'upkeep' && (r.anyUpkeep || r.controller === event.controller) && !isEliminated(state, r.controller) && turnOrdinal(state) > (r.since ?? -1));
   if (!due.length) return { state, items: [] };
+  const verb = r => (r.action === 'transform' ? 'Transform' : r.action === 'exile' ? 'Exile' : 'Sacrifice');
   return {
     state: { ...state, delayedDepartures: state.delayedDepartures.filter(r => !due.includes(r)) },
     items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
-      card: { instanceId: makeId('trigger'), name: `${r.sourceName} Delayed ${r.action === 'exile' ? 'Exile' : 'Sacrifice'}`, typeLine: 'Triggered Ability', isTrigger: true,
-        delayedDeparture: r, rulesText: `${r.action === 'exile' ? 'Exile' : 'Sacrifice'} that creature.` } }))
+      card: { instanceId: makeId('trigger'), name: `${r.sourceName} Delayed ${verb(r)}`, typeLine: 'Triggered Ability', isTrigger: true,
+        delayedDeparture: r, rulesText: r.action === 'transform' ? 'Transform that permanent.' : `${verb(r)} that creature.` } }))
   };
 };
 

@@ -11,8 +11,9 @@ export {chosenTypeEntryCounterOf} from './counterAnthemShape';
 import {proliferateCandidates} from './proliferate';
 import {addPlayerCounter,playerCountersOf,playerCounterChoices,spendEnergy,clearPlayerCounters} from './playerCounters';
 import {energyBonusFor} from './energyBonus';
-import {transformPermanent,transformFace,canTransform,flipPermanent,flipFace} from './transform';
+import {transformPermanent,transformFace,canTransform,flipPermanent,flipFace,transformEmblemOf} from './transform';
 import {noteCreatureDamage} from './damageLedger';
+import {quotedEmblemGrant} from './quotedEmblem';
 import { dayboundEntryFace, isDayNightBound, becomeDayNight, becomesDayOnEntry } from './dayNight';
 import {clearMovedDepartureLinks} from './departureReturnShape';
 import {restoreModalZoneFaces} from './modalFaces';
@@ -78,7 +79,7 @@ import {enteringCreatureTypeLine} from './continuousTypes';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss, cantGainLife, floorDamageLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
-import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch, emitDayNight, listensToTransform } from './events';
+import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch, emitDayNight, transformHeard } from './events';
 import { entryBatchItem, entryBatchListened, leaveBatchListened } from './battlefieldBatch';
 import { interveningConditionHolds } from './abilityTriggers';
 import { stackRadTrigger, radCountersOf } from './radCounters';
@@ -7286,8 +7287,17 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if(mut.accepted===false){logs.push(`"${found.card.name}" does not transform.`);break;}
           updated[zoneKey(found.seat,'Battlefield')]=updated[zoneKey(found.seat,'Battlefield')].map(c=>c===found.card?changed:c);
           logs.push(`[Transform] "${found.card.name}" transforms into "${changed.name}".`);
+          // EDHREC cluster 548 — "As this creature transforms into …, you get
+          // an emblem with "…"" (Sephiroth, One-Winged Angel): its controller's,
+          // as it turns over — no trigger, nothing to respond to.
+          { const grant=quotedEmblemGrant(transformEmblemOf(changed));
+            if(grant?.who==='you'){
+              updated=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'ADD_QUOTED_EMBLEM',controller:found.seat,text:grant.text,name:`${changed.name} Emblem`}],found.seat,{...ctx,resolvingCard:null});
+              logs.push(...(updated.logHistory||[]));updated={...updated,logHistory:[]};
+            } }
           // EDHREC cluster 534 — "Whenever this creature transforms into …" (Ravager of the Fells).
-          if(listensToTransform(changed)){
+          // EDHREC cluster 548 — or an Equipment on it hears it (Neglected Heirloom).
+          if(transformHeard(updated,changed)){
             updated=emitDayNight({...updated,logHistory:logs.splice(0)},{transformed:[changed.instanceId]},{...ctx,deferTriggerAnnouncement:true});
             logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           }
@@ -7407,8 +7417,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // EDHREC cluster 323 — or a sweep of what a source exiled (Glimpse the Impossible).
           // EDHREC cluster 334 — or an untap of lands, which names no card (Teferi, Hero of Dominaria).
           if (!mut.record?.cardId && !mut.record?.exiledWith && mut.record?.action !== 'untapLands') break;
-          updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), { ...mut.record, controller: asSeat(mut.record.controller || controller, 'ai') }] };
-          logs.push(mut.record.action === 'untapLands'
+          // EDHREC cluster 548 — a transform at the next upkeep waits for the next turn's (`since`).
+          updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), { ...mut.record, controller: asSeat(mut.record.controller || controller, 'ai'),
+            ...(mut.record.action === 'transform' ? { since: turnOrdinal(updated) } : {}) }] };
+          logs.push(mut.record.action === 'transform'
+            ? `[Delayed] "${mut.record.sourceName || 'The permanent'}" transforms at the beginning of the next upkeep.`
+            : mut.record.action === 'untapLands'
             ? `[Delayed] "${mut.record.sourceName}": at the beginning of the next end step, up to ${mut.record.amount} lands untap.`
             : mut.record.action === 'exiledWithToGraveyardTokens'
             ? `[Delayed] "${mut.record.sourceName || 'The spell'}": at the beginning of the next end step, the cards still exiled go to the graveyard.`
