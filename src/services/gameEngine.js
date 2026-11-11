@@ -27,7 +27,7 @@ import {expireAttackRequirementsAtTurn} from '../engine/attackRequirements';
 // imports THIS file.
 import { stripUntilEndOfTurn } from '../engine/temporary';
 import { clearPlayerProtection, clearPlayerHexproof } from '../engine/playerProtection';
-import { phaseInFor } from '../engine/phasing';
+import { phaseInFor, phaseOutPermanents, phasingPermanentIds } from '../engine/phasing';
 import { untapDayNight } from '../engine/dayNight';
 import { computeStatics, hasLostAllAbilities, skipsDrawStep, expireCastLocks, effectiveStats } from '../engine/statics';
 import { effectiveTypeLine, KEEPS_DAMAGE_LINE } from '../engine/replacements';
@@ -1143,7 +1143,13 @@ export const progressPhase = (state) => {
     }
     {
       const before = { ...updatedState, logHistory: [] };
-      const phasedIn = phaseInFor(before, nextActivePlayer);
+      // EDHREC cluster 538 — the phasing keyword (CR 702.26a, 502.1): as the
+      // untap step begins, each phased-in permanent with phasing the active
+      // player controls phases out, simultaneously with the phase-in below —
+      // so they are read first, and one that phases in now stays in.
+      const withPhasing = phasingPermanentIds(before, nextActivePlayer);
+      const held = phaseInFor(before, nextActivePlayer);
+      const phasedIn = withPhasing.length ? phaseOutPermanents(held === before ? before : held, withPhasing).state : held;
       if (phasedIn !== before) {
         newLogs.push(...phasedIn.logHistory);
         updatedState = { ...phasedIn, logHistory: updatedState.logHistory };

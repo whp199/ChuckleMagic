@@ -89,6 +89,22 @@ const chooseTargets=(state,data,ctx)=>{
  return chooseTargets(state,{...data,index:data.index+1,targetCardIds:[...data.targetCardIds,id]},ctx);
 };
 
+// EDHREC cluster 538 — how many replicate copies an engine seat pays for: one
+// for each further target it would aim a copy at (an opponent's for a harm,
+// its own for a gift), any number for a spell with no target, none for a
+// target it cannot judge. `original` is the spell as it will be cast
+// ({card, controller, targetCardId}).
+export const replicateCopiesWanted=(state,original)=>{
+ const slots=copyTargetSlots(original);
+ if(!slots.length)return Infinity;
+ const effects=compiledSpellEffects(original.card).flatMap(a=>a.effects||[]),polarity=aimedPolarity(effects),gift=polarity===POLARITY.GIFT;
+ // A targeted spell it cannot tell a harm from a gift (an Aura's static text) is not paid for twice.
+ if(polarity===POLARITY.UNKNOWN)return 0;
+ const own=c=>(findPermanent(state,c.instanceId)?.seat||c.owner)===original.controller;
+ return Math.min(...slots.map(slot=>copyTargetCandidates(state,original,original.controller,slot,{forCopy:true})
+  .filter(c=>c.instanceId!==slot.id&&(gift?own(c):!own(c))).length));
+};
+
 const acceptCopy=(state,data,ctx)=>{
  let next=state;
  const cost=data.item.card.copyInstruction.cost;

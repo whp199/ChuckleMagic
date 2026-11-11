@@ -11,7 +11,7 @@ import {isDrawRevealed} from '../engine/drawReveals';
 import {consumeDrawEvents} from '../engine/events';
 import {resolutionCastCost} from '../engine/resolutionCastPermission';
 import { madnessLifeOf } from '../engine/madness';
-import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
+import {replicateTapCost,replicateTapCandidates,replicateManaCost} from '../engine/replicate';
 import {activationAbilityExists} from '../engine/borrowedAbilities';
 import {commanderIdentity,commanderEntries,commanderEntry,commandersInZone,updateCommander} from '../engine/commandZone';
 import ResolutionChoiceModal from './ResolutionChoiceModal';
@@ -6996,6 +6996,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (castKickerPaid(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.isKicked = true;
     // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.
     stampCastCopies(castCard, card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices);
+    // EDHREC cluster 538 — the replicate count is the cast's (the stack item's), never the card's.
+    delete castCard.replicateTimes;
     // EDHREC cluster 238 — "if evidence was collected": the cards the picker exiled.
     delete castCard.evidenceCollected; if ((addlChoice?.evidenceIds || []).length) castCard.evidenceCollected = true;
     // EDHREC cluster 531 — a card a resolution window only holds in exile is cast from where it was found.
@@ -7036,7 +7038,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // resolution reads the mode off the stack item rather than guessing.
       card: isCommander ? castCard : { ...castCard, isKicked: isKicked || castCard.isKicked === true, xValue, ...(isOverloaded ? { isOverloaded: true } : {}) },
       controller: 'player',
-      ...(replicateTapCost(card)?{replicateCount:addlChoice?.tapIds?.length||0}:{}),
+      ...(replicateTapCost(card)?{replicateCount:addlChoice?.tapIds?.length||0}:replicateManaCost(card)?{replicateCount:card.replicateTimes||0}:{}),
       targetCardId: chosenModes ? (modeTargets[0]?.targetId ?? null) : (multiTargets ? (multiTargets[0] ?? null) : targetCardId),
       ...(chosenModes ? {
         chosenModes,
@@ -7683,6 +7685,34 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
+    // EDHREC cluster 538 — Replicate {cost} (CR 702.56), asked like multikicker
+    // above and for its reason: how many times the cost is paid changes what
+    // the spell costs. `replicateTimes` rides the card through the walk and
+    // leaves it as the stack item's `replicateCount`.
+    if (!isOverloaded && card.replicateTimes === undefined) {
+      const rc = replicateManaCost(card);
+      if (rc) {
+        const live = gameStateRef.current || gameState;
+        const base = effectiveCost(card, freeOption ? parseManaCost('') : parseManaCost(resolutionCastCost(live, card, 'player') || card.manaCost), live, 'player');
+        let max = 0;
+        while (max < 12) {
+          const probe = solveManaPayment(addCosts(base, repeatCost(parseManaCost(rc), max + 1)),
+            live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
+          if (!probe.ok) break;
+          max += 1;
+        }
+        if (max === 0) {
+          executeCastSpell({ ...card, replicateTimes: 0 }, isKicked, explicitTargetId, addlChoice, { isOverloaded, skipOverload });
+          return;
+        }
+        setMultikickerPrompt({
+          card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, max,
+          costLabel: formatManaCost(parseManaCost(rc)), replicate: true
+        });
+        return;
+      }
+    }
+
     const groupedSpecs=groupedTargetSpecs(card);
     if (groupedSpecs && !Array.isArray(card.targetGroups)) {
       setZoneTargetChoice({card,spec:groupedSpecs[0],groupIndex:0,targetGroups:[],isKicked,addlChoice,isOverloaded,skipOverload});
@@ -8056,6 +8086,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!isOverloaded && card.timesKicked > 0) {
       const mk = getMultikickerCost(card);
       if (mk) cost = addCosts(cost, repeatCost(mk, card.timesKicked));
+    }
+    // EDHREC cluster 538 — and replicate's payments.
+    if (!isOverloaded && card.replicateTimes > 0 && replicateManaCost(card)) {
+      cost = addCosts(cost, repeatCost(parseManaCost(replicateManaCost(card)), card.replicateTimes));
     }
     if (!isOverloaded && card.squadCount > 0) {
       const squad = getSquadCost(card);
@@ -15346,13 +15380,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             border: '1px solid rgba(139, 92, 246, 0.35)', textAlign: 'center'
           }}>
             <h2 style={{ margin: '0 0 8px 0', fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-heading)' }}>
-              Multikicker {multikickerPrompt.costLabel}
+              {multikickerPrompt.replicate ? 'Replicate' : 'Multikicker'} {multikickerPrompt.costLabel}
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 20px 0', lineHeight: 1.55 }}>
               Casting <strong style={{ color: 'var(--text-primary)' }}><CardHover card={multikickerPrompt.card} className="cm-hover-name" /></strong>. Pay{' '}
               {multikickerPrompt.costLabel} any number of times.{' '}
               {/* EDHREC cluster 537 — the card's own sentence about its kicks (Comet Storm's targets, Wolfbriar Elemental's Wolves). */}
-              {String(multikickerPrompt.card?.rulesText || '').replace(/\s*\([^)]*\)/g, '').split(/(?<=\.)\s+|\n/).find(t => /\bkicked\b/i.test(t)) || 'It enters with one counter for each time it was kicked.'}
+              {/* EDHREC cluster 538 — replicate: the copies it makes. */}
+              {multikickerPrompt.replicate
+                ? 'When you cast it, copy it for each time you paid; you may choose new targets for the copies.'
+                : (String(multikickerPrompt.card?.rulesText || '').replace(/\s*\([^)]*\)/g, '').split(/(?<=\.)\s+|\n/).find(t => /\bkicked\b/i.test(t)) || 'It enters with one counter for each time it was kicked.')}
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center' }}>
               {Array.from({ length: multikickerPrompt.max + 1 }, (_, n) => (
@@ -15361,13 +15398,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   onClick={() => {
                     const p = multikickerPrompt;
                     setMultikickerPrompt(null);
-                    executeCastSpell({ ...p.card, timesKicked: n }, p.isKicked, p.explicitTargetId,
+                    executeCastSpell({ ...p.card, ...(p.replicate ? { replicateTimes: n } : { timesKicked: n }) }, p.isKicked, p.explicitTargetId,
                       p.addlChoice, { isOverloaded: p.isOverloaded, skipOverload: p.skipOverload });
                   }}
                   className={n === 0 ? 'btn-secondary' : 'btn-premium'}
                   style={{ padding: '10px 16px', fontSize: '0.85rem', fontWeight: 800, minWidth: '86px', justifyContent: 'center' }}
                 >
-                  {n === 0 ? 'No kicks' : `×${n}`}
+                  {n === 0 ? (multikickerPrompt.replicate ? 'No copies' : 'No kicks') : `×${n}`}
                 </button>
               ))}
             </div>

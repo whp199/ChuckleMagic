@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.93.1: cluster 538 — Seven old keywords
+(2026-11-11).** [The milestone](milestones/edhrec-keywords-538.md): Ninety-six
+cards now soulshift, replicate, enlist, champion, phase out and in, reinforce
+and rampage as their keywords say. Top 3,000 unchanged; top 5,000 unchanged.
+18,672 passing tests plus one expected failure across 1,100 files; the browser
+drive and a four-seat Practice game (170 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: release 0.94.0.
+
 **Development checkpoint after 0.93.1: cluster 537 — What a kick buys
 (2026-11-11).** [The milestone](milestones/edhrec-kicker-537.md): Eighty-six
 kicker cards now do what their kick buys: a kicked spell resolves as its

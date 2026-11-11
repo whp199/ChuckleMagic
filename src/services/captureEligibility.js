@@ -46,7 +46,7 @@ import {validDrawPutData, validDrawPutRequest} from '../engine/drawThenPut';
 import {counterGrowthAbility} from '../engine/counterGrowthShape';
 import {sameDrawnCard, MIRACLE_LINE, hasFirstDrawReveal, miracleCost} from '../engine/drawReveals';
 import {blockCostForPlan} from '../engine/blockCosts';
-import {replicateTapCost} from '../engine/replicate';
+import {replicateTapCost,replicateManaCost} from '../engine/replicate';
 import {stormInstances} from '../engine/stackCopies';
 import {frenzyShape} from '../engine/frenzyShape';
 import {frenzyCandidates} from '../engine/frenzyResolution';
@@ -815,7 +815,7 @@ const knownRequest = (state, key, request) => {
           current.card.copyInstruction?.kind===instruction.kind&&count(instruction.count)&&instruction.count>0&&
           instruction.count===current.card.copyInstruction.count&&count(data.remainingCopies)&&data.remainingCopies>0&&data.remainingCopies<=instruction.count&&
           record(original)&&card(original.card)&&(instruction.kind==='storm'?stormInstances(original.card)>0:instruction.kind==='casualty'?original.card.casualtyPaid===true:
-            instruction.kind==='conspire'?original.card.conspired===true:instruction.kind==='nextCast'?true:!!replicateTapCost(original.card))&&
+            instruction.kind==='conspire'?original.card.conspired===true:instruction.kind==='nextCast'?true:!!(replicateTapCost(original.card)||replicateManaCost(original.card)))&&
           original.instanceId===instruction.original?.instanceId&&original.instanceId===current.card.copyInstruction.original?.instanceId&&
           data.canCopy===true&&!data.opponentCopy&&!instruction.cost&&data.stage==='target'&&count(data.index)&&data.index<slots.length&&
           strings(data.targetCardIds)&&data.targetCardIds.length===data.index&&Array.isArray(data.choices)&&

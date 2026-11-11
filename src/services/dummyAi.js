@@ -4,6 +4,7 @@ import {striveCost, addStriveCost} from '../engine/strive';
 import {archivedCards} from '../engine/sacrificeArchive';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
+import {championCandidates} from '../engine/champion';
 import {suspendActionError,suspendPayment} from '../engine/suspendAction';
 import {commanderIdentity,commandersInZone} from '../engine/commandZone';
 import {protectiveRedirection} from '../engine/targetRedirection';
@@ -1526,6 +1527,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         thoughts.push(`Holding ${card.name} — its extra turn ends with a lost game.`);
         continue;
       }
+      // EDHREC cluster 538 — a champion with nothing to exile is sacrificed as it enters: held.
+      { const champion = compileAbilities(card).find(a => a.effects?.[0]?.kind === 'champion');
+        if (champion && !championCandidates(castState, 'ai', card, champion.effects[0].types).length) {
+          thoughts.push(`Holding ${card.name} — nothing to champion.`);
+          continue;
+        } }
       if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
       const escalating = escalateTapCost(card);
       const replicateIds=replicateTapCandidates(card,castState,'ai').sort((a,b)=>

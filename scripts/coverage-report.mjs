@@ -460,7 +460,10 @@ const KEYWORDS = new Set([
   // EDHREC cluster 534 — daybound and nightbound: the face day and night
   // keep up (engine/dayNight.js: the designation, the untap step's check,
   // the transform, the entry at night, and no transform any other way).
-  'daybound', 'nightbound'
+  'daybound', 'nightbound',
+  // EDHREC cluster 538 — phasing: out and in as its controller's untap step
+  // begins (services/gameEngine.js, engine/phasing.js phasingPermanentIds).
+  'phasing'
 ]);
 
 // EDHREC cluster 359 — "hexproof from <quality>" is the keyword only for a

@@ -6,7 +6,8 @@ import {drawAfterTargetSpec} from './drawAfterShape';
 import {addStriveCost} from './strive';
 import {requiredFlashCost} from './castingTiming';
 import {resolutionCastCost} from './resolutionCastPermission';
-import {replicateTapCost} from './replicate';
+import {replicateTapCost,replicateManaCost} from './replicate';
+import {replicateCopiesWanted} from './copyTriggerResolution';
 import {suspendFromHand} from './suspendAction';
 import {faceDownCastOf,faceDownObject,FACE_DOWN_CAST_COST} from './faceDown';
 import {turnFaceUp} from './faceDownAction';
@@ -611,6 +612,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // 0.7.19 — how many times Multikicker was paid, stamped on the cast card
       // below so `seedEnterCounters` can read it on entry.
       let timesKicked = 0;
+      // EDHREC cluster 538 — how many times a replicate cost was paid; it rides the stack item.
+      let replicateTimes = 0;
         const freeOtherwise = !graveOption?.alternative && !card.bestowed && !card.castFaceDown && (canCastFree(card, updated, 'ai') ||
           // A permission that says "without paying their mana costs" is an
           // alternative cost like any other — and it must still be live:
@@ -737,6 +740,25 @@ export const applyAiAction = (state, action, ctx = {}) => {
             if (timesKicked > 0) {
               cost = castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(multikicker, timesKicked)));
               logs.push(`[Multikicker] AI pays ${formatManaCost(multikicker)} ${timesKicked} extra time(s) for "${card.name}".`);
+            }
+          }
+
+          // EDHREC cluster 538 — Replicate {cost}, on multikicker's terms: paid
+          // while it can be, once for each copy the seat has a further target
+          // for (copyTriggerResolution.js replicateCopiesWanted).
+          const replicate = replicateManaCost(card);
+          if (replicate && cost.x === 0) {
+            const wanted = Math.min(12, replicateCopiesWanted(updated, { instanceId: 'replicate_probe', card, controller: 'ai', targetCardId: action.targetCardId || null,
+              ...(Array.isArray(action.targetCardIds) ? { targetCardIds: action.targetCardIds } : {}) }));
+            while (replicateTimes < wanted) {
+              const probe = solveManaPayment(castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(parseManaCost(replicate), replicateTimes + 1))),
+                updated.aiManaPool, updated.aiBattlefield, 0, solveCtx);
+              if (!probe.ok) break;
+              replicateTimes += 1;
+            }
+            if (replicateTimes > 0) {
+              cost = castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(parseManaCost(replicate), replicateTimes)));
+              logs.push(`[Replicate] AI pays ${replicate} ${replicateTimes} extra time(s) for "${card.name}".`);
             }
           }
 
@@ -944,7 +966,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           instanceId: generateInstanceId('stack'),
           card: castCard,
           controller: 'ai',
-          ...(replicateTapCost(card)?{replicateCount:castPayment.tapIds.length}:{}),
+          ...(replicateTapCost(card)?{replicateCount:castPayment.tapIds.length}:replicateTimes>0?{replicateCount:replicateTimes}:{}),
           // A modal cast's target comes ONLY from its mode targets — falling
           // back to the model's stray scalar would give an untargeted-mode
           // cast (Farewell) a target it does not have, and one sacrifice in

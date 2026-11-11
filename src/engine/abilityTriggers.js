@@ -175,6 +175,8 @@ const EVENT_PATTERNS = [
   [/^whenever (?:you discard|an opponent discards) one or more cards$/i,'cardsDiscarded'],
   // EDHREC cluster 253 — "Whenever you exert a creature".
   [/^whenever you exert a creature$/i,'exerted'],
+  // EDHREC cluster 538 — "Whenever this creature enlists a creature" (engine/enlist.js).
+  [/^whenever this creature enlists a creature$/i,'enlisted'],
   // EDHREC cluster 250 — Generous Patron: any kind, on a creature you don't control.
   [/^whenever you put one or more counters on a creature you don'?t control$/i,'countersPlaced'],
   // EDHREC cluster 290 — "Whenever a counter is put on a creature you control" (Hollowmurk Siege's Sultai).
@@ -920,6 +922,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (eventType === 'cardsDiscarded') return /^whenever an opponent discards\b/i.test(ability.trigger || '') ? !!subjectController && subjectController !== controller : subjectController === controller;
   // EDHREC cluster 253 — "Whenever you exert a creature": its controller's.
   if (eventType === 'exerted') return !!subject && subjectController === controller;
+  // EDHREC cluster 538 — "Whenever this creature enlists a creature": its own enlist only.
+  if (eventType === 'enlisted') return !!subject && card?.instanceId === subject.instanceId;
   // EDHREC cluster 252 — "When this creature becomes renowned" / "a creature you control".
   if (eventType === 'becameRenowned') return !!subject && (/^whenever a creature you control/i.test(ability.trigger || '')
     ? subjectController === controller : subject.instanceId === card.instanceId);

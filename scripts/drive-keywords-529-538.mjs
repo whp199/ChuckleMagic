@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster529';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533', 'edhrec-werewolves-534', 'edhrec-restrictions-535', 'edhrec-shields-536', 'edhrec-kicker-537'] });
+const t = await openTable({ scenario: 'keywords-529-538', fixtures: ['edhrec-tables-529', 'edhrec-seasons-530', 'edhrec-freecast-531', 'edhrec-stolen-532', 'edhrec-likeness-533', 'edhrec-werewolves-534', 'edhrec-restrictions-535', 'edhrec-shields-536', 'edhrec-kicker-537', 'edhrec-keywords-538'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -1394,6 +1394,99 @@ try {
     assert.ok(s.logHistory.some(l => /"Craw Wurm" deals 12 damage to "Hill Giant"/.test(l)) && s.logHistory.some(l => /PLAYER returns "Forest" to its owner's hand to kick "Chocobo Kick"/.test(l)) &&
       s.logHistory.some(l => /PLAYER casts "Chocobo Kick" onto the Stack \[Kicked\]/.test(l)), 'kicked: twice the Wurm\'s power');
     console.log("PASS 537d: Chocobo Kick — the human aims their Craw Wurm at AI's Hill Giant, takes the kicker and returns a Forest to hand; the Wurm deals 12 damage, twice its power.");
+  }
+
+  // 538a — Brighthearth Banneret: reinforce from the hand. The human pays
+  // {1}{R}, discards the Banneret and aims the counter at their Grizzly
+  // Bears: the card is in the graveyard before the ability resolves.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Brighthearth Banneret'], battlefield: ['Grizzly Bears', 'Mountain', 'Mountain'], graveyard: [], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+    await t.act("cycle('Brighthearth Banneret')");
+    await t.progress("p?.kind==='targeting'||p?.kind==='zoneTarget'", "reinforce's target");
+    await shot('538-keywords');
+    await t.aimAt('Grizzly Bears', 'player');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Brighthearth Banneret')&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears'&&c.counters?.['+1/+1'])`, 'the counter');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Grizzly Bears').counters['+1/+1'], s.playerBattlefield.filter(c => c.name === 'Mountain' && c.tapped).length, s.playerHand.length, s.playerGraveyard.map(c => c.name)],
+      [1, 2, 0, ['Brighthearth Banneret']], 'one +1/+1 counter for {1}{R} and the discard');
+    console.log("PASS 538a: Brighthearth Banneret — the human reinforces from their hand: {1}{R}, the Banneret discarded, and a +1/+1 counter on the Grizzly Bears they aimed at.");
+  }
+
+  // 538b — Shattering Spree: replicate. The human is asked how many times
+  // to pay {R} (three Mountains: at most twice), pays it twice, and is asked
+  // each copy's target: the Ornithopter, then AI2's Sol Ring. All three
+  // artifacts are destroyed.
+  {
+    const button = re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
+    // The count buttons of the replicate question (the panel under its heading).
+    const counts = () => t.cdp.evaluate(`const h=[...document.querySelectorAll('h2')].find(h=>/^Replicate /.test(h.textContent.trim()));return h?[...h.parentElement.querySelectorAll('button:not(:disabled)')].map(b=>b.textContent.trim()):[];`);
+    const count = n => t.cdp.evaluate(`const h=[...document.querySelectorAll('h2')].find(h=>/^Replicate /.test(h.textContent.trim()));const b=[...h.parentElement.querySelectorAll('button:not(:disabled)')].find(b=>b.textContent.trim()==='×${n}');if(!b)throw Error('no ×${n}');b.click();`);
+    const option = async re => { await button(re); await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve'); await button('/^Resolve [(]1/'); };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Shattering Spree'], battlefield: ['Mountain', 'Mountain', 'Mountain'], graveyard: [], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Sol Ring', 'Ornithopter'] }, ai2: { ...t.base.ai2, battlefield: ['Sol Ring'] } });
+    await t.act("cast('Shattering Spree')");
+    await t.cdp.until(`return /Replicate \\{R\\}/.test(document.body.innerText);`, 8000, 'the replicate question');
+    assert.deepEqual(await counts(), ['No copies', '×1', '×2', 'Cancel the cast'], 'three Mountains pay the Spree and at most two replicate costs');
+    await count(2);
+    await t.aimAt('Sol Ring', 'ai');
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'`, "the first copy's target");
+    let p = await t.prompt();
+    assert.deepEqual([p.labels, /^Replicate: 2 copies remaining\./.test(p.choiceNote)], [['Keep all original targets', 'Keep target 1: Sol Ring', 'Target Ornithopter (AI)', 'Target Sol Ring (AI2)'], true], "the first copy's choices");
+    s = await t.raw();
+    assert.deepEqual([s.stack.map(i => i.card.name), s.stack[0].replicateCount, s.playerBattlefield.filter(c => c.tapped).length], [['Shattering Spree', 'Shattering Spree Replicate'], 2, 3], '{R}{R}{R} paid, the trigger above the spell');
+    await option('/^Target Ornithopter/');
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'&&/1 copy remaining/.test(s.pendingResolutionChoice.choiceNote)`, "the second copy's target");
+    await option('/^Target Sol Ring [(]AI2[)]/');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Shattering Spree')`, 'the Spree and its copies');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiBattlefield.map(c => c.name), s.ai2Battlefield.map(c => c.name), s.playerGraveyard.map(c => c.name), s.playerHand.length],
+      [[], [], ['Shattering Spree'], 0], 'every artifact destroyed; only the card itself reaches the graveyard');
+    console.log("PASS 538b: Shattering Spree — the human is asked how many times to pay replicate, pays {R} twice, aims each copy (the Ornithopter, AI2's Sol Ring), and all three artifacts are destroyed.");
+  }
+
+  // 538c — Yavimaya Steelcrusher: enlist. As it attacks the human is shown
+  // their idle creatures — the summoning-sick Craw Wurm is not among them —
+  // and taps the Hill Giant: the Steelcrusher is 5/2 until end of turn.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Yavimaya Steelcrusher', 'Hill Giant', 'Llanowar Elves', { name: 'Craw Wurm', summoningSickness: true }], graveyard: [], library: Array(8).fill('Plains') },
+      { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+    await t.act("attack('Yavimaya Steelcrusher','ai')");
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='enlist'`, 'the enlist question');
+    let p = await t.prompt();
+    assert.deepEqual([p.choiceKind, p.cards.map(c => c.name), p.min, p.max], ['cards', ['Hill Giant', 'Llanowar Elves'], 0, 1], 'the idle creatures, one or none');
+    const giant = p.cards[0].instanceId;
+    await t.cdp.evaluate(`document.getElementById('cost-pick-${giant}').click();`);
+    await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'confirm');
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Hill Giant'&&c.tapped)`, 'the enlisting');
+    s = await t.raw(); t.noFallback(s);
+    const crusher = s.playerBattlefield.find(c => c.name === 'Yavimaya Steelcrusher');
+    assert.deepEqual([crusher.tempPower, crusher.attacking, s.playerBattlefield.filter(c => c.tapped).map(c => c.name).sort()], [3, true, ['Hill Giant', 'Yavimaya Steelcrusher']], '+3/+0 from the tapped Hill Giant');
+    console.log("PASS 538c: Yavimaya Steelcrusher — attacking, the human is offered their idle Hill Giant and Llanowar Elves (not the summoning-sick Craw Wurm), taps the Giant, and the Steelcrusher gets +3/+0 until end of turn.");
+  }
+
+  // 538d — Wanderwine Prophets: champion a Merfolk. Entering, it asks the
+  // human which other Merfolk to exile (the Grizzly Bears is not offered);
+  // the Pearl Trident is exiled, linked to the Prophets.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Wanderwine Prophets'], battlefield: ['Merfolk of the Pearl Trident', 'Grizzly Bears', 'Island', 'Island', 'Island', 'Island', 'Island', 'Island'], graveyard: [], library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+    await t.act("cast('Wanderwine Prophets')");
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='champion'`, 'the champion question');
+    let p = await t.prompt();
+    assert.deepEqual([p.choiceKind, p.cards.map(c => c.name), p.min, p.max, /^Champion: exile another Merfolk you control/.test(p.prompt)], ['cards', ['Merfolk of the Pearl Trident'], 0, 1, true], 'only the other Merfolk, or none to sacrifice');
+    const merfolk = p.cards[0].instanceId;
+    await t.cdp.evaluate(`document.getElementById('cost-pick-${merfolk}').click();`);
+    await t.cdp.until(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled){b.click();return true;}return false;`, 5000, 'confirm');
+    await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Merfolk of the Pearl Trident')`, 'the exile');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.filter(c => !/Island/.test(c.name)).map(c => c.name), s.playerExile.map(c => [c.name, c.exiledBy?.name])],
+      [['Grizzly Bears', 'Wanderwine Prophets'], [['Merfolk of the Pearl Trident', 'Wanderwine Prophets']]], 'the Prophets stay; the Merfolk is exiled under them');
+    console.log("PASS 538d: Wanderwine Prophets — entering, the human is asked which other Merfolk to exile (the Grizzly Bears is not offered), exiles the Pearl Trident, and keeps the Prophets with the card linked to it.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -60,7 +60,9 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
  // EDHREC cluster 326 — a subtype narrows the card, or spares one (Heliod's God).
  const words=`${shape.subtypes?shape.subtypes.join(', ')+' ':''}${shape.filter==='card'?'':shape.filter+' '}card`;
  const subtypeOf=card=>String(card?.typeLine||'').split(/\s+[—-]\s+/)[1]||'';
- const named=(list,card)=>list.some(s=>new RegExp(`\\b${s}\\b`,'i').test(subtypeOf(card)));
+ // EDHREC cluster 538 — a changeling card is every creature type in every zone (CR 702.73a).
+ const changeling=card=>/\b(?:creature|kindred)\b/i.test(card?.typeLine||'')&&(/(?:^|\n)changeling\b/i.test(card?.rulesText||'')||(card?.keywords||[]).some(k=>/^changeling$/i.test(k)));
+ const named=(list,card)=>changeling(card)||list.some(s=>new RegExp(`\\b${s}\\b`,'i').test(subtypeOf(card)));
  return {zone:'graveyard',ownSideOnly:!shape.anyGraveyard,graveyardIdentity:true,graveyardReturn:true,
   // EDHREC cluster 424 — Meren: an engine seat aims first at a card its counters return to the battlefield.
   ...(shape.elseHandOverCounters?{elseHandOverCounters:shape.elseHandOverCounters}:{}),

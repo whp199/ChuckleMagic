@@ -12,7 +12,7 @@ import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathRe
 import {consumeSharedExilePlay,stackSharedExilePlay} from './sharedExile';
 import {sharedExileAbility} from './sharedExileShape';
 import {rememberGraveyardTarget,announceZoneTargets,announcedItemSpec} from './zoneTargets';
-import {replicateTapCost} from './replicate';
+import {replicateTapCost,replicateManaCost} from './replicate';
 import { payManaPool } from './manaPool';
 import {damageGrantAbility} from './grantedTriggers';
 import {unprepareOnCast} from './prepare';
@@ -1592,6 +1592,8 @@ export const EVENT_CATALOG = {
         // EDHREC cluster 233 — ravenous's reminder says "when it enters".
         // EDHREC cluster 240 — a permanent's gift ("If you do, when it enters, …").
         .some(a => entryAttachmentShape(a) || a.keyword==='exploit' || a.keyword==='living weapon' || a.keyword==='for mirrodin' || a.keyword==='job select' || a.keyword==='ravenous' || a.keyword==='gift' ||
+          // EDHREC cluster 538 — champion's entry half (engine/champion.js).
+          a.effects?.[0]?.kind==='champion' ||
           // EDHREC cluster 223 — soulbond's reminder says "when either of them enters".
           (a.keyword==='soulbond' && a.effects?.[0]?.mode==='self') || a.entrySelfOrType || a.entrySelfOrTypeAny || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
     observes: observesEtb,
@@ -2019,6 +2021,16 @@ export const EVENT_CATALOG = {
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] "${event.subject?.name}" is exerted — ${names.join(', ')} trigger(s) go on the Stack.`
   },
+  // EDHREC cluster 538 — "Whenever this creature enlists a creature" (Guardian of New Benalia).
+  enlisted: {
+    mode: 'observed', forceStack: true, checkSubject: true,
+    selfMatches: (card, event, state) => !!event && matchTriggeredAbilities(card, 'enlisted', { controller: event.controller, subjectController: event.controller, subject: event.subject || card, state, ...event.payload }).length > 0,
+    observes: () => false,
+    patterns: [/\bwhenever this creature enlists a creature\b/i],
+    idSuffix: '_enlisted_trigger', stackName: card => `${card.name} Enlist Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" enlists a creature — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   // EDHREC cluster 252 — "When this creature becomes renowned" and
   // "Whenever a creature you control becomes renowned" (Valeron Wardens).
   becameRenowned: {
@@ -2197,7 +2209,8 @@ export const EVENT_CATALOG = {
       matchTriggeredAbilities(card, 'dies', { controller: event?.controller, subjectController: event?.controller,
         subject: card }).some(a => a.combatDeathRoles) ||
       // EDHREC cluster 220 — modular's reminder says "When it dies".
-      compileAbilities(card).some(a => a.keyword === 'modular'),
+      // EDHREC cluster 538 — and soulshift's.
+      compileAbilities(card).some(a => a.keyword === 'modular' || a.keyword === 'soulshift'),
     observes: observesDies,
     idSuffix: '_dies_trigger',
     stackName: (card) => `${card.name} Death Trigger`,
@@ -2255,7 +2268,7 @@ export const EVENT_CATALOG = {
     selfMatches: (card,event,state) => !gatedAttackTriggerOff(card,event,state) && (hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
       (compileAbilities(card).some(a=>a.keyword==='exalted')&&event?.payload?.attackingAlone) ||
       // EDHREC cluster 233 — training (its greater-power partner is checked by triggerMatches).
-      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor','mobilize','firebending','training'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
+      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor','mobilize','firebending','training','enlist'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
       hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card })),
     observes: observesAttack,
@@ -3598,7 +3611,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
       card:{instanceId:generateInstanceId('trigger_card'),name:`${g.sourceName||'Bonus Round'} Copy`,typeLine:'Triggered Ability',isTrigger:true,
         originalCard:stackItem.card,copyInstruction:{kind:'nextCast',count:1,original:stackItem},
         rulesText:'Copy this spell. You may choose new targets for the copy.'}}))]}; }
-  if(replicateTapCost(stackItem.card)&&Number.isSafeInteger(stackItem.replicateCount)&&stackItem.replicateCount>0)withSpell={...withSpell,stack:[...withSpell.stack,{
+  // EDHREC cluster 538 — and a replicate cost paid in mana (Shattering Spree).
+  if((replicateTapCost(stackItem.card)||replicateManaCost(stackItem.card))&&Number.isSafeInteger(stackItem.replicateCount)&&stackItem.replicateCount>0)withSpell={...withSpell,stack:[...withSpell.stack,{
     instanceId:generateInstanceId('trigger'),controller:stackItem.controller,isTrigger:true,
     card:{instanceId:generateInstanceId('trigger_card'),name:`${stackItem.card.name} Replicate`,typeLine:'Triggered Ability',isTrigger:true,
       originalCard:stackItem.card,copyInstruction:{kind:'replicate',count:stackItem.replicateCount,original:stackItem},

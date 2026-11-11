@@ -30,7 +30,8 @@
 
 import { seatsOf, zoneKey, asSeat, labelFor } from './seats';
 import {settleLinkedControl} from './linkedControl';
-import {effectiveStats} from './statics';
+import {effectiveStats, computeStatics} from './statics';
+import {hasKeywordWithStatics} from '../services/rules';
 
 const seatFor = (side) => asSeat(side, 'player');
 const fieldKeyFor = (side) => zoneKey(seatFor(side), 'Battlefield');
@@ -114,6 +115,19 @@ export const phaseOutPermanents = (state, ids, { log = true, until = null } = {}
 /** Every permanent `side` controls (battlefields never mix here: a controlled permanent is on its controller's battlefield). */
 export const phaseOutAllOf = (state, side, opts) =>
   phaseOutPermanents(state, (state?.[fieldKeyFor(side)] || []).map(c => c.instanceId), opts);
+
+/**
+ * EDHREC cluster 538 — the phasing keyword (CR 702.26a): the phased-in
+ * permanents with phasing `side` controls, which phase out as its untap step
+ * begins (services/gameEngine.js). A permanent that lost its abilities has none.
+ */
+export const phasingPermanentIds = (state, side) => {
+  const field = state?.[fieldKeyFor(side)] || [];
+  // No permanent at the table prints or grants the word: nothing to compute.
+  if (!seatsOf(state).some(s => (state[zoneKey(s, 'Battlefield')] || []).some(c => /\bphasing\b/i.test(c.rulesText || '') || c.tempKeywordGrants?.length))) return [];
+  const statics = computeStatics(state);
+  return field.filter(c => !c.phasedOut && hasKeywordWithStatics(c, 'phasing', statics)).map(c => c.instanceId);
+};
 
 /**
  * The beginning of `side`'s untap step: everything that seat holds phases

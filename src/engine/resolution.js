@@ -143,6 +143,8 @@ import { soleOpponentReanimate } from './opponentReanimationShape';
 import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
 import { resolveMyriad } from './myriad';
+import { resolveEnlist } from './enlist';
+import { resolveChampion } from './champion';
 import {graveyardTokenCopyShape,encoreTokenRecipes} from './graveyardTokenCopy';
 import { resolveHandRenewal } from './handRenewal';
 import { resolveDefenderExile } from './defenderExile';
@@ -2417,6 +2419,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isAbility&&soleVoidPlay(card.ability))return resolveVoidPlay(state,item,soleVoidPlay(card.ability));
   if(card.isTrigger&&entryAttachmentShape(card.ability))return resolveEntryAttachment(state,item,ctx);
   if(card.isTrigger&&card.ability?.keyword==='myriad')return resolveMyriad(state,item,ctx);
+  // EDHREC cluster 538 — enlist's tap and pump (engine/enlist.js).
+  if(card.isTrigger&&card.ability?.keyword==='enlist')return resolveEnlist(state,item,ctx);
+  // EDHREC cluster 538 — champion's exile or sacrifice (engine/champion.js).
+  if(card.isTrigger&&card.ability?.effects?.[0]?.kind==='champion')return resolveChampion(state,item,ctx);
   if(card.isTrigger&&triggeredLibraryOrder(card.ability))return resolveLibraryOrder(state,item,ctx);
   if(card.isTrigger&&card.ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(card.ability.effects[0].kind)){
     const melee=card.ability.effects[0].kind==='meleePump',amount=melee?Number(item.triggerContext?.payload?.opponentsAttacked)||0:1;
@@ -2424,6 +2430,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const live=found&&!found.phasedOut&&(found.enteredAt??null)===(subject?.enteredAt??null)?found:null;
     return {handled:true,state:applyMutations(popStack(state),live&&amount?[{type:'GRANT_TEMP',cardIds:[live.instanceId],tempPower:amount,tempToughness:amount}]:[
       {type:'LOG_MESSAGE',message:`[${melee?'Melee':'Exalted'}] "${card.originalCard?.name}": ${live?'no opponents were attacked':'the original attacker is gone'}.`}],controller,{...ctx,resolvingCard:null})};
+  }
+  // EDHREC cluster 538 — rampage N (CR 702.23b): +N/+N for each creature
+  // blocking it beyond the first, counted once as the trigger resolves.
+  if(card.isTrigger&&card.ability?.effects?.length===1&&card.ability.effects[0].kind==='rampagePump'){
+    const source=card.originalCard,found=findPermanent(state,source?.instanceId)?.card;
+    const live=found&&!found.phasedOut&&(found.enteredAt??null)===(source?.enteredAt??null)?found:null;
+    const blockers=live?(live.blockedBy||[]).filter(id=>findPermanent(state,id)).length:0,bonus=card.ability.effects[0].amount*Math.max(0,blockers-1);
+    return {handled:true,state:applyMutations(popStack(state),bonus>0?[{type:'GRANT_TEMP',cardIds:[live.instanceId],tempPower:bonus,tempToughness:bonus},
+      {type:'LOG_MESSAGE',message:`[Rampage] "${source?.name}" is blocked by ${blockers} creatures and gets +${bonus}/+${bonus} until end of turn.`}]:[
+      {type:'LOG_MESSAGE',message:`[Rampage] "${source?.name}": ${live?'no creature blocks it beyond the first':'it is no longer on the battlefield'}.`}],controller,{...ctx,resolvingCard:null})};
   }
   // EDHREC cluster 63 — battle cry and the attacking-count pumps (Goblin
   // Rabblemaster, Shared Animosity) resolve against the board as it stands:

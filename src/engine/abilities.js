@@ -92,7 +92,8 @@ import {hasDelve} from './delve';
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
 import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,frenzyClause,frenzyShape} from './frenzyShape';
 import {sharedExilePlayable} from './sharedExile';
-import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
+import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE,replicateManaLine,replicateManaCost} from './replicate';
+import {championTypesOf} from './championShape';
 import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
 import {faceDownKeywordLine} from './faceDown';
 import { madnessLifeOf,madnessLine} from './madness';
@@ -14824,6 +14825,16 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   const outlast=/^outlast ((?:\{[^}]+\})+)\.?$/i.exec(clause);
   if(outlast){const a=classifyClause(`${outlast[1]}, {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery.`,card,index);
     if(a?.kind==='activated')return {...a,id:base.id,raw:clause,keyword:'outlast'};}
+  // EDHREC cluster 538 — Reinforce N—{cost} (CR 702.77): "{cost}, Discard this
+  // card: Put N +1/+1 counters on target creature." Compiled as the ability
+  // it abbreviates, activated from the hand like channel. "Reinforce X—{X}…"
+  // (Wren's Run Hydra) is not read: a hand activation announces no X.
+  const reinforce=/^reinforce ([1-9]\d*)\s*[—–-]\s*((?:\{(?:\d+|[WUBRGC])\})+)\.?$/i.exec(clause);
+  if(reinforce){
+    const n=Number(reinforce[1]);
+    const a=classifyClause(`${reinforce[2]}, Discard this card: Put ${n===1?'a +1/+1 counter':`${n} +1/+1 counters`} on target creature.`,card,index);
+    if(a?.kind==='activated'&&a.activationZone==='hand'&&a.effects.every(e=>e.kind!=='unparsed'))return {...a,id:base.id,raw:clause,keyword:'reinforce'};
+  }
   // EDHREC cluster 171 — Afflict N: "Whenever this creature becomes blocked,
   // defending player loses N life."
   const afflict=/^afflict (\d+)\.?$/i.exec(clause);
@@ -14880,12 +14891,29 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     return {...base,kind:'triggered',keyword:'afterlife',trigger:'When this creature dies',effectText:`${text[0].toUpperCase()}${text.slice(1)}.`,costs:[],
       effects:parseEffectAtoms(text),confidence:'exact'};
   }
+  // EDHREC cluster 538 — Soulshift N (CR 702.46): "When this creature dies,
+  // you may return target Spirit card with mana value N or less from your
+  // graveyard to your hand." The graveyard return's own target (announced as
+  // the trigger is put on the stack, graveyardReturns.js) and its "may".
+  const soulshift=/^soulshift (\d+)\.?$/i.exec(clause);
+  if(soulshift){
+    const text=`return target Spirit card with mana value ${soulshift[1]} or less from your graveyard to your hand`;
+    return {...base,kind:'triggered',keyword:'soulshift',trigger:'When this creature dies',effectText:`You may ${text}.`,costs:[],
+      effects:[{kind:'graveyardReturn',filter:'card',destination:'hand',subtypes:['Spirit'],maxManaValue:Number(soulshift[1]),optional:true,raw:`you may ${text}`}],confidence:'exact'};
+  }
   // EDHREC cluster 252 — Bushido N: "Whenever this creature blocks or becomes
   // blocked, it gets +N/+N until end of turn." One trigger on both events.
   const bushido=/^bushido (\d+)\.?$/i.exec(clause);
   if(bushido)return {...base,kind:'triggered',keyword:'bushido',trigger:'Whenever this creature blocks or becomes blocked',
     effectText:`This creature gets +${bushido[1]}/+${bushido[1]} until end of turn.`,costs:[],
     effects:[{kind:'selfPump',power:Number(bushido[1]),toughness:Number(bushido[1])}],confidence:'exact'};
+  // EDHREC cluster 538 — Rampage N (CR 702.23): "Whenever this creature
+  // becomes blocked, it gets +N/+N until end of turn for each creature
+  // blocking it beyond the first." Counted once, as the trigger resolves.
+  const rampage=/^rampage (\d+)\.?$/i.exec(clause);
+  if(rampage)return {...base,kind:'triggered',keyword:'rampage',trigger:'Whenever this creature becomes blocked',
+    effectText:`This creature gets +${rampage[1]}/+${rampage[1]} until end of turn for each creature blocking it beyond the first.`,costs:[],
+    effects:[{kind:'rampagePump',amount:Number(rampage[1])}],confidence:'exact'};
   // EDHREC cluster 252 — Flanking: "Whenever a creature without flanking
   // blocks this creature, the blocking creature gets -1/-1 until end of
   // turn." One trigger per such blocker; the blocker is the event's subject.
@@ -14900,6 +14928,18 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     interveningIf:{kind:'sourceNotRenowned'},costs:[],
     effectText:`Put ${renown[1]==='1'?'a +1/+1 counter':`${renown[1]} +1/+1 counters`} on this creature and it becomes renowned.`,
     effects:[{kind:'counter',amount:Number(renown[1]),counterType:'+1/+1',target:'this creature',raw:'put +1/+1 counters on this creature'},{kind:'becomeRenowned'}],confidence:'exact'};
+  // EDHREC cluster 538 — Champion an [object] (CR 702.72, engine/champion.js):
+  // the entry trigger's exile-or-sacrifice, and the linked leave trigger.
+  if(championTypesOf(clause))return {...base,kind:'triggered',keyword:'champion',trigger:'When this creature enters',costs:[],
+    effectText:`Sacrifice it unless you exile another ${championTypesOf(clause).join(' or ')} you control.`,
+    effects:[{kind:'champion',types:championTypesOf(clause)}],confidence:'exact'};
+  if(/^champion return$/i.test(clause))return {...base,raw:'Champion',kind:'triggered',keyword:'champion',trigger:'When this creature leaves the battlefield',costs:[],
+    effectText:"Return the exiled card to the battlefield under its owner's control.",effects:[{kind:'returnLinkedExiles'}],confidence:'exact'};
+  // EDHREC cluster 538 — Enlist (CR 702.154, engine/enlist.js): as it attacks,
+  // its controller may tap an idle creature for +X/+0, X that creature's power.
+  if(/^enlist\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'enlist',trigger:'Whenever this creature attacks',costs:[],
+    effectText:"You may tap an untapped creature you control that isn't attacking. When you do, this creature gets +X/+0 until end of turn, where X is the tapped creature's power.",
+    effects:[{kind:'enlist'}],confidence:'exact'};
   if(/^melee\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'melee',trigger:'Whenever this creature attacks',
     effectText:'This creature gets +1/+1 until end of turn for each opponent you attacked this combat.',costs:[],effects:[{kind:'meleePump'}],confidence:'exact'};
   if(/^exalted\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'exalted',trigger:'Whenever a creature you control attacks alone',
@@ -16244,6 +16284,11 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     return {...base,kind:'additionalCost',keyword:'escalate',
       costs:[{kind:'discard',amount:1}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
   }
+  // EDHREC cluster 538 — "Replicate {cost}": charged by the cast like
+  // multikicker (engine/replicate.js replicateManaCost), so it carries no atoms.
+  if (replicateManaLine(clause) && replicateManaCost(card)) {
+    return {...base,kind:'additionalCost',keyword:'replicate',costs:[],effects:[],timing:null,targetSpec:null,confidence:'exact'};
+  }
   // EDHREC cluster 537 — "Kicker {A} and/or {B}" (CR 702.33c): two kicker
   // costs on one line, either or both paid, charged like the one-cost line
   // (rules.js getKickerCost reads the kickers the cast named, `kickedWith`).
@@ -17098,6 +17143,10 @@ const compilePrintedAbilities = (card) => {
     // EDHREC cluster 239 — "Hideaway 3, hideaway 3" (Evercoat Ursine) is two hideaway triggers.
     const hideaways=clause.replace(/\s*\([^)]*\)\s*$/,'').trim();
     if(/^hideaway \d+(?:,\s*hideaway \d+)+\.?$/i.test(hideaways))return hideaways.replace(/\.$/,'').split(/,\s*/).map(part=>`Hideaway ${part.match(/\d+/)[0]}`);
+    // EDHREC cluster 538 — "Champion a Merfolk" is two linked triggers (engine/champion.js).
+    if(championTypesOf(hideaways))return [clause,'Champion return'];
+    // EDHREC cluster 538 — "Soulshift 4, soulshift 4" (Forked-Branch Garami) is two soulshift triggers.
+    if(/^soulshift \d+(?:,\s*soulshift \d+)+\.?$/i.test(hideaways))return hideaways.replace(/\.$/,'').split(/,\s*/).map(part=>`Soulshift ${part.match(/\d+/)[0]}`);
     // EDHREC cluster 219 — "Reconfigure {2}" is two abilities: attach and unattach.
     const reconfigure=clause.replace(/\s*\([^)]*\)\s*$/,'').trim().match(/^reconfigure\s*[—-]?\s*((?:\{[^}]+\}\s*)+)\.?$/i);
     if(reconfigure)return [clause,`Reconfigure unattach ${reconfigure[1].trim()}`];
@@ -17702,6 +17751,8 @@ const isCastingModifier = (a) =>
   (a.kind === 'property' && a.property === 'splice') ||
   // EDHREC cluster 109 — dredge functions in the graveyard, never on resolution.
   (a.kind === 'property' && a.property === 'dredge') ||
+  // EDHREC cluster 538 — reinforce functions in the hand (Hunting Triad), never on resolution.
+  (a.kind === 'activated' && a.keyword === 'reinforce') ||
   // EDHREC cluster 113 — aftermath is how the half is cast, not what it does.
   (a.kind === 'property' && a.property === 'aftermath') ||
   // EDHREC cluster 114 — fuse likewise.
@@ -20913,7 +20964,9 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // EDHREC cluster 288 — and Resurrection Orb's delayed return
 // ('returnSubjectNextEndStep'): a death trigger, stacked beside the others
 // the same death raised (Fiendlash's), never resolved inside the SBA.
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) ||
+// EDHREC cluster 538 — and 'returnLinkedExiles': a leave trigger with no exiled
+// card (a champion sacrificed as it entered) resolves and does nothing.
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone','returnLinkedExiles'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -21030,6 +21083,9 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
   (mode?.effects?.length === 1 && mode.effects[0].kind === 'rummageUpTo' && Number.isInteger(mode.effects[0].max) ? { kind: 'numberThenDraw', action: 'discard', max: mode.effects[0].max, raw: mode.text || '' } : null);
 
 export const decisionServedTrigger = (ability) => {
+  // EDHREC cluster 538 — champion's exile or sacrifice (engine/champion.js) and enlist's tap (engine/enlist.js).
+  // …and rampage's count (resolution.js).
+  if (ability?.kind === 'triggered' && ['champion', 'enlist', 'rampagePump'].includes(ability.effects?.[0]?.kind)) return true;
   // EDHREC cluster 531 — the free casts off a search (engine/freeCastResolution.js).
   if (findCastShape(ability)) return true;
   // EDHREC cluster 463 — Angelic Skirmisher's keyword, asked as it resolves (engine/keywordChoice.js).
