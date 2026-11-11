@@ -161,6 +161,7 @@ import {classLevelOf,isClass,migrateClassCard} from '../engine/classLevels';
 import {abilityLossKey} from '../engine/grantedTriggers';
 import {combatHitFacts} from '../engine/prowl';
 import {syncPrepared} from '../engine/prepare';
+import {craftStamp} from '../engine/craft';
 
 const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities', 'cardFaces', 'layout'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
@@ -669,6 +670,16 @@ export const loadScenario = async (spec) => {
         state[key][index]={...state[key][index],hideawayOf:live?source.instanceId:generateInstanceId('expired_hideaway'),faceDown:true,
           hiddenBy:sides.includes(hide.hiddenBy)?hide.hiddenBy:(live?hide.seat:side)};
       }
+      // EDHREC cluster 545 — a craft's material, re-keyed to the permanent it crafted (CR 702.167c).
+      const crafted=entryMods(entry).craftSource;
+      if(crafted&&state[key][index]&&sides.includes(crafted.seat)){
+        const fieldKey=zoneKey(crafted.seat,'Battlefield'),source=state[fieldKey]?.[crafted.index];
+        if(source&&source.name===crafted.name){
+          const stamp=craftStamp(source);
+          state[fieldKey]=state[fieldKey].map((c,i)=>i===crafted.index?{...c,craftedWith:stamp.craft}:c);
+          state[key][index]={...state[key][index],exiledBy:stamp};
+        }
+      }
       const archive=entryMods(entry).archiveSource;
       if(archive&&state[key][index]){
         const source=sides.includes(archive.seat)&&state[zoneKey(archive.seat,'Battlefield')]?.[archive.index];
@@ -968,6 +979,11 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy || imprintHandKey(source) === card.imprintedBy);
       if (index >= 0) mods.imprintSource = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ordinal: card.imprintOrdinal,
         ...(imprintHandKey(state[zoneKey(seat, 'Battlefield')][index]) === card.imprintedBy ? { kind: 'hand' } : {}) };
+    }
+    // EDHREC cluster 545 — a craft's material names the permanent it crafted, by seat and index.
+    if(card.exiledBy?.craft)for(const seat of seatsOf(state)){
+      const index=(state[zoneKey(seat,'Battlefield')]||[]).findIndex(source=>source.craftedWith===card.exiledBy.craft);
+      if(index>=0)mods.craftSource={seat,index,name:state[zoneKey(seat,'Battlefield')][index].name};
     }
     if(card.castCostExile)for(const seat of seatsOf(state)){
       const index=(state[zoneKey(seat,'Battlefield')]||[]).findIndex(source=>source.exileCostLink===card.castCostExile);

@@ -2825,6 +2825,21 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           next=ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,before);
           logs.push(...next.logHistory);updated={...next,logHistory:[]};break;
         }
+        // EDHREC cluster 545 — craft (CR 702.167a): "Return this card to the
+        // battlefield transformed under its owner's control", from the exile
+        // its cost put it in. Gone from there (a token, a commander moved to
+        // the command zone) nothing returns; a card with no other face (a
+        // copy that crafted) stays exiled. It enters carrying the craft's
+        // key, which its materials were exiled under (engine/craft.js).
+        case 'CRAFT_RETURN': {
+          const exiled=seatsOf(updated).flatMap(seat=>updated[zoneKey(seat,'Exile')]||[]).find(c=>c.instanceId===mut.cardId);
+          if(!exiled||!canTransform(exiled)){
+            logs.push(exiled?`[Craft] "${exiled.name}" has no other face — it stays in exile.`:`[Craft] "${mut.name||'That card'}" is no longer in exile — nothing returns.`);break;
+          }
+          const next=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'MOVE_CARD',cardId:mut.cardId,to:'battlefield',transformed:true,
+            ...(mut.craftKey?{craftedWith:mut.craftKey}:{})}],controller,{...ctx,resolvingCard:null});
+          logs.push(...next.logHistory);updated={...next,logHistory:[]};break;
+        }
         case 'DESTROY_AND_LOSE_STATS': {
           const hit=findPermanent(updated,mut.cardId);
           if(!hit)break;
@@ -2884,7 +2899,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if(to==='battlefield'&&mut.transformed){
             const back=transformFace(foundCard,1);
             if(!back){logs.push(`[Return] "${foundCard.name}" cannot enter transformed.`);break;}
-            foundCard={...back,transformCount:0};
+            // EDHREC cluster 545 — a crafted card remembers its craft (CR 702.167c).
+            foundCard={...back,transformCount:0,...(mut.craftedWith?{craftedWith:mut.craftedWith}:{})};
           }
           // EDHREC cluster 210 — manifest / cloak (CR 701.40a, 701.58a): the
           // card enters as a face-down 2/2 (cloak: with ward {2}); its front

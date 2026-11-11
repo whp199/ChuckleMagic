@@ -1259,7 +1259,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const abilityCost = manaCostOf(ability, updated, 'ai', ability.activationReduction?.per === 'targetColors' || (ability.keyword === 'equip' && equipCostReadsTarget(updated, 'ai'))
         ? findPermanent(updated, action.targetCardId)?.card : null);
       let abilityPayment;
-      const abilityChoices = autoCostChoices(updated, ability, source, 'ai', action.costChoices || {});
+      let abilityChoices = autoCostChoices(updated, ability, source, 'ai', action.costChoices || {});
       if (!validExileCostChoices(updated, ability, source, 'ai', abilityChoices)) {
         logs.push(`[Validator] Blocked AI activating "${source.name}": no legal graveyard card to exile.`);
         break;
@@ -1309,6 +1309,17 @@ export const applyAiAction = (state, action, ctx = {}) => {
         updated.logHistory = state.logHistory;
       }
 
+      // EDHREC cluster 545 — craft's materials are read again once the mana
+      // is paid: a Treasure sacrificed for it is no material, and with none
+      // left to exile the activation is taken back whole.
+      if (ability.keyword === 'craft') {
+        abilityChoices = autoCostChoices(updated, ability, source, 'ai', abilityChoices);
+        if (!validExileCostChoices(updated, ability, source, 'ai', abilityChoices)) {
+          updated = activationStart;
+          logs.splice(0, logs.length, ...activationLogs, `[Validator] Blocked AI crafting "${source.name}": its mana payment took the materials.`);
+          break;
+        }
+      }
       // EDHREC cluster 229 — an X loyalty cost removes the X the seat named (validated ≤ loyalty).
       const loyaltyX = loyaltyXAtom(ability) ? Math.max(0, parseInt(action.xValue, 10) || 0) : null;
       const abilityPaid = payNonManaCosts(updated, ability, source, 'ai', loyaltyX === null ? abilityChoices : { ...abilityChoices, loyaltyX });

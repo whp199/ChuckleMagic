@@ -38,6 +38,7 @@ import {attachedActivatedGrantsOf,attachedGrantHostKind,classActivatedGrantOf,cl
 import {untapLimitServed} from './untapLimits';
 import {borrowedActivationsOf,borrowableLinesOf,anyColorCreatureActivationLine} from './borrowedActivations';
 import {cardsExiledBy} from './linkedExile';
+import {craftedWith} from './craft';
 import {pairGrantSentence} from './soulbondGrant';
 import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
@@ -3906,6 +3907,12 @@ export const parseCountPhrase = (phrase) => {
   // control" (Karn, Legacy Reforged): a max over one battlefield, a metric.
   // EDHREC cluster 273 — "the total mana value of other permanents you
   // control" (Summon: Bahamut's Mega Flare): a sum over one battlefield.
+  // EDHREC cluster 545 — "the total power of the exiled cards used to craft
+  // it" (Wretched Bonemass, Mastercraft Raptor) and "colors among the exiled
+  // cards used to craft it" (Sunbird Effigy): read off the permanent's own
+  // craft (CR 702.167c; engine/craft.js).
+  if (/^the total power of the exiled cards used to craft (?:it|this creature)$/i.test(p)) return { kind: 'count', metric: 'craftedPower' };
+  if (/^(?:the number of )?colou?rs among the exiled cards used to craft (?:it|this creature)$/i.test(p)) return { kind: 'count', metric: 'craftedColors' };
   const totalMv = p.match(/^the total mana value of (other )?([\w']+) you control$/i);
   if (totalMv) return { kind: 'count', metric: 'totalMv', filter: totalMv[2].toLowerCase(), ...(totalMv[1] ? { excludeSelf: true } : {}) };
   const greatestMv = p.match(/^the greatest mana value among ([\w']+) you control$/i);
@@ -4421,6 +4428,19 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
   if (count.metric === 'tribalMax') return tribalMaxFor(state, own);
   if (count.metric === 'sameNameMax') return sameNameMaxFor(state, own, count.filter);
   if (count.metric === 'devotion') return devotionOf(state[zoneKey(own, 'Battlefield')], count.color);
+  // EDHREC cluster 545 — the materials still in exile under this permanent's
+  // craft: their total power (a card's own, a characteristic-defining one
+  // read where it is) or the colors among them. A card that was not crafted
+  // counts nothing.
+  if (count.metric === 'craftedPower' || count.metric === 'craftedColors') {
+    const self = selfId ? allOf(state, 'Battlefield').find(c => c.instanceId === selfId) : null;
+    const cards = self ? craftedWith(state, self) : [];
+    if (count.metric === 'craftedColors') return colorsAmong(cards, null);
+    return cards.reduce((n, c) => {
+      const cda = parseCdaStats(c), own = cda?.readable && !cda.toughnessOnly ? evaluateCount(cda.count, state, c.owner, { statics, selfId: c.instanceId }) : null;
+      return n + (own ?? toNumber(c.power));
+    }, 0);
+  }
   if (count.metric === 'colorsAmong') return colorsAmong((state[zoneKey(own, 'Battlefield')] || []).filter(c =>
     (!count.legendary || /\blegendary\b/i.test(effectiveTypeLine(c, statics))) && (!count.other || c.instanceId !== selfId)),statics);
   // EDHREC cluster 180 — a printed number plus a count; the card types among

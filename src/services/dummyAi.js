@@ -63,6 +63,7 @@ import { hasBanding } from '../engine/banding';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes, modeVeto, sequencedModes } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, costNeeds, candidatesFor as candidatesForCost, discardBoundX } from '../engine/abilityCosts';
+import { craftGivenUp } from '../engine/craft';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { attackableBattles, isSiege, defenseOf, castsTransformed, transformedCastOf } from '../engine/battles';
 import { survivorWipeForecast } from '../engine/survivorWipe';
@@ -700,6 +701,23 @@ const abilityValue = (ability,state,source) => {
     if(!rest.length)return worth;
     if(rest.length===1&&rest[0].kind==='exileTarget')return Math.max(worth,4);
     if(keepSacrificeRiderShape(ability))return opponentsOf(state,'ai').some(seat=>sacrificePool(state[zoneKey(seat,'Battlefield')]||[],'permanent').length)?Math.max(worth,6):worth;
+  }
+  // EDHREC cluster 545 — craft: in the seat's own main phase, when the back
+  // face is one the engine plays whole and is worth more than the front
+  // because the materials are ones the seat does not miss — cards in its
+  // graveyard and tokens, or a permanent that cost less mana than the craft
+  // does; never a land, never its commander (engine/craft.js picks them).
+  if (ability.keyword === 'craft') {
+    if (!state || state.activePlayer !== 'ai' || !['main1', 'main2'].includes(normalizeStep(state.currentPhase)) || (state.stack || []).length) return 0;
+    const back = otherFaceOf(source);
+    // A line of the face's printed keywords ("Menace, trample, lifelink, hexproof") is the keyword rung's.
+    const printed = (back?.keywords || []).map(k => String(k).toLowerCase());
+    const keywordLine = raw => { const parts = String(raw || '').toLowerCase().split(/[,;]/).map(p => p.trim()).filter(Boolean); return parts.length > 0 && parts.every(p => printed.some(k => p === k || p.startsWith(`${k} `))); };
+    if (!back || compileAbilities(back).some(a => (a.confidence === 'unparsed' || (a.effects || []).some(e => e.kind === 'unparsed')) && !keywordLine(a.raw))) return 0;
+    const given = craftGivenUp(state, 'ai', ability.costs.find(c => c.kind === 'craft'), source, computeStatics(state));
+    const mana = ability.costs.find(c => c.kind === 'mana')?.cost || {};
+    const price = (mana.generic || 0) + Object.values(mana.pips || {}).reduce((n, v) => n + (Number(v) || 0), 0) + (mana.hybrid || []).length + (mana.phyrexian || []).length;
+    return given && given.every(c => c.isToken || (!c.isCommander && !/\bland\b/i.test(c.typeLine || '') && (Number(c.cmc) || 0) < price)) ? 6 : 0;
   }
   if(graveyardReturnShape(ability))return zoneTargetCandidates(state,graveyardReturnTargetSpec(ability),'ai').length?6:0;
   // EDHREC cluster 59 — the hand-to-battlefield put: worth its cost for a card

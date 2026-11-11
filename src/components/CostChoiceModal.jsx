@@ -3,6 +3,7 @@ import { X, Check } from 'lucide-react';
 import CardHover from './CardHover';
 import DialogCard from './DialogCard';
 import ChoiceOverlay from './ChoiceOverlay';
+import { craftMaterialsPay } from '../engine/craft';
 
 const VERB = {
   mode: 'Choose mode',
@@ -13,7 +14,8 @@ const VERB = {
   tapOther: 'Tap',
   returnToHand: 'Return to hand',
   crew: 'Tap to crew',
-  collectEvidence: 'Exile to collect evidence'
+  collectEvidence: 'Exile to collect evidence',
+  craft: 'Exile to craft'
 };
 
 // Pick the cards that pay a cost atom (0.3.0 R2) — "Sacrifice a creature",
@@ -88,14 +90,17 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   // and keeps the strict equality. Without this, Myr Battlesphere's "tap up
   // to 4" offered only 0-or-4 — the intermediate X the rules give the
   // controller was unreachable.
-  const ready = cap !== null ? capTotal(picked) <= cap
+  // EDHREC cluster 545 — craft's materials pay as a whole: each listed
+  // material a different object, or two that share a card type (engine/craft.js).
+  const craftOk = need.atom.kind !== 'craft' || craftMaterialsPay(need.atom, candidates.filter(c => picked.includes(c.instanceId)));
+  const ready = craftOk && (cap !== null ? capTotal(picked) <= cap
     : threshold !== null ? total >= threshold
     : need.exactOrNone ? picked.length === 0 || picked.length === required
     : need.variable
       ? picked.length >= (need.min ?? 1)
       : need.min != null && need.min < required
         ? picked.length >= need.min && picked.length <= required
-        : picked.length === required;
+        : picked.length === required);
 
   return (
     <ChoiceOverlay ref={dialog} label={need.prompt || `${sourceName} — ${verb}`}

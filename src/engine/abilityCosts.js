@@ -42,6 +42,7 @@ import { activeOpponentTargetOf } from './opponentReanimationShape';
 import { spellManaValue } from './delayedMana';
 import { shedOrder } from './shedOrder';
 import { detachEquipment } from './equipment';
+import { craftCandidates, craftMaterialsPay, craftMaterialsMax, autoCraftMaterials, canCraft, craftStamp, craftKey } from './craft';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -265,6 +266,10 @@ export const candidatesFor = (state, side, atom, source) => {
     // EDHREC cluster 238 — collect evidence: the cards in its graveyard.
     case 'collectEvidence':
       return evidenceCandidates(state, side);
+    // EDHREC cluster 545 — craft's materials: the seat's other permanents and
+    // the cards in its graveyard, in one pool (engine/craft.js).
+    case 'craft':
+      return craftCandidates(state, side, atom, source, statics);
     // EDHREC cluster 236 — saddle taps OTHER creatures (CR 702.171a).
     case 'crew':
       return field.filter(c => !c.tapped && !(atom.saddle && c.instanceId === source?.instanceId) &&
@@ -289,6 +294,7 @@ export const costNeeds = (ability, source) =>
     (atom.kind === 'returnToHand' && !atom.self) ||
     atom.kind === 'crew' ||
     atom.kind === 'collectEvidence' ||
+    atom.kind === 'craft' ||
     atom.kind === 'removeCounterFrom'
   ).map(atom => ({
     atom,
@@ -306,8 +312,15 @@ export const costNeeds = (ability, source) =>
     // trap this replaces. min 1 on purpose: an X of 0 pays nothing for
     // nothing, and offering it is noise.
     ...(atom.count === 'X' || atom.amount === 'X' ? { variable: true, min: 1 } : {}),
-    count: atom.count === 'X' || atom.amount === 'X'
+    // EDHREC cluster 545 — craft's materials, from both zones in one picker:
+    // "N or more" is sized by the picks (never fewer than N); a list or a
+    // shared card type is checked as a whole (craftMaterialsPay).
+    ...(atom.kind === 'craft' ? { prompt: `Craft — exile ${atom.materials.text}`,
+      description: 'Choose from among the permanents you control and the cards in your graveyard.',
+      ...(atom.materials.max === null ? { variable: true, min: atom.materials.min } : {}) } : {}),
+    count: atom.count === 'X' || atom.amount === 'X' || (atom.kind === 'craft' && atom.materials.max === null)
       ? null
+      : atom.kind === 'craft' ? craftMaterialsMax(atom, [])
       : atom.kind === 'discard'
         ? (atom.amount === 'hand' ? 'hand' : atom.amount)
         : (atom.count ?? atom.amount ?? 1),
@@ -365,6 +378,11 @@ export const validExileCostChoices = (state, ability, source, side, chosen = {})
       return Number.isFinite(need.atom.mvExact) && picked.length === 1 &&
         candidatesFor(state, side, need.atom, source).some(c => c.instanceId === picked[0]);
     }
+    // EDHREC cluster 545 — craft's materials: each a candidate, and together a payment.
+    if (need.atom.kind === 'craft') {
+      const pool = candidatesFor(state, side, need.atom, source), picked = (chosen[index] || []).map(id => pool.find(c => c.instanceId === id));
+      return picked.every(Boolean) && craftMaterialsPay(need.atom, picked);
+    }
     if (need.atom.kind !== 'exile') return true;
     const picked = chosen[index] || [];
     const candidates = candidatesFor(state, side, need.atom, source);
@@ -385,6 +403,12 @@ export const validExileCostChoices = (state, ability, source, side, chosen = {})
 export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
   const chosen = {};
   costNeeds(ability, source).forEach((need, index) => {
+    // EDHREC cluster 545 — craft: the materials the seat misses least
+    // (engine/craft.js), or the model's own picks when they pay.
+    if (need.atom.kind === 'craft') {
+      chosen[index] = autoCraftMaterials(state, side, need.atom, source, computeStatics(state), claimed[index]);
+      return;
+    }
     const candidates = candidatesFor(state, side, need.atom, source);
 
     // 0.7.0 P7 — a THRESHOLD need takes the FEWEST creatures that reach it, so
@@ -925,6 +949,13 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
           return { ok: false, reason: `Collecting evidence ${atom.amount} needs cards with total mana value ${atom.amount} or more in your graveyard.` };
         break;
 
+      // EDHREC cluster 545 — craft: the materials, among the seat's other
+      // permanents and the cards in its graveyard.
+      case 'craft':
+        if (!canCraft(state, side, atom, source, computeStatics(state)))
+          return { ok: false, reason: `Crafting "${source.name}" needs ${atom.materials.text} among the other permanents you control and the cards in your graveyard.` };
+        break;
+
       // EDHREC cluster 167 — energy is a player counter the controller must
       // have: every {E} of the cost together (one atom per symbol).
       case 'energy': {
@@ -962,7 +993,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
     ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state), ability);
   if (restriction) return { state, logs: [`[Cost] ${restriction}`], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };
   if (!validExileCostChoices(state, ability, source, side, chosen)) {
-    return { state, logs: ['[Cost] The chosen graveyard card is no longer available.'], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };
+    return { state, logs: [ability?.keyword === 'craft' ? '[Cost] The chosen materials no longer pay the craft.' : '[Cost] The chosen graveyard card is no longer available.'], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };
   }
   let next = { ...state };
   const logs = [];
@@ -1090,6 +1121,17 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         paid.exiled = [...(paid.exiled || []), ...cards.map(c => ({ ...c }))];
         mutations.push(...collectEvidenceMutations(side, cards.map(c => c.instanceId), atom.amount));
         logs.push(`[Cost] ${who} collects evidence ${atom.amount}, exiling ${cards.map(c => `"${c.name}"`).join(', ')} from their graveyard.`);
+        break;
+      }
+
+      // EDHREC cluster 545 — craft's materials are exiled under the craft's
+      // key (CR 702.167c), which the stack item carries to the return.
+      case 'craft': {
+        const ids = takeChoice(atom).picked;
+        const cards = candidatesFor(next, side, atom, source).filter(c => ids.has(c.instanceId));
+        paid.craft = { key: craftKey(source), materials: cards.map(c => ({ cardId: c.instanceId, name: c.name })) };
+        cards.forEach(c => mutations.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile', exiledBy: craftStamp(source) }));
+        logs.push(`[Cost] ${who} exiles ${cards.map(c => `"${c.name}"`).join(', ')} to craft "${source.name}".`);
         break;
       }
 

@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.94.0: cluster 545 — Craft, and what it was
+crafted with (2026-11-11).** [The milestone](milestones/edhrec-craft-545.md):
+Twenty-four craft cards now turn over: the permanent and its materials — an
+artifact, a creature, a land type, any number of a kind, picked from the
+battlefield and the graveyard at once — are exiled as the cost, the card
+returns with its back face up, and four back faces are sized by what they were
+crafted with. Top 3,000 unchanged; top 5,000 9,400 → 9,403 served rows (4,637
+executable, unchanged). 19,217 passing tests plus one expected failure across
+1,107 files; the browser drive and a four-seat Practice game (138 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 546.
+
 **Development checkpoint after 0.94.0: cluster 544 — Under siege
 (2026-11-11).** [The milestone](milestones/edhrec-sieges-544.md): Thirty-six
 Sieges now enter with their defense under a protector, are attacked like a

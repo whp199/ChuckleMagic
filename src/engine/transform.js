@@ -51,6 +51,8 @@ export const restoreTransformFront = card => {
   for (const field of FIELDS) delete next[field];
   Object.assign(next,card.transformFront);
   delete next.transformFront;delete next.transformFaceIndex;delete next.transformCount;
+  // EDHREC cluster 545 — and the craft that returned it: a new object was crafted with nothing (CR 400.7).
+  delete next.craftedWith;
   return next;
 };
 

@@ -109,6 +109,7 @@ import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionS
 import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 import { BESEECH_RE, soleBeseech } from './beseechShape';
 import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
+import { parseCraft, craftedWith } from './craft';
 import { isModified } from './modified';
 import { TIME_WIPE_RE, soleTimeWipe } from './timeWipeShape';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
@@ -738,6 +739,11 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return Number.isFinite(eventAmount) && eventAmount >= 0 ? eventAmount : null;
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
+    // EDHREC cluster 545 — "the mana value of the exiled card used to craft
+    // it" (Jadeheart Attendant; CR 702.167c): the materials still in exile
+    // under the source's craft, as it carries it.
+    case 'craftedManaValue':
+      return state && sourceCard ? craftedWith(state, sourceCard).reduce((n, c) => n + spellManaValue({ ...c, xValue: 0 }), 0) : null;
     // EDHREC cluster 426 — Smuggler's Share: the opponents past a number of
     // draws, and of land entries, this turn (gameEngine.js, mutations.js).
     case 'opponentsDrewAtLeast':
@@ -6381,6 +6387,9 @@ const EFFECT_TEMPLATES = [
       return xCount ? { kind: 'damage', amount: 'X', target: 'any target', xCount } : { kind: 'unparsed' };
     }
   },
+  // EDHREC cluster 545 — Jadeheart Attendant: the mana value of its craft's material.
+  { re: /^you gain life equal to the mana value of the exiled card used to craft (?:it|this creature)\.?$/i,
+    build: () => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: { kind: 'craftedManaValue' } }) },
   {
     re: /^you gain life equal to (the sacrificed (?:creature|artifact|permanent)['’]s (?:power|toughness|mana value))\.?$/i,
     build: (m) => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: parseXDescriptor(m[1]) })
@@ -16330,6 +16339,17 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     effects: [{ kind: 'counter', amount: 'X', xFrom: { kind: 'printedPower' }, counterType: '+1/+1', target: 'target creature',
       raw: "put a number of +1/+1 counters equal to this card's power on target creature" }],
     timing: 'sorcery', targetSpec: null, confidence: 'exact' };
+  // EDHREC cluster 545 — Craft with [materials] {cost} (CR 702.167a): "{cost},
+  // Exile this permanent, Exile [materials] from among permanents you control
+  // and/or cards in your graveyard: Return this card to the battlefield
+  // transformed under its owner's control. Activate only as a sorcery."
+  // Materials engine/craft.js does not read whole leave the line unparsed.
+  const craft = parseCraft(clause);
+  if (craft) return { ...base, kind: 'activated', keyword: 'craft', activationZone: 'battlefield',
+    costs: [{ kind: 'mana', cost: parseManaCost(craft.cost) }, { kind: 'exileSelf' }, { kind: 'craft', materials: craft.materials }],
+    effectText: "Return this card to the battlefield transformed under its owner's control.",
+    effects: [{ kind: 'craft', raw: clause }],
+    timing: 'sorcery', targetSpec: null, confidence: 'exact' };
   const keyword = clause.match(KEYWORD_COST_RE);
   if (keyword) {
     const kw = keyword[1].toLowerCase();
@@ -22457,6 +22477,7 @@ export const describeCost = (ability) =>
       case 'loyalty': return c.x ? (c.x < 0 ? '−X' : '+X') : c.amount >= 0 ? `+${c.amount}` : String(c.amount);
       case 'crew': return c.saddle ? `Saddle ${c.power}` : `Crew ${c.power}`;
       case 'collectEvidence': return `Collect evidence ${c.amount}`;
+      case 'craft': return `Exile ${c.materials.text}`;
       case 'energy': return '{E}';
       default: return c.kind;
     }
@@ -27066,6 +27087,12 @@ export const toMutations = (ability, ctx = {}) => {
       case 'exileReturnSelf':
         if(sourceCard?.instanceId)out.push({type:'EXILE_RETURN_SELF',cardId:sourceCard.instanceId,enteredAt:sourceCard.enteredAt??null,
           transformed:!!e.transformed,...(e.control==='you'?{controller}:{})});
+        break;
+      // EDHREC cluster 545 — craft's return (CR 702.167a): the card its cost
+      // exiled comes back transformed, carrying the key its materials were
+      // exiled under; the applier checks it is still in exile.
+      case 'craft':
+        if (sourceCard?.instanceId) out.push({ type: 'CRAFT_RETURN', cardId: sourceCard.instanceId, name: sourceCard.name, craftKey: ctx.costPaid?.craft?.key || null });
         break;
       case 'untapSelf':
         if (sourceCard?.instanceId) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });

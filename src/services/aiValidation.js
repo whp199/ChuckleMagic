@@ -2183,6 +2183,7 @@ export const unappliedClauseNotes = (card, accepted) => {
 
 // TRANSFORM requires the announced source incarnation and transformation count; only compiled abilities emit it.
 // EXILE_RETURN_SELF exiles and returns the announced source incarnation; only compiled abilities emit it.
+// CRAFT_RETURN returns the card a paid craft cost exiled, transformed; only the compiled craft ability emits it.
 // COUNT_SIZED sizes a compiled effect by a count read as it applies; only compiled abilities emit it, and its parts would smuggle any mutation.
 // RETURN_CASUALTY returns a card the same batch's tagged removal put into a graveyard; only compiled abilities emit it and the ledger it reads is engine-owned.
 // ATTACH_EQUIPMENT resolves a paid, announced Equip ability; the enactor cannot attach Equipment directly.

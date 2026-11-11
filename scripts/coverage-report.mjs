@@ -1358,8 +1358,11 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     if (engine.openingHand?.openingHandClauseServed?.(clauseCard(a))) return {text,served:true,by:'opening hand'};
     if (engine.mutations.discardEntryShape?.(clauseCard(a))) return {text,served:true,by:'entry replacement'};
     if (engine.combat?.combatRestrictionClauseServed?.(clauseCard(a))) return {text,served:true,by:'combat restriction'};
+    // EDHREC cluster 545 — a line that also reads "the exiled cards used to
+    // craft it" (Apex Observatory's as-enters choice among their card types)
+    // is not the entry rung's: nothing asks that choice yet.
     if (engine.mutations.selfEntersTapped?.(clauseCard(a)) &&
-        !/\bwith\b/i.test(a.raw || '')) return { text, served: true, by: 'entry' };
+        !/\bwith\b/i.test(a.raw || '') && !/\bused to craft\b/i.test(a.raw || '')) return { text, served: true, by: 'entry' };
     // 0.7.0 P1 — "Vanishing 3" / "Fading 2". A bare keyword line whose meaning
     // is entirely in reminder text the compiler strips, so isKeywordLine above
     // does not know it and nothing downstream can tell the machine exists. It
@@ -1762,7 +1765,8 @@ export const classifyPerAbility = (card, engine) => {
   // ability's own row is served: a transform beside an unread clause, or
   // behind an unread activation condition, reaches nothing.
   // EDHREC cluster 541 — or an Aura's return as its back face when its creature dies (Journey to Eternity).
-  const transformsSelf=e=>e?.kind==='transformSelf'||(['returnDepartedSelf','exileReturnSelf'].includes(e?.kind)&&e.transformed)||e?.kind==='returnHostThenSelfTransformed'||
+  // EDHREC cluster 545 — or craft's return, transformed, of the card its cost exiled.
+  const transformsSelf=e=>e?.kind==='transformSelf'||(['returnDepartedSelf','exileReturnSelf'].includes(e?.kind)&&e.transformed)||e?.kind==='returnHostThenSelfTransformed'||e?.kind==='craft'||
     (['ifYouDo','conditional'].includes(e?.kind)&&(e.then||[]).some(transformsSelf));
   const fronts=abilitiesOf(card,engine);
   // EDHREC cluster 222 — or cast from the graveyard as the back face (disturb).

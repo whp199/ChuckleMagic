@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster539';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543', 'edhrec-sieges-544'] });
+const t = await openTable({ scenario: 'keywords-539-548', fixtures: ['edhrec-votes-539', 'edhrec-attach-540', 'edhrec-turnover-541', 'edhrec-phases-542', 'edhrec-ultimates-543', 'edhrec-sieges-544', 'edhrec-craft-545'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -797,6 +797,110 @@ try {
     assert.deepEqual([angel.typeLine, angel.transformFaceIndex, s.aiExile.length, s.playerLife, s.aiBattlefield.some(c => /^Invasion/.test(c.name))], ['Creature — Angel', 1, 0, 40, false], 'the Siege is gone and its back face is on the battlefield; the human took no damage');
     assert.ok(s.logHistory.some(l => /^\[Battle\] "Invasion of Dominaria \/\/ Serra Faithkeeper" is defeated — its last defense counter is removed\.$/.test(l)), 'the defeat is logged');
     console.log("PASS 544b: Invasion of Dominaria // Serra Faithkeeper — Chandra holds back from the players and sends her Craw Wurm at her own Siege; the human, its protector, is offered the block and lets it through; the Siege is defeated and Chandra casts Serra Faithkeeper without paying its mana cost.");
+  }
+
+  // 545a — Tithing Blade // Consuming Sepulcher: the human crafts it with
+  // {4}{B}. One picker offers the creatures among their other permanents and
+  // their graveyard — the Craw Wurm on the battlefield, the Grizzly Bears
+  // card in the graveyard; not the Sol Ring, not the Lightning Bolt — each
+  // under where it is. They exile the Bears card. The Blade and the Bears are
+  // exiled as the ability is activated; Consuming Sepulcher returns, a new
+  // permanent that remembers what it was crafted with.
+  {
+    const BLADE = 'Tithing Blade // Consuming Sepulcher';
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [BLADE, 'Craw Wurm', 'Sol Ring'], graveyard: ['Grizzly Bears', 'Lightning Bolt'], mana: { B: 1, C: 4 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    await t.act(`activate(${JSON.stringify(BLADE)})`);
+    await t.cdp.until(`return window.__chuckle.do.prompt()?.kind==='abilityCost'&&!!document.querySelector('[role=dialog][aria-label$="Exile to craft"]');`, 8000, '545a: the materials picker');
+    const p = await t.prompt();
+    s = await t.raw();
+    assert.deepEqual([p.candidates, s.stack.length, s.playerBattlefield.map(c => c.name)], [['Craw Wurm', 'Grizzly Bears'], 0, [BLADE, 'Craw Wurm', 'Sol Ring']], 'the creatures of both zones are offered; nothing is paid yet');
+    const dialog = await t.cdp.evaluate(`return document.querySelector('[role=dialog][aria-label$="Exile to craft"]').innerText;`);
+    assert.match(dialog, /Craft — exile creature/i, 'the picker says what the craft takes');
+    assert.match(dialog, /On the battlefield[\s\S]*In your graveyard/, 'each material is shown under where it is');
+    assert.equal(await t.cdp.evaluate(`return document.getElementById('btn-cost-confirm').disabled;`), true, 'nothing picked: no confirm');
+    const bears = s.playerGraveyard.find(c => c.name === 'Grizzly Bears'), wurm = s.playerBattlefield.find(c => c.name === 'Craw Wurm');
+    // Two creatures are one too many for "creature": the second click takes nothing.
+    await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(bears.instanceId)}).click();`);
+    await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(wurm.instanceId)}).click();`);
+    await t.cdp.until(`return document.getElementById('btn-cost-confirm').disabled===false;`, 5000, '545a: the confirm');
+    assert.match(await t.cdp.evaluate(`return document.querySelector('[role=dialog][aria-label$="Exile to craft"]').innerText;`), /1\/1 chosen/, 'one material is chosen');
+    await shot('545-craft');
+    await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+    await t.cdp.until(`return window.__chuckle.state.stack.length===1;`, 8000, '545a: the craft on the stack');
+    s = await t.raw();
+    assert.deepEqual([s.playerExile.map(c => c.name), s.playerBattlefield.map(c => c.name), s.playerGraveyard.map(c => c.name), s.playerManaPool.B + s.playerManaPool.C, s.stack[0].card.name],
+      [[BLADE, 'Grizzly Bears'], ['Craw Wurm', 'Sol Ring'], ['Lightning Bolt'], 0, `${BLADE} Ability`], 'the costs: {4}{B}, the Blade exiled, the Bears card exiled');
+    assert.ok(s.logHistory.some(l => /\[Cost\] PLAYER exiles "Grizzly Bears" to craft "Tithing Blade \/\/ Consuming Sepulcher"\./.test(l)), 'the material is logged as a cost');
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Consuming Sepulcher')`, '545a: the Sepulcher returns');
+    s = await t.raw(); t.noFallback(s);
+    const sepulcher = s.playerBattlefield.find(c => c.name === 'Consuming Sepulcher');
+    assert.deepEqual([s.playerBattlefield.map(c => c.name), sepulcher.typeLine, sepulcher.transformFaceIndex, s.playerExile.map(c => [c.name, c.exiledBy?.craft === sepulcher.craftedWith]), s.playerGraveyard.map(c => c.name)],
+      [['Craw Wurm', 'Sol Ring', 'Consuming Sepulcher'], 'Artifact', 1, [['Grizzly Bears', true]], ['Lightning Bolt']], 'Consuming Sepulcher is on the battlefield, crafted with the Bears card still in exile');
+    console.log('PASS 545a: Tithing Blade — the human crafts it for {4}{B}: one picker offers the Craw Wurm on the battlefield and the Grizzly Bears card in the graveyard, each under where it is; they exile the Bears, the Blade is exiled with it as the cost, and Consuming Sepulcher returns transformed, remembering what it was crafted with.');
+  }
+
+  // 545b — Altar of the Wretched // Wretched Bonemass: "one or more
+  // creatures" is sized by the picks. The human takes the Grizzly Bears off
+  // their battlefield and the Serra Angel card from their graveyard and
+  // leaves the Craw Wurm card: Wretched Bonemass is 6/6, the two powers. The
+  // table saved as a scenario and loaded again keeps the Bonemass and what
+  // it was crafted with.
+  {
+    const ALTAR = 'Altar of the Wretched // Wretched Bonemass';
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [ALTAR, 'Grizzly Bears', 'Sol Ring'], graveyard: ['Serra Angel', 'Craw Wurm'], mana: { B: 2, C: 2 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    await t.act(`activate(${JSON.stringify(ALTAR)})`);
+    await t.cdp.until(`return window.__chuckle.do.prompt()?.kind==='abilityCost'&&!!document.querySelector('[role=dialog][aria-label$="Exile to craft"]');`, 8000, '545b: the materials picker');
+    s = await t.raw();
+    assert.deepEqual((await t.prompt()).candidates, ['Grizzly Bears', 'Serra Angel', 'Craw Wurm'], 'the creatures of both zones are offered');
+    assert.match(await t.cdp.evaluate(`return document.querySelector('[role=dialog][aria-label$="Exile to craft"]').innerText;`), /Craft — exile one or more creatures/i, 'the picker says what the craft takes');
+    for (const id of [s.playerBattlefield.find(c => c.name === 'Grizzly Bears').instanceId, s.playerGraveyard.find(c => c.name === 'Serra Angel').instanceId])
+      await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(id)}).click();`);
+    await t.cdp.until(`return document.getElementById('btn-cost-confirm').disabled===false;`, 5000, '545b: the confirm');
+    await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Wretched Bonemass')`, '545b: the Bonemass returns');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => c.name), s.playerExile.map(c => c.name), s.playerGraveyard.map(c => c.name)], [['Sol Ring', 'Wretched Bonemass'], ['Grizzly Bears', 'Serra Angel'], ['Craw Wurm']], 'the two picked are exiled; the Wurm card stays');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /\b6\s*\/\s*6\b/, 'the Bonemass shows 6/6: the Bears and the Angel');
+    // The table saved as a scenario and loaded again: the same Bonemass, the same materials.
+    const saved = await t.cdp.evaluate(`return window.__chuckle.do.save('545b', '');`);
+    assert.deepEqual(saved.player.exile.map(e => [e.name, e.craftSource?.name]), [['Grizzly Bears', 'Wretched Bonemass'], ['Serra Angel', 'Wretched Bonemass']], 'the scenario names the permanent each material crafted');
+    await t.cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(saved)});`);
+    s = await t.raw();
+    const again = s.playerBattlefield.find(c => c.name === 'Wretched Bonemass');
+    assert.deepEqual([s.playerExile.map(c => [c.name, c.exiledBy?.craft === again.craftedWith]), !!again.craftedWith], [[['Grizzly Bears', true], ['Serra Angel', true]], true], 'reloaded, the materials are linked to the Bonemass again');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /\b6\s*\/\s*6\b/, 'and it is still 6/6');
+    console.log('PASS 545b: Altar of the Wretched — "one or more creatures" is sized by the picks: the human exiles the Grizzly Bears from the battlefield and the Serra Angel card from the graveyard, leaves the Craw Wurm, and Wretched Bonemass returns as a 6/6; saved as a scenario and loaded again it is still crafted with the same two cards.');
+  }
+
+  // 545c — Throne of the Grim Captain // The Grim Captain: four different
+  // objects, one for each type. With the Dreadmaw, the Merfolk and the
+  // Frigate picked, a Grizzly Bears is no material at all and the picker
+  // cannot be confirmed with three; the changeling on the battlefield
+  // stands in for the Vampire, and The Grim Captain returns.
+  {
+    const THRONE = 'Throne of the Grim Captain // The Grim Captain';
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [THRONE, 'Colossal Dreadmaw', 'Universal Automaton', 'Grizzly Bears'], graveyard: ['Coral Merfolk', 'Steam Frigate', 'Craw Wurm'], mana: { C: 4 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    await t.act(`activate(${JSON.stringify(THRONE)})`);
+    // The Throne has two abilities: the craft is picked from the list.
+    await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityCost')return true;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/Return this card to the battlefield transformed/i.test(b.textContent));if(b){b.click();}return false;`, 8000, '545c: the craft, then its picker');
+    s = await t.raw();
+    assert.deepEqual((await t.prompt()).candidates, ['Colossal Dreadmaw', 'Universal Automaton', 'Coral Merfolk', 'Steam Frigate'], 'a Dinosaur, a changeling, a Merfolk and a Pirate are offered; the Bears and the Wurm are not');
+    const id = name => [...s.playerBattlefield, ...s.playerGraveyard].find(c => c.name === name).instanceId;
+    for (const name of ['Colossal Dreadmaw', 'Coral Merfolk', 'Steam Frigate'])
+      await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(id(name))}).click();`);
+    await t.cdp.until(`return /3\\/4 chosen/.test(document.querySelector('[role=dialog][aria-label$="Exile to craft"]').innerText);`, 5000, '545c: three picked');
+    assert.equal(await t.cdp.evaluate(`return document.getElementById('btn-cost-confirm').disabled;`), true, 'three of the four: no confirm');
+    await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(id('Universal Automaton'))}).click();`);
+    await t.cdp.until(`return document.getElementById('btn-cost-confirm').disabled===false;`, 5000, '545c: the confirm');
+    await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='The Grim Captain')`, '545c: the Captain returns');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => c.name), s.playerExile.map(c => c.name).sort(), s.playerGraveyard.map(c => c.name), s.playerBattlefield.find(c => c.name === 'The Grim Captain').typeLine],
+      [['Grizzly Bears', 'The Grim Captain'], ['Colossal Dreadmaw', 'Coral Merfolk', 'Steam Frigate', 'Universal Automaton'], ['Craw Wurm'], 'Legendary Creature — Skeleton Spirit Pirate'], 'the four are exiled and The Grim Captain is on the battlefield');
+    console.log('PASS 545c: Throne of the Grim Captain — the picker offers the Dinosaur, the changeling, the Merfolk and the Pirate (not the Bears, not the Wurm card); three picks cannot be confirmed, the changeling stands in for the Vampire, and The Grim Captain returns with the four exiled.');
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

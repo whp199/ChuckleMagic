@@ -8667,9 +8667,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const needs = costNeeds(ability, card);
     if (needIndex < needs.length) {
       const need = needs[needIndex];
+      // EDHREC cluster 545 — a permanent the mana payment sacrifices (a
+      // Treasure) is gone before craft's materials are exiled: it is not offered as one.
+      const spent = need.atom.kind === 'craft' ? (payment?.tapPlan || []).filter(tap => tap.sacrifice).map(tap => tap.instanceId) : [];
       setAbilityCostChoice({
         card, ability, need, needIndex, chosen, payment, targetCardId,
-        candidates: candidatesFor(state, 'player', need.atom, card)
+        candidates: candidatesFor(state, 'player', need.atom, card).filter(c => !spent.includes(c.instanceId))
       });
       return;
     }
@@ -8937,7 +8940,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability)||drawAfterTargetSpec(ability);
     if(zoneSpec&&!zoneTargetLegal(gameStateRef.current,zoneSpec,'player',targetCardId)){notifyRule('Choose a legal target.');return;}
     if (!validExileCostChoices(gameStateRef.current, ability, card, 'player', chosen)) {
-      notifyRule('The chosen graveyard card is no longer available.');
+      notifyRule(ability.keyword === 'craft' ? 'The chosen materials no longer pay the craft.' : 'The chosen graveyard card is no longer available.');
       return;
     }
     // 0.4.2 Y1c — a mana ability uses no stack and resolves immediately
@@ -12332,10 +12335,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const choice = castCostChoice || abilityCostChoice;
         if (!choice) throw new Error('No cost prompt is open.');
         const pool = choice.candidates || [];
-        const ids = names.map(n => {
-          const hit = pool.find(c => c.name?.toLowerCase() === String(n).toLowerCase());
+        // EDHREC cluster 545 — a name given twice picks two objects of that
+        // name (craft's two creatures, one on the battlefield and one in the graveyard).
+        const ids = [];
+        names.forEach(n => {
+          const hit = pool.find(c => c.name?.toLowerCase() === String(n).toLowerCase() && !ids.includes(c.instanceId));
           if (!hit) throw new Error(`"${n}" is not a legal choice. Offered: ${pool.map(c => c.name).join(', ') || '(none)'}`);
-          return hit.instanceId;
+          ids.push(hit.instanceId);
         });
         if (castCostChoice) handleCompleteCastCost({ selectedInstanceIds: ids });
         else handleAbilityCostChosen(ids);
