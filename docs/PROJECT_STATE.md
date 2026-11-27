@@ -1,5 +1,52 @@
 # ChuckleMagic — Project State
 
+**Release 0.97.0 — Rule Zero (2026-11-27).** [The release
+notes](milestones/rule-zero-0970.md): Rule 0 for Brew Night, not a rules
+batch. A table may agree to cards the format does not allow: with the Rule 0
+switch on, a banned or Arena-only card can be added and any card but a land
+can lead, each marked, counted and listed with text to send the table; colour
+identity, one copy and a hundred cards still hold; and a decklist may name its
+own commander, which the home screen now seats. The checkpoint below describes
+it. Validation: 21,771 passing tests plus one expected failure across 1,143
+files. `scripts/drive-rule0.mjs` plays a Rule 0 night through the real app in
+Practice Mode against the live Scryfall — Tasha, Unholy Archmage found,
+crowned, saved, seated on the home screen and in the command zone of a started
+match — and `scripts/drive-hangout.mjs` still plays the 0.96.0 night
+unchanged, both with no console error; the packaged build opens the room,
+switches Rule 0 on, and saves and resumes the night through its own file. Lint
+has no errors and one existing hook warning; build and included-precon checks
+pass. The engine is the 0.95.0 engine and the coverage reports are unchanged,
+card for card: the fixed top 1,000 has 995/1,000 executable buckets and
+1,822/1,822 served rows; the top 3,000 has 2,901/3,000 and 5,738/5,888; the
+presets 547/553 and 988/993; the supplied corpus 306/310 and 570/583.
+Publication status is in release/STATUS-0.97.0.md. Cluster work stays paused
+at 548.
+
+**Development checkpoint after 0.96.0: Rule 0 (2026-11-27).** [The
+milestone](milestones/rule-zero-0970.md): a table rule for Brew Night, not a
+rules cluster. The owner tried to build a deck led by Tasha, Unholy Archmage —
+Arena-only, not legal in Commander, a planeswalker with no commander line —
+and the room could not find her, add her or crown her. Rule 0 is one switch on
+the brief (`brief.rule0`, the `ruleZero` action, `controller.setRuleZero`)
+that only the player sets; it is not a kind of rule, so no guest, dealt brief
+or parsed sentence reaches it. While it is on the gate MARKS instead of
+refusing for two format rules — the legal list, and who may lead (any card but
+a land) — for the player and for a guest's offer, never for the auto-filler;
+colour identity, one copy, a hundred cards and the Background's seat are
+untouched. Which cards are in by it is read off the deck (`ruleZeroCards`),
+never stored. The deck's legality light has a third state, the finish dialog a
+third verdict and the text to send the table; switching it off sweeps those
+cards to the Maybe board and one Undo brings deck and switch back. A search's
+pool (legal, any, outside) is an option of `buildSearchQuery` that the caller
+sets from the room, never a field of an ask. A decklist may name its commander
+(`*CMDR*`, a category that is exactly "Commander", one or two lines under a
+Commander heading — `declaredCommanders`), `deckText` tags a commander the
+rules would not have picked, and the importer, the Deck Box and the home
+screen honour it for every list. `scripts/drive-rule0.mjs` plays that night
+through the real app, ending in a match with Tasha in the command zone. Not
+done: the engine does not resolve her three loyalty abilities by itself, and
+partners are still unsupported.
+
 **Release 0.96.0 — Brew Night (2026-11-27).** [The release
 notes](milestones/brew-night-0960.md): a new mode, not a rules batch. From a
 Brew Night button on the home screen the player sits down with one to three

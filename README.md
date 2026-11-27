@@ -10,15 +10,18 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.96.0 — Brew Night** brings a new mode: sit down with one to three
-of the planeswalkers, open simulated packs for the fun of it, and build a
-Commander deck together from any card in the game under whatever rules you
-fancy — a budget, a tribe, a twist — then save it, or play it at once against
-the people who helped. Your guests hold cards up and you take or pass; a
-search of your own reaches every card; packs are never rationed and never
-limit the deck; prices are approximate and say so. It needs no model: in
-Practice Mode the guests answer from a script, in their own voices ([how it
-works](#5-brew-night), [release notes](docs/milestones/brew-night-0960.md)).
+Version **0.97.0 — Rule Zero** lets a Brew Night table agree to what the
+format does not allow. Switch on **Rule 0** and a banned or Arena-only card
+can be added and any card but a land can lead — a planeswalker with no
+commander line, say; the room marks and counts each one, calls the deck what
+it is (legal once your table agrees) and hands you the ask to send them.
+Colour identity, one copy and a hundred cards still hold. A decklist may now
+name its own commander (`*CMDR*`), so the home screen seats the right card
+([how it works](#5-brew-night), [release notes](docs/milestones/rule-zero-0970.md)).
+Brew Night itself — sit down with one to three of the planeswalkers, open
+simulated packs for the fun of it, and build a Commander deck together from
+any card in the game — arrived in 0.96.0
+([release notes](docs/milestones/brew-night-0960.md)).
 
 Version 0.95.0 — Ballots and Battles brought votes and choices every player
 makes (Expropriate; Council's Judgment; Wheel of Misfortune; Tivit, Seller of
@@ -783,6 +786,16 @@ room for making a deck rather than playing one.
   only… Commander's own rules bind everyone. The brief's rules bind your
   guests — and you only as far as you let them: **Add anyway** is always
   there, and is counted.
+- **Rule 0 is a switch.** A table may agree to cards the format does not
+  allow. Under **+ rule → The table**, switch on **Rule 0** and the search
+  covers every card in the game, a banned or Arena-only card can be added,
+  and any card but a land can lead — a planeswalker with no commander line,
+  say. Each such card is marked, counted, and listed in the finish dialog
+  with text to send your table (**Copy the ask**). Colour identity, one copy
+  and a hundred cards still hold; your guests may hold such cards up but
+  only you take them, and **Finish it for me** never adds one. Switch it off
+  and those cards step out to the Maybe board. The saved list names a Rule 0
+  commander itself (`*CMDR*`), so the home screen seats the right card.
 - **Honest numbers.** Prices are approximate (Scryfall's daily data) and say
   "about"; a card with no price is "$?"; a legality nobody could check is
   "unverified", never a pass.
@@ -894,7 +907,7 @@ including artifact and metadata checks, is in [NEXT_SESSION.md](docs/NEXT_SESSIO
 | AI action executor (the AI's eight verbs, pure) | `src/engine/aiExecutor.js` |
 | Unified trigger event bus (all MTG trigger events) | `src/engine/events.js` |
 | Ability compiler: oracle text → cost/effect IR | `src/engine/abilities.js` |
-| Decklist text parsing (paste import) | `src/services/decklist.js` |
+| Decklist text parsing (paste import), and a list that names its commander | `src/services/decklist.js` |
 | Ability cost checking & payment | `src/engine/abilityCosts.js` |
 | Compiled triggered abilities | `src/engine/abilityTriggers.js` |
 | Planeswalkers (loyalty, attacks, SBA) | `src/engine/planeswalkers.js` |
