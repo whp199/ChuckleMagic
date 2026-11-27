@@ -5,6 +5,56 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.96.0 — Brew Night (2026-11-27).** [The release
+notes](milestones/brew-night-0960.md): a new mode, not a rules batch. From a
+Brew Night button on the home screen the player sits down with one to three
+planeswalkers, opens simulated packs for the fun of it, builds a Commander
+deck with them from any card in the game under a brief of rules, and saves it
+or plays it at once against the guests who helped; the checkpoint below
+describes it. Validation: 21,548 passing tests plus one expected failure
+across 1,140 files. `scripts/drive-hangout.mjs` plays a whole night through
+the real app in Practice Mode against the live Scryfall with no console error;
+the packaged build opens the room, opens a pack, and saves and resumes a night
+through its own file. Lint has no errors and one existing hook warning; build
+and included-precon checks pass. The engine is the 0.95.0 engine and the
+coverage reports are unchanged, card for card: the fixed top 1,000 has
+995/1,000 executable buckets and 1,822/1,822 served rows; the top 3,000 has
+2,901/3,000 and 5,738/5,888; the presets 547/553 and 988/993; the supplied
+corpus 306/310 and 570/583. Not yet exercised: a live model provider at the
+table. Publication status is in release/STATUS-0.96.0.md. Cluster work stays
+paused at 548.
+
+**Development checkpoint after 0.95.0: Brew Night (2026-11-27).** [The
+milestone](milestones/brew-night-0960.md): a new mode, not a rules cluster. From a
+**Brew Night** button on the home screen the player sits down with one to
+three planeswalkers, opens simulated packs for the fun of it, and builds a
+Commander deck with them from any card in the game under a brief of rules — a
+budget, a tribe, a twist — then saves it to the Deck Box or plays it at once
+against the guests who helped. Guests only ever offer; one gate admits every
+card; Commander's own rules bind everyone and the brief's bind the player
+only as far as "Add anyway" is not pressed. It needs no model: in Practice
+Mode the guests answer from a script in their own voices. Validation: 21,548
+passing tests plus one expected failure across 1,140 files, 2,025 of them
+the mode's own; `scripts/drive-hangout.mjs` drives a whole night through the
+real app in Practice Mode against the live Scryfall — brief, packs, a crown,
+the table asked, any-card search, a reload and resume, a legal hundred, save,
+"Play it now" — in all three themes, at 1280×720 and 1920×1080 and with
+reduced motion, with no console error; lint has no errors and the one
+existing hook warning; the build is clean and the room is a lazily loaded
+chunk of its own, so the home screen boots as it did. An adversarial review
+of the change raised twenty findings, all fixed with tests. Not yet
+exercised: a live model provider (the guests' turns ran on the scripted
+partner and on stand-in models), and the packaged desktop build.
+`src/data/engine-support.json` was generated from the 0.95.0 pool
+(2026-11-11) and must be rebuilt for a release
+(`scripts/build-engine-support.mjs`). Two things found on the way and worth
+knowing: Scryfall retires the `normal` image name on 2027-01-01, and
+`scryfall.js` now reads `jpeg` beside it; and the match's own name lookups
+are still spaced at 120 ms, which is faster than the two a second Scryfall
+publishes for that endpoint — left as it was here, since those timings are
+the match's. Cluster work is paused at 548 and nothing in this checkpoint
+changes coverage.
+
 **Release 0.95.0 — Ballots and Battles (2026-11-11).** [The release
 notes](milestones/ballots-and-battles-0950.md): clusters 539 (votes, and a
 choice for each player), 540 (Auras and Equipment that move), 541 (cards that

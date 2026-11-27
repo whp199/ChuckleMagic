@@ -10,7 +10,17 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.95.0 — Ballots and Battles** brings votes and choices every player
+Version **0.96.0 — Brew Night** brings a new mode: sit down with one to three
+of the planeswalkers, open simulated packs for the fun of it, and build a
+Commander deck together from any card in the game under whatever rules you
+fancy — a budget, a tribe, a twist — then save it, or play it at once against
+the people who helped. Your guests hold cards up and you take or pass; a
+search of your own reaches every card; packs are never rationed and never
+limit the deck; prices are approximate and say so. It needs no model: in
+Practice Mode the guests answer from a script, in their own voices ([how it
+works](#5-brew-night), [release notes](docs/milestones/brew-night-0960.md)).
+
+Version 0.95.0 — Ballots and Battles brought votes and choices every player
 makes (Expropriate; Council's Judgment; Wheel of Misfortune; Tivit, Seller of
 Secrets); Auras and Equipment that move (Mantle of the Ancients; Ardenn,
 Intrepid Archaeologist; Sunforger); extra phases, ended turns and untap limits
@@ -553,9 +563,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.95.0 includes Commander rules clusters 109–548, the card menu, the
+Version 0.96.0 includes Brew Night, Commander rules clusters 109–548, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/ballots-and-battles-0950.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/brew-night-0960.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
@@ -751,6 +761,40 @@ on the right.
   together with its answer, and Undo or a Judge rewind that lands with
   something on the stack gives you a window before it resolves.
 
+### 5. Brew Night
+
+The **Brew Night** button at the top of the home screen (0.96.0) opens a
+room for making a deck rather than playing one.
+
+- **Ask one to three planeswalkers over**, then **Deal us a brief** (a
+  boundary, a theme and a twist — keep what you like, deal the rest again),
+  say **I already have an idea**, or **Bring a list** you already have.
+- **The deck is built from any card.** Your guests are dealt real candidates
+  from the whole Commander pool and hold cards up for you to take or pass;
+  the **Any card** tab is your own search; the row for each job on the deck
+  bench ("Ramp 4 / 10") asks the table for exactly that.
+- **Packs are for fun.** Tear one open and turn the cards over — a Legends
+  pack to find a commander, a Brew pack made for this deck, a guest's own, any
+  booster set. They are simulated (a random pool, the app's own odds) and never
+  rationed. Nothing is bought and nothing is won: the prices are what the
+  real cards sell for as singles, for interest.
+- **Rules are chips.** A budget, a price per card, a tribe, commons and
+  uncommons, nothing from the thousand most-played cards, engine-run cards
+  only… Commander's own rules bind everyone. The brief's rules bind your
+  guests — and you only as far as you let them: **Add anyway** is always
+  there, and is counted.
+- **Honest numbers.** Prices are approximate (Scryfall's daily data) and say
+  "about"; a card with no price is "$?"; a legality nobody could check is
+  "unverified", never a pass.
+- **Finish…** for the guests' verdicts and a name, **Save to Deck Box**, or
+  **Play it now — against us** to sit straight down to a game with tonight's
+  guests in the other chairs.
+
+It needs no model: in Practice Mode the guests answer from a script, in
+their own voices, and pick by the same tastes. With a model connected, one
+guest answers each thing you do — never on a timer — and a table has sixty
+calls before it asks whether you want more.
+
 ---
 
 ## Reporting a bug
@@ -879,6 +923,12 @@ including artifact and metadata checks, is in [NEXT_SESSION.md](docs/NEXT_SESSIO
 | Multi-seat questions (the APNAP walk that collects and settles once) | `src/engine/requests.js` |
 | Table pacing (the one delay table) and table talk (who replies) | `src/services/pacing.js`, `src/services/tableTalk.js` |
 | Portrait lookup | `src/services/portraits.js` |
+| Brew Night: the room and the one way it changes | `src/services/hangoutRoom.js`, `src/services/hangoutTypes.js` |
+| Brew Night: the night's order (everything the screen calls) | `src/services/hangoutController.js` |
+| Brew Night: the gate and the brief's rules; deck arithmetic and legality | `src/services/hangoutConstraints.js`, `src/services/deckRules.js` |
+| Brew Night: a guest's turn (prompt, reply, gate), who speaks, the scripted partner | `src/services/hangoutAi.js`, `src/services/hangoutDirector.js`, `src/services/hangoutPractice.js` |
+| Brew Night: card search, packs, EDHREC, engine-support index | `src/services/cardCatalogue.js`, `src/services/cardQuery.js`, `src/services/packCollation.js`, `src/services/edhrec.js`, `src/services/engineSupport.js` |
+| Brew Night: the screen | `src/components/hangout/` |
 | Electron shell | `electron/main.cjs` |
 
 Card behaviour resolves down a three-rung ladder, used identically for spells,
