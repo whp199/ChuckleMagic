@@ -5,7 +5,7 @@ import {
   UserPlus, Pencil, X, GripVertical, ChevronDown, Dices
 } from 'lucide-react';
 import OpponentPortrait from './OpponentPortrait';
-import { deckColorIdentity } from '../services/deckImport';
+import { deckColorIdentity, commanderLabel } from '../services/deckImport';
 import playerAvatar from '../assets/khan_chuckling.jpg';
 
 // The seat card (four-seat series, step 5B — plan §10.5). One card per seat
@@ -133,7 +133,8 @@ export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderC
               >
                 {s.commanders.length === 0
                   ? <option>No legendary creature found</option>
-                  : s.commanders.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
+                  // A declared Rule 0 commander is listed, and its label says so (0.97.0).
+                  : s.commanders.map(c => <option key={c.name} value={c.name}>{commanderLabel(c)}</option>)}
               </select>
             </label>
             {chooseBackground(commander) && <label style={{display:'flex',flexDirection:'column',gap:5,marginTop:10,fontSize:'0.72rem',color:'var(--text-soft)'}}>

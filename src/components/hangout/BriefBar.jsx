@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Dices, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Dices, Handshake, Plus, Trash2, X } from 'lucide-react';
 import { CONSTRAINT_KINDS } from '../../services/hangoutConstraints';
 import GuestDot from './GuestDot';
 import {
-  BRIEF_FAMILIES, chipView, editorOf, exceptionsOf, ghostRules, probeLine, ruleMenu, ruleSource, ruleWith, themeChoices, themeRule, tribeRule
+  BRIEF_FAMILIES, RULE_ZERO_LINE, chipView, copyText, editorOf, exceptionsOf, ghostRules, probeLine, ruleMenu, ruleSource, ruleWith,
+  ruleZeroView, seatWord, themeChoices, themeRule, tribeRule
 } from './briefModel';
 import './BriefBar.css';
 
@@ -34,8 +35,17 @@ import './BriefBar.css';
 // glyph and its own words ("$3.10 over"), a goal not yet met carries its
 // count, and every chip says "broken", "not there yet", "met" or "holding"
 // to a screen reader.
+//
+// RULE 0 (0.97.0) lives here too, because this is where the night's rules
+// live — but it is the TABLE's word, not the brief's, so it is drawn apart
+// from them: a switch in a section of its own at the foot of the "+ rule"
+// menu (never a preset, never a chip with `data-cm-brew-rule`), and while it
+// is on, a tag at the end of the strip that says so and counts the cards it
+// is letting in. The tag opens the list of those cards with their reasons,
+// the text to send the table, and the way to switch it off — which says
+// beforehand how many cards will step out, since they go the moment it does.
 
-const WIDTH = { rule: 296, menu: 452 };
+const WIDTH = { rule: 296, menu: 452, rule0: 320 };
 const EDGE = 12;
 
 // Where a popover goes: under its trigger, kept inside the window. Called
@@ -150,7 +160,7 @@ function RuleEditor({ chip, personas, controller, onClose }) {
         type="button"
         className="cm-brew-btn cm-brew-btn--wide"
         data-cm-brew-rule-remove={chip.kind}
-        onClick={() => { controller.removeRule(chip.kind); onClose(true); }}
+        onClick={() => { controller.removeRule(chip.kind); onClose('menu'); }}
       >
         <Trash2 size={13} aria-hidden="true" />Remove this rule
       </button>
@@ -161,7 +171,7 @@ function RuleEditor({ chip, personas, controller, onClose }) {
 // The menu of rules: three families, ready-made rules as chips that toggle,
 // a tribe typed, a theme chosen — and, underneath, whether the result can
 // still be built.
-function RuleMenu({ brew, onClose }) {
+export function RuleMenu({ brew, onClose }) {
   const { room, controller, pendingBrief } = brew;
   const [tribe, setTribe] = useState('');
   const [dealing, setDealing] = useState(false);
@@ -259,6 +269,8 @@ function RuleMenu({ brew, onClose }) {
         </section>
       ))}
 
+      <RuleZeroSwitch brew={brew} />
+
       {constraints.length > 0 ? (
         <div className="cm-brew-rulepop__foot">
           <span className="cm-brew-rulepop__state" data-tone={probe.tone === 'tight' ? 'over' : undefined} role="status">
@@ -274,16 +286,127 @@ function RuleMenu({ brew, onClose }) {
   );
 }
 
+// The table's own switch, at the foot of the menu (0.97.0): a toggle that is
+// not a preset — no `data-cm-brew-rule-preset`, so a drive that picks "a rule
+// not yet on" never flips it — with the one sentence that says what the
+// table is agreeing to.
+export function RuleZeroSwitch({ brew }) {
+  const on = brew.rule0?.on === true;
+  // Switching it off moves cards the moment it is pressed, here as in the
+  // tag's own panel — so here too it says how many beforehand.
+  const offLine = on ? ruleZeroView(brew.rule0).offLine : '';
+  return (
+    <section className="cm-brew-rulepop__family cm-brew-rulepop__table" aria-label="The table">
+      <p className="cm-brew-rulepop__family-name"><strong>The table</strong><span className="cm-brew-quiet">What your friends agree to.</span></p>
+      <div className="cm-brew-rulepop__presets">
+        <button
+          type="button"
+          className="cm-brew-chip"
+          aria-pressed={on}
+          data-cm-brew-rule0-toggle=""
+          title={on ? `Switch Rule 0 off — the deck is held to the format again${offLine ? `. ${offLine}` : ''}` : 'Switch Rule 0 on'}
+          onClick={() => brew.controller.setRuleZero(!on)}
+        >
+          {on ? <Check size={12} aria-hidden="true" /> : <Handshake size={12} aria-hidden="true" />}Rule 0
+        </button>
+      </div>
+      <p className="cm-brew-quiet cm-brew-rulepop__line">{RULE_ZERO_LINE}</p>
+      {offLine ? <p className="cm-brew-quiet cm-brew-rulepop__line" data-cm-brew-rule0-warning="">Switching it off now: {offLine.charAt(0).toLowerCase()}{offLine.slice(1)}</p> : null}
+    </section>
+  );
+}
+
+// The Rule 0 tag, opened (0.97.0): what is in by the table's leave and why,
+// the text to send the table, and the way out. Switching off moves cards, so
+// the button says how many beforehand — in place, never in a browser dialog.
+export function RuleZeroPop({ brew, onClose }) {
+  const view = ruleZeroView(brew.rule0);
+  // What the last "Copy the ask" came to, and for WHICH ask: the deck can
+  // change under an open panel, and "Copied" must not outlive the text it
+  // was said about.
+  const [done, setDone] = useState(null);   // { ask, landed } | null
+  const copied = done && done.ask === view.ask ? (done.landed ? 'yes' : 'no') : null;
+  const copy = () => {
+    const ask = view.ask;
+    copyText(ask).then(landed => setDone({ ask, landed }));
+  };
+  // The tag this panel hangs from goes when the switch does, so focus is
+  // sent to the "+ rule" button, which stays — not back to a button that is
+  // about to leave the page.
+  const off = () => {
+    brew.controller.setRuleZero(false).then(() => onClose('menu'));
+  };
+  return (
+    <>
+      <div className="cm-brew-rulepop__head">
+        <div>
+          <p className="cm-brew-eyebrow">The table</p>
+          <h3 className="cm-brew-title">Rule 0 is on</h3>
+        </div>
+        <button type="button" className="cm-brew-btn cm-brew-btn--icon cm-brew-btn--ghost" aria-label="Close Rule 0" onClick={() => onClose(true)}>
+          <X size={15} aria-hidden="true" />
+        </button>
+      </div>
+      {view.count ? (
+        <>
+          <p className="cm-brew-rulepop__state"><span>In by your table’s leave — they have to agree to each:</span></p>
+          <ul className="cm-brew-rulepop__rule0" aria-label="Cards in by Rule 0">
+            {view.cards.map(card => (
+              <li key={card.cardId} data-cm-brew-rule0-card={card.cardId}>
+                <strong>{seatWord(card.slot) ? `${seatWord(card.slot)}: ` : ''}{card.name}</strong>
+                {card.line ? <span className="cm-brew-quiet">{card.line}</span> : null}
+              </li>
+            ))}
+          </ul>
+          <div className="cm-brew-rulepop__foot">
+            <span className="cm-brew-rulepop__state" role="status" data-tone={copied === 'no' ? 'over' : undefined}>
+              <span>
+                {copied === 'yes' ? 'Copied — paste it to your table.'
+                  : copied === 'no' ? 'Could not reach the clipboard — here it is to copy by hand:'
+                    : 'The cards and why, ready to send your table.'}
+              </span>
+            </span>
+            <button type="button" className="cm-brew-btn cm-brew-btn--small" data-cm-brew-rule0-ask="" onClick={copy}>
+              {copied === 'yes' ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}Copy the ask
+            </button>
+          </div>
+          {/* No clipboard to reach: the text itself, to copy by hand. */}
+          {copied === 'no' ? <pre className="cm-brew-rulepop__ask" data-cm-brew-rule0-ask-text="">{view.ask}</pre> : null}
+        </>
+      ) : (
+        <p className="cm-brew-rulepop__state"><span>Nothing in the deck needs it yet. Search the whole game, or lead with any card.</span></p>
+      )}
+      {view.offLine ? <p className="cm-brew-quiet">{view.offLine}</p> : null}
+      <button
+        type="button"
+        className="cm-brew-btn cm-brew-btn--wide"
+        data-cm-brew-rule0-off=""
+        title={view.offLine || 'The deck is held to the format again'}
+        onClick={off}
+      >
+        Switch Rule 0 off
+      </button>
+    </>
+  );
+}
+
 export default function BriefBar({ brew }) {
   const { room, controller, chips, personas, pendingBrief } = brew;
   const [open, setOpen] = useState(null);   // { what: 'rule', kind, x, y } | { what: 'menu', x, y } | null
   const trigger = useRef(null);
+  const adder = useRef(null);
 
   // One function for the popover's whole life, so its listeners are not
-  // re-hung on every line of talk. `back` returns focus to the chip.
+  // re-hung on every line of talk. `back` returns focus to the chip — or,
+  // when the chip is no longer there to take it (its rule was just removed,
+  // Rule 0 was just switched off: `back === 'menu'`), to the "+ rule" button
+  // beside where it was. Focus dropped on the page is a keyboard user sent
+  // back to the top of it.
   const close = useCallback((back) => {
     setOpen(null);
-    if (back) trigger.current?.focus();
+    if (!back) return;
+    const chip = back === 'menu' ? null : trigger.current;
+    (chip && chip.isConnected ? chip : adder.current)?.focus();
   }, []);
 
   const toggle = (event, what, kind = '') => {
@@ -296,6 +419,7 @@ export default function BriefBar({ brew }) {
 
   const ghosts = ghostRules(room);
   const exceptions = exceptionsOf(room);
+  const rule0 = ruleZeroView(brew.rule0);
   const opened = open?.what === 'rule' ? chips.find(chip => chip.kind === open.kind) : null;
   const empty = chips.length === 0 && ghosts.length === 0;
 
@@ -385,11 +509,29 @@ export default function BriefBar({ brew }) {
             {exceptions.label}
           </span>
         ) : null}
+
+        {rule0.on ? (
+          <button
+            type="button"
+            className="cm-brew-tag cm-brew-brief__rule0"
+            data-tone="warn"
+            data-cm-brew-rule0=""
+            data-cm-brew-rule0-count={rule0.count}
+            data-cm-brew-pop-trigger=""
+            aria-haspopup="dialog"
+            aria-expanded={open?.what === 'rule0'}
+            title={rule0.title}
+            onClick={(event) => toggle(event, 'rule0')}
+          >
+            <Handshake size={11} aria-hidden="true" />{rule0.label}
+          </button>
+        ) : null}
       </div>
 
       <button
         type="button"
         className="cm-brew-btn cm-brew-btn--small cm-brew-brief__add"
+        ref={adder}
         data-cm-brew-rule-add=""
         data-cm-brew-pop-trigger=""
         aria-haspopup="dialog"
@@ -407,6 +549,11 @@ export default function BriefBar({ brew }) {
       {open?.what === 'menu' ? (
         <Popover at={open} label="Add a rule to the brief" wide onClose={close}>
           <RuleMenu brew={brew} onClose={close} />
+        </Popover>
+      ) : null}
+      {open?.what === 'rule0' && rule0.on ? (
+        <Popover at={open} label="Rule 0 — what the table is agreeing to" onClose={close}>
+          <RuleZeroPop brew={brew} onClose={close} />
         </Popover>
       ) : null}
     </div>

@@ -15,19 +15,21 @@
 // The cards are the shared pool's real ones; the room is driven through the
 // real controller and reducer on the test world, with no network in any of it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   FAN_STAGGER_MS, FLIP_GAP_MS, HONEST_LINE, HUSH_MS, TEAR_MS, fanLean, fanRows, filterSets, nightPullLine, packChips, packPhase,
   packPullLine, packTimeline, shelfOffers, slotWord, turnedCards
 } from '../packRevealModel';
 import {
-  POOL_FILTERS, POOL_SORTS, ROLE_CHIPS, SEARCH_FORM, TYPE_CHIPS, actionsFor, briefKey, inRuns, poolCards, searchFrom, splitBarred,
-  tableIndex, tileNote
+  POOL_FILTERS, POOL_SORTS, RULE0_OFFER, ROLE_CHIPS, SEARCH_FORM, TYPE_CHIPS, WAIVABLE_NOTE, WAIVABLE_WORDS, actionsFor, briefKey, inRuns, poolCards,
+  ruleZeroWords, searchFrom, searchWords, splitBarred, tableIndex, tileNote
 } from '../cardActions';
+import { catalogueCard } from '../../../services/cardCatalogue';
 import { createBrewTable } from '../brewTable';
 import { personasOf } from '../useHangoutRoom';
 import { pullValue } from '../../../services/deckRules';
 import { act, roomReducer } from '../../../services/hangoutRoom';
-import { fixtureCard } from '../../../services/__tests__/hangout-fixture';
+import { fixtureCard, fixtureCards } from '../../../services/__tests__/hangout-fixture';
 import { roomFor, worldOf } from '../../../services/__tests__/hangout-table-fixture';
 
 const MEREN = fixtureCard('Meren of Clan Nel Toth');
@@ -44,8 +46,8 @@ const SWAMP = fixtureCard('Swamp');
 const idleClock = { set: () => 0, clear: () => {} };
 
 /** A real table on the test world, with a clock that never fires (nothing here waits on a save). */
-const tableFor = (guests = ['liliana', 'nissa', 'jace']) => {
-  const world = worldOf();
+const tableFor = (guests = ['liliana', 'nissa', 'jace'], { cards } = {}) => {
+  const world = worldOf(cards ? { cards } : {});
   const table = createBrewTable({ room: roomFor(guests), deps: world.deps, timers: idleClock });
   const says = (card, options = {}) => actionsFor(card, table.store.getRoom(), { supportOf: table.supportOf, ...options });
   return { table, world, do: table.controller, room: () => table.store.getRoom(), says };
@@ -302,7 +304,8 @@ describe('what a tile may do', () => {
     expect(outside).toMatchObject({ standing: 'barred', state: null, stateNote: 'outside the commander’s colours', actions: [] });
     expect(outside.why).toContain('Brainstorm is blue');
     const banned = says(MANA_CRYPT);
-    expect(banned).toMatchObject({ standing: 'barred', stateNote: 'Banned in Commander.', actions: [] });
+    // Banned is the table's to waive, all at once: the tile says so in its own words, and still has nothing to press.
+    expect(banned).toMatchObject({ standing: 'barred', stateNote: 'Banned in Commander · Rule 0 would let it in', actions: [] });
     // "Anyway" is not the player's to say here.
     expect((await go.add(BRAINSTORM, { override: true })).ok).toBe(false);
   });
@@ -482,7 +485,8 @@ describe('which opened cards the pool shows', () => {
 
 describe('what the Any-card box asks for', () => {
   it('starts inside the brief, with nothing typed', () => {
-    expect(SEARCH_FORM).toEqual({ text: '', role: '', type: '', commander: false, within: true });
+    // 0.97.0: `outside` joined the form for Rule 0's "Outside the format" chip, off by default.
+    expect(SEARCH_FORM).toEqual({ text: '', role: '', type: '', commander: false, within: true, outside: false });
     expect(searchFrom(SEARCH_FORM)).toMatchObject({ ask: {}, free: false });
   });
 
@@ -540,5 +544,250 @@ describe('the reducer and the tile agree on a pack', () => {
     room = roomReducer(room, act.packReveal({ packId: 'a', count: 2 }));
     room = roomReducer(room, act.packReveal({ packId: 'b', count: 1 }));
     expect(turnedCards(room).map(card => card.name)).toEqual(['Accursed Marauder', 'Sol Ring']);
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// The table the feature was asked for: crown Tasha, Unholy Archmage — an
+// Arena-only planeswalker with no commander line — and play banned cards,
+// once the player has switched Rule 0 on. Real Scryfall objects, through the
+// real catalogue, the real gate and the real controller.
+
+const RULE0 = JSON.parse(readFileSync(new URL('../../../services/__tests__/fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard);
+const outsider = (name) => RULE0.find(card => card.name === name);
+const TASHA = outsider('Tasha, Unholy Archmage');
+const LOTUS = outsider('Black Lotus');
+const GRISELBRAND = outsider('Griselbrand');
+const STORM_CROW = outsider('Storm Crow');
+const URBORG = outsider('Urborg, Tomb of Yawgmoth');
+const TOKEN = outsider('Fanatic of Rhonas');
+const SCHEME = outsider('All in Good Time');
+
+const widerTable = () => tableFor(['liliana', 'nissa', 'jace'], { cards: [...fixtureCards(), ...RULE0] });
+
+describe('Rule 0 on the table', () => {
+  it('off: a card only Rule 0 would let in keeps its few words, says Rule 0 would, and has nothing to press', async () => {
+    const { says, do: go } = widerTable();
+    const tasha = says(TASHA);
+    // Said ON the tile, in words — a title alone is no use to a keyboard or a finger, and the tile has nothing to focus.
+    expect(tasha).toMatchObject({
+      standing: 'barred', state: null, actions: [], noteTitle: WAIVABLE_NOTE,
+      stateNote: `An Arena-only card — not legal in Commander · ${WAIVABLE_WORDS}`
+    });
+    await go.crown(MEREN);
+    expect(says(MANA_CRYPT)).toMatchObject({ standing: 'barred', stateNote: `Banned in Commander · ${WAIVABLE_WORDS}`, actions: [], noteTitle: WAIVABLE_NOTE });
+    // A refusal Rule 0 could not lift says nothing of it: the colours, and things that are not cards.
+    expect(says(BRAINSTORM)).toMatchObject({ stateNote: 'outside the commander’s colours', noteTitle: '' });
+    expect(says(TOKEN)).toMatchObject({ standing: 'barred', noteTitle: '' });
+    expect(says(TOKEN).stateNote).not.toContain(WAIVABLE_WORDS);
+    // An ordinary card is exactly what it was.
+    expect(says(MARAUDER).noteTitle).toBe('');
+    // The room's own refusal carries it too, once `run` has copied it into the note.
+    const told = says(LOTUS, { note: { code: 'illegal', reason: 'Black Lotus is banned in Commander.', overridable: false, waivable: true } });
+    expect(told).toMatchObject({ standing: 'barred', stateNote: `Banned in Commander · ${WAIVABLE_WORDS}`, noteTitle: WAIVABLE_NOTE });
+    // The longer line says where the switch really is.
+    expect(WAIVABLE_NOTE).toMatch(/under \+ rule/);
+  });
+
+  it('on: a card the brief keeps out of the ninety-nine can still be crowned — Lead stays beside the refusal', async () => {
+    // Commons only: the commander is excused that rule, the ninety-nine is not. Tasha is a mythic.
+    const { says, do: go, room } = widerTable();
+    await go.setRuleZero(true);
+    await go.setRule({ kind: 'rarity', params: { max: 'common' } });
+    const verdict = says(TASHA);
+    expect(verdict.standing).toBe('breaks');
+    expect(verdict.actions.map(action => action.key)).toEqual(['anyway', 'crown', 'maybe']);
+    // The refusal is about the brief; the tile also says it needs the table's leave.
+    expect(verdict.actions[0].title).toMatch(/breaks the brief.*Rule 0 card/);
+    const lead = verdict.actions.find(action => action.key === 'crown');
+    expect(lead.does).toEqual({ call: 'crown', arg: TASHA });
+    expect((await go.crown(TASHA)).ok).toBe(true);
+    expect(room().cards[room().deck.commanderId].name).toBe('Tasha, Unholy Archmage');
+  });
+
+  it('on, with nobody leading: Tasha is a Rule 0 card with Add first and Lead beside it — and Lead crowns her', async () => {
+    const { says, do: go, room } = widerTable();
+    expect(await go.setRuleZero(true)).toMatchObject({ ok: true, on: true });
+    const verdict = says(TASHA);
+    expect(verdict.standing).toBe('rule0');
+    expect(verdict.state).toBe(null);
+    expect(verdict.stateNote).toBe('Rule 0 — an Arena-only card, not legal in Commander');
+    expect(verdict.noteTitle).toContain('Tasha, Unholy Archmage is an Arena-only card');
+    expect(verdict.noteTitle).toMatch(/the table has to agree to it\.$/);
+    expect(keysOf(verdict)).toEqual(['add', 'crown', 'maybe']);
+    expect(actionOf(verdict, 'add')).toMatchObject({ label: 'Add', primary: true, does: { call: 'add', arg: TASHA } });
+    expect(actionOf(verdict, 'add').title).toContain('under Rule 0');
+    const lead = actionOf(verdict, 'crown');
+    expect(lead).toMatchObject({ label: 'Lead', does: { call: 'crown', arg: TASHA } });
+    expect(lead.primary).toBeUndefined();
+    expect(lead.title).toBe('The rules would not let this card lead; under Rule 0 it can — the table has to agree to it');
+    expect(says(TASHA, { roomy: true }).actions.find(action => action.key === 'crown').label).toBe('Lead with this');
+    // Never "barred", never "breaks", never struck through.
+    expect(verdict.why).toBe('');
+    expect(await go[lead.does.call](lead.does.arg)).toMatchObject({ ok: true });
+    expect(room().deck.commanderId).toBe(TASHA.id);
+    expect(says(TASHA)).toMatchObject({ standing: 'commander', stateNote: 'leading the deck' });
+  });
+
+  it('on: a banned legend still leads first, as the rules would have it, and is marked', async () => {
+    const { says, do: go } = widerTable();
+    await go.setRuleZero(true);
+    const verdict = says(GRISELBRAND);
+    expect(verdict).toMatchObject({ standing: 'rule0', stateNote: 'Rule 0 — banned in Commander' });
+    expect(keysOf(verdict)).toEqual(['crown', 'add', 'maybe']);
+    expect(actionOf(verdict, 'crown')).toMatchObject({ label: 'Lead', primary: true, does: { call: 'crown', arg: GRISELBRAND } });
+    expect(actionOf(verdict, 'crown').title).toContain('under Rule 0');
+  });
+
+  it('on: any card can be crowned before a commander — never a land, and never a thing that is not a card', async () => {
+    const { says, do: go } = widerTable();
+    await go.setRuleZero(true);
+    // A legal card the rules would not let lead: ordinary, with Lead beside Add.
+    const crow = says(STORM_CROW);
+    expect(crow.standing).toBe('fits');
+    expect(keysOf(crow)).toEqual(['add', 'crown', 'maybe']);
+    expect(keysOf(says(SOL_RING))).toEqual(['add', 'crown', 'maybe']);
+    // A land cannot be cast from the command zone; the gate says no and the tile does not offer it.
+    expect(keysOf(says(URBORG))).toEqual(['add', 'maybe']);
+    expect(keysOf(says(SWAMP))).not.toContain('crown');
+    // A token or a scheme is no card a deck holds, Rule 0 or not.
+    expect(says(TOKEN)).toMatchObject({ standing: 'barred', actions: [], noteTitle: '' });
+    expect(says(SCHEME).standing).toBe('barred');
+    // Once somebody leads, Lead is gone from a card that could not lead by the rules.
+    await go.crown(MEREN);
+    expect(keysOf(says(SOL_RING))).toEqual(['add', 'maybe']);
+    expect(keysOf(says(MARAUDER))).toEqual(['add', 'maybe']);
+  });
+
+  it('on: banned cards go in from a tile, marked; colours, the brief and singleton still hold', async () => {
+    const { says, do: go, room } = widerTable();
+    await go.setRuleZero(true);
+    await go.crown(TASHA);
+    const lotus = says(LOTUS);
+    expect(lotus).toMatchObject({ standing: 'rule0', stateNote: 'Rule 0 — banned in Commander' });
+    expect(keysOf(lotus)).toEqual(['add', 'maybe']);
+    const add = actionOf(lotus, 'add');
+    expect(add.does).toEqual({ call: 'add', arg: LOTUS });
+    expect(await go[add.does.call](add.does.arg)).toEqual({ ok: true });
+    expect(says(LOTUS)).toMatchObject({ standing: 'in' });
+    // Mana Crypt (banned) is a Rule 0 card too; a card outside Tasha's colours is not.
+    expect(says(MANA_CRYPT).standing).toBe('rule0');
+    expect(says(MARAUDER).standing).toBe('fits');
+    expect(says(fixtureCard('Cultivate'))).toMatchObject({ standing: 'barred', stateNote: 'outside the commander’s colours', noteTitle: '' });
+    // The brief still binds: a banned card over a price rule is struck through and offers Add anyway.
+    await go.setRule({ kind: 'perCard', params: { max: 1 } });
+    const over = says(GRISELBRAND);
+    expect(over.standing).toBe('breaks');
+    expect(keysOf(over)).toEqual(['anyway', 'maybe']);
+    expect(actionOf(over, 'anyway')).toMatchObject({ label: 'Add anyway', does: { call: 'add', arg: GRISELBRAND, options: { override: true } } });
+    expect(room().deck.entries.map(entry => room().cards[entry.cardId].name)).toEqual(['Black Lotus']);
+  });
+
+  it('on: a guest holding up a card only Rule 0 lets lead can have it crowned from its tile, through their offer', async () => {
+    const { says, do: go, table, room } = widerTable();
+    await go.setRuleZero(true);
+    await go.crown(MEREN);
+    table.store.dispatch(act.offersPost({
+      offers: [{ id: 'nomination-t', by: 'jace', kind: 'crown', cardId: TASHA.id, why: 'She has read everything you have.' }],
+      cards: [TASHA]
+    }));
+    const verdict = says(TASHA);
+    expect(verdict).toMatchObject({ standing: 'rule0', state: 'held' });
+    expect(verdict.stateNote).toBe('Rule 0 — an Arena-only card, not legal in Commander');
+    expect(actionOf(verdict, 'crown')).toMatchObject({ label: 'Lead instead', primary: true, does: { call: 'take', arg: 'nomination-t' } });
+    expect(keysOf(verdict)).toContain('pass');
+    await go.take('nomination-t');
+    expect(room().deck.commanderId).toBe(TASHA.id);
+  });
+
+  it('switched back off, the same tiles are barred again — the answer follows the switch', async () => {
+    const { says, do: go } = widerTable();
+    await go.setRuleZero(true);
+    expect(says(TASHA).standing).toBe('rule0');
+    await go.setRuleZero(false);
+    expect(says(TASHA)).toMatchObject({ standing: 'barred', actions: [], noteTitle: WAIVABLE_NOTE });
+  });
+
+  it('a refusal note never outlives the switch: flipping it makes a new brief, which is what notes are keyed on', async () => {
+    const { do: go, room } = widerTable();
+    const brief = room().brief;
+    await go.setRuleZero(true);
+    expect(room().brief).not.toBe(brief);
+    expect(room().brief.rule0).toBe(true);
+  });
+
+  it('a Rule 0 card fits the pool and is shown by a search; what Commander still bars is not', async () => {
+    const { do: go, room, table } = widerTable();
+    await go.crown(MEREN);
+    const opened = [MARAUDER, MANA_CRYPT, LOTUS, BRAINSTORM, TOKEN];
+    const fits = () => poolCards(room(), opened, { ...POOL_FILTERS, fits: true }, { supportOf: table.supportOf }).cards.map(card => card.name).sort();
+    expect(fits()).toEqual(['Accursed Marauder']);
+    expect(splitBarred(opened, room(), { supportOf: table.supportOf }).barred.map(card => card.name)).toEqual(['Mana Crypt', 'Black Lotus', 'Brainstorm', 'Fanatic of Rhonas']);
+    await go.setRuleZero(true);
+    expect(fits()).toEqual(['Accursed Marauder', 'Black Lotus', 'Mana Crypt']);
+    const { shown, barred } = splitBarred(opened, room(), { supportOf: table.supportOf });
+    expect(shown.map(card => card.name)).toEqual(['Accursed Marauder', 'Mana Crypt', 'Black Lotus']);
+    expect(barred.map(card => card.name)).toEqual(['Brainstorm', 'Fanatic of Rhonas']);
+  });
+
+  it('an answered search is asked again when the switch moves, inside the brief or out — and off, the keys are as they were', async () => {
+    const { do: go, room } = widerTable();
+    const off = [briefKey(room(), false), briefKey(room(), true)];
+    expect(off[1]).toBe('');
+    await go.setRuleZero(true);
+    const on = [briefKey(room(), false), briefKey(room(), true)];
+    expect(on[0]).not.toBe(off[0]);
+    expect(on[1]).not.toBe(off[1]);
+    await go.setRuleZero(false);
+    expect([briefKey(room(), false), briefKey(room(), true)]).toEqual(off);
+  });
+
+  it('the form asks for only the cards the format keeps out when its chip is on, and says nothing of it otherwise', async () => {
+    expect(searchFrom(SEARCH_FORM).ask).toEqual({});
+    expect(searchFrom({ ...SEARCH_FORM, text: 'lotus', outside: true }).ask).toEqual({ text: 'lotus', outside: true });
+    expect(searchFrom({ ...SEARCH_FORM, outside: 'yes' }).ask).toEqual({});
+    expect(searchFrom({ ...SEARCH_FORM, outside: true }).key).not.toBe(searchFrom(SEARCH_FORM).key);
+    // And the controller reads it only while the table plays Rule 0.
+    const { do: go } = widerTable();
+    const ask = searchFrom({ ...SEARCH_FORM, text: 'Black Lotus', within: false, outside: true });
+    expect((await go.search(ask.ask, { free: ask.free })).cards.map(card => card.name)).toEqual([]);
+    await go.setRuleZero(true);
+    expect((await go.search(ask.ask, { free: ask.free })).cards.map(card => card.name)).toEqual(['Black Lotus']);
+    const tasha = searchFrom({ ...SEARCH_FORM, text: 'Tasha, Unholy Archmage', within: false });
+    expect((await go.search(tasha.ask, { free: tasha.free })).cards.map(card => card.name)).toEqual(['Tasha, Unholy Archmage']);
+  });
+
+  it('says where a search looks in words that are true either way', async () => {
+    const { do: go, room } = widerTable();
+    const off = searchWords(room(), SEARCH_FORM);
+    expect(off).toMatchObject({ rule0: false, scope: 'every Commander-legal card', offer: true, foot: false, commander: '' });
+    expect(off.within).toBe('On: the brief\'s rules narrow the search. Off: every Commander-legal card.');
+    expect(off.barred(3)).toBe('3 more on this page are outside the commander’s colours, or not legal.');
+    expect(searchWords(room(), { ...SEARCH_FORM, text: 'tasha' }).foot).toBe(true);
+    // The chip is ignored while the switch is off.
+    expect(searchWords(room(), { ...SEARCH_FORM, outside: true }).scope).toBe('every Commander-legal card');
+    await go.crown(MEREN);
+    expect(searchWords(room(), SEARCH_FORM).scope).toBe('inside the brief');
+    expect(searchWords(room(), { ...SEARCH_FORM, within: false }).scope).toBe('every Commander-legal card');
+    await go.setRuleZero(true);
+    const on = searchWords(room(), { ...SEARCH_FORM, within: false });
+    expect(on).toMatchObject({ rule0: true, scope: 'every card in the game', offer: false, foot: false });
+    expect(on.within).toContain('every card in the game');
+    expect(on.commander).toMatch(/planeswalkers too/);
+    expect(on.commander).toMatch(/any card but a land can be crowned/);
+    expect(on.barred(2)).not.toContain('not legal');
+    expect(searchWords(room(), { ...SEARCH_FORM, within: false, outside: true }).scope).toBe('only cards the format keeps out');
+    expect(searchWords(room(), { ...SEARCH_FORM, outside: true }).scope).toBe('cards the format keeps out, inside the brief');
+    expect(searchWords(room(), SEARCH_FORM).scope).toBe('inside the brief');
+    // Nothing here calls a Rule 0 card illegal as if it were a fault.
+    for (const words of [on.scope, on.within, on.commander, on.outside, on.barred(1)]) expect(words).not.toMatch(/illegal/i);
+    expect(RULE0_OFFER.label).toBe('Switch on Rule 0');
+  });
+
+  it('puts a Rule 0 reason in the few words a tile has', () => {
+    expect(ruleZeroWords([{ code: 'illegal', short: 'banned in Commander', reason: 'x' }, { code: 'not-a-commander', short: 'not a card the rules let lead' }])).toBe('Rule 0 — banned in Commander');
+    expect(ruleZeroWords([])).toBe('');
+    expect(ruleZeroWords(undefined)).toBe('');
   });
 });

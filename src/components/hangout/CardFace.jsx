@@ -30,6 +30,7 @@ export default function CardFace({
   size = 'grid',       // which picture to load: 'thumb' | 'grid' | 'display'
   state = null,        // 'in' (in the deck) | 'out' (does not fit the brief) | 'held' (on offer) | null
   stateNote = '',      // the few words that go with the state: "in the deck", "over budget"
+  noteTitle = '',      // the longer sentence behind those words (0.97.0): a Rule 0 card's reasons, or that Rule 0 would let a barred card in
   fresh = false,       // dealt as one of the deep cuts beside the solid picks
   support = null,      // { level } from the engine index, or null to say nothing
   facts = true,        // draw the row of tags under the picture
@@ -47,7 +48,7 @@ export default function CardFace({
   const engine = support ? supportMark(support.level) : null;
   const price = priceLabel(card);
   const twoFaced = hasTwoFaces(card);
-  const label = [card.name, rarity.word, price, rank.word, engine?.word, stateNote].filter(Boolean).join(', ');
+  const label = [card.name, rarity.word, price, rank.word, engine?.word, stateNote, noteTitle].filter(Boolean).join(', ');
   const Mat = onActivate ? 'button' : 'div';
   const matProps = onActivate
     ? { type: 'button', onClick: onActivate, 'aria-label': activateLabel ? `${activateLabel}: ${label}` : label }
@@ -94,7 +95,8 @@ export default function CardFace({
           the picture — never on it: a badge on the corner of the mat covered
           the card's own mana cost. */}
       {stateNote || badge ? (
-        <div className="cm-brew-face__note">
+        // The title comes first so the note line's own markup is what it always was.
+        <div title={noteTitle || undefined} className="cm-brew-face__note">
           {badge ? <span className="cm-brew-face__badge">{badge}</span> : null}
           {stateNote ? <span>{stateNote}</span> : null}
         </div>

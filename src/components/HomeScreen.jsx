@@ -9,7 +9,7 @@ import SeatCard, { DeckSlot, LifeInput, SeatAiToggle, SandboxToggle } from './Se
 import { DEFAULT_OPPONENT_ID, getOpponent, allOpponents } from '../services/opponents';
 import { loadPersonaLibrary, savePersona, deletePersona } from '../services/personas';
 import PersonaEditor from './PersonaEditor';
-import { resolveDecklist, applyFixes } from '../services/deckImport';
+import { resolveDecklist, applyFixes, seatedCommanderName, fixDeclared } from '../services/deckImport';
 import { rememberDeck } from '../services/deckLibrary';
 import { PRESETS } from '../services/presetDecks';
 import { describeProvider, getSeatAiOverrides, saveSeatAiOverrides, resolveSeatAiConfig } from '../services/aiConfig';
@@ -251,7 +251,7 @@ export default function HomeScreen({
   const opponentId = personas.ai;
   const setOpponentId = (id) => setPersonas(prev => ({ ...prev, ai: id }));
   const [deckBoxSide, setDeckBoxSide] = useState(null);
-  const [fix, setFix] = useState(null); // { side, names, unresolved }
+  const [fix, setFix] = useState(null); // { side, names, declared, unresolved }
   // 0.8.0 S3 — the persona library, registered once here (and again after
   // every save or delete in the editor). Once it is in, every chair whose
   // remembered persona it does not know takes a free one — a chair holding
@@ -308,8 +308,16 @@ export default function HomeScreen({
   // programmatic seat entry below) never reads another run's record out of
   // `sides`. `interactive: false` is for a seat nobody is at: names that do
   // not match become the slot's error instead of the modal.
+  //
+  // 0.97.0 — a list may say who leads it (a `*CMDR*` tag, a "Commander"
+  // header or category); `resolveDecklist` puts those cards first in
+  // `commanders`, whatever the rules say of them, so a Rule 0 deck's
+  // planeswalker is seated rather than the first legend in the ninety-nine.
+  // A name list (the fix path) has lost its tags, so it carries the
+  // declaration in `declared`. Still no legality check here: the home screen
+  // has never had one, and seats what the list says.
   const runRef = useRef({});
-  const resolve = useCallback(async (side, source, name, { interactive = true } = {}) => {
+  const resolve = useCallback(async (side, source, name, { interactive = true, declared = [] } = {}) => {
     const run = (runRef.current[side] = (runRef.current[side] || 0) + 1);
     setSides(prev => ({
       ...prev,
@@ -325,11 +333,11 @@ export default function HomeScreen({
     const result = await resolveDecklist(source, (percent, cardName) => {
       if (runRef.current[side] !== run) return;
       patch(side, { progress: percent, currentCard: cardName });
-    });
+    }, { declared });
     if (runRef.current[side] !== run) return { status: 'stale' };
 
     if (result.status === 'ok') {
-      const commanderName = result.commanders[0]?.name || result.deck[0]?.name || '';
+      const commanderName = seatedCommanderName(result);
       const ready = {
         status: 'ready',
         deck: result.deck,
@@ -343,7 +351,7 @@ export default function HomeScreen({
     }
     if (result.status === 'fix' && interactive) {
       patch(side, { status: 'fixing' });
-      setFix({ side, names: result.names, unresolved: result.unresolved });
+      setFix({ side, names: result.names, declared: result.declared || [], unresolved: result.unresolved });
       return { status: 'fixing' };
     }
     const error = result.status === 'fix'
@@ -373,9 +381,11 @@ export default function HomeScreen({
   };
 
   const handleApplyFixes = () => {
-    const { side, names, unresolved } = fix;
+    const { side, names, declared, unresolved } = fix;
     setFix(null);
-    resolve(side, applyFixes(names, unresolved));
+    // The declaration takes the same corrections as the list (0.97.0), so
+    // the corrected name is the one that leads.
+    resolve(side, applyFixes(names, unresolved), undefined, { declared: fixDeclared(declared, unresolved) });
   };
 
   const handleCancelFixes = () => {

@@ -102,9 +102,14 @@ export const parseDecklist = (text) => {
     if (!raw || raw.startsWith('#') || raw.startsWith('//')) return;
     if (/^(deck|sideboard|commander|companion|maybeboard)\b\s*:?\s*$/i.test(raw)) return;
 
-    // Foil/etched markers and category tags come LAST in Moxfield's export
-    // ("1 Oltec Matterweaver (PW24) 12 *F*"), so strip them before the set code.
-    raw = raw.replace(/\s*\*[FE]\*\s*$/i, '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+    // Foil/etched markers, the commander tag and category tags come LAST in
+    // an export ("1 Oltec Matterweaver (PW24) 12 *F*", "1 Tasha, Unholy
+    // Archmage *CMDR*"), in whatever order the tool writes them, so they are
+    // taken off the end until none is left, before the set code.
+    for (let before = null; before !== raw;) {
+      before = raw;
+      raw = raw.replace(/\s*\*(?:[FE]|CMDR)\*\s*$/i, '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+    }
     // Trailing "(SET) <collector>" — collector may contain letters or a suffix
     raw = raw.replace(/\s*\([A-Za-z0-9]{2,6}\)(?:\s+\S+)?\s*$/, '').trim();
 

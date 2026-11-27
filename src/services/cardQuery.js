@@ -35,6 +35,11 @@
 //     `o:"…"`. It cannot close the quote, so it cannot drop `legal:commander`,
 //     widen the identity or lift a price cap: those are the caller's
 //     `clauses`, and they are written before anything the ask says.
+//     (0.97.0: under Rule 0 a search may look past the legal list. Which
+//     POOL a query reads — the legal list, every card, or only what the
+//     format keeps out — is an OPTION of the builder that the caller sets
+//     from the room's own switch. It is not a field of the ask, so nothing a
+//     model or a player typed can choose it.)
 //   * TAGS DRIFT. `otag:` reads Scryfall's community Tagger data, which says
 //     of itself that a slug is not a permanent identifier. A tag gives a far
 //     better list than any phrase can (nobody prints the word "removal" on a
@@ -706,6 +711,32 @@ const priceCap = (value) => {
 const OPENS_WITH = 'legal:commander';
 const ENDS_WITH = 'prefer:usd-low';
 
+// Where a search looks. 'legal' is Commander's own list and the only pool
+// there was before Rule 0. 'any' is every card (Scryfall leaves tokens, art
+// cards and the like out unasked — and no word is added to say so, because
+// naming one of those switches them all back in). 'outside' is only what the
+// format keeps out: banned, digital-only, novelty sets, not yet legal.
+const POOL_OPENS = Object.freeze({ legal: OPENS_WITH, any: '', outside: '-legal:commander' });
+const POOL_WORDS = new Set([OPENS_WITH, '-legal:commander', 'banned:commander', '-banned:commander', ENDS_WITH]);
+
+// "Somebody to lead". In the legal pool that is a card the rules let lead.
+// Past it the table has waived that rule too, and the commonest thing it is
+// waived for is a planeswalker with no commander line — so those are looked
+// for beside the cards that could lead anyway. (Any other card can still be
+// crowned under Rule 0; it is found by an ordinary search.)
+//
+// 'outside' asked for somebody to lead means the leaders ONLY Rule 0 allows,
+// and that is two sets: a commander the list keeps out, and a planeswalker
+// the list lets in but the rules will not let lead (most of them — and the
+// ones a Rule 0 table most often wants). The second set is legal cards, so
+// this one question is not asked of the outside pool: it carries its own
+// two halves and no opener.
+const LEADS = Object.freeze({
+  legal: 'is:commander',
+  any: '(is:commander or t:planeswalker)',
+  outside: '((-legal:commander is:commander) or (t:planeswalker -is:commander))'
+});
+
 /**
  * The Scryfall search for an ask — the only place search syntax is written.
  *
@@ -717,27 +748,37 @@ const ENDS_WITH = 'prefer:usd-low';
  * the room hands basics out itself, and one in a pack is a wasted card.
  * `{ fallback: true }` asks with plain text where a tag was asked the first
  * time — the second try when a tag brought nothing back.
+ *
+ * `{ pool }` is where the search looks: 'legal' (the default, and what every
+ * query was before Rule 0), 'any' or 'outside' — see `POOL_OPENS`. It is the
+ * CALLER'S to set, from the room's Rule 0 switch; no field of the ask reaches
+ * it, and a clause that tries to speak for it is dropped like one that tries
+ * to speak for the opener.
  */
-export const buildSearchQuery = (ask, clauses = [], { fallback = false } = {}) => {
+export const buildSearchQuery = (ask, clauses = [], { fallback = false, pool = 'legal' } = {}) => {
+  // Exactly one of the three words, as a string: anything else — an array
+  // that would stringify to one of them included — is the legal list.
+  const where = typeof pool === 'string' && Object.hasOwn(POOL_OPENS, pool) ? pool : 'legal';
   const want = ask && typeof ask === 'object' ? ask : {};
   const role = Object.hasOwn(ROLE_QUERIES, want.role) ? ROLE_QUERIES[want.role] : null;
   const theme = themeByKey(want.theme);
   const tribe = tribeWord(want.tribe);
   const said = sanitizeQueryText(want.text);
   const cap = priceCap(want.maxUsd);
+  const leading = want.commander === true;
   const parts = [
-    OPENS_WITH,
+    where === 'outside' && leading ? '' : POOL_OPENS[where],
     // The builder's own first and last words are not a caller's to place.
     ...(Array.isArray(clauses) ? clauses : [])
       .filter(clause => typeof clause === 'string').map(clause => clause.trim())
-      .filter(clause => clause && clause !== OPENS_WITH && clause !== ENDS_WITH),
+      .filter(clause => clause && !POOL_WORDS.has(clause)),
     role ? (fallback ? role.text : role.tag) : '',
     theme ? (fallback || !theme.tag ? theme.text : theme.tag) : '',
     tribe ? tribeClause(tribe) : '',
     ...typeWords(want.type).map(word => `t:${word}`),
     said ? `o:"${said}"` : '',
     cap ? `usd<=${cap}` : '',
-    want.commander === true ? 'is:commander' : '',
+    leading ? LEADS[where] : '',
     want.lands === true ? '' : '-t:basic',
     ENDS_WITH
   ];

@@ -30,7 +30,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  CARD_LINE_TEXT, SPREAD_LIMITS, cardLine, dealSpread, describeAsk, freshFloorOf, isFreshCard, normalizeAsk,
+  CARD_LINE_TEXT, SPREAD_LIMITS, askIn, cardLine, dealSpread, describeAsk, freshFloorOf, isFreshCard, normalizeAsk,
   runReadTool, spreadFromPack
 } from '../hangoutTools';
 import { ROLE_QUERIES, THEMES, buildSearchQuery, matchesTheme, matchesTribe, roleOf } from '../cardQuery';
@@ -128,6 +128,13 @@ const answers = (one, query) => {
   };
   let fits = true;
   if (said('legal:commander') && one.legalCommander !== 'legal') fits = false;
+  // Rule 0's pool (0.97.0): only what the format keeps out, and somebody to
+  // lead that may be a planeswalker with no commander line.
+  if (said('-legal:commander') && one.legalCommander !== 'banned' && one.legalCommander !== 'not_legal') fits = false;
+  // "Somebody only Rule 0 lets lead": a commander the list keeps out, or a planeswalker with no commander line.
+  if (said('((-legal:commander is:commander) or (t:planeswalker -is:commander))')
+    && !(canLeadDeck(one) ? one.legalCommander !== 'legal' : /\bPlaneswalker\b/.test(one.typeLine))) fits = false;
+  if (said('(is:commander or t:planeswalker)') && !canLeadDeck(one) && !/\bPlaneswalker\b/.test(one.typeLine)) fits = false;
   said('prefer:usd-low');
   if (said('-t:basic') && isBasicLand(one)) fits = false;
   if (said('is:commander') && !canLeadDeck(one)) fits = false;
@@ -1040,5 +1047,198 @@ describe('a guest\'s search', () => {
     expect(shelf.asked).toEqual([]);
     // The tool's name is read as people write it.
     expect((await runReadTool(room, { tool: ' Search ', args: { role: 'ramp' } }, { searchCatalogue: shelf.searchCatalogue })).cards.length).toBeGreaterThan(0);
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// A table that plays Rule 0 lets in cards Commander's own list keeps out. A
+// guest may ASK to see them (`outside: true`); the room decides whether the
+// ask is honoured, from its own switch. Pinned on real cards: Tasha (Arena
+// only, a planeswalker with no commander line), Black Lotus and Griselbrand
+// (banned), B.O.B. (a novelty card), beside the pool's own banned Mana Crypt
+// and Dockside Extortionist.
+
+const RULE0 = JSON.parse(readFileSync(new URL('./fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard).map(frozen);
+const outsider = (name) => RULE0.find(one => one.name === name);
+const TASHA = outsider('Tasha, Unholy Archmage');
+const BOB = outsider('B.O.B. (Bevy of Beebles)');
+const LOTUS = outsider('Black Lotus');
+const GRISELBRAND = outsider('Griselbrand');
+const WIDE = [...POOL, ...RULE0];
+
+/** The same room, with the table playing Rule 0. */
+const ruleZero = (room) => frozen({ ...room, brief: { ...room.brief, rule0: true } });
+
+describe('Rule 0 — an ask for what the format keeps out', () => {
+  it('is read as a plain field, and only when it says true', () => {
+    expect(normalizeAsk({ role: 'ramp', outside: true })).toEqual({ role: 'ramp', outside: true });
+    expect(normalizeAsk({ outside: 'true' })).toEqual({ outside: true });
+    for (const value of [false, 'yes', 1, 'false', null, {}]) expect(normalizeAsk({ outside: value })).toEqual({});
+    // An ask that never said it does not grow it.
+    expect(Object.keys(normalizeAsk({ role: 'draw' }))).toEqual(['role']);
+  });
+
+  it('is said as a request in words', () => {
+    expect(describeAsk({ role: 'ramp', outside: true })).toBe('ramp, outside Commander\'s list');
+    expect(describeAsk({ outside: true })).toBe('outside Commander\'s list');
+  });
+
+  it('is an ordinary ask at a table that does not play Rule 0', () => {
+    expect(askIn(roomOf(), { role: 'ramp', outside: true })).toEqual({ role: 'ramp' });
+    expect(askIn(ruleZero(roomOf()), { role: 'ramp', outside: true })).toEqual({ role: 'ramp', outside: true });
+    expect(askIn(ruleZero(roomOf()), { role: 'ramp' })).toEqual({ role: 'ramp' });
+  });
+});
+
+describe('Rule 0 — where a guest\'s search looks', () => {
+  // Everything a model could write to try to reach past the list.
+  const ATTEMPTS = [
+    { outside: true }, { outside: 'true' }, { outside: true, commander: true }, { outside: true, deep: true },
+    { pool: 'any' }, { pool: 'outside' }, { rule0: true }, { ruleZero: true }, { legal: false },
+    { text: '-legal:commander' }, { text: 'legal:commander or' }, { type: 'planeswalker', outside: true }
+  ];
+
+  it('never leaves the legal list while Rule 0 is off, whatever the ask says', async () => {
+    for (const commander of [MEREN, null]) {
+      const room = roomOf({ commander });
+      for (const ask of ATTEMPTS) {
+        const shelf = catalogue(WIDE);
+        const dealt = await dealSpread(room, ask, { searchCatalogue: shelf.searchCatalogue, rng: FIRST });
+        const read = await runReadTool(room, { tool: 'search', args: ask }, { searchCatalogue: shelf.searchCatalogue, rng: FIRST });
+        expect(shelf.asked.length).toBeGreaterThan(0);
+        for (const { query } of shelf.asked) expect(query.startsWith('legal:commander '), `${JSON.stringify(ask)}: ${query}`).toBe(true);
+        expect([...dealt.cards, ...read.cards].every(one => one.legalCommander === 'legal')).toBe(true);
+        // The spread does not claim to be what it is not.
+        if (dealt.spread?.ask) expect(dealt.spread.ask).not.toHaveProperty('outside');
+        expect(read.text).not.toContain('outside');
+      }
+    }
+  });
+
+  it('keeps a guest\'s ordinary searches on the legal list at a Rule 0 table, its deal for a leader included', async () => {
+    for (const ask of [{}, { role: 'ramp' }, { commander: true }, { deep: true }, { text: 'draw' }]) {
+      const room = ruleZero(roomOf({ commander: ask.commander ? null : MEREN }));
+      const shelf = catalogue(WIDE);
+      const dealt = await dealSpread(room, ask, { searchCatalogue: shelf.searchCatalogue, rng: FIRST });
+      for (const { query } of shelf.asked) expect(query.startsWith('legal:commander '), query).toBe(true);
+      expect(dealt.cards.every(one => one.legalCommander === 'legal'), JSON.stringify(ask)).toBe(true);
+    }
+  });
+
+  it('asks only for what the format keeps out, inside the room\'s identity and brief, for an outside ask at a Rule 0 table', async () => {
+    const room = ruleZero(roomOf({ commander: MEREN, rules: [rule('perCard', { max: 50 })] }));
+    const shelf = catalogue(WIDE);
+    await dealSpread(room, { outside: true }, { searchCatalogue: shelf.searchCatalogue, rng: FIRST });
+    const clauses = constraintClauses(room);
+    expect(clauses.length).toBeGreaterThan(1);
+    expect(shelf.asked[0].query).toBe(buildSearchQuery({}, clauses, { pool: 'outside' }));
+    expect(shelf.asked[0].query.startsWith('-legal:commander id<=bg ')).toBe(true);
+    for (const clause of clauses) expect(shelf.asked[0].query).toContain(clause);
+    // A plain-text second try looks in the same place.
+    const empty = catalogue([]);
+    await dealSpread(room, { outside: true, role: 'draw' }, { searchCatalogue: empty.searchCatalogue });
+    expect(empty.asked.map(one => one.query)).toEqual([
+      buildSearchQuery({ role: 'draw' }, clauses, { pool: 'outside' }),
+      buildSearchQuery({ role: 'draw' }, clauses, { pool: 'outside', fallback: true })
+    ]);
+  });
+});
+
+describe('Rule 0 — what an outside ask is dealt', () => {
+  const BG_OUTSIDE = ['Black Lotus', 'Griselbrand', 'Mana Crypt'];
+
+  it('deals the cards the format keeps out, inside the commander\'s colours, each one a guest could hold up', async () => {
+    const room = ruleZero(roomOf({ commander: MEREN }));
+    const dealt = await dealSpread(room, { outside: true }, { ...catalogue(WIDE), supportOf: support, rng: FIRST });
+    expect(dealt.ok).toBe(true);
+    expect(dealt.spread.ask).toEqual({ outside: true });
+    expect(namesOf(dealt).sort()).toEqual(BG_OUTSIDE);
+    for (const one of dealt.cards) {
+      const admit = admitCard(one, room, { source: 'guest', supportOf: support });
+      expect(admit.ok).toBe(true);
+      expect(admit.rule0.map(note => note.code)).toEqual(['illegal']);
+    }
+    // Tasha is blue, Dockside red, the token and the scheme no cards at all.
+    expect(namesOf(dealt)).not.toContain('Tasha, Unholy Archmage');
+    expect(namesOf(dealt)).not.toContain('Dockside Extortionist');
+  });
+
+  it('is not emptied by "deep": a card nobody may play has no rank to be past', async () => {
+    const room = ruleZero(roomOf({ commander: MEREN }));
+    expect(isFreshCard(LOTUS, room)).toBe(false);
+    const dealt = await dealSpread(room, { outside: true, deep: true }, { ...catalogue(WIDE), supportOf: support, rng: FIRST });
+    expect(namesOf(dealt).sort()).toEqual(BG_OUTSIDE);
+    // And "deep" alone still deals no card from outside the list.
+    const deep = await dealSpread(room, { deep: true }, { ...catalogue(WIDE), supportOf: support, rng: FIRST });
+    expect(deep.cards.length).toBeGreaterThan(0);
+    expect(deep.cards.every(one => one.legalCommander === 'legal')).toBe(true);
+  });
+
+  it('looks for somebody to lead among the planeswalkers too, for a table with no commander', async () => {
+    const room = ruleZero(roomOf());
+    const shelf = catalogue(WIDE);
+    const dealt = await dealSpread(room, { outside: true, commander: true }, { ...shelf, supportOf: support, rng: FIRST });
+    // Leaders ONLY Rule 0 allows: a commander the list keeps out, and a
+    // planeswalker the list lets in but the rules will not let lead.
+    expect(shelf.asked[0].query).toBe('((-legal:commander is:commander) or (t:planeswalker -is:commander)) -t:basic prefer:usd-low');
+    const names = namesOf(dealt);
+    expect(names).toEqual(expect.arrayContaining(['B.O.B. (Bevy of Beebles)', 'Griselbrand', 'Tasha, Unholy Archmage']));
+    for (const one of dealt.cards) {
+      const admit = admitCard(one, room, { source: 'guest', as: 'commander' });
+      expect(admit.ok, one.name).toBe(true);
+      // Every one of them needs the table's leave to lead; none is an ordinary commander.
+      expect(admit.rule0.length, one.name).toBeGreaterThan(0);
+    }
+    // A LEGAL planeswalker with no commander line is among them when the shelf holds one.
+    const walkers = WIDE.filter(one => /\bPlaneswalker\b/.test(one.typeLine) && one.legalCommander === 'legal' && !canLeadDeck(one));
+    for (const walker of walkers) expect(names, walker.name).toContain(walker.name);
+  });
+
+  it('keeps the two apart wherever the cards come from: an ordinary ask is never dealt one, an outside ask never anything else', async () => {
+    const opened = [LOTUS, GRISELBRAND, SOL_RING, card('Arcane Signet'), card('Blood Artist')];
+    const room = ruleZero(roomOf({ commander: MEREN, pool: opened }));
+    const away = { searchCatalogue: async () => ({ ok: false, error: 'Scryfall did not answer.' }), supportOf: support, rng: FIRST };
+    const ordinary = await dealSpread(room, {}, away);
+    expect(ordinary.spread.source).toBe('pool');
+    expect(namesOf(ordinary).sort()).toEqual(['Arcane Signet', 'Blood Artist', 'Sol Ring']);
+    const outside = await dealSpread(room, { outside: true }, away);
+    expect(namesOf(outside).sort()).toEqual(['Black Lotus', 'Griselbrand']);
+    // With the switch off, the same opened cards deal no banned card to either ask.
+    const off = roomOf({ commander: MEREN, pool: opened });
+    expect(namesOf(await dealSpread(off, { outside: true }, away)).sort()).toEqual(['Arcane Signet', 'Blood Artist', 'Sol Ring']);
+  });
+
+  it('shows the guest each card it found with the mark beside it', async () => {
+    const room = ruleZero(roomOf({ commander: MEREN }));
+    const found = await runReadTool(room, { tool: 'search', args: { outside: true } }, { ...catalogue(WIDE), supportOf: support, rng: FIRST });
+    const lines = found.text.split('\n');
+    expect(lines[0]).toBe('search (outside Commander\'s list) found 3 cards:');
+    expect(lines.slice(1)).toHaveLength(3);
+    for (const line of lines.slice(1)) expect(line).toContain(' | rule0: banned in Commander | ');
+    expect(found.spread.ask).toEqual({ outside: true });
+  });
+});
+
+describe('Rule 0 — a card as one line', () => {
+  it('marks a card outside the list, before its text, at a Rule 0 table', () => {
+    const room = ruleZero(roomOf());
+    expect(cardLine(LOTUS, room, { ref: 'c1' })).toBe(
+      'c1 | Black Lotus {0} | Artifact | B | $? | #? | engine:? | rule0: banned in Commander | {T}, Sacrifice this artifact: Add three mana of any one color.'
+    );
+    expect(cardLine(TASHA, room, { ref: 'c2' })).toMatch(/^c2 \| Tasha, Unholy Archmage \{2\}\{U\}\{B\} \| Legendary Planeswalker — Tasha \| M \| \$\? \| #\? \| engine:\? \| rule0: an Arena-only card, not legal in Commander \| \+1: /);
+    expect(cardLine(BOB, room, { ref: 'c3' })).toContain(' | rule0: an Un-set or novelty card, not legal in Commander | ');
+    expect(cardLine(card('Mana Crypt'), room, { ref: 'c4' })).toContain(' | engine:? | rule0: banned in Commander | At the beginning');
+  });
+
+  it('leaves every other line exactly as it was', () => {
+    const off = roomOf();
+    const on = ruleZero(off);
+    for (const one of [SOL_RING, card('Blood Artist'), card('Rotting Rats'), card('Overgrown Tomb'), GRIZZLY_BEARS]) {
+      expect(cardLine(one, on, { ref: 'c1', supportOf: support })).toBe(cardLine(one, off, { ref: 'c1', supportOf: support }));
+    }
+    // A banned card at a table that does not play Rule 0 is shown as it always was.
+    expect(cardLine(LOTUS, off, { ref: 'c1' })).toBe('c1 | Black Lotus {0} | Artifact | B | $? | #? | engine:? | {T}, Sacrifice this artifact: Add three mana of any one color.');
+    expect(cardLine(card('Mana Crypt'), off, { ref: 'c1' })).not.toContain('rule0');
   });
 });

@@ -29,17 +29,20 @@
 // PURE module, plain tests: every room is frozen, and nothing may write to it.
 
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { PRACTICE_LIMITS, practiceStep } from '../hangoutPractice';
 import { guestReaction, pickAside, planBeat } from '../hangoutDirector';
-import { HANGOUT_LINES, NEUTRAL_LINES, lineFor } from '../hangoutLines';
+import { HANGOUT_LINES, NEUTRAL_LINES, RULE_ZERO_NOTE, RULE_ZERO_TAIL, lineFor } from '../hangoutLines';
 import { FEELING_AT, feelingFor, scoreCard, tasteOf } from '../hangoutTaste';
-import { CONSTRAINT_KINDS, admitCard } from '../hangoutConstraints';
+import { CONSTRAINT_KINDS, admitCard, outsideFormat } from '../hangoutConstraints';
+import { runWalkerTurn } from '../hangoutAi';
+import { cardLine } from '../hangoutTools';
 import { autoFill, balanceBasics, deckCount, deckLegality, deckNameOf, skeletonFor } from '../deckRules';
 import { matchesTheme, roleOf } from '../cardQuery';
 import { mulberry32, planBrewPack, planLegendsPack, seedFrom } from '../packCollation';
 import { OPPONENTS, normalizePersona } from '../opponents';
 import { BASIC_FOR, FEELINGS, MOODS } from '../hangoutTypes';
-import { isBasicLand, isLand, priceOf } from '../cardCatalogue';
+import { catalogueCard, isBasicLand, isLand, priceOf } from '../cardCatalogue';
 import { canLeadDeck } from '../../engine/commanderPermission';
 import { fixtureCard, fixtureCards, fixtureWithin } from './hangout-fixture';
 
@@ -1371,5 +1374,140 @@ describe('a Practice night — the scripted table builds a legal deck', () => {
     for (let i = 1; i < asides.length; i += 1) {
       expect(spoken.filter(at => at > asides[i - 1] && at < asides[i]).length).toBeGreaterThanOrEqual(2);
     }
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// At a Rule 0 table the scripted partner may hold up a card from outside
+// Commander's list — when the player asked for one, or the table was dealt
+// them — and its search asks for them in so many words. It never throws the
+// switch: told of Rule 0 while it is off, it says whose switch it is.
+
+describe('Rule 0 — the scripted partner', () => {
+  const RULE0 = JSON.parse(readFileSync(new URL('./fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard).map(frozen);
+  const outsider = (name) => RULE0.find(one => one.name === name);
+  const LOTUS = outsider('Black Lotus');
+  const GRISELBRAND = outsider('Griselbrand');
+  const TASHA = outsider('Tasha, Unholy Archmage');
+  const CRYPT = card('Mana Crypt');
+  const ruleZero = (room) => frozen({ ...room, brief: { ...room.brief, rule0: true } });
+  const ORDINARY = cards('Animate Dead', 'Reanimate', 'Sol Ring', 'Cultivate', 'Viscera Seer');
+  const BANNED_TALK = { kind: 'message', text: 'show me the banned ones' };
+
+  /** A `searchCatalogue` over the pool and the Rule 0 cards that reads the pool word and the identity, with every query asked. */
+  const shelfOf = () => {
+    const asked = [];
+    const every = [...fixtureCards(), ...RULE0];
+    const searchCatalogue = async (query) => {
+      asked.push(query);
+      const id = query.match(/ id<=([wubrgc]+) /);
+      const found = every.filter(one => {
+        if (query.startsWith('legal:commander ') && one.legalCommander !== 'legal') return false;
+        if (query.startsWith('-legal:commander ') && one.legalCommander === 'legal') return false;
+        if (/ -t:basic /.test(query) && isBasicLand(one)) return false;
+        return !id || one.colorIdentity.every(colour => id[1].toUpperCase().includes(colour));
+      });
+      return { ok: true, cards: found, total: found.length, hasMore: false };
+    };
+    return { searchCatalogue, asked };
+  };
+
+  it('says whose switch Rule 0 is when the table does not play it, and offers no rule for it', () => {
+    const room = roomOf({ commander: MEREN, spread: ORDINARY });
+    for (const text of ['can we play rule 0 tonight?', 'Rule Zero?', 'turn on rule 0']) {
+      for (const id of ['liliana', 'jace', CUSTOM.id]) {
+        const reply = lead(room, id, { kind: 'message', text });
+        expect(reply.say, `${id}: ${text}`).toBe(RULE_ZERO_NOTE);
+        expect(toolsOf(reply, 'rule'), text).toEqual([]);
+        expectWellFormed(room, reply, `${id}: ${text}`);
+      }
+    }
+    // Asked for Rule 0 AND for something else: the something else is answered
+    // in the guest's own words, and where the switch is follows in a few.
+    for (const id of ['liliana', 'jace', CUSTOM.id]) {
+      const both = lead(room, id, { kind: 'message', text: 'turn on rule 0 and give me ramp' });
+      expect(both.say, id).not.toBe(RULE_ZERO_NOTE);
+      expect(both.say.endsWith(` ${RULE_ZERO_TAIL}`), `${id}: ${both.say}`).toBe(true);
+      expect(both.say.length, id).toBeGreaterThan(RULE_ZERO_TAIL.length + 10);
+      expectWellFormed(room, both, `${id}: both`);
+      // A rule set in the same breath is spoken of — the note does not stand in its place.
+      const ruled = lead(room, id, { kind: 'message', text: 'ban Sol Ring, no rule 0 stuff' });
+      expect(toolsOf(ruled, 'rule'), id).toHaveLength(1);
+      expect(ruled.say, id).not.toBe(RULE_ZERO_NOTE);
+      // ... and a player turning Rule 0 down is not told where to find it.
+      expect(ruled.say.includes(RULE_ZERO_TAIL), id).toBe(false);
+      expect(lead(room, id, { kind: 'message', text: 'forget rule 0, just give me ramp' }).say.includes(RULE_ZERO_TAIL), id).toBe(false);
+    }
+    // The line is one plain sentence in the house hand, inside any line's word cap.
+    expect(wordsIn(RULE_ZERO_NOTE)).toBeLessThanOrEqual(25);
+    expect(RULE_ZERO_NOTE).not.toMatch(/['"]|\.\.\.|\b(color|favorite|honor)\b/i);
+    // At a Rule 0 table the same words are an ask, not a question about the switch.
+    expect(lead(ruleZero(room), 'liliana', { kind: 'message', text: 'can we play rule 0 tonight?' }).say).not.toBe(RULE_ZERO_NOTE);
+    // And nobody who did not mention it hears it.
+    expect(lead(room, 'liliana', { kind: 'message', text: 'show me the banned ones' }).say).not.toBe(RULE_ZERO_NOTE);
+  });
+
+  it('keeps to the legal list when nobody asked, even at a Rule 0 table', () => {
+    const room = ruleZero(roomOf({ commander: MEREN, spread: [LOTUS, GRISELBRAND, CRYPT, ...ORDINARY] }));
+    for (const trigger of [{ kind: 'message', text: 'hello' }, { kind: 'message', text: 'more ramp' }, { kind: 'ask', role: 'ramp' }]) {
+      for (const id of ['liliana', 'nissa', 'jace']) {
+        const names = pickedNames(room, lead(room, id, trigger));
+        expect(names.filter(name => ['Black Lotus', 'Griselbrand', 'Mana Crypt'].includes(name)), `${id} ${trigger.text || trigger.role}`).toEqual([]);
+      }
+    }
+    // A table with no commander is not handed Tasha to crown.
+    const bare = ruleZero(roomOf({ spread: [TASHA, card('Meren of Clan Nel Toth')] }));
+    expect(crowned(bare, lead(bare, 'liliana', { kind: 'message', text: 'hello' }))?.name).not.toBe(TASHA.name);
+  });
+
+  it('holds up only the cards outside the list when asked for them, and searches for them when none is on the table', () => {
+    const mixed = ruleZero(roomOf({ commander: MEREN, spread: [LOTUS, GRISELBRAND, CRYPT, ...ORDINARY] }));
+    const reply = lead(mixed, 'liliana', BANNED_TALK);
+    expectWellFormed(mixed, reply, 'banned, on a mixed table');
+    expect(pickedNames(mixed, reply).length).toBeGreaterThan(0);
+    expect(picked(mixed, reply).every(one => one.legalCommander === 'banned')).toBe(true);
+
+    const plain = ruleZero(roomOf({ commander: MEREN, spread: ORDINARY }));
+    const asking = lead(plain, 'liliana', BANNED_TALK);
+    expect(toolsOf(asking, 'pick')).toEqual([]);
+    expect(toolsOf(asking, 'search')).toEqual([{ tool: 'search', args: { outside: true } }]);
+    // Off, the same words are ordinary words, and the search is an ordinary one.
+    const off = roomOf({ commander: MEREN, spread: ORDINARY });
+    for (const action of toolsOf(lead(off, 'liliana', BANNED_TALK), 'search')) expect(action.args).not.toHaveProperty('outside');
+  });
+
+  it('holds them up from a table dealt for them, whatever the message said', () => {
+    const room = ruleZero(roomOf({ commander: MEREN, spread: [LOTUS, GRISELBRAND, CRYPT], ask: { outside: true } }));
+    const reply = lead(room, 'liliana', { kind: 'message', text: 'go on then' });
+    expect(picked(room, reply).length).toBeGreaterThan(0);
+    expect(picked(room, reply).every(one => one.legalCommander === 'banned')).toBe(true);
+  });
+
+  it('runs a whole scripted turn from "show me the banned ones" to offers of banned cards inside the commander\'s colours, each marked', async () => {
+    const room = ruleZero(roomOf({ commander: MEREN, spread: null }));
+    const shelf = shelfOf();
+    const turn = await runWalkerTurn(room, 'liliana', BANNED_TALK, {
+      role: 'lead', spread: null, practice: practiceStep, config: null, supportOf: ALL_FULL,
+      searchCatalogue: shelf.searchCatalogue, rng: () => 0, id: () => 'id'
+    });
+    expect(turn.scripted).toBe(true);
+    // One search, and it looked only at what the format keeps out, inside Meren's colours.
+    expect(shelf.asked).toHaveLength(1);
+    expect(shelf.asked[0].startsWith('-legal:commander id<=bg ')).toBe(true);
+    expect(turn.spread.ask).toEqual({ outside: true });
+    const dealt = turn.spread.cards.map(entry => turn.cards.find(one => one.id === entry.cardId) || room.cards[entry.cardId]);
+    expect(dealt.map(one => one.name).sort()).toEqual(['Black Lotus', 'Griselbrand', 'Mana Crypt']);
+    const view = frozen({ ...room, cards: { ...room.cards, ...Object.fromEntries(dealt.map(one => [one.id, one])) } });
+    for (const one of dealt) {
+      expect(one.colorIdentity.every(colour => ['B', 'G'].includes(colour))).toBe(true);
+      expect(cardLine(one, view, { ref: 'c1' })).toContain(` | rule0: ${outsideFormat(one).short} | `);
+    }
+    // And the partner held them up as open offers — waiting on the player, not refused.
+    const adds = turn.offers.filter(offer => offer.kind === 'add');
+    expect(adds.length).toBeGreaterThan(0);
+    expect(adds.every(offer => offer.status === 'open')).toBe(true);
+    expect(adds.every(offer => dealt.some(one => one.id === offer.cardId))).toBe(true);
+    expect(turn.refusals).toEqual([]);
   });
 });

@@ -23,15 +23,15 @@ import { createBrewTable } from '../brewTable';
 import { useHangoutRoom } from '../useHangoutRoom';
 import { HoverPreviewContext } from '../../hoverPreview';
 import {
-  FULL_DECK, LIGHTS, ROLE_WORDS, aboutUsd, backgroundChoices, basicsReport, benchRows, companyLine, countLine, curveBars,
-  engineParts, exceptionNote, fillReport, freshLine, groupRows, issuesByWeight, lightsOf, maybeRows, nameOffersOf, priceLine,
-  roleLabels, saveBlock, typeOfCard, usdFigure, verdictsOf
+  FULL_DECK, LIGHTS, LIGHT_STATES, ROLE_WORDS, RULE_ZERO_NOTE, aboutUsd, backgroundChoices, basicsReport, benchRows, companyLine, countLine,
+  curveBars, engineParts, exceptionNote, fillReport, freshLine, groupRows, issuesByWeight, leaderNotes, lightsOf, mayLeadFromMaybe, maybeRows,
+  nameOffersOf, priceLine, roleLabels, ruleZeroNote, saveBlock, typeOfCard, usdFigure, verdictsOf
 } from '../deckBenchModel';
 import { ROLES } from '../../../services/hangoutTypes';
-import { isBasicLand, priceOf } from '../../../services/cardCatalogue';
+import { catalogueCard, isBasicLand, priceOf } from '../../../services/cardCatalogue';
 import { deckCount, deckLegality, deckStats, skeletonFor } from '../../../services/deckRules';
 import { spendOf } from '../../../services/hangoutConstraints';
-import { fixtureCard, fixtureWithin } from '../../../services/__tests__/hangout-fixture';
+import { fixtureCard, fixtureCards, fixtureWithin } from '../../../services/__tests__/hangout-fixture';
 import { roomFor, worldOf } from '../../../services/__tests__/hangout-table-fixture';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -568,5 +568,257 @@ describe('lines the source does not cross', () => {
     expect(dialog).toContain('if (early || asked.current === n) return;');
     expect(dialog).toContain('showModal()');
     for (const file of files) expect(source(file), file).not.toMatch(/\.persist\(/);
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// A deck the table agrees to is neither broken nor unknown. The bench gives
+// it a light state of its own that counts CARDS, a bucket of its own in the
+// finish dialog, a note on the row of each card in by it (and under the
+// commander, who has no row), and a way back to the crown for a commander a
+// list benched. With the switch off the same deck is simply not legal — and
+// the way out names Rule 0 as one of the two.
+
+const RULE0 = JSON.parse(readFileSync(new URL('../../../services/__tests__/fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard);
+const outsider = (name) => RULE0.find(one => one.name === name);
+const TASHA = outsider('Tasha, Unholy Archmage');
+const LOTUS = outsider('Black Lotus');
+
+/** A table whose world also holds the cards the format keeps out. */
+const widerTable = () => {
+  const world = worldOf({ cards: [...fixtureCards(), ...RULE0] });
+  const table = createBrewTable({ room: roomFor(GUESTS), deps: world.deps, timers: stillClock() });
+  return { table, world, do: table.controller, room: () => table.store.getRoom() };
+};
+
+/** Tasha leading a hundred under Rule 0: Black Lotus, Sol Ring and ninety-seven Swamps. */
+const tashaDeck = async () => {
+  const seat = widerTable();
+  await seat.do.setRuleZero(true);
+  expect((await seat.do.crown(TASHA)).ok).toBe(true);
+  expect((await seat.do.add(LOTUS)).ok).toBe(true);
+  await seat.do.add(SOL_RING);
+  await seat.do.add(SWAMP);
+  await seat.do.setQty(SWAMP.id, 97);
+  await seat.do.idle();
+  return seat;
+};
+
+/** The same room with the switch put off and nothing swept, as an odd save might hold it. */
+const switchedOff = (room) => ({ ...room, brief: { ...room.brief, rule0: false } });
+
+describe('Rule 0 on the bench', () => {
+  it('lights the legality light by Rule 0, counting cards and not sentences', async () => {
+    const { room } = await tashaDeck();
+    expect(deckCount(room())).toBe(100);
+    const legality = deckLegality(room());
+    const lights = lightsOf(legality);
+    expect(lights.map(light => light.state)).toEqual(['ok', 'ok', 'ok', 'rule0']);
+    const legal = lights.find(light => light.key === 'legality');
+    // Three sentences (Tasha twice, the Lotus once) and two cards.
+    expect(legal.issues).toHaveLength(3);
+    expect(legal).toMatchObject({ stateWord: '2 by Rule 0', label: 'Legal: 2 by Rule 0' });
+    expect(legal.issues.every(text => text.startsWith('Rule 0: '))).toBe(true);
+    // One card in for two reasons is still one card.
+    const one = lightsOf({ lights: { legality: 'rule0' }, issues: [
+      { code: 'rule0', light: 'legality', text: 'Rule 0: A.', cardIds: ['a'] }, { code: 'rule0', light: 'legality', text: 'Rule 0: B.', cardIds: ['a'] }
+    ] });
+    expect(one[3].stateWord).toBe('1 by Rule 0');
+    // A light made bad by something else counts what is wrong, not what the table agreed to.
+    const mixed = lightsOf({ lights: { legality: 'bad' }, issues: [
+      { code: 'rule0', light: 'legality', text: 'Rule 0: A.', cardIds: ['a'] }, { code: 'missing', light: 'legality', text: 'B has no card record.', cardIds: ['b'] }
+    ] });
+    expect(mixed[3].stateWord).toBe('1 issue');
+    expect(LIGHT_STATES).toEqual(['ok', 'bad', 'unverified', 'rule0']);
+  });
+
+  it('puts Rule 0 sentences in a bucket of their own, with the table as the way forward, and saves the deck', async () => {
+    const { room } = await tashaDeck();
+    const legality = deckLegality(room());
+    const weighed = issuesByWeight(legality, 100);
+    expect(weighed.blocking).toEqual([]);
+    expect(weighed.unverified).toEqual([]);
+    expect(weighed.rule0.map(issue => issue.text)).toEqual(legality.issues.map(issue => issue.text));
+    expect(weighed.rule0.every(issue => issue.fix === 'Your table has to agree to it.')).toBe(true);
+    expect(saveBlock(legality)).toBe('');
+    // A Rule 0 sentence is never the reason a deck is held back, even on a light that is bad for something else.
+    expect(saveBlock({
+      legal: false, lights: { legality: 'bad' },
+      issues: [{ code: 'rule0', light: 'legality', text: 'Rule 0: Black Lotus is banned in Commander.', cardIds: ['l'] }, { code: 'missing', light: 'legality', text: '1 card in the deck has no card record.', cardIds: ['m'] }]
+    })).toBe('1 card in the deck has no card record.');
+  });
+
+  it('with the switch off, holds the same deck back and names Rule 0 as one way out', async () => {
+    const { room } = await tashaDeck();
+    const legality = deckLegality(switchedOff(room()));
+    expect(legality.legal).toBe(false);
+    expect(saveBlock(legality)).toBe('Tasha, Unholy Archmage cannot lead a deck.');
+    const { blocking, rule0 } = issuesByWeight(legality, 100);
+    expect(rule0).toEqual([]);
+    expect(blocking.map(issue => issue.fix)).toEqual([
+      'Crown a card that can lead a deck — or, if your table allows it, switch on Rule 0.',
+      'Take it out — or, if your table allows it, switch on Rule 0.',
+      'Take it out — or, if your table allows it, switch on Rule 0.'
+    ]);
+    expect(lightsOf(legality)[3]).toMatchObject({ state: 'bad', stateWord: '3 issues' });
+  });
+
+  it('notes a card in by Rule 0 on its row, and the commander under its face — never while the switch is off', async () => {
+    const { room } = await tashaDeck();
+    const rows = benchRows(room());
+    expect(rows.find(row => row.cardId === LOTUS.id).rule0).toBe('Rule 0 — banned in Commander');
+    expect(rows.find(row => row.cardId === SOL_RING.id).rule0).toBe('');
+    // A Rule 0 card is not an exception to the brief.
+    expect(rows.find(row => row.cardId === LOTUS.id).exception).toBe('');
+    expect(leaderNotes(room())).toEqual({
+      commander: 'Rule 0 — an Arena-only card, not legal in Commander; not a card the rules let lead',
+      background: ''
+    });
+    expect(ruleZeroNote(room(), TASHA, 'main')).toBe('Rule 0 — an Arena-only card, not legal in Commander');
+    const off = switchedOff(room());
+    expect(benchRows(off).every(row => row.rule0 === '')).toBe(true);
+    expect(leaderNotes(off)).toEqual({ commander: '', background: '' });
+  });
+
+  it('offers Lead from the Maybe board while nobody leads and the gate would crown the card', async () => {
+    const seat = widerTable();
+    await seat.do.bench(TASHA, 'From the list.');
+    await seat.do.bench(MEREN, 'Maybe her instead?');
+    await seat.do.bench(SOL_RING);
+    const leads = () => Object.fromEntries(maybeRows(seat.room()).map(row => [row.name, row.lead]));
+    // Off: Tasha cannot lead; Meren can; Sol Ring is no commander at all.
+    expect(leads()).toEqual({ 'Tasha, Unholy Archmage': false, 'Meren of Clan Nel Toth': true, 'Sol Ring': false });
+    // The refusal says there is a way in.
+    const refused = await seat.do.add(TASHA.id);
+    expect(refused.ok).toBe(false);
+    expect(refused.refusal.waivable).toBe(true);
+    await seat.do.setRuleZero(true);
+    expect(leads()).toEqual({ 'Tasha, Unholy Archmage': true, 'Meren of Clan Nel Toth': true, 'Sol Ring': true });
+    expect((await seat.do.crown(TASHA.id)).ok).toBe(true);
+    // Somebody leads: the board offers the crown to nobody.
+    expect(maybeRows(seat.room()).every(row => row.lead === false)).toBe(true);
+    expect(mayLeadFromMaybe(seat.room(), null)).toBe(false);
+  });
+});
+
+describe('what the bench draws under Rule 0', () => {
+  it('a Rule 0 deck: the light in its own state and word, the commander marked, the card’s row noted', async () => {
+    const { table, do: controller } = await tashaDeck();
+    await controller.show('build');
+    const html = draw(Bench, { table });
+    expect(html).toMatch(/data-cm-brew-light="legality" data-state="rule0"/);
+    expect(html).toContain('aria-label="Legal: 2 by Rule 0"');
+    expect(html).toContain('data-cm-brew-rule0-seat="commander"');
+    expect(html).toContain('Rule 0 — an Arena-only card, not legal in Commander; not a card the rules let lead');
+    expect(html).toContain(`data-cm-brew-rule0-row="${LOTUS.id}"`);
+    expect(html).toContain('Rule 0 — banned in Commander');
+    expect(count(html, 'data-cm-brew-rule0-row=')).toBe(1);
+    // A Rule 0 deck at a hundred is a finished deck: Finish leads.
+    expect(html).toMatch(/<button[^>]*class="cm-brew-btn cm-brew-btn--wide cm-brew-btn--primary"[^>]*data-cm-brew-finish=""/);
+  });
+
+  it('an ordinary deck draws none of it', async () => {
+    const { table, do: controller } = await fullDeck();
+    await controller.show('build');
+    const html = draw(Bench, { table });
+    expect(html).not.toMatch(/data-cm-brew-rule0/);
+    expect(html).not.toContain('Rule 0');
+  });
+
+  it('a commander the list benched gets a Lead on the Maybe board once Rule 0 is on', async () => {
+    const seat = widerTable();
+    await seat.do.bench(TASHA, 'Tasha, Unholy Archmage is an Arena-only card — not legal in Commander.');
+    await seat.do.show('build');
+    expect(draw(Bench, { table: seat.table })).not.toContain('data-cm-brew-maybe-lead');
+    await seat.do.setRuleZero(true);
+    const html = draw(Bench, { table: seat.table });
+    expect(html).toContain(`data-cm-brew-maybe-lead="${TASHA.id}"`);
+    expect(html).toContain('aria-label="Lead the deck with Tasha, Unholy Archmage"');
+  });
+
+  it('wires the refusal Rule 0 would lift to the switch, and the Lead to the crown', () => {
+    const bench = source('DeckBench.jsx');
+    expect(bench).toContain("waivable: result.refusal?.waivable === true");
+    expect(bench).toContain('{note.waivable ? <RuleZeroOffer brew={brew} onDone={onDismiss} /> : null}');
+    expect(bench).toContain('data-cm-brew-rule0-offer=""');
+    expect(bench).toContain('Rule 0 would let it in.');
+    expect(bench).toContain('brew.controller.setRuleZero(true).then(onDone)');
+    expect(bench).toContain("const call = how === 'lead' ? controller.crown : controller.add;");
+    expect(RULE_ZERO_NOTE).toBe('In by Rule 0 — your table has to agree to each.');
+  });
+
+  it('has an icon for every light state, and draws an unknown one as unknown rather than crashing', () => {
+    for (const file of ['DeckBench.jsx', 'FinishDialog.jsx']) {
+      const icons = /const LIGHT_ICONS = \{([^}]*)\};/.exec(source(file))[1];
+      for (const state of LIGHT_STATES) expect(icons, `${file}: ${state}`).toMatch(new RegExp(`\\b${state}: [A-Z]\\w*`));
+      expect(source(file), file).toContain('const iconOf = (state) => LIGHT_ICONS[state] || CircleHelp;');
+      expect(source(file), file).not.toContain('LIGHT_ICONS[light.state]');
+    }
+  });
+});
+
+describe('what the finish dialog says of a Rule 0 deck', () => {
+  it('not "a legal Commander deck": legal once the table agrees, the cards and why, the ask — and both ways out open', async () => {
+    const { table } = await tashaDeck();
+    const html = draw(Finish, { table, open: true });
+    expect(html).not.toContain('A legal Commander deck.');
+    expect(html).toContain('data-cm-brew-finish-rule0=""');
+    expect(html).toContain('A Rule 0 deck — legal once your table agrees to 2 cards:');
+    expect(html).toContain('<strong>Commander: Tasha, Unholy Archmage</strong>');
+    expect(html).toContain('an Arena-only card, not legal in Commander; not a card the rules let lead');
+    expect(html).toContain('<strong>Black Lotus</strong>');
+    expect(html).toContain('banned in Commander');
+    expect(html).toContain('data-cm-brew-finish-ask=""');
+    expect(html).toContain('Copy the ask');
+    expect(html).not.toContain('data-cm-brew-finish-unverified');
+    expect(html).not.toContain('Before it can be saved');
+    expect(html).not.toContain('Not ready to save yet');
+    expect(html).toMatch(/<button[^>]*data-cm-brew-save=""(?![^>]*disabled)/);
+    expect(html).toMatch(/<button[^>]*data-cm-brew-play=""(?![^>]*disabled)/);
+    // The legality light says it in its own word, with its own icon.
+    expect(html).toMatch(/<li data-light="legality" data-state="rule0">/);
+    expect(html).toContain('2 by Rule 0');
+  });
+
+  it('says both truths when a card in it could not be checked as well', async () => {
+    const { table, do: controller, room } = await tashaDeck();
+    await controller.setQty(SWAMP.id, 96);
+    const unknown = { ...SOL_RING, id: 'unknown-legality', oracleId: 'unknown-legality-oracle', name: 'Card Of Unknown Standing', frontName: 'Card Of Unknown Standing', legalCommander: null };
+    expect((await controller.add(unknown, { override: true })).ok).toBe(true);
+    // The light the two share shows Rule 0; the service still says something was not checked.
+    expect(deckLegality(room())).toMatchObject({ legal: true, unverified: true, lights: { legality: 'rule0' } });
+    const html = draw(Finish, { table, open: true });
+    expect(html).not.toContain('A legal Commander deck.');
+    expect(html).toContain('data-cm-brew-finish-unverified');
+    expect(html).toContain('data-cm-brew-finish-rule0=""');
+    expect(html).toContain('Could not be checked');
+    expect(html).toMatch(/<button[^>]*data-cm-brew-save=""(?![^>]*disabled)/);
+  });
+
+  it('with the switch off, the same deck cannot be saved, and the way out names Rule 0', async () => {
+    const { table, room } = await tashaDeck();
+    table.store.dispatch({ type: 'room/hydrate', room: switchedOff(room()) });
+    const html = draw(Finish, { table, open: true });
+    expect(html).not.toContain('data-cm-brew-finish-rule0');
+    expect(html).toContain('Not ready to save yet. Tasha, Unholy Archmage cannot lead a deck.');
+    expect(html).toContain('switch on Rule 0');
+    expect(html).toMatch(/<button[^>]*data-cm-brew-save=""[^>]*disabled=""/);
+    expect(html).toMatch(/<button[^>]*data-cm-brew-play=""[^>]*disabled=""/);
+  });
+
+  it('an ordinary legal deck is still "a legal Commander deck", with no Rule 0 block', async () => {
+    const { table } = await fullDeck();
+    const html = draw(Finish, { table, open: true });
+    expect(html).toContain('A legal Commander deck.');
+    expect(html).not.toContain('data-cm-brew-finish-rule0');
+    expect(html).not.toContain('Rule 0');
+  });
+
+  it('copies the ask through the clipboard helper, and shows the text when it cannot', () => {
+    const dialog = source('FinishDialog.jsx');
+    expect(dialog).toContain('copyText(ask).then(done => setCopied({ ask, done }))');
+    expect(dialog).toContain("{said === false ? <pre className=\"cm-brew-finish__ask-text\">{view.ask}</pre> : null}");
+    expect(dialog).toContain('Copied — paste it to your table.');
   });
 });

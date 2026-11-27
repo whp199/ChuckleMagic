@@ -29,13 +29,13 @@ import { readFileSync } from 'node:fs';
 import {
   BIG_PULL_USD, DEEP_CUT_RANK, FRESH_RANK, SKELETON, STAPLE_RANK,
   autoFill, backgroundOf, balanceBasics, commanderOf, copyLimit, deckBlurb, deckCount, deckLegality, deckNameOf,
-  deckStats, deckText, handoffKeys, landTarget, largestGap, pullValue, skeletonFor
+  deckStats, deckText, handoffKeys, landTarget, largestGap, pullValue, ruleZeroAsk, skeletonFor
 } from '../deckRules';
 import * as gate from '../hangoutConstraints';
 import { admitCard, spendOf } from '../hangoutConstraints';
 import { roleOf } from '../cardQuery';
 import { catalogueCard, catalogueFromLegacy, isBasicLand, isLand, priceOf } from '../cardCatalogue';
-import { parseDecklist, parseDecklistLine } from '../decklist';
+import { declaredCommanders, parseDecklist, parseDecklistLine } from '../decklist';
 import { extractCardProperties } from '../scryfall';
 import { BASIC_FOR, ROLES } from '../hangoutTypes';
 import { fixtureCard, fixtureCards, fixtureRaw, fixtureWithin } from './hangout-fixture';
@@ -203,7 +203,7 @@ describe('deckLegality — four lights', () => {
   const ALL_OK = { size: 'ok', singleton: 'ok', identity: 'ok', legality: 'ok' };
 
   it('passes a hundred legal cards behind a commander, with nothing to report', () => {
-    expect(deckLegality(hundred())).toEqual({ legal: true, lights: ALL_OK, issues: [] });
+    expect(deckLegality(hundred())).toEqual({ legal: true, lights: ALL_OK, issues: [], rule0: [], unverified: false });
   });
 
   it('says how many cards short or over the deck is', () => {
@@ -211,7 +211,9 @@ describe('deckLegality — four lights', () => {
     expect(deckLegality(short)).toEqual({
       legal: false,
       lights: { ...ALL_OK, size: 'bad' },
-      issues: [{ code: 'size', light: 'size', text: 'The deck has 62 cards — a Commander deck is exactly 100, the commander included.', cardIds: [] }]
+      issues: [{ code: 'size', light: 'size', text: 'The deck has 62 cards — a Commander deck is exactly 100, the commander included.', cardIds: [] }],
+      rule0: [],
+      unverified: false
     });
     const over = roomOf({ commander: MEREN, main: [[SWAMP, 100]] });
     expect(deckLegality(over).issues).toEqual([{ code: 'size', light: 'size', text: 'The deck has 101 cards — 1 too many.', cardIds: [] }]);
@@ -255,7 +257,7 @@ describe('deckLegality — four lights', () => {
   });
 
   it('allows nine Nazgûl and not ten, any number of Rat Colony, any number of basics', () => {
-    expect(deckLegality(roomOf({ commander: MEREN, main: [[NAZGUL, 9], [RAT_COLONY, 50], [SWAMP, 40]] }))).toEqual({ legal: true, lights: ALL_OK, issues: [] });
+    expect(deckLegality(roomOf({ commander: MEREN, main: [[NAZGUL, 9], [RAT_COLONY, 50], [SWAMP, 40]] }))).toEqual({ legal: true, lights: ALL_OK, issues: [], rule0: [], unverified: false });
     const ten = roomOf({ commander: MEREN, main: [[NAZGUL, 10], [SWAMP, 89]] });
     expect(deckLegality(ten).issues).toEqual([{
       code: 'singleton', light: 'singleton', text: 'The deck has 10 copies of Nazgûl — that card allows 9.', cardIds: [NAZGUL.id]
@@ -276,7 +278,7 @@ describe('deckLegality — four lights', () => {
 
   it('checks the identity against commander and Background together', () => {
     expect(lights(roomOf({ commander: WILSON, main: [RAT_COLONY, [FOREST, 98]] })).identity).toBe('bad');
-    expect(deckLegality(roomOf({ commander: WILSON, background: AGENT, main: [RAT_COLONY, [FOREST, 97]] }))).toEqual({ legal: true, lights: ALL_OK, issues: [] });
+    expect(deckLegality(roomOf({ commander: WILSON, background: AGENT, main: [RAT_COLONY, [FOREST, 97]] }))).toEqual({ legal: true, lights: ALL_OK, issues: [], rule0: [], unverified: false });
   });
 
   it('turns the legality light bad for a banned card and for one that is not legal', () => {
@@ -299,7 +301,9 @@ describe('deckLegality — four lights', () => {
       lights: { ...ALL_OK, legality: 'unverified' },
       issues: [{
         code: 'unverified', light: 'legality', text: '2 cards have no Commander legality on record: Sol Ring and Arcane Signet.', cardIds: [ring.id, signet.id]
-      }]
+      }],
+      rule0: [],
+      unverified: true
     });
     // A bad card beside it keeps the light bad: unverified never papers over illegal.
     const worse = roomOf({ commander: MEREN, main: [ring, card('Mana Crypt'), [SWAMP, 97]] });
@@ -710,7 +714,9 @@ describe('autoFill — finishing a deck through the gate', () => {
     const filled = withAdds(room, autoFill(room, EVERYTHING).adds);
     const finished = withAdds(filled, [], basicsFor(filled));
     expect(deckCount(finished)).toBe(100);
-    expect(deckLegality(finished)).toEqual({ legal: true, lights: { size: 'ok', singleton: 'ok', identity: 'ok', legality: 'ok' }, issues: [] });
+    expect(deckLegality(finished)).toEqual({
+      legal: true, lights: { size: 'ok', singleton: 'ok', identity: 'ok', legality: 'ok' }, issues: [], rule0: [], unverified: false
+    });
     expect(parseDecklist(deckText(finished))).toHaveLength(100);
   });
 
@@ -1059,5 +1065,156 @@ describe('pullValue — what a pack came to', () => {
     const cents = pack.reduce((sum, one) => sum + (priceOf(one) === null ? 0 : Math.round(priceOf(one) * 100)), 0);
     expect(pullValue(pack).total).toBe(cents / 100);
     expect(pullValue(pack).unpriced).toBe(pack.filter(one => priceOf(one) === null).length);
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// A deck with a banned card in it is not legal and not broken: it is legal
+// once a table agrees. The verdict has a third answer for that, the deck may
+// be saved and played, and what it asks the table for can be handed to the
+// table. With the switch off the same deck is simply not legal, as before.
+
+const RULE0 = JSON.parse(readFileSync(new URL('./fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard);
+const outsider = (name) => frozen(RULE0.find(one => one.name === name));
+const TASHA = outsider('Tasha, Unholy Archmage');
+const LOTUS = outsider('Black Lotus');
+const GRISELBRAND = outsider('Griselbrand');
+
+/** The same room with the table playing Rule 0. */
+const byLeave = (given) => {
+  const room = roomOf(given);
+  return frozen({ ...room, brief: { ...room.brief, rule0: true } });
+};
+
+const ALL_OK = { size: 'ok', singleton: 'ok', identity: 'ok', legality: 'ok' };
+
+// Tasha leading ninety-nine black and colourless cards, a banned one among them.
+const tashaDeck = () => ({ commander: TASHA, main: [LOTUS, SOL_RING, [SWAMP, 97]], name: 'Secret Santa' });
+
+describe('deckLegality — Rule 0 is a third answer', () => {
+  it('calls a Rule 0 deck legal apart from the cards it lists, the commander first and the list before the lead', () => {
+    const verdict = deckLegality(byLeave(tashaDeck()));
+    expect(verdict.legal).toBe(true);
+    expect(verdict.lights).toEqual({ ...ALL_OK, legality: 'rule0' });
+    expect(verdict.unverified).toBe(false);
+    expect(verdict.rule0.map(one => [one.name, one.slot, one.code, one.short])).toEqual([
+      ['Tasha, Unholy Archmage', 'commander', 'illegal', 'an Arena-only card, not legal in Commander'],
+      ['Tasha, Unholy Archmage', 'commander', 'not-a-commander', 'not a card the rules let lead'],
+      ['Black Lotus', 'main', 'illegal', 'banned in Commander']
+    ]);
+    expect(verdict.issues).toEqual([
+      { code: 'rule0', light: 'legality', text: 'Rule 0: Tasha, Unholy Archmage is an Arena-only card — not legal in Commander.', cardIds: [TASHA.id] },
+      {
+        code: 'rule0', light: 'legality', cardIds: [TASHA.id],
+        text: 'Rule 0: Tasha, Unholy Archmage cannot lead a deck by the rules — a commander is a legendary creature, or a card that says it can be one.'
+      },
+      { code: 'rule0', light: 'legality', text: 'Rule 0: Black Lotus is banned in Commander.', cardIds: [LOTUS.id] }
+    ]);
+  });
+
+  it('calls the very same deck not legal with the switch off, in the words it always used', () => {
+    const verdict = deckLegality(roomOf(tashaDeck()));
+    expect(verdict.legal).toBe(false);
+    expect(verdict.lights).toEqual({ ...ALL_OK, legality: 'bad' });
+    expect(verdict.rule0).toEqual([]);
+    expect(verdict.issues.map(issue => [issue.code, issue.text])).toEqual([
+      ['commander', 'Tasha, Unholy Archmage cannot lead a deck.'],
+      ['illegal', 'Tasha, Unholy Archmage is an Arena-only card — not legal in Commander.'],
+      ['illegal', 'Black Lotus is banned in Commander.']
+    ]);
+  });
+
+  it('says nothing new of a deck that used none of it: the switch alone changes no verdict', () => {
+    expect(deckLegality(byLeave({ commander: MEREN, main: [[SWAMP, 99]] }))).toEqual({
+      legal: true, lights: ALL_OK, issues: [], rule0: [], unverified: false
+    });
+  });
+
+  it('waives the list and the lead, and nothing else: size, one copy and colours still turn a light bad', () => {
+    const short = deckLegality(byLeave({ commander: TASHA, main: [LOTUS] }));
+    expect(short.legal).toBe(false);
+    expect(short.lights).toEqual({ ...ALL_OK, size: 'bad', legality: 'rule0' });
+    const twice = deckLegality(byLeave({ commander: TASHA, main: [[LOTUS, 2], [SWAMP, 97]] }));
+    expect(twice.lights.singleton).toBe('bad');
+    // Meren is green; Tasha's deck is blue-black.
+    const outside = deckLegality(byLeave({ commander: TASHA, main: [card('Llanowar Elves'), [SWAMP, 98]] }));
+    expect(outside.lights.identity).toBe('bad');
+    expect(outside.legal).toBe(false);
+  });
+
+  it('lets a real fault outrank Rule 0 on the light they share, and Rule 0 outrank "nobody knows"', () => {
+    // A seat with no card record is a fault, Rule 0 or not.
+    const base = byLeave({ commander: TASHA, main: [LOTUS, [SWAMP, 97]] });
+    const holed = frozen({ ...base, deck: { ...base.deck, entries: [...base.deck.entries, { cardId: 'gone', qty: 1, role: 'other', by: 'player', why: '', beat: 0 }] } });
+    expect(deckLegality(holed).lights.legality).toBe('bad');
+    // A card of unknown legality beside a Rule 0 card: the light says Rule 0, and `unverified` still says so.
+    const ring = fromTheMatchCache('Sol Ring');
+    const mixed = deckLegality(byLeave({ commander: TASHA, main: [LOTUS, ring, [SWAMP, 97]] }));
+    expect(mixed.lights.legality).toBe('rule0');
+    expect(mixed.unverified).toBe(true);
+    expect(mixed.legal).toBe(true);
+    expect(mixed.issues.map(issue => issue.code)).toEqual(['rule0', 'rule0', 'rule0', 'unverified']);
+  });
+
+  it('lists a banned commander the rules WOULD let lead once, for the list alone', () => {
+    const verdict = deckLegality(byLeave({ commander: GRISELBRAND, main: [[SWAMP, 99]] }));
+    expect(verdict.rule0.map(one => [one.name, one.code])).toEqual([['Griselbrand', 'illegal']]);
+    expect(verdict.legal).toBe(true);
+  });
+});
+
+describe('deckText — a Rule 0 commander is named in the list itself', () => {
+  it('tags a commander the rules would not have picked, and the importer reads the tag back', () => {
+    const text = deckText(byLeave(tashaDeck()));
+    expect(text.split('\n').slice(0, 3)).toEqual(['1 Tasha, Unholy Archmage *CMDR*', '1 Black Lotus', '1 Sol Ring']);
+    expect(declaredCommanders(text)).toEqual(['Tasha, Unholy Archmage']);
+    // The tag is not part of the name, and the hundred are still a hundred.
+    expect(parseDecklistLine(text.split('\n')[0])).toEqual({ qty: 1, name: 'Tasha, Unholy Archmage', commander: true });
+    expect(parseDecklist(text)).toHaveLength(100);
+    expect(parseDecklist(text)[0]).toBe('Tasha, Unholy Archmage');
+  });
+
+  it('writes no tag for a commander the rules let lead — banned or not, Rule 0 or not', () => {
+    expect(deckText(byLeave({ commander: GRISELBRAND, main: [SOL_RING] })).split('\n')[0]).toBe('1 Griselbrand');
+    expect(deckText(byLeave({ commander: MEREN, main: [SOL_RING] }))).toBe(deckText(roomOf({ commander: MEREN, main: [SOL_RING] })));
+    expect(deckText(hundred())).not.toContain('*');
+    expect(declaredCommanders(deckText(hundred()))).toEqual([]);
+  });
+
+  it('is told by the card, not by the switch: the tag is there whenever the commander could not otherwise be found', () => {
+    expect(deckText(roomOf(tashaDeck())).split('\n')[0]).toBe('1 Tasha, Unholy Archmage *CMDR*');
+  });
+});
+
+describe('ruleZeroAsk — what the deck has to ask its table for', () => {
+  it('is one line a card, with the plain reason, and says the rest is by the book when it is', () => {
+    expect(ruleZeroAsk(byLeave(tashaDeck()))).toBe([
+      'Rule 0 ask — Secret Santa',
+      'Commander: Tasha, Unholy Archmage — an Arena-only card, not legal in Commander; not a card the rules let lead.',
+      'Black Lotus — banned in Commander.',
+      'Everything else is a legal 100-card Commander deck.'
+    ].join('\n'));
+  });
+
+  it('does not vouch for a deck that is unfinished or unchecked', () => {
+    const lines = ruleZeroAsk(byLeave({ commander: TASHA, main: [LOTUS] })).split('\n');
+    expect(lines[0]).toBe('Rule 0 ask — Tasha, Unholy Archmage');
+    expect(lines[lines.length - 1]).toBe('The rest of the deck is not finished or not checked yet.');
+  });
+
+  it('is nothing for a deck that asks for nothing, and for a deck whose table was never asked', () => {
+    expect(ruleZeroAsk(byLeave({ commander: MEREN, main: [[SWAMP, 99]] }))).toBe('');
+    expect(ruleZeroAsk(roomOf(tashaDeck()))).toBe('');
+    expect(ruleZeroAsk(undefined)).toBe('');
+  });
+});
+
+describe('deckBlurb — Rule 0 cards are counted on the Deck Box line', () => {
+  it('counts the cards, not the reasons, and only while the table plays Rule 0', () => {
+    expect(deckBlurb(byLeave(tashaDeck()))).toMatch(/ · 2 Rule 0 cards$/);
+    expect(deckBlurb(byLeave({ commander: MEREN, main: [LOTUS, [SWAMP, 98]] }))).toMatch(/ · 1 Rule 0 card$/);
+    expect(deckBlurb(byLeave({ commander: MEREN, main: [[SWAMP, 99]] }))).not.toMatch(/Rule 0/);
+    expect(deckBlurb(roomOf(tashaDeck()))).not.toMatch(/Rule 0/);
   });
 });

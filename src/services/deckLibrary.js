@@ -21,6 +21,8 @@
 //
 // Never put the AI API key or anything from `aiConfig` in this payload.
 
+import { tagDeclared } from './decklist';
+
 const STORAGE_KEY = 'chucklemagic_decks_v1';
 const MAX_DECKS = 50; // oldest-used entries fall off; nobody scrolls 50 decks
 
@@ -30,7 +32,13 @@ const nativeBridge = () => (typeof window !== 'undefined' ? window.chuckleNative
 
 // Dedupe key: the same cards in the same order are the same deck, regardless
 // of blank lines, indentation, or line-ending style.
-export const normalizeDecklist = (text) => String(text || '')
+//
+// 0.97.0 — a commander a "Commander" header named is tagged on its own line
+// first (`tagDeclared`): the header's word ends at the blank line under it,
+// and this is where blank lines go. Without the tag a list that seated its
+// named commander when pasted would seat a different card when picked off
+// the shelf. A list with no such header is normalised exactly as before.
+export const normalizeDecklist = (text) => tagDeclared(text)
   .split(/\r?\n/)
   .map(line => line.trim())
   .filter(Boolean)

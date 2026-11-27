@@ -42,6 +42,14 @@
 //     says so in a few quiet words and has nothing to press (the whole
 //     sentence is still handed back, as `why`). The struck-through look is kept
 //     for a card the BRIEF refuses — the one the player may add anyway.
+//   * RULE 0 IS THE TABLE'S LEAVE, NOT A FAULT (0.97.0). While the player has
+//     switched Rule 0 on, the gate lets in a card Commander's list keeps out,
+//     and lets any card it can lead be crowned — and says so on its answer
+//     (`rule0`). Such a tile has a standing of its own: its ordinary button,
+//     and a few words saying it goes in by the table's leave. It is never
+//     drawn as refused. With the switch off, a barred card Rule 0 WOULD let
+//     in keeps its few words and gains a line saying so — no new button: the
+//     switch is the player's, and it is not on a card.
 //
 // The second half of the file is the same idea for the two grids the player
 // filters themselves: which opened cards the pool shows, and what the
@@ -56,7 +64,7 @@ import { Bookmark, Crown, Plus, Users, X } from 'lucide-react';
 import { canLeadDeck, isBackground } from '../../engine/commanderPermission';
 import { isBasicLand, isLand, priceOf } from '../../services/cardCatalogue';
 import { roleOf } from '../../services/cardQuery';
-import { admitCard, commanderOf, copyLimit, deckCardsOf, normalizeConstraints } from '../../services/hangoutConstraints';
+import { admitCard, commanderOf, copyLimit, deckCardsOf, normalizeConstraints, ruleZeroOn } from '../../services/hangoutConstraints';
 import { openOffers } from '../../services/hangoutRoom';
 import GuestDot from './GuestDot';
 
@@ -67,12 +75,32 @@ const listOf = (value) => (Array.isArray(value) ? value : []);
 // Singleton is counted on the oracle id, so "the same card" is too.
 const keyOf = (card) => card?.oracleId || card?.id || '';
 
-const NOTHING = Object.freeze({ standing: 'none', state: null, stateNote: '', actions: [], offer: null, why: '' });
+const NOTHING = Object.freeze({ standing: 'none', state: null, stateNote: '', noteTitle: '', actions: [], offer: null, why: '' });
 
 // The format's own refusals in the few words a tile has room for. The gate's
 // sentence names the card, the commander and both sets of colours; under a
 // card's picture, on the tenth tile in a row, this is what is left to say.
 const BARRED_WORDS = Object.freeze({ identity: 'outside the commander’s colours' });
+
+// Rule 0 in the same few words (0.97.0): the first reason the gate gave, in
+// its own short form — "Rule 0 — banned in Commander". A commander can have
+// two (not on the list, and not a card the rules let lead); the tile has room
+// for one, and the whole of it is the note's title.
+const notesOf = (value) => listOf(value).filter(note => note && typeof note.short === 'string' && note.short);
+export const ruleZeroWords = (notes) => {
+  const [first] = notesOf(notes);
+  return first ? `Rule 0 — ${first.short}` : '';
+};
+const ruleZeroTitle = (notes) => {
+  const said = notesOf(notes).map(note => String(note.reason || '').trim()).filter(Boolean);
+  return said.length ? `${said.join(' ')} It is in under Rule 0: the table has to agree to it.` : '';
+};
+// What a barred tile says while Rule 0 is off and would let the card in: a
+// few words ON the tile (a title is no use to a keyboard or a finger — the
+// tile has nothing to focus), and the whole of it, with where the switch
+// is, as the note's title.
+export const WAIVABLE_WORDS = 'Rule 0 would let it in';
+export const WAIVABLE_NOTE = 'Rule 0 would let it in, if the table agrees — the switch is under + rule, at the top of the room.';
 
 /**
  * The room as a tile asks about it, worked out once for a whole grid:
@@ -120,8 +148,12 @@ export const tileNote = (card, reason) => {
  * 'in' | 'leader' (may be crowned) | 'fits' | 'breaks' (the brief says no; the
  * player may add it anyway) | 'barred' (Commander's own rules say no) | 'full'
  * | 'beside' (no place in the ninety-nine, but it may stand beside the
- * commander as its Background).
- * `state` / `stateNote` are CardFace's; `offer` is the open offer a guest is
+ * commander as its Background) | 'rule0' (0.97.0: Commander's own rules
+ * would say no, but the table plays Rule 0 and the gate let it in, marked —
+ * the usual button, and a few words that say it is the table's leave).
+ * `state` / `stateNote` are CardFace's, and `noteTitle` the longer sentence
+ * under the note (a Rule 0 card's reasons, or that Rule 0 would let a barred
+ * card in); `offer` is the open offer a guest is
  * holding the card up with, or null; `why` is the gate's whole sentence when
  * it said no, '' otherwise.
  *
@@ -132,7 +164,7 @@ export const tileNote = (card, reason) => {
  *
  * `roomy` only changes how much a button says (a label spelt out, an icon).
  * `note` is the room's own last refusal for this card — `{ reason,
- * overridable }`, or `{ reason, soft: true }` for a failure that was not a
+ * overridable, waivable? }`, or `{ reason, soft: true }` for a failure that was not a
  * refusal — and wins over the pre-check. `index` is `tableIndex(room)` when
  * the caller has one.
  */
@@ -149,7 +181,7 @@ export const actionsFor = (card, room, { supportOf, roomy = false, index = null,
     ...(icon && roomy ? { icon } : {}),
     ...(typeof run === 'function' ? { onClick: () => run(card, does) } : {})
   });
-  const said = (standing, state, stateNote, actions, why = '') => ({ standing, state, stateNote, actions: actions.filter(Boolean), offer, why });
+  const said = (standing, state, stateNote, actions, why = '', noteTitle = '') => ({ standing, state, stateNote, noteTitle, actions: actions.filter(Boolean), offer, why });
 
   // ── Already in the deck ──
   if (seat) {
@@ -170,7 +202,16 @@ export const actionsFor = (card, room, { supportOf, roomy = false, index = null,
 
   // ── Not in the deck: ask the gate, as the player ──
   // A card leads when nobody does yet — or when a guest is holding it up to lead INSTEAD.
-  const leading = (at.leaderless || offer?.kind === 'crown') && canLeadDeck(card);
+  const mayLead = at.leaderless || offer?.kind === 'crown';
+  // Under Rule 0 (0.97.0) the rule about who may lead is waived too: any card
+  // the gate would crown may be, a land never. A card the rules let lead
+  // keeps Lead as its first answer; any other is still first a card for the
+  // ninety-nine, with Lead beside Add — unless a guest is holding it up to
+  // lead, which is the move their offer is about.
+  const byLeave = mayLead && !canLeadDeck(card) && ruleZeroOn(room)
+    ? admitCard(card, room, { source: 'player', as: 'commander', supportOf })
+    : null;
+  const leading = mayLead && (canLeadDeck(card) || (offer?.kind === 'crown' && byLeave?.ok === true));
   const leadWords = !at.leaderless ? 'Lead instead' : roomy ? 'Lead with this' : 'Lead';
   const go = leading ? 'crown' : 'add';
   const admit = admitCard(card, room, { source: 'player', as: leading ? 'commander' : 'main', supportOf });
@@ -194,12 +235,17 @@ export const actionsFor = (card, room, { supportOf, roomy = false, index = null,
     ? button('background', roomy ? 'Stand beside' : 'Beside', { call: 'background', arg: card }, { icon: Users, title: 'Stand beside the commander as its Background' })
     : null;
 
+  // Lead, for a card only Rule 0 lets lead: beside Add, never in its place.
+  const leadByLeave = !leading && byLeave?.ok === true
+    ? button('crown', leadWords, { call: 'crown', arg: card }, { icon: Crown, title: 'The rules would not let this card lead; under Rule 0 it can — the table has to agree to it' })
+    : null;
+
   if (note?.soft) {
     // Not a refusal: something went wrong. The buttons stay; the app's own words are shown.
     const lead = leading
       ? button('crown', leadWords, does(false), { primary: true, icon: Crown, title: 'Lead the deck with this card' })
       : button('add', 'Add', does(false), { primary: true, icon: Plus, title: 'Add it to the deck' });
-    return said(leading ? 'leader' : 'fits', null, String(note.reason || ''), [lead, instead]);
+    return said(leading ? 'leader' : 'fits', null, String(note.reason || ''), [lead, leadByLeave, instead]);
   }
 
   const refused = note || (admit.ok ? null : admit);
@@ -211,21 +257,43 @@ export const actionsFor = (card, room, { supportOf, roomy = false, index = null,
     const alsoAdd = leading && admitCard(card, room, { source: 'player', supportOf }).ok
       ? button('add', 'Add', offer?.kind === 'add' ? { call: 'take', arg: offer.id } : { call: 'add', arg: card }, { icon: Plus, title: 'Add it to the ninety-nine instead' })
       : null;
+    const marked = notesOf(admit.rule0);
+    if (marked.length) {
+      // In by the table's leave: the same buttons, and the few words that say so.
+      const leave = ' under Rule 0 — the table has to agree to it';
+      const first = leading
+        ? button('crown', leadWords, does(false), { primary: true, icon: Crown, title: `Lead the deck with this card${leave}` })
+        : button('add', 'Add', does(false), { primary: true, icon: Plus, title: `${theirs ? 'Take this pick into the deck' : 'Add it to the deck'}${leave}` });
+      return said('rule0', offer ? 'held' : null, ruleZeroWords(marked), [first, alsoAdd, leadByLeave, beside, instead], '', ruleZeroTitle(marked));
+    }
     const words = offer ? String(offer.why || '') : onMaybe ? 'on the Maybe board' : '';
-    return said(leading ? 'leader' : 'fits', offer ? 'held' : null, words, [lead, alsoAdd, beside, instead]);
+    return said(leading ? 'leader' : 'fits', offer ? 'held' : null, words, [lead, alsoAdd, leadByLeave, beside, instead]);
   }
   const why = String(refused.reason || '');
   if (refused.code === 'full') return said('full', null, 'the deck is full', [instead], why);
+  // A rule of the brief that keeps a card out of the NINETY-NINE says nothing
+  // about whether it may lead: the commander is excused several of them. So
+  // Lead-by-leave stays beside the refusal wherever the gate would crown the
+  // card: without it Tasha, a mythic, loses her only way to the command zone
+  // the moment the brief says "commons only" (0.97.0). (A full deck needs no
+  // such button: with nobody leading, a hundred cards leave no room to lead.)
   if (refused.overridable === true) {
+    // A card that breaks the brief AND needs the table's leave is told both.
+    const alsoLeave = notesOf(refused.rule0).length ? ' — and it is a Rule 0 card: the table has to agree to it' : '';
     return said('breaks', 'out', tileNote(card, why), [
-      button('anyway', leading ? 'Lead anyway' : 'Add anyway', does(true), { title: 'It breaks the brief — it will be counted as an exception' }),
+      button('anyway', leading ? 'Lead anyway' : 'Add anyway', does(true), { title: `It breaks the brief — it will be counted as an exception${alsoLeave}` }),
+      leadByLeave,
       instead
     ], why);
   }
   // Barred from the ninety-nine, but not from the commander's side.
   if (beside) return said('beside', null, 'a Background for this commander', [{ ...beside, primary: true }, instead], why);
-  // Commander's own rules are nobody's to waive: a few words, and nothing to press.
-  return said('barred', null, Object.hasOwn(BARRED_WORDS, refused.code) ? BARRED_WORDS[refused.code] : tileNote(card, why), [], why);
+  // Commander's own rules are nobody's to waive: a few words, and nothing to
+  // press — except by the table, all at once, with Rule 0. When that would
+  // let this card in, the note says so (and still offers no button here).
+  const words = Object.hasOwn(BARRED_WORDS, refused.code) ? BARRED_WORDS[refused.code] : tileNote(card, why);
+  const waivable = refused.waivable === true && !ruleZeroOn(room);
+  return said('barred', null, waivable ? `${words.replace(/\.$/, '')} · ${WAIVABLE_WORDS}` : words, [], why, waivable ? WAIVABLE_NOTE : '');
 };
 
 // ─── The hook every grid of the table uses ──────────────────────────────────
@@ -240,7 +308,9 @@ const NO_NOTES = Object.freeze({ deck: null, brief: null, byCard: Object.freeze(
  *
  * The buttons call the controller. A refusal the room answers with becomes
  * that tile's note, and is forgotten when the deck or the brief next changes
- * (the reason was about the deck as it stood).
+ * (the reason was about the deck as it stood). Rule 0 is a field of the
+ * brief, and switching it makes a new brief, so a note never outlives the
+ * switch it was said under (0.97.0).
  */
 export const useCardActions = (brew) => {
   const { room, controller, supportOf, supportReady, personas } = brew;
@@ -263,8 +333,14 @@ export const useCardActions = (brew) => {
       if (!answer || answer.ok !== false || does.call === 'pass' || does.call === 'remove') return;
       const refusal = answer.refusal || null;
       if (!refusal && !answer.error) return;
+      // Whether Rule 0 would have let it in travels with the note (0.97.0), or
+      // a refusal the switch could lift would lose the line that says so.
       const said = refusal
-        ? { code: refusal.code, reason: refusal.reason, overridable: refusal.overridable === true }
+        ? {
+          code: refusal.code, reason: refusal.reason, overridable: refusal.overridable === true,
+          ...(refusal.waivable === true ? { waivable: true } : {}),
+          ...(notesOf(refusal.rule0).length ? { rule0: refusal.rule0 } : {})
+        }
         : { reason: answer.error, soft: true };
       setNotes((held) => {
         const same = held.deck === stood.current.deck && held.brief === stood.current.brief;
@@ -287,11 +363,14 @@ export const useCardActions = (brew) => {
         card,
         state: verdict.state,
         stateNote: verdict.stateNote,
+        noteTitle: verdict.noteTitle,
         actions: verdict.actions,
         fresh,
         // Until the engine index has loaded every card reads "not measured": say nothing rather than that.
         support: supportReady ? supportOf(card) : null,
-        badge: holder ? createElement(GuestDot, { persona: holder, size: 20, title: `${holder.short || holder.name} is holding this up` }) : null
+        badge: holder ? createElement(GuestDot, { persona: holder, size: 20, title: `${holder.short || holder.name} is holding this up` }) : null,
+        // A tile in by the table's leave, for a browser drive and for its note's colour (0.97.0).
+        ...(verdict.standing === 'rule0' ? { 'data-cm-brew-rule0-card': '' } : {})
       }
     };
   }, [room, supportOf, supportReady, personas, index, run, live]);
@@ -355,6 +434,7 @@ export const poolCards = (room, opened, filters = POOL_FILTERS, { supportOf, ind
     if (filters.role && roleOf(card) !== filters.role) return false;
     if (type && !String(card.typeLine || '').toLowerCase().includes(type)) return false;
     if (filters.loose && at.seats.has(keyOf(card))) return false;
+    // A Rule 0 card fits: it can be added, by the leave the table has given (0.97.0).
     if (filters.fits && ['breaks', 'barred'].includes(actionsFor(card, room, { supportOf, index: at }).standing)) return false;
     return true;
   });
@@ -365,8 +445,13 @@ export const poolCards = (room, opened, filters = POOL_FILTERS, { supportOf, ind
 
 // ─── What the Any-card box asks for ─────────────────────────────────────────
 
-/** The Any-card form with nothing typed: every Commander card that fits the brief. */
-export const SEARCH_FORM = Object.freeze({ text: '', role: '', type: '', commander: false, within: true });
+/**
+ * The Any-card form with nothing typed: every Commander card that fits the
+ * brief. `outside` (0.97.0) is "only cards the format keeps out" — a chip
+ * that is there only while the table plays Rule 0; the room, not the form,
+ * decides whether a search may look past Commander's list at all.
+ */
+export const SEARCH_FORM = Object.freeze({ text: '', role: '', type: '', commander: false, within: true, outside: false });
 
 /**
  * A form as the controller's search takes it: `{ ask, free, key }`. `free`
@@ -379,7 +464,8 @@ export const searchFrom = (form = SEARCH_FORM) => {
     ...(text ? { text } : {}),
     ...(form.role ? { role: form.role } : {}),
     ...(form.type ? { type: String(form.type).toLowerCase() } : {}),
-    ...(form.commander ? { commander: true } : {})
+    ...(form.commander ? { commander: true } : {}),
+    ...(form.outside === true ? { outside: true } : {})
   };
   const free = form.within === false;
   return { ask, free, key: JSON.stringify([ask, free]) };
@@ -389,11 +475,65 @@ export const searchFrom = (form = SEARCH_FORM) => {
  * What the brief hides from a search inside it, as one string: a new
  * commander or a changed rule makes yesterday's answer stale. '' for a search
  * outside the brief, which neither can change.
+ *
+ * Rule 0 (0.97.0) changes what EVERY search may return — the whole game, not
+ * only Commander's list — so it is in the key on both sides, and an answered
+ * search is asked again when the switch moves. With it off the key is what it
+ * always was.
  */
-export const briefKey = (room, free) => (free ? '' : JSON.stringify([
-  room?.deck?.commanderId || '', room?.deck?.backgroundId || '',
-  listOf(room?.brief?.constraints).map(rule => [rule?.kind, rule?.params])
-]));
+export const briefKey = (room, free) => {
+  const leave = ruleZeroOn(room) ? ['rule0'] : [];
+  if (free) return leave.join('');
+  return JSON.stringify([
+    room?.deck?.commanderId || '', room?.deck?.backgroundId || '',
+    listOf(room?.brief?.constraints).map(rule => [rule?.kind, rule?.params]),
+    ...leave
+  ]);
+};
+
+/**
+ * What the Any-card box says about the search it is running, in words that
+ * stay true whichever way Rule 0 is switched (0.97.0): `{ rule0, scope,
+ * within, commander, outside, barred(n), offer, foot }`. `scope` is the
+ * status line's "where", the next three are the chips' titles ('' where a
+ * chip has none), `barred` the line over the cards kept out of the way,
+ * `offer` whether a finished search offers the Rule 0 switch when it found
+ * nothing, and `foot` whether one with answers says so quietly under them.
+ * Plain values, so a test can read every one without drawing the view.
+ */
+export const searchWords = (room, form = SEARCH_FORM) => {
+  const rule0 = ruleZeroOn(room);
+  const free = form.within === false;
+  const outside = rule0 && form.outside === true;
+  const narrowed = !free && (Boolean(room?.deck?.commanderId) || listOf(room?.brief?.constraints).length > 0);
+  const whole = rule0 ? 'every card in the game' : 'every Commander-legal card';
+  const text = String(form.text ?? '').trim();
+  return {
+    rule0,
+    scope: outside
+      ? (narrowed ? 'cards the format keeps out, inside the brief' : 'only cards the format keeps out')
+      : narrowed ? 'inside the brief' : whole,
+    within: rule0
+      ? 'On: the brief’s rules narrow the search. Off: every card in the game — the table plays Rule 0.'
+      : 'On: the brief\'s rules narrow the search. Off: every Commander-legal card.',
+    commander: rule0
+      ? 'Cards the rules let lead, and planeswalkers too. Under Rule 0 any card but a land can be crowned — find it with an ordinary search and press Lead.'
+      : '',
+    outside: 'Only cards the format keeps out — banned, Arena-only, from a novelty set. The table plays Rule 0, so they can go in.',
+    barred: (n) => (rule0
+      ? `${n} more on this page are outside the commander’s colours, or are not cards a deck can hold.`
+      : `${n} more on this page are outside the commander’s colours, or not legal.`),
+    offer: !rule0,
+    foot: !rule0 && Boolean(text)
+  };
+};
+
+/** What the Rule 0 offer under a search says, while the switch is off. */
+export const RULE0_OFFER = Object.freeze({
+  line: 'Looking for a card Commander does not allow — banned, Arena-only, from an Un-set? With Rule 0 your table can agree to it.',
+  label: 'Switch on Rule 0',
+  title: 'Let the table agree to cards outside the Commander format. Colours, one copy and a hundred cards still hold.'
+});
 
 /**
  * Search results split by whether Commander itself bars them: `{ shown,

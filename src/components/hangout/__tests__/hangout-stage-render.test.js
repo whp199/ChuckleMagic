@@ -255,6 +255,71 @@ describe('the three grids', () => {
   });
 });
 
+// 0.97.0 — Rule 0 at the table: the Any-card box and the third door, drawn
+// with the switch off (exactly as before) and on.
+describe('the Any-card box and Rule 0', () => {
+  const searching = (table, form = SEARCH_FORM) => draw(h(Viewed, { table, View: SearchView, extra: { form, onForm: () => {} } }));
+  const tagOf = (html, chip) => (html.match(new RegExp(`<button[^>]*data-cm-brew-search-chip="${chip}"[^>]*>`)) || [''])[0];
+
+  it('off: no "Outside the format" chip, the chips say what they always said, and the scope is the Commander list', () => {
+    const { table } = tableFor();
+    const html = searching(table, { ...SEARCH_FORM, within: false });
+    expect(html).not.toContain('data-cm-brew-search-chip="outside"');
+    expect(tagOf(html, 'within')).toContain('title="On: the brief&#x27;s rules narrow the search. Off: every Commander-legal card."');
+    expect(tagOf(html, 'commander')).not.toContain('title=');
+    expect(html).toContain('Searching every Commander-legal card');
+    // A chip left pressed is no chip at all while the switch is off.
+    expect(searching(table, { ...SEARCH_FORM, outside: true })).not.toContain('data-cm-brew-search-chip="outside"');
+  });
+
+  it('on: the chip is there, off until pressed, and every line says the whole game', async () => {
+    const { table, do: go } = tableFor();
+    await go.setRuleZero(true);
+    const html = searching(table, { ...SEARCH_FORM, within: false });
+    expect(tagOf(html, 'outside')).toMatch(/aria-pressed="false"/);
+    expect(html).toContain('Outside the format');
+    expect(tagOf(html, 'within')).toContain('every card in the game');
+    expect(tagOf(html, 'commander')).toMatch(/planeswalkers too/);
+    expect(html).toContain('Searching every card in the game');
+    expect(html).not.toContain('Commander-legal');
+    const outside = searching(table, { ...SEARCH_FORM, within: false, outside: true });
+    expect(tagOf(outside, 'outside')).toMatch(/aria-pressed="true"/);
+    expect(outside).toContain('Searching only cards the format keeps out');
+  });
+
+  it('the way to Rule 0 is one button that switches it on, under an empty answer and under a named search', () => {
+    const view = source('SearchView.jsx');
+    expect(count(view, 'data-cm-brew-rule0-offer=""')).toBe(1);
+    expect(view).toContain('onClick={ruleZero}');
+    expect(view).toContain('const ruleZero = () => controller.setRuleZero?.(true);');
+    // Both places draw the same offer, each only while Rule 0 is off.
+    expect(view).toContain('{words.offer ? offerRule0 : null}');
+    expect(view).toMatch(/answered && cards\.length > 0 && words\.foot \? <div className="cm-brew-find__foot">\{offerRule0\}<\/div>/);
+    // Where the search looks is said in one place, true either way.
+    expect(view).not.toContain('every Commander-legal card');
+    expect(view).not.toContain('or not legal');
+  });
+
+  it('the third door says any card can lead once Rule 0 is on — and the doors stay three, in order', async () => {
+    const { table, do: go } = tableFor();
+    expect(drawTable(table)).toContain('Search every card that can lead a deck. The whole game is on the table.');
+    await go.setRuleZero(true);
+    const html = drawTable(table);
+    expect([...html.matchAll(/data-cm-brew-door="(\w+)"/g)].map(found => found[1])).toEqual(['legends', 'ask', 'find']);
+    expect(html).toContain('Rule 0 is on: any card but a land can lead, if the table agrees.');
+    expect(html).not.toContain('Search every card that can lead a deck.');
+  });
+
+  it('the table lets go of "Outside the format" when Rule 0 goes off, while drawing', () => {
+    const stage = source('Stage.jsx');
+    expect(stage).toContain('if (!rule0 && nextForm.outside) nextForm = { ...nextForm, outside: false };');
+    // Not chased with an effect: no effect body in the file sets the form.
+    const effects = stage.split('useEffect(').slice(1).map(rest => rest.slice(0, rest.indexOf('}, [')));
+    expect(effects.length).toBeGreaterThan(0);
+    effects.forEach(body => expect(body).not.toContain('setForm'));
+  });
+});
+
 describe('lines the source does not cross', () => {
   const JSX = ['Stage.jsx', 'PackStage.jsx', 'SpreadView.jsx', 'PoolView.jsx', 'SearchView.jsx'];
   const CSS = ['Stage.css', 'PackStage.css'];

@@ -29,7 +29,8 @@ import { readFileSync } from 'node:fs';
 import {
   BRIEF_PARTS, COMMANDER_EXEMPT, CONSTRAINT_KINDS, CONSTRAINT_LIMITS, DECK_SIZE, DEFAULT_GOALS, PROBE_FLOOR,
   admitCard, chipFor, constraintClauses, dealBrief, deckCardsOf, deckMisfits, identityOf, judgeProbe,
-  normalizeConstraint, normalizeConstraints, parseWish, probeQueries, spendOf, supportLevelOf, themeGoalOf
+  normalizeConstraint, normalizeConstraints, outsideFormat, outsideNotes, parseWish, probeQueries, ruleZeroCards, ruleZeroOn,
+  spendOf, supportLevelOf, themeGoalOf
 } from '../hangoutConstraints';
 import { buildSearchQuery } from '../cardQuery';
 import { catalogueCard, catalogueFromLegacy } from '../cardCatalogue';
@@ -338,12 +339,12 @@ describe('admitCard — the format\'s own rules bind everyone', () => {
 
   it.each(everyone)('refuses a banned card for %s', (_who, options) => {
     expect(admitCard(card('Mana Crypt'), roomOf({ commander: MEREN }), options))
-      .toEqual({ ...REFUSED, code: 'illegal', reason: 'Mana Crypt is banned in Commander.' });
+      .toEqual({ ...REFUSED, code: 'illegal', reason: 'Mana Crypt is banned in Commander.', waivable: true });
   });
 
   it.each(everyone)('refuses a card that is not legal in the format for %s', (_who, options) => {
     expect(admitCard(FREE_FOR_ALL, roomOf(), options))
-      .toEqual({ ...REFUSED, code: 'illegal', reason: 'Free-for-All is not legal in Commander.' });
+      .toEqual({ ...REFUSED, code: 'illegal', reason: 'Free-for-All is not legal in Commander.', waivable: true });
   });
 
   it('does not refuse a card whose legality nobody knows', () => {
@@ -442,12 +443,19 @@ describe('admitCard — the format\'s own rules bind everyone', () => {
   it('crowns only a card that can lead a deck', () => {
     expect(admitCard(MEREN, roomOf(), { as: 'commander' })).toEqual(ADMITTED);
     expect(admitCard(KOZILEK, roomOf(), { as: 'commander', source: 'guest' })).toEqual(ADMITTED);
+    // `waivable`: a refusal Rule 0 would lift says so (see the Rule 0 tests at the foot of the file).
     expect(admitCard(SOL_RING, roomOf(), { as: 'commander', override: true })).toEqual({
-      ...REFUSED, code: 'not-a-commander',
+      ...REFUSED, code: 'not-a-commander', waivable: true,
       reason: 'Sol Ring cannot lead a deck — a commander is a legendary creature, or a card that says it can be one.'
     });
     expect(admitCard(AGENT, roomOf(), { as: 'commander' })).toEqual({
-      ...REFUSED, code: 'not-a-commander', reason: 'Agent of the Iron Throne is a Background — it stands beside a commander, it does not lead.'
+      ...REFUSED, code: 'not-a-commander', waivable: true,
+      reason: 'Agent of the Iron Throne is a Background — it stands beside a commander, it does not lead.'
+    });
+    // A land is not: nothing casts one from the command zone, whatever a table agrees.
+    expect(admitCard(SWAMP, roomOf(), { as: 'commander' })).toEqual({
+      ...REFUSED, code: 'not-a-commander',
+      reason: 'Swamp cannot lead a deck — a commander is a legendary creature, or a card that says it can be one.'
     });
     // A flip card whose OTHER side is legendary is not a legendary creature in the deck.
     expect(admitCard(card('Hired Muscle'), roomOf(), { as: 'commander' }).code).toBe('not-a-commander');
@@ -1263,5 +1271,264 @@ describe('the whole pool through the gate', () => {
     const outside = fixtureRaw().map(catalogueCard).filter(one => !one.colorIdentity.every(colour => 'BG'.includes(colour)));
     expect(outside.length).toBeGreaterThan(20);
     for (const one of outside) expect(admitCard(one, room, { override: true }).ok, one.name).toBe(false);
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// A table may agree to cards the format does not allow. Pinned on the card
+// the feature was asked for — Tasha, Unholy Archmage: Arena-only, not legal
+// in Commander, and a planeswalker with no commander line — and on what must
+// NOT move when the switch is on: colour identity, one copy, a hundred
+// cards, the brief, and the auto-filler.
+
+const RULE0 = JSON.parse(readFileSync(new URL('./fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard);
+const outsider = (name) => frozen(RULE0.find(c => c.name === name));
+const TASHA = outsider('Tasha, Unholy Archmage');
+const BOB = outsider('B.O.B. (Bevy of Beebles)');
+const LOTUS = outsider('Black Lotus');
+const GRISELBRAND = outsider('Griselbrand');
+const STORM_CROW = outsider('Storm Crow');
+const URBORG = outsider('Urborg, Tomb of Yawgmoth');
+const TOKEN = outsider('Fanatic of Rhonas');
+const SCHEME = outsider('All in Good Time');
+
+/** A room whose table plays Rule 0. */
+const tableOf = (given) => {
+  const room = roomOf(given);
+  return frozen({ ...room, brief: { ...room.brief, rule0: true } });
+};
+
+const NOT_ON_THE_LIST = { code: 'illegal', short: 'banned in Commander', reason: 'Black Lotus is banned in Commander.' };
+const TASHA_LIST = {
+  code: 'illegal', short: 'an Arena-only card, not legal in Commander',
+  reason: 'Tasha, Unholy Archmage is an Arena-only card — not legal in Commander.'
+};
+const TASHA_LEAD = {
+  code: 'not-a-commander', short: 'not a card the rules let lead',
+  reason: 'Tasha, Unholy Archmage cannot lead a deck by the rules — a commander is a legendary creature, or a card that says it can be one.'
+};
+
+describe('Rule 0 — the switch', () => {
+  it('is on only when the brief says exactly true, and a brief from before it existed is off', () => {
+    expect(ruleZeroOn(roomOf())).toBe(false);
+    expect(ruleZeroOn(tableOf())).toBe(true);
+    for (const value of [undefined, null, 1, 'true', {}, []]) {
+      expect(ruleZeroOn({ brief: { rule0: value } })).toBe(false);
+    }
+    expect(ruleZeroOn(null)).toBe(false);
+  });
+
+  it('is not one of the brief\'s kinds of rule: nothing can deal it, parse it or propose it', () => {
+    expect(Object.keys(CONSTRAINT_KINDS).some(kind => /rule ?0|rulezero/i.test(kind))).toBe(false);
+    for (const kind of ['rule0', 'ruleZero', 'rule_zero', 'Rule 0']) {
+      expect(normalizeConstraint({ kind, params: {} })).toBeNull();
+    }
+    for (const said of ['rule 0', 'this is a rule zero deck', 'rule 0: anything goes']) {
+      expect(parseWish(said).constraints.map(one => one.kind)).not.toContain('rule0');
+    }
+    for (let seed = 1; seed <= 400; seed += 1) {
+      expect(JSON.stringify(dealBrief(seed))).not.toMatch(/rule0|ruleZero/);
+    }
+  });
+});
+
+describe('Rule 0 — why a card is outside the format', () => {
+  it('says banned, Arena-only, novelty, or only "not legal" when that is all anybody knows', () => {
+    expect(outsideFormat(LOTUS)).toEqual(NOT_ON_THE_LIST);
+    expect(outsideFormat(TASHA)).toEqual(TASHA_LIST);
+    expect(outsideFormat(BOB)).toEqual({
+      code: 'illegal', short: 'an Un-set or novelty card, not legal in Commander',
+      reason: 'B.O.B. (Bevy of Beebles) is an Un-set or novelty card — not legal in Commander.'
+    });
+    // The older fixture carries no set type and no word on where the card exists.
+    expect(outsideFormat(FREE_FOR_ALL)).toEqual({
+      code: 'illegal', short: 'not legal in Commander', reason: 'Free-for-All is not legal in Commander.'
+    });
+    // Digital, but not Arena alone.
+    expect(outsideFormat({ ...TASHA, games: ['arena', 'mtgo'] }).short).toBe('a digital-only card, not legal in Commander');
+    // Banned is said as banned, whatever else is true of the printing.
+    expect(outsideFormat({ ...LOTUS, digital: true, games: ['mtgo'] }).short).toBe('banned in Commander');
+  });
+
+  it('has nothing to say of a legal card, a restricted one, or one whose legality nobody knows', () => {
+    expect(outsideFormat(SOL_RING)).toBeNull();
+    expect(outsideFormat({ ...SOL_RING, legalCommander: 'restricted' })).toBeNull();
+    expect(outsideFormat(fromTheMatchCache('Sol Ring'))).toBeNull();
+    expect(outsideFormat(null)).toBeNull();
+  });
+
+  it('notes a seat, not a card: the same card is one thing in the ninety-nine and two leading', () => {
+    expect(outsideNotes(TASHA)).toEqual([TASHA_LIST]);
+    expect(outsideNotes(TASHA, 'commander')).toEqual([TASHA_LIST, TASHA_LEAD]);
+    expect(outsideNotes(STORM_CROW)).toEqual([]);
+    expect(outsideNotes(STORM_CROW, 'commander').map(note => note.code)).toEqual(['not-a-commander']);
+    // Banned, but a legendary creature: the rules would let it lead if the list did.
+    expect(outsideNotes(GRISELBRAND, 'commander').map(note => note.code)).toEqual(['illegal']);
+    expect(outsideNotes(MEREN, 'commander')).toEqual([]);
+    expect(outsideNotes(null)).toEqual([]);
+  });
+});
+
+describe('Rule 0 — off, the format refuses and says there is a way', () => {
+  const everyone = [
+    ['the player', {}],
+    ['the player saying "add anyway"', { override: true }],
+    ['a guest', { source: 'guest' }],
+    ['the auto-filler', { source: 'auto' }]
+  ];
+
+  it.each(everyone)('refuses Tasha for %s, in the ninety-nine and in the command zone', (_who, options) => {
+    for (const as of ['main', 'commander']) {
+      expect(admitCard(TASHA, roomOf(), { ...options, as })).toEqual({
+        ...REFUSED, code: 'illegal', reason: TASHA_LIST.reason, waivable: true
+      });
+    }
+  });
+
+  it('says Rule 0 would lift a refusal only where it would: a not-legal LAND asked to lead is refused either way', () => {
+    const digitalLand = frozen({ ...URBORG, id: 'arena-land', oracleId: 'arena-land', legalCommander: 'not_legal', digital: true, games: ['arena'] });
+    // For a seat in the ninety-nine Rule 0 is the way in, and the refusal says so.
+    expect(admitCard(digitalLand, roomOf()).waivable).toBe(true);
+    // To lead, it is not: under Rule 0 a land still cannot.
+    const lead = admitCard(digitalLand, roomOf(), { as: 'commander' });
+    expect(lead).toEqual({ ...REFUSED, code: 'illegal', reason: 'Urborg, Tomb of Yawgmoth is an Arena-only card — not legal in Commander.' });
+    expect(admitCard(digitalLand, tableOf(), { as: 'commander' }).code).toBe('not-a-commander');
+    // Nor beside a commander that chooses no Background.
+    expect(admitCard(TASHA, roomOf({ commander: MEREN }), { as: 'background' }).waivable).toBeUndefined();
+  });
+
+  it('does not take a conspiracy or a sheet of stickers for a card of a deck, whatever the table agrees', () => {
+    const conspiracy = frozen({ ...LOTUS, id: 'backup-plan', oracleId: 'backup-plan', name: 'Backup Plan', frontName: 'Backup Plan', typeLine: 'Conspiracy' });
+    expect(admitCard(conspiracy, roomOf())).toEqual({ ...REFUSED, code: 'illegal', reason: 'Backup Plan is not a card a deck can hold.' });
+    expect(admitCard(conspiracy, tableOf()).ok).toBe(false);
+    const stickers = frozen({ ...conspiracy, id: 'stickers', oracleId: 'stickers', name: 'Cool Fluffy Loxodon', frontName: 'Cool Fluffy Loxodon', typeLine: 'Stickers', legalCommander: 'not_legal' });
+    expect(admitCard(stickers, tableOf()).ok).toBe(false);
+    // Real cards whose type lines only resemble those words are untouched.
+    expect(admitCard(frozen({ ...SOL_RING, typeLine: 'Legendary Planeswalker — Jace' }), tableOf()).ok).toBe(true);
+    expect(admitCard(frozen({ ...SOL_RING, typeLine: 'Creature — Human Hero' }), tableOf()).ok).toBe(true);
+  });
+
+  it('does not call a token or a scheme waivable: no table can agree a deck into holding one', () => {
+    for (const thing of [TOKEN, SCHEME]) {
+      const answer = admitCard(thing, roomOf());
+      expect(answer).toEqual({ ...REFUSED, code: 'illegal', reason: `${thing.name} is not a card a deck can hold.` });
+      expect(admitCard(thing, tableOf()).reason).toBe(`${thing.name} is not a card a deck can hold — Rule 0 or not.`);
+      expect(admitCard(thing, tableOf(), { as: 'commander' }).ok).toBe(false);
+    }
+  });
+});
+
+describe('Rule 0 — on, the list and the lead mark a card instead of refusing it', () => {
+  it('admits a banned card for the player, marked, and as no exception to the brief', () => {
+    expect(admitCard(LOTUS, tableOf({ commander: MEREN }))).toEqual({ ...ADMITTED, rule0: [NOT_ON_THE_LIST] });
+    // "Add anyway" is about the brief, and changes nothing here.
+    expect(admitCard(LOTUS, tableOf({ commander: MEREN }), { override: true })).toEqual({ ...ADMITTED, rule0: [NOT_ON_THE_LIST] });
+  });
+
+  it('lets a guest HOLD one up — the player takes an offer or does not — and never the auto-filler', () => {
+    expect(admitCard(LOTUS, tableOf({ commander: MEREN }), { source: 'guest' })).toEqual({ ...ADMITTED, rule0: [NOT_ON_THE_LIST] });
+    // Refused as it always was, and not "waivable": the switch is already on.
+    expect(admitCard(LOTUS, tableOf({ commander: MEREN }), { source: 'auto' }))
+      .toEqual({ ...REFUSED, code: 'illegal', reason: 'Black Lotus is banned in Commander.' });
+    expect(admitCard(TASHA, tableOf(), { source: 'auto', as: 'commander' }).ok).toBe(false);
+  });
+
+  it('crowns Tasha: outside the list AND not a card the rules let lead, both said, the list first', () => {
+    expect(admitCard(TASHA, tableOf(), { as: 'commander' })).toEqual({ ...ADMITTED, rule0: [TASHA_LIST, TASHA_LEAD] });
+    expect(admitCard(TASHA, tableOf(), { as: 'commander', source: 'guest' }).ok).toBe(true);
+  });
+
+  it('crowns any card a player could cast from the command zone, and still not a land', () => {
+    expect(admitCard(STORM_CROW, tableOf(), { as: 'commander' }).rule0.map(note => note.code)).toEqual(['not-a-commander']);
+    expect(admitCard(SOL_RING, tableOf(), { as: 'commander' }).ok).toBe(true);
+    expect(admitCard(AGENT, tableOf(), { as: 'commander' }).ok).toBe(true);
+    expect(admitCard(GRISELBRAND, tableOf(), { as: 'commander' }).rule0.map(note => note.code)).toEqual(['illegal']);
+    for (const land of [URBORG, SWAMP]) {
+      expect(admitCard(land, tableOf(), { as: 'commander' })).toEqual({
+        ...REFUSED, code: 'not-a-commander',
+        reason: `${land.name} is a land — nothing casts a land from the command zone, so it cannot lead even under Rule 0.`
+      });
+    }
+  });
+
+  it('says nothing of an ordinary card: the answer is exactly what it was', () => {
+    expect(admitCard(SOL_RING, tableOf({ commander: MEREN }))).toEqual(ADMITTED);
+    expect(admitCard(MEREN, tableOf(), { as: 'commander' })).toEqual(ADMITTED);
+    expect(admitCard(SOL_RING, tableOf({ commander: MEREN }), { source: 'guest' })).toEqual(ADMITTED);
+  });
+
+  it('leaves the Background\'s place as strict as it was', () => {
+    const answer = admitCard(AGENT, tableOf({ commander: TASHA }), { as: 'background' });
+    expect(answer.ok).toBe(false);
+    expect(answer.code).toBe('not-a-background');
+    expect(answer.waivable).toBeUndefined();
+  });
+});
+
+describe('Rule 0 — what the table was NOT asked about still binds everyone', () => {
+  it('holds a Rule 0 card to the commander\'s colours', () => {
+    // Tasha is blue-black; Meren's deck is black-green.
+    const answer = admitCard(TASHA, tableOf({ commander: MEREN }));
+    expect(answer).toEqual({
+      ...REFUSED, code: 'identity',
+      reason: 'Tasha, Unholy Archmage is blue-black — outside Meren of Clan Nel Toth\'s black-green identity.'
+    });
+    // And a deck Tasha leads holds its ninety-nine to HER colours.
+    expect(admitCard(card('Llanowar Elves'), tableOf({ commander: TASHA })).code).toBe('identity');
+    expect(admitCard(LOTUS, tableOf({ commander: TASHA })).ok).toBe(true);
+  });
+
+  it('holds a Rule 0 card to one copy and to a hundred cards', () => {
+    expect(admitCard(LOTUS, tableOf({ commander: MEREN, main: [LOTUS] })).code).toBe('singleton');
+    const full = tableOf({ commander: MEREN, main: [[SWAMP, 99]] });
+    expect(admitCard(LOTUS, full).code).toBe('full');
+  });
+
+  it('holds a Rule 0 card to the brief: the player may add it anyway, a guest may not offer it', () => {
+    const cheap = [rule('perCard', { max: 1 })];
+    const asked = admitCard(GRISELBRAND, tableOf({ commander: MEREN, rules: cheap }));
+    expect(asked.ok).toBe(false);
+    expect(asked.code).toBe('perCard');
+    expect(asked.overridable).toBe(true);
+    // Still marked: the card needs the table's leave as well as the player's "anyway".
+    expect(asked.rule0.map(note => note.code)).toEqual(['illegal']);
+    const anyway = admitCard(GRISELBRAND, tableOf({ commander: MEREN, rules: cheap }), { override: true });
+    expect(anyway).toEqual({ ok: true, exception: ['perCard'], pending: [], rule0: [outsideFormat(GRISELBRAND)] });
+    const guest = admitCard(GRISELBRAND, tableOf({ commander: MEREN, rules: cheap }), { source: 'guest' });
+    expect(guest.ok).toBe(false);
+    expect(guest.overridable).toBe(false);
+  });
+
+  it('cannot check a price nobody quotes: an Arena card under a price rule is pending for the player, refused for a guest', () => {
+    const cheap = [rule('perCard', { max: 1 })];
+    expect(TASHA.usd).toBeNull();
+    const mine = admitCard(TASHA, tableOf({ rules: cheap }));
+    expect(mine.ok).toBe(true);
+    expect(mine.pending).toEqual(['perCard']);
+    expect(admitCard(TASHA, tableOf({ rules: cheap }), { source: 'guest' }).code).toBe('unverified');
+  });
+});
+
+describe('Rule 0 — the deck', () => {
+  it('lists the cards that are in by the table\'s leave, the commander first, read off the deck', () => {
+    const room = tableOf({ commander: TASHA, main: [SOL_RING, LOTUS, [SWAMP, 5]] });
+    expect(ruleZeroCards(room).map(one => [one.card.name, one.slot, one.notes.map(note => note.code)])).toEqual([
+      ['Tasha, Unholy Archmage', 'commander', ['illegal', 'not-a-commander']],
+      ['Black Lotus', 'main', ['illegal']]
+    ]);
+    expect(ruleZeroCards(tableOf({ commander: MEREN, main: [SOL_RING] }))).toEqual([]);
+    // The list is a fact about the deck, whatever the switch says.
+    expect(ruleZeroCards(roomOf({ commander: MEREN, main: [LOTUS] }))).toHaveLength(1);
+  });
+
+  it('does not sweep a Rule 0 card out of the ninety-nine while the switch is on, and does when it is off', () => {
+    const main = [SOL_RING, LOTUS];
+    expect(deckMisfits(tableOf({ commander: MEREN, main }))).toEqual([]);
+    expect(deckMisfits(roomOf({ commander: MEREN, main }))).toEqual([{
+      cardId: LOTUS.id, code: 'illegal', reason: 'Black Lotus is banned in Commander.', overridable: false, breaks: []
+    }]);
+    // On, the colours still sweep: Tasha in a black-green ninety-nine goes.
+    expect(deckMisfits(tableOf({ commander: MEREN, main: [TASHA] })).map(one => one.code)).toEqual(['identity']);
   });
 });

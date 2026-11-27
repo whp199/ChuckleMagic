@@ -408,7 +408,9 @@ describe('a whole Brew Night in Practice Mode', () => {
     expect(answers.basics.added).toBe(lands.want - lands.have);
     const landed = marks.landed;
     expect(deckCount(landed)).toBe(100);
-    expect(deckLegality(landed)).toEqual({ legal: true, lights: { size: 'ok', singleton: 'ok', identity: 'ok', legality: 'ok' }, issues: [] });
+    expect(deckLegality(landed)).toEqual({
+      legal: true, lights: { size: 'ok', singleton: 'ok', identity: 'ok', legality: 'ok' }, issues: [], rule0: [], unverified: false
+    });
     const basics = deckCardsOf(landed).filter(seat => isBasicLand(seat.card));
     expect(basics.map(seat => seat.card.name).sort()).toEqual(['Forest', 'Swamp']);
     expect(basics.reduce((sum, seat) => sum + seat.qty, 0)).toBe(answers.basics.added);

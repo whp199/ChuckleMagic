@@ -94,6 +94,19 @@
 .cm-brew-finish__legal { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; font: 700 0.76rem/1.3 'Outfit', sans-serif; color: var(--brew-good); }
 .cm-brew-finish__legal[data-tone="unverified"] { color: var(--brew-warn); }
 
+/* Rule 0 (0.97.0): the third verdict — legal once the table agrees. Its own
+   block, so a deck in by the table's leave is never shown as a fault and
+   never as "a legal Commander deck" either. */
+.cm-brew-finish__lights > li[data-state="rule0"] { border-color: color-mix(in srgb, var(--brew-warn) 70%, var(--brew-line)); }
+.cm-brew-finish__lights > li[data-state="rule0"] > svg, .cm-brew-finish__lights > li[data-state="rule0"] > em { color: var(--text-heading); }
+.cm-brew-finish__legal[data-tone="rule0"] { margin-top: 0; padding-top: 0; color: var(--text-heading); }
+.cm-brew-finish__rule0 { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--brew-warn) 70%, var(--brew-line)); background: var(--brew-sunk); }
+.cm-brew-finish__rule0 > ul { display: grid; gap: 4px; padding-left: 14px; list-style: disc; font-size: 0.72rem; line-height: 1.45; color: var(--text-soft); }
+.cm-brew-finish__rule0 li > strong { color: var(--text-heading); font-weight: 700; }
+.cm-brew-finish__rule0 li > span { color: var(--text-secondary); }
+.cm-brew-finish__ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cm-brew-finish__ask-text { width: 100%; margin: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--brew-line); background: var(--brew-raised); color: var(--text-soft); font-size: 0.68rem; line-height: 1.45; white-space: pre-wrap; user-select: all; }
+
 .cm-brew-finish__issues { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--brew-line-strong); background: var(--brew-sunk); }
 .cm-brew-finish__issues[data-tone="bad"] { border-color: var(--brew-bad); }
 .cm-brew-finish__issues[data-tone="unverified"] { border-style: dashed; }

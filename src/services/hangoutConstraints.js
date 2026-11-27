@@ -15,6 +15,19 @@
 //     commander's colour identity, one copy of a card, a hundred cards. They
 //     bind everyone and nobody may let one through, the player included: a
 //     deck that breaks one cannot be played.
+//
+//     0.97.0 — WITH ONE DOOR IN IT: RULE 0. A table may agree to cards the
+//     format does not allow — a banned card, an Arena-only one, a commander
+//     the rules would not let lead. That is not a creative rule (it loosens,
+//     it does not narrow) and not an exception to one, so it is neither a
+//     row of `RULES` nor a recorded exception: it is one switch on the
+//     brief, `brief.rule0`, which only the player can set. While it is on,
+//     two format rules — the legal list, and who may lead — stop refusing
+//     and start MARKING (`rule0` on the gate's answer). Colour identity, one
+//     copy and a hundred cards are untouched: nobody asked the table about
+//     those. Which cards are in under Rule 0 is never written down — it is
+//     read off the deck (`ruleZeroCards`), so a save, an undo or a list
+//     pasted in cannot disagree with it.
 //   * CREATIVE rules are the brief's — a budget, a price cap, a rarity, a
 //     letter. They are the game the table agreed to play. A guest and the
 //     auto-filler are held to every one. The player alone may "add anyway",
@@ -732,14 +745,88 @@ const judged = (card, { room, slot = 'main', supportOf, seated = false, constrai
 
 // ─── The format's own rules ─────────────────────────────────────────────────
 
-// Only what Scryfall calls banned or not legal is refused. A legality nobody
-// knows is not a refusal here — the deck's legality light says "unverified"
-// (deckRules.js) — and "restricted" means one copy, which is every card.
-const legalityRefusal = (card) => {
-  if (card.legalCommander === 'banned') return { code: 'illegal', reason: `${calledOf(card)} is banned in Commander.` };
-  if (card.legalCommander === 'not_legal') return { code: 'illegal', reason: `${calledOf(card)} is not legal in Commander.` };
-  return null;
+/** Whether the table plays Rule 0 — the switch on the brief that only the player sets. */
+export const ruleZeroOn = (room) => room?.brief?.rule0 === true;
+
+// Things Scryfall keeps a record of that no deck holds, whatever a table
+// agrees: a token, an emblem, an art card, a plane, a scheme, a dungeon, a
+// conspiracy (it starts a draft game in the command zone and is in nobody's
+// hundred), a sheet of stickers. Rule 0 lets in cards the format refuses;
+// these are not cards of a deck.
+const NOT_DECK_LAYOUTS = new Set(['token', 'double_faced_token', 'emblem', 'art_series', 'planar', 'scheme', 'vanguard']);
+const NOT_DECK_TYPES = /\b(?:Card|Token|Emblem|Dungeon|Scheme|Plane|Phenomenon|Vanguard|Conspiracy|Stickers)\b/;
+const notDeckCard = (card) => NOT_DECK_LAYOUTS.has(card?.layout)
+  || NOT_DECK_TYPES.test(String(card?.typeLine || '').split('//')[0]);
+
+/**
+ * Why Commander's own list keeps a card out — `{ code: 'illegal', short,
+ * reason }` — or null for a card it lets in. Only what Scryfall calls banned
+ * or not legal is kept out. A legality nobody knows is not a refusal here —
+ * the deck's legality light says "unverified" (deckRules.js) — and
+ * "restricted" means one copy, which is every card.
+ *
+ * `reason` is the gate's sentence and `short` the same in the few words a
+ * tile has room for. Where the catalogue knows WHY a card is not legal — it
+ * only exists in Arena, it is from a novelty set — the sentence says so: "not
+ * legal" alone reads as a mistake to a player who has the card in mind.
+ */
+export const outsideFormat = (card) => {
+  const legality = card?.legalCommander;
+  if (legality !== 'banned' && legality !== 'not_legal') return null;
+  const name = calledOf(card);
+  if (legality === 'banned') return { code: 'illegal', short: 'banned in Commander', reason: `${name} is banned in Commander.` };
+  const games = listOf(card.games);
+  const kind = card.digital === true
+    ? (games.length === 1 && games[0] === 'arena' ? 'an Arena-only card' : 'a digital-only card')
+    : card.setType === 'funny' ? 'an Un-set or novelty card' : '';
+  return kind
+    ? { code: 'illegal', short: `${kind}, not legal in Commander`, reason: `${name} is ${kind} — not legal in Commander.` }
+    : { code: 'illegal', short: 'not legal in Commander', reason: `${name} is not legal in Commander.` };
 };
+
+const legalityRefusal = (card) => {
+  const outside = outsideFormat(card);
+  return outside ? { code: outside.code, reason: outside.reason } : null;
+};
+
+// Who may lead once the table has waived the rule about it: any card a
+// player could cast from the command zone. A land is played, not cast, and
+// nothing plays one from there — crowned, it would sit in the zone all game.
+const mayLeadByLeave = (card) => !isLand(card) && !notDeckCard(card);
+
+/**
+ * Everything about a card in a seat that only Rule 0 allows —
+ * `[{ code, short, reason }]`, empty for a card the format takes as it is:
+ * the card is outside Commander's list (`illegal`), or it is leading a deck
+ * the rules would not let it lead (`not-a-commander`). Whether Rule 0 is ON
+ * is not asked here: these are facts about the card and the seat.
+ */
+export const outsideNotes = (card, slot = 'main') => {
+  if (!isObject(card)) return [];
+  const notes = [];
+  const outside = outsideFormat(card);
+  if (outside) notes.push(outside);
+  if (slot === 'commander' && !canLeadDeck(card)) {
+    notes.push({
+      code: 'not-a-commander',
+      short: 'not a card the rules let lead',
+      reason: `${calledOf(card)} cannot lead a deck by the rules — a commander is a legendary creature, or a card that says it can be one.`
+    });
+  }
+  return notes;
+};
+
+/**
+ * The cards of the deck that are there by the table's leave and not the
+ * format's: `[{ cardId, card, slot, notes }]`, the commander first. Read off
+ * the deck every time — nothing records it — so it is true of a deck however
+ * it was put together. With Rule 0 off these are the cards the legality
+ * light is red about.
+ */
+export const ruleZeroCards = (room) => deckCardsOf(room).flatMap(seat => {
+  const notes = outsideNotes(seat.card, seat.slot);
+  return notes.length ? [{ cardId: seat.cardId, card: seat.card, slot: seat.slot, notes }] : [];
+});
 
 const identityRefusal = (card, room, identity) => {
   if (identity === null || within(card.colorIdentity, identity)) return null;
@@ -749,15 +836,25 @@ const identityRefusal = (card, room, identity) => {
   };
 };
 
-const commandRefusal = (card, room, slot) => {
+const commandRefusal = (card, room, slot, waived) => {
   const name = calledOf(card);
   if (slot === 'commander') {
     if (canLeadDeck(card)) return null;
+    if (waived) {
+      if (mayLeadByLeave(card)) return null;
+      return {
+        code: 'not-a-commander',
+        reason: notDeckCard(card)
+          ? `${name} is not a card a deck can hold — Rule 0 or not.`
+          : `${name} is a land — nothing casts a land from the command zone, so it cannot lead even under Rule 0.`
+      };
+    }
     return {
       code: 'not-a-commander',
       reason: isBackground(card)
         ? `${name} is a Background — it stands beside a commander, it does not lead.`
-        : `${name} cannot lead a deck — a commander is a legendary creature, or a card that says it can be one.`
+        : `${name} cannot lead a deck — a commander is a legendary creature, or a card that says it can be one.`,
+      ...(mayLeadByLeave(card) ? { waivable: true } : {})
     };
   }
   const commander = commanderOf(room);
@@ -772,11 +869,22 @@ const commandRefusal = (card, room, slot) => {
 // In the order a player would want to hear them: a banned card is banned
 // whatever else is wrong with it, and "the deck is full" comes last because
 // it is the only one the player can fix by taking something out.
-const formatRefusal = (card, room, slot) => {
+//
+// `waived` is Rule 0: the legal list and the rule about who may lead do not
+// refuse (the gate marks the card instead). With it off, a refusal Rule 0
+// WOULD lift says so (`waivable`), so the room can tell the player there is
+// a way in rather than only that there is none.
+const formatRefusal = (card, room, slot, waived = false) => {
   const illegal = legalityRefusal(card);
-  if (illegal) return illegal;
+  if (illegal) {
+    if (notDeckCard(card)) return { code: 'illegal', reason: `${calledOf(card)} is not a card a deck can hold${waived ? ' — Rule 0 or not' : ''}.` };
+    // "Rule 0 would let it in" is said only when it would: the seat it is
+    // going to is asked as Rule 0 would ask it. A not-legal LAND asked to
+    // lead is refused either way, and the room must not promise otherwise.
+    if (!waived) return slot === 'main' || !commandRefusal(card, room, slot, true) ? { ...illegal, waivable: true } : illegal;
+  }
   if (slot !== 'main') {
-    const command = commandRefusal(card, room, slot);
+    const command = commandRefusal(card, room, slot, waived);
     if (command) return command;
   } else {
     const outside = identityRefusal(card, room, identityOf(room));
@@ -835,31 +943,48 @@ const formatRefusal = (card, room, slot) => {
  * kind as the code. `pending` lists the kinds nobody could check — that does
  * not stop the player and does stop everyone else (code `unverified`).
  * `reason` is always one plain sentence that names the card and the rule.
+ *
+ * RULE 0 (0.97.0). While the brief's `rule0` is on, a card outside
+ * Commander's list, and a commander the rules would not let lead, are not
+ * refused: the answer — admitted, or refused by the brief — carries `rule0`,
+ * the notes from `outsideNotes` (`[{ code, short, reason }]`), and the
+ * caller shows the card as one the table has to agree to. It is the
+ * player's leave to give, so it holds for the player, and for a guest —
+ * whose answer here only decides what may be HELD UP, and the player takes
+ * an offer or does not — and never for the auto-filler, which seats cards
+ * with nobody looking. With Rule 0 off, a format refusal it would lift
+ * carries `waivable: true`. Neither field is there when it has nothing to
+ * say, so an answer about an ordinary card is exactly what it always was.
  */
 export const admitCard = (card, room, { source = 'player', override = false, as = 'main', supportOf } = {}) => {
-  const refused = (code, reason) => ({ ok: false, code, reason, overridable: false, breaks: [], pending: [] });
+  const refused = (code, reason, more) => ({ ok: false, code, reason, overridable: false, breaks: [], pending: [], ...more });
   if (!isObject(card) || typeof card.id !== 'string' || !card.id) return refused('no-card', 'That is not a card the room knows.');
   const slot = as === 'commander' || as === 'background' ? as : 'main';
 
-  const format = formatRefusal(card, room, slot);
-  if (format) return refused(format.code, format.reason);
+  const waived = ruleZeroOn(room) && source !== 'auto';
+  const format = formatRefusal(card, room, slot, waived);
+  // "Rule 0 would let it in" is only worth saying while Rule 0 is off.
+  if (format) return refused(format.code, format.reason, format.waivable && !ruleZeroOn(room) ? { waivable: true } : null);
+  const notes = waived ? outsideNotes(card, slot) : [];
+  const marked = notes.length ? { rule0: notes } : null;
 
   const { breaks, unsure } = judged(card, { room, slot, supportOf });
   const pending = unsure.map(note => note.kind);
   if (source !== 'player') {
-    if (breaks.length) return { ok: false, code: breaks[0].kind, reason: breaks[0].text, overridable: false, breaks, pending };
-    if (unsure.length) return { ok: false, code: 'unverified', reason: unsure[0].text, overridable: false, breaks, pending };
-    return { ok: true, exception: [], pending };
+    if (breaks.length) return { ok: false, code: breaks[0].kind, reason: breaks[0].text, overridable: false, breaks, pending, ...marked };
+    if (unsure.length) return { ok: false, code: 'unverified', reason: unsure[0].text, overridable: false, breaks, pending, ...marked };
+    return { ok: true, exception: [], pending, ...marked };
   }
   if (breaks.length && override !== true) {
-    return { ok: false, code: breaks[0].kind, reason: breaks[0].text, overridable: true, breaks, pending };
+    return { ok: false, code: breaks[0].kind, reason: breaks[0].text, overridable: true, breaks, pending, ...marked };
   }
-  return { ok: true, exception: breaks.map(one => one.kind), pending };
+  return { ok: true, exception: breaks.map(one => one.kind), pending, ...marked };
 };
 
 /**
  * The cards of the ninety-nine the room would no longer let in as things
- * stand — outside a newly crowned commander's identity, not Commander-legal,
+ * stand — outside a newly crowned commander's identity, not Commander-legal
+ * (unless the table plays Rule 0, which is the leave they are in by),
  * or breaking a rule they are not a recorded exception to — each with the
  * reason, for the caller that has to move them to the Maybe board:
  * `[{ cardId, code, reason, overridable, breaks }]`. A budget singles no card
@@ -874,9 +999,10 @@ export const deckMisfits = (room, { supportOf } = {}) => {
     if (typeof exception?.cardId === 'string') excused.set(exception.cardId, new Set(listOf(exception.kinds)));
   }
   const misfits = [];
+  const waived = ruleZeroOn(room);
   for (const seat of deckCardsOf(room)) {
     if (seat.slot !== 'main' || !seat.card) continue;
-    const format = legalityRefusal(seat.card) || identityRefusal(seat.card, room, identity);
+    const format = (waived ? null : legalityRefusal(seat.card)) || identityRefusal(seat.card, room, identity);
     if (format) {
       misfits.push({ cardId: seat.cardId, code: format.code, reason: format.reason, overridable: false, breaks: [] });
       continue;

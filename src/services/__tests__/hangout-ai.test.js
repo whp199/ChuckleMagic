@@ -1950,3 +1950,178 @@ describe('the fixture', () => {
     expect(bears).toMatchObject({ name: 'Grizzly Bears', rulesText: '', typeLine: 'Creature — Bear', legalCommander: 'legal' });
   });
 });
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// When the table plays Rule 0 the guests are told so — what may now be
+// offered, who may lead, what still holds, and which cards are in by that
+// leave — and may ask to see the cards outside Commander's list. When it does
+// not, a guest's prompt is the one pinned above, byte for byte. And no guest
+// can throw the switch: no tool does it, and no rule is it.
+
+describe('Rule 0 — what a guest is told, and what it may do', () => {
+  const RULE0 = JSON.parse(readFileSync(new URL('./fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard).map(frozen);
+  const outsider = (name) => RULE0.find(one => one.name === name);
+  const TASHA = outsider('Tasha, Unholy Archmage');
+  const LOTUS = outsider('Black Lotus');
+  const GRISELBRAND = outsider('Griselbrand');
+  const ruleZero = (room) => frozen({ ...room, brief: { ...room.brief, rule0: true } });
+  const briefOfPrompt = (prompt) => prompt.slice(prompt.indexOf('\n\nTHE BRIEF') + 2, prompt.indexOf('\n\nTHE DECK'));
+  const replyOfPrompt = (prompt) => prompt.slice(prompt.indexOf('\n\nHOW TO REPLY') + 2, prompt.indexOf('\n\nAT THE TABLE'));
+  const leadOn = (room, more = {}) => compileHangoutPrompt(room, 'liliana', { role: 'lead', trigger: { kind: 'brief' }, supportOf: support, ...more });
+  const effectsOf = (actions) => normalizeHangoutReply(reply('Here.', actions)).effects;
+  const OFF_LINE = 'Commander\'s own rules always hold: Commander-legal cards only, inside the commander\'s colour identity, one copy of a card, a hundred cards.';
+
+  it('tells the guest the table plays Rule 0, instead of "Commander-legal cards only"', () => {
+    const on = briefOfPrompt(leadOn(ruleZero(roomOf())));
+    expect(on).toBe([
+      'THE BRIEF',
+      'This table plays Rule 0: cards outside Commander\'s list (banned, digital-only, novelty sets) may be offered, and any card but a land may lead. The player decides each one.',
+      'Still always: inside the commander\'s colour identity, one copy of a card, a hundred cards.',
+      'No other rules have been agreed.'
+    ].join('\n'));
+    expect(on).not.toContain('Commander-legal cards only');
+    expect(briefOfPrompt(leadOn(roomOf()))).toBe(`THE BRIEF\n${OFF_LINE}\nNo other rules have been agreed.`);
+  });
+
+  it('names the cards in the deck by Rule 0, the commander first, and stops at six', () => {
+    const room = ruleZero(roomOf({ commander: TASHA, main: [LOTUS, card('Sol Ring')] }));
+    expect(briefOfPrompt(leadOn(room))).toContain('\nIn the deck by Rule 0: Tasha, Unholy Archmage (commander), Black Lotus.\n');
+    const lotuses = Array.from({ length: 8 }, (_unused, index) => frozen({ ...LOTUS, id: `lotus-${index}`, oracleId: `lotus-${index}`, name: `Black Lotus ${index + 1}`, frontName: `Black Lotus ${index + 1}` }));
+    const many = briefOfPrompt(leadOn(ruleZero(roomOf({ commander: TASHA, main: lotuses }))));
+    expect(many).toContain('\nIn the deck by Rule 0: Tasha, Unholy Archmage (commander), Black Lotus 1, Black Lotus 2, Black Lotus 3, Black Lotus 4, Black Lotus 5, and 3 more.\n');
+    // Nothing to name, no line; and with the switch off, no line about it at all.
+    expect(briefOfPrompt(leadOn(ruleZero(roomOf({ commander: MEREN }))))).not.toContain('In the deck by Rule 0');
+    expect(briefOfPrompt(leadOn(roomOf({ commander: TASHA, main: [LOTUS] })))).toBe(`THE BRIEF\n${OFF_LINE}\nNo other rules have been agreed.`);
+  });
+
+  it('documents the outside search only at a Rule 0 table', () => {
+    const on = replyOfPrompt(leadOn(ruleZero(roomOf())));
+    const off = replyOfPrompt(leadOn(roomOf()));
+    expect(on).toContain('"deep": true, "outside": true}');
+    expect(on).toContain('"outside" asks only for cards outside Commander\'s list, which this table allows by Rule 0.');
+    expect(off).not.toContain('outside');
+    // The rest of the reply's shape is the same text.
+    expect(on.replace(/\n- search: [^\n]*/, '')).toBe(off.replace(/\n- search: [^\n]*/, ''));
+    // An aside searches for nothing, and is told of nothing new.
+    const aside = (room) => replyOfPrompt(compileHangoutPrompt(room, 'jace', { role: 'aside', trigger: { kind: 'pack' } }));
+    expect(aside(ruleZero(roomOf()))).toBe(aside(roomOf()));
+  });
+
+  it('marks a card on the table that needs the table\'s leave, and says what the mark means', () => {
+    const dealt = [LOTUS, card('Sol Ring')];
+    const spread = frozen({ id: 'spread-r0', beat: 3, ask: { outside: true }, source: 'scryfall', cards: dealt.map((one, index) => ({ ref: `c${index + 1}`, cardId: one.id, fresh: false })) });
+    const on = leadOn(ruleZero(roomOf({ commander: MEREN, cards: dealt, spread })), { spread });
+    expect(on).toContain('\nc1 | Black Lotus {0} | Artifact | B | $? | #? | engine:? | rule0: banned in Commander | {T}, Sacrifice');
+    expect(on).toContain('\nc2 | Sol Ring {1} | Artifact | U | $1.47 | #1 | engine:full | {T}: Add {C}{C}.');
+    expect(on).toContain('\nA "rule0: ..." column before the text marks a card outside Commander\'s list: this table plays Rule 0, so it may be offered, and the player decides.');
+    expect(on).toContain('ON THE TABLE — dealt for: outside Commander\'s list');
+    // Off, the same table: no mark and no legend.
+    const off = leadOn(roomOf({ commander: MEREN, cards: dealt, spread }), { spread });
+    expect(off).not.toContain('rule0');
+    // On, with nothing outside the list in view: no legend.
+    const plain = frozen({ ...spread, ask: null, cards: [spread.cards[1]] });
+    expect(leadOn(ruleZero(roomOf({ commander: MEREN, cards: dealt, spread: plain })), { spread: plain })).not.toContain('rule0');
+  });
+
+  it('keeps the crowded room under the ceiling with Rule 0 on and Rule 0 cards in the deck', () => {
+    const ninetyNine = fixtureWithin(['B', 'G']).filter(one => one.id !== MEREN.id && !/Basic/.test(one.typeLine)).slice(0, 97).map(frozen);
+    const { room, spread } = tableOf({
+      guests: ['liliana', 'jace', 'nissa'], title: 'Pocket Change Sacrifice',
+      main: [LOTUS, GRISELBRAND, ...ninetyNine],
+      rules: [rule('perCard', { max: 5 }), rule('budget', { total: 60 })],
+      wishes: Array.from({ length: 8 }, (_unused, index) => `wish ${index + 1}: ${'words '.repeat(30)}`),
+      transcript: Array.from({ length: 60 }, (_unused, index) => said(index % 2 ? 'jace' : 'player', `line ${index + 1}: ${'talk '.repeat(40)}`))
+    });
+    const prompt = compileHangoutPrompt(ruleZero(room), 'liliana', { role: 'lead', trigger: { kind: 'message', text: 'banned ones?' }, spread, profile: PROFILE, supportOf: support });
+    expect(prompt.length).toBeLessThanOrEqual(HANGOUT_LIMITS.promptChars);
+    expect(prompt).toContain('This table plays Rule 0');
+    expect(prompt).toContain('In the deck by Rule 0: Black Lotus, Griselbrand.');
+  });
+
+  it('makes an ordinary open offer of a card the gate lets in by Rule 0, pick or crown', () => {
+    const dealt = [LOTUS, GRISELBRAND, TASHA];
+    const spread = frozen({ id: 'spread-r0', beat: 3, ask: { outside: true }, source: 'scryfall', cards: dealt.map((one, index) => ({ ref: `c${index + 1}`, cardId: one.id, fresh: false })) });
+    const withMeren = ruleZero(roomOf({ commander: MEREN, cards: dealt, spread }));
+    const picked = gateEffects(withMeren, 'liliana', effectsOf([pick(['c1', 'c2'])]), { spread, id: ids() });
+    expect(picked.refusals).toEqual([]);
+    expect(picked.offers.map(offer => [offer.kind, offer.cardId, offer.status])).toEqual([['add', LOTUS.id, 'open'], ['add', GRISELBRAND.id, 'open']]);
+
+    const leaderless = ruleZero(roomOf({ cards: dealt, spread }));
+    const crowned = gateEffects(leaderless, 'liliana', effectsOf([{ tool: 'crown', args: { card: 'c3', why: 'she is the point' } }]), { spread, id: ids() });
+    expect(crowned.refusals).toEqual([]);
+    expect(crowned.offers).toMatchObject([{ kind: 'crown', cardId: TASHA.id, status: 'open', refusal: null }]);
+    // Named rather than pointed at, the same.
+    const named = gateEffects(withMeren, 'liliana', effectsOf([pick(['Black Lotus'])]), { spread: null, cardsByName: { 'Black Lotus': LOTUS }, id: ids() });
+    expect(named.offers).toMatchObject([{ kind: 'add', cardId: LOTUS.id, status: 'open' }]);
+    // What Rule 0 does not lift still refuses: Tasha is blue, and Meren black-green.
+    const offColour = gateEffects(withMeren, 'liliana', effectsOf([pick(['c3'])]), { spread, id: ids() });
+    expect(offColour.refusals.map(one => one.code)).toEqual(['identity']);
+  });
+
+  it('refuses a card outside the list as it always did at a table that does not play Rule 0', () => {
+    const dealt = [LOTUS, TASHA];
+    const spread = frozen({ id: 'spread-r0', beat: 3, ask: null, source: 'scryfall', cards: dealt.map((one, index) => ({ ref: `c${index + 1}`, cardId: one.id, fresh: false })) });
+    const room = roomOf({ commander: MEREN, cards: dealt, spread });
+    const gated = gateEffects(room, 'liliana', effectsOf([pick(['c1'])]), { spread, id: ids() });
+    expect(gated.refusals).toEqual([{ code: 'illegal', text: 'Black Lotus is banned in Commander.', cardId: LOTUS.id }]);
+    expect(gated.offers).toMatchObject([{ status: 'refused', cardId: LOTUS.id, refusal: { code: 'illegal', reason: 'Black Lotus is banned in Commander.' } }]);
+    const crown = gateEffects(roomOf({ cards: dealt, spread }), 'liliana', effectsOf([{ tool: 'crown', args: { card: 'c2' } }]), { spread, id: ids() });
+    expect(crown.refusals).toEqual([{ code: 'illegal', text: 'Tasha, Unholy Archmage is an Arena-only card — not legal in Commander.', cardId: TASHA.id }]);
+  });
+
+  it('tells an aside that a lead\'s Rule 0 offer waits on the player, not that it was refused', () => {
+    const dealt = [LOTUS];
+    const spread = frozen({ id: 'spread-r0', beat: 3, ask: { outside: true }, source: 'scryfall', cards: [{ ref: 'c1', cardId: LOTUS.id, fresh: false }] });
+    const leadOffers = [{ id: 'o1', by: 'liliana', kind: 'add', cardId: LOTUS.id, status: 'open' }];
+    const aside = (room) => compileHangoutPrompt(room, 'jace', { role: 'aside', trigger: { kind: 'message', text: 'banned?' }, spread, leadOffers, leadId: 'liliana' });
+    expect(aside(ruleZero(roomOf({ commander: MEREN, cards: dealt, spread })))).toContain('Liliana offered: Black Lotus (c1) — a Rule 0 card, for the player to agree to.');
+    const plain = aside(roomOf({ commander: MEREN, cards: dealt, spread }));
+    expect(plain).toContain('Liliana offered: Black Lotus (c1).');
+    expect(plain).not.toContain('Rule 0');
+  });
+
+  it('gives a model no way to switch Rule 0 on', () => {
+    const tries = [
+      { tool: 'rule', args: { kind: 'rule0' } }, { tool: 'rule', args: { kind: 'ruleZero', params: { on: true } } },
+      { tool: 'rule', args: { kind: 'Rule 0' } }, { tool: 'rule', args: { kind: 'rule_zero' } }, { tool: 'rule', args: { rule: 'rule0', on: true } },
+      { tool: 'rule0', args: { on: true } }, { tool: 'ruleZero', args: {} }, { tool: 'setRuleZero', args: { on: true } }
+    ];
+    const read = normalizeHangoutReply(reply('Let us play Rule 0.', tries));
+    expect(read.effects).toEqual([]);
+    expect(read.reads).toEqual([]);
+    expect(read.dropped).toHaveLength(tries.length);
+    // Handed to the gate as raw effects, they make nothing either.
+    const { room, spread } = tableOf();
+    const raw = ['rule0', 'ruleZero', 'Rule 0'].map(kind => ({ tool: 'rule', rule: { kind, params: {} }, why: 'fun' }));
+    expect(gateEffects(room, 'liliana', raw, { spread, id: ids() })).toEqual({ offers: [], reactions: [], refusals: [], cards: [] });
+    // Not a kind a guest is shown, nor one the room knows.
+    expect(Object.keys(RULE_KINDS_OFFERED).filter(kind => /rule.?0|zero/i.test(kind))).toEqual([]);
+    expect(Object.keys(CONSTRAINT_KINDS).filter(kind => /rule.?0|zero/i.test(kind))).toEqual([]);
+    for (const kind of ['rule0', 'ruleZero', 'Rule 0']) expect(normalizeConstraint({ kind, params: {} })).toBe(null);
+  });
+
+  it('carries an outside search through the reader, and the room decides what it means', async () => {
+    const read = normalizeHangoutReply(reply('Let me look.', [{ tool: 'search', args: { outside: true, role: 'ramp' } }]));
+    expect(read.reads).toEqual([{ tool: 'search', args: { role: 'ramp', outside: true } }]);
+    // A search a model writes for "outside" at a table that does not play Rule 0 stays on the legal list.
+    const asked = [];
+    const searchCatalogue = async (query) => {
+      asked.push(query);
+      return { ok: true, cards: [], total: 0, hasMore: false };
+    };
+    const { room, spread } = tableOf();
+    let calls = 0;
+    const step = async () => {
+      calls += 1;
+      return calls === 1 ? reply('Looking.', [{ tool: 'search', args: { outside: true } }]) : reply('Nothing, then.');
+    };
+    await runWalkerTurn(room, 'liliana', { kind: 'message', text: 'banned ones?' }, { role: 'lead', spread, step, config: CONFIG, searchCatalogue, id: ids() });
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every(query => query.startsWith('legal:commander '))).toBe(true);
+    asked.length = 0;
+    calls = 0;
+    await runWalkerTurn(ruleZero(room), 'liliana', { kind: 'message', text: 'banned ones?' }, { role: 'lead', spread, step, config: CONFIG, searchCatalogue, id: ids() });
+    expect(asked[0].startsWith('-legal:commander id<=bg ')).toBe(true);
+  });
+});

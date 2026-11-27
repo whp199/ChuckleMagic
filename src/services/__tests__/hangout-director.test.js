@@ -33,11 +33,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   ASIDE_COOLDOWN_BEATS, ASIDE_GAP, BEAT_EVENTS, PACED_GAP_MS, SPEAKING_EVENTS, SPREAD_WORTH_KEEPING,
-  cardFinder, createPacer, guestReaction, liveSpread, localVotes, pickAside, planBeat, sameAsk, seatCheck, wantedSpread
+  asksOutside, declinesRuleZero, cardFinder, createPacer, guestReaction, liveSpread, localVotes, pickAside, planBeat, sameAsk, seatCheck, talksRuleZero,
+  wantedSpread
 } from '../hangoutDirector';
 import { FEELING_AT, TASTE, feelingFor, moodFor, scoreCard, tasteOf } from '../hangoutTaste';
 import { BIG_PULL_USD, deckCount, largestGap, skeletonFor } from '../deckRules';
-import { admitCard } from '../hangoutConstraints';
+import { admitCard, parseWish } from '../hangoutConstraints';
 import { matchesTheme, roleOf } from '../cardQuery';
 import { OPPONENTS, getOpponent, normalizePersona } from '../opponents';
 import { FEELINGS, MOODS } from '../hangoutTypes';
@@ -1131,5 +1132,95 @@ describe('the director is pure', () => {
     expect(localVotes(bare, offerOf('liliana', 'add', ANIMATE_DEAD), { personas: PERSONAS })).toEqual({ jace: 'yes' });
     expect(wantedSpread(bare, { kind: 'message', text: 'hello' })).toEqual({ commander: true });
     expect(seatCheck(bare)(CULTIVATE)).toBe(true);
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// A player at a Rule 0 table who asks for what the format keeps out is dealt
+// it; the words are read here, and never by the reader of rules — the switch
+// is the player's alone, and nothing a guest hands back can throw it.
+
+describe('Rule 0 — the words for it', () => {
+  const ruleZero = (room) => frozen({ ...room, brief: { ...room.brief, rule0: true } });
+  const message = (text) => ({ kind: 'message', text });
+
+  it('hears an ask for what the format keeps out, and only that', () => {
+    for (const text of ['show me the banned ones', 'Any Arena-only cards?', 'something forbidden', 'what about illegal stuff',
+      'cards that are not legal', 'not Commander-legal please', 'outside the format', 'give me some rule 0 cards', 'Rule Zero picks?',
+      'digital-only weirdness', 'any Un-set cards?', 'banned ramp please', 'what\u2019s banned in black?', 'got anything forbidden?',
+      'banned?', 'weirder \u2014 something from outside the format', 'the ones which are banned']) {
+      expect(asksOutside(text), text).toBe(true);
+    }
+    for (const text of ['more ramp', 'Sol Ring is great', 'ban Sol Ring', 'no Sol Ring', 'a legal deck', 'arena of death', '', null, 7]) {
+      expect(asksOutside(text), String(text)).toBe(false);
+    }
+  });
+
+  it('does not take the word for the ask: turning such cards down, or only talking about them, deals nothing', () => {
+    // Each of these holds a word for what the format keeps out, and none asks to be shown it.
+    for (const text of ['no banned cards please', 'more ramp, nothing banned', 'is Sol Ring banned?', 'keep it legal, nothing illegal',
+      'I don\u2019t want anything not legal', "I don't want anything not legal", 'avoid arena-only cards', 'that play was illegal lol',
+      'thanks for turning on rule 0, now some ramp', 'can we play rule 0 tonight?', 'Un-sets are fun', 'without the forbidden stuff',
+      'never banned cards', 'now some ramp, rule 0 is on', 'I played on Arena yesterday']) {
+      expect(asksOutside(text), text).toBe(false);
+    }
+    // So at a Rule 0 table they are dealt as any message is.
+    const room = ruleZero(roomOf({ commander: MEREN }));
+    for (const text of ['no banned cards please', 'more ramp, nothing banned', 'thanks for turning on rule 0, now some ramp']) {
+      const wanted = wantedSpread(room, message(text), { anew: true });
+      expect(wanted === null || !('outside' in wanted), text).toBe(true);
+    }
+  });
+
+  it('keeps "cheaper" in an outside ask, as in any other', () => {
+    const room = ruleZero(roomOf({ commander: MEREN, spread: cards('Sol Ring', 'Skullclamp', 'Night\'s Whisper', 'Go for the Throat') }));
+    const plain = wantedSpread(room, message('show me some cheaper ramp'), { anew: true });
+    const outside = wantedSpread(room, message('show me some cheaper banned cards'), { anew: true });
+    expect(outside.outside).toBe(true);
+    expect(outside.maxUsd).toBe(plain.maxUsd);
+    expect(outside.maxUsd).toBeGreaterThan(0);
+  });
+
+  it('hears Rule 0 turned down', () => {
+    for (const text of ['no rule 0 stuff', 'forget rule 0, just give me ramp', 'ban Sol Ring, no rule 0 stuff', "let's not do rule zero"]) {
+      expect(declinesRuleZero(text), text).toBe(true);
+    }
+    for (const text of ['turn on rule 0 and give me ramp', 'can we play rule 0?', 'rule 0 tonight', 'more ramp', '', null]) {
+      expect(declinesRuleZero(text), String(text)).toBe(false);
+    }
+  });
+
+  it('hears Rule 0 named, and nothing else as it', () => {
+    for (const text of ['can we play rule 0?', 'Rule Zero tonight', 'rule_0', 'RULE-0']) expect(talksRuleZero(text), text).toBe(true);
+    for (const text of ['rule 10', 'a rule of thumb', 'banned cards', '', undefined]) expect(talksRuleZero(text), String(text)).toBe(false);
+  });
+
+  it('deals an outside ask for it at a Rule 0 table: legends while there is no commander, anything after', () => {
+    expect(wantedSpread(ruleZero(roomOf({ commander: MEREN })), message('show me the banned ones'))).toEqual({ outside: true });
+    expect(wantedSpread(ruleZero(roomOf()), message('show me the banned ones'))).toEqual({ commander: true, outside: true });
+    // What the message asked for besides is kept.
+    expect(wantedSpread(ruleZero(roomOf({ commander: MEREN })), message('banned ramp please'))).toMatchObject({ role: 'ramp', outside: true });
+  });
+
+  it('deals as it always did at a table that does not play Rule 0', () => {
+    const room = roomOf({ commander: MEREN });
+    for (const text of ['show me the banned ones', 'any rule 0 cards?', 'banned ramp please']) {
+      const wanted = wantedSpread(room, message(text), { anew: true });
+      expect(wanted === null || !('outside' in wanted), text).toBe(true);
+    }
+    expect(wantedSpread(room, message('banned ramp please'))).toEqual({ role: 'ramp' });
+  });
+
+  it('calls an outside ask and an ordinary one two different asks', () => {
+    expect(sameAsk({ role: 'ramp' }, { role: 'ramp', outside: true })).toBe(false);
+    expect(sameAsk({ outside: true }, {})).toBe(false);
+    expect(sameAsk({ outside: true }, { outside: true })).toBe(true);
+  });
+
+  it('never teaches the reader of rules a Rule 0 kind', () => {
+    for (const text of ['play rule 0', 'turn on Rule Zero', 'rule0 please', 'show me the banned ones']) {
+      expect(parseWish(text).constraints.map(one => one.kind).filter(kind => /rule.?0|zero/i.test(kind)), text).toEqual([]);
+    }
   });
 });

@@ -53,6 +53,15 @@
 // scratch; the frame, the brief, the table and the trigger are the last
 // things to give way.
 //
+// RULE 0 (0.97.0). When the player has switched Rule 0 on, the brief says so
+// in place of "Commander-legal cards only" — what may now be offered, that
+// any card but a land may lead, what still holds, and which cards are in the
+// deck by that leave — and the search tool is shown its `outside` field. A
+// pick or a crown the gate admits by Rule 0 is an ordinary open offer: the
+// player taking it IS the table agreeing. Nothing a guest writes can switch
+// Rule 0 on: it is no tool, and no rule the reader knows. With it off, every
+// byte of the prompt is what it was.
+//
 // The built-in personas' prompts were written for an opponent ("You attack
 // at every opportunity"). They are quoted whole and then reframed in one
 // plain sentence rather than rewritten: the voice is what is wanted, and a
@@ -73,7 +82,7 @@ import { FRESH_RANK, deckStats, skeletonFor } from './deckRules';
 import { callLlmForJson, isJsonFragment } from './gemini';
 import {
   CONSTRAINT_KINDS, DECK_SIZE, admitCard, backgroundOf, chipFor, commanderOf, deckCardsOf, deckCount, identityOf,
-  normalizeConstraint, normalizeConstraints, parseWish, themeGoalOf
+  normalizeConstraint, normalizeConstraints, outsideNotes, parseWish, ruleZeroCards, ruleZeroOn, themeGoalOf
 } from './hangoutConstraints';
 import { tasteLine, tasteOf } from './hangoutTaste';
 import { SPREAD_LIMITS, cardLine, describeAsk, normalizeAsk, runReadTool } from './hangoutTools';
@@ -110,7 +119,7 @@ const QUOTED = Object.freeze({
   persona: 1800, personaTight: 600, profile: 600, guestStyle: 80,
   ruleLine: 170, deckName: 60, adds: 12, deckNames: 2600, wishes: 8, wishesTight: 2, wish: 140, steered: 6,
   spread: SPREAD_LIMITS.refs, cardLine: 260, talk: 10, talkLine: 240, scratch: 2000, refusals: 6, refusal: 200,
-  said: 400, why: 20, remember: 15, deckNameOffered: 40, cardName: 120
+  said: 400, why: 20, remember: 15, deckNameOffered: 40, cardName: 120, ruleZeroNames: 6
 });
 
 // No prompt is squeezed below this, whatever a caller asks for: under it
@@ -245,7 +254,14 @@ export const RULE_KINDS_OFFERED = RULE_EXAMPLES;
 const MOOD_WORDS = MOODS.join('|');
 const FEELING_WORDS = FEELINGS.join('|');
 
-const LEAD_REPLY = [
+// The search tool as a guest is told of it. At a Rule 0 table the line also
+// says how to ask for the cards outside Commander's list (0.97.0); anywhere
+// else it is the line it always was, word for word — a guest is not told of
+// a field that would only be ignored.
+const SEARCH_TOOL = '- search: {"role": "draw", "type": "instant", "text": "...", "tribe": "...", "deep": true} — ask the app for different cards. Every field is optional; "deep" asks for cards few decks play. One search a turn: the app shows you what it found and you reply once more.';
+const SEARCH_TOOL_RULE_ZERO = '- search: {"role": "draw", "type": "instant", "text": "...", "tribe": "...", "deep": true, "outside": true} — ask the app for different cards. Every field is optional; "deep" asks for cards few decks play; "outside" asks only for cards outside Commander\'s list, which this table allows by Rule 0. One search a turn: the app shows you what it found and you reply once more.';
+
+const leadReplyOf = (searchLine) => [
   'HOW TO REPLY',
   'Reply with ONE JSON object and nothing else:',
   `{"say": "<=${HANGOUT_LIMITS.sayWords} words, in character", "to": "player" | "<guest id>" | null, "mood": "${MOOD_WORDS}", "remember": "<=${QUOTED.remember} words the player said they want" | null, "actions": [ ... ]}`,
@@ -256,9 +272,12 @@ const LEAD_REPLY = [
   `- rule: {"kind": "perCard", "params": {"max": 2}, "why": "..."} — offer a rule for the brief. Kinds: ${Object.entries(RULE_EXAMPLES).map(([kind, params]) => `${kind} ${params}`).join(', ')}.`,
   `- react: {"card": "c5", "feeling": "${FEELING_WORDS}"} — show what you make of a card without offering it.`,
   `- name: {"name": "<=${QUOTED.deckNameOffered} chars"} — offer a name for the deck.`,
-  '- search: {"role": "draw", "type": "instant", "text": "...", "tribe": "...", "deep": true} — ask the app for different cards. Every field is optional; "deep" asks for cards few decks play. One search a turn: the app shows you what it found and you reply once more.',
+  searchLine,
   '"remember" is only for something the player has just told you they want from this deck.'
 ].join('\n');
+
+const LEAD_REPLY = leadReplyOf(SEARCH_TOOL);
+const LEAD_REPLY_RULE_ZERO = leadReplyOf(SEARCH_TOOL_RULE_ZERO);
 
 const ASIDE_REPLY = [
   'HOW TO REPLY',
@@ -271,6 +290,8 @@ const ASIDE_REPLY = [
 const SPREAD_COLUMNS = 'ref | name and cost | type | rarity | price | play rank | engine | text';
 const SPREAD_FRESH = 'A "~" after a ref marks a card few decks play';
 const SPREAD_UNKNOWNS = '"$?" and "#?" are a price or a rank nobody knows; #1 is the most played card there is. "engine:full" is a card the rules engine runs by itself in a match; anything else needs the AI judge.';
+// Only under a spread that holds such a card (0.97.0).
+const SPREAD_RULE_ZERO = 'A "rule0: ..." column before the text marks a card outside Commander\'s list: this table plays Rule 0, so it may be offered, and the player decides.';
 
 // ─── The prompt: who is here ────────────────────────────────────────────────
 
@@ -319,6 +340,30 @@ const tableOf = (room, persona, profile) => {
 
 const CHIP_STATE = Object.freeze({ over: ' [BROKEN NOW]', short: ' [short of its goal]', ok: '' });
 
+// What the table has agreed about Commander's own rules. With Rule 0 off it
+// is the one sentence it always was. With it on (0.97.0) it says what the
+// table plays — what may now be offered, who may lead, what still holds —
+// and names the cards in the deck by that leave, so a guest neither offers
+// a second Black Lotus as news nor argues with a commander the player chose.
+// Kept short: the brief is never tightened away, so every word here is paid
+// for in every prompt of the night.
+const formatLines = (room) => {
+  if (!ruleZeroOn(room)) {
+    return ['Commander\'s own rules always hold: Commander-legal cards only, inside the commander\'s colour identity, one copy of a card, a hundred cards.'];
+  }
+  const lines = [
+    'This table plays Rule 0: cards outside Commander\'s list (banned, digital-only, novelty sets) may be offered, and any card but a land may lead. The player decides each one.',
+    'Still always: inside the commander\'s colour identity, one copy of a card, a hundred cards.'
+  ];
+  const held = ruleZeroCards(room);
+  if (held.length) {
+    const names = held.slice(0, QUOTED.ruleZeroNames).map(one => `${quoted(calledOf(one.card), QUOTED.cardName)}${one.slot === 'commander' ? ' (commander)' : ''}`);
+    const more = held.length - names.length;
+    lines.push(`In the deck by Rule 0: ${names.join(', ')}${more > 0 ? `, and ${more} more` : ''}.`);
+  }
+  return lines;
+};
+
 const briefOf = (room, supportOf) => {
   const rules = normalizeConstraints(room?.brief?.constraints);
   const title = quoted(room?.brief?.title, 80);
@@ -329,7 +374,7 @@ const briefOf = (room, supportOf) => {
   const exceptions = listOf(room?.brief?.exceptions).length;
   return [
     `THE BRIEF${title ? ` — "${title}"` : ''}`,
-    'Commander\'s own rules always hold: Commander-legal cards only, inside the commander\'s colour identity, one copy of a card, a hundred cards.',
+    ...formatLines(room),
     ...(lines.length ? lines : ['No other rules have been agreed.']),
     ...(rules.some(rule => !CONSTRAINT_KINDS[rule.kind].hard) ? ['A tribe or a theme is a goal to build towards. It never refuses a card.'] : []),
     ...(exceptions ? [`The player has added ${exceptions === 1 ? '1 card' : `${exceptions} cards`} against the brief on purpose. That is theirs to do, not yours.`] : [])
@@ -462,7 +507,8 @@ const spreadOf = (room, spread, supportOf, withText, picking) => {
     withText ? SPREAD_COLUMNS : SPREAD_COLUMNS.slice(0, SPREAD_COLUMNS.lastIndexOf(' | ')),
     ...lines,
     picking ? `${SPREAD_FRESH}: pick at least one ~ card if it earns it.` : `${SPREAD_FRESH}.`,
-    SPREAD_UNKNOWNS
+    SPREAD_UNKNOWNS,
+    ...(lines.some(line => line.includes(' | rule0: ')) ? [SPREAD_RULE_ZERO] : [])
   ].join('\n');
 };
 
@@ -490,7 +536,11 @@ const offerSaid = (room, offer, spread) => {
   const card = cardAt(room, offer.cardId);
   const ref = card ? listOf(spread?.cards).find(entry => entry?.cardId === card.id)?.ref : null;
   const named = card ? `${calledOf(card)}${ref ? ` (${ref})` : ''}` : '';
-  const refused = offer.status === 'refused' ? ' — the table refused it' : '';
+  // An open offer of a card only Rule 0 lets in is waiting on the player,
+  // not refused: an aside that heard "refused" would gloat at it (0.97.0).
+  const leave = offer.status !== 'refused' && card && ruleZeroOn(room)
+    && outsideNotes(card, offer.kind === 'crown' ? 'commander' : 'main').length > 0;
+  const refused = offer.status === 'refused' ? ' — the table refused it' : leave ? ' — a Rule 0 card, for the player to agree to' : '';
   if (offer.kind === 'add' && named) return `${named}${refused}`;
   if (offer.kind === 'crown' && named) return `${named} as commander${refused}`;
   if (offer.kind === 'cut' && named) return `cutting ${named}`;
@@ -635,7 +685,7 @@ export const compileHangoutPrompt = (room, guestId, ctx) => {
   const body = (keep) => [
     frame(keep.persona),
     TABLE_RULES,
-    role === 'aside' ? ASIDE_REPLY : LEAD_REPLY,
+    role === 'aside' ? ASIDE_REPLY : ruleZeroOn(room) ? LEAD_REPLY_RULE_ZERO : LEAD_REPLY,
     table,
     brief,
     [deck, keep.names && names, keep.adds && adds].filter(Boolean).join('\n'),

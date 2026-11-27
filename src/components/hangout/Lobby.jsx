@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, Fence, Pencil, Shuffle, Sparkles, Trash2, UserPlus, X } from 'lucide-react';
+import { ArrowRight, Check, Fence, Handshake, Pencil, Shuffle, Sparkles, Trash2, UserPlus, X } from 'lucide-react';
 import OpponentPortrait from '../OpponentPortrait';
 import PersonaEditor from '../PersonaEditor';
 import { toast } from '../Toast';
@@ -11,7 +11,8 @@ import { allOpponents, getOpponent } from '../../services/opponents';
 import { deletePersona, loadPersonaLibrary, savePersona } from '../../services/personas';
 import GuestDot from './GuestDot';
 import {
-  LAST_GUESTS_KEY, MAX_GUESTS, couchLine, deckChoices, doorsFor, guestsToStore, knownGuests, listCardCount, mintRoom, parseGuests, roomCardOf, toggleGuest
+  LAST_GUESTS_KEY, MAX_GUESTS, couchLine, deckChoices, doorsFor, guestsToStore, knownGuests, listCardCount, listRuleZeroHint, mintRoom, parseGuests,
+  roomCardOf, toggleGuest
 } from './lobbyModel';
 import './Lobby.css';
 
@@ -40,12 +41,20 @@ import './Lobby.css';
 // The room itself is made in the click that opens a door (`mintRoom`, with
 // the clock and the dice read there, never in a render) and handed up whole:
 // `onEnter({ room, entry, listText })`.
+//
+// RULE 0 AT THE DOOR (0.97.0). A list is seated the moment its room opens,
+// before any switch in the room can be reached — so a list led by a card
+// only Rule 0 lets lead (an Arena-only planeswalker, say) would have its
+// commander benched on the way in. The list's own dialog has the switch for
+// that, beside the box, off unless the player turns it on; a list that names
+// its commander gets a hint, never a decision made for the player. A saved
+// night that plays Rule 0 says so on its card.
 
 const isKnownGuest = (id) => getOpponent(id).id === id;
 
 // The clock and the dice, read from a click — module-level so it is plain
 // that no render ever rolls them.
-const newRoom = (guests) => mintRoom({ guests, now: Date.now(), roll: Math.random() });
+const newRoom = (guests, rule0 = false) => mintRoom({ guests, now: Date.now(), roll: Math.random(), rule0 });
 
 // The last couch, as it was remembered. A browser that will not say is a
 // browser that remembered nobody.
@@ -93,12 +102,16 @@ function DoorMotif({ entry }) {
 }
 
 // "Bring a list": paste one, or take one off the Deck Box shelf. A native
-// dialog, opened as a modal for as long as it is mounted.
-function ListDialog({ onClose, onBring }) {
+// dialog, opened as a modal for as long as it is mounted. `onBring(text, {
+// rule0 })` — whether the room should open with Rule 0 on. Exported so its
+// markup can be drawn by a test (it opens from a click in the lobby).
+export function ListDialog({ onClose, onBring }) {
   const dialog = useRef(null);
   const [text, setText] = useState('');
   const [decks, setDecks] = useState([]);
+  const [rule0, setRule0] = useState(false);
   const cards = listCardCount(text);
+  const hint = listRuleZeroHint(text, rule0);
 
   useEffect(() => {
     const el = dialog.current;
@@ -122,7 +135,7 @@ function ListDialog({ onClose, onBring }) {
       onKeyDown={(event) => event.stopPropagation()}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
     >
-      <form className="cm-brew cm-brew-listdlg__form" onSubmit={(event) => { event.preventDefault(); if (cards > 0) onBring(text); }}>
+      <form className="cm-brew cm-brew-listdlg__form" onSubmit={(event) => { event.preventDefault(); if (cards > 0) onBring(text, { rule0 }); }}>
         <header className="cm-brew-listdlg__head">
           <div>
             <p className="cm-brew-eyebrow">Bring a list</p>
@@ -131,7 +144,7 @@ function ListDialog({ onClose, onBring }) {
           <button type="button" className="cm-brew-btn cm-brew-btn--icon cm-brew-btn--ghost" aria-label="Close" onClick={onClose}><X size={16} aria-hidden="true" /></button>
         </header>
         <p className="cm-brew-quiet">
-          One card a line — “1 Sol Ring” or just the name. The first card on the list that can lead a deck becomes the commander.
+          One card a line — “1 Sol Ring” or just the name. A card the list marks as its commander (*CMDR*, or under a Commander heading) leads it; otherwise the first card that can lead does.
           Anything the room cannot seat waits in Maybe with the reason, and names it cannot find are listed for you.
         </p>
         {decks.length > 0 ? (
@@ -159,6 +172,19 @@ function ListDialog({ onClose, onBring }) {
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
+        <div className="cm-brew-listdlg__rule0">
+          <button
+            type="button"
+            className="cm-brew-chip"
+            aria-pressed={rule0}
+            data-cm-brew-lobby-rule0=""
+            title="Open the room with Rule 0 on: cards Commander does not allow may join, and any card but a land may lead — if your table agrees"
+            onClick={() => setRule0(now => !now)}
+          >
+            {rule0 ? <Check size={12} aria-hidden="true" /> : <Handshake size={12} aria-hidden="true" />}This list needs Rule 0
+          </button>
+          {hint ? <span className="cm-brew-quiet" data-cm-brew-lobby-rule0-hint="">{hint}</span> : null}
+        </div>
         <footer className="cm-brew-listdlg__foot">
           <span className="cm-brew-quiet" role="status">{cards > 0 ? `${cards} card${cards === 1 ? '' : 's'} on the list.` : 'Nothing on the list yet.'}</span>
           <button type="button" className="cm-brew-btn" onClick={onClose}>Not now</button>
@@ -237,10 +263,10 @@ export default function Lobby({ onEnter, shelved = 0 }) {
     }
     onEnter({ room: newRoom(guests), entry, listText: '' });
   };
-  const bring = (text) => {
+  const bring = (text, { rule0 = false } = {}) => {
     const guests = knownGuests(couch.current, isKnownGuest);
     setListing(false);
-    if (guests.length > 0) onEnter({ room: newRoom(guests), entry: 'list', listText: text });
+    if (guests.length > 0) onEnter({ room: newRoom(guests, rule0 === true), entry: 'list', listText: text });
   };
 
   const forget = async (id) => {
@@ -366,12 +392,13 @@ export default function Lobby({ onEnter, shelved = 0 }) {
             <aside className="cm-brew-lobby__saved" aria-label="Pick up where you left off">
               <p className="cm-brew-eyebrow">Pick up where you left off</p>
               {rooms.map(({ room, summary }) => {
-                const card = roomCardOf(summary, { now: saved.at });
+                const card = roomCardOf(summary, { now: saved.at, rule0: room?.brief?.rule0 === true });
                 const asking = forgetting === card.id;
                 return (
                   <article key={card.id} className="cm-brew-saved cm-brew-panel">
                     <div className="cm-brew-saved__top">
                       <h3 className="cm-brew-saved__title" title={card.title}>{card.title}</h3>
+                      {card.rule0 ? <span className="cm-brew-tag" data-tone="warn" data-cm-brew-saved-rule0="" title="This night plays Rule 0">Rule 0</span> : null}
                       <span className="cm-brew-quiet">{card.when}</span>
                     </div>
                     <div className="cm-brew-saved__who">

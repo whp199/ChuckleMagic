@@ -43,10 +43,10 @@ vi.mock('../FinishDialog', async () => {
   return { default: () => react.createElement('div', { 'data-standin': 'finish' }) };
 });
 
-import BriefBar from '../BriefBar';
+import BriefBar, { RuleMenu, RuleZeroPop, RuleZeroSwitch } from '../BriefBar';
 import BriefDeal from '../BriefDeal';
 import HangoutScreen from '../HangoutScreen';
-import Lobby from '../Lobby';
+import Lobby, { ListDialog } from '../Lobby';
 import ErrorBoundary from '../../ErrorBoundary';
 import { HoverPreviewContext } from '../../hoverPreview';
 import { createBrewTable } from '../brewTable';
@@ -54,7 +54,9 @@ import { useHangoutRoom } from '../useHangoutRoom';
 import { dealBrief } from '../../../services/hangoutConstraints';
 import { act } from '../../../services/hangoutRoom';
 import { OPPONENTS } from '../../../services/opponents';
-import { fixtureCard } from '../../../services/__tests__/hangout-fixture';
+import { ruleMenu } from '../briefModel';
+import { catalogueCard } from '../../../services/cardCatalogue';
+import { fixtureCard, fixtureCards } from '../../../services/__tests__/hangout-fixture';
 import { roomFor, worldOf } from '../../../services/__tests__/hangout-table-fixture';
 
 const MEREN = fixtureCard('Meren of Clan Nel Toth');
@@ -326,5 +328,123 @@ describe('the room’s crash fallback', () => {
   it('draws its children when nothing has gone wrong', () => {
     const boundary = new ErrorBoundary({ variant: 'hangout', children: 'the room' });
     expect(boundary.render()).toBe('the room');
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// The table's switch sits in the "+ rule" menu as a section of its own, and
+// while it is on the bar says so with a tag that counts what it lets in. It
+// is never a rule chip or a preset: the counts the drive and the other tests
+// steer by do not move.
+
+const RULE0 = JSON.parse(readFileSync(fileURLToPath(new URL('../../../services/__tests__/fixtures/hangout-rule0.json', import.meta.url)), 'utf8')).cards.map(catalogueCard);
+const TASHA = RULE0.find(one => one.name === 'Tasha, Unholy Archmage');
+const LOTUS = RULE0.find(one => one.name === 'Black Lotus');
+
+const widerTable = () => createBrewTable({
+  room: roomFor(['liliana', 'nissa']),
+  deps: worldOf({ cards: [...fixtureCards(), ...RULE0] }).deps,
+  timers: { set: () => 0, clear: () => {} }
+});
+
+/** Rule 0 on, Tasha leading, Black Lotus and Sol Ring in. */
+const ruleZeroTable = async () => {
+  const table = widerTable();
+  await table.controller.setRuleZero(true);
+  await table.controller.crown(TASHA);
+  await table.controller.add(LOTUS);
+  await table.controller.add(SOL_RING);
+  return table;
+};
+
+describe('Rule 0 in the brief’s bar', () => {
+  it('says nothing of it while it is off', () => {
+    const html = drawWith(tableFor(), (brew) => createElement(BriefBar, { brew }));
+    expect(tagsWith(html, 'data-cm-brew-rule0')).toEqual([]);
+    expect(html).not.toContain('Rule 0');
+  });
+
+  it('while it is on, a tag that counts the cards in by it — and is no rule chip', async () => {
+    const table = await ruleZeroTable();
+    const html = drawWith(table, (brew) => createElement(BriefBar, { brew }));
+    const [tag] = tagsWith(html, 'data-cm-brew-rule0');
+    expect(tag).toMatch(/^<button/);
+    expect(tag).toContain('data-cm-brew-rule0-count="2"');
+    expect(tag).toContain('aria-haspopup="dialog"');
+    expect(tag).toContain('aria-expanded="false"');
+    expect(tag).toContain('data-cm-brew-pop-trigger=""');
+    expect(tag).toContain('title="The table plays Rule 0: 2 cards are in by its leave."');
+    expect(html).toContain('Rule 0 · 2');
+    // Not a rule, not an exception.
+    expect(tagsWith(html, 'data-cm-brew-rule').length).toBe(0);
+    expect(tagsWith(html, 'data-cm-brew-exceptions').length).toBe(0);
+    expect(html).toContain('No rules yet');
+    // The bare word while nothing needs it.
+    const bare = widerTable();
+    await bare.controller.setRuleZero(true);
+    const quiet = drawWith(bare, (brew) => createElement(BriefBar, { brew }));
+    expect(tagsWith(quiet, 'data-cm-brew-rule0')[0]).toContain('data-cm-brew-rule0-count="0"');
+    expect(quiet).toMatch(/>Rule 0<\/button>/);
+  });
+
+  it('the menu holds the switch in a section of its own after the families, and the presets are as they were', async () => {
+    const off = drawWith(tableFor(), (brew) => createElement(RuleMenu, { brew, onClose: () => {} }));
+    const presets = ruleMenu([]).flatMap(family => family.presets);
+    expect(tagsWith(off, 'data-cm-brew-rule-preset').length).toBe(presets.length);
+    const toggles = tagsWith(off, 'data-cm-brew-rule0-toggle');
+    expect(toggles).toHaveLength(1);
+    expect(toggles[0]).toMatch(/^<button/);
+    expect(toggles[0]).toContain('aria-pressed="false"');
+    expect(toggles[0]).not.toMatch(/data-cm-brew-rule-preset|data-cm-brew-rule=/);
+    expect(off).toContain('aria-label="The table"');
+    // After every family.
+    expect(off.indexOf('aria-label="The table"')).toBeGreaterThan(off.indexOf('aria-label="Twist"'));
+    expect(off).toContain('Your table has to agree to them');
+
+    const on = widerTable();
+    await on.controller.setRuleZero(true);
+    const html = drawWith(on, (brew) => createElement(RuleZeroSwitch, { brew }));
+    expect(tagsWith(html, 'data-cm-brew-rule0-toggle')[0]).toContain('aria-pressed="true"');
+  });
+
+  it('the tag opens the cards with their reasons, the ask to copy, and the way off with its warning', async () => {
+    const table = await ruleZeroTable();
+    const html = drawWith(table, (brew) => createElement(RuleZeroPop, { brew, onClose: () => {} }));
+    expect(html).toContain('Rule 0 is on');
+    expect(html).toContain('<strong>Commander: Tasha, Unholy Archmage</strong>');
+    expect(html).toContain('an Arena-only card, not legal in Commander; not a card the rules let lead');
+    expect(html).toContain('<strong>Black Lotus</strong>');
+    expect(html).toContain('banned in Commander');
+    expect(tagsWith(html, 'data-cm-brew-rule0-card').length).toBe(2);
+    expect(tagsWith(html, 'data-cm-brew-rule0-ask')[0]).toMatch(/^<button/);
+    expect(html).toContain('2 cards will step out to the Maybe board.');
+    const off = tagsWith(html, 'data-cm-brew-rule0-off')[0];
+    expect(off).toMatch(/^<button/);
+    expect(off).toContain('title="2 cards will step out to the Maybe board."');
+    // Nothing to ask for, nothing to copy — and nothing to warn of.
+    const bare = widerTable();
+    await bare.controller.setRuleZero(true);
+    const quiet = drawWith(bare, (brew) => createElement(RuleZeroPop, { brew, onClose: () => {} }));
+    expect(tagsWith(quiet, 'data-cm-brew-rule0-ask')).toEqual([]);
+    expect(quiet).not.toContain('will step out');
+    expect(tagsWith(quiet, 'data-cm-brew-rule0-off').length).toBe(1);
+  });
+});
+
+describe('Rule 0 at the list door', () => {
+  it('the list dialog has one quiet switch, off, and no hint before anything is pasted', () => {
+    const html = draw(createElement(ListDialog, { onClose: () => {}, onBring: () => {} }));
+    const toggles = tagsWith(html, 'data-cm-brew-lobby-rule0');
+    expect(toggles).toHaveLength(1);
+    expect(toggles[0]).toMatch(/^<button/);
+    expect(toggles[0]).toContain('aria-pressed="false"');
+    expect(html).toContain('This list needs Rule 0');
+    expect(html).not.toContain('data-cm-brew-lobby-rule0-hint');
+  });
+
+  it('the lobby itself draws no Rule 0 before a saved night says it plays it', () => {
+    const html = draw(createElement(Lobby, { onEnter: () => {} }));
+    expect(html).not.toContain('Rule 0');
   });
 });

@@ -75,6 +75,11 @@ export const SOURCES = Object.freeze(['player', 'guest', 'auto']);
  * @property {number|null} usdEtched
  * @property {number|null} edhrecRank
  * @property {'legal'|'banned'|'not_legal'|'restricted'|null} legalCommander   null = not known.
+ * @property {boolean|null} [digital]   Only exists in a digital game (Arena, MTGO). null/absent = not known.
+ * @property {string[]} [games]         Where the printing exists: 'paper' | 'arena' | 'mtgo'.
+ * @property {string} [setType]         Scryfall's set type ('expansion', 'alchemy', 'funny', …).
+ *   The three say WHY a card is not legal, for a sentence a player can use. A record from before
+ *   they were kept simply does not have them.
  * @property {string} artist
  * @property {string} scryfallUri
  * @property {{price: boolean, rank: boolean, legality: boolean}} known
@@ -97,6 +102,9 @@ export const SOURCES = Object.freeze(['player', 'guest', 'auto']);
  * @property {string} title
  * @property {Constraint[]} constraints
  * @property {{cardId: string, kinds: string[]}[]} exceptions   Cards the player added anyway, and the rules each breaks.
+ * @property {boolean} rule0   The table plays Rule 0: cards Commander's list keeps out, and a commander the
+ *   rules would not let lead, may be in the deck — by the player's leave. Set by the player alone; which
+ *   cards are in under it is read off the deck (`ruleZeroCards`), never stored.
  * @property {{state: 'idle'|'checking'|'ok'|'tight'|'unknown', commanders: number|null, cards: number|null}} probe
  */
 

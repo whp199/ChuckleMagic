@@ -29,7 +29,7 @@ import {
   ACTION_TYPES, ROOM_LIMITS, act, createRoom, normalizeRoom, openOffers, referencedCardIds, roomReducer, roomSummary, serializeRoom
 } from '../hangoutRoom';
 import { autoFill, backgroundOf, balanceBasics, commanderOf, deckCount, deckLegality, deckText } from '../deckRules';
-import { chipFor, identityOf } from '../hangoutConstraints';
+import { chipFor, identityOf, ruleZeroCards, ruleZeroOn } from '../hangoutConstraints';
 import { catalogueCard, catalogueFromLegacy } from '../cardCatalogue';
 import { parseDecklist } from '../decklist';
 import { extractCardProperties } from '../scryfall';
@@ -109,7 +109,7 @@ describe('a new room', () => {
     expect(createRoom({ id: 'room-1', seed: 7, guests: ['liliana', 'jace'], now: NOW })).toEqual({
       v: 1, id: 'room-1', seed: 7, createdAt: NOW, updatedAt: NOW, beat: 0, view: 'packs',
       guests: ['liliana', 'jace'],
-      brief: { title: '', constraints: [], exceptions: [], probe: { state: 'idle', commanders: null, cards: null } },
+      brief: { title: '', constraints: [], exceptions: [], probe: { state: 'idle', commanders: null, cards: null }, rule0: false },
       cards: {}, packs: [], pool: [], spread: null,
       deck: { name: '', commanderId: null, backgroundId: null, entries: [] },
       maybe: [], offers: [], transcript: [], wishes: [],
@@ -149,7 +149,7 @@ describe('the action creators', () => {
   it('name every action the room knows as area/verb', () => {
     expect(ACTION_TYPES).toEqual({
       roomHydrate: 'room/hydrate', guestsSet: 'guests/set', viewSet: 'view/set',
-      briefSet: 'brief/set', briefProbe: 'brief/probe', ruleSet: 'rule/set', ruleRemove: 'rule/remove',
+      briefSet: 'brief/set', briefProbe: 'brief/probe', ruleSet: 'rule/set', ruleRemove: 'rule/remove', ruleZero: 'rule/zero',
       cardsLearn: 'cards/learn', packOpen: 'pack/open', packReveal: 'pack/reveal', spreadDeal: 'spread/deal', spreadClear: 'spread/clear',
       deckCrown: 'deck/crown', deckBackground: 'deck/background', deckAdd: 'deck/add', deckRemove: 'deck/remove',
       deckQty: 'deck/qty', deckRole: 'deck/role', deckBasics: 'deck/basics', deckRename: 'deck/rename',
@@ -220,7 +220,7 @@ describe('the reducer', () => {
         }
       }
     }
-    expect(tried).toBe(41 * junk.length * fields.length);
+    expect(tried).toBe(42 * junk.length * fields.length);
   });
 
   it('gives the same room for the same action however often it is asked', () => {
@@ -423,7 +423,8 @@ describe('crowning a commander', () => {
       refusal: {
         code: 'not-a-commander',
         reason: 'Sol Ring cannot lead a deck — a commander is a legendary creature, or a card that says it can be one.',
-        cardId: SOL_RING.id, overridable: false, breaks: [], beat: 0
+        // Rule 0 would let it lead, and the refusal says there is that way in.
+        cardId: SOL_RING.id, overridable: false, breaks: [], beat: 0, waivable: true
       }
     });
     expect(play(room, crown(AGENT)).refusal.reason).toBe('Agent of the Iron Throne is a Background — it stands beside a commander, it does not lead.');
@@ -1417,7 +1418,8 @@ describe('reading a room', () => {
           title: '', constraints: [rule('perCard', { max: 1 })],
           // Meren's exception was to a rule the brief no longer has.
           exceptions: [{ cardId: SOL_RING.id, kinds: ['perCard'] }],
-          probe: { state: 'idle', commanders: null, cards: null }
+          probe: { state: 'idle', commanders: null, cards: null },
+          rule0: false
         },
         cards: { [SOL_RING.id]: SOL_RING, [MEREN.id]: MEREN, [LLANOWAR.id]: LLANOWAR },
         packs: [{ id: 'p1', kind: 'brew', label: '', by: null, setCode: null, seed: 0, slots: [{ cardId: SOL_RING.id, slot: 'ramp' }], revealed: 1 }],
@@ -1497,5 +1499,238 @@ describe('a whole deck, one action at a time', () => {
     expect(Object.keys(back.cards).every(id => BY_ID.has(id))).toBe(true);
     // The pool it was filled from was only ever learned: unpicked, it is not carried into the save.
     expect(Object.keys(back.cards).length).toBeLessThan(POOL.length);
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// One switch on the brief, set by one action. On, it moves nothing. Off, the
+// deck is held to the format again and nothing leaves behind the player's
+// back. The cards that are in by it are never written down, so there is
+// nothing here for a save or an undo to get out of step with — except the
+// switch itself, which Undo brings back with the deck it belonged to.
+
+const RULE0 = JSON.parse(readFileSync(new URL('./fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard);
+const outsider = (name) => frozen(RULE0.find(one => one.name === name));
+const TASHA = outsider('Tasha, Unholy Archmage');
+const LOTUS = outsider('Black Lotus');
+const GRISELBRAND = outsider('Griselbrand');
+
+const ruleZero = (on, extra = {}) => act.ruleZero({ on, ...extra });
+
+describe('Rule 0 — the switch', () => {
+  it('is off in a new room, and on in one opened with it', () => {
+    expect(createRoom({ id: 'r', guests: ['liliana'], now: NOW }).brief.rule0).toBe(false);
+    expect(createRoom({ id: 'r', guests: ['liliana'], now: NOW, rule0: true }).brief.rule0).toBe(true);
+    for (const value of [1, 'true', {}, null]) {
+      expect(createRoom({ id: 'r', guests: ['liliana'], now: NOW, rule0: value }).brief.rule0).toBe(false);
+    }
+  });
+
+  it('turns on and off by its own action, moves nothing on, and stamps the room', () => {
+    const room = play(table(MEREN, SOL_RING), crown(MEREN), add(SOL_RING));
+    const on = play(room, ruleZero(true, { now: minutesOn(5) }));
+    expect(ruleZeroOn(on)).toBe(true);
+    expect(on.deck).toBe(room.deck);
+    expect(on.maybe).toBe(room.maybe);
+    expect(on.undo).toBe(room.undo);
+    expect(on.updatedAt).toBe(minutesOn(5));
+    // Said twice it is said once: the same room back.
+    expect(play(on, ruleZero(true))).toBe(on);
+    expect(play(room, ruleZero(false))).toBe(room);
+    // Only exactly true is on.
+    for (const value of [1, 'true', {}, undefined]) expect(ruleZeroOn(play(room, ruleZero(value)))).toBe(false);
+  });
+
+  it('is not reached by a brief, a rule, or anything a guest can offer', () => {
+    const on = play(table(MEREN), ruleZero(true));
+    // A dealt brief replaces the rules and leaves the switch where the player put it.
+    const briefed = play(on, act.briefSet({ title: 'Pocket Change', constraints: [rule('perCard', { max: 1 })], by: 'brief' }));
+    expect(ruleZeroOn(briefed)).toBe(true);
+    expect(ruleZeroOn(play(briefed, act.ruleRemove({ kind: 'perCard' })))).toBe(true);
+    // And nothing but the switch turns it on.
+    const off = table(MEREN);
+    for (const action of [
+      act.briefSet({ title: 'Rule 0', constraints: [{ kind: 'rule0', params: {} }, { kind: 'ruleZero', params: {} }], rule0: true }),
+      act.ruleSet({ constraint: { kind: 'rule0', params: {} }, rule0: true }),
+      act.offersPost({ offers: [{ id: 'o1', by: 'liliana', kind: 'rule', rule: { kind: 'rule0', params: {} }, why: 'Go on.' }] }),
+      act.offerTake({ offerId: 'o1' })
+    ]) {
+      expect(ruleZeroOn(play(off, action))).toBe(false);
+    }
+  });
+
+  it('clears a refusal it has just answered', () => {
+    const refused = play(table(MEREN, LOTUS), crown(MEREN), add(LOTUS));
+    expect(refused.refusal).toMatchObject({ code: 'illegal', waivable: true, cardId: LOTUS.id });
+    expect(play(refused, ruleZero(true)).refusal).toBeNull();
+  });
+});
+
+describe('Rule 0 — building under it', () => {
+  it('crowns Tasha and seats a banned card, where without it the room refuses both', () => {
+    const cards = table(TASHA, LOTUS, SOL_RING, SWAMP);
+    const without = play(cards, crown(TASHA));
+    expect(without.deck.commanderId).toBeNull();
+    expect(without.refusal).toMatchObject({
+      code: 'illegal', reason: 'Tasha, Unholy Archmage is an Arena-only card — not legal in Commander.', waivable: true
+    });
+
+    const room = play(cards, ruleZero(true), crown(TASHA), add(LOTUS), add(SOL_RING));
+    expect(room.refusal).toBeNull();
+    expect(commanderOf(room).name).toBe('Tasha, Unholy Archmage');
+    expect(identityOf(room)).toEqual(['U', 'B']);
+    expect(names(room)).toEqual(['Black Lotus', 'Sol Ring']);
+    // Nothing was recorded for them: no exception, and the list is read off the deck.
+    expect(room.brief.exceptions).toEqual([]);
+    expect(ruleZeroCards(room).map(one => one.card.name)).toEqual(['Tasha, Unholy Archmage', 'Black Lotus']);
+  });
+
+  it('keeps a Rule 0 card through a crown and through a change of rules — the sweeps that used to take it', () => {
+    const room = play(table(MEREN, HAPATRA, LOTUS, SOL_RING), ruleZero(true), crown(MEREN), add(LOTUS), add(SOL_RING));
+    const recrowned = play(room, crown(HAPATRA));
+    expect(names(recrowned)).toEqual(['Black Lotus', 'Sol Ring']);
+    const ruled = play(recrowned, act.ruleSet({ constraint: rule('mvCap', { max: 6 }) }));
+    expect(names(ruled)).toContain('Black Lotus');
+  });
+
+  it('still holds a Rule 0 card to the colours: crown a commander it does not fit and it steps out', () => {
+    const room = play(table(MEREN, TASHA, SOL_RING), ruleZero(true), add(TASHA), add(SOL_RING));
+    expect(names(room)).toEqual(['Tasha, Unholy Archmage', 'Sol Ring']);
+    const led = play(room, crown(MEREN));
+    expect(names(led)).toEqual(['Sol Ring']);
+    expect(led.maybe).toEqual([{
+      cardId: TASHA.id, reason: 'Tasha, Unholy Archmage is blue-black — outside Meren of Clan Nel Toth\'s black-green identity.'
+    }]);
+  });
+
+  it('takes a guest\'s offer of a Rule 0 card as the player\'s own add', () => {
+    const room = play(table(MEREN, LOTUS), ruleZero(true), crown(MEREN), act.offersPost({ offers: [offer('o1', LOTUS)] }));
+    const taken = play(room, act.offerTake({ offerId: 'o1' }));
+    expect(names(taken)).toEqual(['Black Lotus']);
+    expect(offerAt(taken, 'o1').status).toBe('taken');
+  });
+
+  it('does not let the auto-filler or a guest\'s own hand seat one', () => {
+    const room = play(table(MEREN, LOTUS), ruleZero(true), crown(MEREN));
+    expect(names(play(room, add(LOTUS, { source: 'auto' })))).toEqual([]);
+    expect(play(room, add(LOTUS, { source: 'auto' })).refusal).toMatchObject({ code: 'illegal' });
+    // A refusal under Rule 0 is not "waivable": the switch is already on.
+    expect(play(room, add(LOTUS, { source: 'auto' })).refusal.waivable).toBeUndefined();
+  });
+});
+
+describe('Rule 0 — switching it off', () => {
+  const built = () => play(
+    table(TASHA, LOTUS, SOL_RING, SWAMP),
+    ruleZero(true), crown(TASHA), add(LOTUS), add(SOL_RING), add(SWAMP)
+  );
+
+  it('holds the deck to the format again: the commander steps down and the ninety-nine is swept, each with its reason', () => {
+    const off = play(built(), ruleZero(false, { now: minutesOn(9) }));
+    expect(ruleZeroOn(off)).toBe(false);
+    expect(off.deck.commanderId).toBeNull();
+    expect(names(off)).toEqual(['Sol Ring', 'Swamp']);
+    expect(off.maybe).toEqual([
+      { cardId: TASHA.id, reason: 'Tasha, Unholy Archmage is an Arena-only card — not legal in Commander.' },
+      { cardId: LOTUS.id, reason: 'Black Lotus is banned in Commander.' }
+    ]);
+    expect(ruleZeroCards(off)).toEqual([]);
+    expect(off.updatedAt).toBe(minutesOn(9));
+  });
+
+  it('steps a banned commander down too, and leaves a legal one exactly where it was', () => {
+    const room = play(table(GRISELBRAND, MEREN, SOL_RING), ruleZero(true), crown(GRISELBRAND), add(SOL_RING));
+    const off = play(room, ruleZero(false));
+    // Griselbrand is banned: off, he cannot stay.
+    expect(off.deck.commanderId).toBeNull();
+    expect(benched(off)).toEqual(['Griselbrand']);
+    // A legal commander is untouched by the switch either way.
+    const legal = play(table(MEREN, SOL_RING), ruleZero(true), crown(MEREN), add(SOL_RING));
+    expect(play(legal, ruleZero(false)).deck).toBe(legal.deck);
+  });
+
+  it('is one step of Undo, and Undo brings the switch back with the deck it belonged to', () => {
+    const before = built();
+    const off = play(before, ruleZero(false));
+    const back = play(off, act.deckUndo());
+    expect(back.deck).toEqual(before.deck);
+    expect(back.maybe).toEqual(before.maybe);
+    expect(ruleZeroOn(back)).toBe(true);
+    expect(deckLegality(back).lights.legality).toBe('rule0');
+  });
+
+  it('never guesses the switch from what a deck holds: a card banned after it was added does not turn Rule 0 on at the next Undo', () => {
+    // Rule 0 has never been on. A fresher record of Sol Ring arrives saying it is banned.
+    const room = play(table(MEREN, SOL_RING, SWAMP), crown(MEREN), add(SOL_RING), add(SWAMP));
+    const banned = frozen({ ...SOL_RING, legalCommander: 'banned' });
+    const refreshed = play(room, act.cardsLearn({ cards: [banned] }));
+    expect(deckLegality(refreshed).lights.legality).toBe('bad');
+    const undone = play(refreshed, act.deckUndo());
+    expect(ruleZeroOn(undone)).toBe(false);
+    // The light is still red: nothing let the card in by the back door.
+    expect(deckLegality(undone).lights.legality).toBe('bad');
+    expect(deckLegality(undone).legal).toBe(false);
+  });
+
+  it('brings the switch back only with the step that turned it off', () => {
+    // On, a card added and taken out again by hand, then the switch off — which moves nothing, so it is no step.
+    const room = play(table(MEREN, LOTUS), ruleZero(true), crown(MEREN), add(LOTUS), act.deckRemove({ cardId: LOTUS.id }), ruleZero(false));
+    expect(room.undo[room.undo.length - 1].rule0).toBeUndefined();
+    // Undo takes back the REMOVE. The switch stays where the player left it, and the light says what is wrong.
+    const undone = play(room, act.deckUndo());
+    expect(names(undone)).toEqual(['Black Lotus']);
+    expect(ruleZeroOn(undone)).toBe(false);
+    expect(deckLegality(undone).lights.legality).toBe('bad');
+    // The step that DID turn it off says so, and only that one.
+    const off = play(built(), ruleZero(false));
+    expect(off.undo[off.undo.length - 1].rule0).toBe(true);
+    expect(off.undo.slice(0, -1).some(snapshot => 'rule0' in snapshot)).toBe(false);
+    // ... through a save too.
+    const back = play(normalizeRoom(JSON.parse(JSON.stringify(serializeRoom(off)))), act.deckUndo());
+    expect(ruleZeroOn(back)).toBe(true);
+    expect(commanderOf(back).name).toBe('Tasha, Unholy Archmage');
+  });
+
+  it('does not let Undo switch it ON for a deck that never needed it, nor off for one that does', () => {
+    // Off the whole time: an undo of an ordinary add leaves the switch off.
+    const plain = play(table(MEREN, SOL_RING), crown(MEREN), add(SOL_RING), act.deckUndo());
+    expect(ruleZeroOn(plain)).toBe(false);
+    // On, then an ordinary add undone: still on.
+    const on = play(built(), add(SWAMP), act.deckUndo());
+    expect(ruleZeroOn(on)).toBe(true);
+    // Switched on AFTER a snapshot was taken without it: undoing back past the switch leaves it on.
+    const later = play(table(MEREN, SOL_RING, LOTUS), crown(MEREN), add(SOL_RING), ruleZero(true), add(LOTUS), act.deckUndo(), act.deckUndo());
+    expect(ruleZeroOn(later)).toBe(true);
+    expect(names(later)).toEqual([]);
+  });
+});
+
+describe('Rule 0 — saved and read back', () => {
+  it('keeps the switch through a save, and reads a save from before it existed as off', () => {
+    const room = play(table(TASHA, LOTUS), ruleZero(true), crown(TASHA), add(LOTUS));
+    const saved = JSON.parse(JSON.stringify(serializeRoom(room)));
+    expect(saved.brief.rule0).toBe(true);
+    const back = normalizeRoom(saved);
+    expect(ruleZeroOn(back)).toBe(true);
+    expect(commanderOf(back).name).toBe('Tasha, Unholy Archmage');
+    expect(names(back)).toEqual(['Black Lotus']);
+    // The why-not facts ride with the card record, so the sentence is the same after a reload.
+    expect(back.cards[TASHA.id]).toMatchObject({ digital: true, games: ['arena'], setType: 'alchemy' });
+    expect(ruleZeroCards(back)[0].notes[0].short).toBe('an Arena-only card, not legal in Commander');
+
+    const old = JSON.parse(JSON.stringify(serializeRoom(play(table(MEREN), crown(MEREN)))));
+    delete old.brief.rule0;
+    expect(normalizeRoom(old).brief.rule0).toBe(false);
+    for (const value of [1, 'true', 'on', {}]) {
+      expect(normalizeRoom({ ...old, brief: { ...old.brief, rule0: value } }).brief.rule0).toBe(false);
+    }
+  });
+
+  it('keeps a "Rule 0 would let it in" mark on a saved refusal, and adds none to one that had none', () => {
+    const refused = play(table(MEREN, LOTUS), crown(MEREN), add(LOTUS));
+    expect(normalizeRoom(JSON.parse(JSON.stringify(serializeRoom(refused)))).refusal.waivable).toBe(true);
+    const plain = play(table(MEREN, COUNTERSPELL), crown(MEREN), add(COUNTERSPELL));
+    expect(Object.hasOwn(normalizeRoom(JSON.parse(JSON.stringify(serializeRoom(plain)))).refusal, 'waivable')).toBe(false);
   });
 });

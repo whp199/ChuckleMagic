@@ -86,7 +86,7 @@ import {
 import { buildSearchQuery, identityClause, roleOf, sanitizeQueryText } from './cardQuery';
 import { resolveDecklist } from './deckImport';
 import { rememberDeck } from './deckLibrary';
-import { parseDecklistLine } from './decklist';
+import { declaredCommanders, parseDecklistLine } from './decklist';
 import {
   DEEP_CUT_RANK, autoFill, balanceBasics, deckBlurb, deckLegality, deckNameOf, deckStats, deckText, handoffKeys, skeletonFor
 } from './deckRules';
@@ -95,7 +95,8 @@ import { loadSupportIndex, supportOf as supportFromIndex } from './engineSupport
 import { HANGOUT_FAILURE, HANGOUT_LIMITS, runWalkerTurn } from './hangoutAi';
 import {
   CONSTRAINT_KINDS, DECK_SIZE, PROBE_FLOOR, admitCard, backgroundOf, commanderOf, constraintClauses, dealBrief as dealBriefParts,
-  deckCardsOf, deckCount, identityOf, judgeProbe, normalizeConstraint, normalizeConstraints, probeQueries, spendOf, supportLevelOf
+  deckCardsOf, deckCount, identityOf, judgeProbe, normalizeConstraint, normalizeConstraints, probeQueries, ruleZeroOn, spendOf,
+  supportLevelOf
 } from './hangoutConstraints';
 import { createPacer, localVotes, pickAside, planBeat } from './hangoutDirector';
 import { lineFor } from './hangoutLines';
@@ -1088,6 +1089,21 @@ export const createHangoutController = ({
     return Promise.resolve({ ok: true });
   };
 
+  // Rule 0 (0.97.0): the table's leave for cards the format keeps out, and
+  // for a commander the rules would not let lead. The player's switch — no
+  // guest, brief or list reaches it. Switched off, the deck is held to the
+  // format again and the reducer benches what cannot stay; `moved` is how
+  // many cards that was, so the room can say so instead of leaving the
+  // player to notice.
+  const setRuleZero = (on) => {
+    const view = room();
+    if (disposed || !isRoom(view)) return Promise.resolve(NO_ROOM);
+    send(act.ruleZero({ on: on === true, ...supportsFor(view), ...stamp() }));
+    const now = room();
+    const had = new Set(view.maybe.map(item => item.cardId));
+    return Promise.resolve({ ok: true, on: ruleZeroOn(now), moved: now.maybe.filter(item => !had.has(item.cardId)).length });
+  };
+
   const probeBrief = () => desk.run(async () => {
     const view = room();
     if (disposed || !isRoom(view)) return NO_ROOM;
@@ -1218,7 +1234,11 @@ export const createHangoutController = ({
     const key = `${commander.id}|synergy`;
     if (lists.has(key)) return lists.get(key).cards;
     const whole = (cards) => ({ cards, total: cards.length, hasMore: false, query: '', pages: new Set([1]) });
-    const page = await call('fetchCommanderPage', commander.name, {});
+    // A commander that was never legal (a Rule 0 one) has no page: EDHREC
+    // counts decks nobody has registered. Not asked for — the answer is known.
+    const page = commander.legalCommander === 'not_legal'
+      ? { ok: false, reason: 'missing' }
+      : await call('fetchCommanderPage', commander.name, {});
     if (!page?.ok) {
       // No such page will still be no such page; an answer that did not come may.
       if (page?.reason === 'missing') keep(lists, key, whole([]), TABLE_LIMITS.lists);
@@ -1898,7 +1918,12 @@ export const createHangoutController = ({
         ...(free === true ? (colours ? [colours] : []) : constraintClauses(view, { commander: fields.commander === true })),
         ...(words ? [`(name:"${words}" or o:"${words}")`] : [])
       ];
-      const query = buildSearchQuery(fields, clauses);
+      // Rule 0 widens what the player may look for, and only the room says
+      // whether it is on: every card in the game, or — when the player asks
+      // for it — only the ones the format keeps out. The pool is chosen
+      // here, from the room, and never from anything typed.
+      const pool = ruleZeroOn(view) ? (given.outside === true ? 'outside' : 'any') : 'legal';
+      const query = buildSearchQuery(fields, clauses, { pool });
       // One search at a time: a newer one calls an older one off in the queue.
       const found = await lookFor(query, { page: Math.max(1, Math.floor(Number(page)) || 1), shouldRun: () => !disposed && mine === searching });
       if (!found.ok) return found;
@@ -1945,6 +1970,9 @@ export const createHangoutController = ({
 
     const benched = [];
     let added = 0;
+    // Cards the room kept out that Rule 0 would let in: counted, so the
+    // player is told there is a way and not only that there was a refusal.
+    let waivable = 0;
     // A list brought in is ONE thing to the player, and one Undo takes it
     // back: every action after the first that changed the deck or the Maybe
     // board joins that one's step.
@@ -1969,25 +1997,78 @@ export const createHangoutController = ({
       const had = deckCount(room());
       const before = sent(action);
       const refusal = refusedSince(before);
-      if (refusal) bench(card, refusal.reason);
+      if (refusal) {
+        if (refusal.waivable === true) waivable += 1;
+        bench(card, refusal.reason);
+      }
       return deckCount(room()) - had;
     };
 
     const seats = lines.map(line => ({ ...line, card: cardOf(line) })).filter(line => line.card);
     const leading = new Set();
-    // 1. Somebody to lead: the first card of the list that can, unless the
-    // room has a commander already.
+    // Asked to lead and refused: benched with the reason, and not asked again for the ninety-nine.
+    const stoodDown = new Set();
+    // Named by the list to lead, and refused in a way Rule 0 would lift.
+    const namedOut = [];
+    // 1. Somebody to lead, unless the room has a commander already. A list
+    // that SAYS who leads it (a `*CMDR*` tag, a "Commander" header) is taken
+    // at its word: that card is asked, and if the room will not have it
+    // nobody is crowned in its place — the list did not ask for anyone else,
+    // and a stand-in's colours would send half the list to the Maybe board.
+    // A list that does not say is led by its first card that can lead. Under
+    // Rule 0 one more reading is made first: a list whose FIRST line is a
+    // planeswalker the rules would not let lead is led by it — the commander
+    // is written first far more often than not, and a planeswalker is what
+    // Rule 0 is most often asked for. (Only a planeswalker: a list in
+    // alphabetical order opens with a legendary artifact as often as not.)
     if (!commanderOf(room())) {
-      for (const line of seats) {
-        if (!canLeadDeck(line.card)) continue;
-        sent((before) => act.deckCrown({
-          cardId: line.card.id, by: 'player', source: 'player', support: levelOf(line.card),
-          ...joining(), ...supportsFor(before), ...bringing(before, line.card), ...stamp()
-        }));
-        if (room().deck.commanderId === line.card.id) {
-          leading.add(line.card.id);
-          added += 1;
-          break;
+      const crown = (line) => (before) => act.deckCrown({
+        cardId: line.card.id, by: 'player', source: 'player', support: levelOf(line.card),
+        ...joining(), ...supportsFor(before), ...bringing(before, line.card), ...stamp()
+      });
+      const crowned = (line, how) => {
+        if (room().deck.commanderId !== line.card.id) return false;
+        leading.add(line.card.id);
+        added += 1;
+        // A card the rules would not have crowned is said out loud: if the
+        // list was misread, the player sees what was taken for its commander.
+        if (!canLeadDeck(line.card)) notice(`${calledOf(line.card)} leads this deck by Rule 0 — ${how}.`);
+        return true;
+      };
+      const said = declaredCommanders(text).map(name => seats.find(line => fold(line.name) === fold(name))).filter(Boolean);
+      if (said.length) {
+        // The cards the rules let lead are asked first: a pair written
+        // Background-first is led by the card that chooses one, not by the
+        // Background (which Rule 0 would crown if it were asked first) — and
+        // a Background named beside such a card is not asked to lead at all:
+        // the next step stands it where it belongs.
+        const leaders = said.filter(line => canLeadDeck(line.card));
+        const paired = leaders.some(line => chooseBackground(line.card));
+        const asked = [...leaders, ...said.filter(line => !canLeadDeck(line.card) && !(paired && isBackground(line.card)))];
+        const turnedAway = [];
+        for (const line of asked) {
+          const before = sent(crown(line));
+          if (crowned(line, 'the list names it as its commander')) break;
+          const refusal = refusedSince(before);
+          if (refusal) turnedAway.push({ line, refusal });
+        }
+        if (!commanderOf(room())) {
+          // Nobody the list named may lead. Each goes to the Maybe board with
+          // the room's reason, and is not asked again for the ninety-nine:
+          // the list said it is the commander, not one of the hundred.
+          for (const { line, refusal } of turnedAway) {
+            stoodDown.add(line.card.id);
+            bench(line.card, refusal.reason);
+            if (refusal.waivable === true) namedOut.push(calledOf(line.card));
+          }
+        }
+      } else {
+        const first = seats[0];
+        const byLeave = first && ruleZeroOn(room()) && !canLeadDeck(first.card)
+          && /\bplaneswalker\b/i.test(String(first.card.typeLine || '').split('//')[0]);
+        for (const line of [...(byLeave ? [first] : []), ...seats.filter(one => canLeadDeck(one.card))]) {
+          sent(crown(line));
+          if (crowned(line, 'it is the first card of the list')) break;
         }
       }
     }
@@ -2009,7 +2090,7 @@ export const createHangoutController = ({
     // 3. Everything else, as the player's own add and with no "anyway": what
     // the room refuses goes to the Maybe board with the room's own reason.
     for (const line of seats) {
-      const extra = leading.has(line.card.id) ? line.qty - 1 : line.qty;
+      const extra = leading.has(line.card.id) || stoodDown.has(line.card.id) ? line.qty - 1 : line.qty;
       if (extra <= 0) continue;
       const seated = tried(line.card, (view) => act.deckAdd({
         cardId: line.card.id, by: 'player', source: 'player', support: levelOf(line.card), ...joining(), ...bringing(view, line.card), ...stamp()
@@ -2042,8 +2123,24 @@ export const createHangoutController = ({
     const unchecked = lines.filter(line => !cardOf(line) && !notFound.some(name => fold(name) === fold(line.name))).map(line => line.name);
     if (notFound.length) notice(`No card by ${notFound.length === 1 ? 'the name' : 'these names'}: ${listed(notFound)}.`);
     if (unchecked.length) notice(`${counted(unchecked.length, 'name')} could not be checked while Scryfall is away: ${listed(unchecked)}.`);
+    if (!ruleZeroOn(room())) {
+      // Said as what it is: the list's own commander is a different matter
+      // from a card of the ninety-nine, and the player wants to know which.
+      if (namedOut.length) {
+        const [it, is] = namedOut.length === 1 ? ['it', 'is'] : ['they', 'are'];
+        notice(`The list names ${listed(namedOut)} to lead it, and Commander's rules do not allow that. ${it === 'it' ? 'It' : 'They'} ${is} on the Maybe board — switch on Rule 0, and ${it} can lead.`);
+      }
+      if (waivable) {
+        notice(`${counted(waivable, 'card')} of that list ${waivable === 1 ? 'is' : 'are'} outside the Commander format and went to the Maybe board. Switch on Rule 0 to bring ${waivable === 1 ? 'it' : 'them'} in.`);
+      }
+    }
     await persist();
-    return { ok: unchecked.length === 0, added, benched, notFound, ...(unchecked.length ? { unchecked, error: SAID.scryfall } : {}) };
+    const lifted = waivable + namedOut.length;
+    return {
+      ok: unchecked.length === 0, added, benched, notFound,
+      ...(lifted ? { waivable: lifted } : {}),
+      ...(unchecked.length ? { unchecked, error: SAID.scryfall } : {})
+    };
   }, FAILED);
 
   // ── The table's calls ──
@@ -2098,7 +2195,7 @@ export const createHangoutController = ({
 
   return {
     sit,
-    dealBrief, acceptBrief, skipBrief, pendingBrief, setRule, removeRule, probe: probeBrief,
+    dealBrief, acceptBrief, skipBrief, pendingBrief, setRule, removeRule, setRuleZero, probe: probeBrief,
     openPack, reveal, revealAll,
     say, ask, crown, add, remove, take, pass,
     rename, setRole, setQty, bench, unbench, undo, background: standBeside, show, weirder, like, dislike, forget, dismiss,

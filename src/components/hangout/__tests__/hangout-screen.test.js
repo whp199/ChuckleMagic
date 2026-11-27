@@ -45,6 +45,7 @@ import { refusalOf } from '../couchModel';
 import { nameOffersOf, verdictsOf } from '../deckBenchModel';
 import { scriptedView, sweptLine } from '../lobbyModel';
 import { useHangoutRoom } from '../useHangoutRoom';
+import { catalogueCard } from '../../../services/cardCatalogue';
 import { deckCount, deckLegality } from '../../../services/deckRules';
 import { admitCard, commanderOf } from '../../../services/hangoutConstraints';
 import { openOffers } from '../../../services/hangoutRoom';
@@ -675,5 +676,72 @@ describe('lines the four stylesheets keep between them', () => {
     // Italics are used across the columns, so the base is the place for it.
     const slanted = sheets.filter(file => /font-style: italic/.test(sheet(file)));
     expect(slanted.length).toBeGreaterThan(2);
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// The owner's own case, composed: Rule 0 on, Tasha leading, a banned card in
+// the ninety-nine. Every column says it in its own place — the header's tag,
+// the bench's light and notes, the finish dialog's verdict — and switching it
+// off is told, like any other change that swept cards out of the deck.
+
+describe('the whole room under Rule 0', () => {
+  const RULE0 = JSON.parse(read('../../../services/__tests__/fixtures/hangout-rule0.json')).cards.map(catalogueCard);
+  const TASHA = RULE0.find(one => one.name === 'Tasha, Unholy Archmage');
+  const LOTUS = RULE0.find(one => one.name === 'Black Lotus');
+
+  const widerTable = () => {
+    const world = worldOf({ cards: [...pictured(), ...RULE0], profile: { name: 'Brewer' } });
+    const table = createBrewTable({ room: roomFor(GUESTS), deps: world.deps, timers: { set: () => 0, clear: () => {} } });
+    return { table, do: table.controller, room: () => table.store.getRoom() };
+  };
+
+  const tashaNight = async () => {
+    const seat = widerTable();
+    await seat.do.setRuleZero(true);
+    await seat.do.crown(TASHA);
+    await seat.do.add(LOTUS);
+    await seat.do.add(fixtureCard('Sol Ring'));
+    await seat.do.add(fixtureCard('Swamp'));
+    await seat.do.setQty(fixtureCard('Swamp').id, 97);
+    await seat.do.show('build');
+    await seat.do.idle();
+    return seat;
+  };
+
+  it('says Rule 0 in the header, on the bench and in the finish dialog — and is still the same room', async () => {
+    const seat = await tashaNight();
+    const html = drawRoom(seat.table);
+    everyRoom(html);
+    expect(tagsWith(html, 'data-cm-brew-rule0')[0]).toContain('data-cm-brew-rule0-count="2"');
+    expect(count(html, 'data-cm-brew-rule="')).toBe(0);
+    expect(tagOf(html, 'data-cm-brew-light', 'legality')).toContain('data-state="rule0"');
+    expect(html).toContain('data-cm-brew-rule0-seat="commander"');
+    expect(html).toContain(`data-cm-brew-rule0-row="${LOTUS.id}"`);
+    expect(valuesOf(html, 'data-cm-brew-commander')).toEqual(['Tasha, Unholy Archmage']);
+
+    const finish = drawFinish(seat.table);
+    expect(finish).toContain('A Rule 0 deck — legal once your table agrees to 2 cards:');
+    expect(finish).not.toContain('A legal Commander deck.');
+    expect(finish).toMatch(/<button[^>]*data-cm-brew-save=""(?![^>]*disabled)/);
+    expect(finish).toMatch(/<button[^>]*data-cm-brew-play=""(?![^>]*disabled)/);
+  });
+
+  it('switched off, the cards it let in step out, and the screen says so', async () => {
+    const seat = await tashaNight();
+    const before = seat.room();
+    const done = await seat.do.setRuleZero(false);
+    expect(done).toMatchObject({ ok: true, on: false, moved: 2 });
+    const after = seat.room();
+    expect(commanderOf(after)).toBeNull();
+    expect(sweptLine(before, after)).toBe('2 cards stepped out with Rule 0 — they are on the Maybe board.');
+    const html = drawRoom(seat.table);
+    everyRoom(html);
+    expect(tagsWith(html, 'data-cm-brew-rule0')).toEqual([]);
+    // Switching it back on moves nothing, and says nothing.
+    const off = seat.room();
+    await seat.do.setRuleZero(true);
+    expect(sweptLine(off, seat.room())).toBe('');
   });
 });

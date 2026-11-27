@@ -18,7 +18,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  LINE_KINDS, LINE_SLOTS, KIND_SLOTS, LINE_WORD_CAPS, HANGOUT_LINES, NEUTRAL_LINES, lineFor
+  LINE_KINDS, LINE_SLOTS, KIND_SLOTS, LINE_WORD_CAPS, HANGOUT_LINES, NEUTRAL_LINES, RULE_ZERO_NOTE, lineFor
 } from '../hangoutLines';
 import { OPPONENTS, getOpponent, normalizePersona } from '../opponents';
 import { ROLES } from '../hangoutTypes';
@@ -522,5 +522,24 @@ describe('lineFor', () => {
     }
     expect(lineFor('jace', 'pick', 1, { card: Symbol('card') })).toBe('');
     expect(lineFor('jace', 'pick', 1, { card: ['Sol Ring'] })).toBe('');
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+
+describe('the Rule 0 note', () => {
+  it('is two plain sentences in the house hand, inside any line\'s cap, and no kind of line', () => {
+    expect(RULE_ZERO_NOTE).not.toMatch(/['"]/);
+    expect(RULE_ZERO_NOTE).not.toMatch(/\.\.\./);
+    expect(RULE_ZERO_NOTE).not.toMatch(/\b(favorite|color|honor|humor|specialty|math|gray|center|realize|practiced)\b/i);
+    expect(RULE_ZERO_NOTE).toBe(RULE_ZERO_NOTE.trim());
+    expect(slotsOf(RULE_ZERO_NOTE)).toEqual([]);
+    expect(wordsOf(RULE_ZERO_NOTE)).toBeLessThanOrEqual(25);
+    // It says whose switch it is and where, and never offers to throw it.
+    expect(RULE_ZERO_NOTE).toMatch(/your call/);
+    expect(RULE_ZERO_NOTE).toMatch(/rules menu/);
+    expect(RULE_ZERO_NOTE).not.toMatch(/\b(?:I will|I can|let me) (?:turn|switch|set)\b/i);
+    expect(LINE_KINDS).not.toContain('ruleZero');
+    expect(everyLine().some(({ line }) => line === RULE_ZERO_NOTE)).toBe(false);
   });
 });

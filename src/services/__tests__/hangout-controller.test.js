@@ -26,13 +26,14 @@
 // where a test has a model, the model is a function in the test.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { TABLE_LIMITS, createHangoutController, defaultHangoutDeps } from '../hangoutController';
-import { isBasicLand, priceOf } from '../cardCatalogue';
-import { parseDecklist } from '../decklist';
+import { catalogueCard, isBasicLand, priceOf } from '../cardCatalogue';
+import { declaredCommanders, parseDecklist } from '../decklist';
 import { matchesTheme, roleOf } from '../cardQuery';
 import { deckCount, deckLegality, deckText, landTarget, skeletonFor } from '../deckRules';
 import { HANGOUT_LIMITS } from '../hangoutAi';
-import { admitCard, commanderOf, deckCardsOf, dealBrief, probeQueries } from '../hangoutConstraints';
+import { admitCard, commanderOf, deckCardsOf, dealBrief, probeQueries, ruleZeroCards, ruleZeroOn } from '../hangoutConstraints';
 import { pickAside } from '../hangoutDirector';
 import { act, openOffers, roomReducer } from '../hangoutRoom';
 import { OPPONENTS } from '../opponents';
@@ -2024,7 +2025,12 @@ describe('bringing a list', () => {
     expect(answer.benched[3].reason).toBe('Mana Crypt is banned in Commander.');
     expect(room.maybe.map(item => room.cards[item.cardId].name)).toEqual(['Counterspell', 'Lórien Revealed', 'Mana Crypt']);
     expect(room.maybe.map(item => item.reason)).toEqual([answer.benched[0].reason, answer.benched[2].reason, answer.benched[3].reason]);
-    expect(notices(room)).toEqual(['No card by the name: Not A Real Card.']);
+    // Mana Crypt is banned, and the room says there is a way to keep it (Rule 0, below).
+    expect(notices(room)).toEqual([
+      'No card by the name: Not A Real Card.',
+      '1 card of that list is outside the Commander format and went to the Maybe board. Switch on Rule 0 to bring it in.'
+    ]);
+    expect(answer.waivable).toBe(1);
     // One lookup for the whole list, and the room saved once it is seated.
     expect(table.log.lookups).toHaveLength(1);
     expect(table.log.saves).toHaveLength(1);
@@ -2088,5 +2094,300 @@ describe('bringing a list', () => {
     ]);
     expect(deckCount(table.room())).toBe(2);
     expect(await table.controller.importList('# nothing here\n\n')).toEqual({ ok: false, error: 'That list is empty — paste some card names first.', added: 0, benched: [], notFound: [] });
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// The whole of the request it was built for, at the controller: switch Rule 0
+// on, find a card the format does not allow, crown a commander the rules
+// would not let lead, bring a list that names it, and leave with the deck.
+
+const RULE0 = JSON.parse(readFileSync(new URL('./fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard);
+const TASHA = RULE0.find(one => one.name === 'Tasha, Unholy Archmage');
+const LOTUS = RULE0.find(one => one.name === 'Black Lotus');
+
+/** A table whose world also holds the cards the format keeps out. */
+const widerTable = (given = {}) => tableFor({ room: roomFor(['liliana']), cards: [...fixtureCards(), ...RULE0], ...given });
+
+describe('Rule 0 — the player\'s switch', () => {
+  it('turns on and off, and says how many cards stepped out when it goes off', async () => {
+    const table = widerTable();
+    expect(await table.controller.setRuleZero(true)).toEqual({ ok: true, on: true, moved: 0 });
+    expect(ruleZeroOn(table.room())).toBe(true);
+    await table.controller.crown(TASHA);
+    await table.controller.add(LOTUS);
+    await table.controller.add(SOL_RING);
+    expect(table.room().refusal).toBeNull();
+    expect(ruleZeroCards(table.room()).map(one => one.card.name)).toEqual(['Tasha, Unholy Archmage', 'Black Lotus']);
+    expect(await table.controller.setRuleZero(false)).toEqual({ ok: true, on: false, moved: 2 });
+    expect(commanderOf(table.room())).toBeNull();
+    expect(table.room().maybe.map(item => table.room().cards[item.cardId].name)).toEqual(['Tasha, Unholy Archmage', 'Black Lotus']);
+    // One Undo, and the deck and its switch are back.
+    await table.controller.undo();
+    expect(commanderOf(table.room()).name).toBe('Tasha, Unholy Archmage');
+    expect(ruleZeroOn(table.room())).toBe(true);
+    // Anything but exactly true is off.
+    expect(await table.controller.setRuleZero('yes')).toMatchObject({ ok: true, on: false });
+  });
+
+  it('answers ok: false with no room, like every other method', async () => {
+    const controller = createHangoutController({ getRoom: () => null, dispatch: () => {}, deps: worldOf().deps });
+    expect(await controller.setRuleZero(true)).toMatchObject({ ok: false });
+  });
+
+  it('without it, the room refuses Tasha and says there is a way in', async () => {
+    const table = widerTable();
+    const answer = await table.controller.crown(TASHA);
+    expect(answer.ok).toBe(false);
+    expect(table.room().refusal).toMatchObject({
+      code: 'illegal', waivable: true, reason: 'Tasha, Unholy Archmage is an Arena-only card — not legal in Commander.'
+    });
+  });
+});
+
+describe('Rule 0 — a commander nobody has registered a deck for', () => {
+  it('does not ask EDHREC for the page of a commander that was never legal: there is none to have', async () => {
+    const table = widerTable();
+    await table.controller.setRuleZero(true);
+    await table.controller.crown(TASHA);
+    const pack = await table.controller.openPack('brew');
+    expect(pack.ok).toBe(true);
+    await table.controller.say('more ramp please');
+    await table.controller.idle();
+    expect(table.log.pages).toEqual([]);
+    // A banned commander was legal once and may well have a page: it is still asked for.
+    const banned = widerTable();
+    await banned.controller.setRuleZero(true);
+    await banned.controller.crown(RULE0.find(one => one.name === 'Griselbrand'));
+    await banned.controller.openPack('brew');
+    expect([...new Set(banned.log.pages.map(page => page.name))]).toEqual(['Griselbrand']);
+  });
+});
+
+describe('Rule 0 — finding a card the format keeps out', () => {
+  it('searches the legal list while Rule 0 is off, whatever the ask says', async () => {
+    const table = widerTable();
+    const plain = await table.controller.search({ text: 'tasha' }, { free: true });
+    expect(plain.query).toBe('legal:commander (name:"tasha" or o:"tasha") -t:basic prefer:usd-low');
+    expect(plain.cards.map(one => one.name)).not.toContain('Tasha, Unholy Archmage');
+    // "Outside" is the room's to allow: asked for with Rule 0 off, it is not heard.
+    const asked = await table.controller.search({ text: 'tasha', outside: true }, { free: true });
+    expect(asked.query).toBe(plain.query);
+    expect((await table.controller.search({ text: 'black lotus', outside: true, pool: 'any', rule0: true }, { free: true })).cards).toEqual([]);
+  });
+
+  it('searches every card once Rule 0 is on, and only the ones outside when asked', async () => {
+    const table = widerTable();
+    await table.controller.setRuleZero(true);
+    const any = await table.controller.search({ text: 'tasha' }, { free: true });
+    expect(any.query).toBe('(name:"tasha" or o:"tasha") -t:basic prefer:usd-low');
+    expect(any.cards.map(one => one.name)).toContain('Tasha, Unholy Archmage');
+    const outside = await table.controller.search({ outside: true }, { free: true });
+    expect(outside.query).toBe('-legal:commander -t:basic prefer:usd-low');
+    expect(outside.cards.length).toBeGreaterThan(0);
+    expect(outside.cards.every(one => one.legalCommander !== 'legal')).toBe(true);
+    expect(outside.cards.map(one => one.name)).toEqual(expect.arrayContaining(['Black Lotus', 'Tasha, Unholy Archmage', 'Mana Crypt']));
+  });
+
+  it('looks for somebody to lead among planeswalkers too, and keeps the colours once somebody leads', async () => {
+    const table = widerTable();
+    await table.controller.setRuleZero(true);
+    const leaders = await table.controller.search({ commander: true }, { free: true });
+    expect(leaders.query).toBe('(is:commander or t:planeswalker) -t:basic prefer:usd-low');
+    expect(leaders.cards.map(one => one.name)).toEqual(expect.arrayContaining(['Tasha, Unholy Archmage', 'Meren of Clan Nel Toth']));
+    await table.controller.crown(TASHA);
+    const within = await table.controller.search({ outside: true }, { free: true });
+    expect(within.query).toBe('-legal:commander id<=ub -t:basic prefer:usd-low');
+    expect(within.cards.every(one => one.colorIdentity.every(colour => 'UB'.includes(colour)))).toBe(true);
+  });
+
+  it('keeps the brief\'s own fragments in a search inside the brief', async () => {
+    const table = widerTable();
+    await table.controller.setRuleZero(true);
+    await table.controller.setRule(rule('mvCap', { max: 3 }));
+    const inside = await table.controller.search({ text: 'lotus' });
+    expect(inside.query).toBe('mv<=3 (name:"lotus" or o:"lotus") -t:basic prefer:usd-low');
+    expect(inside.cards.map(one => one.name)).toContain('Black Lotus');
+  });
+});
+
+describe('Rule 0 — bringing a list that names its commander', () => {
+  const LIST = [
+    '1 Tasha, Unholy Archmage *CMDR*',
+    '1 Black Lotus',
+    '1 Sol Ring',
+    '1 Syr Konrad, the Grim',
+    '1 Llanowar Elves',
+    '5 Swamp'
+  ].join('\n');
+
+  it('crowns the card the list names when the table plays Rule 0, and holds the rest to its colours', async () => {
+    const table = widerTable({ room: { ...roomFor(['liliana']), brief: { ...roomFor(['liliana']).brief, rule0: true } } });
+    const answer = await table.controller.importList(LIST);
+    const room = table.room();
+    expect(commanderOf(room).name).toBe('Tasha, Unholy Archmage');
+    expect(Object.fromEntries(room.deck.entries.map(entry => [room.cards[entry.cardId].frontName, entry.qty])))
+      .toEqual({ 'Black Lotus': 1, 'Sol Ring': 1, 'Syr Konrad, the Grim': 1, Swamp: 5 });
+    // Rule 0 waives the list, not the colours: the green card is refused as it would be for any commander.
+    expect(answer.benched).toEqual([{ name: 'Llanowar Elves', reason: 'Llanowar Elves is green — outside Tasha, Unholy Archmage\'s blue-black identity.' }]);
+    expect(answer.waivable).toBeUndefined();
+    expect(answer.added).toBe(1 + 1 + 1 + 1 + 5);
+    // Syr Konrad could lead, and was never asked to: the list said who does.
+    expect(table.store.actions.filter(action => action.type === 'deck/crown').map(action => action.cardId)).toEqual([TASHA.id]);
+    // One step of Undo takes the whole list back.
+    await table.controller.undo();
+    expect(deckCount(table.room())).toBe(0);
+  });
+
+  it('crowns nobody in its place when Rule 0 is off: the named commander is benched with the reason, and the room says how to keep it', async () => {
+    const table = widerTable();
+    const answer = await table.controller.importList(LIST);
+    const room = table.room();
+    expect(commanderOf(room)).toBeNull();
+    // With nobody leading there are no colours to hold the rest to yet.
+    expect(Object.fromEntries(room.deck.entries.map(entry => [room.cards[entry.cardId].frontName, entry.qty])))
+      .toEqual({ 'Sol Ring': 1, 'Syr Konrad, the Grim': 1, 'Llanowar Elves': 1, Swamp: 5 });
+    expect(answer.benched).toEqual([
+      { name: 'Tasha, Unholy Archmage', reason: 'Tasha, Unholy Archmage is an Arena-only card — not legal in Commander.' },
+      { name: 'Black Lotus', reason: 'Black Lotus is banned in Commander.' }
+    ]);
+    expect(answer.waivable).toBe(2);
+    // Said as two things, because they are: the list's own commander, and a card of its ninety-nine.
+    expect(notices(room)).toEqual([
+      'The list names Tasha, Unholy Archmage to lead it, and Commander\'s rules do not allow that. It is on the Maybe board — switch on Rule 0, and it can lead.',
+      '1 card of that list is outside the Commander format and went to the Maybe board. Switch on Rule 0 to bring it in.'
+    ]);
+    expect(room.maybe.map(item => room.cards[item.cardId].name)).toEqual(['Tasha, Unholy Archmage', 'Black Lotus']);
+    // The player turns Rule 0 on, and both come back by hand from the Maybe board.
+    await table.controller.setRuleZero(true);
+    expect((await table.controller.crown(TASHA)).ok).toBe(true);
+    expect((await table.controller.add(LOTUS)).ok).toBe(true);
+    expect(commanderOf(table.room()).name).toBe('Tasha, Unholy Archmage');
+    // And now the green card no longer fits.
+    expect(table.room().maybe.map(item => table.room().cards[item.cardId].name)).toEqual(['Llanowar Elves']);
+  });
+
+  it('says out loud who was read as the commander when the rules would not have crowned it', async () => {
+    const table = widerTable({ room: { ...roomFor(['liliana']), brief: { ...roomFor(['liliana']).brief, rule0: true } } });
+    await table.controller.importList(LIST);
+    expect(notices(table.room())).toEqual(['Tasha, Unholy Archmage leads this deck by Rule 0 — the list names it as its commander.']);
+    // An ordinary commander is crowned without a word, Rule 0 or not.
+    const plain = widerTable({ room: { ...roomFor(['liliana']), brief: { ...roomFor(['liliana']).brief, rule0: true } } });
+    await plain.controller.importList('1 Meren of Clan Nel Toth *CMDR*\n1 Sol Ring');
+    expect(notices(plain.room())).toEqual([]);
+  });
+
+  it('crowns the card that chooses a Background when a pair is named Background-first, Rule 0 or not', async () => {
+    const pair = ['Commander', '1 Agent of the Iron Throne', '1 Wilson, Refined Grizzly', '', 'Deck', '1 Sol Ring', '1 Forest'].join('\n');
+    for (const rule0 of [false, true]) {
+      const table = widerTable({ room: { ...roomFor(['liliana']), brief: { ...roomFor(['liliana']).brief, rule0 } } });
+      await table.controller.importList(pair);
+      const room = table.room();
+      expect(commanderOf(room).name, `rule0 ${rule0}`).toBe('Wilson, Refined Grizzly');
+      expect(room.cards[room.deck.backgroundId].name, `rule0 ${rule0}`).toBe('Agent of the Iron Throne');
+      expect(room.maybe, `rule0 ${rule0}`).toEqual([]);
+    }
+  });
+
+  it('is not led astray by a card the list tags wrongly: one that can lead is asked first, and the other is one of the ninety-nine', async () => {
+    const tagged = ['1 Sol Ring *CMDR*', '1 Meren of Clan Nel Toth *CMDR*', '1 Swamp'].join('\n');
+    for (const rule0 of [false, true]) {
+      const table = widerTable({ room: { ...roomFor(['liliana']), brief: { ...roomFor(['liliana']).brief, rule0 } } });
+      await table.controller.importList(tagged);
+      const room = table.room();
+      expect(commanderOf(room).name, `rule0 ${rule0}`).toBe('Meren of Clan Nel Toth');
+      expect(room.deck.entries.map(entry => room.cards[entry.cardId].frontName).sort(), `rule0 ${rule0}`).toEqual(['Sol Ring', 'Swamp']);
+      expect(room.maybe, `rule0 ${rule0}`).toEqual([]);
+    }
+  });
+
+  it('crowns nobody for a list that names only a card that cannot lead, and says which card and what would let it', async () => {
+    const table = widerTable();
+    const answer = await table.controller.importList(['1 Sol Ring *CMDR*', '1 Meren of Clan Nel Toth', '1 Swamp'].join('\n'));
+    const room = table.room();
+    // The list did not ask for Meren to lead: she is one of its ninety-nine.
+    expect(commanderOf(room)).toBeNull();
+    expect(room.deck.entries.map(entry => room.cards[entry.cardId].frontName).sort()).toEqual(['Meren of Clan Nel Toth', 'Swamp']);
+    expect(room.maybe.map(item => room.cards[item.cardId].name)).toEqual(['Sol Ring']);
+    expect(answer.waivable).toBe(1);
+    expect(notices(room)).toEqual([
+      'The list names Sol Ring to lead it, and Commander\'s rules do not allow that. It is on the Maybe board — switch on Rule 0, and it can lead.'
+    ]);
+  });
+
+  it('reads only a PLANESWALKER on the first line as a Rule 0 commander: an alphabetical list opening with a legendary artifact is led by its legend', async () => {
+    const artifact = fixtureCards().find(one => /^Legendary Artifact(?! Creature)/.test(one.typeLine) && one.legalCommander === 'legal'
+      && one.colorIdentity.every(colour => 'BG'.includes(colour)));
+    expect(artifact, 'the pool holds a legendary artifact').toBeTruthy();
+    const table = widerTable({ room: { ...roomFor(['liliana']), brief: { ...roomFor(['liliana']).brief, rule0: true } } });
+    await table.controller.importList([`1 ${artifact.frontName}`, '1 Meren of Clan Nel Toth', '1 Sol Ring', '1 Swamp'].join('\n'));
+    const room = table.room();
+    expect(commanderOf(room).name).toBe('Meren of Clan Nel Toth');
+    expect(room.deck.entries.map(entry => room.cards[entry.cardId].frontName)).toContain(artifact.frontName);
+    expect(room.maybe).toEqual([]);
+    expect(notices(room)).toEqual([]);
+  });
+
+  it('reads the list\'s first line as its commander under Rule 0 when nothing names one and that card only leads by leave', async () => {
+    const untagged = LIST.replace(' *CMDR*', '');
+    const on = widerTable({ room: { ...roomFor(['liliana']), brief: { ...roomFor(['liliana']).brief, rule0: true } } });
+    await on.controller.importList(untagged);
+    expect(commanderOf(on.room()).name).toBe('Tasha, Unholy Archmage');
+    // Off, it is what it always was: the first card the rules let lead.
+    const off = widerTable();
+    await off.controller.importList(untagged);
+    expect(commanderOf(off.room()).name).toBe('Syr Konrad, the Grim');
+    // And under Rule 0 a first line that is NOT a legend or a planeswalker is not taken for one.
+    const plain = widerTable({ room: { ...roomFor(['liliana']), brief: { ...roomFor(['liliana']).brief, rule0: true } } });
+    await plain.controller.importList(['1 Sol Ring', '1 Tasha, Unholy Archmage', '1 Syr Konrad, the Grim'].join('\n'));
+    expect(commanderOf(plain.room()).name).toBe('Syr Konrad, the Grim');
+  });
+});
+
+describe('Rule 0 — leaving with the deck', () => {
+  const finished = async () => {
+    const table = widerTable();
+    await table.controller.setRuleZero(true);
+    await table.controller.crown(TASHA);
+    await table.controller.add(LOTUS);
+    await table.controller.add(SOL_RING);
+    await table.controller.add(card('Syr Konrad, the Grim'));
+    await table.controller.add(SWAMP);
+    await table.controller.setQty(SWAMP.id, 96);
+    return table;
+  };
+
+  it('saves a Rule 0 deck, with the commander named in the text and the count on the Deck Box line', async () => {
+    const table = await finished();
+    expect(deckCount(table.room())).toBe(100);
+    expect(deckLegality(table.room())).toMatchObject({ legal: true, lights: { legality: 'rule0' } });
+    expect(await table.controller.save()).toEqual({ ok: true, deckId: 'deck-1' });
+    const [kept] = table.log.decks;
+    expect(kept.decklistText.split('\n')[0]).toBe('1 Tasha, Unholy Archmage *CMDR*');
+    expect(kept.blurb).toMatch(/ · 2 Rule 0 cards$/);
+    expect(kept.colors).toEqual(['U', 'B']);
+  });
+
+  it('plays it now with Tasha leading, though a legend sits in the ninety-nine', async () => {
+    const table = await finished();
+    expect(await table.controller.playNow()).toEqual({ ok: true, deckId: 'deck-1' });
+    const text = table.storage.get('last_player_deck_v2');
+    expect(declaredCommanders(text)).toEqual(['Tasha, Unholy Archmage']);
+    expect(parseDecklist(text)).toHaveLength(100);
+    // Syr Konrad is a legendary creature in the list; the list's own word outranks him.
+    expect(text).toContain('1 Syr Konrad, the Grim');
+  });
+
+  it('will not save or play the same deck once Rule 0 is off', async () => {
+    const table = await finished();
+    // Put the switch off without the sweep, as a room read from an odd save might be.
+    table.store.dispatch({ type: 'room/hydrate', room: { ...table.room(), brief: { ...table.room().brief, rule0: false } } });
+    const refused = await table.controller.save();
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toBe('Tasha, Unholy Archmage cannot lead a deck.');
+    expect(await table.controller.playNow()).toMatchObject({ ok: false });
+    expect(table.log.decks).toEqual([]);
+    expect([...table.storage.keys()]).toEqual([]);
   });
 });

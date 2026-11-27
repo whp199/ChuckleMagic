@@ -5,12 +5,14 @@
 // plain function, and is pinned here against rooms built through the room's
 // own reducer and the room's own gate.
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   CANCEL_AFTER_MS, NOTICE_BEATS, QUICK_ASKS, TAKE_ALL_FROM,
   addresseeOf, feelingView, lastPlayerLineOf, lastSpokenBeat, latestLineOf, lineCardsOf, liveTextOf, lookOf, mentionOf,
   moodView, noticesOf, nudgeOf, offersOf, placeholderOf, refusalOf, rowSpansOf, ruleLabel, seatSize, sharedWhyOf, takeAllOf,
-  takeWord, thinkingWords, voiceOf, votesOf
+  takeWord, thinkingWords, voiceOf, votesOf, leaveOf, WAIVABLE_LINE
 } from '../couchModel';
+import { catalogueCard } from '../../../services/cardCatalogue';
 import { FEELINGS, MOODS } from '../../../services/hangoutTypes';
 import { act, roomReducer } from '../../../services/hangoutRoom';
 import { OPPONENTS } from '../../../services/opponents';
@@ -335,5 +337,56 @@ describe('an empty couch', () => {
     expect(nudge.role).not.toBe('land');
     expect(nudge.label).toMatch(/^Ask for [a-z]/);
     expect(nudge.line).toContain(nudge.label.replace('Ask for ', ''));
+  });
+});
+
+// 0.97.0 — Rule 0 on the couch. A guest may hold up a card the format keeps
+// out once the player has switched Rule 0 on; that is a question for the
+// player, not a refusal.
+describe('Rule 0 on the couch', () => {
+  const RULE0 = JSON.parse(readFileSync(new URL('../../../services/__tests__/fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard);
+  const TASHA = RULE0.find(card => card.name === 'Tasha, Unholy Archmage');
+  const LOTUS = RULE0.find(card => card.name === 'Black Lotus');
+  const STORM_CROW = RULE0.find(card => card.name === 'Storm Crow');
+  const switched = (room, on) => roomReducer(room, act.ruleZero({ on }));
+  const lotus = offer('r1', 'liliana', 'add', { cardId: LOTUS.id });
+  const tasha = offer('r2', 'jace', 'crown', { cardId: TASHA.id });
+  const crow = offer('r3', 'jace', 'crown', { cardId: STORM_CROW.id });
+  const ring = offer('r4', 'nissa', 'add', { cardId: SOL_RING.id });
+  const on = switched(holding(roomFor(GUESTS), [lotus, tasha, crow, ring], [LOTUS, TASHA, STORM_CROW, SOL_RING]), true);
+
+  it('an open pick in only by Rule 0 is not refused: it carries one short line, every reason in a few words', () => {
+    expect(on.brief.rule0).toBe(true);
+    expect(refusalOf(lotus, { room: on })).toBe(null);
+    expect(leaveOf(lotus, { room: on })).toBe('Rule 0 — banned in Commander. Yours to allow.');
+    expect(refusalOf(tasha, { room: on })).toBe(null);
+    expect(leaveOf(tasha, { room: on })).toBe('Rule 0 — an Arena-only card, not legal in Commander; not a card the rules let lead. Yours to allow.');
+    // A legal card held up to lead, which the rules would not let lead: the one reason.
+    expect(leaveOf(crow, { room: on })).toBe('Rule 0 — not a card the rules let lead. Yours to allow.');
+    // An ordinary pick, a cut, a rule and a settled offer have no such line.
+    expect(leaveOf(ring, { room: on })).toBe('');
+    expect(leaveOf({ ...lotus, kind: 'cut' }, { room: on })).toBe('');
+    expect(leaveOf(offer('r5', 'nissa', 'rule', { rule: { kind: 'budget', params: { total: 50 } } }), { room: on })).toBe('');
+    expect(leaveOf({ ...lotus, status: 'passed' }, { room: on })).toBe('');
+    for (const said of [leaveOf(lotus, { room: on }), leaveOf(tasha, { room: on })]) expect(said).not.toMatch(/illegal/i);
+  });
+
+  it('with the switch off the same picks have gone stale, and say Rule 0 would let them back in', () => {
+    const off = switched(on, false);
+    expect(leaveOf(lotus, { room: off })).toBe('');
+    expect(refusalOf(lotus, { room: off })).toEqual({ reason: 'Black Lotus is banned in Commander.', anyway: null, stale: true, waivable: true });
+    expect(refusalOf(tasha, { room: off })).toMatchObject({ anyway: null, stale: true, waivable: true });
+    expect(refusalOf(ring, { room: off })).toBe(null);
+    // A refused pick, and what the controller answered a take with, carry it too.
+    const refused = { ...lotus, status: 'refused', refusal: { code: 'illegal', reason: 'Black Lotus is banned in Commander.' } };
+    expect(refusalOf(refused, { room: off })).toEqual({ reason: 'Black Lotus is banned in Commander.', anyway: null, waivable: true });
+    expect(refusalOf(refused, { room: on })).toEqual({ reason: 'Black Lotus is banned in Commander.', anyway: 'plain' });
+    expect(refusalOf(lotus, { told: { reason: 'Black Lotus is banned in Commander.', overridable: false, waivable: true }, room: off }))
+      .toEqual({ reason: 'Black Lotus is banned in Commander.', anyway: null, waivable: true });
+    // A refusal Rule 0 could never lift says nothing of it.
+    const konrad = fixtureCard('Syr Konrad, the Grim');
+    const mono = roomReducer(holding(roomFor(GUESTS), [ring, offer('r6', 'nissa', 'add', { cardId: DOUBLING.id })], [SOL_RING, DOUBLING, konrad]), act.deckCrown({ cardId: konrad.id, by: 'player', source: 'player', override: true }));
+    expect(refusalOf(offer('r6', 'nissa', 'add', { cardId: DOUBLING.id }), { room: mono })).not.toHaveProperty('waivable');
+    expect(WAIVABLE_LINE).toBe('Rule 0 would let it in, if the table agrees.');
   });
 });

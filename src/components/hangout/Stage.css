@@ -139,6 +139,10 @@
 .cm-brew-find__notice { align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .cm-brew-find__barred { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 14px; }
 .cm-brew-find__more { display: flex; justify-content: center; padding-top: 22px; }
+/* The way to Rule 0, offered while it is off (0.97.0): a quiet line and one small button, under an empty answer or under the results. */
+.cm-brew-find__rule0 { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 10px; margin: 14px 0 0; text-align: center; }
+.cm-brew-find__foot { display: flex; justify-content: center; padding-top: 18px; }
+.cm-brew-find__foot .cm-brew-find__rule0 { margin: 0; max-width: 520px; }
 
 :root[data-theme="high-contrast"] .cm-brew-stage__tab[aria-selected="true"] { background: var(--button-fill); color: var(--button-text); }
 :root[data-theme="high-contrast"] .cm-brew-stage__tab[aria-selected="true"] .cm-brew-stage__count { background: var(--button-text); color: var(--button-fill); }

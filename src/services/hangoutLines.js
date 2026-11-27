@@ -1128,6 +1128,21 @@ export const NEUTRAL_LINES = voice({
   ]
 });
 
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// One plain sentence, the same in every voice, for a player who talks about
+// Rule 0 while the table does not play it. It is a fact about the app, not
+// an opinion, so no character colours it: the switch is the player's own, a
+// guest cannot throw it, and the line says where it is rather than offering
+// to. It is not a kind — no guest ever ASKS to say it — so it stands outside
+// `LINE_KINDS`, and the tests hold it to the same hand as every line.
+
+/** What any guest says when the player brings up Rule 0 and the table does not play it. */
+export const RULE_ZERO_NOTE = 'Rule 0 is your call, not mine: the switch is under + rule, in the rules menu. Until then I keep to Commander’s list.';
+
+/** The same, as a few words after a line that answered something else the player asked for. */
+export const RULE_ZERO_TAIL = 'Rule 0 is your own switch, under + rule.';
+
 // ─── Slots ──────────────────────────────────────────────────────────────────
 
 const SLOT_RE = /\{(\w+)\}/g;

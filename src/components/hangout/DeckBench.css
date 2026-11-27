@@ -129,6 +129,10 @@
 .cm-brew-bench__light[data-state="unverified"] { border-style: dashed; }
 .cm-brew-bench__light[data-state="unverified"] .cm-brew-bench__light-state { color: var(--brew-warn); }
 .cm-brew-bench__light[aria-expanded="true"] { background: var(--brew-sunk); border-color: var(--brew-line-strong); }
+/* Rule 0 (0.97.0): legal once the table agrees — neither a fault nor unknown,
+   so neither red nor dashed: a warm edge and its own word ("2 by Rule 0"). */
+.cm-brew-bench__light[data-state="rule0"] { border-color: color-mix(in srgb, var(--brew-warn) 70%, var(--brew-line)); }
+.cm-brew-bench__light[data-state="rule0"] .cm-brew-bench__light-state { color: var(--text-heading); }
 
 /* What a light, or the Background's place, opens under the head. */
 .cm-brew-bench__panel {
@@ -137,6 +141,8 @@
 }
 .cm-brew-bench__panel[data-state="bad"] { border-color: var(--brew-bad); }
 .cm-brew-bench__panel[data-state="unverified"] { border-style: dashed; }
+.cm-brew-bench__panel[data-state="rule0"] { border-color: color-mix(in srgb, var(--brew-warn) 70%, var(--brew-line)); }
+.cm-brew-bench__panel-note { margin-top: 6px; color: var(--text-secondary); }
 .cm-brew-bench__panel > ul { display: grid; gap: 5px; padding-left: 14px; list-style: disc; }
 .cm-brew-bench__panel strong { color: var(--text-heading); }
 .cm-brew-bench__picks { display: grid; gap: 4px; margin-top: 6px; padding: 0; list-style: none; }
@@ -247,6 +253,13 @@ button.cm-brew-bench__card:hover, button.cm-brew-bench__card:focus-visible { col
 .cm-brew-bench__x:hover { background: color-mix(in srgb, var(--brew-bad) 18%, transparent); color: var(--text-heading); }
 
 .cm-brew-bench__exception { padding: 0 4px 4px 24px; font-size: 0.58rem; line-height: 1.3; color: var(--brew-warn); }
+/* A card in by Rule 0 says so on its row: the table's leave, not a broken
+   rule, so it is told in the room's plain text colour, not the warning one. */
+.cm-brew-bench__exception[data-tone="rule0"] { color: var(--text-secondary); }
+/* …and under the commander (or the Background), which has no row. */
+.cm-brew-bench__leader:has(> .cm-brew-bench__rule0) { flex-direction: column; gap: 3px; }
+.cm-brew-bench__rule0 { max-width: var(--face-w, 96px); font-size: 0.56rem; line-height: 1.3; color: var(--text-secondary); }
+.cm-brew-bench__refusal > .cm-brew-bench__waive { flex: 0 1 auto; color: var(--text-soft); }
 .cm-brew-bench__roles { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 4px 8px 20px; }
 .cm-brew-bench__roles > .cm-brew-eyebrow { width: 100%; }
 .cm-brew-bench__role-pick {

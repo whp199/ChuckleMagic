@@ -29,9 +29,18 @@
 //   * THE TEXT IS A CONTRACT. `deckText` writes exactly the lines the
 //     decklist importer reads — a quantity and a front-face name — with the
 //     commander first, because the home screen takes the first card that can
-//     lead as the commander and has no other way to be told. The lines after
-//     it are in a fixed order, so the same deck saves as the same text
-//     however it was put together and the Deck Box does not collect copies.
+//     lead as the commander. The lines after it are in a fixed order, so the
+//     same deck saves as the same text however it was put together and the
+//     Deck Box does not collect copies. (0.97.0: a commander the rules would
+//     NOT have picked — a Rule 0 one — is tagged `*CMDR*`, the mark the
+//     importer reads, or the first legend in the ninety-nine would be seated
+//     in its place. No other deck's text changes by a character.)
+//   * RULE 0 IS A THIRD ANSWER (0.97.0). A deck with a banned card in it is
+//     not legal and not broken: it is legal once a table agrees. So the
+//     legality light has a state of its own for it, 'rule0', the deck may be
+//     saved and played, and what it has to ask the table for is listed
+//     (`deckLegality().rule0`, `ruleZeroAsk`). With the switch off the same
+//     cards are simply 'bad', as they always were.
 //   * THE FILLER GOES THROUGH THE GATE. `autoFill` decides what a deck is
 //     short of; whether a card may go in is `admitCard`'s to say, with the
 //     brief held against the filler as it is against a guest.
@@ -49,10 +58,11 @@ import { COLOR_ORDER, ROLES } from './hangoutTypes';
 import { frontNameOf, isBasicLand, isLand, priceOf } from './cardCatalogue';
 import { roleOf } from './cardQuery';
 import { getOpponent } from './opponents';
+import { COMMANDER_MARK } from './decklist';
 import { backgroundPair, canLeadDeck } from '../engine/commanderPermission';
 import {
   DECK_SIZE, admitCard, backgroundOf, commanderOf, copyLimit, deckCardsOf, deckCount, identityOf,
-  normalizeConstraints, spendOf, supportLevelOf, themeGoalOf
+  normalizeConstraints, outsideFormat, ruleZeroCards, ruleZeroOn, spendOf, supportLevelOf, themeGoalOf
 } from './hangoutConstraints';
 
 export { backgroundOf, commanderOf, copyLimit, deckCount };
@@ -137,22 +147,40 @@ const rolesIn = (room) => {
 
 // ─── Legality ───────────────────────────────────────────────────────────────
 
+// What a light says when two things are true of it: the worse one.
+const LIGHT_RANK = Object.freeze({ ok: 0, unverified: 1, rule0: 2, bad: 3 });
+
 /**
  * Whether the deck is a legal Commander deck, and what stands in the way:
- * `{ legal, lights, issues }`. The four lights — `size`, `singleton`,
- * `identity`, `legality` — are each 'ok', 'bad' or 'unverified'; an issue is
+ * `{ legal, lights, issues, rule0, unverified }`. The four lights — `size`,
+ * `singleton`, `identity`, `legality` — are each 'ok', 'bad' or
+ * 'unverified', and the legality light may also be 'rule0'; an issue is
  * `{ code, light, text, cardIds }`, one plain sentence under the light it
  * belongs to. A legality nobody knows is 'unverified', a warning and never a
  * refusal. `legal` means no light is bad — and the size light is bad until
  * the deck is exactly a hundred cards with a commander.
+ *
+ * RULE 0. While the brief's `rule0` is on, a card outside Commander's list
+ * and a commander the rules would not let lead are not 'bad': each is an
+ * issue with the code 'rule0', the legality light reads 'rule0' (unless
+ * something else has turned it bad), and `rule0` lists them —
+ * `[{ cardId, name, slot, code, short, text }]`, the commander first, one
+ * entry per reason (a commander can have two). `legal` is then
+ * true for a deck that is legal apart from those, which is what lets it be
+ * saved and played; a caller that means "legal by the book" asks for
+ * `legal && !rule0.length`. `unverified` is true when some light could not
+ * be checked — said apart, because a light shows one state and 'rule0'
+ * outranks 'unverified' on the one they share.
  */
 export const deckLegality = (room) => {
   const lights = { size: 'ok', singleton: 'ok', identity: 'ok', legality: 'ok' };
   const issues = [];
   const flag = (light, state, code, text, cardIds = []) => {
     issues.push({ code, light, text, cardIds });
-    if (lights[light] !== 'bad') lights[light] = state;
+    if (LIGHT_RANK[state] > LIGHT_RANK[lights[light]]) lights[light] = state;
   };
+  const waived = ruleZeroOn(room);
+  const rule0 = [];
 
   const seats = deckCardsOf(room);
   const commander = commanderOf(room);
@@ -196,7 +224,7 @@ export const deckLegality = (room) => {
     }
   }
 
-  if (commander && !canLeadDeck(commander)) {
+  if (commander && !canLeadDeck(commander) && !waived) {
     flag('legality', 'bad', 'commander', `${calledOf(commander)} cannot lead a deck.`, [commander.id]);
   }
   if (background && commander && !backgroundPair(commander, background)) {
@@ -209,13 +237,24 @@ export const deckLegality = (room) => {
       `${counted(missing.length, 'card')} in the deck ${has} no card record — take ${it} out and add ${it} again.`,
       missing.map(seat => seat.cardId));
   }
+  // In by the table's leave: said under the legality light, and listed — the
+  // commander first, and for each card the list before the lead.
+  for (const one of waived ? ruleZeroCards(room) : []) {
+    for (const note of one.notes) {
+      flag('legality', 'rule0', 'rule0', `Rule 0: ${note.reason}`, [one.cardId]);
+      rule0.push({ cardId: one.cardId, name: calledOf(one.card), slot: one.slot, code: note.code, short: note.short, text: note.reason });
+    }
+  }
   const unknown = [];
   for (const seat of seats) {
     if (!seat.card) continue;
     const legality = seat.card.legalCommander;
-    if (legality === 'banned') flag('legality', 'bad', 'illegal', `${calledOf(seat.card)} is banned in Commander.`, [seat.cardId]);
-    else if (legality === 'not_legal') flag('legality', 'bad', 'illegal', `${calledOf(seat.card)} is not legal in Commander.`, [seat.cardId]);
-    else if (legality !== 'legal' && legality !== 'restricted') unknown.push(seat);
+    const outside = outsideFormat(seat.card);
+    if (outside) {
+      if (!waived) flag('legality', 'bad', 'illegal', outside.reason, [seat.cardId]);
+    } else if (legality !== 'legal' && legality !== 'restricted') {
+      unknown.push(seat);
+    }
   }
   if (unknown.length) {
     const names = [...new Set(unknown.map(seat => calledOf(seat.card)))];
@@ -226,7 +265,41 @@ export const deckLegality = (room) => {
 
   // The size light is the one that knows about the commander and the
   // hundred, so "no light is bad" is the whole of legal.
-  return { legal: !Object.values(lights).includes('bad'), lights, issues };
+  return {
+    legal: !Object.values(lights).includes('bad'),
+    lights,
+    issues,
+    rule0,
+    unverified: issues.some(issue => issue.code === 'unverified' || (issue.code === 'identity' && lights.identity === 'unverified'))
+  };
+};
+
+/**
+ * What a Rule 0 deck has to ask its table for, as text a player can paste to
+ * the people they play with — or '' for a deck that asks for nothing. One
+ * line for the deck, one per card with the plain reason it needs the
+ * table's leave, and a closing line that says the rest is by the book only
+ * when it is.
+ */
+export const ruleZeroAsk = (room) => {
+  const legality = deckLegality(room);
+  if (!legality.rule0.length) return '';
+  // A commander can be outside the list AND not a card that may lead: one line, both reasons.
+  const byCard = new Map();
+  for (const one of legality.rule0) {
+    const held = byCard.get(one.cardId) || { name: one.name, slot: one.slot, texts: [] };
+    held.texts.push(one.short);
+    byCard.set(one.cardId, held);
+  }
+  const lines = [`Rule 0 ask — ${deckNameOf(room)}`];
+  for (const { name, slot, texts } of byCard.values()) {
+    lines.push(`${slot === 'commander' ? 'Commander: ' : slot === 'background' ? 'Background: ' : ''}${name} — ${texts.join('; ')}.`);
+  }
+  const clean = Object.entries(legality.lights).every(([light, state]) => state === 'ok' || (light === 'legality' && state === 'rule0'));
+  lines.push(clean
+    ? `Everything else is a legal ${DECK_SIZE}-card Commander deck.`
+    : 'The rest of the deck is not finished or not checked yet.');
+  return lines.join('\n');
 };
 
 // ─── What the deck is made of ───────────────────────────────────────────────
@@ -446,9 +519,16 @@ const byName = ([a], [b]) => {
  * commander on line 1, a Background on line 2, then `N <front-face name>` for
  * everything else — spells A to Z, then lands A to Z. No headers, no set
  * codes; a two-faced or split card is its front name.
+ *
+ * A commander the rules would not let lead (a Rule 0 one) carries the
+ * importer's `*CMDR*` tag: the importer takes the first card that CAN lead,
+ * and without the tag that is some legend of the ninety-nine. Every other
+ * deck's text is what it always was.
  */
 export const deckText = (room) => {
-  const lines = [commanderOf(room), backgroundOf(room)].filter(Boolean).map(card => `1 ${calledOf(card)}`);
+  const commander = commanderOf(room);
+  const lines = [commander, backgroundOf(room)].filter(Boolean).map(card => `1 ${calledOf(card)}`);
+  if (commander && !canLeadDeck(commander)) lines[0] = `${lines[0]} ${COMMANDER_MARK}`;
   const spells = new Map();
   const lands = new Map();
   for (const seat of deckCardsOf(room)) {
@@ -524,6 +604,9 @@ export const deckBlurb = (room, stats) => {
   const held = new Set(deckCardsOf(room).map(seat => seat.cardId));
   const exceptions = listOf(room?.brief?.exceptions).filter(exception => held.has(exception?.cardId)).length;
   if (exceptions) parts.push(counted(exceptions, 'exception'));
+  // Said of the deck, not of the switch: a Rule 0 night that used none of it built an ordinary deck.
+  const byLeave = ruleZeroOn(room) ? ruleZeroCards(room).length : 0;
+  if (byLeave) parts.push(counted(byLeave, 'Rule 0 card'));
   return parts.join(' · ');
 };
 

@@ -249,6 +249,70 @@ export const exceptionsOf = (room) => {
   };
 };
 
+// ─── Rule 0 ─────────────────────────────────────────────────────────────────
+//
+// (0.97.0) Rule 0 is the TABLE's word, not the brief's: a switch that loosens
+// the format for the player's own friends, never a rule a guest proposes or
+// a deal hands out. So it is not a preset and not a family — the menu's
+// families stay the three a brief is dealt in — and nothing here counts its
+// cards as exceptions: a card in by Rule 0 broke no rule of the night, it
+// stepped outside the format with the table's leave.
+
+/** What the switch in the "+ rule" menu says it does, in one plain sentence. */
+export const RULE_ZERO_LINE = 'Cards Commander does not allow — banned, Arena-only, from a novelty set — may join, and any card but a land may lead. '
+  + 'Your table has to agree to them; colour identity, one copy of a card and a hundred cards still hold.';
+
+const cardsWord = (n) => `${n} card${n === 1 ? '' : 's'}`;
+
+/**
+ * Rule 0 as the header draws it, from `brew.rule0` (`{ on, count, cards, ask
+ * }`): `{ on, count, label, title, cards, ask, offLine }`. `label` is the
+ * tag's text — "Rule 0", or "Rule 0 · 2" once cards are in by it; each card
+ * is `{ cardId, name, slot, line }` with its reasons in a few words; `offLine`
+ * says beforehand what switching it off will do ('' when it moves nothing),
+ * because the cards step out the moment it goes off.
+ */
+export const ruleZeroView = (rule0) => {
+  const on = rule0?.on === true;
+  const cards = (on ? listOf(rule0?.cards) : []).filter(isObject).map(card => ({
+    cardId: card.cardId,
+    name: typeof card.name === 'string' && card.name ? card.name : 'A card',
+    slot: card.slot === 'commander' || card.slot === 'background' ? card.slot : 'main',
+    line: listOf(card.shorts).filter(Boolean).join('; ')
+  }));
+  const count = cards.length;
+  return {
+    on,
+    count,
+    label: count ? `Rule 0 · ${count}` : 'Rule 0',
+    title: count
+      ? `The table plays Rule 0: ${cardsWord(count)} ${count === 1 ? 'is' : 'are'} in by its leave.`
+      : 'The table plays Rule 0. Nothing in the deck needs it yet.',
+    cards,
+    ask: on && typeof rule0?.ask === 'string' ? rule0.ask : '',
+    offLine: count ? `${cardsWord(count)} will step out to the Maybe board.` : ''
+  };
+};
+
+/** Where a Rule 0 card sits, in a word for the list: the commander and the Background are named, the ninety-nine are not. */
+export const seatWord = (slot) => (slot === 'commander' ? 'Commander' : slot === 'background' ? 'Background' : '');
+
+/**
+ * Text onto the clipboard, as the app already does it
+ * (`navigator.clipboard.writeText`). Resolves true when it landed and false
+ * when there is no clipboard to reach or it refused — never a throw, so a
+ * window without one (a test, a locked-down browser) only says "could not".
+ * `clipboard` is handed in by a test; the app passes nothing.
+ */
+export const copyText = (text, clipboard = globalThis.navigator?.clipboard) => {
+  if (typeof text !== 'string' || !text || typeof clipboard?.writeText !== 'function') return Promise.resolve(false);
+  try {
+    return Promise.resolve(clipboard.writeText(text)).then(() => true, () => false);
+  } catch {
+    return Promise.resolve(false);
+  }
+};
+
 // ─── Whether it can be built ────────────────────────────────────────────────
 
 /**

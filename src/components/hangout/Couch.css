@@ -152,6 +152,10 @@
 .cm-brew-held__no { margin: 0; font-size: 0.68rem; line-height: 1.4; color: var(--text-soft); overflow-wrap: anywhere; }
 .cm-brew-held__no strong { color: var(--brew-bad); font-weight: 800; }
 .cm-brew-held[data-refused="true"] .cm-brew-held__acts { padding-top: 3px; }
+/* A pick in only by Rule 0 (0.97.0): not refused, so nothing struck through and no danger colour —
+   a short line marked with the warm tone, in the text colour the rest of the strip reads in. */
+.cm-brew-held__leave { margin: 0; padding-left: 6px; border-left: 2px solid var(--brew-warn); font-size: 0.66rem; line-height: 1.35; color: var(--text-secondary); overflow-wrap: anywhere; }
+.cm-brew-held__waivable { color: var(--text-secondary); }
 
 /* A rule or a name: a chip, the reason, the two answers. */
 .cm-brew-held--chip { display: flex; flex-direction: column; gap: 5px; }

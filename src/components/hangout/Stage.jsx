@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Crown, Layers, MessagesSquare, PackageOpen, Search, Telescope } from 'lucide-react';
 import { SEARCH_FORM, useCardActions } from './cardActions';
+import { ruleZeroOn } from '../../services/hangoutConstraints';
 import GuestDot from './GuestDot';
 import PackStage from './PackStage';
 import { turnedCards } from './packRevealModel';
@@ -36,7 +37,10 @@ import './Stage.css';
 //     fetched), and a door on another tab can start it — so the wait lives
 //     here, above the tabs, and survives a change of tab.
 //   * THE ANY-CARD FORM. "Find a commander yourself" is a door on one tab
-//     that switches a toggle on another.
+//     that switches a toggle on another. Its "Outside the format" chip is
+//     Rule 0's (0.97.0), and is let go of when the switch goes off — while
+//     drawing, as the tab is, so it is not found pressed when Rule 0 next
+//     comes on.
 //
 // The four views stay mounted and draw nothing while they are not showing: a
 // search the player ran is still there when they come back from the pool.
@@ -66,7 +70,15 @@ const namesOf = (people) => {
 
 // The empty table before a commander: three ways to find one, none of them
 // the "main" one. Each is a whole button.
-function Doors({ guests, sealing, onLegends, onAsk, onFind }) {
+// Under Rule 0 (0.97.0) any card may lead by the table's leave, and the third
+// door says so: the search it opens looks at planeswalkers too, and any other
+// card can be crowned from an ordinary search.
+const FIND_LINE = Object.freeze({
+  off: 'Search every card that can lead a deck. The whole game is on the table.',
+  on: 'Rule 0 is on: any card but a land can lead, if the table agrees. Search the legends and planeswalkers of the whole game, or crown any card you find.'
+});
+
+function Doors({ guests, sealing, rule0 = false, onLegends, onAsk, onFind }) {
   return (
     <div className="cm-brew-ways cm-brew-rise" data-cm-brew-doors>
       <div className="cm-brew-ways__head">
@@ -92,7 +104,7 @@ function Doors({ guests, sealing, onLegends, onAsk, onFind }) {
         <button type="button" className="cm-brew-way" data-cm-brew-door="find" onClick={onFind}>
           <span className="cm-brew-way__art" data-art="find" aria-hidden="true"><Telescope size={32} /></span>
           <span className="cm-brew-way__name">Find a commander yourself</span>
-          <span className="cm-brew-way__line">Search every card that can lead a deck. The whole game is on the table.</span>
+          <span className="cm-brew-way__line">{rule0 ? FIND_LINE.on : FIND_LINE.off}</span>
         </button>
       </div>
     </div>
@@ -111,19 +123,28 @@ export default function Stage({ brew }) {
 
   const [memo, setMemo] = useState(() => ({ tab: firstTab(room), spreadId, packCount, crowned }));
   const [form, setForm] = useState(SEARCH_FORM);
+  const rule0 = ruleZeroOn(room);
+  const [formRule0, setFormRule0] = useState(rule0);
   // A pack being sealed, or the one that could not be: { kind, by, label, setCode, percent } / { …, error }.
   const [desk, setDesk] = useState({ sealing: null, failure: null });
 
   // The tab, worked out while drawing. What the player chose stands until the
   // table has something newer on it than when they chose.
   let tab = memo.tab;
+  let nextForm = form;
   if (spreadId !== memo.spreadId || packCount !== memo.packCount || crowned !== memo.crowned) {
     if (packCount > memo.packCount) tab = 'packs';
     else if (spreadId && spreadId !== memo.spreadId && room.spread.source !== 'pack') tab = 'spread';
     setMemo({ tab, spreadId, packCount, crowned });
     // The search for a leader is over the moment one is crowned.
-    if (crowned && !memo.crowned && form.commander) setForm({ ...form, commander: false });
+    if (crowned && !memo.crowned && form.commander) nextForm = { ...nextForm, commander: false };
   }
+  // Rule 0 switched off: "Outside the format" is not a question any more.
+  if (rule0 !== formRule0) {
+    setFormRule0(rule0);
+    if (!rule0 && nextForm.outside) nextForm = { ...nextForm, outside: false };
+  }
+  if (nextForm !== form) setForm(nextForm);
 
   // A pack opened from anywhere gets the wide table: it is a moment.
   const packsSeen = useRef(packCount);
@@ -158,6 +179,7 @@ export default function Stage({ brew }) {
     <Doors
       guests={guests}
       sealing={Boolean(desk.sealing)}
+      rule0={rule0}
       onLegends={() => openPack({ kind: 'legends', label: 'Legends pack' })}
       onAsk={() => { controller.ask(''); pick('spread'); }}
       onFind={() => { setForm({ ...form, commander: true, within: true }); pick('search'); }}

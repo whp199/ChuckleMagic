@@ -316,3 +316,62 @@ describe('the shell keeps the room’s ground rules', () => {
     }
   });
 });
+
+describe('Rule 0 is the player’s switch, and the shell keeps it that way (0.97.0)', () => {
+  const BAR = code(read('../BriefBar.jsx'));
+  const LOBBY = code(read('../Lobby.jsx'));
+
+  it('the menu’s switch and the tag’s way off call the controller, and nothing else sets it', () => {
+    expect(BAR).toContain('onClick={() => brew.controller.setRuleZero(!on)}');
+    // The tag goes when the switch does, so focus is sent to the "+ rule" button, which stays.
+    expect(BAR).toContain('brew.controller.setRuleZero(false).then(() => onClose(\'menu\'));');
+    expect(count(BAR, 'setRuleZero(')).toBe(2);
+    // It is not a rule of the brief: no setRule, no preset hook, no rule hook on it.
+    const section = BAR.slice(BAR.indexOf('export function RuleZeroSwitch'), BAR.indexOf('export function RuleZeroPop'));
+    expect(section).not.toMatch(/setRule\(|data-cm-brew-rule-preset|data-cm-brew-rule=/);
+    // Opened only while it is on: switched off, the tag and its popover are gone together.
+    expect(BAR).toContain("{open?.what === 'rule0' && rule0.on ? (");
+  });
+
+  it('never drops keyboard focus on the page when the chip a popover hung from is gone', () => {
+    // Removing a rule and switching Rule 0 off both take their own trigger off the page.
+    expect(BAR).toContain('(chip && chip.isConnected ? chip : adder.current)?.focus();');
+    expect(BAR).toContain("const chip = back === 'menu' ? null : trigger.current;");
+    expect(BAR).toContain('ref={adder}');
+    expect(BAR).toContain("onClick={() => { controller.removeRule(chip.kind); onClose('menu'); }}");
+  });
+
+  it('says how many cards will step out before EITHER way of switching it off', () => {
+    const section = BAR.slice(BAR.indexOf('export function RuleZeroSwitch'), BAR.indexOf('export function RuleZeroPop'));
+    expect(section).toContain("const offLine = on ? ruleZeroView(brew.rule0).offLine : '';");
+    expect(section).toContain('data-cm-brew-rule0-warning=""');
+    const panel = BAR.slice(BAR.indexOf('export function RuleZeroPop'), BAR.indexOf('export default function BriefBar'));
+    expect(panel).toContain('{view.offLine ? <p className="cm-brew-quiet">{view.offLine}</p> : null}');
+  });
+
+  it('copies through one helper that fails soft, and asks nothing through a browser dialog', () => {
+    expect(BAR).toContain('copyText(ask).then(landed => setDone({ ask, landed }));');
+    // "Copied" is about ONE ask: a deck that changes under the open panel does not keep saying it.
+    expect(BAR).toContain('const copied = done && done.ask === view.ask ? (done.landed ? \'yes\' : \'no\') : null;');
+    // No clipboard to reach: the text is shown, to be copied by hand.
+    expect(BAR).toContain('{copied === \'no\' ? <pre className="cm-brew-rulepop__ask" data-cm-brew-rule0-ask-text="">{view.ask}</pre> : null}');
+    expect(BAR).not.toMatch(/navigator\.clipboard/);
+    const model = code(read('../briefModel.js'));
+    expect(model).toContain('export const copyText = (text, clipboard = globalThis.navigator?.clipboard) =>');
+  });
+
+  it('the screen watches the switch with the rules, so switching it off is told', () => {
+    expect(SCREEN).toContain('const { constraints, rule0 } = room.brief;');
+    expect(SCREEN).toContain('const standing = useMemo(() => ({ deck, maybe, brief: { constraints, rule0 } }), [deck, maybe, constraints, rule0]);');
+  });
+
+  it('the list door opens the room with the switch the player chose, and the lobby rolls no dice in a render', () => {
+    expect(LOBBY).toContain('const newRoom = (guests, rule0 = false) => mintRoom({ guests, now: Date.now(), roll: Math.random(), rule0 });');
+    expect(LOBBY).toContain("onBring(text, { rule0 })");
+    expect(LOBBY).toContain("onEnter({ room: newRoom(guests, rule0 === true), entry: 'list', listText: text });");
+    // The other doors open as they always did: Rule 0 off.
+    expect(LOBBY).toContain("onEnter({ room: newRoom(guests), entry, listText: '' });");
+    expect(LOBBY).toContain('roomCardOf(summary, { now: saved.at, rule0: room?.brief?.rule0 === true })');
+    expect(LOBBY).toContain('data-cm-brew-saved-rule0=""');
+  });
+});

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  Check, ChevronDown, ChevronsLeft, CircleHelp, Crown, MessageCircle, Minus, Pencil, Plus, Sparkles, Tag, Undo2, Wand2, X
+  Check, ChevronDown, ChevronsLeft, CircleHelp, Crown, Handshake, MessageCircle, Minus, Pencil, Plus, Sparkles, Tag, Undo2, Wand2, X
 } from 'lucide-react';
 import CardHover from '../CardHover';
 import { ManaText } from '../CardActionMenu';
@@ -10,8 +10,8 @@ import { ROLES } from '../../services/hangoutTypes';
 import { backgroundOf, commanderOf, identityOf } from '../../services/hangoutConstraints';
 import { deckNameOf, largestGap } from '../../services/deckRules';
 import {
-  FULL_DECK, ROLE_WORDS, backgroundChoices, basicsReport, benchRows, countLine, curveBars, engineParts, fillReport,
-  freshLine, groupRows, lightsOf, maybeRows, priceLine, roleLabels
+  FULL_DECK, ROLE_WORDS, RULE_ZERO_NOTE, backgroundChoices, basicsReport, benchRows, countLine, curveBars, engineParts, fillReport,
+  freshLine, groupRows, leaderNotes, lightsOf, maybeRows, priceLine, roleLabels
 } from './deckBenchModel';
 import './brew.css';
 import './DeckBench.css';
@@ -42,8 +42,18 @@ import './DeckBench.css';
 //
 // Nothing here is said by colour alone, and no card picture is touched: the
 // commander is a CardFace, every name in the list is a hover source.
+//
+// RULE 0 (0.97.0) is drawn as what it is — the table's leave, not a fault.
+// The legality light has a state and an icon of its own for it (a handshake:
+// the table agreed), a card in by it says so on its row or under the
+// commander, and where the gate refuses a card that Rule 0 WOULD let in, the
+// refusal says so and offers the switch — the one way a list-imported
+// commander the rules would not let lead gets back to the command zone is the
+// Maybe board's Lead, once Rule 0 is on.
 
-const LIGHT_ICONS = { ok: Check, bad: X, unverified: CircleHelp };
+// A state with no icon of its own is drawn as unknown — never a crash.
+const LIGHT_ICONS = { ok: Check, bad: X, unverified: CircleHelp, rule0: Handshake };
+const iconOf = (state) => LIGHT_ICONS[state] || CircleHelp;
 
 const pipsOf = (identity) => (identity === null ? '' : identity.length ? identity.map(colour => `{${colour}}`).join('') : '{C}');
 
@@ -157,6 +167,7 @@ function Leaders({ brew, choices, pickingBackground, onToggleBackground }) {
   const { room, controller } = brew;
   const commander = commanderOf(room);
   const background = backgroundOf(room);
+  const byLeave = leaderNotes(room);
 
   if (!commander) {
     return (
@@ -169,6 +180,7 @@ function Leaders({ brew, choices, pickingBackground, onToggleBackground }) {
     <div className="cm-brew-bench__leaders" data-cm-brew-commander={commander.name} data-pair={background || choices ? 'true' : undefined}>
       <div className="cm-brew-bench__leader">
         <CardFace card={commander} facts={false} />
+        {byLeave.commander ? <p className="cm-brew-bench__rule0" data-cm-brew-rule0-seat="commander">{byLeave.commander}</p> : null}
         <button
           type="button"
           className="cm-brew-bench__unseat"
@@ -182,6 +194,7 @@ function Leaders({ brew, choices, pickingBackground, onToggleBackground }) {
       {background ? (
         <div className="cm-brew-bench__leader cm-brew-bench__leader--second">
           <CardFace card={background} facts={false} />
+          {byLeave.background ? <p className="cm-brew-bench__rule0" data-cm-brew-rule0-seat="background">{byLeave.background}</p> : null}
           <button
             type="button"
             className="cm-brew-bench__unseat"
@@ -216,7 +229,7 @@ function BackgroundPanel({ brew, choices, onDone }) {
   const stand = (card, override = false) => {
     controller.background(card.id, { override }).then(result => {
       if (result.ok) onDone();
-      else setRefused({ cardId: card.id, reason: result.refusal?.reason || result.error || 'That did not work just now.', overridable: result.refusal?.overridable === true });
+      else setRefused(noteOf(card.id, result));
     });
   };
 
@@ -236,6 +249,7 @@ function BackgroundPanel({ brew, choices, onDone }) {
                   <span className="cm-brew-bench__refusal" role="status">
                     {refused.reason}
                     {refused.overridable ? <button type="button" className="cm-brew-btn cm-brew-btn--small" onClick={() => stand(card, true)}>Stand anyway</button> : null}
+                    {refused.waivable ? <RuleZeroOffer brew={brew} onDone={() => setRefused(null)} /> : null}
                   </span>
                 ) : null}
               </li>
@@ -297,7 +311,7 @@ function Lights({ lights, open, onToggle }) {
     <>
       <div className="cm-brew-bench__lights" role="group" aria-label="Is it a legal Commander deck?">
         {lights.map(light => {
-          const Icon = LIGHT_ICONS[light.state];
+          const Icon = iconOf(light.state);
           return (
             <button
               key={light.key}
@@ -320,6 +334,7 @@ function Lights({ lights, open, onToggle }) {
           {shown.issues.length
             ? <ul>{shown.issues.map(text => <li key={text}>{text}</li>)}</ul>
             : <p>{shown.state === 'ok' ? shown.clear : 'Nothing could be checked here yet.'}</p>}
+          {shown.state === 'rule0' ? <p className="cm-brew-bench__panel-note">{RULE_ZERO_NOTE}</p> : null}
         </div>
       ) : null}
     </>
@@ -408,11 +423,43 @@ function Skeleton({ brew, asked, onAsk }) {
 
 // ─── The list ───────────────────────────────────────────────────────────────
 
-function Refusal({ note, onAnyway, anywayLabel = 'Add anyway', onDismiss }) {
+// What a refusal is kept as, from a controller's answer: the gate's
+// sentence, whether the player may waive it ("anyway"), and (0.97.0)
+// whether Rule 0 would let the card in.
+const noteOf = (cardId, result, more = {}) => ({
+  cardId,
+  ...more,
+  reason: result.refusal?.reason || result.error || 'That did not work just now.',
+  overridable: result.refusal?.overridable === true,
+  waivable: result.refusal?.waivable === true
+});
+
+// The way in that Rule 0 would give (0.97.0): said, and offered, beside a
+// refusal it would lift. The switch is the player's — and the card is not
+// added behind their back: they press Add again once the table has agreed.
+function RuleZeroOffer({ brew, onDone }) {
+  return (
+    <>
+      <span className="cm-brew-bench__waive">Rule 0 would let it in.</span>
+      <button
+        type="button"
+        className="cm-brew-btn cm-brew-btn--small"
+        data-cm-brew-rule0-offer=""
+        title="Cards Commander does not allow may join, if your table agrees"
+        onClick={() => brew.controller.setRuleZero(true).then(onDone)}
+      >
+        <Handshake size={11} aria-hidden="true" />Switch on Rule 0
+      </button>
+    </>
+  );
+}
+
+function Refusal({ brew, note, onAnyway, anywayLabel = 'Add anyway', onDismiss }) {
   return (
     <p ref={reveal} className="cm-brew-bench__refusal" role="status">
       <span>{note.reason}</span>
       {note.overridable ? <button type="button" className="cm-brew-btn cm-brew-btn--small" onClick={onAnyway}>{anywayLabel}</button> : null}
+      {note.waivable ? <RuleZeroOffer brew={brew} onDone={onDismiss} /> : null}
       <button type="button" className="cm-brew-bench__x" onClick={onDismiss} aria-label="Dismiss"><X size={11} aria-hidden="true" /></button>
     </p>
   );
@@ -425,7 +472,7 @@ function DeckRow({ row, brew, labels, compact, menuOpen, onMenu, note, onNote })
   const setQty = (qty, override = false) => {
     controller.setQty(row.cardId, qty, { override }).then(result => {
       if (result.ok || !result.refusal) onNote(null);
-      else onNote({ cardId: row.cardId, qty, reason: result.refusal.reason, overridable: result.refusal.overridable === true });
+      else onNote(noteOf(row.cardId, result, { qty }));
     });
   };
 
@@ -470,6 +517,7 @@ function DeckRow({ row, brew, labels, compact, menuOpen, onMenu, note, onNote })
       </div>
 
       {row.exception ? <p className="cm-brew-bench__exception">{row.exception}</p> : null}
+      {row.rule0 ? <p className="cm-brew-bench__exception" data-tone="rule0" data-cm-brew-rule0-row={row.cardId}>{row.rule0}</p> : null}
 
       {menuOpen ? (
         <div
@@ -504,7 +552,7 @@ function DeckRow({ row, brew, labels, compact, menuOpen, onMenu, note, onNote })
       ) : null}
 
       {note ? (
-        <Refusal note={note} onAnyway={() => setQty(note.qty, true)} onDismiss={() => onNote(null)} />
+        <Refusal brew={brew} note={note} onAnyway={() => setQty(note.qty, true)} onDismiss={() => onNote(null)} />
       ) : null}
     </li>
   );
@@ -569,10 +617,12 @@ function MaybeBoard({ brew }) {
   const rows = useMemo(() => maybeRows(room), [room]);
   if (rows.length === 0) return null;
 
-  const add = (cardId, override = false) => {
-    controller.add(cardId, { override }).then(result => {
+  // `how` is which call the note's "anyway" repeats: an Add, or a Lead.
+  const run = (how, cardId, override = false) => {
+    const call = how === 'lead' ? controller.crown : controller.add;
+    call(cardId, { override }).then(result => {
       if (result.ok) setNote(null);
-      else setNote({ cardId, reason: result.refusal?.reason || result.error || 'That did not work just now.', overridable: result.refusal?.overridable === true });
+      else setNote(noteOf(cardId, result, { how }));
     });
   };
 
@@ -587,12 +637,30 @@ function MaybeBoard({ brew }) {
                 ? <CardHover as="button" type="button" card={row.card} className="cm-brew-bench__card">{row.name}</CardHover>
                 : <span className="cm-brew-bench__card">{row.name}</span>}
               <span className="cm-brew-bench__price" data-quiet={row.price === '$?' || row.price === 'free' ? 'true' : undefined}>{row.price}</span>
-              <button type="button" className="cm-brew-btn cm-brew-btn--small" onClick={() => add(row.cardId)} aria-label={`Add ${row.name} to the deck`}>Add</button>
+              {row.lead ? (
+                <button
+                  type="button"
+                  className="cm-brew-btn cm-brew-btn--small"
+                  data-cm-brew-maybe-lead={row.cardId}
+                  onClick={() => run('lead', row.cardId)}
+                  aria-label={`Lead the deck with ${row.name}`}
+                  title="Crown it: nobody leads the deck yet"
+                >
+                  <Crown size={11} aria-hidden="true" />Lead
+                </button>
+              ) : null}
+              <button type="button" className="cm-brew-btn cm-brew-btn--small" onClick={() => run('add', row.cardId)} aria-label={`Add ${row.name} to the deck`}>Add</button>
               <button type="button" className="cm-brew-btn cm-brew-btn--small cm-brew-btn--ghost" onClick={() => controller.unbench(row.cardId)} aria-label={`Drop ${row.name} from the Maybe board`}>Drop</button>
             </div>
             {row.reason ? <p className="cm-brew-bench__reason">{row.reason}</p> : null}
             {note?.cardId === row.cardId ? (
-              <Refusal note={note} onAnyway={() => add(row.cardId, true)} onDismiss={() => setNote(null)} />
+              <Refusal
+                brew={brew}
+                note={note}
+                anywayLabel={note.how === 'lead' ? 'Lead anyway' : 'Add anyway'}
+                onAnyway={() => run(note.how, row.cardId, true)}
+                onDismiss={() => setNote(null)}
+              />
             ) : null}
           </li>
         ))}

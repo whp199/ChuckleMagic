@@ -1,0 +1,320 @@
+{
+ "note": "Real Scryfall card objects, slimmed like the shared Brew Night pool (no images, no artist), for Rule 0: cards the Commander format keeps out and one it lets in but will not let lead. An Arena-only planeswalker with no commander line (the card the feature was asked for), a novelty-set planeswalker, two banned cards (one a legendary creature that CAN lead), a non-legendary creature, a legendary land, and two things no deck holds whatever a table agrees — a token and a scheme.",
+ "cards": [
+  {
+   "id": "aa61e5c9-17da-4e75-9a69-a6d520d32646",
+   "oracle_id": "33ad9da4-35d0-467f-be3b-abb77c00c3d3",
+   "name": "Tasha, Unholy Archmage",
+   "layout": "normal",
+   "mana_cost": "{2}{U}{B}",
+   "cmc": 4.0,
+   "type_line": "Legendary Planeswalker — Tasha",
+   "oracle_text": "+1: Until your next turn, whenever a creature attacks you or Tasha, Unholy Archmage, put a -1/-1 counter on that creature.\n−2: Target opponent puts a creature card of their choice from their graveyard onto the battlefield under your control. That creature gains ward {2}.\n−6: Target opponent reveals cards from the top of their library until they reveal three creature cards. Put those cards onto the battlefield under your control. That player puts the rest into their graveyard.",
+   "colors": [
+    "B",
+    "U"
+   ],
+   "color_identity": [
+    "B",
+    "U"
+   ],
+   "keywords": [],
+   "rarity": "mythic",
+   "set": "hbg",
+   "set_name": "Alchemy Horizons: Baldur's Gate",
+   "set_type": "alchemy",
+   "collector_number": "75",
+   "released_at": "2022-07-07",
+   "reprint": false,
+   "scryfall_uri": "https://scryfall.com/card/hbg/75/tasha-unholy-archmage?utm_source=api",
+   "prices": {
+    "usd": null,
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "not_legal"
+   },
+   "loyalty": "4",
+   "games": [
+    "arena"
+   ],
+   "digital": true,
+   "border_color": "black"
+  },
+  {
+   "id": "7e41ecd9-8875-4765-a9a9-372f948b5ad7",
+   "oracle_id": "c33af24f-3371-4af9-af33-940078d3cef2",
+   "name": "B.O.B. (Bevy of Beebles)",
+   "layout": "normal",
+   "mana_cost": "{3}{U}{U}",
+   "cmc": 5.0,
+   "type_line": "Legendary Planeswalker — B.O.B.",
+   "oracle_text": "As B.O.B. enters, create four 1/1 blue Beeble creature tokens.\nThe number of loyalty counters on B.O.B. is equal to the number of Beebles you control. (Create or sacrifice Beebles whenever B.O.B. gains or loses loyalty.)\n+1: Up to X target Beebles can't be blocked this turn, where X is the number of cards in your hand.\n−1: Draw a card.",
+   "colors": [
+    "U"
+   ],
+   "color_identity": [
+    "U"
+   ],
+   "keywords": [],
+   "rarity": "mythic",
+   "set": "und",
+   "set_name": "Unsanctioned",
+   "set_type": "funny",
+   "collector_number": "18",
+   "released_at": "2020-02-29",
+   "reprint": false,
+   "scryfall_uri": "https://scryfall.com/card/und/18/bob-(bevy-of-beebles)?utm_source=api",
+   "prices": {
+    "usd": "0.37",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "not_legal"
+   },
+   "loyalty": "*",
+   "games": [
+    "paper"
+   ],
+   "digital": false,
+   "border_color": "silver"
+  },
+  {
+   "id": "bd8fa327-dd41-4737-8f19-2cf5eb1f7cdd",
+   "oracle_id": "5089ec1a-f881-4d55-af14-5d996171203b",
+   "name": "Black Lotus",
+   "layout": "normal",
+   "mana_cost": "{0}",
+   "cmc": 0.0,
+   "type_line": "Artifact",
+   "oracle_text": "{T}, Sacrifice this artifact: Add three mana of any one color.",
+   "colors": [],
+   "color_identity": [],
+   "keywords": [],
+   "rarity": "bonus",
+   "set": "vma",
+   "set_name": "Vintage Masters",
+   "set_type": "masters",
+   "collector_number": "4",
+   "released_at": "2014-06-16",
+   "reprint": true,
+   "scryfall_uri": "https://scryfall.com/card/vma/4/black-lotus?utm_source=api",
+   "prices": {
+    "usd": null,
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "banned"
+   },
+   "games": [
+    "mtgo"
+   ],
+   "digital": true,
+   "border_color": "black"
+  },
+  {
+   "id": "4069e510-f3f3-4668-9f13-3546fa9bc7c3",
+   "oracle_id": "f759d112-76db-4091-a22b-b9f19ab6fa5f",
+   "name": "Griselbrand",
+   "layout": "normal",
+   "mana_cost": "{4}{B}{B}{B}{B}",
+   "cmc": 8.0,
+   "type_line": "Legendary Creature — Demon",
+   "oracle_text": "Flying, lifelink\nPay 7 life: Draw seven cards.",
+   "colors": [
+    "B"
+   ],
+   "color_identity": [
+    "B"
+   ],
+   "keywords": [
+    "Flying",
+    "Lifelink"
+   ],
+   "rarity": "mythic",
+   "set": "inr",
+   "set_name": "Innistrad Remastered",
+   "set_type": "masters",
+   "collector_number": "115",
+   "released_at": "2025-01-24",
+   "reprint": true,
+   "scryfall_uri": "https://scryfall.com/card/inr/115/griselbrand?utm_source=api",
+   "prices": {
+    "usd": "7.22",
+    "usd_foil": "8.71",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "banned"
+   },
+   "power": "7",
+   "toughness": "7",
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "digital": false,
+   "border_color": "black"
+  },
+  {
+   "id": "036ef8c9-72ac-46ce-af07-83b79d736538",
+   "oracle_id": "000d5588-5a4c-434e-988d-396632ade42c",
+   "name": "Storm Crow",
+   "layout": "normal",
+   "mana_cost": "{1}{U}",
+   "cmc": 2.0,
+   "type_line": "Creature — Bird",
+   "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)",
+   "colors": [
+    "U"
+   ],
+   "color_identity": [
+    "U"
+   ],
+   "keywords": [
+    "Flying"
+   ],
+   "rarity": "common",
+   "set": "9ed",
+   "set_name": "Ninth Edition",
+   "set_type": "core",
+   "collector_number": "100",
+   "released_at": "2005-07-29",
+   "reprint": true,
+   "scryfall_uri": "https://scryfall.com/card/9ed/100/storm-crow?utm_source=api",
+   "prices": {
+    "usd": "0.12",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   },
+   "power": "1",
+   "toughness": "2",
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "digital": false,
+   "border_color": "white",
+   "edhrec_rank": 21546
+  },
+  {
+   "id": "9e1a9e38-6ffc-490f-b0be-23ba4e8204c6",
+   "oracle_id": "db6174d7-211d-4817-b8e4-8384594c83f9",
+   "name": "Urborg, Tomb of Yawgmoth",
+   "layout": "normal",
+   "mana_cost": "",
+   "cmc": 0.0,
+   "type_line": "Legendary Land",
+   "oracle_text": "Each land is a Swamp in addition to its other land types.",
+   "colors": [],
+   "color_identity": [],
+   "keywords": [],
+   "rarity": "rare",
+   "set": "tsr",
+   "set_name": "Time Spiral Remastered",
+   "set_type": "masters",
+   "collector_number": "287",
+   "released_at": "2021-03-19",
+   "reprint": true,
+   "scryfall_uri": "https://scryfall.com/card/tsr/287/urborg-tomb-of-yawgmoth?utm_source=api",
+   "prices": {
+    "usd": "52.87",
+    "usd_foil": "88.61",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   },
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "digital": false,
+   "border_color": "black",
+   "edhrec_rank": 76
+  },
+  {
+   "id": "6ef58164-4155-4e5b-8c16-f16f2ab65baa",
+   "oracle_id": "86aef5a2-e975-4f35-8fd1-b1de187319e6",
+   "name": "Fanatic of Rhonas",
+   "layout": "token",
+   "mana_cost": "",
+   "cmc": 0.0,
+   "type_line": "Token Creature — Zombie Snake Druid",
+   "oracle_text": "{T}: Add {G}.\nFerocious — {T}: Add {G}{G}{G}{G}. Activate only if you control a creature with power 4 or greater.",
+   "colors": [
+    "B"
+   ],
+   "color_identity": [
+    "B",
+    "G"
+   ],
+   "keywords": [
+    "Ferocious"
+   ],
+   "rarity": "common",
+   "set": "tmh3",
+   "set_name": "Modern Horizons 3 Tokens",
+   "set_type": "token",
+   "collector_number": "15",
+   "released_at": "2024-06-14",
+   "reprint": false,
+   "scryfall_uri": "https://scryfall.com/card/tmh3/15/fanatic-of-rhonas?utm_source=api",
+   "prices": {
+    "usd": "3.99",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "not_legal"
+   },
+   "power": "4",
+   "toughness": "4",
+   "games": [
+    "paper"
+   ],
+   "digital": false,
+   "border_color": "black"
+  },
+  {
+   "id": "17b941e9-5dcc-473e-a461-709d74e32a3c",
+   "oracle_id": "402ba90d-6c41-49ee-ab50-7f0a466f66fe",
+   "name": "All in Good Time",
+   "layout": "scheme",
+   "mana_cost": "",
+   "cmc": 0.0,
+   "type_line": "Scheme",
+   "oracle_text": "When you set this scheme in motion, take an extra turn after this one. Schemes can't be set in motion that turn.",
+   "colors": [],
+   "color_identity": [],
+   "keywords": [],
+   "rarity": "common",
+   "set": "oarc",
+   "set_name": "Archenemy Schemes",
+   "set_type": "archenemy",
+   "collector_number": "1★",
+   "released_at": "2010-06-18",
+   "reprint": false,
+   "scryfall_uri": "https://scryfall.com/card/oarc/1%E2%98%85/all-in-good-time?utm_source=api",
+   "prices": {
+    "usd": "43.49",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "not_legal"
+   },
+   "games": [
+    "paper"
+   ],
+   "digital": false,
+   "border_color": "black"
+  }
+ ]
+}

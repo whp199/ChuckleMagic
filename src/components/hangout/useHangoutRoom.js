@@ -24,8 +24,8 @@
 // of talk does not re-measure the deck.
 
 import { useMemo, useSyncExternalStore } from 'react';
-import { chipFor, normalizeConstraints, spendOf } from '../../services/hangoutConstraints';
-import { deckLegality, deckStats, pullValue, skeletonFor } from '../../services/deckRules';
+import { chipFor, normalizeConstraints, ruleZeroOn, spendOf } from '../../services/hangoutConstraints';
+import { deckLegality, deckStats, pullValue, ruleZeroAsk, skeletonFor } from '../../services/deckRules';
 import { getOpponent } from '../../services/opponents';
 
 /** The personas of the guests seated, by id. A guest the roster no longer knows is left out. */
@@ -60,6 +60,27 @@ export const pullOf = (room) => {
 };
 
 /**
+ * Rule 0 as the screen reads it (0.97.0): `{ on, count, cards, ask }`. `on`
+ * is the brief's switch. `cards` are the deck's cards that are in by the
+ * table's leave, the commander first, one entry a card —
+ * `{ cardId, name, slot, shorts }`, where `shorts` are the reasons in a few
+ * words each (a commander can have two). `count` is how many cards that is,
+ * and `ask` the text a player sends their table ('' with nothing to ask).
+ * All empty while the switch is off: with it off those cards are not "in by
+ * leave", they are what the legality light is red about.
+ */
+export const ruleZeroOf = (room, legality = deckLegality(room)) => {
+  const byCard = new Map();
+  for (const one of legality.rule0) {
+    const held = byCard.get(one.cardId) || { cardId: one.cardId, name: one.name, slot: one.slot, shorts: [] };
+    held.shorts.push(one.short);
+    byCard.set(one.cardId, held);
+  }
+  const cards = [...byCard.values()];
+  return { on: ruleZeroOn(room), count: cards.length, cards, ask: cards.length ? ruleZeroAsk(room) : '' };
+};
+
+/**
  * The screen's one reading of a table. `table` is a `createBrewTable` result
  * and must be the same object for as long as the room is on screen.
  */
@@ -78,12 +99,14 @@ export const useHangoutRoom = (table) => {
     // `supportReady` is read so the marks are re-drawn when the index lands.
     // The pool is here for one rule only: "only what we opened".
     const view = { deck, brief, cards, pool };
+    const legality = deckLegality(view);
     return {
       chips: chipsOf(view, supportReady ? supportOf : undefined),
       stats: deckStats(view, { supportOf: supportReady ? supportOf : undefined }),
       skeleton: skeletonFor(view),
-      legality: deckLegality(view),
-      spend: spendOf(view)
+      legality,
+      spend: spendOf(view),
+      rule0: ruleZeroOf(view, legality)
     };
   }, [deck, brief, cards, pool, supportOf, supportReady]);
 

@@ -153,6 +153,24 @@ describe('the picture is never touched', () => {
     expect(html).toMatch(/cm-brew-face__note"><span class="cm-brew-face__badge"><i data-who="liliana"><\/i><\/span><span>The deck is short of ramp\.<\/span>/);
   });
 
+  it('a Rule 0 note keeps the note line\'s markup and the mat bare: the longer sentence is a title and a label, never a badge', () => {
+    // 0.97.0: a card in by the table's leave carries its reasons as the note's title.
+    const html = render({
+      card: withArt(fixtureCard('Sol Ring')), stateNote: 'Rule 0 — banned in Commander',
+      noteTitle: 'Sol Ring is banned in Commander. It is in under Rule 0: the table has to agree to it.', 'data-cm-brew-rule0-card': ''
+    });
+    expect(html).toMatch(/<div title="Sol Ring is banned in Commander\. It is in under Rule 0: the table has to agree to it\." class="cm-brew-face__note"><span>Rule 0 — banned in Commander<\/span><\/div>/);
+    expect(html).toMatch(/<article data-cm-brew-rule0-card="" class="cm-brew-face"/);
+    expect(html).toContain('aria-label="Sol Ring, Uncommon');
+    expect(html).toMatch(/aria-label="[^"]*Rule 0 — banned in Commander, Sol Ring is banned in Commander\./);
+    // Without one, the line is exactly what it was.
+    expect(render({ card: fixtureCard('Sol Ring'), stateNote: 'in the deck' })).toContain('<div class="cm-brew-face__note"><span>in the deck</span></div>');
+    const css = source('CardFace.css').replace(/\/\*[^]*?\*\//g, '');
+    const rule = (css.match(/\.cm-brew-face\[data-cm-brew-rule0-card\][^{]*\{[^}]*\}/) || [''])[0];
+    expect(rule).toContain('var(--brew-warn)');
+    expect(rule).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+  });
+
   it('no stylesheet rule that selects a card picture filters, fades, blends or skews it', () => {
     const css = source('CardFace.css').replace(/\/\*[^]*?\*\//g, '');
     const rules = css.match(/[^{}]+\{[^{}]*\}/g) || [];

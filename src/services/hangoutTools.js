@@ -47,6 +47,17 @@
 //     unknown ("$?", "#?", "engine:?"): a model that is shown a blank fills
 //     it in.
 //
+// RULE 0 (0.97.0). A table that plays Rule 0 lets in cards Commander's own
+// list keeps out, by the player's leave. A guest may ASK to see them — an ask
+// with `outside: true` — and only those are then dealt; every other ask is
+// dealt from the legal list as it always was, so a guest's ordinary search,
+// and its "somebody to lead" deal, never turns into "every card there is".
+// Where the search looks is chosen here, from the room's switch: the ask
+// only asks, and with the switch off an outside ask is an ordinary search.
+// A card outside the list is marked on its line (`rule0: …`), so a model
+// knows the table has to agree to it. With the switch off nothing about a
+// deal, a search or a line moves.
+//
 // ONE READ TOOL. A guest that wants different cards does not write a search.
 // It says what it wants in plain fields — a role, a type, a few words, a
 // tribe — and `runReadTool` deals a short second spread for it, with refs
@@ -64,7 +75,9 @@
 import { ROLES } from './hangoutTypes';
 import { isBasicLand, isLand, priceOf } from './cardCatalogue';
 import { buildSearchQuery, matchesTheme, matchesTribe, roleOf, sanitizeQueryText, themeByKey, tribeWord } from './cardQuery';
-import { admitCard, chipFor, commanderOf, constraintClauses, deckCardsOf, normalizeConstraints, themeGoalOf } from './hangoutConstraints';
+import {
+  admitCard, chipFor, commanderOf, constraintClauses, deckCardsOf, normalizeConstraints, outsideFormat, ruleZeroOn, themeGoalOf
+} from './hangoutConstraints';
 import { FRESH_RANK } from './deckRules';
 import { synergyNames } from './edhrec';
 import { supportTag } from './engineSupport';
@@ -178,6 +191,13 @@ const supportFor = (card, supportOf) => {
   try { return supportOf(card) ?? null; } catch { return null; }
 };
 
+// Only at a Rule 0 table: with the switch off a banned card in a pack is shown
+// as it always was, and the gate refuses it when it is picked.
+const outsideMark = (card, room) => {
+  const outside = ruleZeroOn(room) ? outsideFormat(card) : null;
+  return outside ? [`rule0: ${outside.short}`] : [];
+};
+
 const textShown = (card) => {
   const text = oneLine(card.rulesText);
   // A card with nothing printed on it says so: a blank is an invitation.
@@ -193,6 +213,13 @@ const textShown = (card) => {
  * ref carries a trailing `~` (`fresh` says so; left out, the room's own fresh
  * line decides). An unknown price is `$?`, an unknown rank `#?`, an unmeasured
  * card `engine:?`. Without a `ref` the line starts at the name.
+ *
+ * At a table that plays Rule 0, a card outside Commander's list carries one
+ * more fact, just before its text: `rule0: banned in Commander` (the gate's
+ * own short words for why). It sits before the text, not after it, because a
+ * prompt short of room drops a line's text from its last separator on, and
+ * the one fact a model must not miss is that this card needs the table's
+ * leave (0.97.0). Every other line is exactly what it was.
  */
 export const cardLine = (card, room, { ref, supportOf, fresh } = {}) => {
   if (!isObject(card)) return '';
@@ -207,6 +234,7 @@ export const cardLine = (card, room, { ref, supportOf, fresh } = {}) => {
     price === null ? '$?' : `$${price.toFixed(2)}`,
     Number.isFinite(card.edhrecRank) ? `#${card.edhrecRank}` : '#?',
     supportTag(supportFor(card, supportOf)),
+    ...outsideMark(card, room),
     textShown(card)
   ].join(' | ');
 };
@@ -269,9 +297,13 @@ const priceSaid = (value) => {
 /**
  * An ask made safe to deal from, whoever wrote it — the player, the scripted
  * partner or a model: `{ role?, theme?, tribe?, type?, text?, maxUsd?, deep?,
- * commander?, lands? }` with every field read, cleaned and left out when it
- * says nothing. Anything that is not an ask is the empty ask, which means
- * "something for this deck".
+ * commander?, lands?, outside? }` with every field read, cleaned and left out
+ * when it says nothing. Anything that is not an ask is the empty ask, which
+ * means "something for this deck".
+ *
+ * `outside: true` asks for the cards Commander's own list keeps out (0.97.0).
+ * It is a REQUEST: whether it is honoured is the room's Rule 0 switch, read
+ * where the dealing is done (`askIn`), never anything the ask says.
  */
 export const normalizeAsk = (raw) => {
   const given = isObject(raw) ? raw : {};
@@ -291,8 +323,22 @@ export const normalizeAsk = (raw) => {
   if (given.deep === true || given.deep === 'true') ask.deep = true;
   if (given.commander === true) ask.commander = true;
   if (given.lands === true) ask.lands = true;
+  if (given.outside === true || given.outside === 'true') ask.outside = true;
   return ask;
 };
+
+/**
+ * The ask the room will actually deal for: as asked, except that `outside`
+ * is left out at a table that does not play Rule 0 — there it is an ordinary
+ * search, and the spread does not claim to be anything else (0.97.0).
+ */
+export const askIn = (room, raw) => {
+  const { outside, ...rest } = normalizeAsk(raw);
+  return outside && ruleZeroOn(room) ? { ...rest, outside } : rest;
+};
+
+// Whether an ask looks past the legal list: asked for, and allowed.
+const looksOutside = (room, ask) => ask?.outside === true && ruleZeroOn(room);
 
 const ROLE_WORDS = Object.freeze({
   land: 'lands', ramp: 'ramp', draw: 'card draw', removal: 'removal', wipe: 'board wipes',
@@ -313,7 +359,8 @@ export const describeAsk = (raw) => {
     ask.type || '',
     ask.text ? `"${ask.text}"` : '',
     ask.maxUsd !== undefined ? `under $${ask.maxUsd}` : '',
-    ask.deep ? 'deep cuts' : ''
+    ask.deep ? 'deep cuts' : '',
+    ask.outside ? 'outside Commander\'s list' : ''
   ].filter(Boolean);
   return parts.length ? parts.join(', ') : 'anything for the deck';
 };
@@ -372,14 +419,31 @@ const takenIn = (room, dealt) => {
 };
 
 // The one test every dealt card passes, wherever it came from.
+//
+// Rule 0 (0.97.0): an outside ask deals only what the format keeps out, and
+// every other ask only what it lets in — the gate admits a Rule 0 card for a
+// guest at such a table, but a guest that asked for removal did not ask for
+// Black Lotus, and a card the table must agree to is held up because it was
+// asked for, not slipped in among the staples. "Deep" is not held against
+// an outside ask: a card nobody may play has no play rank to be past, so
+// every Arena-only card would fail it and the spread would come back empty
+// for no reason the guest could see. The cards outside the list are few
+// enough to be the deep cuts already.
 const dealable = (room, ask, taken, supportOf) => (card) => {
   if (!isObject(card) || typeof card.id !== 'string' || !card.id) return false;
   if (!DECK_CARD.test(card.typeLine || '') || taken.has(keyOf(card))) return false;
   // The room hands the basics out itself; one in a spread is a wasted card.
   if (isBasicLand(card) && ask.lands !== true) return false;
+  const outside = looksOutside(room, ask);
   // "Deep" is the guest asking for the cards few decks play, and nothing else.
-  if (ask.deep === true && !isFreshCard(card, room)) return false;
-  return admitCard(card, room, { source: 'guest', as: ask.commander === true ? 'commander' : 'main', supportOf }).ok === true;
+  if (ask.deep === true && !outside && !isFreshCard(card, room)) return false;
+  const admit = admitCard(card, room, { source: 'guest', as: ask.commander === true ? 'commander' : 'main', supportOf });
+  if (admit.ok !== true) return false;
+  // An outside ask is dealt the cards that are there by Rule 0 alone — which
+  // for a seat in the ninety-nine is a card the list keeps out, and for
+  // somebody to lead is also a planeswalker the list lets in and the rules
+  // will not let lead. The gate's own notes say which, for either seat.
+  return outside ? Boolean(admit.rule0?.length) : !admit.rule0;
 };
 
 // ─── The draw ───────────────────────────────────────────────────────────────
@@ -495,10 +559,14 @@ const searchFor = async (room, ask, deps, fits, plan) => {
 
   const wanted = searchAskOf(room, ask);
   const clauses = constraintClauses(room, { commander: ask.commander === true });
-  let query = buildSearchQuery(wanted, clauses);
+  // Where the search looks is the room's to say (0.97.0): past the legal list
+  // only for an outside ask at a Rule 0 table. The identity and the brief's
+  // own clauses go into that query just as into any other.
+  const pool = looksOutside(room, ask) ? 'outside' : 'legal';
+  let query = buildSearchQuery(wanted, clauses, { pool });
   let first = await page(query, 1);
   if (first.ok === true && listOf(first.cards).length === 0) {
-    const plain = buildSearchQuery(wanted, clauses, { fallback: true });
+    const plain = buildSearchQuery(wanted, clauses, { fallback: true, pool });
     if (plain !== query) {
       query = plain;
       first = await page(query, 1);
@@ -507,7 +575,10 @@ const searchFor = async (room, ask, deps, fits, plan) => {
   if (first.ok !== true) return { ok: false, cancelled: first.cancelled === true };
 
   let cards = listOf(first.cards).filter(fits);
-  const short = () => cards.length < plan.solid + plan.fresh || cards.filter(card => isFreshCard(card, room)).length < plan.fresh;
+  // Cards outside the list mostly have no play rank, so few of them read as
+  // fresh; an outside spread is short only of cards, never of fresh ones.
+  const freshWanted = pool === 'outside' ? 0 : plan.fresh;
+  const short = () => cards.length < plan.solid + plan.fresh || cards.filter(card => isFreshCard(card, room)).length < freshWanted;
   if (first.hasMore === true && short()) {
     const deeper = await page(query, deeperPage(first.total, depthWanted(room)));
     if (deeper.cancelled === true) return { ok: false, cancelled: true };
@@ -522,7 +593,13 @@ const searchFor = async (room, ask, deps, fits, plan) => {
 // The commander's page: the budget one first when the brief caps a price —
 // most of what the plain page lists would only be refused — and the plain
 // one when the commander has too few budget decks to have that page.
+//
+// A commander that was never legal in the format (0.97.0: Rule 0 lets one
+// lead) has no page: EDHREC counts decks, and nobody has registered one. It
+// is not asked for — the answer is known, and the request is only a refusal
+// logged in the player's console.
 const pageOf = async (commander, room, deps) => {
+  if (commander.legalCommander === 'not_legal') return { ok: false, reason: 'missing' };
   const capped = normalizeConstraints(room?.brief?.constraints).some(rule => rule.kind === 'budget' || rule.kind === 'perCard');
   if (capped) {
     const cheap = await deps.fetchCommanderPage(commander.name, { tier: 'budget' });
@@ -625,7 +702,7 @@ const deal = async (room, ask, deps, plan) => {
  */
 export const dealSpread = async (room, ask, deps) => {
   try {
-    return await deal(room, normalizeAsk(ask), isObject(deps) ? deps : {}, {
+    return await deal(room, askIn(room, ask), isObject(deps) ? deps : {}, {
       solid: SPREAD_LIMITS.solid, fresh: SPREAD_LIMITS.fresh, firstRef: 1, dealt: []
     });
   } catch {
@@ -662,7 +739,7 @@ export const runReadTool = async (room, call, deps) => {
     };
   }
 
-  const ask = normalizeAsk(call.args);
+  const ask = askIn(room, call.args);
   const said = `search (${describeAsk(ask)})`;
   const onTable = held ? held.cards : [];
   const firstRef = onTable.reduce((most, entry) => Math.max(most, refNumber(entry?.ref)), 0) + 1;

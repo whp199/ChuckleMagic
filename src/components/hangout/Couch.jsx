@@ -41,7 +41,7 @@ export default function Couch({ brew }) {
   const [text, setText] = useState('');                // what is being typed
   const [to, setTo] = useState(null);                  // the one guest the player picked to talk to, or null for the table
   const [logOpen, setLogOpen] = useState(false);
-  const [told, setTold] = useState({});                // { [offerId]: { reason, overridable } } — what a take was answered
+  const [told, setTold] = useState({});                // { [offerId]: { reason, overridable, waivable? } } — what a take was answered
   const [waved, setWaved] = useState(null);            // the newest notice the player has waved away
   const logButton = useRef(null);
 
@@ -61,7 +61,8 @@ export default function Couch({ brew }) {
     // The table said no: its sentence stays on the offer it was said about.
     const reason = answer?.ok === false ? answer.refusal?.reason || answer.error || '' : '';
     setTold((now) => {
-      if (reason) return { ...now, [offerId]: { reason, overridable: answer.refusal?.overridable === true } };
+      // Whether Rule 0 would lift it travels with the sentence (0.97.0).
+      if (reason) return { ...now, [offerId]: { reason, overridable: answer.refusal?.overridable === true, ...(answer.refusal?.waivable === true ? { waivable: true } : {}) } };
       if (!(offerId in now)) return now;
       const rest = { ...now };
       delete rest[offerId];

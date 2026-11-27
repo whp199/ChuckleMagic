@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, CircleHelp, Save, Swords, X } from 'lucide-react';
+import { Check, CircleHelp, Copy, Handshake, Save, Swords, X } from 'lucide-react';
 import OpponentPortrait from '../OpponentPortrait';
 import { HoverPreviewContext } from '../hoverPreview';
 import CardFace from './CardFace';
 import GuestDot from './GuestDot';
 import { DECK_SIZE, backgroundOf, commanderOf } from '../../services/hangoutConstraints';
 import { deckNameOf } from '../../services/deckRules';
+import { copyText, ruleZeroView, seatWord } from './briefModel';
 import {
   companyLine, countLine, freshLine, issuesByWeight, lightsOf, nameOffersOf, priceLine, saveBlock, verdictsOf
 } from './deckBenchModel';
@@ -43,8 +44,17 @@ import './FinishDialog.css';
 //     needs of it.
 //
 // Escape, the ✕ and "Keep building" all do the same thing: back to the table.
+//
+// THREE HONEST VERDICTS (0.97.0). "A legal Commander deck." is said only of a
+// deck that is legal by the book and was checked all through. A deck in by
+// Rule 0 is legal once the table agrees — it may be saved and played — so it
+// gets its own block: the cards the table is asked to agree to, with why,
+// and the text to send them. A deck with a card nobody could check says so,
+// and may say it beside the Rule 0 block: they are two different truths.
 
-const LIGHT_ICONS = { ok: Check, bad: X, unverified: CircleHelp };
+// A state with no icon of its own is drawn as unknown — never a crash.
+const LIGHT_ICONS = { ok: Check, bad: X, unverified: CircleHelp, rule0: Handshake };
+const iconOf = (state) => LIGHT_ICONS[state] || CircleHelp;
 
 function Dots() {
   return <span className="cm-brew-dots" aria-hidden="true"><i /><i /><i /></span>;
@@ -65,6 +75,49 @@ function Verdict({ persona, line, thinking, settled }) {
   );
 }
 
+// The Rule 0 verdict (0.97.0): legal once the table agrees to these cards,
+// and the ask to send them. A copy that could not reach a clipboard shows the
+// text instead, so the player can still take it by hand.
+function RuleZeroVerdict({ brew, legal }) {
+  const view = ruleZeroView(brew.rule0);
+  const [copied, setCopied] = useState(null);   // { ask, done } — what the last copy came to, for the ask as it was then
+  if (!view.count) return null;
+  const said = copied && copied.ask === view.ask ? copied.done : null;
+  const n = view.count === 1 ? '1 card' : `${view.count} cards`;
+  return (
+    <div className="cm-brew-finish__rule0" data-cm-brew-finish-rule0="">
+      <p className="cm-brew-finish__legal" data-tone="rule0">
+        <Handshake size={13} strokeWidth={2.5} aria-hidden="true" />
+        {legal ? `A Rule 0 deck — legal once your table agrees to ${n}:` : `Rule 0 — your table has to agree to ${n}:`}
+      </p>
+      <ul>
+        {view.cards.map(card => (
+          <li key={card.cardId}>
+            <strong>{seatWord(card.slot) ? `${seatWord(card.slot)}: ` : ''}{card.name}</strong>
+            {card.line ? <span> — {card.line}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {view.ask ? (
+        <div className="cm-brew-finish__ask">
+          <button
+            type="button"
+            className="cm-brew-btn cm-brew-btn--small"
+            data-cm-brew-finish-ask=""
+            onClick={() => { const ask = view.ask; copyText(ask).then(done => setCopied({ ask, done })); }}
+          >
+            {said === true ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}Copy the ask
+          </button>
+          <span className="cm-brew-finish__small" role="status">
+            {said === true ? 'Copied — paste it to your table.' : said === false ? 'Could not reach the clipboard — here it is to copy by hand:' : 'The cards and why, ready to send your table.'}
+          </span>
+          {said === false ? <pre className="cm-brew-finish__ask-text">{view.ask}</pre> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Summary({ brew }) {
   const { room, stats, legality } = brew;
   const commander = commanderOf(room);
@@ -74,7 +127,9 @@ function Summary({ brew }) {
   const fresh = freshLine(stats.fresh);
   const lights = lightsOf(legality);
   const { blocking, unverified } = issuesByWeight(legality, stats.count);
-  const unsure = unverified.length > 0 || Object.values(legality.lights).includes('unverified');
+  // `legality.unverified` too: on the light the two share, Rule 0 outranks unknown.
+  const unsure = legality.unverified === true || unverified.length > 0 || Object.values(legality.lights).includes('unverified');
+  const byLeave = Array.isArray(legality.rule0) && legality.rule0.length > 0;
   const seated = new Set(room.deck.entries.map(entry => entry.cardId).concat(room.deck.commanderId, room.deck.backgroundId));
   const exceptions = room.brief.exceptions.filter(exception => seated.has(exception.cardId)).length;
 
@@ -107,7 +162,7 @@ function Summary({ brew }) {
 
       <ul className="cm-brew-finish__lights" aria-label="Is it a legal Commander deck?">
         {lights.map(light => {
-          const Icon = LIGHT_ICONS[light.state];
+          const Icon = iconOf(light.state);
           return (
             <li key={light.key} data-light={light.key} data-state={light.state}>
               <Icon size={12} strokeWidth={3} aria-hidden="true" />
@@ -135,8 +190,9 @@ function Summary({ brew }) {
       ) : null}
 
       {/* "Legal" is said only of a deck every light passed. One with a card
-          nobody could check is not known to be legal, and is not called it. */}
-      {legality.legal && !unsure ? (
+          nobody could check is not known to be legal, and is not called it;
+          one in by Rule 0 is legal once the table agrees, and says that. */}
+      {legality.legal && !unsure && !byLeave ? (
         <p className="cm-brew-finish__legal"><Check size={13} strokeWidth={3} aria-hidden="true" />A legal Commander deck.</p>
       ) : null}
       {legality.legal && unsure ? (
@@ -144,6 +200,7 @@ function Summary({ brew }) {
           <CircleHelp size={13} strokeWidth={2.5} aria-hidden="true" />Nothing against it — but not everything could be checked.
         </p>
       ) : null}
+      {byLeave ? <RuleZeroVerdict brew={brew} legal={legality.legal === true} /> : null}
 
       {blocking.length ? (
         <div className="cm-brew-finish__issues" data-tone="bad">

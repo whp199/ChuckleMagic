@@ -18,13 +18,13 @@
 import { describe, it, expect } from 'vitest';
 import {
   LAST_GUESTS_KEY, MAX_GUESTS, agoLabel, couchLine, deckChoices, doorsFor, enterSpecOf, guestsToStore, importSummary, knownGuests,
-  listCardCount, mintRoom, nightTitle, parseGuests, providerPill, roomCardOf, scriptedView, toggleGuest
+  listCardCount, listRuleZeroHint, mintRoom, nightTitle, parseGuests, providerPill, roomCardOf, scriptedView, sweptLine, toggleGuest
 } from '../lobbyModel';
 import {
-  BRIEF_FAMILIES, chipView, dealCards, editorOf, exceptionsOf, ghostRules, lockedBut, probeLine, redealLine, ruleMenu, ruleSource,
-  ruleWith, themeChoices, themeRule, tribeRule
+  BRIEF_FAMILIES, RULE_ZERO_LINE, chipView, copyText, dealCards, editorOf, exceptionsOf, ghostRules, lockedBut, probeLine, redealLine, ruleMenu,
+  ruleSource, ruleWith, ruleZeroView, seatWord, themeChoices, themeRule, tribeRule
 } from '../briefModel';
-import { chipsOf } from '../useHangoutRoom';
+import { chipsOf, ruleZeroOf } from '../useHangoutRoom';
 import { BRIEF_PARTS, CONSTRAINT_KINDS, dealBrief, normalizeConstraint } from '../../../services/hangoutConstraints';
 import { act, roomReducer, roomSummary } from '../../../services/hangoutRoom';
 import { fixtureCard } from '../../../services/__tests__/hangout-fixture';
@@ -444,5 +444,151 @@ describe('a brief as three cards', () => {
     expect(again.parts.boundary.key).toBe(brief.parts.boundary.key);
     expect(again.parts.twist.key).toBe(brief.parts.twist.key);
     expect(lockedBut(null, 'theme')).toEqual({});
+  });
+});
+
+// ─── Rule 0 (0.97.0) ────────────────────────────────────────────────────────
+//
+// The table's switch is not a rule of the brief: it is no preset and no
+// family, it counts no exception, and the header says what it is letting in
+// and what switching it off will do before it does it.
+
+describe('Rule 0 in the header', () => {
+  const brewRule0 = {
+    on: true,
+    count: 2,
+    cards: [
+      { cardId: 't', name: 'Tasha, Unholy Archmage', slot: 'commander', shorts: ['an Arena-only card, not legal in Commander', 'not a card the rules let lead'] },
+      { cardId: 'l', name: 'Black Lotus', slot: 'main', shorts: ['banned in Commander'] }
+    ],
+    ask: 'Rule 0 ask — Secret Santa\nCommander: Tasha, Unholy Archmage — …'
+  };
+
+  it('is a tag that counts the cards in by it, and says beforehand what switching it off moves', () => {
+    const view = ruleZeroView(brewRule0);
+    expect(view).toMatchObject({
+      on: true, count: 2, label: 'Rule 0 · 2', ask: brewRule0.ask, offLine: '2 cards will step out to the Maybe board.',
+      title: 'The table plays Rule 0: 2 cards are in by its leave.'
+    });
+    expect(view.cards).toEqual([
+      { cardId: 't', name: 'Tasha, Unholy Archmage', slot: 'commander', line: 'an Arena-only card, not legal in Commander; not a card the rules let lead' },
+      { cardId: 'l', name: 'Black Lotus', slot: 'main', line: 'banned in Commander' }
+    ]);
+    expect(ruleZeroView({ ...brewRule0, count: 1, cards: brewRule0.cards.slice(1) })).toMatchObject({
+      label: 'Rule 0 · 1', offLine: '1 card will step out to the Maybe board.', title: 'The table plays Rule 0: 1 card is in by its leave.'
+    });
+    // On with nothing in by it: the bare word, and nothing to warn of.
+    expect(ruleZeroView({ on: true, count: 0, cards: [], ask: '' })).toMatchObject({ on: true, count: 0, label: 'Rule 0', offLine: '', ask: '' });
+    // `ruleZeroOf` is what the hook hands every screen: one entry a card, a commander's two reasons together, the ask ready.
+    const led = { deck: { name: '', commanderId: 't', backgroundId: null, entries: [{ cardId: 'l', qty: 1, role: 'ramp' }] },
+      brief: { title: '', constraints: [], exceptions: [], rule0: true },
+      cards: {
+        t: { id: 't', name: 'Tasha, Unholy Archmage', typeLine: 'Legendary Planeswalker — Tasha', legalCommander: 'not_legal', digital: true, games: ['arena'], colorIdentity: ['U', 'B'] },
+        l: { id: 'l', name: 'Black Lotus', typeLine: 'Artifact', legalCommander: 'banned', colorIdentity: [] }
+      } };
+    const read = ruleZeroOf(led);
+    expect(read.on).toBe(true);
+    expect(read.count).toBe(2);
+    expect(read.cards).toEqual([
+      { cardId: 't', name: 'Tasha, Unholy Archmage', slot: 'commander', shorts: ['an Arena-only card, not legal in Commander', 'not a card the rules let lead'] },
+      { cardId: 'l', name: 'Black Lotus', slot: 'main', shorts: ['banned in Commander'] }
+    ]);
+    expect(read.ask.split('\n')[0]).toBe('Rule 0 ask — Tasha, Unholy Archmage');
+    // With the switch off the same deck is not "in by leave": nothing to list, nothing to ask.
+    expect(ruleZeroOf({ ...led, brief: { ...led.brief, rule0: false } })).toEqual({ on: false, count: 0, cards: [], ask: '' });
+    // Off (or not there at all): nothing to draw, whatever it was handed.
+    expect(ruleZeroView({ ...brewRule0, on: false })).toMatchObject({ on: false, count: 0, cards: [], ask: '', offLine: '' });
+    expect(ruleZeroView(undefined)).toMatchObject({ on: false, count: 0 });
+    expect(seatWord('commander')).toBe('Commander');
+    expect(seatWord('background')).toBe('Background');
+    expect(seatWord('main')).toBe('');
+  });
+
+  it('says in one plain sentence what the table is agreeing to', () => {
+    expect(RULE_ZERO_LINE).toMatch(/banned, Arena-only/);
+    expect(RULE_ZERO_LINE).toMatch(/any card but a land may lead/);
+    expect(RULE_ZERO_LINE).toMatch(/table has to agree/);
+    expect(RULE_ZERO_LINE).toMatch(/colour identity, one copy of a card and a hundred cards still hold/);
+    expect(RULE_ZERO_LINE).not.toMatch(/illegal/i);
+  });
+
+  it('is not one of the brief’s families or presets', () => {
+    expect(ruleMenu([]).map(family => family.key)).toEqual(['boundary', 'theme', 'twist']);
+    const presets = ruleMenu([]).flatMap(family => family.presets);
+    expect(presets.some(one => /rule ?0/i.test(`${one.id} ${one.kind} ${one.label}`))).toBe(false);
+  });
+
+  it('counts no card in by Rule 0 as an exception to the brief', () => {
+    const room = roomFor(['liliana']);
+    const seated = { ...room, brief: { ...room.brief, rule0: true }, deck: { ...room.deck, entries: [{ cardId: SOL_RING.id, qty: 1, role: 'ramp', by: 'player' }] }, cards: { [SOL_RING.id]: SOL_RING } };
+    expect(exceptionsOf(seated)).toBe(null);
+  });
+
+  it('copies the ask where there is a clipboard, and fails soft where there is none', async () => {
+    const written = [];
+    expect(await copyText('the ask', { writeText: (text) => { written.push(text); return Promise.resolve(); } })).toBe(true);
+    expect(written).toEqual(['the ask']);
+    expect(await copyText('the ask', { writeText: () => Promise.reject(new Error('denied')) })).toBe(false);
+    expect(await copyText('the ask', { writeText: () => { throw new Error('no'); } })).toBe(false);
+    expect(await copyText('the ask', null)).toBe(false);
+    // No navigator in a node test: the default reaches for nothing and says so.
+    expect(await copyText('the ask')).toBe(false);
+    expect(await copyText('', { writeText: () => Promise.resolve() })).toBe(false);
+  });
+});
+
+describe('Rule 0 at the lobby door', () => {
+  it('mints a room with Rule 0 on only when asked, and the same room as ever when not', () => {
+    const plain = mintRoom({ guests: ['liliana'], now: START, roll: 0.25 });
+    expect(plain.brief.rule0).toBe(false);
+    expect(mintRoom({ guests: ['liliana'], now: START, roll: 0.25, rule0: false })).toEqual(plain);
+    const byLeave = mintRoom({ guests: ['liliana'], now: START, roll: 0.25, rule0: true });
+    expect(byLeave.brief.rule0).toBe(true);
+    expect({ ...byLeave, brief: { ...byLeave.brief, rule0: false } }).toEqual(plain);
+    // Anything but exactly true is off.
+    expect(mintRoom({ guests: ['liliana'], now: START, roll: 0.25, rule0: 'yes' }).brief.rule0).toBe(false);
+  });
+
+  it('lets the development hook ask for it, and never for a room being resumed', () => {
+    expect(enterSpecOf({ guests: ['nissa'], entry: 'list', listText: '1 Sol Ring', rule0: true }, { isKnown }))
+      .toEqual({ ok: true, entry: 'list', guests: ['nissa'], seed: null, listText: '1 Sol Ring', room: null, rule0: true });
+    expect(enterSpecOf({ guests: ['nissa'] }, { isKnown })).not.toHaveProperty('rule0');
+    expect(enterSpecOf({ room: roomFor(['nissa']), rule0: true }, { isKnown })).not.toHaveProperty('rule0');
+  });
+
+  it('hints at the switch for a list that names its own commander, and never flips it', () => {
+    const tagged = '1 Tasha, Unholy Archmage *CMDR*\n1 Black Lotus\n97 Swamp';
+    expect(listRuleZeroHint(tagged)).toBe('This list names Tasha, Unholy Archmage to lead it. If that needs Rule 0 — banned, Arena-only, or not a card that may lead — switch it on before you bring the list in.');
+    expect(listRuleZeroHint('Commander\n1 Tasha, Unholy Archmage\n\nDeck\n1 Sol Ring')).toMatch(/^This list names Tasha, Unholy Archmage to lead it\./);
+    // Already on, or a list that names nobody: nothing to say.
+    expect(listRuleZeroHint(tagged, true)).toBe('');
+    expect(listRuleZeroHint('1 Sol Ring\n1 Meren of Clan Nel Toth')).toBe('');
+    expect(listRuleZeroHint('')).toBe('');
+    expect(listRuleZeroHint(null)).toBe('');
+  });
+
+  it('marks a saved night that plays Rule 0', () => {
+    const room = roomFor(['jace']);
+    expect(roomCardOf(roomSummary(room), { now: START }).rule0).toBe(false);
+    expect(roomCardOf(roomSummary(room), { now: START, rule0: true }).rule0).toBe(true);
+  });
+});
+
+describe('Rule 0 switched off, in the toast', () => {
+  const at = (rule0, { commanderId = null, entries = [], maybe = [] } = {}) => ({
+    deck: { commanderId, backgroundId: null, entries }, maybe, brief: { constraints: [], rule0 }
+  });
+
+  it('says how many cards stepped out with it — the commander among them — and where they are', () => {
+    const before = at(true, { commanderId: 't', entries: [{ cardId: 'l' }, { cardId: 's' }] });
+    const after = at(false, { entries: [{ cardId: 's' }], maybe: [{ cardId: 't' }, { cardId: 'l' }] });
+    expect(sweptLine(before, after)).toBe('2 cards stepped out with Rule 0 — they are on the Maybe board.');
+    const one = at(false, { commanderId: 't', entries: [{ cardId: 's' }], maybe: [{ cardId: 'l' }] });
+    expect(sweptLine(before, one)).toBe('1 card stepped out with Rule 0 — it is on the Maybe board.');
+  });
+
+  it('says nothing when it moved nothing, or when it was switched on', () => {
+    expect(sweptLine(at(true, { entries: [{ cardId: 's' }] }), at(false, { entries: [{ cardId: 's' }] }))).toBe('');
+    expect(sweptLine(at(false, { entries: [{ cardId: 's' }] }), at(true, { entries: [{ cardId: 's' }] }))).toBe('');
   });
 });

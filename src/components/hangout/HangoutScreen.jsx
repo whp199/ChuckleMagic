@@ -223,10 +223,12 @@ export function HangoutRoom({ table, dealing, aiConfig, hovered, setHovered, onL
   }, [savedId, finishing]);
 
   // Cards swept to the Maybe board by a change of rules or of commander:
-  // the room as it stood at the last draw against the room now.
+  // the room as it stood at the last draw against the room now. (0.97.0)
+  // Rule 0 switched off sweeps too — the cards only it let in, a commander
+  // among them — so the switch is watched with the rules.
   const { deck, maybe } = room;
-  const { constraints } = room.brief;
-  const standing = useMemo(() => ({ deck, maybe, brief: { constraints } }), [deck, maybe, constraints]);
+  const { constraints, rule0 } = room.brief;
+  const standing = useMemo(() => ({ deck, maybe, brief: { constraints, rule0 } }), [deck, maybe, constraints, rule0]);
   const stood = useRef(standing);
   useEffect(() => {
     const said = sweptLine(stood.current, standing);
@@ -354,7 +356,7 @@ export default function HangoutScreen({ aiConfig, onExit, onOpenPreferences, onO
       if (!how.ok) return how;
       const room = how.room
         ? normalizeRoom(how.room, { isKnownGuest })
-        : mintRoom({ guests: how.guests, seed: how.seed ?? undefined, now: Date.now(), roll: Math.random() });
+        : mintRoom({ guests: how.guests, seed: how.seed ?? undefined, now: Date.now(), roll: Math.random(), rule0: how.rule0 === true });
       if (!room) return { ok: false, error: 'That saved room could not be read.' };
       enter({ room, entry: how.entry, listText: how.listText, deps: spec?.deps || null });
       return { ok: true, roomId: room.id, entry: how.entry };

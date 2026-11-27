@@ -114,6 +114,13 @@ export const catalogueCard = (raw) => {
     usdEtched: priceNumber(prices.usd_etched),
     edhrecRank: Number.isFinite(raw.edhrec_rank) ? raw.edhrec_rank : null,
     legalCommander: legality,
+    // 0.97.0 — WHY a card is not legal, where Scryfall says: it only exists
+    // in a digital game, or it is from a novelty set. The room's sentence
+    // about a Rule 0 card reads these. Kept only when the record carries
+    // them, so a card from a source that never did is exactly what it was.
+    ...('digital' in raw ? { digital: raw.digital === true } : {}),
+    ...(Array.isArray(raw.games) ? { games: raw.games.filter(game => typeof game === 'string') } : {}),
+    ...(typeof raw.set_type === 'string' ? { setType: raw.set_type } : {}),
     artist: raw.artist || '',
     known: { price: 'prices' in raw, rank: 'edhrec_rank' in raw || 'prices' in raw, legality: legality !== null }
   };

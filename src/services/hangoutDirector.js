@@ -42,6 +42,14 @@
 //     guest's feeling for it is at least 'want', and the plan names it so the
 //     screen can make the noise.
 //
+// RULE 0 (0.97.0). At a table that plays Rule 0 a player who asks for what
+// the format keeps out — "show me the banned ones", "any Arena-only cards?",
+// "rule 0 cards" — is dealt those cards and nothing else (an ask with
+// `outside: true`). Those words are read here (`asksOutside`) and not by
+// `parseWish`, on purpose: the reader of rules must never learn a Rule 0
+// kind, or the scripted partner would hand the switch back as a rule offer.
+// The switch is the player's alone; nothing in this file sets it.
+//
 // THE PACER is the one thing here that is not about taste. A free API key
 // allows a handful of requests a minute; once a provider has said "slow
 // down" the room spaces its calls out and stops spending them on asides. The
@@ -57,7 +65,7 @@ import { isBasicLand, priceOf } from './cardCatalogue';
 import { roleOf, themeByKey, tribeWord } from './cardQuery';
 import {
   DECK_SIZE, admitCard, chipFor, commanderOf, deckCardsOf, deckCount, normalizeConstraint, normalizeConstraints, parseWish,
-  themeGoalOf
+  ruleZeroOn, themeGoalOf
 } from './hangoutConstraints';
 import { BIG_PULL_USD, skeletonFor } from './deckRules';
 import { FEELING_AT, TASTE_WEIGHTS, feelingFor, moodFor, scoreCard, tasteGap, tasteOf } from './hangoutTaste';
@@ -238,7 +246,10 @@ const stillOnOffer = (room, supportOf) => {
   return liveSpread(room).filter(slot => seated(slot.card) && admitCard(slot.card, room, { source: 'guest', supportOf }).ok);
 };
 
-const ASK_KEYS = Object.freeze(['role', 'theme', 'tribe', 'type', 'text', 'maxUsd', 'deep', 'commander']);
+// `outside` is a field like the rest (0.97.0): "removal" and "removal from
+// outside Commander's list" are two questions, and the second is not
+// answered by a table dealt for the first.
+const ASK_KEYS = Object.freeze(['role', 'theme', 'tribe', 'type', 'text', 'maxUsd', 'deep', 'commander', 'outside']);
 
 /** Whether two asks are the same ask: every field that says anything agrees. */
 export const sameAsk = (a, b) => isObject(a) && isObject(b) && ASK_KEYS.every(key => (a[key] || '') === (b[key] || ''));
@@ -306,6 +317,78 @@ const NO_WISH = Object.freeze({ constraints: [], ask: null, weirder: false, chea
 
 const wishOf = (event) => (event?.kind === 'message' ? parseWish(event.text) : NO_WISH);
 
+// ─── Rule 0 in so many words (0.97.0) ───────────────────────────────────────
+
+const SAYS_RULE_ZERO = /\brule[\s_-]*(?:0|zero)\b/i;
+
+// The words for what the format keeps out — and they are words people use
+// for other things. "No banned cards please", "is Sol Ring banned?", "that
+// play was illegal" and "thanks for switching Rule 0 on" all hold one, and
+// none of them asks to be shown banned cards. So a word alone is not an ask.
+// It is one when the message is SHAPED like a request: the word names a
+// thing to be shown ("banned cards", "the forbidden ones", "rule 0 picks"),
+// or a verb of asking comes before it in the same clause ("show me what is
+// banned", "got anything illegal?"), or it is the phrase that can mean
+// nothing else ("outside the format"). And never when the player is turning
+// those cards DOWN: a "no", "not", "nothing", "without", "avoid" or "don't"
+// in the few words before it.
+const OUTSIDE_TERM = /\bbanned\b|\bforbidden\b|\billegal\b|\bnot[\s-]+(?:commander[\s-]+)?legal\b|\b(?:arena|digital|alchemy)(?:[\s-]*only)?\b|\bun-?(?:sets?|cards?)\b|\brule[\s_-]*(?:0|zero)\b/gi;
+const NAMES_A_THING = /^[\s-]*(?:only[\s-]+)?(?:cards?|ones|stuff|things?|picks?|list|pool|shelf|commanders?|leaders?|legends?|(?:planes)?walkers?|staples|spells?|ramp|removal|(?:card[\s-]+)?draw|lands?|(?:board[\s-]*)?wipes?|creatures?|artifacts?|enchantments?|instants?|sorcer(?:y|ies)|rocks?|tutors?|counterspells?|finishers?|win[\s-]*cons?|bombs?|jank|spice|weirdness|nonsense|toys)\b/i;
+// "cards that are not legal", "the ones which are banned": the thing first.
+const THING_BEFORE = /\b(?:cards?|ones|stuff|things?|picks?|commanders?|leaders?)\s+(?:(?:that|which)\s+)?(?:(?:are|is|were)\s+)?$/i;
+// The message is nothing but the word: "banned?", "not Commander-legal please".
+const ONLY_THAT = /^\s*(?:please|pls|plz)?\s*[.!?]*\s*$/i;
+const ASKS_BEFORE = /\b(?:show|find|give|deal|bring|pitch|suggest|offer|want|need|got|have|any(?:thing)?|some(?:thing)?|more|which|what(?:'s|\u2019s)?|whats)\b[^.,;:!?]*$/i;
+const OUTSIDE_PHRASE = /\boutside\s+(?:of\s+)?(?:the\s+)?(?:format|commander(?:'s|\u2019s)?\s+list|legal\s+list|rules)\b/gi;
+const TURNS_DOWN = /\b(?:no|not|nothing|never|none|without|avoid|skip|nor|don'?t|don\u2019t|doesn'?t|isn'?t|aren'?t|won'?t|can'?t|cannot|keep\s+it\s+legal)\b(?:[^\w.!?]+[\w'\u2019-]+){0,3}[^\w.!?]*$/i;
+
+const asksFor = (text, pattern, shaped) => {
+  for (const hit of text.matchAll(pattern)) {
+    const before = text.slice(0, hit.index);
+    const after = text.slice(hit.index + hit[0].length);
+    if (TURNS_DOWN.test(before)) continue;
+    if (shaped(before, after)) return true;
+  }
+  return false;
+};
+
+/**
+ * Whether a message mentions Rule 0 by name ("rule 0", "Rule Zero").
+ * It says only that the words were used, not what for.
+ */
+export const talksRuleZero = (text) => typeof text === 'string' && SAYS_RULE_ZERO.test(text);
+
+/**
+ * Whether a message ASKS for the cards Commander's own list keeps out:
+ * "show me the banned ones", "any Arena-only cards?", "something from
+ * outside the format", "rule 0 picks". A message that only uses one of those
+ * words — to turn such cards down, to ask whether a card is banned, to talk
+ * about Rule 0 — is not an ask, and neither is one that proposes a banned
+ * LIST of the brief's own ("ban Sol Ring", "no Sol Ring"): that is asking
+ * for a rule. Whether the ask is honoured is the room's switch; this reads
+ * only the words.
+ */
+export const asksOutside = (text) => {
+  if (typeof text !== 'string' || !text.trim()) return false;
+  const asked = asksFor(text, OUTSIDE_TERM, (before, after) => NAMES_A_THING.test(after) || ASKS_BEFORE.test(before)
+    || THING_BEFORE.test(before) || (!before.trim() && ONLY_THAT.test(after)))
+    || asksFor(text, OUTSIDE_PHRASE, () => true);
+  return asked && !parseWish(text).constraints.some(rule => rule.kind === 'banned');
+};
+
+/**
+ * Whether a message that names Rule 0 is turning it down ("no rule 0
+ * stuff", "forget rule 0, just give me ramp").
+ */
+export const declinesRuleZero = (text) => {
+  if (typeof text !== 'string') return false;
+  for (const hit of text.matchAll(new RegExp(SAYS_RULE_ZERO.source, 'gi'))) {
+    const before = text.slice(0, hit.index);
+    if (TURNS_DOWN.test(before) || /\b(?:forget|drop|leave|enough)\b[^.!?]*$/i.test(before)) return true;
+  }
+  return false;
+};
+
 const wantsFor = (room, event, wish, { anew = false, supportOf } = {}) => {
   if (event?.kind === 'ask') return roleAsk(room, event.role, supportOf);
   if (event?.kind === 'crown') return themeAsk(room);
@@ -315,6 +398,15 @@ const wantsFor = (room, event, wish, { anew = false, supportOf } = {}) => {
   if (wish.cheaper && !(wish.ask?.maxUsd > 0)) {
     const cap = cheaperCap(room);
     if (cap !== null) more.maxUsd = cap;
+  }
+  if (ruleZeroOn(room) && asksOutside(event.text)) {
+    // Not the deck's largest gap: the cards outside the list are few, and
+    // "banned removal" is a narrower question than the one the player put.
+    // Legends while the deck has none, as any deal would. "Cheaper" is kept
+    // as it is for any deal — it leaves out a card with no price, which an
+    // Arena card never has, and that is what cheaper has to mean.
+    const base = wish.ask || (commanderOf(room) ? {} : { commander: true });
+    return { ...base, ...more, outside: true };
   }
   if (wish.ask || Object.keys(more).length) return { ...(wish.ask || defaultAsk(room, supportOf)), ...more };
   // Nothing was asked for, so the cards on the table will do — while there
@@ -331,7 +423,9 @@ const wantsFor = (room, event, wish, { anew = false, supportOf } = {}) => {
  * has no commander and its largest gap after that — unless at least
  * `SPREAD_WORTH_KEEPING` cards a guest could still offer are lying on the
  * table. `{ anew: true }` answers with that last ask even then. `supportOf`
- * answers for the engine index, as it does for the gate.
+ * answers for the engine index, as it does for the gate. At a table that
+ * plays Rule 0, a message that asks for what the format keeps out
+ * (`asksOutside`) is dealt an ask with `outside: true` (0.97.0).
  */
 export const wantedSpread = (room, event, { anew = false, supportOf } = {}) => wantsFor(room, event, wishOf(event), { anew, supportOf });
 

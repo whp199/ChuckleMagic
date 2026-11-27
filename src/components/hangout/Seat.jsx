@@ -4,7 +4,7 @@ import CardHover from '../CardHover';
 import OpponentPortrait from '../OpponentPortrait';
 import HeldOffer from './HeldOffer';
 import {
-  CANCEL_AFTER_MS, addresseeOf, lineCardsOf, lookOf, offersOf, refusalOf, rowSpansOf, sharedWhyOf, takeAllOf, thinkingWords, voiceOf
+  CANCEL_AFTER_MS, addresseeOf, leaveOf, lineCardsOf, lookOf, offersOf, refusalOf, rowSpansOf, sharedWhyOf, takeAllOf, thinkingWords, voiceOf
 } from './couchModel';
 import { tasteLine, tasteOf } from '../../services/hangoutTaste';
 import './Couch.css';
@@ -172,9 +172,12 @@ export default function Seat({
   // Each offer with what stands against it, and whether it takes a whole row:
   // a refusal, a rule and a name have a sentence to carry; a card does not.
   const refusals = offers.map(offer => refusalOf(offer, { told: told[offer.id], room, supportOf }));
-  const spans = rowSpansOf(offers.map((offer, index) => refusals[index] !== null || offer.kind === 'rule' || offer.kind === 'name'), size.perRow);
-  // "Take all" leaves out a card the table has just said no to.
-  const takeAll = takeAllOf(offers.filter((_offer, index) => refusals[index] === null));
+  // A pick in only by Rule 0 carries a line of its own too (0.97.0).
+  const leaves = offers.map(offer => leaveOf(offer, { room, supportOf }));
+  const spans = rowSpansOf(offers.map((offer, index) => refusals[index] !== null || leaves[index] !== '' || offer.kind === 'rule' || offer.kind === 'name'), size.perRow);
+  // "Take all" leaves out a card the table has just said no to — and one that
+  // needs the player's leave under Rule 0, which is given a card at a time.
+  const takeAll = takeAllOf(offers.filter((_offer, index) => refusals[index] === null && leaves[index] === ''));
   const thinking = turn?.guestId === guestId ? turn : null;
   const answering = thinking !== null && thinking.role !== 'aside';
 
@@ -288,6 +291,7 @@ export default function Seat({
                 personas={personas}
                 guests={room.guests}
                 refusal={refusals[index]}
+                leave={leaves[index]}
                 onTake={onTake}
                 onPass={onPass}
               />

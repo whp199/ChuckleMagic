@@ -60,6 +60,20 @@
 // that landed is sent `joined`, and takes no snapshot of its own. The brief's rules are not in it: undoing a sweep puts the cards back
 // in a deck whose rule still stands, and the rule's chip says so.
 //
+// RULE 0 (0.97.0) is one switch on the brief, `brief.rule0`, set by the
+// `ruleZero` action and by nothing else — no guest's offer and no dealt
+// brief can reach it. On, it moves nothing. Off, the deck is held to the
+// format again: a commander only Rule 0 allowed steps down and the
+// ninety-nine is swept, each card to the Maybe board with its reason. Which
+// cards are in under Rule 0 is never stored — `ruleZeroCards` reads it off
+// the deck — so there is nothing for a save, a sweep or an undo to get out
+// of step with. One thing follows for Undo: the step that switched Rule 0
+// OFF and moved cards says so in its snapshot (`rule0`), and taking that
+// step back brings the switch back with the deck it belonged to. Nothing
+// else does — the switch is never guessed from what a deck holds: a card
+// that was banned after it was added would otherwise turn Rule 0 on by
+// itself the next time anything was undone.
+//
 // AN OFFER THE DECK OVERTAKES IS ANSWERED. A guest holds up a card and the
 // player adds that card from the pack instead, or crowns it, or the card a
 // guest wanted cut is removed by hand. The offer is marked taken there and
@@ -75,7 +89,9 @@ import { frontNameOf, isBasicLand } from './cardCatalogue';
 import { roleOf } from './cardQuery';
 import { seedFrom } from './packCollation';
 import { backgroundPair, chooseBackground } from '../engine/commanderPermission';
-import { admitCard, deckMisfits, normalizeConstraint, normalizeConstraints } from './hangoutConstraints';
+import {
+  admitCard, deckMisfits, normalizeConstraint, normalizeConstraints, outsideFormat, outsideNotes, ruleZeroOn
+} from './hangoutConstraints';
 import { backgroundOf, commanderOf, deckCount } from './deckRules';
 
 // ─── The numbers ────────────────────────────────────────────────────────────
@@ -437,7 +453,8 @@ const refusalOf = (value, room) => {
     breaks: listOf(value.breaks)
       .filter(one => typeof one?.kind === 'string' && one.kind)
       .map(one => ({ kind: one.kind, text: textOf(one.text, ROOM_LIMITS.reason) })),
-    beat: countOf(value.beat, room.beat)
+    beat: countOf(value.beat, room.beat),
+    ...(value.waivable === true ? { waivable: true } : {})
   };
 };
 
@@ -453,9 +470,11 @@ const savedOf = (value) => {
  * A room nobody has done anything in yet: the guests sat down (one to three
  * persona ids), no brief, no cards, the Packs view showing. `id`, `seed` and
  * `now` are the caller's — a room with no seed takes one from its id, so it
- * still opens the same packs wherever it is reloaded.
+ * still opens the same packs wherever it is reloaded. `rule0: true` opens the
+ * room with Rule 0 already on, for a player who walks in with a list that
+ * needs it.
  */
-export const createRoom = ({ id, seed, guests, now } = {}) => {
+export const createRoom = ({ id, seed, guests, now, rule0 } = {}) => {
   const roomId = idOf(id);
   const at = stampOf(now) || EPOCH;
   return {
@@ -467,7 +486,7 @@ export const createRoom = ({ id, seed, guests, now } = {}) => {
     beat: 0,
     view: 'packs',
     guests: guestsOf(guests),
-    brief: { title: '', constraints: [], exceptions: [], probe: { ...IDLE_PROBE } },
+    brief: { title: '', constraints: [], exceptions: [], probe: { ...IDLE_PROBE }, rule0: rule0 === true },
     cards: {},
     packs: [],
     pool: [],
@@ -499,6 +518,7 @@ export const createRoom = ({ id, seed, guests, now } = {}) => {
 //   briefProbe      { probe }            { state, commanders, cards }
 //   ruleSet         { constraint, supports? }
 //   ruleRemove      { kind }
+//   ruleZero        { on, supports? }    Rule 0 on or off — the player's switch, and nobody else's
 //   cardsLearn      { cards }
 //   packOpen        { pack, cards }      the pack, its cards, and every card id into the pool — at once
 //   packReveal      { packId, count? }   how many are face up NOW; with no count, all of them
@@ -536,7 +556,7 @@ export const createRoom = ({ id, seed, guests, now } = {}) => {
 
 const ACTION_NAMES = Object.freeze([
   'roomHydrate', 'guestsSet', 'viewSet',
-  'briefSet', 'briefProbe', 'ruleSet', 'ruleRemove',
+  'briefSet', 'briefProbe', 'ruleSet', 'ruleRemove', 'ruleZero',
   'cardsLearn', 'packOpen', 'packReveal', 'spreadDeal', 'spreadClear',
   'deckCrown', 'deckBackground', 'deckAdd', 'deckRemove', 'deckQty', 'deckRole', 'deckBasics', 'deckRename',
   'deckMaybe', 'deckUnmaybe', 'deckUndo', 'deckSaved',
@@ -584,7 +604,7 @@ const supportFor = (action, { inHand = true } = {}) => (card) => {
 };
 
 // The room with the gate's no written on it, and nothing else touched.
-const refuse = (room, { code, reason, overridable = false, breaks = [] }, cardId = null) => ({
+const refuse = (room, { code, reason, overridable = false, breaks = [], waivable = false }, cardId = null) => ({
   ...room,
   refusal: {
     code,
@@ -592,7 +612,9 @@ const refuse = (room, { code, reason, overridable = false, breaks = [] }, cardId
     cardId: cardAt(room, cardId) ? cardId : null,
     overridable: overridable === true,
     breaks: listOf(breaks).map(one => ({ kind: one.kind, text: one.text })),
-    beat: room.beat
+    beat: room.beat,
+    // Only when Rule 0 would let the card in: the room can then say so.
+    ...(waivable === true ? { waivable: true } : {})
   }
 });
 
@@ -842,6 +864,25 @@ const addCard = (room, action) => {
 // The commander out of the command zone. A Background cannot stay without one.
 const uncrown = (room) => strand(withDeck(room, { commanderId: null }), 'There is no commander to stand beside.');
 
+// Rule 0, on or off. On moves nothing: it only widens what the gate lets in.
+// Off holds the deck to the format again, and nothing leaves behind the
+// player's back — a commander only Rule 0 allowed steps down to the Maybe
+// board, so does a Background the list keeps out, and the ninety-nine is
+// swept, each card with the reason it could not stay.
+const setRuleZero = (room, action) => {
+  const on = action.on === true;
+  if (on === ruleZeroOn(room)) return room;
+  let next = { ...room, brief: { ...room.brief, rule0: on } };
+  if (on) return next;
+  const commander = commanderOf(next);
+  const [note] = commander ? outsideNotes(commander, 'commander') : [];
+  if (note) next = bench(uncrown(next), [{ cardId: commander.id, reason: note.reason }]);
+  const background = backgroundOf(next);
+  const kept = background ? outsideFormat(background) : null;
+  if (kept) next = bench(withDeck(next, { backgroundId: null }), [{ cardId: background.id, reason: kept.reason }]);
+  return sweep(next, action);
+};
+
 const removeCard = (room, action) => {
   const cardId = idOf(action.cardId);
   if (!cardId) return room;
@@ -940,7 +981,9 @@ const undoDeck = (room) => {
     ...room,
     deck: last.deck,
     maybe: last.maybe,
-    brief: { ...room.brief, exceptions: last.exceptions },
+    // The step being taken back is the one that switched Rule 0 off (only
+    // that step's snapshot says `rule0`): the switch comes back with the deck.
+    brief: { ...room.brief, exceptions: last.exceptions, ...(last.rule0 === true ? { rule0: true } : {}) },
     undo: room.undo.slice(0, -1)
   };
 };
@@ -1145,6 +1188,7 @@ const HANDLERS = Object.freeze({
   [ACTION_TYPES.briefProbe]: setProbe,
   [ACTION_TYPES.ruleSet]: setRule,
   [ACTION_TYPES.ruleRemove]: removeRule,
+  [ACTION_TYPES.ruleZero]: setRuleZero,
   // The cards were learned before the handler was reached.
   [ACTION_TYPES.cardsLearn]: (room) => room,
   [ACTION_TYPES.packOpen]: openPack,
@@ -1192,7 +1236,8 @@ const UNDATED = new Set([ACTION_TYPES.spreadDeal, ACTION_TYPES.spreadClear, ACTI
 // last refusal: the sentence was about a moment that has passed.
 const MOVES_ON = new Set([
   ...ACTION_NAMES.filter(name => name.startsWith('deck') && name !== 'deckSaved').map(name => ACTION_TYPES[name]),
-  ACTION_TYPES.offerTake, ACTION_TYPES.offerPass, ACTION_TYPES.briefSet, ACTION_TYPES.ruleSet, ACTION_TYPES.ruleRemove
+  ACTION_TYPES.offerTake, ACTION_TYPES.offerPass, ACTION_TYPES.briefSet, ACTION_TYPES.ruleSet, ACTION_TYPES.ruleRemove,
+  ACTION_TYPES.ruleZero
 ]);
 
 /**
@@ -1221,7 +1266,11 @@ export const roomReducer = (room, action) => {
   // pasted list — and one Undo takes the whole of that step back.
   const ownStep = action.joined !== true || taught.undo.length === 0;
   if ((deckMoved || next.maybe !== taught.maybe) && action.type !== ACTION_TYPES.deckUndo && ownStep) {
-    const snapshot = { deck: taught.deck, maybe: taught.maybe, exceptions: taught.brief.exceptions };
+    const snapshot = {
+      deck: taught.deck, maybe: taught.maybe, exceptions: taught.brief.exceptions,
+      // Only the step that switches Rule 0 off carries the switch, for Undo to put back.
+      ...(action.type === ACTION_TYPES.ruleZero && ruleZeroOn(taught) ? { rule0: true } : {})
+    };
     next = { ...next, undo: [...taught.undo, snapshot].slice(-ROOM_LIMITS.undo) };
   }
   if (deckMoved) {
@@ -1331,7 +1380,9 @@ const roomFrom = (raw, isKnownGuest) => {
       title: textOf(brief.title, ROOM_LIMITS.title),
       constraints: normalizeConstraints(brief.constraints),
       exceptions: exceptionsOf(brief.exceptions),
-      probe: probeOf(brief.probe)
+      probe: probeOf(brief.probe),
+      // A save from before Rule 0 has no word on it, and that is "off".
+      rule0: brief.rule0 === true
     },
     cards: shell.cards,
     packs: uniqueById(listOf(raw.packs).map(pack => packOf(pack, shell))),
@@ -1347,7 +1398,10 @@ const roomFrom = (raw, isKnownGuest) => {
     refusal: refusalOf(raw.refusal, shell),
     undo: listOf(raw.undo).filter(isObject).slice(-ROOM_LIMITS.undo).map(snapshot => {
       const then = deckOf(snapshot.deck);
-      return { deck: then, maybe: maybeOf(snapshot.maybe, shell, then), exceptions: exceptionsOf(snapshot.exceptions) };
+      return {
+        deck: then, maybe: maybeOf(snapshot.maybe, shell, then), exceptions: exceptionsOf(snapshot.exceptions),
+        ...(snapshot.rule0 === true ? { rule0: true } : {})
+      };
     }),
     saved: savedOf(raw.saved)
   };

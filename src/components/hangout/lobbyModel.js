@@ -20,6 +20,7 @@
 // Pure: no React, no storage, no clock. Plain .js — helpers cannot be
 // exported from a .jsx beside a component.
 
+import { declaredCommanders } from '../../services/decklist';
 import { commanderOf } from '../../services/hangoutConstraints';
 import { createRoom } from '../../services/hangoutRoom';
 
@@ -141,11 +142,12 @@ export const agoLabel = (stamp, now) => {
 
 /**
  * A saved room as a card: `{ id, title, guests, progress, fill, leader,
- * when }`. `summary` is `roomSummary`'s answer. A room nobody named is "An
+ * when, rule0 }`. `summary` is `roomSummary`'s answer. A room nobody named is "An
  * unnamed night", never a blank; `fill` is the count as a share of a hundred
- * for the card's meter.
+ * for the card's meter. `rule0` (0.97.0) is whether that night plays Rule 0 —
+ * the summary does not carry it, so the lobby hands in the room's own switch.
  */
-export const roomCardOf = (summary, { now } = {}) => {
+export const roomCardOf = (summary, { now, rule0 = false } = {}) => {
   const count = Number.isFinite(summary?.count) ? Math.max(0, summary.count) : 0;
   return {
     id: summary?.id || '',
@@ -155,7 +157,8 @@ export const roomCardOf = (summary, { now } = {}) => {
     progress: `${count} of 100`,
     fill: Math.min(1, count / 100),
     leader: summary?.commanderName ? `Led by ${summary.commanderName}` : 'No commander yet',
-    when: agoLabel(summary?.updatedAt, now)
+    when: agoLabel(summary?.updatedAt, now),
+    rule0: rule0 === true
   };
 };
 
@@ -163,9 +166,12 @@ export const roomCardOf = (summary, { now } = {}) => {
  * A new room for these guests. The clock (`now`, milliseconds) and the dice
  * (`roll`, 0..1) are the caller's: a click handler reads them, a render never
  * does. A `seed` given is kept — the development hook asks for the same
- * night twice.
+ * night twice. `rule0: true` (0.97.0) opens the room with Rule 0 already on:
+ * a list is seated the moment the room opens, before any switch in it can be
+ * reached, so a list whose commander only Rule 0 lets lead has to say so at
+ * the door.
  */
-export const mintRoom = ({ guests, seed, now, roll } = {}) => {
+export const mintRoom = ({ guests, seed, now, roll, rule0 = false } = {}) => {
   const at = Number.isFinite(now) ? now : 0;
   const dice = Number.isFinite(roll) ? Math.min(Math.max(roll, 0), 0.999999999) : 0;
   const tail = Math.floor(dice * 36 ** 6).toString(36).padStart(6, '0');
@@ -173,7 +179,8 @@ export const mintRoom = ({ guests, seed, now, roll } = {}) => {
     id: `room_${at.toString(36)}_${tail}`,
     seed: Number.isFinite(seed) ? seed : Math.floor(dice * 2 ** 32),
     guests: idsOf(guests).slice(0, MAX_GUESTS),
-    now: at
+    now: at,
+    rule0: rule0 === true
   });
 };
 
@@ -196,7 +203,9 @@ export const enterSpecOf = (spec, { isKnown } = {}) => {
     guests,
     seed: Number.isFinite(given.seed) ? given.seed : null,
     listText: entry === 'list' && typeof given.listText === 'string' ? given.listText : '',
-    room
+    room,
+    // (0.97.0) Only said when asked for, and never of a room being resumed: that one carries its own switch.
+    ...(given.rule0 === true && !room ? { rule0: true } : {})
   };
 };
 
@@ -308,12 +317,26 @@ export const nightTitle = (room) => {
 const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
+ * The hint beside "This list needs Rule 0" (0.97.0): '' unless the pasted
+ * list says itself who leads it (a `*CMDR*` tag, a "Commander" heading) and
+ * the switch is still off. It is a hint and not a guess: the list naming its
+ * commander is ordinary, and whether that card needs the table's leave is
+ * the player's to know — so the switch is never flipped for them.
+ */
+export const listRuleZeroHint = (text, on = false) => {
+  if (on === true || typeof text !== 'string' || !text.trim()) return '';
+  const named = declaredCommanders(text);
+  if (!named.length) return '';
+  return `This list names ${named.join(' and ')} to lead it. If that needs Rule 0 — banned, Arena-only, or not a card that may lead — switch it on before you bring the list in.`;
+};
+
+/**
  * What the screen says when a change swept cards out of the deck: a rule set
  * or tightened, or another commander crowned, holds the deck to it at once
  * and whatever no longer fits goes to the Maybe board — which is on the
  * bench, and the bench may be shut. `before` and `after` are the room on
- * either side of the change (their `deck`, `maybe` and `brief.constraints`
- * are all that is read).
+ * either side of the change (their `deck`, `maybe`, `brief.constraints` and
+ * `brief.rule0` are all that is read).
  *
  * A sweep is told by what it IS: cards that were seated before and are on
  * the Maybe board after, in the same step as the rules or the commander
@@ -329,8 +352,13 @@ export const sweptLine = (before, after) => {
   const leader = (before.deck?.commanderId || null) !== (after.deck?.commanderId || null);
   // Compared as text: the same rules in a new array are not a change of rules.
   const rules = JSON.stringify(before.brief?.constraints ?? null) !== JSON.stringify(after.brief?.constraints ?? null);
-  if (!leader && !rules) return '';
+  // (0.97.0) Rule 0 switched off holds the deck to the format again, and the
+  // commander only it let lead steps down with the rest — said as the one
+  // change it was, not as "a change of commander".
+  const ruleZeroOff = before.brief?.rule0 === true && after.brief?.rule0 !== true;
+  if (!leader && !rules && !ruleZeroOff) return '';
   const cards = counted(moved, 'card');
+  if (ruleZeroOff) return `${cards} stepped out with Rule 0 — ${moved === 1 ? 'it is' : 'they are'} on the Maybe board.`;
   const where = `${moved === 1 ? 'It is' : 'They are'} waiting in Maybe, each with its reason — open the deck to see.`;
   if (leader) return `${cards} stepped out with the change of commander. ${where}`;
   return `${cards} no longer ${moved === 1 ? 'fits' : 'fit'} the brief. ${where}`;

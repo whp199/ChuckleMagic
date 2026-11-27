@@ -22,13 +22,20 @@
 //     bench full of question marks would be a lie about the app, not the deck.
 //   * NOTHING BY COLOUR ALONE. Every state here comes back as a word (and
 //     the component adds an icon); the tones are an accent on top.
+//   * RULE 0 IS NOT A FAULT (0.97.0). A card in by the table's leave is
+//     neither blocking nor unknown: the legality light has a state of its
+//     own for it ('rule0'), its sentences go in a bucket of their own, and
+//     its row says what the table agreed to — never "illegal" as if the
+//     player had made a mistake. With Rule 0 off the same card is what the
+//     light is red about, and the way out names Rule 0 as one of the two.
 //
 // Plain .js: helpers cannot be exported from a .jsx beside a component.
 
 import { ROLES } from '../../services/hangoutTypes';
 import { frontNameOf, isBasicLand, isLand, priceOf } from '../../services/cardCatalogue';
 import {
-  CONSTRAINT_KINDS, DECK_SIZE, backgroundOf, commanderOf, copyLimit, deckCardsOf, normalizeConstraints, supportLevelOf
+  CONSTRAINT_KINDS, DECK_SIZE, admitCard, backgroundOf, commanderOf, copyLimit, deckCardsOf, normalizeConstraints, outsideNotes, ruleZeroOn,
+  supportLevelOf
 } from '../../services/hangoutConstraints';
 import { backgroundPair, chooseBackground } from '../../engine/commanderPermission';
 import { formatUsd, supportMark } from './cardFace';
@@ -205,25 +212,44 @@ export const LIGHTS = Object.freeze([
   { key: 'legality', word: 'Legal', clear: 'Every card is legal in Commander.' }
 ]);
 
-const LIGHT_STATES = Object.freeze(['ok', 'bad', 'unverified']);
+/** The states a light can be drawn in. 'rule0' (0.97.0): legal once the table agrees — only the legality light has it. */
+export const LIGHT_STATES = Object.freeze(['ok', 'bad', 'unverified', 'rule0']);
+
+/** What an open light says under its sentences when it is lit by Rule 0. */
+export const RULE_ZERO_NOTE = 'In by Rule 0 — your table has to agree to each.';
+
+const isRuleZero = (issue) => issue?.code === 'rule0';
 
 /**
  * The lights with their state as a word and their issues as the service
  * wrote them: `[{ key, word, state, stateWord, label, issues, clear }]`.
- * A state nobody can read is 'unverified' — never a pass.
+ * A state nobody can read is 'unverified' — never a pass. A light lit by
+ * Rule 0 counts CARDS, not sentences ("1 by Rule 0": a commander can be in
+ * by the table's leave for two reasons and is still one card to agree to).
  */
 export const lightsOf = (legality) => LIGHTS.map(light => {
   const said = legality?.lights?.[light.key];
   const state = LIGHT_STATES.includes(said) ? said : 'unverified';
-  const issues = listOf(legality?.issues).filter(issue => issue?.light === light.key && issue.text).map(issue => issue.text);
-  const stateWord = state === 'ok' ? 'ok' : state === 'bad' ? counted(Math.max(1, issues.length), 'issue') : 'unverified';
+  const mine = listOf(legality?.issues).filter(issue => issue?.light === light.key && issue.text);
+  const issues = mine.map(issue => issue.text);
+  const byLeave = new Set(mine.filter(isRuleZero).flatMap(issue => listOf(issue.cardIds))).size;
+  const faults = mine.filter(issue => !isRuleZero(issue)).length;
+  const stateWord = state === 'ok' ? 'ok'
+    : state === 'bad' ? counted(Math.max(1, faults), 'issue')
+      : state === 'rule0' ? `${grouped(Math.max(1, byLeave))} by Rule 0`
+        : 'unverified';
   return { ...light, state, stateWord, label: `${light.word}: ${stateWord}`, issues };
 });
 
-/** Why the deck cannot be saved yet, in the service's own sentence; '' when it can. */
+/**
+ * Why the deck cannot be saved yet, in the service's own sentence; '' when it
+ * can. A Rule 0 sentence is never the reason: the service calls a deck that
+ * is legal apart from its Rule 0 cards legal, and a light that is bad for
+ * something else is bad for that something else.
+ */
 export const saveBlock = (legality) => {
   if (legality?.legal) return '';
-  const bad = listOf(legality?.issues).find(issue => legality?.lights?.[issue?.light] === 'bad');
+  const bad = listOf(legality?.issues).find(issue => !isRuleZero(issue) && legality?.lights?.[issue?.light] === 'bad');
   return bad?.text || 'The deck is not a legal Commander deck yet.';
 };
 
@@ -237,32 +263,39 @@ const FIXES = Object.freeze({
   identity: 'Take it out, or crown a commander that shares its colours.',
   background: 'Send the Background away, or choose another.',
   missing: '',
-  illegal: 'Take it out of the deck.',
-  unverified: 'The deck can still be saved — look the card up before you play it.'
+  // (0.97.0) The service only says 'illegal' while Rule 0 is off — with it on
+  // the same card is a 'rule0' issue — so the way out names both doors.
+  illegal: 'Take it out — or, if your table allows it, switch on Rule 0.',
+  unverified: 'The deck can still be saved — look the card up before you play it.',
+  rule0: 'Your table has to agree to it.'
 });
 
 const fixFor = (issue, count) => {
   if (issue.code === 'size') return count > FULL_DECK ? FIXES.over : FIXES.short;
-  if (issue.code === 'commander' && issue.light === 'legality') return 'Crown a card that can lead a deck.';
+  if (issue.code === 'commander' && issue.light === 'legality') return 'Crown a card that can lead a deck — or, if your table allows it, switch on Rule 0.';
   if (issue.code === 'identity' && issue.light === 'identity' && !listOf(issue.cardIds).length) return '';
   return FIXES[issue.code] || '';
 };
 
 /**
  * What stands in the way, split the way the finish dialog lists it:
- * `{ blocking, unverified }`, each `[{ text, fix }]` — the sentences under a
- * bad light, and the ones nobody could check (a warning, not a refusal),
- * with what the player can do about each. `count` is the deck's size, which
- * decides whether a deck of the wrong size needs cards or cuts.
+ * `{ blocking, unverified, rule0 }`, each `[{ text, fix }]` — the sentences
+ * under a bad light, the ones nobody could check (a warning, not a refusal),
+ * and (0.97.0) the ones in by Rule 0, which neither block nor are unknown —
+ * whatever else has turned their light — with what the player can do about
+ * each. `count` is the deck's size, which decides whether a deck of the
+ * wrong size needs cards or cuts.
  */
 export const issuesByWeight = (legality, count = 0) => {
   const blocking = [];
   const unverified = [];
+  const rule0 = [];
   for (const issue of listOf(legality?.issues)) {
     if (!issue?.text) continue;
-    (legality?.lights?.[issue.light] === 'bad' ? blocking : unverified).push({ text: issue.text, fix: fixFor(issue, count) });
+    const bucket = isRuleZero(issue) ? rule0 : legality?.lights?.[issue.light] === 'bad' ? blocking : unverified;
+    bucket.push({ text: issue.text, fix: fixFor(issue, count) });
   }
-  return { blocking, unverified };
+  return { blocking, unverified, rule0 };
 };
 
 // ─── The curve ──────────────────────────────────────────────────────────────
@@ -294,8 +327,27 @@ export const exceptionNote = (room, cardId) => {
 };
 
 /**
+ * What a seat says about a card that is there by Rule 0 (0.97.0): "Rule 0 —
+ * banned in Commander", the reasons in a few words each. '' for a card the
+ * format takes as it is, and '' whenever the switch is off: then the card is
+ * not in by anybody's leave, it is what the legality light is red about.
+ */
+export const ruleZeroNote = (room, card, slot = 'main') => {
+  if (!ruleZeroOn(room) || !card) return '';
+  const notes = outsideNotes(card, slot);
+  return notes.length ? `Rule 0 — ${notes.map(note => note.short).join('; ')}` : '';
+};
+
+/** The command zone's Rule 0 notes: `{ commander, background }`, '' where a seat is empty or needs no leave. */
+export const leaderNotes = (room) => ({
+  commander: ruleZeroNote(room, commanderOf(room), 'commander'),
+  background: ruleZeroNote(room, backgroundOf(room), 'background')
+});
+
+/**
  * The ninety-nine as rows: `[{ cardId, card, name, qty, role, type, by, why,
- * stepper, limit, cost, mv, price, mark, exception }]`. `stepper` is true only
+ * stepper, limit, cost, mv, price, mark, exception, rule0 }]`. `rule0` is the
+ * row's Rule 0 note ('' for most). `stepper` is true only
  * where the card may be run more than once; `price` is the card's own label
  * ('free' for a basic land — the room hands those out); `mark` is the engine
  * mark for a card the engine does not fully run, and null for every card
@@ -321,7 +373,8 @@ export const benchRows = (room, { supportOf, supportReady = false } = {}) => dec
       mv: Number.isFinite(card?.cmc) ? card.cmc : 0,
       price: !card ? '' : isBasicLand(card) ? 'free' : formatUsd(priceOf(card)),
       mark: level && level !== 'full' ? supportMark(level) : null,
-      exception: exceptionNote(room, cardId)
+      exception: exceptionNote(room, cardId),
+      rule0: ruleZeroNote(room, card, 'main')
     };
   });
 
@@ -348,7 +401,25 @@ export const groupRows = (rows, { by = 'role', labels = ROLE_HEADINGS } = {}) =>
     .filter(group => group.rows.length > 0);
 };
 
-/** The Maybe board as rows: `[{ cardId, card, name, reason, price }]`, newest last as the room keeps it. */
+/**
+ * Whether a card on the Maybe board may be offered the crown (0.97.0): only
+ * while nobody leads, and only where the gate would seat it there — at once,
+ * or with the player's "anyway" for a rule of the brief. That is how a list
+ * whose commander only Rule 0 lets lead gets its commander back: the list
+ * benched it, the player switched Rule 0 on, and the board offers Lead. The
+ * gate decides; the board only asks it.
+ */
+export const mayLeadFromMaybe = (room, card) => {
+  if (!card || commanderOf(room)) return false;
+  const admit = admitCard(card, room, { as: 'commander' });
+  return admit.ok === true || admit.overridable === true;
+};
+
+/**
+ * The Maybe board as rows: `[{ cardId, card, name, reason, price, lead }]`,
+ * newest last as the room keeps it. `lead` is true where the row may offer
+ * the crown (`mayLeadFromMaybe`).
+ */
 export const maybeRows = (room) => listOf(room?.maybe)
   .filter(item => item && typeof item.cardId === 'string')
   .map(item => {
@@ -358,7 +429,8 @@ export const maybeRows = (room) => listOf(room?.maybe)
       card,
       name: calledOf(card) || 'A card with no record',
       reason: typeof item.reason === 'string' ? item.reason : '',
-      price: !card ? '' : isBasicLand(card) ? 'free' : formatUsd(priceOf(card))
+      price: !card ? '' : isBasicLand(card) ? 'free' : formatUsd(priceOf(card)),
+      lead: mayLeadFromMaybe(room, card)
     };
   });
 

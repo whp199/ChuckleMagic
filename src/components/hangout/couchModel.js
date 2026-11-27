@@ -32,6 +32,13 @@
 //     shut it out. The same gate is asked again each time the seat is drawn,
 //     so the couch never offers "Take" on a card whose tile on the table,
 //     two columns away, already says it cannot come in.
+//   * RULE 0 IS THE PLAYER'S TO GIVE (0.97.0). With the table playing Rule
+//     0 a guest may hold up a card the format keeps out, or a commander the
+//     rules would not let lead. That is not a refusal — it is a question for
+//     the player — so it is drawn as an ordinary offer with one short line
+//     ("Rule 0 — banned in Commander. Yours to allow."), and "Take all"
+//     leaves it to be taken on its own. A pick that went stale because the
+//     switch went off says so, and that Rule 0 would let it back in.
 //
 // PURE. A room and a few plain values in, plain values out: no React, no
 // clock, no storage. Icons are named, not imported, so this file stays data.
@@ -295,7 +302,7 @@ export const ruleLabel = (rule) => {
  * anyway: `{ reason, anyway }`, or null for an offer nothing stands against.
  *
  * `told` is what the controller answered when the player tried to take it
- * (`{ reason, overridable }`) and wins when there is one. Otherwise a pick
+ * (`{ reason, overridable, waivable? }`) and wins when there is one. Otherwise a pick
  * the table refused carries the table's reason, and the gate — asked as the
  * player — says whether "anyway" exists: 'override' (a creative rule the
  * player may break), 'plain' (nothing binds the player here) or null (a rule
@@ -306,9 +313,14 @@ export const ruleLabel = (rule) => {
  * with the gate's own sentence. A full deck is left out of that — it is not
  * a fault of the card, and every hand on the couch would be struck through
  * at a hundred; the table says so when the pick is taken.
+ *
+ * `waivable: true` is added (0.97.0) where the refusal is the format's and
+ * Rule 0, switched on, would lift it — the couch says so; it is never a
+ * button here, because the switch is the table's and not this card's.
  */
 export const refusalOf = (offer, { told = null, room, supportOf } = {}) => {
-  if (isObject(told) && told.reason) return { reason: told.reason, anyway: told.overridable === true ? 'override' : null };
+  const lifts = (asked) => (asked?.waivable === true ? { waivable: true } : {});
+  if (isObject(told) && told.reason) return { reason: told.reason, anyway: told.overridable === true ? 'override' : null, ...lifts(told) };
   const card = offer?.cardId ? room?.cards?.[offer.cardId] : null;
   const gated = Boolean(card) && isCardOffer(offer) && offer.kind !== 'cut';
   const ask = () => admitCard(card, room, { source: 'player', as: offer.kind === 'crown' ? 'commander' : 'main', supportOf });
@@ -316,13 +328,32 @@ export const refusalOf = (offer, { told = null, room, supportOf } = {}) => {
     if (!gated) return null;
     const asked = ask();
     if (asked.ok || asked.code === 'full') return null;
-    return { reason: asked.reason || 'This no longer fits the deck.', anyway: asked.overridable === true ? 'override' : null, stale: true };
+    return { reason: asked.reason || 'This no longer fits the deck.', anyway: asked.overridable === true ? 'override' : null, stale: true, ...lifts(asked) };
   }
   if (offer?.status !== 'refused') return null;
   const reason = offer.refusal?.reason || 'The table refused this pick.';
   if (!gated) return { reason, anyway: null };
   const asked = ask();
-  return { reason, anyway: asked.ok ? 'plain' : asked.overridable === true ? 'override' : null };
+  return { reason, anyway: asked.ok ? 'plain' : asked.overridable === true ? 'override' : null, ...lifts(asked) };
+};
+
+/** What a refused or stale pick adds when Rule 0 would let it in (0.97.0). */
+export const WAIVABLE_LINE = 'Rule 0 would let it in, if the table agrees.';
+
+/**
+ * The line an open pick carries when the table plays Rule 0 and the card is
+ * in only by its leave (0.97.0): "Rule 0 — banned in Commander. Yours to
+ * allow." — every reason the gate gave, in its short words — or '' for any
+ * other offer. It is asked of the same gate, as the player, as the deck
+ * stands now; a cut is not a card coming in.
+ */
+export const leaveOf = (offer, { room, supportOf } = {}) => {
+  if (offer?.status !== 'open' || !isCardOffer(offer) || offer.kind === 'cut') return '';
+  const card = offer.cardId ? room?.cards?.[offer.cardId] : null;
+  if (!card) return '';
+  const asked = admitCard(card, room, { source: 'player', as: offer.kind === 'crown' ? 'commander' : 'main', supportOf });
+  const shorts = listOf(asked.rule0).map(note => String(note?.short || '').trim()).filter(Boolean);
+  return shorts.length ? `Rule 0 — ${shorts.join('; ')}. Yours to allow.` : '';
 };
 
 /**

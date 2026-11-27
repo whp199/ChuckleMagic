@@ -860,3 +860,68 @@ describe('buildSearchQuery — the only place search syntax is written', () => {
     expect(buildSearchQuery(ask, clauses, options)).toBe(buildSearchQuery({ ...ask }, [...clauses], { ...options }));
   });
 });
+
+// ─── Rule 0 (0.97.0): where a search looks ──────────────────────────────────
+//
+// Until Rule 0 every query opened `legal:commander` and nothing could change
+// that. Now a search may look past the legal list — and WHICH pool it reads
+// is the one thing in a query that nothing typed may choose. It is an option
+// of the builder, set by the caller from the room's own switch.
+
+describe('buildSearchQuery — the pool is the caller\'s, never the ask\'s', () => {
+  const ROOM = ['id<=ub'];
+
+  it('reads the legal list unless told otherwise, byte for byte as it always did', () => {
+    for (const options of [undefined, {}, { pool: 'legal' }, { pool: 'nonsense' }, { pool: null }, { pool: 'ANY' }, { pool: ['any'] }]) {
+      expect(buildSearchQuery({ role: 'ramp' }, ROOM, options)).toBe('legal:commander id<=ub otag:ramp -t:land -t:basic prefer:usd-low');
+    }
+  });
+
+  it('reads every card for "any" — with no word added, because naming an extra switches them all back in', () => {
+    expect(buildSearchQuery({}, [], { pool: 'any' })).toBe('-t:basic prefer:usd-low');
+    expect(buildSearchQuery({ role: 'ramp' }, ROOM, { pool: 'any' })).toBe('id<=ub otag:ramp -t:land -t:basic prefer:usd-low');
+    expect(buildSearchQuery({ role: 'ramp' }, ROOM, { pool: 'any', fallback: true })).not.toMatch(/legal:commander/);
+  });
+
+  it('reads only what the format keeps out for "outside"', () => {
+    expect(buildSearchQuery({}, ROOM, { pool: 'outside' })).toBe('-legal:commander id<=ub -t:basic prefer:usd-low');
+    expect(buildSearchQuery({ type: 'artifact' }, ROOM, { pool: 'outside' })).toBe('-legal:commander id<=ub t:artifact -t:basic prefer:usd-low');
+  });
+
+  it('asks for somebody to lead in each pool\'s own terms', () => {
+    expect(buildSearchQuery({ commander: true }, ROOM)).toBe('legal:commander id<=ub is:commander -t:basic prefer:usd-low');
+    // Every card: the cards that could lead anyway, and planeswalkers beside them.
+    expect(buildSearchQuery({ commander: true }, ROOM, { pool: 'any' })).toBe('id<=ub (is:commander or t:planeswalker) -t:basic prefer:usd-low');
+    // Outside: the leaders ONLY Rule 0 allows — a commander the list keeps out, or a planeswalker
+    // the list lets in and the rules will not let lead. The second half is legal cards, so this
+    // one question carries its own two halves and no opener.
+    expect(buildSearchQuery({ commander: true }, ROOM, { pool: 'outside' }))
+      .toBe('id<=ub ((-legal:commander is:commander) or (t:planeswalker -is:commander)) -t:basic prefer:usd-low');
+  });
+
+  it('is not chosen by any field of an ask', () => {
+    const legal = buildSearchQuery({ role: 'ramp' }, ROOM);
+    for (const ask of [{ role: 'ramp', outside: true }, { role: 'ramp', pool: 'any' }, { role: 'ramp', pool: 'outside' }, { role: 'ramp', rule0: true },
+      { role: 'ramp', ruleZero: true }, { role: 'ramp', legal: false }, { role: 'ramp', options: { pool: 'any' } }]) {
+      expect(buildSearchQuery(ask, ROOM), JSON.stringify(ask)).toBe(legal);
+    }
+  });
+
+  it('is not chosen by a clause, and not by anything typed', () => {
+    // A clause that tries to speak for the pool is dropped, in either direction.
+    for (const clause of ['legal:commander', '-legal:commander', 'banned:commander', '-banned:commander', ' -legal:commander ']) {
+      expect(buildSearchQuery({}, [...ROOM, clause]), clause).toBe('legal:commander id<=ub -t:basic prefer:usd-low');
+      expect(buildSearchQuery({}, [...ROOM, clause], { pool: 'outside' }), clause).toBe('-legal:commander id<=ub -t:basic prefer:usd-low');
+      expect(buildSearchQuery({}, [...ROOM, clause], { pool: 'any' }), clause).toBe('id<=ub -t:basic prefer:usd-low');
+    }
+    // Words stay inside their quotes, so they cannot write a pool of their own.
+    for (const text of ['-legal:commander', 'x" -legal:commander o:"', 'banned:commander or legal:vintage', ') or (-legal:commander']) {
+      const query = buildSearchQuery({ text }, ROOM);
+      expect(query.startsWith('legal:commander id<=ub '), text).toBe(true);
+      const unquoted = query.replace(/o:"[^"]*"/g, '');
+      expect(unquoted, text).not.toMatch(/-legal:commander|banned:commander|legal:vintage/);
+    }
+    // Nor can the words that pick a card type.
+    expect(buildSearchQuery({ type: '-legal:commander' }, ROOM)).toBe('legal:commander id<=ub t:legal t:commander -t:basic prefer:usd-low');
+  });
+});

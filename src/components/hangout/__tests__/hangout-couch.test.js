@@ -26,7 +26,7 @@ import TalkLog from '../TalkLog';
 import { createBrewTable } from '../brewTable';
 import { useHangoutRoom } from '../useHangoutRoom';
 import { HoverPreviewContext } from '../../hoverPreview';
-import { isBasicLand, priceOf } from '../../../services/cardCatalogue';
+import { catalogueCard, isBasicLand, priceOf } from '../../../services/cardCatalogue';
 import { pickAside } from '../../../services/hangoutDirector';
 import { act, openOffers, roomReducer } from '../../../services/hangoutRoom';
 import { OPPONENTS } from '../../../services/opponents';
@@ -277,6 +277,74 @@ describe('what a guest is holding up', () => {
     expect(html).toContain('“The Graveyard Hypothesis”');
     expect(html).toMatch(/data-kind="name"[\s\S]*?>Use</);
     expect(count(html, 'data-cm-brew-pass')).toBe(2);
+  });
+});
+
+// 0.97.0 — a guest holding up a card only Rule 0 lets in: "yours to allow", never "refused".
+describe('a pick only Rule 0 lets in', () => {
+  const RULE0 = JSON.parse(readFileSync(new URL('../../../services/__tests__/fixtures/hangout-rule0.json', import.meta.url), 'utf8')).cards.map(catalogueCard);
+  const LOTUS = RULE0.find(card => card.name === 'Black Lotus');
+  const TASHA = RULE0.find(card => card.name === 'Tasha, Unholy Archmage');
+  const CHEAP = [SOL_RING, fixtureCard('Cultivate'), fixtureCard('Accursed Marauder')];
+  const holdingUp = async (on) => {
+    const made = tableFor({ cards: [...fixtureWithin(['B', 'G']), ...RULE0] });
+    if (on) await made.c.setRuleZero(true);
+    made.table.store.dispatch(act.offersPost({
+      offers: [
+        { id: 'lotus-1', by: 'liliana', kind: 'add', cardId: LOTUS.id, why: 'Everyone should see one once.' },
+        ...CHEAP.map((card, n) => ({ id: `cheap-${n}`, by: 'liliana', kind: 'add', cardId: card.id, why: 'Cheap and good.' }))
+      ],
+      cards: [LOTUS, ...CHEAP]
+    }));
+    return made;
+  };
+
+  it('is drawn as an ordinary offer with its Take, and one short Rule 0 line — and "Take all" leaves it to the player', async () => {
+    const { table } = await holdingUp(true);
+    const seat = seatOf(draw(table), 'liliana');
+    const tile = between(seat, 'data-cm-brew-offer="lotus-1"', 'data-cm-brew-offer="cheap-0"');
+    expect(tile).toContain('data-cm-brew-offer-status="open"');
+    expect(tile).not.toContain('data-refused');
+    expect(tile).not.toContain('data-state="out"');
+    expect(tile).toContain('data-wide="true"');
+    expect(tile).toMatch(/data-cm-brew-rule0-leave="">Rule 0 — banned in Commander\. Yours to allow\.</);
+    expect(tile).toMatch(/class="cm-brew-btn cm-brew-btn--small cm-brew-btn--primary" data-cm-brew-take=""[^>]*aria-describedby="cm-brew-offer-leave-lotus-1"[^>]*>Take</);
+    expect(tile).not.toContain('Take anyway');
+    expect(tile).not.toContain('Refused.');
+    expect(seat).toContain('data-cm-brew-take-all="liliana">Take all 3<');
+    // Taken, it is in the deck — and not as a brief exception.
+    expect(await table.controller.take('lotus-1')).toMatchObject({ ok: true });
+    expect(table.store.getRoom().deck.entries.some(entry => entry.cardId === LOTUS.id)).toBe(true);
+    expect(table.store.getRoom().brief.exceptions).toEqual([]);
+  });
+
+  it('with the switch off, a stale pick gives its reason and that Rule 0 would let it in — and no button for it', async () => {
+    const { table, c } = await holdingUp(true);
+    await c.setRuleZero(false);
+    const tile = between(seatOf(draw(table), 'liliana'), 'data-cm-brew-offer="lotus-1"', 'data-cm-brew-offer="cheap-0"');
+    expect(tile).toContain('data-refused="true"');
+    expect(tile).toContain('<strong>No longer fits.</strong> Black Lotus is banned in Commander.');
+    expect(tile).toContain('data-cm-brew-rule0-waivable="">Rule 0 would let it in, if the table agrees.</span>');
+    expect(tile).not.toContain('data-cm-brew-rule0-leave');
+    expect(tile).not.toContain('data-cm-brew-take=');
+  });
+
+  it('a guest\'s crown of Tasha is "Crown", with the line, and crowns her', async () => {
+    const { table, c } = tableFor({ cards: [...fixtureWithin(['B', 'G']), ...RULE0] });
+    await c.setRuleZero(true);
+    table.store.dispatch(act.offersPost({ offers: [{ id: 'crown-t', by: 'jace', kind: 'crown', cardId: TASHA.id, why: 'Read her.' }], cards: [TASHA] }));
+    const tile = between(seatOf(draw(table), 'jace'), 'data-cm-brew-offer="crown-t"');
+    expect(tile).toContain('Rule 0 — an Arena-only card, not legal in Commander; not a card the rules let lead. Yours to allow.');
+    expect(tile).toMatch(/data-cm-brew-take=""[^>]*>Crown</);
+    expect(await c.take('crown-t')).toMatchObject({ ok: true });
+    expect(table.store.getRoom().deck.commanderId).toBe(TASHA.id);
+  });
+
+  it('nothing on the couch calls such a pick refused, and its line is drawn in the room\'s own tokens', () => {
+    const css = source('Couch.css').replace(/\/\*[^]*?\*\//g, '');
+    const rule = (css.match(/\.cm-brew-held__leave\s*\{[^}]*\}/) || [''])[0];
+    expect(rule).toContain('var(--brew-warn)');
+    expect(rule).not.toMatch(/--brew-bad|--status-danger|line-through/);
   });
 });
 

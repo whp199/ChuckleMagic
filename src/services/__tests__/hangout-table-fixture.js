@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { canLeadDeck } from '../../engine/commanderPermission';
 import { isBasicLand } from '../cardCatalogue';
 import { ROLE_QUERIES, THEMES, matchesTheme, matchesTribe, roleOf } from '../cardQuery';
-import { parseDecklist } from '../decklist';
+import { declaredCommanders, parseDecklist } from '../decklist';
 import { supportOf } from '../engineSupport';
 import { createRoom, roomReducer } from '../hangoutRoom';
 import { OPPONENTS } from '../opponents';
@@ -111,9 +111,15 @@ export const answers = (one, query) => {
     return found;
   };
   let fits = true;
+  // Rule 0's two other pools: only what the format keeps out, or (no word at all) every card.
+  if (said('-legal:commander') && one.legalCommander === 'legal') fits = false;
   if (said('legal:commander') && one.legalCommander !== 'legal') fits = false;
   said('prefer:usd-low');
   if (said('-t:basic') && isBasicLand(one)) fits = false;
+  // "Somebody only Rule 0 lets lead": a commander the list keeps out, or a planeswalker with no commander line.
+  if (said('((-legal:commander is:commander) or (t:planeswalker -is:commander))')
+    && !(canLeadDeck(one) ? one.legalCommander !== 'legal' : /\bPlaneswalker\b/.test(one.typeLine))) fits = false;
+  if (said('(is:commander or t:planeswalker)') && !canLeadDeck(one) && !/\bPlaneswalker\b/.test(one.typeLine)) fits = false;
   if (said('is:commander') && !canLeadDeck(one)) fits = false;
   for (const [role, { tag, text }] of Object.entries(ROLE_QUERIES)) {
     if ((said(tag) || said(text)) && roleOf(one) !== role) fits = false;
@@ -247,7 +253,10 @@ export const worldOf = ({ cards = fixtureCards(), config = { provider: 'practice
       if (!online || names.some(name => !named(name))) return { status: online ? 'fix' : 'error', names, unresolved: [] };
       const deck = names.map(name => ({ ...named(name) }));
       const leaders = new Set();
-      return { status: 'ok', names, deck, commanders: deck.filter(one => canLeadDeck(one) && !leaders.has(one.name) && leaders.add(one.name)) };
+      // As the importer does: a card the list itself names leads, then the cards the rules let lead.
+      const said = declaredCommanders(text).map(name => deck.find(one => fold(one.frontName) === fold(name) || fold(one.name) === fold(name)))
+        .filter(one => one && !leaders.has(one.name) && leaders.add(one.name));
+      return { status: 'ok', names, deck, commanders: [...said, ...deck.filter(one => canLeadDeck(one) && !leaders.has(one.name) && leaders.add(one.name))] };
     },
     storage: { setItem: (key, value) => storage.set(key, value) },
     now: () => {

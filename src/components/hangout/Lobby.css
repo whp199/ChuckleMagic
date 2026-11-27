@@ -166,6 +166,7 @@
 .cm-brew-saved { display: flex; flex-direction: column; gap: 5px; padding: 9px 10px 9px 12px; min-width: 0; }
 .cm-brew-saved__top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .cm-brew-saved__top .cm-brew-quiet { flex: none; font-size: 0.66rem; }
+.cm-brew-saved__top .cm-brew-tag { flex: none; }
 .cm-brew-saved__title { margin: 0; min-width: 0; font: 800 0.88rem/1.25 'Outfit', sans-serif; color: var(--text-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-brew-saved__who { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
 .cm-brew-saved__dots { display: flex; gap: 4px; flex: none; }
@@ -193,6 +194,10 @@
 }
 .cm-brew-listdlg__shelf select { height: 34px; padding: 0 10px; font: 500 0.78rem/1 'Inter', sans-serif; }
 .cm-brew-listdlg__text { height: min(300px, 38vh); padding: 10px 12px; resize: vertical; font: 500 0.78rem/1.55 ui-monospace, 'SF Mono', Menlo, monospace; }
+/* Rule 0 at the door (0.97.0): one quiet switch under the list, and a hint
+   beside it when the list names its own commander. */
+.cm-brew-listdlg__rule0 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cm-brew-listdlg__rule0 > .cm-brew-quiet { flex: 1 1 220px; font-size: 0.68rem; line-height: 1.45; }
 .cm-brew-listdlg__foot { display: flex; align-items: center; gap: 8px; }
 .cm-brew-listdlg__foot > .cm-brew-quiet { flex: 1; }
 

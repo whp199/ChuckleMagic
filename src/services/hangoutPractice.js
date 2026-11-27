@@ -53,6 +53,16 @@
 //     about what a card does. The one thing made up here is a name for the
 //     deck, and that is put together from the commander and the brief.
 //
+// RULE 0 (0.97.0). The partner holds up a card from outside Commander's
+// list only at a table that plays Rule 0, and only when that is what was
+// asked for — the player's words asked for it (`asksOutside`), or the cards
+// on the table were dealt for it. Asked, its search says `outside: true`.
+// Left to itself it keeps to the legal list even at a Rule 0 table: a card
+// the table has to agree to is something to be asked about, not a pick the
+// player has to spot among the staples. And the switch is never its to
+// throw: told about Rule 0 while it is off, it says where the switch is
+// (`RULE_ZERO_NOTE`) and offers nothing of the kind.
+//
 // ITS EARS are `parseWish` (hangoutConstraints.js): a typed message is read
 // for the rules it proposes and the cards it asks for, and whatever that
 // reader makes nothing of gets a pick from the table and no pretence of
@@ -65,13 +75,15 @@
 import { frontNameOf, priceOf } from './cardCatalogue';
 import { roleOf, themeByKey } from './cardQuery';
 import {
-  CONSTRAINT_KINDS, admitCard, commanderOf, deckCount, normalizeConstraints, parseWish, supportLevelOf, themeGoalOf
+  CONSTRAINT_KINDS, admitCard, commanderOf, deckCount, normalizeConstraints, parseWish, ruleZeroOn, supportLevelOf, themeGoalOf
 } from './hangoutConstraints';
 import { deckNameOf, skeletonFor } from './deckRules';
 import { FEELING_AT, feelingFor, moodFor, scoreCard, tasteOf, tasteReasons } from './hangoutTaste';
-import { lineFor } from './hangoutLines';
+import { RULE_ZERO_NOTE, RULE_ZERO_TAIL, lineFor } from './hangoutLines';
 import { practicePick } from './tableTalk';
-import { cardFinder, guestReaction, liveSpread, sameAsk, seatCheck, wantedSpread } from './hangoutDirector';
+import {
+  asksOutside, cardFinder, declinesRuleZero, guestReaction, liveSpread, sameAsk, seatCheck, talksRuleZero, wantedSpread
+} from './hangoutDirector';
 
 // ─── The numbers ────────────────────────────────────────────────────────────
 
@@ -141,17 +153,31 @@ const tableOf = (room, guestId, trigger, ctx) => {
     price: priceOf(slot.card) ?? Infinity
   }));
   const rows = Array.isArray(given.skeleton) ? given.skeleton : skeletonFor(room);
+  const kind = typeof trigger?.kind === 'string' ? trigger.kind : '';
+  const said = kind === 'message' && typeof trigger?.text === 'string' ? trigger.text : '';
+  // Whether a card the table must agree to may be held up this turn (0.97.0):
+  // the table plays Rule 0, and the player asked for such cards or the cards
+  // on the table were dealt for them.
+  // Asked for them in so many words, those are the only cards held up: a
+  // player who said "show me the banned ones" is not answered with Sol Ring.
+  const onlyOutside = ruleZeroOn(room) && asksOutside(said);
+  const outside = onlyOutside || (ruleZeroOn(room) && isObject(spread?.ask) && spread.ask.outside === true);
   return {
     room, guestId, persona, taste, spread, supportOf, live, seed, rows,
     seated: seatCheck(room, rows),
     find: cardFinder(room, given.cards),
-    kind: typeof trigger?.kind === 'string' ? trigger.kind : '',
+    kind,
+    outside,
     trigger: isObject(trigger) ? trigger : {},
     lead: given.role !== 'aside',
     leadOffers: listOf(given.leadOffers).filter(isObject),
     theme: themeGoalOf(room),
     say: (kind, slots = {}) => lineFor(persona, kind, seed, { player, ...slots }, { avoid }),
-    admits: (card, as = 'main') => admitCard(card, room, { source: 'guest', as, supportOf }).ok
+    admits: (card, as = 'main') => {
+      const admit = admitCard(card, room, { source: 'guest', as, supportOf });
+      if (admit.ok !== true) return false;
+      return onlyOutside ? Boolean(admit.rule0) : !admit.rule0 || outside;
+    }
   };
 };
 
@@ -293,8 +319,9 @@ const ruleActions = (table, wish) => {
     .map(rule => ({ tool: 'rule', args: { kind: rule.kind, params: rule.params, why: 'You asked for it.' } }));
 };
 
-// The fields of an ask a `search` can carry.
-const ASK_KEYS = Object.freeze(['role', 'theme', 'tribe', 'type', 'text', 'maxUsd', 'deep', 'commander']);
+// The fields of an ask a `search` can carry. `outside` only ever comes from
+// `wantedSpread`, which sets it only at a Rule 0 table (0.97.0).
+const ASK_KEYS = Object.freeze(['role', 'theme', 'tribe', 'type', 'text', 'maxUsd', 'deep', 'commander', 'outside']);
 
 const searchArgs = (ask) => Object.fromEntries(ASK_KEYS.filter(key => ask[key]).map(key => [key, ask[key]]));
 
@@ -343,8 +370,25 @@ const sayOverNothing = (table, asked) => {
 const leadReply = (table) => {
   const { room, trigger, kind } = table;
   const wish = kind === 'message' ? parseWish(trigger.text) : NO_WISH;
-  const asked = kind === 'ask' ? { role: typeof trigger.role === 'string' ? trigger.role : '' } : wish.ask;
-  const heard = wish.constraints.length > 0 || Boolean(wish.ask) || wish.weirder || wish.cheaper;
+  // Asked for what the format keeps out, at a table that allows it: that is
+  // an ask like any other — it fills the reply as an answer to the player,
+  // and a row already full does not stop it (0.97.0).
+  const outsideAsked = kind === 'message' && ruleZeroOn(room) && asksOutside(trigger.text);
+  const asked = kind === 'ask'
+    ? { role: typeof trigger.role === 'string' ? trigger.role : '' }
+    : wish.ask || (outsideAsked ? { outside: true } : null);
+  const heard = wish.constraints.length > 0 || Boolean(wish.ask) || wish.weirder || wish.cheaper || outsideAsked;
+  // Told about Rule 0 while the table does not play it: the switch is the
+  // player's, and saying where it is is the answer about it — when the
+  // message asked for nothing else. One that also set a rule or asked for
+  // cards is answered about those: the note in their place would leave a
+  // rule on the table with nobody having said a word about it.
+  const aboutRuleZero = kind === 'message' && !ruleZeroOn(room) && talksRuleZero(trigger.text);
+  const ruleZeroNote = aboutRuleZero && !heard;
+  // Asked for Rule 0 AND for something else: the something else is answered,
+  // and where the switch is follows in a few words — unless the player was
+  // turning Rule 0 down, which needs no directions.
+  const ruleZeroTail = aboutRuleZero && heard && !declinesRuleZero(trigger.text) ? ` ${RULE_ZERO_TAIL}` : '';
 
   const rules = ruleActions(table, wish);
   let left = PRACTICE_LIMITS.actions - rules.length;
@@ -374,9 +418,10 @@ const leadReply = (table) => {
     ...offers,
     ...looks.slice(0, Math.max(0, left))
   ];
-  const say = rules.length
+  const answer = rules.length
     ? table.say('rule', { rule: CONSTRAINT_KINDS[rules[0].args.kind].describe(rules[0].args.params) })
     : holding ? sayOver(table, { crown, picks, asked }) : sayOverNothing(table, asked);
+  const say = ruleZeroNote ? RULE_ZERO_NOTE : `${answer}${ruleZeroTail}`;
   const scores = table.live.map(item => item.score);
   return reply({
     say,
