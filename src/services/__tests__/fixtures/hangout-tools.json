@@ -1,0 +1,147 @@
+{
+ "note": "Real data for the tests of a planeswalker's turn. `cards` is one real Scryfall object the shared black-green pool lacks, slimmed the same way (no images, no artist): a creature with no rules text at all. `support` is an engine index in the shipped shape, cut down to EVERY row of the 0.95.0 index (pool of 2026-11-11) that names a card of the shared pool — so for each of those cards it answers exactly as the shipped index does, and a new release's index does not move these tests. `synergy` is a commander page as `fetchCommanderPage` resolves it, its rows copied from the Meren of Clan Nel Toth page json.edhrec.com served on 2026-11-27 (name, synergy, decks running the card, decks that could) — among them one card the shared pool does not hold, cards the commander's decks play no more than their colours do, and the two basic lands.",
+ "cards": [
+  {
+   "id": "409f9b88-f03e-40b6-9883-68c14c37c0de",
+   "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+   "name": "Grizzly Bears",
+   "layout": "normal",
+   "mana_cost": "{1}{G}",
+   "cmc": 2,
+   "type_line": "Creature — Bear",
+   "oracle_text": "",
+   "power": "2",
+   "toughness": "2",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "keywords": [],
+   "rarity": "common",
+   "set": "10e",
+   "set_name": "Tenth Edition",
+   "collector_number": "268",
+   "released_at": "2007-07-13",
+   "reprint": true,
+   "edhrec_rank": 8403,
+   "scryfall_uri": "https://scryfall.com/card/10e/268/grizzly-bears",
+   "prices": {
+    "usd": "0.19",
+    "usd_foil": "3.28",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  }
+ ],
+ "support": {
+  "app": "ChuckleMagic",
+  "version": "0.95.0",
+  "poolDate": "2026-11-11",
+  "poolSize": 32642,
+  "partial": {
+   "Broodlord": [1, 2],
+   "Cytoplast Root-Kin": [1, 3],
+   "Demonlord of Ashmouth": [2, 3],
+   "Down, Down to Goblin-town": [3, 4],
+   "Elektra, Daughter of the Hand": [1, 2],
+   "Entrancing Lyre": [1, 2],
+   "Erebos's Emissary": [1, 2],
+   "Happy Dead Squirrel": [1, 4],
+   "Lovestruck Beast // Heart's Desire": [2, 3],
+   "Multiclass Baldric": [1, 3],
+   "Mwonvuli Ooze": [1, 2],
+   "Myr Welder": [1, 2],
+   "Prototype Portal": [1, 2],
+   "Starscream, Power Hungry // Starscream, Seeker Leader": [4, 7],
+   "Toxic Stench": [1, 2]
+  },
+  "none": [
+   "Ancestral Hot Dog Minotaur",
+   "Bloodhusk Ritualist",
+   "Carnival Elephant Meteor",
+   "Carnivorous Canopy",
+   "Charnel Serenade",
+   "Demonic Collusion",
+   "Demonic Tourist Laser",
+   "Expand the Sphere",
+   "Hoarder's Greed",
+   "Innocuous Researcher",
+   "Jetpack Death Seltzer",
+   "Master Chef",
+   "Mystic Doom Sandwich",
+   "Night Brushwagg Ringmaster",
+   "Phyrexian Midway Bamboozle",
+   "Slimy Burrito Illusion",
+   "Soldevi Sentry",
+   "Space Fungus Snickerdoodle",
+   "Spike-Tailed Ceratops",
+   "The Five Doctors",
+   "Unfortunate Accident",
+   "Whisperwood Elemental"
+  ]
+ },
+ "synergy": {
+  "ok": true,
+  "numDecks": 22889,
+  "themes": [],
+  "lists": [
+   {
+    "tag": "topcards",
+    "header": "Top Cards",
+    "cards": [
+     { "name": "Sakura-Tribe Elder", "synergy": 0.5469473388355337, "numDecks": 18994, "potentialDecks": 22889 },
+     { "name": "Spore Frog", "synergy": 0.6980376320866423, "numDecks": 17235, "potentialDecks": 22889 },
+     { "name": "Victimize", "synergy": 0.4930316152119341, "numDecks": 15693, "potentialDecks": 22889 },
+     { "name": "Plaguecrafter", "synergy": 0.553386009664663, "numDecks": 14339, "potentialDecks": 22889 }
+    ]
+   },
+   {
+    "tag": "creatures",
+    "header": "Creatures",
+    "cards": [
+     { "name": "Accursed Marauder", "synergy": 0.46781838678533477, "numDecks": 12472, "potentialDecks": 22889 },
+     { "name": "Llanowar Elves", "synergy": 0.0912343920523796, "numDecks": 10418, "potentialDecks": 22889 }
+    ]
+   },
+   {
+    "tag": "instants",
+    "header": "Instants",
+    "cards": [
+     { "name": "Entomb", "synergy": 0.34313124334272727, "numDecks": 9503, "potentialDecks": 22889 },
+     { "name": "Putrefy", "synergy": -0.009266051203771941, "numDecks": 6991, "potentialDecks": 22889 },
+     { "name": "Heroic Intervention", "synergy": -0.14923804128694426, "numDecks": 4014, "potentialDecks": 22889 },
+     { "name": "Malakir Rebirth", "synergy": 0.033508455401519324, "numDecks": 3042, "potentialDecks": 22889 }
+    ]
+   },
+   {
+    "tag": "sorceries",
+    "header": "Sorceries",
+    "cards": [
+     { "name": "Reanimate", "synergy": 0.3243539707722348, "numDecks": 11917, "potentialDecks": 22889 },
+     { "name": "Cultivate", "synergy": -0.10000560626181021, "numDecks": 6543, "potentialDecks": 22889 }
+    ]
+   },
+   {
+    "tag": "utilityartifacts",
+    "header": "Utility Artifacts",
+    "cards": [
+     { "name": "Ashnod's Altar", "synergy": 0.31635236691483526, "numDecks": 11292, "potentialDecks": 22889 }
+    ]
+   },
+   {
+    "tag": "lands",
+    "header": "Lands",
+    "cards": [
+     { "name": "Swamp", "synergy": 0.00844377217488923, "numDecks": 22535, "potentialDecks": 22889 },
+     { "name": "Forest", "synergy": 0.0031897445933330992, "numDecks": 22517, "potentialDecks": 22889 },
+     { "name": "Command Tower", "synergy": 0.04116515734715642, "numDecks": 20490, "potentialDecks": 22889 },
+     { "name": "Malakir Rebirth", "synergy": 0.033508455401519324, "numDecks": 3042, "potentialDecks": 22889 }
+    ]
+   }
+  ]
+ }
+}

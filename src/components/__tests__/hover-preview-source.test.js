@@ -14,7 +14,16 @@ const WIDGET = read('CardWidget.jsx');
 const PREVIEW = read('CardPreview.jsx');
 const HOVER = read('CardHover.jsx');
 const COST = read('CostChoiceModal.jsx');
-const JSX_FILES = readdirSync(dir).filter(f => f.endsWith('.jsx'));
+// Every component, subfolders included: `hangout/` (0.96.0) is the first
+// component subfolder, and a scan of the top level alone would have stopped
+// seeing new components the day one was filed there. A name is the path
+// under components/ ("hangout/CardFace.jsx"); test folders are not components.
+const jsxUnder = (sub = '') => readdirSync(`${dir}/${sub}`, { withFileTypes: true }).flatMap(entry => (
+  entry.isDirectory()
+    ? (entry.name === '__tests__' ? [] : jsxUnder(`${sub}${entry.name}/`))
+    : (entry.name.endsWith('.jsx') ? [`${sub}${entry.name}`] : [])
+));
+const JSX_FILES = jsxUnder();
 
 // Every onMouseEnter that SETS the hovered card (not one that only restyles
 // its element): a call to a hover setter with something other than null.

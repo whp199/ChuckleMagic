@@ -1,0 +1,389 @@
+{
+ "note": "Real Scryfall objects for the card catalogue's tests, slimmed to the fields it reads (no images, no artist). `printings` are five printings of Llanowar Elves — the cheapest, two dearer, one with no price at all and one priced only in foil. `sets` are twenty rows of the set list in the order Scryfall returns them: booster sets of all four kinds, two not yet released, two that hang off a parent set, three that are digital only, and the kinds the room does not open.",
+ "printings": [
+  {
+   "id": "c4d1835a-913f-4979-953b-ddd933214538",
+   "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+   "name": "Llanowar Elves",
+   "layout": "normal",
+   "mana_cost": "{G}",
+   "cmc": 1,
+   "type_line": "Creature — Elf Druid",
+   "oracle_text": "{T}: Add {G}.",
+   "power": "1",
+   "toughness": "1",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "keywords": [],
+   "rarity": "common",
+   "set": "m11",
+   "set_name": "Magic 2011",
+   "collector_number": "184",
+   "released_at": "2010-07-16",
+   "reprint": true,
+   "edhrec_rank": 54,
+   "scryfall_uri": "https://scryfall.com/card/m11/184/llanowar-elves",
+   "prices": {
+    "usd": "0.29",
+    "usd_foil": "3.83",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "581b7327-3215-4a4f-b4ae-d9d4002ba882",
+   "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+   "name": "Llanowar Elves",
+   "layout": "normal",
+   "mana_cost": "{G}",
+   "cmc": 1,
+   "type_line": "Creature — Elf Druid",
+   "oracle_text": "{T}: Add {G}.",
+   "power": "1",
+   "toughness": "1",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "keywords": [],
+   "rarity": "common",
+   "set": "dom",
+   "set_name": "Dominaria",
+   "collector_number": "168",
+   "released_at": "2018-04-27",
+   "reprint": true,
+   "edhrec_rank": 54,
+   "scryfall_uri": "https://scryfall.com/card/dom/168/llanowar-elves",
+   "prices": {
+    "usd": "0.32",
+    "usd_foil": "3.93",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "2526a07a-0b92-4e31-81fe-14fb067b5821",
+   "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+   "name": "Llanowar Elves",
+   "layout": "normal",
+   "mana_cost": "{G}",
+   "cmc": 1,
+   "type_line": "Creature — Elf Druid",
+   "oracle_text": "{T}: Add {G}.",
+   "power": "1",
+   "toughness": "1",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "keywords": [],
+   "rarity": "common",
+   "set": "slz",
+   "set_name": "The Zeta Set",
+   "collector_number": "81",
+   "released_at": "2026-09-02",
+   "reprint": true,
+   "edhrec_rank": 54,
+   "scryfall_uri": "https://scryfall.com/card/slz/81/llanowar-elves",
+   "prices": {
+    "usd": "2.37",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "9e100beb-535d-41fe-8e5c-4788871a2739",
+   "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+   "name": "Llanowar Elves",
+   "layout": "normal",
+   "mana_cost": "{G}",
+   "cmc": 1,
+   "type_line": "Creature — Elf Druid",
+   "oracle_text": "{T}: Add {G}.",
+   "power": "1",
+   "toughness": "1",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "keywords": [],
+   "rarity": "common",
+   "set": "sum",
+   "set_name": "Summer Magic / Edgar",
+   "collector_number": "211",
+   "released_at": "1994-06-21",
+   "reprint": true,
+   "edhrec_rank": 54,
+   "scryfall_uri": "https://scryfall.com/card/sum/211/llanowar-elves",
+   "prices": {
+    "usd": null,
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "27a21d19-5631-43f8-817d-51ccb5aa0f05",
+   "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+   "name": "Llanowar Elves",
+   "layout": "normal",
+   "mana_cost": "{G}",
+   "cmc": 1,
+   "type_line": "Creature — Elf Druid",
+   "oracle_text": "{T}: Add {G}.",
+   "power": "1",
+   "toughness": "1",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "keywords": [],
+   "rarity": "common",
+   "set": "pdom",
+   "set_name": "Dominaria Promos",
+   "collector_number": "168",
+   "released_at": "2018-04-27",
+   "reprint": true,
+   "edhrec_rank": 54,
+   "scryfall_uri": "https://scryfall.com/card/pdom/168/llanowar-elves",
+   "prices": {
+    "usd": null,
+    "usd_foil": "10.42",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  }
+ ],
+ "sets": [
+  {
+   "object": "set",
+   "code": "mdd",
+   "name": "Marvel: Darkhold Destiny",
+   "released_at": "2027-04-09",
+   "set_type": "expansion",
+   "card_count": 12,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/mdd.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "nau",
+   "name": "Nauctis: The Sunken Realm",
+   "released_at": "2027-02-05",
+   "set_type": "expansion",
+   "card_count": 24,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/nau.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "ttrk",
+   "name": "Star Trek Tokens",
+   "released_at": "2026-11-13",
+   "set_type": "token",
+   "card_count": 27,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/trk.svg?1795410000",
+   "parent_set_code": "trk"
+  },
+  {
+   "object": "set",
+   "code": "trk",
+   "name": "Star Trek",
+   "released_at": "2026-11-13",
+   "set_type": "expansion",
+   "card_count": 587,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/trk.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "trc",
+   "name": "Star Trek Commander",
+   "released_at": "2026-11-13",
+   "set_type": "commander",
+   "card_count": 556,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/trc.svg?1795410000",
+   "parent_set_code": "trk"
+  },
+  {
+   "object": "set",
+   "code": "mbc",
+   "name": "Mystery Booster Commander Edition",
+   "released_at": "2026-10-19",
+   "set_type": "draft_innovation",
+   "card_count": 80,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/mbc.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "yfra",
+   "name": "Alchemy: Reality Fracture",
+   "released_at": "2026-10-13",
+   "set_type": "alchemy",
+   "card_count": 31,
+   "digital": true,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/y26.svg?1795410000",
+   "parent_set_code": "fra"
+  },
+  {
+   "object": "set",
+   "code": "fra",
+   "name": "Reality Fracture",
+   "released_at": "2026-10-02",
+   "set_type": "expansion",
+   "card_count": 462,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/fra.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "slz",
+   "name": "The Zeta Set",
+   "released_at": "2026-09-02",
+   "set_type": "box",
+   "card_count": 380,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/slz.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "hob",
+   "name": "The Hobbit",
+   "released_at": "2026-08-14",
+   "set_type": "expansion",
+   "card_count": 321,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/hob.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "hoc",
+   "name": "The Hobbit Eternal",
+   "released_at": "2026-08-14",
+   "set_type": "eternal",
+   "card_count": 158,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/hoc.svg?1795410000",
+   "parent_set_code": "hob"
+  },
+  {
+   "object": "set",
+   "code": "om1",
+   "name": "Through the Omenpaths",
+   "released_at": "2025-09-23",
+   "set_type": "expansion",
+   "card_count": 189,
+   "digital": true,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/om1.svg?1795410000",
+   "parent_set_code": "spm"
+  },
+  {
+   "object": "set",
+   "code": "pio",
+   "name": "Pioneer Masters",
+   "released_at": "2024-12-10",
+   "set_type": "masters",
+   "card_count": 398,
+   "digital": true,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/pio.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "fdn",
+   "name": "Foundations",
+   "released_at": "2024-11-15",
+   "set_type": "core",
+   "card_count": 771,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/fdn.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "j25",
+   "name": "Foundations Jumpstart",
+   "released_at": "2024-11-15",
+   "set_type": "draft_innovation",
+   "card_count": 779,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/j25.svg?1795410000",
+   "parent_set_code": "fdn"
+  },
+  {
+   "object": "set",
+   "code": "h2r",
+   "name": "Modern Horizons 2 Timeshifts",
+   "released_at": "2024-06-14",
+   "set_type": "draft_innovation",
+   "card_count": 16,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/mh2.svg?1795410000",
+   "parent_set_code": "mh3"
+  },
+  {
+   "object": "set",
+   "code": "mh3",
+   "name": "Modern Horizons 3",
+   "released_at": "2024-06-14",
+   "set_type": "draft_innovation",
+   "card_count": 524,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/mh3.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "cmm",
+   "name": "Commander Masters",
+   "released_at": "2023-08-04",
+   "set_type": "masters",
+   "card_count": 1067,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/cmm.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "unf",
+   "name": "Unfinity",
+   "released_at": "2022-10-07",
+   "set_type": "funny",
+   "card_count": 639,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/unf.svg?1795410000"
+  },
+  {
+   "object": "set",
+   "code": "lea",
+   "name": "Limited Edition Alpha",
+   "released_at": "1993-08-05",
+   "set_type": "core",
+   "card_count": 295,
+   "digital": false,
+   "icon_svg_uri": "https://svgs.scryfall.io/sets/lea.svg?1795410000"
+  }
+ ]
+}

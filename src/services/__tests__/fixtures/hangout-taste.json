@@ -1,0 +1,717 @@
+{
+ "note": "Real Scryfall card objects, slimmed like the shared Brew Night pool (no images, no artist). Cards that pool, being black-green, has none of, and a taste needs one of to be told apart from another: a burn spell and two one-drops (one with haste, one whose only haste is in its reminder text), a Dragon, cards with flash and a wipe that cannot be countered, an anthem, a token anthem, Soldiers and what makes them, life gained for its own sake, land destruction, a coin flip, an overrun with infect, artifacts that copy, and a counterspell worded \"up to one target spell\".",
+ "cards": [
+  {
+   "id": "77f1f6ac-983f-4f3e-8906-47f774e8367b",
+   "oracle_id": "c9ed8b01-959a-47d6-891e-0abbdccf6e4f",
+   "name": "Armageddon",
+   "layout": "normal",
+   "mana_cost": "{3}{W}",
+   "cmc": 4,
+   "type_line": "Sorcery",
+   "oracle_text": "Destroy all lands.",
+   "colors": [
+    "W"
+   ],
+   "color_identity": [
+    "W"
+   ],
+   "keywords": [],
+   "rarity": "mythic",
+   "set": "a25",
+   "set_name": "Masters 25",
+   "collector_number": "5",
+   "released_at": "2018-03-16",
+   "reprint": true,
+   "edhrec_rank": 4052,
+   "scryfall_uri": "https://scryfall.com/card/a25/5/armageddon",
+   "prices": {
+    "usd": "13.41",
+    "usd_foil": "18.23",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "6e201980-e220-44dc-beab-ad13c20332bd",
+   "oracle_id": "9f2af06d-8fb7-4276-bb92-3559a6d1fa18",
+   "name": "Captain of the Watch",
+   "layout": "normal",
+   "mana_cost": "{4}{W}{W}",
+   "cmc": 6,
+   "type_line": "Creature — Human Soldier",
+   "oracle_text": "Vigilance (Attacking doesn't cause this creature to tap.)\nOther Soldier creatures you control get +1/+1 and have vigilance.\nWhen this creature enters, create three 1/1 white Soldier creature tokens.",
+   "power": "3",
+   "toughness": "3",
+   "colors": [
+    "W"
+   ],
+   "color_identity": [
+    "W"
+   ],
+   "keywords": [
+    "Vigilance"
+   ],
+   "rarity": "rare",
+   "set": "ddo",
+   "set_name": "Duel Decks: Elspeth vs. Kiora",
+   "collector_number": "3",
+   "released_at": "2015-02-27",
+   "reprint": true,
+   "edhrec_rank": 3981,
+   "scryfall_uri": "https://scryfall.com/card/ddo/3/captain-of-the-watch",
+   "prices": {
+    "usd": "0.44",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "17d154d3-7ae5-43ff-9978-d974285e2c89",
+   "oracle_id": "e3886fe8-9b76-4613-8891-4ec74657c087",
+   "name": "Glorious Anthem",
+   "layout": "normal",
+   "mana_cost": "{1}{W}{W}",
+   "cmc": 3,
+   "type_line": "Enchantment",
+   "oracle_text": "Creatures you control get +1/+1.",
+   "colors": [
+    "W"
+   ],
+   "color_identity": [
+    "W"
+   ],
+   "keywords": [],
+   "rarity": "rare",
+   "set": "m21",
+   "set_name": "Core Set 2021",
+   "collector_number": "21",
+   "released_at": "2020-07-03",
+   "reprint": true,
+   "edhrec_rank": 7201,
+   "scryfall_uri": "https://scryfall.com/card/m21/21/glorious-anthem",
+   "prices": {
+    "usd": "0.37",
+    "usd_foil": "0.49",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "3c0f5411-1940-410f-96ce-6f92513f753a",
+   "oracle_id": "51d9564b-44fc-4de1-9119-09d7b4089378",
+   "name": "Goblin Guide",
+   "layout": "normal",
+   "mana_cost": "{R}",
+   "cmc": 1,
+   "type_line": "Creature — Goblin Scout",
+   "oracle_text": "Haste\nWhenever this creature attacks, defending player reveals the top card of their library. If it's a land card, that player puts it into their hand.",
+   "power": "2",
+   "toughness": "2",
+   "colors": [
+    "R"
+   ],
+   "color_identity": [
+    "R"
+   ],
+   "keywords": [
+    "Haste"
+   ],
+   "rarity": "rare",
+   "set": "2xm",
+   "set_name": "Double Masters",
+   "collector_number": "127",
+   "released_at": "2020-08-07",
+   "reprint": true,
+   "edhrec_rank": 14960,
+   "scryfall_uri": "https://scryfall.com/card/2xm/127/goblin-guide",
+   "prices": {
+    "usd": "1.35",
+    "usd_foil": "1.44",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "716d82a1-fb5d-4607-b1fa-e8e9edd4dd77",
+   "oracle_id": "d21c3c8f-d105-4ba9-bf69-e5f26f0f8ec5",
+   "name": "Intangible Virtue",
+   "layout": "normal",
+   "mana_cost": "{1}{W}",
+   "cmc": 2,
+   "type_line": "Enchantment",
+   "oracle_text": "Creature tokens you control get +1/+1 and have vigilance.",
+   "colors": [
+    "W"
+   ],
+   "color_identity": [
+    "W"
+   ],
+   "keywords": [],
+   "rarity": "uncommon",
+   "set": "inr",
+   "set_name": "Innistrad Remastered",
+   "collector_number": "29",
+   "released_at": "2025-01-24",
+   "reprint": true,
+   "edhrec_rank": 663,
+   "scryfall_uri": "https://scryfall.com/card/inr/29/intangible-virtue",
+   "prices": {
+    "usd": "0.33",
+    "usd_foil": "0.35",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "78a5d49a-747e-4ec8-a20a-ca917c315774",
+   "oracle_id": "a97c8482-775c-4f11-9872-25b4f9bfcb1a",
+   "name": "Krark's Thumb",
+   "layout": "normal",
+   "mana_cost": "{2}",
+   "cmc": 2,
+   "type_line": "Legendary Artifact",
+   "oracle_text": "If you would flip a coin, instead flip two coins and ignore one.",
+   "colors": [],
+   "color_identity": [],
+   "keywords": [],
+   "rarity": "rare",
+   "set": "mrd",
+   "set_name": "Mirrodin",
+   "collector_number": "190",
+   "released_at": "2003-10-02",
+   "reprint": false,
+   "edhrec_rank": 5084,
+   "scryfall_uri": "https://scryfall.com/card/mrd/190/krarks-thumb",
+   "prices": {
+    "usd": "16.61",
+    "usd_foil": "30.55",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "7673784e-db4b-43a1-8d55-1bb9fc1e284f",
+   "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+   "name": "Lightning Bolt",
+   "layout": "normal",
+   "mana_cost": "{R}",
+   "cmc": 1,
+   "type_line": "Instant",
+   "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+   "colors": [
+    "R"
+   ],
+   "color_identity": [
+    "R"
+   ],
+   "keywords": [],
+   "rarity": "uncommon",
+   "set": "msc",
+   "set_name": "Marvel Super Heroes Commander",
+   "collector_number": "806",
+   "released_at": "2026-06-26",
+   "reprint": true,
+   "edhrec_rank": 159,
+   "scryfall_uri": "https://scryfall.com/card/msc/806/lightning-bolt",
+   "prices": {
+    "usd": "0.59",
+    "usd_foil": "5.03",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "99fff4f2-1a12-4bb5-9904-6c058e5ed595",
+   "oracle_id": "fd9c4ebe-cc9c-427c-8105-adb1703c191b",
+   "name": "Mirrorworks",
+   "layout": "normal",
+   "mana_cost": "{5}",
+   "cmc": 5,
+   "type_line": "Artifact",
+   "oracle_text": "Whenever another nontoken artifact you control enters, you may pay {2}. If you do, create a token that's a copy of that artifact.",
+   "colors": [],
+   "color_identity": [],
+   "keywords": [],
+   "rarity": "rare",
+   "set": "c18",
+   "set_name": "Commander 2018",
+   "collector_number": "211",
+   "released_at": "2018-08-10",
+   "reprint": true,
+   "edhrec_rank": 3052,
+   "scryfall_uri": "https://scryfall.com/card/c18/211/mirrorworks",
+   "prices": {
+    "usd": "2.80",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "bbc99a51-1501-4525-a3cc-f48249b64bed",
+   "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+   "name": "Opt",
+   "layout": "normal",
+   "mana_cost": "{U}",
+   "cmc": 1,
+   "type_line": "Instant",
+   "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+   "colors": [
+    "U"
+   ],
+   "color_identity": [
+    "U"
+   ],
+   "keywords": [
+    "Scry"
+   ],
+   "rarity": "common",
+   "set": "tdc",
+   "set_name": "Tarkir: Dragonstorm Commander",
+   "collector_number": "158",
+   "released_at": "2025-04-11",
+   "reprint": true,
+   "edhrec_rank": 218,
+   "scryfall_uri": "https://scryfall.com/card/tdc/158/opt",
+   "prices": {
+    "usd": "0.27",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "6c7c8527-55f6-494d-b4f7-c427a5735053",
+   "oracle_id": "5b2364d7-a811-4595-a1b4-224c70555ffa",
+   "name": "Raise the Alarm",
+   "layout": "normal",
+   "mana_cost": "{1}{W}",
+   "cmc": 2,
+   "type_line": "Instant",
+   "oracle_text": "Create two 1/1 white Soldier creature tokens.",
+   "colors": [
+    "W"
+   ],
+   "color_identity": [
+    "W"
+   ],
+   "keywords": [],
+   "rarity": "common",
+   "set": "cmr",
+   "set_name": "Commander Legends",
+   "collector_number": "41",
+   "released_at": "2020-11-20",
+   "reprint": true,
+   "edhrec_rank": 4497,
+   "scryfall_uri": "https://scryfall.com/card/cmr/41/raise-the-alarm",
+   "prices": {
+    "usd": "0.22",
+    "usd_foil": "0.22",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "71701c28-f113-4d38-8fd3-a19cd9749661",
+   "oracle_id": "611bfaa6-b098-48d9-9e49-1e7dc8687f15",
+   "name": "Repulsive Mutation",
+   "layout": "normal",
+   "mana_cost": "{X}{G}{U}",
+   "cmc": 2,
+   "type_line": "Instant",
+   "oracle_text": "Put X +1/+1 counters on target creature you control. Then counter up to one target spell unless its controller pays mana equal to the greatest power among creatures you control.",
+   "colors": [
+    "G",
+    "U"
+   ],
+   "color_identity": [
+    "G",
+    "U"
+   ],
+   "keywords": [],
+   "rarity": "uncommon",
+   "set": "mkm",
+   "set_name": "Murders at Karlov Manor",
+   "collector_number": "227",
+   "released_at": "2024-02-09",
+   "reprint": false,
+   "edhrec_rank": 2789,
+   "scryfall_uri": "https://scryfall.com/card/mkm/227/repulsive-mutation",
+   "prices": {
+    "usd": "0.65",
+    "usd_foil": "1.12",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "ce35a39a-6dcd-4bbc-b43b-bd1a5425cb05",
+   "oracle_id": "ab655810-f67e-4576-9174-35b16f5e3235",
+   "name": "Saheeli, Sublime Artificer",
+   "layout": "normal",
+   "mana_cost": "{1}{U/R}{U/R}",
+   "cmc": 3,
+   "type_line": "Legendary Planeswalker — Saheeli",
+   "oracle_text": "Whenever you cast a noncreature spell, create a 1/1 colorless Servo artifact creature token.\n−2: Target artifact you control becomes a copy of another target artifact or creature you control until end of turn, except it's an artifact in addition to its other types.",
+   "loyalty": "5",
+   "colors": [
+    "R",
+    "U"
+   ],
+   "color_identity": [
+    "R",
+    "U"
+   ],
+   "keywords": [],
+   "rarity": "uncommon",
+   "set": "cmm",
+   "set_name": "Commander Masters",
+   "collector_number": "935",
+   "released_at": "2023-08-04",
+   "reprint": true,
+   "edhrec_rank": 2557,
+   "scryfall_uri": "https://scryfall.com/card/cmm/935/saheeli-sublime-artificer",
+   "prices": {
+    "usd": "0.38",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "d1958f01-77e9-4976-b7f8-f9b62aa78edc",
+   "oracle_id": "6c85271c-c711-49b0-a72e-9e576c33714d",
+   "name": "Sculpting Steel",
+   "layout": "normal",
+   "mana_cost": "{3}",
+   "cmc": 3,
+   "type_line": "Artifact",
+   "oracle_text": "You may have this artifact enter as a copy of any artifact on the battlefield.",
+   "colors": [],
+   "color_identity": [],
+   "keywords": [],
+   "rarity": "rare",
+   "set": "moc",
+   "set_name": "March of the Machine Commander",
+   "collector_number": "374",
+   "released_at": "2023-04-21",
+   "reprint": true,
+   "edhrec_rank": 662,
+   "scryfall_uri": "https://scryfall.com/card/moc/374/sculpting-steel",
+   "prices": {
+    "usd": "3.30",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "702c4781-670b-49ae-b511-90ed119841b0",
+   "oracle_id": "711eea87-0fa3-46e0-a42b-fa5a86455f04",
+   "name": "Shivan Dragon",
+   "layout": "normal",
+   "mana_cost": "{4}{R}{R}",
+   "cmc": 6,
+   "type_line": "Creature — Dragon",
+   "oracle_text": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+   "power": "5",
+   "toughness": "5",
+   "colors": [
+    "R"
+   ],
+   "color_identity": [
+    "R"
+   ],
+   "keywords": [
+    "Flying"
+   ],
+   "rarity": "uncommon",
+   "set": "fdn",
+   "set_name": "Foundations",
+   "collector_number": "763",
+   "released_at": "2026-04-24",
+   "reprint": true,
+   "edhrec_rank": 11114,
+   "scryfall_uri": "https://scryfall.com/card/fdn/763/shivan-dragon",
+   "prices": {
+    "usd": "0.50",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "d96266b3-a7cb-40ce-a328-ac13719fe5f0",
+   "oracle_id": "f3fad295-1af2-4ecc-8546-b121ad6be27b",
+   "name": "Soul Warden",
+   "layout": "normal",
+   "mana_cost": "{W}",
+   "cmc": 1,
+   "type_line": "Creature — Human Cleric",
+   "oracle_text": "Whenever another creature enters, you gain 1 life.",
+   "power": "1",
+   "toughness": "1",
+   "colors": [
+    "W"
+   ],
+   "color_identity": [
+    "W"
+   ],
+   "keywords": [],
+   "rarity": "common",
+   "set": "mm3",
+   "set_name": "Modern Masters 2017",
+   "collector_number": "24",
+   "released_at": "2017-03-17",
+   "reprint": true,
+   "edhrec_rank": 486,
+   "scryfall_uri": "https://scryfall.com/card/mm3/24/soul-warden",
+   "prices": {
+    "usd": "3.33",
+    "usd_foil": "6.25",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "f57fd4c9-0004-4f71-a30f-2720943f57ca",
+   "oracle_id": "d21a89eb-7c5b-459a-acc7-12b20b13bf79",
+   "name": "Strip Mine",
+   "layout": "normal",
+   "mana_cost": "",
+   "cmc": 0,
+   "type_line": "Land",
+   "oracle_text": "{T}: Add {C}.\n{T}, Sacrifice this land: Destroy target land.",
+   "colors": [],
+   "color_identity": [],
+   "keywords": [],
+   "rarity": "rare",
+   "set": "vma",
+   "set_name": "Vintage Masters",
+   "collector_number": "316",
+   "released_at": "2014-06-16",
+   "reprint": true,
+   "edhrec_rank": 532,
+   "scryfall_uri": "https://scryfall.com/card/vma/316/strip-mine",
+   "prices": {
+    "usd": null,
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "3892f1c5-937e-4ef4-b6f9-e0c0ded070d0",
+   "oracle_id": "0230de18-8d15-4cfa-9d42-7ccddd9f9570",
+   "name": "Supreme Verdict",
+   "layout": "normal",
+   "mana_cost": "{1}{W}{W}{U}",
+   "cmc": 4,
+   "type_line": "Sorcery",
+   "oracle_text": "This spell can't be countered.\nDestroy all creatures.",
+   "colors": [
+    "U",
+    "W"
+   ],
+   "color_identity": [
+    "U",
+    "W"
+   ],
+   "keywords": [],
+   "rarity": "rare",
+   "set": "clu",
+   "set_name": "Ravnica: Clue Edition",
+   "collector_number": "211",
+   "released_at": "2024-02-23",
+   "reprint": true,
+   "edhrec_rank": 473,
+   "scryfall_uri": "https://scryfall.com/card/clu/211/supreme-verdict",
+   "prices": {
+    "usd": "2.27",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "8fc5e4a8-ea7b-4803-a7ed-3b915708661f",
+   "oracle_id": "2b6cbd55-5adc-4a34-ac45-8531705a7ee1",
+   "name": "Teferi, Mage of Zhalfir",
+   "layout": "normal",
+   "mana_cost": "{2}{U}{U}{U}",
+   "cmc": 5,
+   "type_line": "Legendary Creature — Human Wizard",
+   "oracle_text": "Flash\nCreature cards you own that aren't on the battlefield have flash.\nEach opponent can cast spells only any time they could cast a sorcery.",
+   "power": "3",
+   "toughness": "4",
+   "colors": [
+    "U"
+   ],
+   "color_identity": [
+    "U"
+   ],
+   "keywords": [
+    "Flash"
+   ],
+   "rarity": "mythic",
+   "set": "tsr",
+   "set_name": "Time Spiral Remastered",
+   "collector_number": "91",
+   "released_at": "2021-03-19",
+   "reprint": true,
+   "edhrec_rank": 4317,
+   "scryfall_uri": "https://scryfall.com/card/tsr/91/teferi-mage-of-zhalfir",
+   "prices": {
+    "usd": "2.78",
+    "usd_foil": "4.67",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "0a0f64d3-187c-41ff-a771-3a65da995341",
+   "oracle_id": "3ded0c0c-40ce-4d14-a9a6-b023bc19ee0e",
+   "name": "Triumph of the Hordes",
+   "layout": "normal",
+   "mana_cost": "{2}{G}{G}",
+   "cmc": 4,
+   "type_line": "Sorcery",
+   "oracle_text": "Until end of turn, creatures you control get +1/+1 and gain trample and infect. (Creatures with infect deal damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "keywords": [],
+   "rarity": "uncommon",
+   "set": "td2",
+   "set_name": "Duel Decks: Mirrodin Pure vs. New Phyrexia",
+   "collector_number": "78",
+   "released_at": "2011-05-14",
+   "reprint": true,
+   "edhrec_rank": 1178,
+   "scryfall_uri": "https://scryfall.com/card/td2/78/triumph-of-the-hordes",
+   "prices": {
+    "usd": null,
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "77e19416-aa6c-46f1-b247-a94da5d1a13a",
+   "oracle_id": "0f41cefc-d6ff-4db7-ba35-502b7e081de1",
+   "name": "Venser, Shaper Savant",
+   "layout": "normal",
+   "mana_cost": "{2}{U}{U}",
+   "cmc": 4,
+   "type_line": "Legendary Creature — Human Wizard",
+   "oracle_text": "Flash (You may cast this spell any time you could cast an instant.)\nWhen Venser enters, return target spell or permanent to its owner's hand.",
+   "power": "2",
+   "toughness": "2",
+   "colors": [
+    "U"
+   ],
+   "color_identity": [
+    "U"
+   ],
+   "keywords": [
+    "Flash"
+   ],
+   "rarity": "rare",
+   "set": "2x2",
+   "set_name": "Double Masters 2022",
+   "collector_number": "66",
+   "released_at": "2022-07-08",
+   "reprint": true,
+   "edhrec_rank": 1969,
+   "scryfall_uri": "https://scryfall.com/card/2x2/66/venser-shaper-savant",
+   "prices": {
+    "usd": "1.33",
+    "usd_foil": "1.12",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "bbac6d75-59ab-4d7d-87ae-46875abf8cc7",
+   "oracle_id": "46808926-d95b-4313-89d1-6bdfe13fcb77",
+   "name": "Zurgo Bellstriker",
+   "layout": "normal",
+   "mana_cost": "{R}",
+   "cmc": 1,
+   "type_line": "Legendary Creature — Orc Warrior",
+   "oracle_text": "Zurgo can't block creatures with power 2 or greater.\nDash {1}{R} (You may cast this spell for its dash cost. If you do, it gains haste, and it's returned from the battlefield to its owner's hand at the beginning of the next end step.)",
+   "power": "2",
+   "toughness": "2",
+   "colors": [
+    "R"
+   ],
+   "color_identity": [
+    "R"
+   ],
+   "keywords": [
+    "Dash"
+   ],
+   "rarity": "rare",
+   "set": "dtk",
+   "set_name": "Dragons of Tarkir",
+   "collector_number": "169",
+   "released_at": "2015-03-27",
+   "reprint": false,
+   "edhrec_rank": 16032,
+   "scryfall_uri": "https://scryfall.com/card/dtk/169/zurgo-bellstriker",
+   "prices": {
+    "usd": "0.27",
+    "usd_foil": "0.97",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  }
+ ]
+}

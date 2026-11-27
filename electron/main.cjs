@@ -148,6 +148,41 @@ ipcMain.handle('read-personas', async () => {
   }
 });
 
+// Brew Night rooms (0.96.0). The tables in progress — the cards opened, the
+// deck so far, the conversation — written under userData/hangout/rooms.json.
+// Same discipline as the deck box: its own file, no renderer-supplied path, a
+// size cap, ENOENT reads as empty.
+const hangoutFilePath = () => path.join(app.getPath('userData'), 'hangout', 'rooms.json');
+
+ipcMain.handle('write-hangout', async (_event, contents) => {
+  if (typeof contents !== 'string' || contents.length === 0) {
+    return { ok: false, error: 'Nothing to save.' };
+  }
+  if (contents.length > 8 * 1024 * 1024) {
+    return { ok: false, error: 'Brew Night rooms are too large to write (>8MB).' };
+  }
+  try {
+    const fs = require('fs/promises');
+    const file = hangoutFilePath();
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, contents, 'utf8');
+    return { ok: true, path: file };
+  } catch (err) {
+    return { ok: false, error: `Could not write Brew Night rooms: ${err.message}` };
+  }
+});
+
+ipcMain.handle('read-hangout', async () => {
+  try {
+    const fs = require('fs/promises');
+    const contents = await fs.readFile(hangoutFilePath(), 'utf8');
+    return { ok: true, contents };
+  } catch (err) {
+    if (err.code === 'ENOENT') return { ok: true, contents: null };
+    return { ok: false, error: `Could not read Brew Night rooms: ${err.message}` };
+  }
+});
+
 const createWindow = () => {
   // Sized to the display the window opens on (a window given no position is
   // centred on the primary display), so neither the window nor its minimum

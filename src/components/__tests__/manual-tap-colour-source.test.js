@@ -12,10 +12,18 @@ import { fileURLToPath } from 'node:url';
 const dir = fileURLToPath(new URL('..', import.meta.url));
 const read = (name) => readFileSync(`${dir}/${name}`, 'utf8');
 const TABLETOP = read('Tabletop.jsx');
+// Every component, subfolders included: `hangout/` (0.96.0) is the first
+// component subfolder, and it ships in the same Electron window. A name is
+// the path under components/; test folders are not components.
+const jsxUnder = (sub = '') => readdirSync(`${dir}/${sub}`, { withFileTypes: true }).flatMap(entry => (
+  entry.isDirectory()
+    ? (entry.name === '__tests__' ? [] : jsxUnder(`${sub}${entry.name}/`))
+    : (entry.name.endsWith('.jsx') ? [`${sub}${entry.name}`] : [])
+));
 
 describe('the manual tap of a multi-colour land', () => {
   it('no component calls window.prompt — Electron does not implement it (alert and confirm it does)', () => {
-    const offenders = readdirSync(dir).filter(f => f.endsWith('.jsx')).flatMap(name =>
+    const offenders = jsxUnder().flatMap(name =>
       read(name).split('\n').map((line, i) => ({ name, line: i + 1, text: line }))
         .filter(({ text }) => /\b(?:window|globalThis)\.prompt\s*\(/.test(text)));
     expect(offenders).toEqual([]);

@@ -26,7 +26,14 @@ this project:
   * Card names and rules text embedded in `src/services/cardDatabase.js`
     (an offline fallback used only when the Scryfall API is unreachable) and in
     the test fixtures under `src/engine/__tests__/` and `src/services/__tests__/`
-    — chiefly `real-cards.js`, which states its own provenance.
+    — chiefly `real-cards.js`, which states its own provenance. The Brew Night
+    fixtures under `src/services/__tests__/fixtures/` are real card records
+    as Scryfall serves them, cut down to the fields the tests read.
+
+  * Card names in `src/data/engine-support.json`, a generated index saying how
+    much of each card the rules engine runs (built by
+    `scripts/build-engine-support.mjs`), and the handful of card names the Brew
+    Night briefs mention in `src/services/hangoutConstraints.js`.
 
   * Official preconstructed decklists in `src/services/presetDecks.js` — those
     carrying a `set` field — transcribed from MTGJSON's deck data. One of them,
@@ -38,7 +45,11 @@ this project:
     `src/services/opponents.js`. The portrait images in
     `src/assets/planeswalkers/` were generated for this project rather than
     copied from any published source, but they depict Wizards of the Coast
-    characters, and no claim is made over those characters.
+    characters, and no claim is made over those characters. The same holds for
+    what Brew Night has those seven say and like: the scripted lines in
+    `src/services/hangoutLines.js`, the tastes in `src/services/hangoutTaste.js`
+    and the deck names in `src/services/hangoutPractice.js` were written for
+    this project, in the voices of characters it does not own.
 
 Card ART is never redistributed by this project. It is fetched from Scryfall at
 runtime and cached on the user's own machine; no card image is committed to this
@@ -59,8 +70,33 @@ to the extent it is able, but the underlying card names, rules text and artwork
 remain the property of Wizards of the Coast and the individual artists, as
 stated in section 1.
 
+Brew Night shows card prices and "how widely played" ranks. Both are read from
+Scryfall's card data as it stood when the card was fetched; Scryfall refreshes
+its prices about once a day from third-party marketplaces. They are approximate
+and for interest only: this project sells nothing, links to no shop, earns
+nothing from any, and a price shown here is not an offer or a valuation. The
+"packs" Brew Night opens are simulated — a random selection from the results of
+card searches, with odds of this project's own choosing. They are not a
+reproduction of any product's contents or collation, and nothing is bought or
+won by opening one: the price shown beside what a pack turns up is what the
+real card sells for as a single, for interest, and nothing more. Set icons shown in the list of sets are loaded
+from Scryfall when the list is opened; none is committed to this repository.
 
-3. SOFTWARE DISTRIBUTED WITH THE BINARY RELEASES
+
+3. EDHREC
+---------
+
+When a commander has been chosen, Brew Night may ask EDHREC
+(https://edhrec.com) which cards are commonly played beside it, through the
+JSON pages that site's own front end reads. EDHREC is not affiliated with this
+project, does not endorse it and documents no public API; the lookup is
+optional, is made at most once a second, and the room carries on without it
+when it does not answer. Nothing from EDHREC is redistributed, with one
+exception: `src/services/__tests__/fixtures/hangout-edhrec.json` holds one
+recorded page, cut down, so that the parser can be tested without the network.
+
+
+4. SOFTWARE DISTRIBUTED WITH THE BINARY RELEASES
 ------------------------------------------------
 
 The AppImage, .deb and .exe releases bundle third-party software under its own
@@ -83,10 +119,21 @@ of the following.
     package.json.
 
 
-4. LARGE LANGUAGE MODEL PROVIDERS
+5. LARGE LANGUAGE MODEL PROVIDERS
 ---------------------------------
 
 ChuckleMagic talks to an LLM of the user's choosing over the network. Those
 services are operated by third parties under their own terms, are not
 distributed with this software, and are not covered by this license. The
 built-in practice opponent requires no such service.
+
+
+6. ACKNOWLEDGEMENT
+------------------
+
+Brew Night's deck-building helpers — searching for cards under constraints,
+reading prices, asking which cards go with a commander, checking a deck
+against the Commander rules — follow the set of tools offered by the mtg-mcp
+project (https://github.com/nathanmartins/mtg-mcp, MIT License). None of that
+project's code is included or distributed here; the equivalents were written
+for this application. The idea is theirs and is credited to them.

@@ -1,0 +1,71 @@
+{
+ "note": "Real Scryfall card objects, slimmed like the shared Brew Night pool. Two cards of the rarities that pool has none of: one from a timeshifted sheet (special) and one of a masters set's showpieces (bonus).",
+ "cards": [
+  {
+   "id": "584834fb-b7b6-40eb-9fec-8df17172ce5f",
+   "oracle_id": "932708ae-9d5c-4561-aa8b-0d2222d37fdc",
+   "name": "Darkness",
+   "layout": "normal",
+   "mana_cost": "{B}",
+   "cmc": 1,
+   "type_line": "Instant",
+   "oracle_text": "Prevent all combat damage that would be dealt this turn.",
+   "colors": [
+    "B"
+   ],
+   "color_identity": [
+    "B"
+   ],
+   "keywords": [],
+   "rarity": "special",
+   "set": "tsb",
+   "set_name": "Time Spiral Timeshifted",
+   "collector_number": "40",
+   "released_at": "2006-10-06",
+   "reprint": true,
+   "edhrec_rank": 1840,
+   "scryfall_uri": "https://scryfall.com/card/tsb/40/darkness",
+   "prices": {
+    "usd": "23.79",
+    "usd_foil": "99.55",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "fbee1e10-0b8c-44ea-b0e5-44cdd0bfcd76",
+   "oracle_id": "c823e687-6311-4c99-974b-fd77d204141a",
+   "name": "Timetwister",
+   "layout": "normal",
+   "mana_cost": "{2}{U}",
+   "cmc": 3,
+   "type_line": "Sorcery",
+   "oracle_text": "Each player shuffles their hand and graveyard into their library, then draws seven cards. (Then put Timetwister into its owner's graveyard.)",
+   "colors": [
+    "U"
+   ],
+   "color_identity": [
+    "U"
+   ],
+   "keywords": [],
+   "rarity": "bonus",
+   "set": "vma",
+   "set_name": "Vintage Masters",
+   "collector_number": "3",
+   "released_at": "2014-06-16",
+   "reprint": true,
+   "edhrec_rank": 3489,
+   "scryfall_uri": "https://scryfall.com/card/vma/3/timetwister",
+   "prices": {
+    "usd": null,
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  }
+ ]
+}

@@ -1588,7 +1588,12 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
  * the API key. The prompt is included because a bad AI decision is usually a
  * bad prompt, and it is the one thing that cannot be reconstructed afterwards.
  */
-const callLlmForJson = async (apiKey, prompt, opts = {}) => {
+// 0.96.0 — exported for Brew Night (services/hangoutAi.js), whose guests are
+// asked through this same door so the capture sees them like every other
+// call. A request abandoned there was not abandoned because a match changed,
+// so the caller may say why in `opts.abortReason`; nobody else passes it and
+// every existing record reads as it did.
+export const callLlmForJson = async (apiKey, prompt, opts = {}) => {
   const purpose = opts.purpose || 'unknown';
   // Capture one route for the entire request, including retries and diagnostics.
   // The enactor and judge use the table default; their seat is attribution only.
@@ -1624,7 +1629,7 @@ const callLlmForJson = async (apiKey, prompt, opts = {}) => {
     record('ai-response', { purpose, ms: Date.now() - startedAt, response: parsed, seat, persona, ...rawHead, ...replyMeta(raw) });
     return parsed;
   } catch (err) {
-    if (err.stale) { record('ai-abort', { purpose, ms: Date.now() - startedAt, reason: 'the match changed', seat, persona }); throw err; }
+    if (err.stale) { record('ai-abort', { purpose, ms: Date.now() - startedAt, reason: opts.abortReason || 'the match changed', seat, persona }); throw err; }
     record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message, seat, persona,
       ...(err.status ? { status: err.status } : {}), ...(err.body ? { body: err.body } : {}),
       ...(raw.text ? { rawHead: raw.text.slice(0, 400) } : {}), ...replyMeta(raw) });

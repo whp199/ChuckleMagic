@@ -1,0 +1,226 @@
+/* Brew Night (0.96.0) — the lobby (Lobby.jsx): the roster, the couch, the
+   three ways in, the nights left half-built.
+
+   One thing leads each band: the portraits lead the roster, the one filled
+   button leads the doors, and everything else is quiet beside them. The
+   lobby fills the cell it is given and scrolls inside itself — a roster with
+   a dozen personas of the player's own wraps to a second row rather than
+   shrinking the first.
+
+   A guest's accent (--pw-accent) is a ring and a glow behind nothing; who is
+   coming is said by a tick, a filled word and a lift, so it survives High
+   Contrast, where every button border is one grey and nothing glows. */
+
+.cm-brew-lobby { position: relative; height: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; }
+
+/* The lantern, before anybody has sat down: one warm light over the title. */
+.cm-brew-lobby::before {
+  content: ''; position: absolute; inset: 0 0 auto 0; height: 420px; pointer-events: none;
+  background: radial-gradient(ellipse 52% 70% at 16% 0%, color-mix(in srgb, var(--brew-lantern) 13%, transparent) 0%, transparent 70%);
+}
+
+/* No taller than the cell it is given: when the roster has more guests than
+   one row holds, it is the ROSTER that gives (it scrolls inside itself, see
+   below), so the three doors never leave the screen. */
+.cm-brew-lobby__inner { position: relative; display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1400px; max-height: 100%; margin: auto; padding: 16px 24px; }
+.cm-brew-lobby__inner > * { flex: none; }
+
+.cm-brew-lobby__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; }
+.cm-brew-lobby__title { margin: 4px 0 0; font: 800 2.1rem/1.05 'Outfit', sans-serif; letter-spacing: -0.035em; color: var(--text-heading); }
+.cm-brew-lobby__about { margin: 0; max-width: 62ch; color: var(--text-secondary); font-size: 0.82rem; line-height: 1.55; }
+.cm-brew-lobby__about strong { color: var(--text-heading); font-weight: 700; }
+
+/* ── The roster ─────────────────────────────────────────────────────────── */
+/* auto-FIT, not auto-fill: on a wide window the tiles grow to the row's full
+   width instead of leaving an empty ninth column, so the roster's right edge
+   is the page's right edge. */
+.cm-brew-lobby__roster {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px;
+  /* The one band that may shrink, by as much as the doors need and never to
+     less than most of a row, scrolling inside itself; rows keep their own
+     height (they do not stretch to fill it). The padding is room for a
+     chosen tile's lift, ring and glow, which the scroll box would otherwise
+     cut, and the margins give that room back; the last of it fades, so a
+     second row peeking in reads as "more below", not as a row cut in half. */
+  flex: 0 1 auto; min-height: 240px; align-content: start; overflow-y: auto; scrollbar-width: thin;
+  padding: 8px 12px 20px; margin: -8px -12px -16px;
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to bottom, black calc(100% - 20px), transparent 100%);
+}
+
+.cm-brew-guest { position: relative; display: flex; min-width: 0; }
+.cm-brew-guest__pick {
+  display: flex; flex-direction: column; align-items: stretch; gap: 3px; flex: 1; min-width: 0; padding: 8px 8px 10px;
+  border-radius: var(--brew-radius); border: 1px solid var(--brew-line); background: var(--brew-surface); color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: transform 0.22s var(--brew-ease), border-color 0.18s ease, background-color 0.18s ease;
+}
+.cm-brew-guest__pick:hover { border-color: var(--brew-line-strong); transform: translateY(-2px); }
+.cm-brew-guest[data-on] .cm-brew-guest__pick {
+  transform: translateY(-4px);
+  border-color: var(--pw-accent);
+  background: color-mix(in srgb, var(--pw-accent) 10%, var(--brew-surface));
+  box-shadow: 0 0 0 1px var(--pw-accent), 0 8px 18px -6px color-mix(in srgb, var(--pw-accent) 45%, transparent);
+}
+
+.cm-brew-guest__art { position: relative; display: block; margin-bottom: 5px; }
+/* The tick: filled, in the corner of the portrait — the mark that does not depend on a colour. */
+.cm-brew-guest__tick {
+  position: absolute; top: 6px; right: 6px; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  border-radius: 50%; background: var(--button-fill); color: var(--button-text); border: 2px solid var(--bg-dark);
+  animation: cmBrewPop 0.28s var(--brew-ease) both;
+}
+.cm-brew-guest__name { font: 800 0.92rem/1.2 'Outfit', sans-serif; letter-spacing: -0.01em; color: var(--text-heading); overflow-wrap: anywhere; }
+.cm-brew-guest__style { min-height: 2.7em; color: var(--text-secondary); font-size: 0.68rem; line-height: 1.35; }
+.cm-brew-guest__state {
+  position: absolute; left: 6px; bottom: 6px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--brew-line-strong);
+  background: var(--bg-dark); color: var(--text-soft); font: 700 0.62rem/1.5 'Outfit', sans-serif; letter-spacing: 0.02em;
+  opacity: 0; transition: opacity 0.16s ease;
+}
+/* "Invite" is a hint, not a state: it shows when a tile is pointed at or
+   focused, so seven tiles are not seven identical pills — and so is "Couch
+   is full" (the line under the roster already says the couch is full, and a
+   tile that cannot be invited is dimmed). "Coming" is the state: filled, and
+   always there. It sits on the portrait's corner — a planeswalker's portrait
+   is the app's own art, not a card's picture. */
+.cm-brew-guest__pick:hover .cm-brew-guest__state, .cm-brew-guest__pick:focus-visible .cm-brew-guest__state,
+.cm-brew-guest[data-on] .cm-brew-guest__state { opacity: 1; }
+.cm-brew-guest[data-on] .cm-brew-guest__state { background: var(--button-fill); color: var(--button-text); border-color: transparent; }
+.cm-brew-guest[data-blocked] .cm-brew-guest__pick { cursor: default; }
+.cm-brew-guest[data-blocked] .cm-brew-guest__pick:hover { transform: none; border-color: var(--brew-line); }
+
+.cm-brew-guest__edit {
+  position: absolute; top: 14px; left: 14px; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+  border-radius: 50%; border: 1px solid var(--brew-line-strong); background: var(--bg-dark); color: var(--text-soft); cursor: pointer;
+}
+.cm-brew-guest__edit:hover { border-color: var(--brew-accent); color: var(--text-heading); }
+
+.cm-brew-guest__new {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 180px; padding: 12px;
+  border-radius: var(--brew-radius); border: 1px dashed var(--brew-line-strong); background: transparent; color: var(--text-secondary); font: inherit; text-align: center; cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease;
+}
+.cm-brew-guest__new:hover { border-color: var(--brew-accent); color: var(--text-heading); }
+.cm-brew-guest__new .cm-brew-guest__style { min-height: 0; }
+
+/* ── The ways in: who is coming and the three doors on the left, the nights
+      left half-built beside them ─────────────────────────────────────────── */
+.cm-brew-lobby__ways { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.cm-brew-lobby__ways[data-saved] { grid-template-columns: minmax(0, 1fr) 328px; }
+.cm-brew-lobby__start { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+.cm-brew-lobby__couch { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.cm-brew-lobby__dots { display: flex; gap: 6px; }
+.cm-brew-lobby__dots:empty { display: none; }
+.cm-brew-lobby__who { margin: 0; font: 700 0.92rem/1.3 'Outfit', sans-serif; color: var(--text-heading); }
+.cm-brew-lobby__couch[data-empty] .cm-brew-lobby__who { color: var(--text-secondary); font-weight: 600; }
+
+.cm-brew-lobby__doors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; flex: 1; }
+
+.cm-brew-door { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px; transition: border-color 0.2s ease; }
+.cm-brew-door[data-primary] { border-color: color-mix(in srgb, var(--brew-lantern) 55%, var(--brew-line)); background: linear-gradient(170deg, color-mix(in srgb, var(--brew-lantern) 9%, var(--brew-surface)), var(--brew-surface) 62%); }
+.cm-brew-door[data-shut] .cm-brew-door__motif, .cm-brew-door[data-shut] .cm-brew-door__title, .cm-brew-door[data-shut] .cm-brew-door__line { opacity: 0.55; }
+
+/* What is behind the door, drawn small. It takes whatever height the door
+   has to spare, so a tall door is not a tall gap. */
+.cm-brew-door__motif { display: flex; flex: 1 0 64px; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; padding: 2px 2px 6px; transition: opacity 0.2s ease; }
+.cm-brew-door__motif > i { font-style: normal; }
+
+/* A brief: three small cards, each in its family's tint. */
+.cm-brew-door__motif--brief { gap: 0; padding-left: 6px; }
+.cm-brew-door__motif--brief > i {
+  --tint: var(--brew-accent);
+  display: flex; align-items: center; justify-content: center; width: 42px; height: 58px; margin-left: -6px; border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--tint) 65%, var(--brew-line)); border-top-width: 3px; background: var(--bg-dark); color: var(--tint);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+}
+.cm-brew-door__motif--brief > i[data-part="boundary"] { --tint: var(--brew-warn); transform: rotate(-7deg) translateY(2px); }
+.cm-brew-door__motif--brief > i[data-part="theme"] { transform: translateY(-3px); }
+.cm-brew-door__motif--brief > i[data-part="twist"] { --tint: var(--accent-cyan); transform: rotate(7deg) translateY(2px); }
+
+/* An idea: something said, and somebody leaning in. */
+.cm-brew-door__motif--free { flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; }
+.cm-brew-door__motif--free > i {
+  padding: 5px 11px; border-radius: 13px 13px 13px 4px; border: 1px solid var(--brew-line-strong); background: var(--brew-raised);
+  color: var(--text-heading); font: 600 0.72rem/1.35 'Inter', sans-serif;
+}
+.cm-brew-door__motif--free > i:last-child { align-self: flex-end; border-radius: 13px 13px 4px 13px; color: var(--text-secondary); margin-right: 8%; }
+
+/* A list: three lines on a sheet. */
+.cm-brew-door__motif--list { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; }
+.cm-brew-door__motif--list > i {
+  padding: 3px 10px; border-left: 2px solid var(--brew-line-strong); background: var(--brew-sunk);
+  color: var(--text-secondary); font: 500 0.66rem/1.5 ui-monospace, 'SF Mono', Menlo, monospace; white-space: nowrap; overflow: hidden;
+}
+.cm-brew-door__motif--list > i:first-child { border-radius: 0 7px 0 0; color: var(--text-soft); padding-top: 6px; }
+.cm-brew-door__motif--list > i:last-child { border-radius: 0 0 7px 0; padding-bottom: 6px; }
+
+.cm-brew-door__title { margin: 0; font: 800 1.02rem/1.2 'Outfit', sans-serif; letter-spacing: -0.02em; color: var(--text-heading); }
+.cm-brew-door__line { margin: 0 0 6px; color: var(--text-secondary); font-size: 0.76rem; line-height: 1.5; }
+.cm-brew-door .cm-brew-btn { padding-block: 9px; }
+
+/* ── Nights left half-built: three short rows a card — what it is and when,
+      who was there and who leads, how far it got and the way back in ────── */
+.cm-brew-lobby__saved { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cm-brew-lobby__saved > .cm-brew-eyebrow { display: flex; align-items: center; min-height: 28px; padding: 0 2px; }
+.cm-brew-lobby__savednote { margin: 0; padding: 0 2px; font-size: 0.68rem; }
+.cm-brew-saved { display: flex; flex-direction: column; gap: 5px; padding: 9px 10px 9px 12px; min-width: 0; }
+.cm-brew-saved__top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.cm-brew-saved__top .cm-brew-quiet { flex: none; font-size: 0.66rem; }
+.cm-brew-saved__title { margin: 0; min-width: 0; font: 800 0.88rem/1.25 'Outfit', sans-serif; color: var(--text-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-brew-saved__who { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
+.cm-brew-saved__dots { display: flex; gap: 4px; flex: none; }
+.cm-brew-saved__leader { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.7rem; }
+.cm-brew-saved__row { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.cm-brew-saved__meter { flex: 1; min-width: 24px; }
+.cm-brew-saved__count { flex: none; font: 700 0.68rem/1 'Outfit', sans-serif; color: var(--text-soft); }
+.cm-brew-saved__ask { flex: 1; min-width: 0; font-size: 0.7rem; }
+.cm-brew-saved__resume { flex: none; }
+
+/* ── "Bring a list" ─────────────────────────────────────────────────────── */
+.cm-brew-listdlg {
+  width: min(600px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0;
+  border: 1px solid var(--ui-border-strong); border-radius: 18px; background: var(--bg-dark); color: var(--text-primary);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+}
+.cm-brew-listdlg::backdrop { background: rgba(0, 0, 0, 0.66); }
+.cm-brew-listdlg__form { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+.cm-brew-listdlg__form > p { margin: 0; }
+.cm-brew-listdlg__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.cm-brew-listdlg__head .cm-brew-title { margin-top: 3px; font-size: 1.2rem; }
+.cm-brew-listdlg__shelf { display: flex; flex-direction: column; gap: 4px; }
+.cm-brew-listdlg__shelf select, .cm-brew-listdlg__text {
+  width: 100%; border-radius: 10px; border: 1px solid var(--brew-line-strong); background: var(--brew-sunk); color: var(--text-primary);
+}
+.cm-brew-listdlg__shelf select { height: 34px; padding: 0 10px; font: 500 0.78rem/1 'Inter', sans-serif; }
+.cm-brew-listdlg__text { height: min(300px, 38vh); padding: 10px 12px; resize: vertical; font: 500 0.78rem/1.55 ui-monospace, 'SF Mono', Menlo, monospace; }
+.cm-brew-listdlg__foot { display: flex; align-items: center; gap: 8px; }
+.cm-brew-listdlg__foot > .cm-brew-quiet { flex: 1; }
+
+/* ── Arriving: the guests come in one after another, then the doors. Each
+      keyframe ends on the finished tile; with reduced motion nothing waits
+      its turn (a delay is not a duration, so the global rule would leave
+      the last tile invisible for a third of a second). ───────────────────── */
+.cm-brew-guest, .cm-brew-guest__new { animation: cmBrewRise 0.42s var(--brew-ease) both; animation-delay: calc(var(--i, 0) * 34ms); }
+.cm-brew-door { animation: cmBrewRise 0.42s var(--brew-ease) both; animation-delay: calc(180ms + var(--i, 0) * 60ms); }
+@media (prefers-reduced-motion: reduce) {
+  .cm-brew-guest, .cm-brew-guest__new, .cm-brew-door { animation-delay: 0s; }
+}
+
+/* Narrow windows: the doors keep their three columns, the saved nights go underneath. */
+@media (max-width: 1180px) {
+  .cm-brew-lobby__ways[data-saved] { grid-template-columns: minmax(0, 1fr); }
+  .cm-brew-lobby__saved { flex-direction: row; flex-wrap: wrap; }
+  .cm-brew-lobby__saved > .cm-brew-eyebrow { flex: 1 0 100%; }
+  .cm-brew-saved { flex: 1 1 280px; }
+  .cm-brew-lobby__head { flex-direction: column; align-items: flex-start; gap: 10px; }
+}
+
+/* High Contrast: no lantern, no glow, and the portrait's own glow (an inline
+   style of the shared portrait component) is taken off too. Who is coming is
+   the tick and the filled word, which are fills and survive. */
+:root[data-theme="high-contrast"] .cm-brew-lobby::before { display: none; }
+:root[data-theme="high-contrast"] .cm-brew-guest[data-on] .cm-brew-guest__pick { box-shadow: none; background: var(--brew-surface); border-width: 3px; padding: 6px 6px 8px; }
+:root[data-theme="high-contrast"] .cm-brew-guest__art > div { box-shadow: none !important; }
+:root[data-theme="high-contrast"] .cm-brew-door[data-primary] { background: var(--brew-surface); }
+:root[data-theme="high-contrast"] .cm-brew-door__motif--brief > i { box-shadow: none; }
+:root[data-theme="high-contrast"] .cm-brew-listdlg { box-shadow: none; border-width: 2px; }

@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld('chuckleNative', {
   // Persona library (0.8.0 S3): character cards the user added.
   writePersonas: (contents) => ipcRenderer.invoke('write-personas', contents),
   readPersonas: () => ipcRenderer.invoke('read-personas'),
+  // Brew Night rooms (0.96.0): the tables in progress, in a file of their own.
+  writeHangout: (contents) => ipcRenderer.invoke('write-hangout', contents),
+  readHangout: () => ipcRenderer.invoke('read-hangout'),
   // Updates (0.25.0): check the newest release, download it, restart into it.
   // `onState` is called with every state change and returns its unsubscribe.
   updates: {

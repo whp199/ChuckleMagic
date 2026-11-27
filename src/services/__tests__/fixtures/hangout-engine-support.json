@@ -1,0 +1,256 @@
+{
+ "note": "Real data for the engine index's tests. `rows` are per-card rows copied from a coverage report of the whole Commander pool (0.95.0, pool of 2026-11-11), as the report wrote them. `cards` are two real Scryfall objects the shared pool lacks, slimmed the same way: first printings released two days AFTER that pool date.",
+ "cards": [
+  {
+   "id": "d17ea45c-7f9c-411f-b7d3-ca7100ffe53b",
+   "oracle_id": "d77d1895-ce02-4302-87c9-649e852fd0ea",
+   "name": "Captain Kathryn Janeway",
+   "layout": "normal",
+   "mana_cost": "{3}{G}",
+   "cmc": 4,
+   "type_line": "Legendary Creature — Human Officer",
+   "oracle_text": "You may play an additional land on each of your turns.\nWhenever Captain Janeway or another creature you control enters, that creature explores. (Reveal the top card of your library. Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on the creature, then put the card back or put it into your graveyard.)",
+   "power": "2",
+   "toughness": "3",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "keywords": [
+    "Explore"
+   ],
+   "rarity": "mythic",
+   "set": "trk",
+   "set_name": "Star Trek",
+   "collector_number": "187",
+   "released_at": "2026-11-13",
+   "reprint": false,
+   "edhrec_rank": 20238,
+   "scryfall_uri": "https://scryfall.com/card/trk/187/captain-kathryn-janeway",
+   "prices": {
+    "usd": "5.00",
+    "usd_foil": "5.30",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "cbc4ac70-0a4c-4973-a366-dd67d8901e21",
+   "oracle_id": "ca6f43d8-1498-4a13-b1cc-2d135b24a8b6",
+   "name": "Crystalline Entity",
+   "layout": "normal",
+   "mana_cost": "{8}",
+   "cmc": 8,
+   "type_line": "Artifact Creature — Elemental",
+   "oracle_text": "Flying\nWhen this creature enters, if you cast it, destroy all nonartifact creatures.",
+   "power": "7",
+   "toughness": "7",
+   "colors": [],
+   "color_identity": [],
+   "keywords": [
+    "Flying"
+   ],
+   "rarity": "mythic",
+   "set": "trk",
+   "set_name": "Star Trek",
+   "collector_number": "261",
+   "released_at": "2026-11-13",
+   "reprint": false,
+   "edhrec_rank": 18985,
+   "scryfall_uri": "https://scryfall.com/card/trk/261/crystalline-entity",
+   "prices": {
+    "usd": "3.60",
+    "usd_foil": "7.53",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  }
+ ],
+ "rows": [
+  {
+   "name": "Sol Ring",
+   "bucket": "mana",
+   "served": 1,
+   "total": 1,
+   "by": [
+    "mana"
+   ]
+  },
+  {
+   "name": "Swamp",
+   "bucket": "mana",
+   "served": 1,
+   "total": 1,
+   "by": [
+    "mana"
+   ]
+  },
+  {
+   "name": "Meren of Clan Nel Toth",
+   "bucket": "abilityExecutes",
+   "served": 2,
+   "total": 2,
+   "by": [
+    "emits",
+    "decision"
+   ]
+  },
+  {
+   "name": "Overgrown Tomb",
+   "bucket": "landEntry",
+   "served": 2,
+   "total": 2,
+   "by": [
+    "mana",
+    "landEntry"
+   ]
+  },
+  {
+   "name": "Nazgûl",
+   "bucket": "abilityExecutes",
+   "served": 3,
+   "total": 3,
+   "by": [
+    "keywords",
+    "decision",
+    "emits"
+   ]
+  },
+  {
+   "name": "Malakir Rebirth // Malakir Mire",
+   "bucket": "spellExecutes",
+   "served": 4,
+   "total": 4,
+   "by": [
+    "emits",
+    "modalLand",
+    "landEntry",
+    "mana"
+   ]
+  },
+  {
+   "name": "Banner of Kinship",
+   "bucket": "silent",
+   "served": 2,
+   "total": 2,
+   "by": [
+    "entersWith",
+    "statics"
+   ]
+  },
+  {
+   "name": "Memnite",
+   "bucket": "keywords",
+   "served": 0,
+   "total": 0,
+   "by": []
+  },
+  {
+   "name": "Crystalline Entity",
+   "bucket": "abilityExecutes",
+   "served": 2,
+   "total": 2,
+   "by": [
+    "keywords",
+    "emits"
+   ]
+  },
+  {
+   "name": "Starscream, Power Hungry // Starscream, Seeker Leader",
+   "bucket": "abilityExecutes",
+   "served": 4,
+   "total": 7,
+   "by": [
+    "keywords",
+    "emits",
+    "DEAD:-",
+    "transform",
+    "keywords",
+    "DEAD:-",
+    "DEAD:-"
+   ]
+  },
+  {
+   "name": "Lovestruck Beast // Heart's Desire",
+   "bucket": "silent",
+   "served": 2,
+   "total": 3,
+   "by": [
+    "DEAD:-",
+    "adventure",
+    "emits"
+   ]
+  },
+  {
+   "name": "Demonlord of Ashmouth",
+   "bucket": "silent",
+   "served": 2,
+   "total": 3,
+   "by": [
+    "keywords",
+    "DEAD:-",
+    "keywords"
+   ]
+  },
+  {
+   "name": "Broodlord",
+   "bucket": "abilityExecutes",
+   "served": 1,
+   "total": 2,
+   "by": [
+    "emits",
+    "DEAD:-"
+   ]
+  },
+  {
+   "name": "Captain Kathryn Janeway",
+   "bucket": "statics",
+   "served": 1,
+   "total": 2,
+   "by": [
+    "statics",
+    "DEAD:-"
+   ]
+  },
+  {
+   "name": "Master Chef",
+   "bucket": "staticPartial",
+   "served": 0,
+   "total": 1,
+   "by": [
+    "DEAD:statics (not owned)"
+   ]
+  },
+  {
+   "name": "Carnivorous Canopy",
+   "bucket": "spellRefused",
+   "served": 0,
+   "total": 1,
+   "by": [
+    "DEAD:-"
+   ]
+  },
+  {
+   "name": "Inside Information",
+   "bucket": "spellRefused",
+   "served": 0,
+   "total": 0,
+   "by": []
+  },
+  {
+   "name": "Sojourner's Companion",
+   "bucket": "statics",
+   "served": 0,
+   "total": 1,
+   "by": [
+    "DEAD:-"
+   ]
+  }
+ ]
+}

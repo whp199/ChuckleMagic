@@ -1,0 +1,149 @@
+/* Brew Night (0.96.0) — the table (Stage.jsx) and the three grids that share
+   it: On the table, Opened, Any card (SpreadView / PoolView / SearchView).
+
+   The table fills the cell the screen gives it and scrolls INSIDE itself:
+   the tabs and each view's own controls stay put, the cards move under them.
+
+   A grid sizes its own tiles. `.cm-brew-view__scroll` is a size container,
+   and `.cm-brew-grid` works `--face-w` out from it: so many columns across
+   whatever width the table has just been given — about eight when the deck is
+   a spine at the side, about five when it is open — with no script measuring
+   anything. The tiles are CardFace with no width of their own.
+
+   Theme tokens only. Nothing here is said by colour alone, and nothing has a
+   glow High Contrast would have to strip: a chosen tab is filled there. */
+
+.cm-brew-stage { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+
+/* ── The four ways in: side by side, the same size ──────────────────────── */
+.cm-brew-stage__tabs { flex: none; display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--brew-line); }
+.cm-brew-stage__tab {
+  position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0;
+  padding: 10px 10px 11px; border: 1px solid transparent; border-bottom: 0; border-radius: 10px 10px 0 0;
+  background: transparent; color: var(--text-secondary);
+  font: 650 0.8rem/1.2 'Outfit', sans-serif; letter-spacing: -0.01em; white-space: nowrap; cursor: pointer;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+.cm-brew-stage__tab:hover { color: var(--text-heading); background: color-mix(in srgb, var(--brew-accent) 9%, transparent); }
+.cm-brew-stage__tab[aria-selected="true"] { color: var(--text-heading); font-weight: 800; background: var(--brew-raised); border-color: var(--brew-line); }
+/* The chosen tab's rule: a bar, as well as the weight and the surface. */
+.cm-brew-stage__tab::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--brew-accent); transform: scaleX(0); transition: transform 0.24s var(--brew-ease); }
+.cm-brew-stage__tab[aria-selected="true"]::after { transform: scaleX(1); }
+.cm-brew-stage__count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--text-primary) 12%, transparent); color: var(--text-soft); font: 700 0.64rem/1.5 'Outfit', sans-serif; text-align: center; }
+
+.cm-brew-stage__busy { color: var(--brew-accent); }
+
+.cm-brew-stage__panel { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.cm-brew-stage__panel[hidden] { display: none; }
+
+/* ── A view: its controls, then the cards scrolling under them ──────────── */
+.cm-brew-view { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.cm-brew-view__head { flex: none; display: flex; align-items: flex-end; flex-wrap: wrap; gap: 4px 16px; padding: 14px 16px 0; }
+.cm-brew-view__titles { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cm-brew-view__facts { margin: 0; flex: 1 1 200px; min-width: 0; }
+.cm-brew-view__doing { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--brew-line); background: var(--brew-raised); color: var(--text-soft); font: 600 0.72rem/1.3 'Outfit', sans-serif; }
+.cm-brew-view__asks, .cm-brew-view__filters { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
+.cm-brew-view__asks .cm-brew-eyebrow { margin-right: 4px; }
+.cm-brew-view__rule { width: 1px; height: 16px; margin: 0 4px; background: var(--brew-line-strong); }
+.cm-brew-view__sort { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.cm-brew-view__scroll { flex: 1; min-height: 0; padding: 16px 16px 24px; container-type: inline-size; }
+
+.cm-brew-select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--brew-line-strong); background: var(--brew-sunk); color: var(--text-primary); font: 600 0.72rem/1.2 'Outfit', sans-serif; cursor: pointer; }
+
+/* ── A box to type in ───────────────────────────────────────────────────── */
+.cm-brew-field { display: flex; align-items: center; gap: 8px; min-width: 0; height: 34px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--brew-line-strong); background: var(--brew-sunk); color: var(--text-secondary); transition: border-color 0.16s ease; }
+.cm-brew-field:focus-within { border-color: var(--brew-accent); color: var(--text-heading); }
+.cm-brew-field input { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-primary); font: 500 0.8rem/1.2 'Inter', system-ui, sans-serif; }
+.cm-brew-field input::-webkit-search-cancel-button { cursor: pointer; }
+.cm-brew-field--big { flex: 1; height: 46px; padding: 0 14px; gap: 10px; border-radius: 12px; }
+.cm-brew-field--big input { font-size: 0.98rem; }
+
+/* ── The grid ───────────────────────────────────────────────────────────── */
+.cm-brew-grid {
+  --cols: 3; --gap: 10px;
+  --face-w: calc((100cqi - (var(--cols) - 1) * var(--gap)) / var(--cols));
+  display: grid; grid-template-columns: repeat(var(--cols), var(--face-w)); gap: 18px var(--gap);
+  margin: 0; padding: 0; list-style: none;
+}
+@container (min-width: 400px) { .cm-brew-grid { --cols: 4; } }
+@container (min-width: 520px) { .cm-brew-grid { --cols: 5; } }
+@container (min-width: 660px) { .cm-brew-grid { --cols: 6; } }
+@container (min-width: 780px) { .cm-brew-grid { --cols: 8; } }
+@container (min-width: 980px) { .cm-brew-grid { --cols: 9; } }
+@container (min-width: 1120px) { .cm-brew-grid { --cols: 10; } }
+@container (min-width: 1320px) { .cm-brew-grid { --cols: 12; } }
+/* A spread is a dozen cards being weighed, not a hundred being searched: larger tiles. */
+.cm-brew-grid--roomy { --cols: 3; --gap: 14px; }
+@container (min-width: 520px) { .cm-brew-grid--roomy { --cols: 4; } }
+@container (min-width: 780px) { .cm-brew-grid--roomy { --cols: 6; } }
+@container (min-width: 1120px) { .cm-brew-grid--roomy { --cols: 8; } }
+/* A long grid is drawn a run at a time; a run off screen is skipped. The run
+   is given room for a tile's lift and its corner badge, which the skipping
+   would otherwise clip, and the margins take that room back. */
+.cm-brew-grid--later { content-visibility: auto; contain-intrinsic-size: auto 560px; padding: 10px 8px 12px; margin: 8px -8px -12px; }
+/* A cell is as tall as its row, and a tile's buttons sit at the foot of it: whatever a card has to
+   say between its picture and its buttons, the buttons of a row line up. */
+.cm-brew-grid__cell { position: relative; display: flex; min-width: 0; }
+.cm-brew-grid .cm-brew-face__acts { margin-top: auto; }
+.cm-brew-grid__ref { position: absolute; top: -8px; left: -4px; z-index: 1; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--brew-line-strong); background: var(--bg-dark); color: var(--text-secondary); font: 700 0.56rem/1.5 'Outfit', sans-serif; letter-spacing: 0.04em; }
+/* Two words fit under a tile a hundred pixels wide; the base button's padding does not. */
+.cm-brew-grid .cm-brew-face__acts .cm-brew-btn { padding-inline: 6px; }
+.cm-brew-grid--roomy .cm-brew-face__acts .cm-brew-btn { padding-inline: 8px; }
+/* Likewise the tags: rarity, price and rank on ONE line under a small tile, so a row of tiles reads level. */
+.cm-brew-grid:not(.cm-brew-grid--roomy) .cm-brew-face__facts { gap: 2px; }
+.cm-brew-grid:not(.cm-brew-grid--roomy) .cm-brew-face__facts .cm-brew-tag { padding-inline: 3px; font-size: 0.54rem; }
+
+/* Tiles that have not arrived yet: the same boxes, breathing. */
+.cm-brew-grid__ghost { aspect-ratio: 488 / 680; border-radius: calc(var(--face-w) * 0.065); border: 1px dashed var(--brew-line-strong); background: var(--brew-raised); animation: cmBrewGhost 1.3s ease-in-out infinite alternate; animation-delay: calc(var(--i) * 60ms); }
+@keyframes cmBrewGhost { from { opacity: 0.35; } to { opacity: 0.9; } }
+
+/* ── An empty table says what to do next ────────────────────────────────── */
+.cm-brew-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 460px; margin: 0 auto; padding: 56px 16px 24px; text-align: center; animation: cmBrewRise 0.32s var(--brew-ease) both; }
+.cm-brew-empty .cm-brew-title { font-size: 1.08rem; }
+.cm-brew-empty .cm-brew-quiet { margin: 0; }
+.cm-brew-empty__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.cm-brew-empty__dots { margin-left: 8px; }
+
+/* ── The three doors ────────────────────────────────────────────────────── */
+.cm-brew-ways { display: flex; flex-direction: column; align-items: center; gap: 28px; width: 100%; padding: 8px 0; }
+/* On a tab of their own the doors sit in the middle of the table. */
+.cm-brew-view__scroll:has(> .cm-brew-ways) { display: flex; flex-direction: column; justify-content: center; }
+.cm-brew-ways__head { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.cm-brew-ways__head .cm-brew-quiet { margin: 0; max-width: 440px; }
+.cm-brew-ways__title { font-size: 1.7rem; }
+.cm-brew-ways__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; width: 100%; max-width: 780px; }
+@container (max-width: 470px) { .cm-brew-ways__row { grid-template-columns: minmax(0, 1fr); } }
+.cm-brew-way {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 30px 18px 28px;
+  border-radius: var(--brew-radius); border: 1px solid var(--brew-line-strong); background: var(--brew-raised); color: var(--text-secondary);
+  font: inherit; text-align: center; cursor: pointer;
+  transition: transform 0.2s var(--brew-ease), border-color 0.16s ease, background-color 0.16s ease;
+}
+.cm-brew-way:hover:not(:disabled) { transform: translateY(-4px); border-color: var(--brew-accent); background: color-mix(in srgb, var(--brew-accent) 12%, var(--brew-raised)); }
+.cm-brew-way:active:not(:disabled) { transform: translateY(-1px); }
+.cm-brew-way:disabled { opacity: 0.5; cursor: not-allowed; }
+.cm-brew-way__art { --door-tint: var(--brew-accent); display: flex; align-items: center; justify-content: center; width: 84px; height: 84px; margin-bottom: 10px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--door-tint) 55%, transparent); background: color-mix(in srgb, var(--door-tint) 16%, transparent); color: var(--text-heading); }
+.cm-brew-way__art[data-art="pack"] { --door-tint: var(--accent-amber); }
+.cm-brew-way__art[data-art="find"] { --door-tint: var(--accent-cyan); }
+/* The guests themselves: their faces, shoulder to shoulder, with no ring round the lot. */
+.cm-brew-way__art[data-art="guests"] { width: auto; min-width: 84px; padding: 0 8px; border-color: transparent; background: transparent; }
+.cm-brew-way__art[data-art="guests"] > * + * { margin-left: -8px; }
+.cm-brew-way__name { color: var(--text-heading); font: 800 0.95rem/1.25 'Outfit', sans-serif; letter-spacing: -0.01em; }
+.cm-brew-way__line { font-size: 0.74rem; line-height: 1.5; }
+
+/* ── The Any-card box ───────────────────────────────────────────────────── */
+.cm-brew-find { flex: none; display: flex; flex-direction: column; padding-top: 14px; }
+.cm-brew-find__bar { display: flex; align-items: center; gap: 8px; padding: 0 16px; }
+.cm-brew-find__go { height: 46px; padding-inline: 20px; border-radius: 12px; font-size: 0.86rem; }
+.cm-brew-find__count { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; text-align: right; }
+.cm-brew-find__notice { align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.cm-brew-find__barred { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 14px; }
+.cm-brew-find__more { display: flex; justify-content: center; padding-top: 22px; }
+
+:root[data-theme="high-contrast"] .cm-brew-stage__tab[aria-selected="true"] { background: var(--button-fill); color: var(--button-text); }
+:root[data-theme="high-contrast"] .cm-brew-stage__tab[aria-selected="true"] .cm-brew-stage__count { background: var(--button-text); color: var(--button-fill); }
+:root[data-theme="high-contrast"] .cm-brew-stage__tab::after { display: none; }
+/* The room's High Contrast rule gives every chip the panel's surface; a chosen one must stay filled, or its dark text is lost on it. */
+:root[data-theme="high-contrast"] .cm-brew-stage button.cm-brew-chip[aria-pressed="true"] { background: var(--button-fill); color: var(--button-text); }
+:root[data-theme="high-contrast"] .cm-brew-way:hover:not(:disabled) { background: var(--brew-raised); }
+:root[data-theme="high-contrast"] .cm-brew-way__art { background: transparent; }

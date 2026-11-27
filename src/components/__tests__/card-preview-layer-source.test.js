@@ -11,6 +11,14 @@ import { fileURLToPath } from 'node:url';
 
 const dir = fileURLToPath(new URL('..', import.meta.url));
 const read = (name) => readFileSync(`${dir}/${name}`, 'utf8');
+// Every component, subfolders included: `hangout/` (0.96.0) is the first
+// component subfolder, and its overlays are held to the same layer. A name is
+// the path under components/; test folders are not components.
+const jsxUnder = (sub = '') => readdirSync(`${dir}/${sub}`, { withFileTypes: true }).flatMap(entry => (
+  entry.isDirectory()
+    ? (entry.name === '__tests__' ? [] : jsxUnder(`${sub}${entry.name}/`))
+    : (entry.name.endsWith('.jsx') ? [`${sub}${entry.name}`] : [])
+));
 
 const PREVIEW = read('CardPreview.jsx');
 const PREVIEW_Z = Number(/^const Z_INDEX = (\d+);/m.exec(PREVIEW)?.[1]);
@@ -35,7 +43,7 @@ describe('the hovered-card preview sits above every overlay a card can be hovere
   });
 
   it('is above the mulligan panel and the resolution portal, and every other component overlay', () => {
-    const components = readdirSync(dir).filter(f => f.endsWith('.jsx') && f !== 'CardPreview.jsx');
+    const components = jsxUnder().filter(f => f !== 'CardPreview.jsx');
     const below = components.filter(f => !ABOVE_BY_DESIGN.has(f)).flatMap(layersOf);
     expect(below.length).toBeGreaterThan(10);
     const offenders = below.filter(r => r.z >= PREVIEW_Z);

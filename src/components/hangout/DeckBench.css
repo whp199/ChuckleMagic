@@ -1,0 +1,293 @@
+/* Brew Night (0.96.0) — the deck bench (DeckBench.jsx).
+
+   Two shapes in one column: an 84 px SPINE while packs are being opened and
+   a 348 px BENCH while the deck is being built. The screen animates the
+   column's width between them; the bench's own content never reflows on the
+   way, because the wide shape keeps a floor on its width and the root clips
+   it — the column opens over a finished page instead of squeezing one.
+
+   Hierarchy, in one sentence: the count and the price are the only large
+   numerals; the commander is the only picture; everything else is quiet
+   until it has something to say (a light that is not ok, a budget gone over,
+   a row of the skeleton that is full).
+
+   Theme tokens and the room's --brew-* only. Every state that has a colour
+   also has a word or an icon in the markup; High Contrast gets fills where
+   the other themes get a tint (it greys every button border and strips
+   glows). Nothing here reaches a card picture: tiles are CardFace's, and
+   this file sizes them through --face-w and nothing else. */
+
+.cm-brew-bench {
+  height: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  /* Opaque, from the room's own surface over the theme's deepest tone: the
+     list's headings stick as it scrolls, and a heading can only cover the
+     rows under it if it can be painted exactly like the column behind it. */
+  --bench-bg: linear-gradient(var(--brew-surface), var(--brew-surface)), var(--bg-deep);
+  background: var(--bench-bg); border-left: 1px solid var(--brew-line);
+}
+/* The resets carry no weight of their own (:where), so any class below wins. */
+.cm-brew-bench :where(p, ul, h3, h4) { margin: 0; }
+.cm-brew-bench :where(ul) { padding: 0; list-style: none; }
+
+/* ── The spine ──────────────────────────────────────────────────────────── */
+.cm-brew-spine { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 14px 10px 10px; }
+.cm-brew-spine__leader { --face-w: 58px; display: flex; flex: none; }
+.cm-brew-spine__ring {
+  display: grid; place-items: center; width: 58px; aspect-ratio: 488 / 680; border-radius: 6px;
+  border: 1.5px dashed var(--brew-line-strong); color: var(--text-muted);
+  background: color-mix(in srgb, var(--brew-accent) 6%, transparent);
+}
+.cm-brew-spine__stat { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; flex: none; white-space: nowrap; }
+.cm-brew-spine__stat > strong { font: 800 1rem/1.1 'Outfit', sans-serif; letter-spacing: -0.02em; color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.cm-brew-spine__stat > span { font: 700 0.52rem/1.2 'Outfit', sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); }
+.cm-brew-spine__stat > .cm-brew-meter { width: 100%; height: 4px; margin-top: 4px; }
+.cm-brew-spine__stat--count > strong { font-size: 1.75rem; line-height: 1; letter-spacing: -0.04em; }
+.cm-brew-spine__stat[data-tone="over"] > strong { color: var(--brew-bad); }
+/* The deck's name down the side, as on the spine of a book. */
+.cm-brew-spine__name { flex: 1; min-height: 0; width: 100%; display: flex; justify-content: center; padding: 10px 0; border-top: 1px solid var(--brew-line); border-bottom: 1px solid var(--brew-line); overflow: hidden; }
+.cm-brew-spine__name > span {
+  writing-mode: vertical-rl; max-height: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center;
+  font: 800 0.78rem/1 'Outfit', sans-serif; letter-spacing: 0.08em; color: var(--text-muted);
+}
+.cm-brew-spine__open { flex: none; flex-direction: column; gap: 2px; width: 100%; padding: 8px 4px; font-size: 0.66rem; }
+
+/* ── The bench: head, body, foot ────────────────────────────────────────── */
+.cm-brew-bench__inner { flex: 1; min-height: 0; min-width: 340px; display: flex; flex-direction: column; }
+.cm-brew-bench__head { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--brew-line); }
+.cm-brew-bench__top { display: flex; align-items: stretch; gap: 12px; }
+
+.cm-brew-bench__leaders { --face-w: 88px; display: flex; align-items: flex-end; gap: 6px; flex: none; }
+.cm-brew-bench__leaders[data-pair] { --face-w: 76px; }
+.cm-brew-bench__leader { position: relative; display: flex; }
+.cm-brew-bench__leader--second { --face-w: 58px; }
+.cm-brew-bench__unseat {
+  position: absolute; top: -6px; right: -6px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0;
+  border-radius: 50%; border: 1px solid var(--brew-line-strong); background: var(--bg-dark); color: var(--text-soft);
+  cursor: pointer; opacity: 0; transition: opacity 0.16s ease;
+}
+.cm-brew-bench__leader:hover .cm-brew-bench__unseat, .cm-brew-bench__unseat:focus-visible { opacity: 1; }
+.cm-brew-bench__unseat:hover { color: var(--text-heading); border-color: var(--brew-bad); }
+@media (hover: none) { .cm-brew-bench__unseat { opacity: 1; } }
+
+.cm-brew-bench__vacant {
+  display: grid; place-items: center; width: var(--face-w); aspect-ratio: 488 / 680; border-radius: 8px;
+  border: 1.5px dashed var(--brew-line-strong); color: var(--text-muted);
+  background: color-mix(in srgb, var(--brew-accent) 6%, transparent);
+}
+.cm-brew-bench__bg-slot {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 58px; aspect-ratio: 488 / 680; padding: 0;
+  border-radius: 6px; border: 1.5px dashed var(--brew-line-strong); background: transparent; color: var(--text-secondary);
+  font: 700 0.54rem/1.2 'Outfit', sans-serif; cursor: pointer; transition: border-color 0.16s ease, color 0.16s ease;
+}
+.cm-brew-bench__bg-slot:hover, .cm-brew-bench__bg-slot[aria-expanded="true"] { border-color: var(--brew-accent); color: var(--text-heading); }
+
+.cm-brew-bench__facts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cm-brew-bench__name {
+  display: flex; align-items: flex-start; gap: 6px; max-width: 100%; margin: -3px -5px; padding: 3px 5px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--text-heading); font: 800 0.98rem/1.2 'Outfit', sans-serif; letter-spacing: -0.02em; text-align: left; cursor: text;
+}
+.cm-brew-bench__name > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
+.cm-brew-bench__name > svg { flex: none; margin-top: 4px; color: var(--text-muted); opacity: 0; transition: opacity 0.16s ease; }
+.cm-brew-bench__name:hover, .cm-brew-bench__name:focus-visible { background: color-mix(in srgb, var(--brew-accent) 12%, transparent); }
+.cm-brew-bench__name:hover > svg, .cm-brew-bench__name:focus-visible > svg { opacity: 1; }
+.cm-brew-bench__name-input {
+  width: 100%; margin: -3px 0; padding: 3px 6px; border-radius: 7px; border: 1px solid var(--brew-accent); background: var(--brew-sunk);
+  color: var(--text-heading); font: 800 0.98rem/1.2 'Outfit', sans-serif; letter-spacing: -0.02em;
+}
+
+.cm-brew-bench__ident { display: flex; align-items: center; gap: 6px; min-height: 14px; font-size: 0.6rem; line-height: 1.2; color: var(--text-muted); white-space: nowrap; }
+.cm-brew-bench__pips { display: inline-flex; flex: none; }
+.cm-brew-bench__pips .cm-pip, .cm-brew-bench__cost .cm-pip { min-width: 13px; height: 13px; margin: 0 0.5px; padding: 0 2px; font-size: 8.5px; }
+
+/* The two numbers the player watches. */
+.cm-brew-bench__stats { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 14px; }
+.cm-brew-bench__stat { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.cm-brew-bench__stat .cm-brew-meter { height: 4px; }
+.cm-brew-bench__figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; font-size: 0.64rem; line-height: 1.2; color: var(--text-muted); white-space: nowrap; }
+.cm-brew-bench__figure strong { font: 800 1.45rem/1 'Outfit', sans-serif; letter-spacing: -0.03em; color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.cm-brew-bench__figure strong.cm-brew-pop { display: inline-block; }
+.cm-brew-bench__stat[data-tone="over"] .cm-brew-bench__figure strong { color: var(--brew-bad); }
+.cm-brew-bench__leaders[data-pair] + .cm-brew-bench__facts .cm-brew-bench__stats { gap: 10px; }
+.cm-brew-bench__leaders[data-pair] + .cm-brew-bench__facts .cm-brew-bench__figure strong { font-size: 1.2rem; }
+.cm-brew-bench__caption { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: auto; font-size: 0.56rem; line-height: 1.4; color: var(--text-muted); }
+.cm-brew-bench__over { color: var(--brew-bad); font-weight: 800; }
+.cm-brew-bench__unpriced { color: var(--text-secondary); text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
+
+/* ── The four lights ────────────────────────────────────────────────────── */
+.cm-brew-bench__lights { display: flex; gap: 4px; }
+.cm-brew-bench__light {
+  flex: 1 1 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 4px 7px; border-radius: 8px;
+  border: 1px solid var(--brew-line); background: transparent; color: var(--text-soft); text-align: left; cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.cm-brew-bench__light:hover { border-color: var(--brew-accent); }
+.cm-brew-bench__light-word { font: 800 0.52rem/1.3 'Outfit', sans-serif; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); }
+.cm-brew-bench__light-state { display: inline-flex; align-items: center; gap: 3px; font: 700 0.66rem/1.25 'Outfit', sans-serif; white-space: nowrap; }
+.cm-brew-bench__light[data-state="ok"] .cm-brew-bench__light-state { color: var(--brew-good); }
+.cm-brew-bench__light[data-state="bad"] { border-color: var(--brew-bad); }
+.cm-brew-bench__light[data-state="bad"] .cm-brew-bench__light-state { color: var(--brew-bad); }
+.cm-brew-bench__light[data-state="unverified"] { border-style: dashed; }
+.cm-brew-bench__light[data-state="unverified"] .cm-brew-bench__light-state { color: var(--brew-warn); }
+.cm-brew-bench__light[aria-expanded="true"] { background: var(--brew-sunk); border-color: var(--brew-line-strong); }
+
+/* What a light, or the Background's place, opens under the head. */
+.cm-brew-bench__panel {
+  max-height: 132px; overflow: auto; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--brew-line); background: var(--brew-sunk);
+  font-size: 0.7rem; line-height: 1.45; color: var(--text-soft);
+}
+.cm-brew-bench__panel[data-state="bad"] { border-color: var(--brew-bad); }
+.cm-brew-bench__panel[data-state="unverified"] { border-style: dashed; }
+.cm-brew-bench__panel > ul { display: grid; gap: 5px; padding-left: 14px; list-style: disc; }
+.cm-brew-bench__panel strong { color: var(--text-heading); }
+.cm-brew-bench__picks { display: grid; gap: 4px; margin-top: 6px; padding: 0; list-style: none; }
+.cm-brew-bench__picks > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cm-brew-bench__picks .cm-brew-bench__card { flex: 1; }
+
+/* ── The body: everything that scrolls ──────────────────────────────────── */
+.cm-brew-bench__body { flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 12px 7px 16px 12px; }
+.cm-brew-bench__section { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.cm-brew-bench .cm-brew-eyebrow { display: flex; align-items: baseline; gap: 8px; }
+.cm-brew-bench .cm-brew-eyebrow > span { font-weight: 600; letter-spacing: 0.02em; text-transform: none; color: var(--text-subtle); }
+
+/* The deck's shape: the curve on the left, how fresh it is beside it. */
+.cm-brew-bench__shape { display: flex; flex-direction: column; gap: 8px; flex: none; }
+.cm-brew-bench__shape-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: end; }
+.cm-brew-bench__shape-top[data-curve] { grid-template-columns: 146px minmax(0, 1fr); }
+.cm-brew-bench__fresh { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding-bottom: 2px; }
+.cm-brew-bench__fresh-line { display: flex; align-items: flex-start; gap: 5px; }
+.cm-brew-bench__fresh-line > svg { flex: none; margin-top: 2px; color: var(--brew-lantern); }
+.cm-brew-bench__fresh-line strong { font: 700 0.72rem/1.25 'Outfit', sans-serif; color: var(--text-heading); }
+.cm-brew-bench__fresh .cm-brew-meter { height: 4px; }
+.cm-brew-bench__fresh-detail { font-size: 0.6rem; line-height: 1.35; color: var(--text-muted); }
+.cm-brew-bench__engine { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 0.62rem; line-height: 1.5; color: var(--text-secondary); }
+.cm-brew-bench__engine > span { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.cm-brew-bench__engine b { font: 800 0.66rem/1 'Outfit', sans-serif; color: var(--text-soft); }
+.cm-brew-bench__engine b[data-tone="good"] { color: var(--brew-good); }
+.cm-brew-bench__engine b[data-tone="warn"] { color: var(--brew-warn); }
+.cm-brew-bench__engine b[data-tone="bad"] { color: var(--brew-bad); }
+
+/* The curve: eight bars. Each grows by a transform, from the floor. */
+.cm-brew-bench__curve { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; height: 58px; padding-top: 12px; }
+.cm-brew-bench__bar { --track: 30px; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; }
+.cm-brew-bench__bar > i {
+  display: block; height: var(--track); border-radius: 3px 3px 1px 1px; transform-origin: bottom; transform: scaleY(max(var(--fill, 0), 0.04));
+  background: color-mix(in srgb, var(--brew-accent) 78%, var(--text-heading)); transition: transform 0.4s var(--brew-ease);
+}
+.cm-brew-bench__bar > b { position: absolute; left: 0; right: 0; bottom: calc(var(--fill, 0) * var(--track) + 18px); text-align: center; font: 700 0.54rem/1 'Outfit', sans-serif; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.cm-brew-bench__bar > em { margin-top: 3px; height: 12px; text-align: center; font: 600 0.54rem/12px 'Outfit', sans-serif; font-style: normal; color: var(--text-muted); border-top: 1px solid var(--brew-line); }
+
+/* The skeleton: two columns of rows, and each row is a way to ask. The
+   theme's row — what the deck is about — runs the full width. */
+.cm-brew-bench__bones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.cm-brew-bench__bone {
+  display: grid; grid-template-columns: minmax(0, 1fr) 34px auto; align-items: center; column-gap: 6px; min-height: 24px; padding: 2px 6px; margin: 0 -6px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text-soft); font: 600 0.68rem/1.2 'Outfit', sans-serif; text-align: left; cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+.cm-brew-bench__bone[data-cm-brew-skeleton="theme"] { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr) auto; }
+.cm-brew-bench__bone:hover { background: color-mix(in srgb, var(--brew-accent) 14%, transparent); color: var(--text-heading); }
+.cm-brew-bench__bone-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-brew-bench__bone .cm-brew-meter { height: 4px; }
+.cm-brew-bench__bone-count { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 30px; font-size: 0.62rem; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cm-brew-bench__bone-count strong { color: var(--text-heading); font-weight: 800; }
+.cm-brew-bench__bone[data-tone="done"] .cm-brew-bench__bone-count > svg { color: var(--brew-good); }
+.cm-brew-bench__bone-count .cm-brew-dots > i { width: 3px; height: 3px; }
+.cm-brew-bench__bone-count .cm-brew-dots { gap: 2px; }
+
+/* ── The list ───────────────────────────────────────────────────────────── */
+.cm-brew-bench__list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cm-brew-bench__seg { display: inline-flex; border: 1px solid var(--brew-line-strong); border-radius: 7px; overflow: hidden; flex: none; }
+.cm-brew-bench__seg > button { padding: 3px 8px; border: 0; background: transparent; color: var(--text-secondary); font: 650 0.62rem/1.3 'Outfit', sans-serif; cursor: pointer; }
+.cm-brew-bench__seg > button + button { border-left: 1px solid var(--brew-line-strong); }
+.cm-brew-bench__seg > button:hover { color: var(--text-heading); }
+.cm-brew-bench__seg > button[aria-pressed="true"] { background: var(--button-fill); color: var(--button-text); font-weight: 800; }
+
+.cm-brew-bench__group { display: flex; flex-direction: column; }
+.cm-brew-bench__group + .cm-brew-bench__group { margin-top: 8px; }
+.cm-brew-bench__group-head {
+  position: sticky; top: -12px; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 0 4px;
+  background: var(--bench-bg); border-bottom: 1px solid var(--brew-line);
+  font: 800 0.66rem/1.2 'Outfit', sans-serif; letter-spacing: 0.02em; color: var(--text-heading);
+}
+.cm-brew-bench__group-head > span:last-child { font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+.cm-brew-bench__item { border-radius: 6px; }
+.cm-brew-bench__item[data-open] { background: var(--brew-sunk); }
+.cm-brew-bench__row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto 38px 60px 18px; align-items: center; column-gap: 6px; min-height: 26px; padding: 0 2px 0 4px; margin: 0 -4px;
+  border-radius: 6px; font-size: 0.72rem; line-height: 1.2;
+}
+.cm-brew-bench__rows[data-by="role"] .cm-brew-bench__row { grid-template-columns: auto minmax(0, 1fr) auto 38px 30px 18px; }
+.cm-brew-bench__row:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.cm-brew-bench__qty { min-width: 14px; text-align: right; font: 700 0.66rem/1 'Outfit', sans-serif; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cm-brew-bench__qty[data-many] { color: var(--text-heading); font-weight: 800; }
+.cm-brew-bench__stepper { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: 2px; }
+.cm-brew-bench__step { display: grid; place-items: center; width: 17px; height: 17px; padding: 0; border-radius: 5px; border: 1px solid var(--brew-line-strong); background: transparent; color: var(--text-soft); cursor: pointer; }
+.cm-brew-bench__step:hover:not(:disabled) { border-color: var(--brew-accent); color: var(--text-heading); }
+.cm-brew-bench__step:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.cm-brew-bench__who { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.cm-brew-bench__card {
+  min-width: 0; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: 600 0.72rem/1.3 'Inter', system-ui, sans-serif; text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default;
+}
+button.cm-brew-bench__card:hover, button.cm-brew-bench__card:focus-visible { color: var(--text-heading); text-decoration: underline; text-decoration-color: var(--brew-accent); text-underline-offset: 3px; }
+.cm-brew-bench__who .cm-brew-tag, .cm-brew-bench__who .cm-brew-dot, .cm-brew-bench__auto { flex: none; }
+.cm-brew-bench__auto { display: inline-flex; color: var(--text-muted); }
+.cm-brew-bench__cost { display: inline-flex; justify-content: flex-end; white-space: nowrap; }
+.cm-brew-bench__price { text-align: right; font-size: 0.64rem; color: var(--text-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cm-brew-bench__price[data-quiet] { color: var(--text-muted); }
+
+.cm-brew-bench__role {
+  display: flex; align-items: center; justify-content: space-between; gap: 2px; width: 100%; padding: 2px 4px 2px 6px; border-radius: 5px; border: 1px solid var(--brew-line); background: transparent;
+  color: var(--text-secondary); font: 700 0.58rem/1.3 'Outfit', sans-serif; white-space: nowrap; cursor: pointer;
+}
+.cm-brew-bench__role:hover, .cm-brew-bench__role[aria-expanded="true"] { border-color: var(--brew-accent); color: var(--text-heading); }
+.cm-brew-bench__x { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; flex: none; }
+.cm-brew-bench__x:hover { background: color-mix(in srgb, var(--brew-bad) 18%, transparent); color: var(--text-heading); }
+
+.cm-brew-bench__exception { padding: 0 4px 4px 24px; font-size: 0.58rem; line-height: 1.3; color: var(--brew-warn); }
+.cm-brew-bench__roles { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 4px 8px 20px; }
+.cm-brew-bench__roles > .cm-brew-eyebrow { width: 100%; }
+.cm-brew-bench__role-pick {
+  display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--brew-line-strong); background: var(--brew-raised);
+  color: var(--text-soft); font: 650 0.64rem/1.3 'Outfit', sans-serif; cursor: pointer;
+}
+.cm-brew-bench__role-pick:hover { border-color: var(--brew-accent); color: var(--text-heading); }
+.cm-brew-bench__role-pick[aria-pressed="true"] { background: var(--button-fill); color: var(--button-text); border-color: transparent; font-weight: 800; }
+
+.cm-brew-bench__refusal { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 4px 6px 20px; font-size: 0.64rem; line-height: 1.4; color: var(--brew-bad); }
+.cm-brew-bench__refusal > span { flex: 1 1 160px; }
+.cm-brew-bench__picks .cm-brew-bench__refusal { width: 100%; padding: 0; }
+
+/* ── The Maybe board ────────────────────────────────────────────────────── */
+.cm-brew-bench__maybes { display: flex; flex-direction: column; padding: 2px 10px; border-radius: 10px; border: 1px dashed var(--brew-line-strong); }
+.cm-brew-bench__maybe { padding: 7px 0; }
+.cm-brew-bench__maybe + .cm-brew-bench__maybe { border-top: 1px solid var(--brew-line); }
+.cm-brew-bench__maybe-top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; column-gap: 6px; }
+.cm-brew-bench__maybe-top .cm-brew-bench__card { justify-self: start; max-width: 100%; }
+.cm-brew-bench__maybe-top .cm-brew-btn--ghost { padding-inline: 4px; color: var(--text-secondary); }
+.cm-brew-bench__reason { margin-top: 1px; font-size: 0.62rem; line-height: 1.4; color: var(--text-secondary); }
+.cm-brew-bench__maybe .cm-brew-bench__refusal { padding: 4px 0 0; }
+
+/* ── Empty: one warm line and a way on ──────────────────────────────────── */
+.cm-brew-bench__nothing { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--brew-line-strong); font-size: 0.72rem; line-height: 1.45; color: var(--text-secondary); }
+.cm-brew-bench__nothing > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.cm-brew-bench__nothing--lead { border-style: solid; border-color: color-mix(in srgb, var(--brew-lantern) 45%, var(--brew-line)); background: color-mix(in srgb, var(--brew-lantern) 7%, transparent); color: var(--text-soft); }
+
+/* ── The actions, pinned ────────────────────────────────────────────────── */
+.cm-brew-bench__acts { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; border-top: 1px solid var(--brew-line); }
+.cm-brew-bench__act-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 6px; align-items: stretch; }
+.cm-brew-bench__act-row .cm-brew-btn { padding-inline: 10px; }
+.cm-brew-bench__fill { flex-direction: column; gap: 1px; padding-block: 4px; }
+.cm-brew-bench__fill > span { display: inline-flex; align-items: center; gap: 5px; }
+.cm-brew-bench__fill > small { font: 500 0.54rem/1.2 'Inter', system-ui, sans-serif; letter-spacing: 0; color: var(--text-muted); }
+.cm-brew-bench__finish-note { margin-left: 6px; font-weight: 500; font-size: 0.66rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cm-brew-bench__report { padding: 6px 8px; border-radius: 8px; background: var(--brew-sunk); border: 1px dashed var(--brew-line-strong); font-size: 0.66rem; line-height: 1.45; color: var(--text-soft); }
+
+/* ── High Contrast: a fill or a word where the others have a tint ───────── */
+:root[data-theme="high-contrast"] .cm-brew-bench__light[aria-expanded="true"] { background: var(--button-fill); }
+:root[data-theme="high-contrast"] .cm-brew-bench__light[aria-expanded="true"] :is(.cm-brew-bench__light-word, .cm-brew-bench__light-state) { color: var(--button-text); }
+:root[data-theme="high-contrast"] :is(.cm-brew-bench__role, .cm-brew-bench__bg-slot)[aria-expanded="true"] { background: var(--button-fill); color: var(--button-text); }
+:root[data-theme="high-contrast"] .cm-brew-bench__bar > i { background: var(--brew-accent); }
+:root[data-theme="high-contrast"] .cm-brew-bench__nothing--lead { background: transparent; }

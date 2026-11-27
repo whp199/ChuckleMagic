@@ -1,6 +1,6 @@
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Play, RotateCcw, Settings2, Sparkles, UserPlus, Pencil, Users, Dices, Plus, Shuffle, History, Swords, Layers
+  Play, RotateCcw, Settings2, Sparkles, UserPlus, Pencil, Users, Dices, Plus, Shuffle, History, Swords, Layers, Lamp
 } from 'lucide-react';
 import DeckBoxModal from './DeckBoxModal';
 import FixNamesModal from './FixNamesModal';
@@ -19,6 +19,7 @@ import UpdateNotice from './UpdateNotice';
 import { updatesSupported, checkForUpdates } from '../services/updates';
 import { normalizePodConfig, startPayload, podStartPayload, PRESET_KEYS } from '../services/podSetup';
 import { seatsOf, liveSeats, seatIsHuman, seatPersonaId as personaIdOfSeat } from '../engine/seats';
+import { backgroundPair } from '../engine/commanderPermission';
 import playerAvatar from '../assets/khan_chuckling.jpg';
 
 // The home screen (0.6.1). Everything that used to be spread over a splash
@@ -42,6 +43,26 @@ import playerAvatar from '../assets/khan_chuckling.jpg';
 
 const remembered = (key, fallback) => {
   try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
+};
+
+// 0.96.0 — a deck handed over from Brew Night may have been built with a
+// Background beside its commander. The hand-off names it; the first time
+// the player's deck resolves after that it is stood beside the commander —
+// when it is in that deck and the pairing is a legal one — instead of the
+// seat being left at "No second commander" and the Background shuffled into
+// the library. The name is TAKEN, not read: it is about one hand-off, and
+// must not follow the player to the next deck they load.
+const HANDED_BACKGROUND_KEY = 'last_player_background_v2';
+const takeHandedBackground = (deck, commanderName) => {
+  let wanted = '';
+  try {
+    wanted = localStorage.getItem(HANDED_BACKGROUND_KEY) || '';
+    if (wanted) localStorage.removeItem(HANDED_BACKGROUND_KEY);
+  } catch { return ''; }
+  if (!wanted) return '';
+  const commander = deck.find(card => card.name === commanderName);
+  const beside = deck.find(card => card.name === wanted);
+  return commander && beside && backgroundPair(commander, beside) ? beside.name : '';
 };
 
 const freshSide = (name, text) => ({
@@ -186,7 +207,7 @@ export default function HomeScreen({
   aiConfig, onOpenSetup, onStart,
   savedMatch, onResumeMatch, onDiscardMatch,
   sandboxMode, onToggleSandbox, playerProfile = {}, onOpenPreferences,
-  updateCheckOnStart = true
+  updateCheckOnStart = true, onOpenHangout
 }) {
   // 0.8.0 S3 — the roster is the built-ins plus the persona library, which
   // loads once here (and again after every save/delete in the editor).
@@ -308,12 +329,13 @@ export default function HomeScreen({
     if (runRef.current[side] !== run) return { status: 'stale' };
 
     if (result.status === 'ok') {
+      const commanderName = result.commanders[0]?.name || result.deck[0]?.name || '';
       const ready = {
         status: 'ready',
         deck: result.deck,
         commanders: result.commanders,
-        commanderName: result.commanders[0]?.name || result.deck[0]?.name || '',
-        backgroundName: '',
+        commanderName,
+        backgroundName: side === 'player' ? takeHandedBackground(result.deck, commanderName) : '',
         error: ''
       };
       patch(side, ready);
@@ -787,6 +809,13 @@ export default function HomeScreen({
         </span>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '9px' }}>
+          {/* 0.96.0 — the way into Brew Night: the one accented button in the
+              header, so the new mode costs the home screen no height. */}
+          <button onClick={onOpenHangout} className="btn-premium" data-cm-open-hangout
+            title="Open packs and build a deck with planeswalkers" style={{ padding: '5px 12px', fontSize: '0.68rem', gap: '5px' }}>
+            <Lamp size={12} />
+            Brew Night
+          </button>
           <span style={{
             display: 'flex', alignItems: 'center', gap: '6px',
             fontSize: '0.68rem', fontWeight: 700, borderRadius: '50px', padding: '4px 11px',

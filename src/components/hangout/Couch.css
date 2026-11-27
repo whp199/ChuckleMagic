@@ -1,0 +1,249 @@
+/* Brew Night (0.96.0) — the couch: seats, bubbles, held-up cards, the
+   composer and the log drawer (Couch.jsx, Seat.jsx, HeldOffer.jsx,
+   Composer.jsx, TalkLog.jsx).
+
+   One column, about three hundred pixels wide, that has to hold up to three
+   people. Three numbers size it, and all three arrive from couchModel.js as
+   custom properties on the root: --seat-portrait (the portrait's width),
+   --face-w (a held-up card's width, read by the card tile itself) and
+   --bubble-lines (how much of a line is shown before "more").
+
+   The hierarchy is one rule: the guest who spoke last is LIVE — a raised
+   bubble with a border in their colour and full-strength text — and
+   everything else is quiet. A guest's accent (--pw-accent) is only ever a
+   ring, a rule or a border here; it is never under text and never text.
+
+   Where a rule here adjusts one of the room's shared pieces (a chip, a
+   button, a notice, a scroll area) its selector is written two classes deep,
+   so it wins whichever stylesheet happens to load last.
+
+   Nothing in this file touches a card's picture, and nothing uses
+   backdrop-filter. Every keyframe ends on the readable state. High Contrast
+   overrides are at the foot: rings become plain borders, shadows go, and the
+   one state that was a tint (who is being talked to) is a filled word. */
+
+.cm-brew-couch {
+  position: relative; display: flex; flex-direction: column;
+  height: 100%; min-width: 0; min-height: 0; overflow: hidden;
+}
+
+/* ── The room: the seats, and the log that lies over them ───────────────── */
+.cm-brew-couch__room { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.cm-brew-couch .cm-brew-couch__seats { display: flex; flex-direction: column; gap: 16px; flex: 1 1 auto; padding: 10px 7px 8px 12px; overflow-x: hidden; overflow-y: auto; }
+.cm-brew-couch[data-size="trio"] .cm-brew-couch__seats { gap: 10px; }
+.cm-brew-couch__empty { margin: 0; padding: 12px; border: 1px dashed var(--brew-line-strong); border-radius: 12px; color: var(--text-secondary); font-size: 0.76rem; line-height: 1.5; }
+
+/* ── A seat ─────────────────────────────────────────────────────────────── */
+.cm-brew-seat { --pw-accent: var(--brew-accent); display: flex; flex-direction: column; gap: 8px; flex: none; min-width: 0; }
+.cm-brew-couch[data-size="trio"] .cm-brew-seat { gap: 5px; }
+/* Brought into view when its guest speaks (Seat.jsx): the margins keep the
+   portrait's ring and its "listening" tag clear of the column's edge. */
+.cm-brew-seat__head { display: grid; grid-template-columns: var(--seat-portrait, 68px) minmax(0, 1fr); gap: 10px; align-items: start; scroll-margin: 10px 0 8px; }
+
+.cm-brew-seat__face { position: relative; width: var(--seat-portrait, 68px); line-height: 0; }
+.cm-brew-seat__portrait {
+  position: relative; display: block; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 12px;
+  background: none; line-height: 0; cursor: pointer;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pw-accent) 45%, transparent);
+  transition: box-shadow 0.2s ease;
+}
+.cm-brew-seat__portrait:hover, .cm-brew-seat[data-live="true"] .cm-brew-seat__portrait, .cm-brew-seat__portrait[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--pw-accent); }
+/* The look: one short move of the portrait, by what the guest made of it. */
+.cm-brew-seat__portrait[data-motion="nod"] { animation: cmBrewNod 0.52s var(--brew-ease) 1; }
+.cm-brew-seat__portrait[data-motion="shake"] { animation: cmBrewShake 0.46s ease-in-out 1; }
+.cm-brew-seat__portrait[data-motion="bounce"] { animation: cmBrewBounce 0.6s var(--brew-ease) 1; }
+/* Thinking: a second ring that breathes. The words in the bubble say what at. */
+.cm-brew-seat__portrait[data-thinking="true"]::after {
+  content: ''; position: absolute; inset: -5px; border-radius: 16px; border: 2px solid var(--pw-accent);
+  pointer-events: none; animation: cmBrewThink 1.1s ease-in-out infinite alternate;
+}
+
+.cm-brew-seat__emote, .cm-brew-seat__feel {
+  position: absolute; z-index: 2; display: grid; place-items: center; border-radius: 50%;
+  background: var(--bg-dark); border: 1px solid var(--brew-line-strong); color: var(--text-heading); pointer-events: none;
+}
+.cm-brew-seat__emote { top: 24px; right: 3px; width: 26px; height: 26px; animation: cmBrewEmote 1.5s ease-out both; }
+.cm-brew-seat__feel { right: -7px; bottom: -5px; width: 22px; height: 22px; pointer-events: auto; }
+.cm-brew-seat__emote[data-feel="love"], .cm-brew-seat__feel[data-feel="love"], .cm-brew-seat__emote[data-feel="want"], .cm-brew-seat__feel[data-feel="want"] { border-color: var(--brew-good); }
+.cm-brew-seat__emote[data-feel="nope"], .cm-brew-seat__feel[data-feel="nope"] { border-color: var(--brew-bad); }
+.cm-brew-seat__emote[data-feel="laugh"], .cm-brew-seat__feel[data-feel="laugh"] { border-color: var(--brew-warn); }
+.cm-brew-seat__to {
+  position: absolute; z-index: 2; left: 50%; top: -7px; transform: translateX(-50%); padding: 2px 7px; border-radius: 999px;
+  background: var(--button-fill); color: var(--button-text);
+  font: 800 0.54rem/1.3 'Outfit', sans-serif; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; pointer-events: none;
+}
+
+.cm-brew-seat__body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cm-brew-seat__who { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; }
+.cm-brew-seat__name { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 0.86rem/1.2 'Outfit', sans-serif; letter-spacing: -0.01em; color: var(--text-heading); }
+.cm-brew-seat__mood { display: inline-flex; align-items: center; gap: 4px; flex: none; font: 650 0.66rem/1.2 'Outfit', sans-serif; color: var(--text-secondary); }
+.cm-brew-seat[data-live="true"] .cm-brew-seat__mood { color: var(--text-soft); }
+.cm-brew-seat__style { margin: -2px 0 0; font-size: 0.68rem; line-height: 1.35; color: var(--text-secondary); }
+.cm-brew-seat__taste { margin: 0; font-size: 0.68rem; line-height: 1.45; color: var(--text-muted); }
+.cm-brew-seat__look { display: flex; align-items: center; gap: 5px; margin: 0; min-width: 0; font-size: 0.68rem; line-height: 1.35; color: var(--text-secondary); white-space: nowrap; }
+.cm-brew-seat__look > svg { flex: none; }
+.cm-brew-seat__look-card { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-heading); font-weight: 650; }
+.cm-brew-seat__settling { margin: 0; font-size: 0.74rem; font-style: italic; color: var(--text-muted); }
+
+/* ── The bubble: what they said, pointing at who said it ────────────────── */
+.cm-brew-bubble {
+  position: relative; align-self: stretch; padding: 6px 10px; border-radius: 4px 12px 12px 12px;
+  border: 1px solid var(--brew-line); background: var(--brew-sunk); color: var(--text-secondary);
+  font-size: 0.76rem; line-height: 1.42;
+}
+.cm-brew-bubble::before {
+  content: ''; position: absolute; left: -5px; top: 8px; width: 8px; height: 8px;
+  background: inherit; border-style: solid; border-color: inherit; border-width: 0 0 1px 1px; transform: rotate(45deg);
+}
+.cm-brew-bubble[data-fresh="true"] { background: var(--bg-dark); border-color: color-mix(in srgb, var(--pw-accent) 55%, var(--brew-line-strong)); color: var(--text-primary); }
+.cm-brew-bubble__text { display: -webkit-box; margin: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: var(--bubble-lines, 4); line-clamp: var(--bubble-lines, 4); }
+.cm-brew-bubble[data-open="true"] .cm-brew-bubble__text { display: block; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
+.cm-brew-bubble__to { color: var(--text-secondary); font-weight: 650; }
+.cm-brew-bubble__cards { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.cm-brew-bubble__cards .cm-brew-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.cm-brew-bubble--thinking { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-style: italic; color: var(--text-soft); }
+.cm-brew-bubble--small { align-self: flex-start; padding: 3px 8px; border-radius: 10px; font-size: 0.68rem; }
+.cm-brew-bubble--small::before { display: none; }
+.cm-brew-bubble__doing { min-width: 0; }
+
+/* Alone on the couch, a guest's bubble sits under them at the column's whole
+   width, pointing up. */
+.cm-brew-seat__said { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.cm-brew-couch[data-size="solo"] .cm-brew-bubble { padding: 8px 12px; border-radius: 12px; font-size: 0.82rem; line-height: 1.45; }
+.cm-brew-couch[data-size="solo"] .cm-brew-bubble::before { left: 30px; top: -5px; border-width: 1px 0 0 1px; }
+
+/* A mutter: under the line, smaller, in italics — never instead of it. */
+.cm-brew-seat__aside { display: flex; align-items: flex-start; gap: 5px; margin: 0; padding: 0 2px 0 4px; color: var(--text-soft); font-size: 0.7rem; font-style: italic; line-height: 1.4; overflow-wrap: anywhere; }
+.cm-brew-seat__aside > svg { flex: none; margin-top: 2px; color: var(--text-muted); }
+.cm-brew-seat__aside .cm-brew-bubble__to { font-style: normal; }
+
+/* The app loads no italic face and turns font synthesis off at the root, so
+   the few things the couch says in italics — a mutter, a reason, what a
+   thinking guest is doing — ask for a slanted face of their own. */
+.cm-brew-seat__aside, .cm-brew-seat__settling, .cm-brew-bubble--thinking, .cm-brew-held-top__why, .cm-brew-held__why, .cm-brew-log__line[data-kind="aside"] .cm-brew-log__said { font-synthesis: style; }
+
+/* A link in the flow of the couch: "more", "Cancel", "Take all". */
+.cm-brew-link { flex: none; margin: 0; padding: 0; border: 0; background: none; color: var(--text-heading); font: 700 0.66rem/1.4 'Outfit', sans-serif; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; cursor: pointer; }
+.cm-brew-link:hover { color: var(--brew-accent); }
+
+/* ── What they are holding up ───────────────────────────────────────────── */
+.cm-brew-seat__held { display: flex; flex-direction: column; gap: 5px; min-width: 0; margin-left: 3px; padding-left: 9px; border-left: 2px solid color-mix(in srgb, var(--pw-accent) 50%, transparent); }
+.cm-brew-held-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; min-height: 16px; }
+.cm-brew-held-top__why { display: -webkit-box; margin: 0; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 0.68rem; font-style: italic; line-height: 1.35; color: var(--text-secondary); }
+.cm-brew-held-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+
+/* One offer: the card, and beside it its name, the votes and the two answers. */
+.cm-brew-held { display: grid; grid-template-columns: var(--face-w, 52px) minmax(0, 1fr); gap: 8px; align-items: stretch; min-width: 0; }
+.cm-brew-held[data-wide="true"] { grid-column: 1 / -1; }
+.cm-brew-held__side { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.cm-brew-held__body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cm-brew-held__name { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font: 700 0.68rem/1.25 'Outfit', sans-serif; color: var(--text-heading); }
+.cm-brew-held__kind { display: inline-flex; align-items: center; gap: 4px; font: 650 0.6rem/1.3 'Outfit', sans-serif; color: var(--text-secondary); }
+.cm-brew-held__why { display: -webkit-box; margin: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 0.64rem; font-style: italic; line-height: 1.3; color: var(--text-secondary); }
+.cm-brew-held[data-wide="true"] .cm-brew-held__why { -webkit-line-clamp: 3; line-clamp: 3; }
+.cm-brew-held__votes { display: inline-flex; align-items: center; gap: 8px; min-height: 20px; padding: 0 5px 4px 1px; }
+.cm-brew-held__acts { display: flex; gap: 4px; margin-top: auto; padding-top: 1px; }
+.cm-brew-held__acts .cm-brew-btn { flex: 1 1 0; min-width: 0; padding: 4px 4px; }
+.cm-brew-held[data-wide="true"] .cm-brew-held__acts .cm-brew-btn { flex: 0 1 auto; padding: 4px 12px; }
+
+/* Refused: the name struck through, the table's own sentence beside it. */
+.cm-brew-held[data-refused="true"] .cm-brew-held__name { color: var(--text-soft); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.cm-brew-held[data-refused="true"] .cm-brew-held__chip-text { text-decoration: line-through; }
+.cm-brew-held__no { margin: 0; font-size: 0.68rem; line-height: 1.4; color: var(--text-soft); overflow-wrap: anywhere; }
+.cm-brew-held__no strong { color: var(--brew-bad); font-weight: 800; }
+.cm-brew-held[data-refused="true"] .cm-brew-held__acts { padding-top: 3px; }
+
+/* A rule or a name: a chip, the reason, the two answers. */
+.cm-brew-held--chip { display: flex; flex-direction: column; gap: 5px; }
+.cm-brew-held__line { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.cm-brew-held__chip { min-width: 0; }
+.cm-brew-held__chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-heading); }
+.cm-brew-held--chip .cm-brew-held__votes { padding: 0 5px 0 0; }
+.cm-brew-held--chip .cm-brew-held__acts { margin-top: 0; }
+
+/* A guest alone on the couch holds their cards up like a hand: three across,
+   each card over its own name and answers. One card alone keeps the row. */
+.cm-brew-couch[data-size="solo"] .cm-brew-held-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cm-brew-couch[data-size="solo"] .cm-brew-held:not([data-wide="true"]) { grid-template-columns: minmax(0, 1fr); gap: 5px; align-content: start; }
+
+/* ── Nothing held up: the one thing worth asking next ───────────────────── */
+.cm-brew-couch__nudge { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 4px; padding: 2px 0 2px 12px; border-left: 2px solid color-mix(in srgb, var(--brew-lantern) 55%, transparent); }
+.cm-brew-couch__nudge p { margin: 0; font-size: 0.74rem; line-height: 1.5; color: var(--text-secondary); }
+
+/* ── The floor: notes, wishes, the composer — it never scrolls away ─────── */
+.cm-brew-couch__floor { display: flex; flex-direction: column; gap: 6px; flex: none; min-width: 0; padding: 8px 12px 12px; border-top: 1px solid var(--brew-line); }
+.cm-brew-couch .cm-brew-couch__notice { align-items: flex-start; justify-content: space-between; padding: 6px 6px 6px 10px; font-size: 0.68rem; }
+.cm-brew-couch__notice-text { min-width: 0; overflow-wrap: anywhere; }
+.cm-brew-couch__x { display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer; }
+.cm-brew-couch__x:hover { background: color-mix(in srgb, var(--text-primary) 14%, transparent); color: var(--text-heading); }
+
+/* Two rows of chips at most, cut on a row's edge; the rest scroll. */
+.cm-brew-wishes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-height: 48px; min-width: 0; overflow-x: hidden; overflow-y: auto; }
+.cm-brew-wishes__label { height: 22px; font: 650 0.62rem/22px 'Outfit', sans-serif; color: var(--text-muted); white-space: nowrap; }
+.cm-brew-couch .cm-brew-wish { gap: 2px; height: 22px; min-width: 0; max-width: 100%; padding: 0 3px 0 8px; font-size: 0.64rem; font-weight: 600; background: transparent; }
+.cm-brew-couch .cm-brew-wishes__label + .cm-brew-wish { max-width: calc(100% - 96px); }
+.cm-brew-wish__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.cm-brew-composer { display: flex; flex-direction: column; gap: 6px; margin: 0; min-width: 0; }
+.cm-brew-composer__last { display: flex; align-items: flex-start; gap: 10px; min-height: 22px; }
+.cm-brew-composer__log { flex: none; }
+.cm-brew-composer__log[aria-expanded="true"] { background: var(--button-fill); color: var(--button-text); border-color: transparent; font-weight: 700; }
+.cm-brew-composer__count { padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--text-primary) 14%, transparent); font-size: 0.58rem; line-height: 1.5; }
+.cm-brew-composer__log[aria-expanded="true"] .cm-brew-composer__count { background: transparent; }
+.cm-brew-composer__said { display: -webkit-box; margin: 2px 0 0 auto; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; text-align: right; font-size: 0.7rem; line-height: 1.4; color: var(--text-soft); }
+.cm-brew-composer__who { margin-right: 5px; font: 700 0.62rem/1.4 'Outfit', sans-serif; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+.cm-brew-composer__quick { display: flex; flex-wrap: wrap; gap: 4px; }
+.cm-brew-composer__quick .cm-brew-chip { padding: 3px 8px; font-size: 0.64rem; }
+.cm-brew-composer__field { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cm-brew-composer__input {
+  flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid var(--brew-line-strong); background: var(--brew-sunk); color: var(--text-primary);
+  font: 500 0.78rem/1.3 'Inter', system-ui, sans-serif;
+}
+.cm-brew-composer__input::placeholder { font-size: 0.72rem; }
+.cm-brew-composer__input:hover { border-color: var(--brew-accent); }
+.cm-brew-composer .cm-brew-composer__send { flex: none; width: 34px; height: 34px; border-radius: 10px; }
+.cm-brew-composer__to { display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 45%; height: 26px; padding: 0 3px 0 4px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--pw-accent) 60%, var(--brew-line-strong)); background: var(--brew-raised); }
+.cm-brew-composer__to-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 0.68rem/1.2 'Outfit', sans-serif; color: var(--text-heading); }
+.cm-brew-composer__to-clear { display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer; }
+.cm-brew-composer__to-clear:hover { color: var(--text-heading); }
+
+/* ── The log: a drawer over the seats, never over the table ─────────────── */
+.cm-brew-log { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; min-height: 0; background: var(--bg-dark); animation: cmBrewRise 0.24s var(--brew-ease) both; }
+.cm-brew-log__head { display: flex; align-items: center; gap: 8px; flex: none; padding: 10px 8px 8px 12px; border-bottom: 1px solid var(--brew-line); }
+.cm-brew-log .cm-brew-log__count { margin-right: auto; font-size: 0.66rem; }
+.cm-brew-log .cm-brew-log__lines { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; margin: 0; padding: 12px 7px 12px 12px; list-style: none; }
+.cm-brew-log__line { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 0.74rem; line-height: 1.45; color: var(--text-primary); }
+.cm-brew-log__mark { margin-top: 1px; }
+.cm-brew-log__said { min-width: 0; overflow-wrap: anywhere; }
+.cm-brew-log__who { display: flex; align-items: center; gap: 6px; font: 800 0.66rem/1.4 'Outfit', sans-serif; color: var(--text-heading); }
+.cm-brew-log__aside, .cm-brew-log__to { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--text-muted); }
+.cm-brew-log__line[data-kind="aside"] .cm-brew-log__said { font-style: italic; color: var(--text-soft); }
+.cm-brew-log__line[data-kind="aside"] .cm-brew-log__who { font-style: normal; }
+.cm-brew-log__line[data-from="player"] { grid-template-columns: minmax(0, 1fr); justify-items: end; }
+.cm-brew-log__line[data-from="player"] .cm-brew-log__said { max-width: 86%; padding: 6px 10px; border-radius: 12px 12px 4px 12px; border: 1px solid var(--brew-line-strong); background: var(--brew-sunk); }
+.cm-brew-log__line[data-from="player"] .cm-brew-log__who { color: var(--text-muted); letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.58rem; }
+.cm-brew-log__line[data-from="notice"] { padding: 6px 8px; border-radius: 8px; border: 1px dashed var(--brew-line-strong); color: var(--text-secondary); font-size: 0.68rem; grid-template-columns: 14px minmax(0, 1fr); }
+.cm-brew-log__empty { color: var(--text-secondary); font-size: 0.74rem; }
+
+/* ── Motion ─────────────────────────────────────────────────────────────── */
+@keyframes cmBrewNod { 0% { transform: none; } 34% { transform: translateY(4px) rotate(-1.5deg); } 68% { transform: translateY(-1px); } 100% { transform: none; } }
+@keyframes cmBrewShake { 0% { transform: none; } 22% { transform: translateX(-4px) rotate(-2deg); } 48% { transform: translateX(4px) rotate(2deg); } 74% { transform: translateX(-2px); } 100% { transform: none; } }
+@keyframes cmBrewBounce { 0% { transform: none; } 30% { transform: translateY(-6px) scale(1.03); } 56% { transform: translateY(1px); } 78% { transform: translateY(-2px); } 100% { transform: none; } }
+@keyframes cmBrewThink { from { opacity: 0.2; transform: scale(0.97); } to { opacity: 0.95; transform: none; } }
+
+/* ── High Contrast: borders for rings, fills for states, no tints ───────── */
+/* The portrait component glows in its guest's colour from an inline style;
+   only !important reaches that, and High Contrast has no glows. */
+:root[data-theme="high-contrast"] .cm-brew-seat__portrait > div { box-shadow: none !important; }
+:root[data-theme="high-contrast"] .cm-brew-seat__portrait { box-shadow: 0 0 0 2px var(--ui-border); }
+:root[data-theme="high-contrast"] .cm-brew-seat__portrait:hover,
+:root[data-theme="high-contrast"] .cm-brew-seat[data-live="true"] .cm-brew-seat__portrait,
+:root[data-theme="high-contrast"] .cm-brew-seat__portrait[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ui-border-strong); }
+:root[data-theme="high-contrast"] .cm-brew-bubble[data-fresh="true"] { border-color: var(--ui-border-strong); border-width: 2px; }
+:root[data-theme="high-contrast"] .cm-brew-bubble[data-fresh="true"]::before { border-width: 0 0 2px 2px; left: -6px; }
+:root[data-theme="high-contrast"] .cm-brew-couch[data-size="solo"] .cm-brew-bubble[data-fresh="true"]::before { border-width: 2px 0 0 2px; left: 30px; top: -6px; }
+:root[data-theme="high-contrast"] .cm-brew-seat__held { border-left-color: var(--ui-border); }
+:root[data-theme="high-contrast"] .cm-brew-seat__emote, :root[data-theme="high-contrast"] .cm-brew-seat__feel { border-color: var(--ui-border-strong); }
+:root[data-theme="high-contrast"] .cm-brew-composer__to { border-color: var(--ui-border-strong); background: var(--brew-surface); }
+:root[data-theme="high-contrast"] .cm-brew-log { border-bottom: 1px solid var(--ui-border-strong); }

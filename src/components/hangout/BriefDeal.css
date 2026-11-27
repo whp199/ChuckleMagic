@@ -1,0 +1,110 @@
+/* Brew Night (0.96.0) — a brief on the table (BriefDeal.jsx): three cards,
+   face down while the room checks they can be built, then turned over one
+   after another.
+
+   The turn is a rotateY on a two-faced wrapper, and its end state is the
+   readable one: `transform: none`, so the finished card is flat text, not
+   text left in a 3D layer. The faces hide their backs; the front is in the
+   flow (it gives the card its height) and the back lies over it. A card
+   keeps its place and its size whichever face is showing, so nothing on the
+   table jumps when one is dealt again.
+
+   Each family has a tint (--deal-tint) used for a rule along the top, the
+   glyph and the back's glow — never for text. Sizes come from the column the
+   deal is given (a container query), so the same three cards fit the wide
+   table of the packs view and the narrower one beside an open deck bench. */
+
+.cm-brew-deal {
+  container-type: inline-size;
+  display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 20px;
+  height: 100%; min-width: 0; min-height: 0; padding: 24px; overflow: auto;
+}
+
+.cm-brew-deal__head { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 560px; text-align: center; }
+.cm-brew-deal__head > p { margin: 0; }
+.cm-brew-deal__title { margin: 0; font: 800 1.7rem/1.15 'Outfit', sans-serif; letter-spacing: -0.03em; color: var(--text-heading); }
+
+.cm-brew-deal__row { display: flex; justify-content: center; align-items: stretch; gap: 20px; width: 100%; perspective: 1400px; }
+
+.cm-brew-deal__card { --deal-tint: var(--brew-accent); position: relative; display: flex; flex: 0 1 236px; min-width: 0; min-height: 312px; }
+.cm-brew-deal__card[data-cm-brew-brief-part="boundary"] { --deal-tint: var(--brew-warn); }
+.cm-brew-deal__card[data-cm-brew-brief-part="twist"] { --deal-tint: var(--accent-cyan); }
+
+.cm-brew-deal__flip { position: relative; display: flex; flex: 1; min-width: 0; transform-style: preserve-3d; }
+.cm-brew-deal__flip--down { transform: rotateY(180deg); }
+.cm-brew-deal__flip--back { animation: cmBrewDealBack 0.36s ease-in both; }
+.cm-brew-deal__flip--up { animation: cmBrewDealTurn 0.62s var(--brew-ease) both; animation-delay: calc(var(--i, 0) * 170ms); }
+@keyframes cmBrewDealTurn { from { transform: rotateY(180deg); } to { transform: none; } }
+@keyframes cmBrewDealBack { from { transform: rotateY(0deg); } to { transform: rotateY(180deg); } }
+
+.cm-brew-deal__front, .cm-brew-deal__back {
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  border-radius: 16px; border: 1px solid var(--brew-line-strong);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5);
+}
+
+.cm-brew-deal__front {
+  position: relative; display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 0;
+  padding: 20px 16px 14px; background: var(--bg-dark); overflow: hidden;
+}
+/* The family's colour, as a rule along the top edge. */
+.cm-brew-deal__front::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--deal-tint); }
+
+/* The family's glyph again, large and faint, in the corner the words leave empty. */
+.cm-brew-deal__mark { position: absolute; right: -22px; bottom: 26px; color: var(--deal-tint); opacity: 0.1; pointer-events: none; }
+.cm-brew-deal__front > :not(.cm-brew-deal__mark) { position: relative; }
+
+.cm-brew-deal__family { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--deal-tint); }
+.cm-brew-deal__name { margin: 0; font: 800 1.3rem/1.15 'Outfit', sans-serif; letter-spacing: -0.02em; color: var(--text-heading); overflow-wrap: anywhere; }
+.cm-brew-deal__rules { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+/* A rule's wording may be longer than a narrow card is wide: it wraps. */
+.cm-brew-deal__rule { white-space: normal; border-radius: 10px; line-height: 1.35; }
+.cm-brew-deal__blurb { margin: 0; color: var(--text-soft); font-size: 0.8rem; line-height: 1.5; }
+.cm-brew-deal__again { align-self: flex-start; margin-top: auto; }
+
+.cm-brew-deal__back {
+  position: absolute; inset: 0; transform: rotateY(180deg);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center;
+  background:
+    radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--deal-tint) 26%, transparent) 0%, transparent 62%),
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--text-primary) 4%, transparent) 0 2px, transparent 2px 9px),
+    var(--bg-dark);
+}
+.cm-brew-deal__sigil {
+  display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 50%;
+  border: 1px dashed color-mix(in srgb, var(--deal-tint) 70%, transparent); color: var(--deal-tint);
+}
+.cm-brew-deal__line { max-width: 22ch; }
+.cm-brew-deal__dots { color: var(--text-secondary); margin-top: 4px; }
+
+.cm-brew-deal__probe {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; margin: 0; min-height: 22px;
+  font: 600 0.84rem/1.4 'Inter', sans-serif; color: var(--text-soft); text-align: center;
+}
+.cm-brew-deal__probe > svg { flex: none; }
+.cm-brew-deal__probe[data-tone="ok"] > svg { color: var(--brew-good); }
+.cm-brew-deal__probe[data-tone="tight"] > svg { color: var(--brew-warn); }
+.cm-brew-deal__probe[data-tone="busy"] { color: var(--text-secondary); }
+
+.cm-brew-deal__acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+.cm-brew-deal__shake { padding: 11px 22px; font-size: 0.9rem; border-radius: 11px; }
+
+/* Beside an open deck bench the table is about 600 wide: tighter cards. */
+@container (max-width: 700px) {
+  .cm-brew-deal__row { gap: 12px; }
+  .cm-brew-deal__card { min-height: 284px; }
+  .cm-brew-deal__front { padding: 18px 12px 12px; }
+  .cm-brew-deal__name { font-size: 1.08rem; }
+  .cm-brew-deal__title { font-size: 1.4rem; }
+}
+
+/* Reduced motion: the global rule cuts the turn to nothing, but a delay is
+   not a duration — without this the third card would sit face down for a
+   third of a second. All three are face up at once. */
+@media (prefers-reduced-motion: reduce) {
+  .cm-brew-deal__flip--up { animation-delay: 0s; }
+}
+
+:root[data-theme="high-contrast"] .cm-brew-deal__front, :root[data-theme="high-contrast"] .cm-brew-deal__back { box-shadow: none; border-width: 2px; }
+:root[data-theme="high-contrast"] .cm-brew-deal__back { background: var(--bg-dark); }
+:root[data-theme="high-contrast"] .cm-brew-deal__mark { display: none; }

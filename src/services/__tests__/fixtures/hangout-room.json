@@ -1,0 +1,6 @@
+{
+  "note": "A real Scryfall card object, slimmed like the shared Brew Night pool (no images, no artist). One thing that pool has none of: a second printing of a basic land it does hold (Swamp), for the room that has to put more Swamps on the line already in the deck.",
+  "cards": [
+    {"id": "b233b117-9369-45c1-80c5-cc857386b6be", "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68", "name": "Swamp", "layout": "normal", "mana_cost": "", "cmc": 0, "type_line": "Basic Land — Swamp", "oracle_text": "({T}: Add {B}.)", "colors": [], "color_identity": ["B"], "keywords": [], "rarity": "common", "set": "mdd", "set_name": "Marvel: Darkhold Destiny", "collector_number": "296", "released_at": "2027-04-09", "reprint": true, "scryfall_uri": "https://scryfall.com/card/mdd/296/swamp", "prices": {"usd": null, "usd_foil": null, "usd_etched": null}, "legalities": {"commander": "legal"}}
+  ]
+}

@@ -1,0 +1,105 @@
+/* Brew Night (0.96.0) — the screen's frame (HangoutScreen.jsx): a header, the
+   room, a footer.
+
+   Three rows that never scroll — 52px, the rest, 24px — so at the smallest
+   window (1280×800) the room is 1280×724 and every column inside it scrolls
+   within itself. The room has exactly two geometries, switched by
+   `data-cm-brew-view` on the root: `packs`, where the deck bench is an 84px
+   spine and the table has the width; and `build`, where the bench is a
+   348px column. The column widths ease between the two.
+
+   The header is ONE line, always: its middle (the brief's bar) is the only
+   part that gives, and it scrolls sideways inside itself rather than wrap.
+
+   The lantern is a soft amber radial BEHIND the couch column — a
+   pseudo-element under the column's content, never a layer over it, because
+   cards are held up in that column and nothing is ever laid over a card's
+   picture. Its strength follows --brew-warmth (0..1, the deck's Fresh
+   share). High Contrast has no lantern. */
+
+.cm-brew-screen {
+  position: relative; display: grid; grid-template-rows: 52px minmax(0, 1fr) 24px;
+  height: 100vh; min-width: 0; overflow: hidden;
+}
+
+/* ── The header ─────────────────────────────────────────────────────────── */
+.cm-brew-top {
+  position: relative; z-index: 2;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  height: 52px; min-width: 0; padding: 0 16px;
+  border-bottom: 1px solid var(--brew-line); background: var(--brew-surface);
+}
+.cm-brew-top__left, .cm-brew-top__right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cm-brew-top__name { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 250px; padding-left: 6px; }
+.cm-brew-top__name .cm-brew-eyebrow { display: flex; align-items: center; gap: 4px; color: color-mix(in srgb, var(--brew-lantern) 70%, var(--text-muted)); }
+.cm-brew-top__title { font: 800 0.92rem/1.15 'Outfit', sans-serif; letter-spacing: -0.02em; color: var(--text-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* "Scripted lines": a chip with, at most, one way back in it. */
+.cm-brew-top__scripted { height: 28px; padding: 0 10px; gap: 6px; }
+.cm-brew-top__link {
+  margin-left: 2px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--brew-line-strong); background: transparent;
+  color: var(--text-heading); font: 700 0.64rem/1.4 'Outfit', sans-serif; cursor: pointer;
+}
+.cm-brew-top__link:hover { border-color: var(--brew-accent); background: color-mix(in srgb, var(--brew-accent) 16%, transparent); }
+
+/* The provider: a dot and a name. The dot is filled when a provider is set
+   up and hollow when none is — and the name says which, so the dot is never
+   the only signal. */
+.cm-brew-top__provider {
+  display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px;
+  border-radius: 999px; border: 1px solid var(--brew-line-strong); background: transparent;
+  color: var(--text-soft); font: 650 0.7rem/1 'Outfit', sans-serif; white-space: nowrap; cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+.cm-brew-top__provider:hover { border-color: var(--brew-accent); color: var(--text-heading); }
+.cm-brew-top__provider > i { width: 7px; height: 7px; border-radius: 50%; background: var(--brew-good); }
+.cm-brew-top__provider[data-set="no"] > i { background: transparent; border: 1.5px solid var(--brew-warn); }
+
+/* ── The room ───────────────────────────────────────────────────────────── */
+.cm-brew-room {
+  display: grid; grid-template-columns: 332px minmax(0, 1fr) 84px;
+  min-width: 0; min-height: 0; overflow: hidden;
+  transition: grid-template-columns 0.3s var(--brew-ease);
+}
+.cm-brew-screen[data-cm-brew-view="build"] .cm-brew-room { grid-template-columns: 332px minmax(0, 1fr) 348px; }
+.cm-brew-room--lobby { grid-template-columns: minmax(0, 1fr); }
+
+.cm-brew-room__couch, .cm-brew-room__table, .cm-brew-room__bench { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+/* One hairline between neighbours, and each drawn once: the couch's cell
+   draws the one on its right; the one on the bench's left is the bench's own
+   (it paints the column's surface, so it draws the column's edge). */
+.cm-brew-room__couch { isolation: isolate; border-right: 1px solid var(--brew-line); }
+
+/* The lantern. A faint light even over an empty deck — the room is never
+   cold — and up to the full glow as the deck leaves the beaten path. */
+.cm-brew-room__couch::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(ellipse 130% 56% at 28% 14%, color-mix(in srgb, var(--brew-lantern) 24%, transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 80% 30% at 20% 4%, color-mix(in srgb, var(--brew-lantern) 16%, transparent) 0%, transparent 70%);
+  opacity: calc(0.28 + clamp(0, var(--brew-warmth, 0), 1) * 0.72);
+  transition: opacity 1.4s ease;
+}
+
+/* ── The footer ─────────────────────────────────────────────────────────── */
+.cm-brew-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 28px;
+  height: 24px; min-width: 0; padding: 0 16px; overflow: hidden;
+  border-top: 1px solid var(--brew-line); background: var(--brew-surface);
+  color: var(--text-subtle); font: 500 0.56rem/1.2 'Inter', sans-serif; letter-spacing: 0;
+}
+/* Two sentences side by side. At the smallest window each folds onto two of
+   the footer's lines, which is what 24 pixels holds; a wide window gives
+   each one line. Nothing is cut either way. */
+.cm-brew-foot > span { min-width: 0; }
+.cm-brew-foot > span:last-child { flex: none; max-width: 300px; text-align: right; }
+@media (min-width: 1500px) { .cm-brew-foot > span:last-child { max-width: none; } }
+
+/* High Contrast: no lantern at all, hard edges between the columns. */
+:root[data-theme="high-contrast"] .cm-brew-room__couch::before { display: none; }
+:root[data-theme="high-contrast"] .cm-brew-top, :root[data-theme="high-contrast"] .cm-brew-foot { background: var(--bg-dark); }
+
+/* The parts of the room that take the keyboard's focus when the button that
+   had it has left the page (see HangoutScreen.jsx) are landing places, not
+   controls. They keep the ordinary focus ring all the same: after a key
+   press it is what shows a keyboard user where they now are. */

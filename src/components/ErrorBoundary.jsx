@@ -1,6 +1,14 @@
 import React from 'react';
-import { AlertOctagon, RotateCcw, Copy, Check } from 'lucide-react';
+import { AlertOctagon, RotateCcw, Copy, Check, Lamp, Home } from 'lucide-react';
 
+// 0.96.0 — `variant="hangout"` is Brew Night's fallback. The default one
+// below is the table's: its copy is about the tabletop, and its two reset
+// buttons delete the card cache or the whole of localStorage. Neither
+// belongs to a room whose night is saved as it goes — a crash there must
+// never offer to erase anything — so the room's fallback says what is true
+// ("your room is saved as of the last change") and offers only the two
+// things that cannot lose it: reload, or go back to the home screen
+// (`onExit`). The default variant is unchanged.
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -32,6 +40,15 @@ export default class ErrorBoundary extends React.Component {
     }
   };
 
+  handleReload = () => {
+    window.location.reload();
+  };
+
+  handleExit = () => {
+    this.setState({ hasError: false, error: null, errorInfo: null });
+    if (typeof this.props.onExit === 'function') this.props.onExit();
+  };
+
   handleCopy = () => {
     const text = `${this.state.error?.toString()}\n\nStack Trace:\n${this.state.errorInfo?.componentStack}`;
     navigator.clipboard.writeText(text);
@@ -40,6 +57,64 @@ export default class ErrorBoundary extends React.Component {
   };
 
   render() {
+    if (this.state.hasError && this.props.variant === 'hangout') {
+      return (
+        <div data-cm-brew-error role="alert" style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: 'var(--table-bg)',
+          color: 'var(--text-soft)',
+          fontFamily: 'Outfit, system-ui, sans-serif',
+          padding: '20px',
+          boxSizing: 'border-box'
+        }}>
+          <div style={{
+            maxWidth: '520px',
+            width: '100%',
+            padding: '32px',
+            borderRadius: '18px',
+            border: '1px solid var(--ui-border-strong)',
+            background: 'var(--panel-bg)',
+            textAlign: 'center'
+          }}>
+            <div style={{
+              display: 'inline-flex',
+              padding: '12px',
+              borderRadius: '50%',
+              border: '1px solid var(--ui-border-strong)',
+              color: 'var(--accent-amber)',
+              marginBottom: '16px'
+            }}>
+              <Lamp size={30} aria-hidden="true" />
+            </div>
+            <h1 style={{ fontSize: '1.5rem', fontWeight: 800, letterSpacing: '-0.03em', margin: '0 0 10px', color: 'var(--text-heading)' }}>
+              Brew Night hit a snag.
+            </h1>
+            <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', lineHeight: 1.6, margin: '0 0 8px' }}>
+              Your room is saved as of the last change. Reload to pick it up from the lobby, or head back to the home screen — nothing of yours is erased either way.
+            </p>
+            {this.state.error ? (
+              <p style={{ fontSize: '0.72rem', fontFamily: 'monospace', color: 'var(--text-muted)', margin: '0 0 20px', wordBreak: 'break-word', userSelect: 'text' }}>
+                {this.state.error.toString()}
+              </p>
+            ) : null}
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button onClick={this.handleReload} className="btn-premium" data-cm-brew-error-reload style={{ padding: '10px 20px', fontSize: '0.85rem', borderRadius: '10px' }}>
+                <RotateCcw size={16} aria-hidden="true" />
+                Reload
+              </button>
+              <button onClick={this.handleExit} className="btn-secondary" data-cm-brew-error-home style={{ padding: '10px 20px', fontSize: '0.85rem', borderRadius: '10px' }}>
+                <Home size={16} aria-hidden="true" />
+                Back to home
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     if (this.state.hasError) {
       return (
         <div style={{

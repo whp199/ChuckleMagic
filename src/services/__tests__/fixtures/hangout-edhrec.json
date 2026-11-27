@@ -1,0 +1,517 @@
+{
+ "note": "A real commander page from json.edhrec.com (Meren of Clan Nel Toth), recorded 2026-11-27 and trimmed: a few cards a list, and the blocks the parser never reads (prices, images, articles, the daily counts) left out. The card entries are exactly as the endpoint sent them, in the order it sent them. `miss` is the body a commander with no page answers with, beside a 403.",
+ "page": {
+  "creature": 36,
+  "instant": 7,
+  "sorcery": 9,
+  "artifact": 6,
+  "enchantment": 6,
+  "battle": 0,
+  "planeswalker": 1,
+  "land": 34,
+  "basic": 19,
+  "nonbasic": 15,
+  "similar": [
+   "Karador, Ghost Chieftain",
+   "Muldrotha, the Gravetide",
+   "Mazirek, Kraul Death Priest",
+   "Savra, Queen of the Golgari",
+   "Jarad, Golgari Lich Lord",
+   "Nethroi, Apex of Death"
+  ],
+  "bracket_counts": {
+   "3": 2721,
+   "2": 1552,
+   "5": 116,
+   "4": 1157,
+   "1": 39
+  },
+  "budget_counts": {
+   "budget": 2288,
+   "middle": 18313,
+   "expensive": 2288
+  },
+  "tag_counts": [
+   {
+    "count": 1951,
+    "slug": "reanimator",
+    "value": "Reanimator"
+   },
+   {
+    "count": 1526,
+    "slug": "aristocrats",
+    "value": "Aristocrats"
+   },
+   {
+    "count": 727,
+    "slug": "graveyard",
+    "value": "Graveyard"
+   },
+   {
+    "count": 478,
+    "slug": "sacrifice",
+    "value": "Sacrifice"
+   },
+   {
+    "count": 445,
+    "slug": "combo",
+    "value": "Combo"
+   },
+   {
+    "count": 358,
+    "slug": "birthing-pod",
+    "value": "Birthing Pod"
+   }
+  ],
+  "header": "Meren of Clan Nel Toth (Commander)",
+  "panels": {
+   "taglinks": [
+    {
+     "count": 1951,
+     "slug": "reanimator",
+     "value": "Reanimator"
+    },
+    {
+     "count": 1526,
+     "slug": "aristocrats",
+     "value": "Aristocrats"
+    },
+    {
+     "count": 727,
+     "slug": "graveyard",
+     "value": "Graveyard"
+    },
+    {
+     "count": 478,
+     "slug": "sacrifice",
+     "value": "Sacrifice"
+    },
+    {
+     "count": 445,
+     "slug": "combo",
+     "value": "Combo"
+    },
+    {
+     "count": 358,
+     "slug": "birthing-pod",
+     "value": "Birthing Pod"
+    }
+   ]
+  },
+  "description": "",
+  "container": {
+   "breadcrumb": [
+    {
+     "/commanders": "Commanders"
+    },
+    {
+     "/commanders/meren-of-clan-nel-toth": "Meren of Clan Nel Toth"
+    }
+   ],
+   "description": "Popular decks and cards for Meren of Clan Nel Toth",
+   "json_dict": {
+    "cardlists": [
+     {
+      "header": "New Cards",
+      "tag": "newcards",
+      "cardviews": [
+       {
+        "id": "7c725702-8696-4e5a-8318-62f5e2616d52",
+        "name": "Simulacrum Shaper",
+        "sanitized": "simulacrum-shaper",
+        "slug": "simulacrum-shaper",
+        "url": "/cards/simulacrum-shaper",
+        "image_version": "1789470857",
+        "synergy": 0.17044469964511388,
+        "lift": 4.871608615567169,
+        "num_decks": 836,
+        "potential_decks": 3898,
+        "trend_zscore": 11.89684096476427
+       },
+       {
+        "id": "ff65f46b-0f82-49b8-93b9-7ac0243ce941",
+        "name": "Avacyn, Angel of Horror",
+        "sanitized": "avacyn-angel-of-horror",
+        "slug": "avacyn-angel-of-horror",
+        "url": "/cards/avacyn-angel-of-horror",
+        "image_version": "1789644252",
+        "synergy": 0.14072746988277265,
+        "lift": 4.955757162290335,
+        "num_decks": 680,
+        "potential_decks": 3857,
+        "trend_zscore": 9.323590785625377
+       }
+      ]
+     },
+     {
+      "header": "Top Cards",
+      "tag": "topcards",
+      "cardviews": [
+       {
+        "id": "7a8b1c49-8594-426d-b585-41140235bb0e",
+        "name": "Sakura-Tribe Elder",
+        "sanitized": "sakura-tribe-elder",
+        "slug": "sakura-tribe-elder",
+        "url": "/cards/sakura-tribe-elder",
+        "image_version": "1783903761",
+        "synergy": 0.5469473388355337,
+        "lift": 2.9334714672798476,
+        "num_decks": 18994,
+        "potential_decks": 22889,
+        "trend_zscore": 0.2550756393669322
+       },
+       {
+        "id": "6d42fd52-34ea-4d1b-80dc-58fb0593bb5b",
+        "name": "Spore Frog",
+        "sanitized": "spore-frog",
+        "slug": "spore-frog",
+        "url": "/cards/spore-frog",
+        "image_version": "1783933092",
+        "synergy": 0.6980376320866423,
+        "lift": 13.704494249845931,
+        "num_decks": 17235,
+        "potential_decks": 22889,
+        "trend_zscore": 0.08596604169221375
+       },
+       {
+        "id": "ee008d81-df28-49a8-917d-44f66527e469",
+        "name": "Victimize",
+        "sanitized": "victimize",
+        "slug": "victimize",
+        "url": "/cards/victimize",
+        "image_version": "1783907079",
+        "synergy": 0.4930316152119341,
+        "lift": 3.5601184847009804,
+        "num_decks": 15693,
+        "potential_decks": 22889,
+        "trend_zscore": -0.5659891933186721
+       },
+       {
+        "id": "97505837-e0e2-4f7b-8581-01942e886bb8",
+        "name": "Plaguecrafter",
+        "sanitized": "plaguecrafter",
+        "slug": "plaguecrafter",
+        "url": "/cards/plaguecrafter",
+        "image_version": "1783913321",
+        "synergy": 0.553386009664663,
+        "lift": 8.573149001863971,
+        "num_decks": 14339,
+        "potential_decks": 22889,
+        "trend_zscore": -0.48581515013869386
+       }
+      ]
+     },
+     {
+      "header": "Creatures",
+      "tag": "creatures",
+      "cardviews": [
+       {
+        "id": "5da14d86-0780-4821-a799-96f64b377df4",
+        "name": "Accursed Marauder",
+        "sanitized": "accursed-marauder",
+        "slug": "accursed-marauder",
+        "url": "/cards/accursed-marauder",
+        "image_version": "1783911284",
+        "synergy": 0.46781838678533477,
+        "lift": 7.069874179688186,
+        "num_decks": 12472,
+        "potential_decks": 22889,
+        "trend_zscore": 0.9419251083367917
+       },
+       {
+        "id": "6a0b230b-d391-4998-a3f7-7b158a0ec2cd",
+        "name": "Llanowar Elves",
+        "sanitized": "llanowar-elves",
+        "slug": "llanowar-elves",
+        "url": "/cards/llanowar-elves",
+        "image_version": "1783909057",
+        "synergy": 0.0912343920523796,
+        "lift": 1.250699902086744,
+        "num_decks": 10418,
+        "potential_decks": 22889,
+        "trend_zscore": 0.5023074333599024
+       },
+       {
+        "id": "a8e9ea5a-5e10-4b77-baef-0352ff035483",
+        "name": "Disciple of Freyalise",
+        "sanitized": "disciple-of-freyalise",
+        "slug": "disciple-of-freyalise",
+        "url": "/cards/disciple-of-freyalise",
+        "image_version": "1783911228",
+        "cards": [
+         {
+          "name": "Disciple of Freyalise",
+          "url": "disciple-of-freyalise"
+         },
+         {
+          "name": "Garden of Freyalise",
+          "url": "disciple-of-freyalise"
+         }
+        ],
+        "synergy": 0.047223281557391264,
+        "lift": 1.5156674006554782,
+        "num_decks": 3177,
+        "potential_decks": 22889,
+        "trend_zscore": 0.0
+       }
+      ]
+     },
+     {
+      "header": "Instants",
+      "tag": "instants",
+      "cardviews": [
+       {
+        "id": "3caa9c55-5e3b-436b-84a9-b7ccebf63799",
+        "name": "Entomb",
+        "sanitized": "entomb",
+        "slug": "entomb",
+        "url": "/cards/entomb",
+        "image_version": "1783918480",
+        "synergy": 0.34313124334272727,
+        "lift": 5.762645569334744,
+        "num_decks": 9503,
+        "potential_decks": 22889,
+        "trend_zscore": 0.05898242687053416
+       },
+       {
+        "id": "ad6ed9f1-2014-49e2-91c6-2b55c8d60cdc",
+        "name": "Putrefy",
+        "sanitized": "putrefy",
+        "slug": "putrefy",
+        "url": "/cards/putrefy",
+        "image_version": "1783904538",
+        "synergy": -0.009266051203771941,
+        "lift": 0.9705556050275697,
+        "num_decks": 6991,
+        "potential_decks": 22889,
+        "trend_zscore": -1.1610123832870465
+       },
+       {
+        "id": "2ed6abbe-3ec0-48a9-94ad-e62660a63de0",
+        "name": "Heroic Intervention",
+        "sanitized": "heroic-intervention",
+        "slug": "heroic-intervention",
+        "url": "/cards/heroic-intervention",
+        "image_version": "1793281401",
+        "synergy": -0.14923804128694426,
+        "lift": 0.5402488395591049,
+        "num_decks": 4014,
+        "potential_decks": 22889,
+        "trend_zscore": -0.06892067737170128
+       },
+       {
+        "id": "609d3ecf-f88d-4268-a8d3-4bf2bcf5df60",
+        "name": "Malakir Rebirth",
+        "sanitized": "malakir-rebirth",
+        "slug": "malakir-rebirth",
+        "url": "/cards/malakir-rebirth",
+        "image_version": "1783929378",
+        "cards": [
+         {
+          "name": "Malakir Rebirth",
+          "url": "malakir-rebirth"
+         },
+         {
+          "name": "Malakir Mire",
+          "url": "malakir-rebirth"
+         }
+        ],
+        "synergy": 0.033508455401519324,
+        "lift": 1.3371281844005765,
+        "num_decks": 3042,
+        "potential_decks": 22889,
+        "trend_zscore": 0.0
+       }
+      ]
+     },
+     {
+      "header": "Sorceries",
+      "tag": "sorceries",
+      "cardviews": [
+       {
+        "id": "368b6903-5fc4-43e7-bd44-46b8107c8bb4",
+        "name": "Reanimate",
+        "sanitized": "reanimate",
+        "slug": "reanimate",
+        "url": "/cards/reanimate",
+        "image_version": "1783909614",
+        "synergy": 0.3243539707722348,
+        "lift": 2.65242958678788,
+        "num_decks": 11917,
+        "potential_decks": 22889,
+        "trend_zscore": -0.3875619555327375
+       },
+       {
+        "id": "a78f5d3f-74d6-4ec1-89c4-e24639d3f4ba",
+        "name": "Cultivate",
+        "sanitized": "cultivate",
+        "slug": "cultivate",
+        "url": "/cards/cultivate",
+        "image_version": "1793281380",
+        "synergy": -0.10000560626181021,
+        "lift": 0.7408264287269527,
+        "num_decks": 6543,
+        "potential_decks": 22889,
+        "trend_zscore": -1.5653586639130022
+       },
+       {
+        "id": "e16d52ca-f8de-4852-9bff-9d208e5f678f",
+        "name": "Life // Death",
+        "sanitized": "life-death",
+        "slug": "life-death",
+        "url": "/cards/life-death",
+        "image_version": "1783918419",
+        "synergy": 0.06787608250875439,
+        "lift": 3.183932860058499,
+        "num_decks": 2265,
+        "potential_decks": 22889,
+        "trend_zscore": -0.6147639671043785
+       }
+      ]
+     },
+     {
+      "header": "Utility Artifacts",
+      "tag": "utilityartifacts",
+      "cardviews": [
+       {
+        "id": "3c0f7157-a375-499c-92c7-d47d2e95dbad",
+        "name": "Ashnod's Altar",
+        "sanitized": "ashnods-altar",
+        "slug": "ashnods-altar",
+        "url": "/cards/ashnods-altar",
+        "image_version": "1783915605",
+        "synergy": 0.31635236691483526,
+        "lift": 2.7874525419910867,
+        "num_decks": 11292,
+        "potential_decks": 22889,
+        "trend_zscore": -0.7172392430293946
+       }
+      ]
+     },
+     {
+      "header": "Lands",
+      "tag": "lands",
+      "cardviews": [
+       {
+        "id": "b233b117-9369-45c1-80c5-cc857386b6be",
+        "name": "Swamp",
+        "sanitized": "swamp",
+        "slug": "swamp",
+        "url": "/cards/swamp",
+        "image_version": "1791578437",
+        "synergy": 0.00844377217488923,
+        "lift": 1.008650605704978,
+        "num_decks": 22535,
+        "potential_decks": 22889,
+        "trend_zscore": 0.0
+       },
+       {
+        "id": "2e781bfd-f8cb-4d20-b977-4359f3a21311",
+        "name": "Forest",
+        "sanitized": "forest",
+        "slug": "forest",
+        "url": "/cards/forest",
+        "image_version": "1791578317",
+        "synergy": 0.0031897445933330992,
+        "lift": 1.0032529895176832,
+        "num_decks": 22517,
+        "potential_decks": 22889,
+        "trend_zscore": 0.0
+       },
+       {
+        "id": "a73297d2-580c-4174-a427-265f6916d09f",
+        "name": "Command Tower",
+        "sanitized": "command-tower",
+        "slug": "command-tower",
+        "url": "/cards/command-tower",
+        "image_version": "1793021256",
+        "synergy": 0.04116515734715642,
+        "lift": 1.0482013678352216,
+        "num_decks": 20490,
+        "potential_decks": 22889,
+        "trend_zscore": 0.0
+       },
+       {
+        "id": "a8e9ea5a-5e10-4b77-baef-0352ff035483",
+        "name": "Disciple of Freyalise",
+        "sanitized": "disciple-of-freyalise",
+        "slug": "disciple-of-freyalise",
+        "url": "/cards/disciple-of-freyalise",
+        "image_version": "1783911228",
+        "cards": [
+         {
+          "name": "Disciple of Freyalise",
+          "url": "disciple-of-freyalise"
+         },
+         {
+          "name": "Garden of Freyalise",
+          "url": "disciple-of-freyalise"
+         }
+        ],
+        "synergy": 0.047223281557391264,
+        "lift": 1.5156674006554782,
+        "num_decks": 3177,
+        "potential_decks": 22889,
+        "trend_zscore": 0.0
+       },
+       {
+        "id": "609d3ecf-f88d-4268-a8d3-4bf2bcf5df60",
+        "name": "Malakir Rebirth",
+        "sanitized": "malakir-rebirth",
+        "slug": "malakir-rebirth",
+        "url": "/cards/malakir-rebirth",
+        "image_version": "1783929378",
+        "cards": [
+         {
+          "name": "Malakir Rebirth",
+          "url": "malakir-rebirth"
+         },
+         {
+          "name": "Malakir Mire",
+          "url": "malakir-rebirth"
+         }
+        ],
+        "synergy": 0.033508455401519324,
+        "lift": 1.3371281844005765,
+        "num_decks": 3042,
+        "potential_decks": 22889,
+        "trend_zscore": 0.0
+       }
+      ]
+     }
+    ],
+    "card": {
+     "num_decks": 22889,
+     "rank": 55,
+     "salt": 0.7,
+     "cmc": 4.0,
+     "color_identity": [
+      "B",
+      "G"
+     ],
+     "id": "508b1442-bf2c-4ad6-9bcf-bd894e081ab6",
+     "layout": "normal",
+     "name": "Meren of Clan Nel Toth",
+     "names": [
+      "Meren of Clan Nel Toth"
+     ],
+     "primary_type": "Creature",
+     "rarity": "mythic",
+     "sanitized": "meren-of-clan-nel-toth",
+     "scryfall_uri": "https://scryfall.com/card/tdc/297/meren-of-clan-nel-toth?utm_source=api",
+     "slug": "meren-of-clan-nel-toth",
+     "type_line": "Legendary Creature — Human Shaman",
+     "type": "Legendary Creature — Human Shaman",
+     "is_commander": true,
+     "legal_commander": true,
+     "precon": "Plunder the Graves",
+     "url": "/commanders/meren-of-clan-nel-toth",
+     "image_version": "1783907026"
+    }
+   },
+   "keywords": "Meren,of,Clan,Nel,Toth,Commander",
+   "title": "Meren of Clan Nel Toth (Commander)"
+  }
+ },
+ "miss": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>"
+}

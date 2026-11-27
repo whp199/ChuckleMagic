@@ -1,0 +1,107 @@
+{
+ "note": "Real Scryfall card objects, slimmed like the shared Brew Night pool (no images, no artist). Three things that pool has none of: a card that is not legal in Commander, and two other printings of a card it does hold (Llanowar Elves) — one of them priced only in foil.",
+ "cards": [
+  {
+   "id": "630efac8-3033-4c2d-9127-b3b2f78bb136",
+   "oracle_id": "ee0f8b3d-5c40-43e0-9ed7-9963831a1013",
+   "name": "Free-for-All",
+   "layout": "normal",
+   "mana_cost": "{3}{U}",
+   "cmc": 4,
+   "type_line": "Enchantment",
+   "oracle_text": "When this enchantment enters, exile all creatures face down.\nAt the beginning of each player's upkeep, that player chooses a card exiled with this enchantment at random and puts it onto the battlefield.\nWhen this enchantment leaves the battlefield, put all cards exiled with it into their owners' graveyards.",
+   "colors": [
+    "U"
+   ],
+   "color_identity": [
+    "U"
+   ],
+   "keywords": [],
+   "rarity": "rare",
+   "set": "ugl",
+   "set_name": "Unglued",
+   "collector_number": "25",
+   "released_at": "1998-08-11",
+   "reprint": false,
+   "scryfall_uri": "https://scryfall.com/card/ugl/25/free-for-all",
+   "prices": {
+    "usd": "2.39",
+    "usd_foil": null,
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "not_legal"
+   }
+  },
+  {
+   "id": "581b7327-3215-4a4f-b4ae-d9d4002ba882",
+   "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+   "name": "Llanowar Elves",
+   "layout": "normal",
+   "mana_cost": "{G}",
+   "cmc": 1,
+   "type_line": "Creature — Elf Druid",
+   "oracle_text": "{T}: Add {G}.",
+   "power": "1",
+   "toughness": "1",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "keywords": [],
+   "rarity": "common",
+   "set": "dom",
+   "set_name": "Dominaria",
+   "collector_number": "168",
+   "released_at": "2018-04-27",
+   "reprint": true,
+   "edhrec_rank": 54,
+   "scryfall_uri": "https://scryfall.com/card/dom/168/llanowar-elves",
+   "prices": {
+    "usd": "0.32",
+    "usd_foil": "3.93",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  },
+  {
+   "id": "27a21d19-5631-43f8-817d-51ccb5aa0f05",
+   "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+   "name": "Llanowar Elves",
+   "layout": "normal",
+   "mana_cost": "{G}",
+   "cmc": 1,
+   "type_line": "Creature — Elf Druid",
+   "oracle_text": "{T}: Add {G}.",
+   "power": "1",
+   "toughness": "1",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "keywords": [],
+   "rarity": "common",
+   "set": "pdom",
+   "set_name": "Dominaria Promos",
+   "collector_number": "168",
+   "released_at": "2018-04-27",
+   "reprint": true,
+   "edhrec_rank": 54,
+   "scryfall_uri": "https://scryfall.com/card/pdom/168/llanowar-elves",
+   "prices": {
+    "usd": null,
+    "usd_foil": "10.42",
+    "usd_etched": null
+   },
+   "legalities": {
+    "commander": "legal"
+   }
+  }
+ ]
+}

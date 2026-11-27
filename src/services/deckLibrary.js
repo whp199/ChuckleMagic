@@ -11,6 +11,14 @@
 // Decks are remembered automatically when a match starts (deduplicated by
 // normalized decklist text), not by a Save button the user has to remember.
 //
+// Brew Night (0.96.0) is the one place a deck is BUILT in this app, and a
+// deck saved from it arrives with three more facts: its colours, a line about
+// how it was built (`blurb`) and where it came from (`origin: 'hangout'`).
+// They are stored when given and absent when not, so a deck a match start
+// remembered is the entry it always was. A built deck is also treated as
+// worth more than a remembered one: it keeps the name it was given there,
+// and when the shelf is full it is the last to fall off.
+//
 // Never put the AI API key or anything from `aiConfig` in this payload.
 
 const STORAGE_KEY = 'chucklemagic_decks_v1';
@@ -27,6 +35,34 @@ export const normalizeDecklist = (text) => String(text || '')
   .map(line => line.trim())
   .filter(Boolean)
   .join('\n');
+
+const byLastUsed = (a, b) => (b.lastUsedAt || '').localeCompare(a.lastUsedAt || '');
+
+const COLOURS = ['W', 'U', 'B', 'R', 'G'];
+
+// The facts a built deck brings with it, each kept only when it was given:
+// colours in WUBRG order (an empty list is a colourless deck, and is kept),
+// a blurb short enough for one line of the shelf, and an origin.
+const shelfFacts = ({ colors, blurb, origin }) => {
+  const facts = {};
+  if (Array.isArray(colors)) facts.colors = COLOURS.filter(colour => colors.includes(colour));
+  if (typeof blurb === 'string' && blurb.trim()) facts.blurb = blurb.trim().slice(0, 240);
+  if (typeof origin === 'string' && origin.trim()) facts.origin = origin.trim().slice(0, 40);
+  return facts;
+};
+
+// The shelf, most recently used first, cut to its limit. Entries nobody
+// built — no `origin` — fall off before the ones somebody did, oldest first
+// in each case, and the entry just remembered (`keep`) is never the one to go.
+const shelved = (decks, keep) => {
+  const shelf = decks.slice().sort(byLastUsed);
+  for (const spared of [(deck) => Boolean(deck.origin), () => false]) {
+    for (let i = shelf.length - 1; i >= 0 && shelf.length > MAX_DECKS; i -= 1) {
+      if (shelf[i] !== keep && !spared(shelf[i])) shelf.splice(i, 1);
+    }
+  }
+  return shelf;
+};
 
 const readRaw = async () => {
   const native = nativeBridge();
@@ -70,24 +106,33 @@ const writeRaw = async (decks) => {
 /** All saved decks, most recently used first. */
 export const listDecks = async () => {
   const decks = await readRaw();
-  return decks.slice().sort((a, b) => (b.lastUsedAt || '').localeCompare(a.lastUsedAt || ''));
+  return decks.slice().sort(byLastUsed);
 };
 
 /**
  * Remembers a decklist. If an entry with the same normalized text already
  * exists, its `lastUsedAt` (and name, if one is supplied) is refreshed
- * instead of creating a duplicate. Returns the saved entry.
+ * instead of creating a duplicate. `colors`, `blurb` and `origin` are stored
+ * when given. Returns the saved entry.
  */
-export const rememberDeck = async ({ name, decklistText }) => {
+export const rememberDeck = async ({ name, decklistText, colors, blurb, origin }) => {
   const normalized = normalizeDecklist(decklistText);
   if (!normalized) return null;
 
   const decks = await readRaw();
   const now = new Date().toISOString();
+  const facts = shelfFacts({ colors, blurb, origin });
   const existing = decks.find(d => normalizeDecklist(d.decklistText) === normalized);
   if (existing) {
     existing.lastUsedAt = now;
-    if (name) existing.name = name;
+    // A deck named at Brew Night keeps that name when anything else remembers
+    // the same list. A match start only knows the commander, and "Pocket
+    // Change Zombies" must not turn into its commander's name on the shelf.
+    const named = existing.origin === 'hangout' && facts.origin !== 'hangout';
+    if (name && !named) existing.name = name;
+    // Where a deck came from does not change by being played.
+    if (existing.origin) delete facts.origin;
+    Object.assign(existing, facts);
     await writeRaw(decks);
     return existing;
   }
@@ -98,12 +143,10 @@ export const rememberDeck = async ({ name, decklistText }) => {
     decklistText: normalized,
     cardCount: normalized.split('\n').length,
     savedAt: now,
-    lastUsedAt: now
+    lastUsedAt: now,
+    ...facts
   };
-  const next = [...decks, entry]
-    .sort((a, b) => (b.lastUsedAt || '').localeCompare(a.lastUsedAt || ''))
-    .slice(0, MAX_DECKS);
-  await writeRaw(next);
+  await writeRaw(shelved([...decks, entry], entry));
   return entry;
 };
 

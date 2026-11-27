@@ -12,7 +12,7 @@ globalThis.localStorage = {
   key: (i) => [...store.keys()][i]
 };
 
-const { listDecks, rememberDeck, touchDeck, deleteDeck, normalizeDecklist } =
+const { listDecks, rememberDeck, touchDeck, deleteDeck, renameDeck, normalizeDecklist } =
   await import('../deckLibrary');
 
 const LATHRIL = '1 Lathril, Blade of the Elves\n30 Forest\n1 Elvish Mystic';
@@ -129,5 +129,149 @@ describe('deckLibrary — Electron bridge (window.chuckleNative)', () => {
       chuckleNative: { readDecks: async () => ({ ok: true, contents: null }) }
     };
     expect(await listDecks()).toEqual([]);
+  });
+});
+
+// 0.96.0 — decks built at Brew Night. A deck saved from that room brings its
+// colours, a line about how it was built and where it came from; it keeps the
+// name it was given there, and is the last kind of entry to fall off a full
+// shelf. A deck remembered the old way is the entry it always was.
+describe('deckLibrary — decks built at Brew Night (0.96.0)', () => {
+  const ZOMBIES = '1 Meren of Clan Nel Toth\n1 Gravecrawler\n36 Swamp';
+  const BUILT = {
+    name: 'Pocket Change Zombies',
+    decklistText: ZOMBIES,
+    colors: ['G', 'B'],
+    blurb: 'Pocket Change Zombies · with Liliana and Jace · about $38 · 71% fresh · 2 exceptions',
+    origin: 'hangout'
+  };
+
+  /** A shelf of `n` decks written straight to storage, each last used a day after the one before. */
+  const seedShelf = (n, { origin, year = 2020 } = {}) => {
+    const decks = Array.from({ length: n }, (_one, i) => ({
+      id: `deck_${i}`,
+      name: `Deck ${i}`,
+      decklistText: `1 Card ${i}`,
+      cardCount: 1,
+      savedAt: `${year}-01-01T00:00:00.000Z`,
+      lastUsedAt: new Date(Date.UTC(year, 0, 1 + i)).toISOString(),
+      ...(origin ? { origin } : {})
+    }));
+    store.set('chucklemagic_decks_v1', JSON.stringify({ app: 'ChuckleMagic', version: 'test', decks }));
+    return decks;
+  };
+
+  beforeEach(() => {
+    store.clear();
+    delete globalThis.window;
+  });
+
+  it('stores the colours, the blurb and the origin when they are given', async () => {
+    const saved = await rememberDeck(BUILT);
+    expect(saved).toMatchObject({ name: 'Pocket Change Zombies', cardCount: 3, colors: ['B', 'G'], blurb: BUILT.blurb, origin: 'hangout' });
+    expect((await listDecks())[0]).toEqual(saved);
+  });
+
+  it('leaves an entry remembered the old way with exactly the fields it always had', async () => {
+    const saved = await rememberDeck({ name: 'Lathril', decklistText: LATHRIL });
+    expect(Object.keys(saved)).toEqual(['id', 'name', 'decklistText', 'cardCount', 'savedAt', 'lastUsedAt']);
+    const blank = await rememberDeck({ name: 'Blank', decklistText: '1 Forest', colors: 'green', blurb: '   ', origin: 7 });
+    expect(Object.keys(blank)).toEqual(['id', 'name', 'decklistText', 'cardCount', 'savedAt', 'lastUsedAt']);
+  });
+
+  it('keeps colours in WUBRG order, each once, and keeps an empty list for a colourless deck', async () => {
+    const five = await rememberDeck({ name: 'Five', decklistText: '1 Island', colors: ['G', 'R', 'x', 'B', 'U', 'W', 'G', 7] });
+    expect(five.colors).toEqual(['W', 'U', 'B', 'R', 'G']);
+    const none = await rememberDeck({ name: 'Wastes', decklistText: '30 Wastes', colors: [] });
+    expect(none.colors).toEqual([]);
+  });
+
+  it('keeps the name a deck was given at Brew Night when a match start remembers the same list', async () => {
+    const built = await rememberDeck(BUILT);
+    await new Promise(r => setTimeout(r, 5));
+    const played = await rememberDeck({ name: 'Meren of Clan Nel Toth', decklistText: `${ZOMBIES}\r\n` });
+    expect(played.id).toBe(built.id);
+    expect(played.name).toBe('Pocket Change Zombies');
+    expect(played).toMatchObject({ origin: 'hangout', blurb: BUILT.blurb, colors: ['B', 'G'] });
+    // Played is still used: it moves to the top of the shelf like any deck.
+    expect(played.lastUsedAt > built.savedAt).toBe(true);
+    expect(await listDecks()).toHaveLength(1);
+  });
+
+  it('lets Brew Night rename its own deck, and bring a new blurb', async () => {
+    await rememberDeck(BUILT);
+    const renamed = await rememberDeck({ ...BUILT, name: 'Dead Cheap', blurb: 'Dead Cheap · with Liliana' });
+    expect(renamed).toMatchObject({ name: 'Dead Cheap', blurb: 'Dead Cheap · with Liliana', origin: 'hangout' });
+    expect(await listDecks()).toHaveLength(1);
+  });
+
+  it('still lets the Deck Box rename a built deck by hand', async () => {
+    const built = await rememberDeck(BUILT);
+    expect((await renameDeck(built.id, 'Graveyard Shift')).ok).toBe(true);
+    expect((await listDecks())[0].name).toBe('Graveyard Shift');
+  });
+
+  it('adds the facts to a list the shelf already held, and takes Brew Night\'s name for it', async () => {
+    const pasted = await rememberDeck({ name: 'Pasted deck (38 cards)', decklistText: ZOMBIES });
+    const built = await rememberDeck(BUILT);
+    expect(built.id).toBe(pasted.id);
+    expect(built).toMatchObject({ name: 'Pocket Change Zombies', origin: 'hangout', colors: ['B', 'G'] });
+    // And from then on it is a built deck: a match start does not rename it.
+    expect((await rememberDeck({ name: 'Meren of Clan Nel Toth', decklistText: ZOMBIES })).name).toBe('Pocket Change Zombies');
+  });
+
+  it('does not let a later caller change where a deck came from', async () => {
+    await rememberDeck(BUILT);
+    const again = await rememberDeck({ name: 'Imported', decklistText: ZOMBIES, origin: 'import' });
+    expect(again).toMatchObject({ origin: 'hangout', name: 'Pocket Change Zombies' });
+  });
+
+  it('lets a deck nobody built fall off a full shelf before one somebody did', async () => {
+    // Fifty decks, the two least recently used of them built at Brew Night.
+    const decks = seedShelf(50);
+    decks[0].origin = 'hangout';
+    decks[1].origin = 'hangout';
+    store.set('chucklemagic_decks_v1', JSON.stringify({ decks }));
+
+    const added = await rememberDeck({ name: 'New', decklistText: '1 Brand New Card' });
+    const shelf = await listDecks();
+    expect(shelf).toHaveLength(50);
+    expect(shelf[0].id).toBe(added.id);
+    // Deck 2 was the oldest that nobody built: it went, and the two older built decks stayed.
+    expect(shelf.map(d => d.id)).not.toContain('deck_2');
+    expect(shelf.slice(-2).map(d => d.id)).toEqual(['deck_1', 'deck_0']);
+  });
+
+  it('drops the least recently used entry, as it always did, when nothing on the shelf was built', async () => {
+    seedShelf(50);
+    await rememberDeck({ name: 'New', decklistText: '1 Brand New Card' });
+    const shelf = await listDecks();
+    expect(shelf).toHaveLength(50);
+    expect(shelf.map(d => d.id)).not.toContain('deck_0');
+    expect(shelf[49].id).toBe('deck_1');
+  });
+
+  it('drops the least recently used built deck when every entry was built', async () => {
+    seedShelf(50, { origin: 'hangout' });
+    const added = await rememberDeck({ ...BUILT, decklistText: '1 Brand New Card' });
+    const shelf = await listDecks();
+    expect(shelf).toHaveLength(50);
+    expect(shelf[0].id).toBe(added.id);
+    expect(shelf.map(d => d.id)).not.toContain('deck_0');
+  });
+
+  it('never drops the deck it was just asked to remember', async () => {
+    // A shelf of fifty built decks, every one of them used more recently than now.
+    seedShelf(50, { origin: 'hangout', year: 2999 });
+    const added = await rememberDeck({ name: 'Played tonight', decklistText: '1 Brand New Card' });
+    const shelf = await listDecks();
+    expect(shelf).toHaveLength(50);
+    expect(shelf.map(d => d.id)).toContain(added.id);
+    expect(shelf.map(d => d.id)).not.toContain('deck_0');
+  });
+
+  it('never writes the AI config into a built deck\'s entry', async () => {
+    await rememberDeck({ ...BUILT, aiConfig: { apiKey: 'sk-test-0000' }, apiKey: 'sk-test-0000' });
+    expect(store.get('chucklemagic_decks_v1')).not.toMatch(/apiKey|sk-test/i);
   });
 });
