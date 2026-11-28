@@ -8,6 +8,7 @@ import CardFace from './CardFace';
 import GuestDot from './GuestDot';
 import { ROLES } from '../../services/hangoutTypes';
 import { backgroundOf, commanderOf, identityOf } from '../../services/hangoutConstraints';
+import { secondCommanderLabel } from '../../engine/commanderPermission';
 import { deckNameOf, largestGap } from '../../services/deckRules';
 import {
   FULL_DECK, ROLE_WORDS, RULE_ZERO_NOTE, backgroundChoices, basicsReport, benchRows, countLine, curveBars, engineParts, fillReport,
@@ -168,6 +169,8 @@ function Leaders({ brew, choices, pickingBackground, onToggleBackground }) {
   const commander = commanderOf(room);
   const background = backgroundOf(room);
   const byLeave = leaderNotes(room);
+  // EDHREC cluster 550 — the second seat is a Background's or a partner's.
+  const second = commander ? secondCommanderLabel(commander) : 'Background';
 
   if (!commander) {
     return (
@@ -199,7 +202,7 @@ function Leaders({ brew, choices, pickingBackground, onToggleBackground }) {
             type="button"
             className="cm-brew-bench__unseat"
             onClick={() => controller.background(null)}
-            title="Send the Background away"
+            title={`Send the ${second === 'Partner' ? 'partner' : 'Background'} away`}
             aria-label={`Send ${background.frontName || background.name} away`}
           >
             <X size={11} aria-hidden="true" />
@@ -212,10 +215,10 @@ function Leaders({ brew, choices, pickingBackground, onToggleBackground }) {
           className="cm-brew-bench__bg-slot"
           aria-expanded={pickingBackground}
           onClick={onToggleBackground}
-          title={`${commander.frontName || commander.name} can have a Background beside it`}
+          title={`${commander.frontName || commander.name} can have a ${second === 'Partner' ? 'partner' : 'Background'} beside it`}
         >
           <Plus size={12} aria-hidden="true" />
-          <span>Background</span>
+          <span>{second}</span>
         </button>
       ) : null}
     </div>
@@ -224,6 +227,8 @@ function Leaders({ brew, choices, pickingBackground, onToggleBackground }) {
 
 function BackgroundPanel({ brew, choices, onDone }) {
   const { controller } = brew;
+  const leader = commanderOf(brew.room);
+  const partner = leader ? secondCommanderLabel(leader) === 'Partner' : false;
   const [refused, setRefused] = useState(null);   // { cardId, reason, overridable }
 
   const stand = (card, override = false) => {
@@ -234,9 +239,10 @@ function BackgroundPanel({ brew, choices, onDone }) {
   };
 
   return (
-    <div className="cm-brew-bench__panel cm-brew-rise" role="region" aria-label="Choose a Background">
-      {choices.length === 0 ? (
-        <p>No Background on the table yet. Find one in <strong>Any card</strong> — type “Background” — and add it or park it in Maybe: it will be offered here.</p>
+    <div className="cm-brew-bench__panel cm-brew-rise" role="region" aria-label={partner ? 'Choose a partner' : 'Choose a Background'}>
+      {choices.length === 0 ? (partner
+        ? <p>No partner for this commander on the table yet. Find one in <strong>Any card</strong> and add it or park it in Maybe: it will be offered here.</p>
+        : <p>No Background on the table yet. Find one in <strong>Any card</strong> — type “Background” — and add it or park it in Maybe: it will be offered here.</p>
       ) : (
         <>
           <p>Who stands beside the commander?</p>

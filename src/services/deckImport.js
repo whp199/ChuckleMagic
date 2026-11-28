@@ -9,7 +9,7 @@
 
 import { bulkFetchCards, autocompleteCardName } from './scryfall';
 import { parseDecklist, declaredCommanders } from './decklist';
-import {canLeadDeck, isBackground} from '../engine/commanderPermission';
+import {canLeadDeck, commandPair, isBackground} from '../engine/commanderPermission';
 
 /** Faces that carry their own cost and text (Scryfall's always do). */
 const completeFaces = faces => Array.isArray(faces) && faces.length > 1 &&
@@ -120,6 +120,23 @@ export const seatedCommanderName = (result) =>
   result?.commanders?.[0]?.name || result?.deck?.[0]?.name || '';
 
 /**
+ * EDHREC cluster 550 — the second commander a list names: a declared card
+ * that may share the command zone with the declared leader (a Background or
+ * a partner, engine/commanderPermission.js commandPair), else ''. Only a
+ * list that names both is read this way; two partners that merely open a
+ * list are not guessed to be its commanders.
+ */
+export const declaredSecondCommander = (deck, leading = []) => {
+  const named = (leading || []).map(wanted => deck.find(c => fold(c.name) === fold(wanted) || fold(frontOf(c.name)) === fold(wanted))).filter(Boolean);
+  const leader = findCommanders(deck, leading)[0];
+  if (!leader || !named.includes(leader)) return '';
+  return named.find(card => card !== leader && commandPair(leader, card))?.name || '';
+};
+
+/** The second commander a resolved deck is seated with, or '' (cluster 550). */
+export const seatedSecondName = (result) => result?.secondCommander || '';
+
+/**
  * The commander picker's label for a card (0.97.0): its name, and for a card
  * the rules would not let lead — one the list declared at a Rule 0 table —
  * the name and " — Rule 0", so the player can see why it is on offer. Said
@@ -192,7 +209,8 @@ export const resolveDecklist = async (source, onProgress = () => {}, options = {
       const at = names.findIndex(name => fold(name) === fold(wanted));
       return at >= 0 ? deck[at].name : wanted;
     });
-    return { status: 'ok', names, declared, deck, commanders: findCommanders(deck, leading) };
+    const secondCommander = declaredSecondCommander(deck, leading);
+    return { status: 'ok', names, declared, deck, commanders: findCommanders(deck, leading), ...(secondCommander ? { secondCommander } : {}) };
   } catch (e) {
     console.error(e);
     return { status: 'error', error: e.message || 'Could not reach Scryfall. Check your internet connection.' };

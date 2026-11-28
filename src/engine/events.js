@@ -1656,6 +1656,8 @@ export const EVENT_CATALOG = {
         .some(a => entryAttachmentShape(a) || a.keyword==='exploit' || a.keyword==='living weapon' || a.keyword==='for mirrodin' || a.keyword==='job select' || a.keyword==='ravenous' || a.keyword==='gift' ||
           // EDHREC cluster 538 — champion's entry half (engine/champion.js).
           a.effects?.[0]?.kind==='champion' ||
+          // EDHREC cluster 550 — "Partner with"'s entry search, whose reminder a planeswalker's text words as "this permanent".
+          a.keyword==='partnerWith' ||
           // EDHREC cluster 223 — soulbond's reminder says "when either of them enters".
           (a.keyword==='soulbond' && a.effects?.[0]?.mode==='self') || a.entrySelfOrType || a.entrySelfOrTypeAny || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard ||
           // EDHREC cluster 547 — "Whenever Grist or another creature you control enters, if it entered from your graveyard …": its own entry too.

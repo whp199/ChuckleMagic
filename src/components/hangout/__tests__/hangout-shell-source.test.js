@@ -111,11 +111,13 @@ describe('the home screen gained one button', () => {
   it('stands a handed-over Background beside the commander, once, and only where the pairing is legal', () => {
     // A deck built with a Background was seated with "No second commander" and the Background shuffled into the library.
     expect(HOME).toContain("const HANDED_BACKGROUND_KEY = 'last_player_background_v2';");
-    expect(HOME).toContain("backgroundName: side === 'player' ? takeHandedBackground(result.deck, commanderName) : '',");
+    // EDHREC cluster 550 — or the second commander the list itself names, at any seat.
+    expect(HOME).toContain("backgroundName: (side === 'player' ? takeHandedBackground(result.deck, commanderName) : '') || seatedSecondName(result),");
     const take = HOME.slice(HOME.indexOf('const takeHandedBackground'), HOME.indexOf('const freshSide'));
     // Taken, not read: it is about one hand-off and must not follow the player to the next deck.
     expect(take).toContain('localStorage.removeItem(HANDED_BACKGROUND_KEY)');
-    expect(take).toContain('backgroundPair(commander, beside)');
+    // EDHREC cluster 550 — a Background or a partner (commandPair holds both).
+    expect(take).toContain('commandPair(commander, beside)');
     // Read when a deck resolves — never while rendering.
     expect(count(HOME, 'takeHandedBackground(')).toBe(1);
   });

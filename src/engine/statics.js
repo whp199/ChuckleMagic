@@ -70,6 +70,7 @@ import {abilityLossKey,hasHauntedOneGrant} from './grantedTriggers';
 import {effectTimestamp} from './effectTimestamps';
 import {turnOrdinal, normalizeStep, isMainPhase, COMBAT_STEPS} from './phases';
 import { spellManaValue } from './delayedMana';
+import { targetDiscountOf, targetDiscountFor } from './targetDiscount';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, landCountCastLockOf, castLimitClause, isPhyrexianSpell } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
@@ -4892,7 +4893,7 @@ export const hasCostModifier = (card) => {
   if (FIRST_FACE_DOWN_COST_RE.test(text)) return true;
   // EDHREC cluster 157 — the clauses COST_RE does not read, the activation
   // discounts, and the self-reductions below.
-  if (text.split('\n').some(line => spellCostClauseOf(line) || activationDiscountClauseOf(line) || selfCostMetricOf(line))) return true;
+  if (text.split('\n').some(line => spellCostClauseOf(line) || activationDiscountClauseOf(line) || selfCostMetricOf(line) || targetDiscountOf(line))) return true;
   // 0.6.0 E1 — affinity and explicit self-reduction have been EXECUTED by
   // selfCostReductionFor since 0.4.4 A3, but this predicate never learned
   // them, so the coverage report kept naming "Affinity for artifacts" as a
@@ -5172,7 +5173,8 @@ export const selfCostClauseServed = text => {
   const line=String(text||'').replace(/\([^)]*\)/g,'').trim();
   const match=/^affinity for ([a-z]+)\.?$/i.exec(line)||/^this spell costs \{\d+\} less to cast for each ([a-z]+)(?: you control| on the battlefield)\.?$/i.exec(line);
   if(match){const noun=match[1].toLowerCase();return !!(AFFINITY_COUNTERS[noun]||AFFINITY_COUNTERS[noun+'s']);}
-  return !!xReductionMetricOf(line) || !!selfCostMetricOf(line);
+  // EDHREC cluster 550 — and a discount for what the spell targets (engine/targetDiscount.js).
+  return !!xReductionMetricOf(line) || !!selfCostMetricOf(line) || !!targetDiscountOf(line);
 };
 
 // EDHREC cluster 157 — the self-reductions counted per attacking creature
@@ -5237,8 +5239,14 @@ export const selfCostMetricOf = (line) => {
   return null;
 };
 
-export const selfCostReductionFor = (spell, state, side) => {
+export const selfCostReductionFor = (spell, state, side, selection = null) => {
   const text = String(spell?.rulesText || '');
+  // EDHREC cluster 550 — "This spell costs {N} less to cast if it targets
+  // <kind>": off the announced targets (CR 601.2f); before they are chosen
+  // (no selection), when anything at the table is of that kind.
+  if (state && text.split('\n').some(targetDiscountOf)) {
+    return -targetDiscountFor(spell, state, side, selection ? castTargetIdsOf(spell, selection) : null, computeStatics(state)) + 0;
+  }
   if (/^undaunted\b/im.test(text)) return -opponentsOf(state, asSeat(side, 'ai')).length + 0;
   const xMetric = xReductionMetricOf(text);
   if (xMetric) return -xMetric(state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [], state, side) + 0;
@@ -5282,7 +5290,7 @@ export const selfCostReductionFor = (spell, state, side) => {
 export const effectiveCost = (spell, cost, state, side, selection = null) => {
   const flash=requiredFlashCost(spell,state,side);
   const adjusted=adjustCost(flash?addCosts(cost,parseManaCost(flash)):cost,
-    costAdjustmentFor(spell, state, side, selection) + selfCostReductionFor(spell, state, side));
+    costAdjustmentFor(spell, state, side, selection) + selfCostReductionFor(spell, state, side, selection));
   // EDHREC cluster 410 — K'rrik's and a Defiler's pips, paid with life or mana.
   const paid=state&&side?lifeForManaCost(adjusted,state,side,computeStatics(state),spell):adjusted;
   return state?.nextSpellImprovise?.[side]?{...paid,improvise:true}:paid;

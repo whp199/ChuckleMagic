@@ -1,4 +1,5 @@
 import {counterKeywordsOf} from '../engine/counterKeywords';
+import { draftMemoryClause } from '../engine/deckLines';
 import { kickerCostTexts } from '../engine/kicker';
 import { splitSpentRider, restrictedUncounterableRider, producedManaRider } from '../engine/spentMana';
 import {conditionalPrintedKeyword} from '../engine/selfStaticShape';
@@ -564,6 +565,11 @@ const manaRestrictionHolds = (tail, card, ctx) => {
 
 export const getManaProduction = (card, ctx = {}) => {
   if (!card||card.phasedOut) return null;
+  // EDHREC cluster 550 — a mana line that reads what a draft chose
+  // (Paliano, the High City's colours): nothing was drafted, so it adds nothing.
+  if (String(card.rulesText || '').split('\n').some(line => draftMemoryClause(line, card))) {
+    return getManaProduction({ ...card, rulesText: String(card.rulesText).split('\n').filter(line => !draftMemoryClause(line, card)).join('\n') }, ctx);
+  }
   if (card.tempActivatedAbilities?.length || card.permanentActivatedAbilities?.length) {
     const loss = ctx.staticsMap?.get(card.instanceId);
     const borrowed = activeBorrowedAbilities(card, ctx.staticsMap).filter(a => a.kind === 'mana');

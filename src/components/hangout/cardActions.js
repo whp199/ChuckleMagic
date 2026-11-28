@@ -61,7 +61,7 @@
 
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, Crown, Plus, Users, X } from 'lucide-react';
-import { canLeadDeck, isBackground } from '../../engine/commanderPermission';
+import { canLeadDeck, commandPair, isBackground } from '../../engine/commanderPermission';
 import { isBasicLand, isLand, priceOf } from '../../services/cardCatalogue';
 import { roleOf } from '../../services/cardQuery';
 import { admitCard, commanderOf, copyLimit, deckCardsOf, normalizeConstraints, ruleZeroOn } from '../../services/hangoutConstraints';
@@ -190,7 +190,9 @@ export const actionsFor = (card, room, { supportOf, roomy = false, index = null,
       return said('commander', 'in', 'leading the deck', [button('remove', 'Step down', out, { icon: X, title: 'Take this card out of the command zone' })]);
     }
     if (seat.slot === 'background') {
-      return said('background', 'in', 'the deck’s Background', [button('remove', 'Remove', out, { icon: X, title: 'Send the Background away' })]);
+      // EDHREC cluster 550 — the second seat holds a Background or a partner: named by which.
+      const second = isBackground(seat.card || card) ? 'Background' : 'partner';
+      return said('background', 'in', `the deck’s ${second}`, [button('remove', 'Remove', out, { icon: X, title: `Send the ${second} away` })]);
     }
     // A card that lifts the one-copy rule for itself may go in again — if the gate agrees.
     const more = copyLimit(seat.card || card) > seat.qty && admitCard(seat.card || card, room, { source: 'player', supportOf }).ok;
@@ -230,9 +232,12 @@ export const actionsFor = (card, room, { supportOf, roomy = false, index = null,
   // colours with it, so it is offered even where the ninety-nine could not
   // hold the card. Which commanders take one is the gate's to say: the button
   // is only there when it would work.
-  const beside = !leading && !at.leaderless && isBackground(card)
+  // EDHREC cluster 550 — and so may a partner of the commander (CR 702.124):
+  // the 'background' call seats the second commander of either kind.
+  const leader = commanderOf(room);
+  const beside = !leading && !at.leaderless && (isBackground(card) || (leader && commandPair(leader, card)))
     && admitCard(card, room, { source: 'player', as: 'background', supportOf }).ok
-    ? button('background', roomy ? 'Stand beside' : 'Beside', { call: 'background', arg: card }, { icon: Users, title: 'Stand beside the commander as its Background' })
+    ? button('background', roomy ? 'Stand beside' : 'Beside', { call: 'background', arg: card }, { icon: Users, title: isBackground(card) ? 'Stand beside the commander as its Background' : 'Stand beside the commander as its partner' })
     : null;
 
   // Lead, for a card only Rule 0 lets lead: beside Add, never in its place.
@@ -287,7 +292,7 @@ export const actionsFor = (card, room, { supportOf, roomy = false, index = null,
     ], why);
   }
   // Barred from the ninety-nine, but not from the commander's side.
-  if (beside) return said('beside', null, 'a Background for this commander', [{ ...beside, primary: true }, instead], why);
+  if (beside) return said('beside', null, isBackground(card) ? 'a Background for this commander' : 'a partner for this commander', [{ ...beside, primary: true }, instead], why);
   // Commander's own rules are nobody's to waive: a few words, and nothing to
   // press — except by the table, all at once, with Rule 0. When that would
   // let this card in, the note says so (and still offers no button here).

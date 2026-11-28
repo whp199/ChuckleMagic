@@ -185,7 +185,9 @@ const fourSeatState = () => ({
     // EDHREC cluster 541 — the player a Saga's lifted maximum hand size names (The Great Synthesis).
     noMaxHandFor: 'ai2',
     // EDHREC cluster 544 — the player protecting a battle.
-    protector: 'ai3'
+    protector: 'ai3',
+    // EDHREC cluster 550 — the players attacked in a declare attackers step.
+    attackedSeats: ['ai3', 'player']
   }],
   pendingCardPick: {
     type: 'cardPick', zone: 'ai2Graveyard', zones: ['ai2Graveyard', 'aiGraveyard'], candidateIds: ['ai2_g1', 'ai_g1'],

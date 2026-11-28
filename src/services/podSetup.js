@@ -1,4 +1,4 @@
-import {backgroundPair} from '../engine/commanderPermission';
+import {commandPair} from '../engine/commanderPermission';
 // The pod's seat config and the payloads a match starts with — the pure half
 // of the home screen (four-seat series, step 3F; plan §10.5, §0.4 M3/M4/M5).
 //
@@ -24,11 +24,14 @@ const DEFAULT_KIND = { player: 'human' };
 /** The chosen commander of a resolved deck record `{ deck, commanderName }`, else its first card. */
 export const commanderOf = (s) => s.deck.find(c => c.name === s.commanderName) || s.deck[0];
 
+// EDHREC cluster 550 — `backgroundName` names the second commander of either
+// kind, a Background or a partner (engine/commanderPermission.js commandPair);
+// the field keeps its name so saved seats read as they did.
 export const commandersOf = s => {
   const commander = commanderOf(s);
   if (!s.backgroundName) return commander ? [commander] : [];
   const background = s.deck.find(card => card.name === s.backgroundName);
-  if (!background || !backgroundPair(commander, background)) throw new Error('Select a legendary Background from this deck for a commander with Choose a Background.');
+  if (!background || !commandPair(commander, background)) throw new Error('Select a second commander from this deck that pairs with this one: a legendary Background for a commander with Choose a Background, or a partner.');
   return [commander, background];
 };
 const extraCommanderFields = s => s.backgroundName ? {commanders: commandersOf(s)} : {};

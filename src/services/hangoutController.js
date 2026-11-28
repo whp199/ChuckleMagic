@@ -110,7 +110,7 @@ import {
   BREW_SLOTS, mulberry32, openSetPack, planBrewPack, planGuestPack, planLegendsPack, seedFrom, shelfPack
 } from './packCollation';
 import { loadPreferences } from './preferences';
-import { backgroundPair, canLeadDeck, chooseBackground, isBackground } from '../engine/commanderPermission';
+import { backgroundPair, canLeadDeck, chooseBackground, commandPair, isBackground, takesSecondCommander } from '../engine/commanderPermission';
 
 // ─── The numbers ────────────────────────────────────────────────────────────
 
@@ -1912,7 +1912,8 @@ export const createHangoutController = ({
       // Nor is a deck whose commander is still waiting for a Background: the
       // Background brings colours of its own, and it has to be findable.
       const leader = commanderOf(view);
-      const unsettled = Boolean(leader) && chooseBackground(leader) && !backgroundOf(view);
+      // EDHREC cluster 550 — nor one that may still take a partner.
+      const unsettled = Boolean(leader) && takesSecondCommander(leader) && !backgroundOf(view);
       const colours = free === true && fields.commander !== true && !unsettled ? identityClause(identityOf(view)) : '';
       const clauses = [
         ...(free === true ? (colours ? [colours] : []) : constraintClauses(view, { commander: fields.commander === true })),
@@ -2072,10 +2073,15 @@ export const createHangoutController = ({
         }
       }
     }
-    // 2. Its Background, when it chooses one and the list brings one.
+    // 2. Its Background, when it chooses one and the list brings one — or,
+    // EDHREC cluster 550, its partner, when the list names both as its
+    // commanders (two partners that merely open a list are not guessed).
     const commander = commanderOf(room());
-    if (commander && chooseBackground(commander) && !backgroundOf(room())) {
-      const beside = seats.find(line => isBackground(line.card) && backgroundPair(commander, line.card));
+    if (commander && takesSecondCommander(commander) && !backgroundOf(room())) {
+      const named = declaredCommanders(text).map(name => seats.find(line => fold(line.name) === fold(name))).filter(Boolean);
+      const beside = chooseBackground(commander)
+        ? seats.find(line => isBackground(line.card) && backgroundPair(commander, line.card))
+        : named.find(line => line.card.id !== commander.id && commandPair(commander, line.card));
       if (beside) {
         sent((before) => act.deckBackground({
           cardId: beside.card.id, source: 'player', support: levelOf(beside.card),

@@ -278,6 +278,7 @@ export const ruleZeroView = (rule0) => {
     cardId: card.cardId,
     name: typeof card.name === 'string' && card.name ? card.name : 'A card',
     slot: card.slot === 'commander' || card.slot === 'background' ? card.slot : 'main',
+    ...(card.slot === 'background' && card.partner === true ? { partner: true } : {}),
     line: listOf(card.shorts).filter(Boolean).join('; ')
   }));
   const count = cards.length;
@@ -294,8 +295,12 @@ export const ruleZeroView = (rule0) => {
   };
 };
 
-/** Where a Rule 0 card sits, in a word for the list: the commander and the Background are named, the ninety-nine are not. */
-export const seatWord = (slot) => (slot === 'commander' ? 'Commander' : slot === 'background' ? 'Background' : '');
+/**
+ * Where a Rule 0 card sits, in a word for the list: the commander and the
+ * second commander are named, the ninety-nine are not. EDHREC cluster 550 —
+ * the second seat holds a Background or (`partner`) a partner.
+ */
+export const seatWord = (slot, partner = false) => (slot === 'commander' ? 'Commander' : slot === 'background' ? (partner ? 'Partner' : 'Background') : '');
 
 /**
  * Text onto the clipboard, as the app already does it

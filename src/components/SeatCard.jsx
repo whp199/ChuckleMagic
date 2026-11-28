@@ -1,4 +1,4 @@
-import {backgroundChoices,chooseBackground} from '../engine/commanderPermission';
+import {secondCommanderChoices,secondCommanderLabel,takesSecondCommander} from '../engine/commanderPermission';
 import { useState } from 'react';
 import {
   Library, Crown, AlertTriangle, RefreshCw, Bot, FlaskConical, Sparkles,
@@ -34,7 +34,10 @@ const DECK_LABEL = { player: 'Your deck' };
 // mid-interaction and restarts the progress bar's transition on every tick.
 export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderChange, onBackgroundChange }) {
   const commander = s.deck.find(c => c.name === s.commanderName);
-  const backgrounds = backgroundChoices(s.deck,commander);
+  // EDHREC cluster 550 — the second seat holds a Background or a partner,
+  // whichever the commander takes, and is labelled by what it holds.
+  const backgrounds = secondCommanderChoices(s.deck,commander);
+  const secondLabel = secondCommanderLabel(commander);
   const colors = s.status === 'ready' ? deckColorIdentity(s.deck) : [];
 
   return (
@@ -137,9 +140,9 @@ export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderC
                   : s.commanders.map(c => <option key={c.name} value={c.name}>{commanderLabel(c)}</option>)}
               </select>
             </label>
-            {chooseBackground(commander) && <label style={{display:'flex',flexDirection:'column',gap:5,marginTop:10,fontSize:'0.72rem',color:'var(--text-soft)'}}>
-              Background
-              <select aria-label={`${side} Background`} value={s.backgroundName || ''} onChange={e=>onBackgroundChange(e.target.value)}
+            {takesSecondCommander(commander) && <label style={{display:'flex',flexDirection:'column',gap:5,marginTop:10,fontSize:'0.72rem',color:'var(--text-soft)'}}>
+              {secondLabel}
+              <select aria-label={`${side} ${secondLabel}`} value={s.backgroundName || ''} onChange={e=>onBackgroundChange(e.target.value)}
                 style={{minWidth:0,width:'100%',background:'#0c0814',color:'var(--text-primary)',border:`1px solid ${accent}3d`,borderRadius:7,padding:'6px 8px',font:'inherit'}}>
                 <option value="">No second commander</option>
                 {backgrounds.map(card=><option key={card.name} value={card.name}>{card.name}</option>)}

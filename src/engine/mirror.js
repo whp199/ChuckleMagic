@@ -145,6 +145,9 @@ export const SIDE_VALUE_KEYS = new Set([
   // EDHREC cluster 61 — whom a creature attacked this turn (Port Razer);
   // cluster 144 — the players only (Angel of Destiny).
   'attackedSeatsThisTurn', 'attackedPlayersThisTurn',
+  // EDHREC cluster 550 — the players attacked in this declare attackers step
+  // (`attackedThisStep.attackedSeats`; Heavy Fog).
+  'attackedSeats',
   // EDHREC cluster 57 — the gift promise stamped on a cast spell.
   'giftPromised',
   // 0.8.4 S18 — which battlefield a phased-out permanent returns to; who won.

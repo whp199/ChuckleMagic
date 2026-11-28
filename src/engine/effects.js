@@ -10,6 +10,7 @@
 // spell DOES. Entries with `targetSpec` use the cast-time click-to-target flow.
 
 import { getStats } from '../services/rules';
+import { draftMemoryClause } from './deckLines';
 import { effectiveStats, computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { isFetchLand, isTrueFetch, fetchTargets } from './landEntry';
@@ -1891,6 +1892,9 @@ export const targetedReanimateSpell = (card) => {
 export const matchEffect = (card) => {
   if (!card) return null;
   if ((card.isTrigger || card.isAbility) && !card.originalCard) return null;
+  // EDHREC cluster 550 — a card whose text reads what a draft noted or chose
+  // (Regicide's "colors chosen as you drafted") is no entry's: nothing was noted.
+  if (String(card.rulesText || '').split('\n').some(line => draftMemoryClause(line, card))) return null;
   return EFFECT_REGISTRY.find(entry => entry.match(card)) || null;
 };
 

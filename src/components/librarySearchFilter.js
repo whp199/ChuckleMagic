@@ -58,6 +58,8 @@ const buildPrintedSelectableCheck = ({
       // 0.6.0 E8c-3 — "not named X" (Burning-Rune Demon). Checked before
       // `any`, which otherwise short-circuits every restriction.
       if (cardFilter.notName && name === String(cardFilter.notName).toLowerCase()) return false;
+      // EDHREC cluster 550 — the card of one name ("Partner with"'s search), as matchesSearchFilter reads it.
+      if (cardFilter.exactName && name !== String(cardFilter.exactName).toLowerCase()) return false;
       if(cardFilter.manaCosts&&!cardFilter.manaCosts.includes(String(card.manaCost||'').replace(/\s+/g,'').toUpperCase()))return false;
       if(cardFilter.mvExact!=null&&spellManaValue({...card,xValue:0})!==cardFilter.mvExact)return false;
       if (cardFilter.mvMax != null && (!Number.isFinite(cardFilter.mvMax) ||

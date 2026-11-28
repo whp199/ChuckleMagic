@@ -4,8 +4,8 @@ import {combatDeclarationProblem} from './declarationWindow';
 import { computeStatics, hasLostAllAbilities, castForbiddenBySource } from './statics';
 import { labelFor } from './seats';
 import { zoneKey, liveSeats, opponentsOf } from './seats';
-import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,DECLARE_BLOCKERS_CAST_TIMING} from './frenzyShape';
-import {normalizeStep,isCombatStep} from './phases';
+import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,DECLARE_BLOCKERS_CAST_TIMING,DECLARE_ATTACKERS_CAST_TIMING} from './frenzyShape';
+import {normalizeStep,isCombatStep,turnOrdinal} from './phases';
 import {printedFlashCost} from './flashCost';
 import {resolutionCastAllowed} from './resolutionCastPermission';
 import { cardColors } from './colors';
@@ -36,6 +36,15 @@ const castForbiddenReason=({name,controller,why,scope,self,mv,cardName,lands})=>
 // still in the game, checked as X is announced (CR 601.2b).
 const X_PLAYERS_CAP=/^X can['’]t be greater than the number of players in the game\.?$/i;
 export const xPlayersCapClause=card=>X_PLAYERS_CAP.test(String(card?.rulesText||'').trim());
+// EDHREC cluster 550 — has `side` been attacked this step: a creature attacking
+// that player, or a planeswalker that player controls (CR 506.3)? The record
+// the declaration keeps (attackers.js attackedThisStep) answers even when the
+// attacker has since left combat; a creature attacking now answers too.
+const beingAttacked=(state,side)=>(state?.attackedThisStep?.turn===turnOrdinal(state)&&state.attackedThisStep.ordinal===(state.combatOrdinal||1)&&
+ (state.attackedThisStep.attackedSeats||[]).includes(side))||liveSeats(state).some(seat=>(state[zoneKey(seat,'Battlefield')]||[]).some(c=>c?.attacking&&!c.phasedOut&&
+ // An attack on a permanent is on its controller only for a planeswalker: a
+ // battle's attacker carries its protector as `attackingPlayer`.
+ (c.attackingWalkerId?(state[zoneKey(side,'Battlefield')]||[]).some(p=>p.instanceId===c.attackingWalkerId&&/\bplaneswalker\b/i.test(p.typeLine||'')):c.attackingPlayer===side)));
 export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
  if(/\bland\b/i.test(card?.typeLine||''))return 'A land cannot be cast as a spell. Play it as a land instead.';
  if(card?.xChosen&&state&&String(card.rulesText||'').split('\n').some(line=>X_PLAYERS_CAP.test(line.trim()))&&Number(card.xValue)>liveSeats(state).length)
@@ -67,6 +76,14 @@ export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
  if(state?.currentPhase&&String(card?.rulesText||'').split('\n').some(line=>DECLARE_BLOCKERS_CAST_TIMING.test(line.trim()))&&
   (normalizeStep(state.currentPhase)!=='declareBlockers'||(side&&state.activePlayer===side)))
   return "Cast this spell only during the declare blockers step on an opponent's turn.";
+ // EDHREC cluster 550 — the declare attackers step, and (Harsh Justice,
+ // Heavy Fog) only while a creature attacks the caster or a planeswalker
+ // the caster controls in it.
+ const attackersOnly=String(card?.rulesText||'').split('\n').map(line=>line.trim().match(DECLARE_ATTACKERS_CAST_TIMING)).find(Boolean);
+ if(attackersOnly&&state?.currentPhase){
+  if(normalizeStep(state.currentPhase)!=='declareAttackers')return attackersOnly[1]?"Cast this spell only during the declare attackers step and only if you've been attacked this step.":'Cast this spell only during the declare attackers step.';
+  if(attackersOnly[1]&&!(side&&beingAttacked(state,side)))return "Cast this spell only if you've been attacked this step.";
+ }
  // EDHREC cluster 382 — Berserk: any step of the turn before its combat damage step.
  if(state?.currentPhase&&String(card?.rulesText||'').split('\n').some(line=>BEFORE_COMBAT_DAMAGE_TIMING.test(line.trim()))&&
   !['untap','upkeep','draw','main1','beginCombat','declareAttackers','declareBlockers'].includes(normalizeStep(state.currentPhase)))

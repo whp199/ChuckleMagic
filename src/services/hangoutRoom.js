@@ -88,7 +88,7 @@ import { BASIC_FOR, COLOR_ORDER, OFFER_KINDS, PACK_KINDS, ROLES, SOURCES } from 
 import { frontNameOf, isBasicLand } from './cardCatalogue';
 import { roleOf } from './cardQuery';
 import { seedFrom } from './packCollation';
-import { backgroundPair, chooseBackground } from '../engine/commanderPermission';
+import { commandPair, pairRefusal } from '../engine/commanderPermission';
 import {
   admitCard, deckMisfits, normalizeConstraint, normalizeConstraints, outsideFormat, outsideNotes, ruleZeroOn
 } from './hangoutConstraints';
@@ -726,19 +726,23 @@ const crown = (room, cardId, action, { source = 'player', override = false } = {
   const admit = admitCard(card, room, { source, override, as: 'commander', supportOf: supportFor(action) });
   if (!admit.ok) return { ok: false, room: refuse(room, admit, cardId) };
   const before = commanderOf(room);
+  // EDHREC cluster 550 — a card crowned from the second seat leaves it: the
+  // two swap, the old commander standing beside the new one when they pair
+  // (a partner's partner), and benched as before when they do not (a
+  // Background crowned under Rule 0).
+  const fromBeside = room.deck.backgroundId === card.id;
   let next = {
     ...room,
     // Crowned out of the ninety-nine, the card moves: that copy is not in the deck twice.
-    deck: { ...room.deck, commanderId: card.id, entries: lessOne(room, card) },
+    deck: { ...room.deck, commanderId: card.id, entries: lessOne(room, card), ...(fromBeside ? { backgroundId: null } : {}) },
     maybe: offBoard(room.maybe, [card.id])
   };
-  if (before) next = bench(next, [{ cardId: before.id, reason: `Led the deck before ${calledOf(card)}.` }]);
+  if (fromBeside && before && commandPair(card, before)) next = withDeck(next, { backgroundId: before.id });
+  else if (before) next = bench(next, [{ cardId: before.id, reason: `Led the deck before ${calledOf(card)}.` }]);
   const background = backgroundOf(next);
-  if (background && !backgroundPair(card, background)) {
-    next = strand(next, chooseBackground(card)
-      ? `${calledOf(background)} cannot stand beside ${calledOf(card)}.`
-      : `${calledOf(card)} does not choose a Background.`);
-  }
+  // EDHREC cluster 550 — the second seat holds a Background or a partner;
+  // either is stranded by a commander it does not pair with.
+  if (background && !commandPair(card, background)) next = strand(next, pairRefusal(card, background, calledOf));
   return { ok: true, room: sweep(except(next, card.id, admit.exception), action) };
 };
 
@@ -830,6 +834,9 @@ const clearSpread = (room) => (room.spread ? { ...room, spread: null } : room);
 
 const crownDeck = (room, action) => crown(room, action.cardId, action, { source: sourceOf(action), override: action.override === true }).room;
 
+// EDHREC cluster 550 — `backgroundId` and the deckBackground action keep
+// their names (saved nights hold them), but the second seat now holds either
+// kind of second commander: a Background or a partner (admitCard decides).
 const setBackground = (room, action) => {
   if (action.cardId === null || action.cardId === undefined || action.cardId === '') {
     // Sent away by the player: gone, not benched. Its colours go with it.

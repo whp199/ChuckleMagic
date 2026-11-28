@@ -59,7 +59,7 @@ import { frontNameOf, isBasicLand, isLand, priceOf } from './cardCatalogue';
 import { roleOf } from './cardQuery';
 import { getOpponent } from './opponents';
 import { COMMANDER_MARK } from './decklist';
-import { backgroundPair, canLeadDeck } from '../engine/commanderPermission';
+import { canLeadDeck, commandPair, isBackground, pairRefusal } from '../engine/commanderPermission';
 import {
   DECK_SIZE, admitCard, backgroundOf, commanderOf, copyLimit, deckCardsOf, deckCount, identityOf,
   normalizeConstraints, outsideFormat, ruleZeroCards, ruleZeroOn, spendOf, supportLevelOf, themeGoalOf
@@ -175,8 +175,8 @@ const LIGHT_RANK = Object.freeze({ ok: 0, unverified: 1, rule0: 2, bad: 3 });
 export const deckLegality = (room) => {
   const lights = { size: 'ok', singleton: 'ok', identity: 'ok', legality: 'ok' };
   const issues = [];
-  const flag = (light, state, code, text, cardIds = []) => {
-    issues.push({ code, light, text, cardIds });
+  const flag = (light, state, code, text, cardIds = [], more = {}) => {
+    issues.push({ code, light, text, cardIds, ...more });
     if (LIGHT_RANK[state] > LIGHT_RANK[lights[light]]) lights[light] = state;
   };
   const waived = ruleZeroOn(room);
@@ -227,8 +227,12 @@ export const deckLegality = (room) => {
   if (commander && !canLeadDeck(commander) && !waived) {
     flag('legality', 'bad', 'commander', `${calledOf(commander)} cannot lead a deck.`, [commander.id]);
   }
-  if (background && commander && !backgroundPair(commander, background)) {
-    flag('legality', 'bad', 'background', `${calledOf(background)} cannot stand beside ${calledOf(commander)} as its Background.`, [background.id]);
+  // EDHREC cluster 550 — the second seat holds a Background or a partner.
+  if (background && commander && !commandPair(commander, background)) {
+    flag('legality', 'bad', 'background', isBackground(background)
+      ? `${calledOf(background)} cannot stand beside ${calledOf(commander)} as its Background.`
+      // A partner that does not pair is sent away as a partner (the bench's fix says so).
+      : pairRefusal(commander, background, calledOf), [background.id], isBackground(background) ? {} : { partner: true });
   }
   const missing = seats.filter(seat => !seat.card);
   if (missing.length) {
@@ -242,7 +246,9 @@ export const deckLegality = (room) => {
   for (const one of waived ? ruleZeroCards(room) : []) {
     for (const note of one.notes) {
       flag('legality', 'rule0', 'rule0', `Rule 0: ${note.reason}`, [one.cardId]);
-      rule0.push({ cardId: one.cardId, name: calledOf(one.card), slot: one.slot, code: note.code, short: note.short, text: note.reason });
+      // EDHREC cluster 550 — a partner in the second seat is said to be one.
+      rule0.push({ cardId: one.cardId, name: calledOf(one.card), slot: one.slot, code: note.code, short: note.short, text: note.reason,
+        ...(one.slot === 'background' && one.card && !isBackground(one.card) ? { partner: true } : {}) });
     }
   }
   const unknown = [];
@@ -287,13 +293,13 @@ export const ruleZeroAsk = (room) => {
   // A commander can be outside the list AND not a card that may lead: one line, both reasons.
   const byCard = new Map();
   for (const one of legality.rule0) {
-    const held = byCard.get(one.cardId) || { name: one.name, slot: one.slot, texts: [] };
+    const held = byCard.get(one.cardId) || { name: one.name, slot: one.slot, partner: one.partner === true, texts: [] };
     held.texts.push(one.short);
     byCard.set(one.cardId, held);
   }
   const lines = [`Rule 0 ask — ${deckNameOf(room)}`];
-  for (const { name, slot, texts } of byCard.values()) {
-    lines.push(`${slot === 'commander' ? 'Commander: ' : slot === 'background' ? 'Background: ' : ''}${name} — ${texts.join('; ')}.`);
+  for (const { name, slot, partner, texts } of byCard.values()) {
+    lines.push(`${slot === 'commander' ? 'Commander: ' : slot === 'background' ? (partner ? 'Partner: ' : 'Background: ') : ''}${name} — ${texts.join('; ')}.`);
   }
   const clean = Object.entries(legality.lights).every(([light, state]) => state === 'ok' || (light === 'legality' && state === 'rule0'));
   lines.push(clean
@@ -516,7 +522,7 @@ const byName = ([a], [b]) => {
 
 /**
  * The deck as decklist text, exactly what the decklist importer reads: the
- * commander on line 1, a Background on line 2, then `N <front-face name>` for
+ * commander on line 1, a Background or a partner on line 2, then `N <front-face name>` for
  * everything else — spells A to Z, then lands A to Z. No headers, no set
  * codes; a two-faced or split card is its front name.
  *
@@ -527,8 +533,12 @@ const byName = ([a], [b]) => {
  */
 export const deckText = (room) => {
   const commander = commanderOf(room);
-  const lines = [commander, backgroundOf(room)].filter(Boolean).map(card => `1 ${calledOf(card)}`);
+  const second = backgroundOf(room);
+  const lines = [commander, second].filter(Boolean).map(card => `1 ${calledOf(card)}`);
   if (commander && !canLeadDeck(commander)) lines[0] = `${lines[0]} ${COMMANDER_MARK}`;
+  // EDHREC cluster 550 — a partner is a second commander the importer reads
+  // only when the list names both, so both carry the tag.
+  if (commander && second && !isBackground(second)) lines.forEach((line, at) => { if (at < 2 && !line.endsWith(COMMANDER_MARK)) lines[at] = `${line} ${COMMANDER_MARK}`; });
   const spells = new Map();
   const lands = new Map();
   for (const seat of deckCardsOf(room)) {

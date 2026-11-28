@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster549';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549'] });
+const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -124,6 +124,104 @@ try {
       [[['Grizzly Bears', 'ai'], ['Craw Wurm', 'ai'], ['Hill Giant', 'ai']], ['Island', 'Opt', 'Sol Ring'], ['Forest', 'Plains'], 1],
       "the three creature cards are the human's to control, AI's to own; the other three revealed go to AI's graveyard; Tasha goes from 7 to 1");
     console.log("PASS 549d: Tasha, Unholy Archmage — the human's −6 names AI, which reveals Island, Grizzly Bears, Sol Ring, Craw Wurm, Opt and Hill Giant; the three creatures enter under the human's control, still AI's cards, the other three go to AI's graveyard, AI's library is six shorter and Tasha goes from 7 to 1.");
+  }
+
+  // 550a — K-9, Mark I and The Tenth Doctor share the command zone: a
+  // Doctor's companion beside a Time Lord Doctor (CR 702.124m). The human
+  // casts each from its own command-zone control; each pays and counts its
+  // own tax, and both are commanders on the battlefield.
+  {
+    const entries = st => [st.playerCommandZone, ...(st.playerCommandZone.additional || [])].filter(e => e.commander);
+    const castCommander = async name => {
+      await t.cdp.evaluate(`const z=window.__chuckle.state.playerCommandZone,e=[z,...(z.additional||[])].find(e=>e.commander?.name===${JSON.stringify(name)});const b=document.getElementById('commander-'+e.commander.instanceId);if(!b||b.disabled)throw Error('commander control unavailable: '+${JSON.stringify(name)});b.click();`);
+      await t.cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.name===${JSON.stringify(name)});`, 8000, `${name} on the stack`);
+      await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name===${JSON.stringify(name)})`, `${name} resolves`);
+    };
+    await t.act('holdAi(true)');
+    await t.load({ commander: 'The Tenth Doctor', background: 'K-9, Mark I', hand: [], battlefield: [], mana: { U: 2, R: 1, C: 3 }, library: Array(9).fill('Plains') }, { phase: 'main1' });
+    s = await t.raw();
+    assert.deepEqual(entries(s).map(e => [e.commander.name, e.inZone, e.taxCount]), [['The Tenth Doctor', true, 0], ['K-9, Mark I', true, 0]], 'both wait in the command zone');
+    await castCommander('K-9, Mark I');
+    await castCommander('The Tenth Doctor');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => [c.name, !!c.isCommander]).sort(), entries(s).map(e => [e.commander.name, e.inZone, e.taxCount]),
+      ['W', 'U', 'B', 'R', 'G', 'C'].reduce((n, c) => n + (s.playerManaPool[c] || 0), 0)],
+    [[['K-9, Mark I', true], ['The Tenth Doctor', true]], [['The Tenth Doctor', false, 1], ['K-9, Mark I', false, 1]], 0], 'both are cast, each with its own tax, and both are commanders');
+    await shot('550-partners');
+    console.log('PASS 550a: K-9, Mark I and The Tenth Doctor — a Doctor\'s companion beside a Time Lord Doctor — share the command zone; the human casts each from its own control, each counts its own tax, and both are commanders on the battlefield.');
+  }
+
+  // 550b — Pippin, Warden of Isengard's "Partner with Merry" trigger: the
+  // human casts Pippin, aims the trigger at themself, and searches their
+  // library — only Merry, Warden of Isengard may be taken — then shuffles.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Pippin, Warden of Isengard'], battlefield: [], mana: { B: 1, G: 1 }, library: ['Grizzly Bears', 'Merry, Warden of Isengard', 'Craw Wurm', 'Plains', 'Plains'] }, { phase: 'main1' });
+    await t.act("cast('Pippin, Warden of Isengard')");
+    await t.progress(`p?.kind==='zoneTarget'`, '550b: the target player');
+    const p = await t.prompt();
+    assert.deepEqual([p.card, p.candidates], ['Pippin, Warden of Isengard', ['PLAYER', 'AI', 'AI2', 'AI3']], 'any player may be its target');
+    await t.act("zoneTarget('PLAYER','player')");
+    await t.progress(`p?.kind==='librarySearch'||!!s.isSearchingLibrary`, '550b: the search');
+    // "may": the search is offered first, and taken.
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /You may search your library\./, 'the search is a "may"');
+    await t.cdp.until("const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>/^Search library$/.test(b.textContent.trim()));if(b){b.click();return true;}return false;", 5000, 'Search library');
+    await t.cdp.until('return document.querySelectorAll("[data-search-card]").length>0;', 15000, 'the search cards');
+    // A click on a card the search cannot take takes nothing.
+    await t.cdp.evaluate(`document.querySelector('[data-search-card="Craw Wurm"]')?.click();return true;`);
+    await t.cdp.evaluate(`const c=document.querySelector('[data-search-card="Merry, Warden of Isengard"]');if(!c)throw Error('Merry unavailable');c.click();`);
+    await t.cdp.until("const b=[...document.querySelectorAll('button')].find(b=>/^Confirm Selection/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return true;}return false;", 5000, 'the confirm');
+    await t.progress(`!s.stack.length&&!p&&!s.isSearchingLibrary&&s.playerHand.some(c=>c.name==='Merry, Warden of Isengard')`, '550b: Merry to hand');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.map(c => c.name), s.playerBattlefield.map(c => c.name), s.playerLibrary.map(c => c.name).sort()],
+      [['Merry, Warden of Isengard'], ['Pippin, Warden of Isengard'], ['Craw Wurm', 'Grizzly Bears', 'Plains', 'Plains']], 'Merry, and only Merry, is put into the hand');
+    console.log('PASS 550b: Pippin, Warden of Isengard — the human aims its Partner with trigger at themself and searches their library: the Craw Wurm cannot be taken, Merry, Warden of Isengard goes to their hand, and the library is shuffled.');
+  }
+
+  // 550c — Price of Fame costs {2} less aimed at a legendary creature: the
+  // human, with {B} and one more, casts it at AI's Isamaru, Hound of Konda
+  // (CR 601.2f — the price is set once the target is) and destroys it; the
+  // Craw Wurm beside it was not affordable.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Price of Fame'], battlefield: [], mana: { B: 1, C: 1 }, library: Array(9).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Craw Wurm', 'Isamaru, Hound of Konda'] } });
+    await t.act("cast('Price of Fame')");
+    await t.aimAt('Isamaru, Hound of Konda', 'ai');
+    // Surveil 2 asks the human what to bin; whatever the prompt, the price was paid as the cast was.
+    await t.progress(`(!s.stack.length&&s.playerGraveyard.some(c=>c.name==='Price of Fame'))||(!!p&&p.kind!=='targeting')`, '550c: Price of Fame resolves');
+    // Surveil 2: nothing to the graveyard, and the two Plains back on top in the order offered.
+    for (let i = 0; i < 4; i++) {
+      const q = await t.prompt();
+      if (q?.kind !== 'resolutionChoice' || q.sourceCardName !== 'Price of Fame') break;
+      await t.cdp.evaluate(`const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice(q.min>0?q.cards.map(c=>c.instanceId):[]);return true;`);
+      await t.sleep(300);
+    }
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Price of Fame')`, '550c: the surveil');
+    s = await t.raw();
+    t.noFallback(s);
+    assert.deepEqual([s.aiGraveyard.map(c => c.name), s.aiBattlefield.map(c => c.name), ['W', 'U', 'B', 'R', 'G', 'C'].reduce((n, c) => n + (s.playerManaPool[c] || 0), 0)],
+      [['Isamaru, Hound of Konda'], ['Craw Wurm'], 0], 'Isamaru is destroyed for {1}{B}');
+    console.log('PASS 550c: Price of Fame — the human with {B} and one more aims it at AI\'s Isamaru, Hound of Konda, pays {1}{B} (two less for a legendary target) and destroys it; the Craw Wurm stays.');
+  }
+
+  // 550d — Heavy Fog: cast only in the declare attackers step, and only by a
+  // player who has been attacked in it. AI attacks the human with a Craw
+  // Wurm; in that step the human casts it, and the Wurm deals no damage.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Heavy Fog'], battlefield: [], mana: { G: 1, C: 1 }, library: Array(9).fill('Plains') },
+      { phase: 'declareAttackers', activePlayer: 'ai', priority: 'player', ai: { ...t.base.ai, battlefield: [{ name: 'Craw Wurm', attacking: 'player' }] } });
+    s = await t.raw();
+    assert.deepEqual([s.currentPhase, s.aiBattlefield[0].attackingPlayer], ['declareAttackers', 'player'], 'the Wurm attacks the human');
+    await t.act("cast('Heavy Fog')");
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Heavy Fog')`, '550d: Heavy Fog resolves');
+    // On through combat: no blocks, and the human passes each window.
+    await t.act('holdAi(false)');
+    await t.cdp.until(`const s=window.__chuckle.state,d=window.__chuckle.do;if(['endCombat','main2','end','cleanup'].includes(s.currentPhase)||s.activePlayer!=='ai')return true;if(s.currentPhase==='declareBlockers'&&!s.blocksDeclaredBy?.player){d.confirmBlocks();return false;}if(s.priorityPlayer==='player'&&!d.prompt())d.pass();return false;`, 45000, '550d: past combat damage');
+    s = await t.raw(); t.noFallback(s);
+    assert.equal(s.playerLife, 40, 'the Wurm deals no damage');
+    console.log('PASS 550d: Heavy Fog — AI attacks the human with a Craw Wurm; in the declare attackers step the human casts Heavy Fog, and the Wurm deals no damage.');
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

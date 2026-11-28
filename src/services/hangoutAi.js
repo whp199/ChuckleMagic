@@ -87,6 +87,7 @@ import {
 import { tasteLine, tasteOf } from './hangoutTaste';
 import { SPREAD_LIMITS, cardLine, describeAsk, normalizeAsk, runReadTool } from './hangoutTools';
 import { getOpponent } from './opponents';
+import { isBackground } from '../engine/commanderPermission';
 import { personaPromptOf } from './personas';
 import { playerProfilePrompt, withPlayerProfile } from './preferences';
 
@@ -446,7 +447,7 @@ const deckOf = (room, { stats, skeleton, supportOf }) => {
   return [
     `THE DECK${name ? ` — "${name}"` : ''} — ${count} of ${DECK_SIZE} cards`,
     commander
-      ? `Commander: ${[commander.name, oneLine(commander.manaCost)].filter(Boolean).join(' ')}${background ? `, with the Background ${background.name}` : ''} — colour identity ${identitySaid(identity || [])}.`
+      ? `Commander: ${[commander.name, oneLine(commander.manaCost)].filter(Boolean).join(' ')}${background ? `, with the ${isBackground(background) ? 'Background' : 'partner'} ${background.name}` : ''} — colour identity ${identitySaid(identity || [])}.`
       : 'No commander yet: every colour is still open.',
     ...(rows.length ? [`Rows, have/want: ${rows.map(row => `${row.label} ${row.have}/${row.want}`).join(' · ')}`] : []),
     ...(short ? [`Furthest short: ${short.label} (${short.want - short.have} to go).`] : []),

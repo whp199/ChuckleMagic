@@ -74,7 +74,7 @@ import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCa
 import { loyaltyXAtom, aiLoyaltyX } from '../engine/loyaltyX';
 import { isLifeLocked } from '../engine/playerProtection';
 import { normalizeStep, COMBAT_STEPS } from '../engine/phases';
-import { respondableOptions } from '../engine/priority';
+import { respondableOptions, seatCanPay } from '../engine/priority';
 import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
@@ -87,7 +87,17 @@ import { aiPolicyTargetsFor, aiSingleTargetFor, playersEachPicks, aiFightPair } 
 import { protectionAim } from '../engine/shieldAim';
 // EDHREC — the fight spell and the target-power sweep policies (engine/fight.js).
 import { aiFightSpellTargets, aiPowerSweepTarget } from '../engine/fight';
+// EDHREC cluster 550 — a discount for what the spell targets (Price of Fame).
+import { targetDiscountOf } from '../engine/targetDiscount';
 import { imprintedCards } from '../engine/imprintHand';
+
+// EDHREC cluster 550 (review) — a spell whose cost falls for what it targets
+// is priced from the target the seat settled on (CR 601.2f) before it is
+// proposed: true when the seat can pay that price, or the spell has no such
+// discount.
+const hasTargetDiscount = card => String(card?.rulesText || '').split('\n').some(line => targetDiscountOf(line));
+const aimPayable = (gameState, card, ids) => !hasTargetDiscount(card) ||
+  seatCanPay(gameState, 'ai', effectiveCost(card, parseManaCost(card.manaCost), gameState, 'ai', { targetCardIds: ids, targetCardId: ids[0] }), card);
 import { aiGraveyardAuraTarget } from '../engine/reanimationAura';
 import { sequencedSpellTargetSpecs, targetPowerSweepShape, fightSpellShape } from '../engine/abilities';
 import {damagedPlayerWipeTargets} from '../engine/combatHistory';
@@ -419,7 +429,7 @@ const ATTACK_TOKEN = Object.freeze({ player: 'Player' });
 const DETRIMENTAL_AURA =
   /gain(?:s)? control|you control enchanted|can't attack|can't block|doesn't untap|loses all abilities|enchanted creature gets -|is a .{0,24}\bland\b/i;
 
-const bestAuraHost = (gameState, aura) => {
+const bestAuraHost = (gameState, aura, affordable = () => true) => {
   const detrimental = DETRIMENTAL_AURA.test(aura.rulesText || '');
   const own = (gameState.aiBattlefield || []).map(card => ({ card, seat: 'ai' }));
   const theirs = opponentsOf(gameState, 'ai').flatMap(s =>
@@ -438,7 +448,7 @@ const bestAuraHost = (gameState, aura) => {
   for (const side of order) {
     const legal = side.filter(({ card, seat }) =>
       !card.phasedOut && canEnchant(aura, card, statics, { state: gameState, auraController: 'ai', hostController: seat }) &&
-      canTarget(aura, 'ai', card, seat, statics, 'spell'));
+      canTarget(aura, 'ai', card, seat, statics, 'spell') && affordable(card));
     if (legal.length === 0) continue;
     // Biggest first, whichever direction: the best thing to buff and the best
     // thing to neutralise are the same creature.
@@ -1297,7 +1307,24 @@ export const aiBloodrushPlan = (state) => {
   return null;
 };
 
-export const generateDummyActions = (gameState, { resolutionCardId = null } = {}) => {
+// EDHREC cluster 550 (review) — the last word on a discount keyed to the
+// target, whichever path aimed the cast: one that costs more at the target it
+// names than the seat planned for, and that the seat cannot pay there, is not
+// proposed (the executor prices it from that target and would refuse it).
+const castPricedFromAim = (gameState, action) => {
+  if (action?.type !== 'CAST_SPELL') return true;
+  const card = ['Hand', 'Graveyard', 'Exile'].flatMap(zone => gameState?.[zoneKey('ai', zone)] || []).find(c => c.instanceId === action.cardId);
+  if (!card || !hasTargetDiscount(card)) return true;
+  const printed = parseManaCost(card.manaCost);
+  const aimed = effectiveCost(card, printed, gameState, 'ai', action), planned = effectiveCost(card, printed, gameState, 'ai', null);
+  return (aimed.generic || 0) <= (planned.generic || 0) || seatCanPay(gameState, 'ai', aimed, card);
+};
+const pricedFromAims = (gameState, plan) => (!Array.isArray(plan?.actions) || plan.actions.every(action => castPricedFromAim(gameState, action)) ? plan
+  : { ...plan, actions: plan.actions.filter(action => castPricedFromAim(gameState, action)) });
+
+export const generateDummyActions = (gameState, options) => pricedFromAims(gameState, planDummyActions(gameState, options));
+
+const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
   const {
     aiHand = [], aiBattlefield = [],
     aiCommandZone, currentPhase, activePlayer, turnNumber = 1,
@@ -1601,8 +1628,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       const replicateMax=replicateTapCost(card)?Math.min(replicateIds.length,Math.max(0,
         replicateSpec?.zone==='graveyard'?zoneTargetCandidates(castState,replicateSpec,'ai').length-1:replicateIds.length)):0;
       const replicatePlans=replicateTapCost(card)?Array.from({length:replicateMax+1},(_,i)=>({tapIds:replicateIds.slice(0,replicateMax-i)})):[{}];
+      const aimedDiscount = hasTargetDiscount(card);
+      // A target the planned payment cannot meet once the discount is priced from it.
+      const payableAt = ids => !aimedDiscount || !!planPayment({}, ids).payment?.ok;
       const planPayment = (modeSelection = {}, targetIds = []) => {
-        const plannedCost = striveCost(card) ? castCostUnderPermission(card,gameState,'ai',effectiveCost(card,
+        // EDHREC cluster 550 — and a discount keyed to the target, priced from the targets planned.
+        const plannedCost = striveCost(card) || (targetIds.length && aimedDiscount) ? castCostUnderPermission(card,gameState,'ai',effectiveCost(card,
           addStriveCost(card,parseManaCost(resolutionCardId ? (gameState.pendingResolutionCast?.ownCost ? card.manaCost : gameState.pendingResolutionCast?.alternativeCost || '') : card.castPermission?.free ? '' : card.manaCost),targetIds),gameState,'ai',
           // EDHREC cluster 518 — the planned targets, so a discount for targeting a creature is seen.
           targetIds.length?{targetCardIds:targetIds}:null)) : cost;
@@ -1752,7 +1783,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         if (sequencedSpellTargetSpecs(card)) {
           // EDHREC cluster 320 — Primal Might's pump is the X it is cast for.
           const fightIds = aiFightSpellTargets(gameState, 'ai', { ...card, xValue });
-          if (!fightIds) continue;
+          if (!fightIds || !payableAt(fightIds)) continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:fightIds,targetCardId:fightIds[0],...(xValue ? { xValue } : {}),...castChoices});
           thoughts.push(`Casting ${card.name} to fight.`);
           break;
@@ -2026,12 +2057,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         if (isAura(card) && enchantScope(card) === 'graveyard') {
           const target = aiGraveyardAuraTarget(gameState);
           if (!target) { thoughts.push(`Holding ${card.name} — no creature card in a graveyard.`); continue; }
+          // EDHREC cluster 550 (review) — and its price, should it fall for what it targets.
+          if (!payableAt([target.instanceId])) continue;
           actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: target.instanceId, ...castChoices });
           thoughts.push(`Casting ${card.name} on ${target.name} in a graveyard.`);
           break;
         }
         if (isAura(card) && enchantScope(card) !== 'player') {
-          const host = bestAuraHost(gameState, card);
+          // EDHREC cluster 550 (review) — a host the seat can pay for (Swampsnare Trap's discount for a flier).
+          const host = bestAuraHost(gameState, card, c => payableAt([c.instanceId]));
           if (!host) {
             // HOLD it. Casting anyway and letting it enter unattached is the
             // bug this fixes, with a target picker bolted on.
@@ -2087,6 +2121,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
               (polarity===POLARITY.HARM?c.owner!=='ai':polarity===POLARITY.GIFT?c.owner==='ai':true))
             // EDHREC cluster 137 — a sized pump goes on a creature that attacks.
             .filter(c=>!sizedPump||isShrink(sizedPump)||attackReadyCard(gameState,c))
+            // EDHREC cluster 550 — only a target the seat can pay for, its discount priced from it.
+            .filter(c=>payableAt([c.instanceId]))
             .sort((a,b)=>effectiveStats(gameState,b).power-effectiveStats(gameState,a).power||(b.cmc||0)-(a.cmc||0))[0];
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
@@ -2106,7 +2142,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
         } else if (compiledSpellTargetSpec(card)?.zone==='graveyard') {
-          const target=zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai')[0];
+          // EDHREC cluster 550 (review) — the first the seat can pay for, should the spell's price fall for what it targets.
+          const target=zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai').find(c=>payableAt([c.instanceId]));
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
         } else if (compiledSpellTargetSpec(card)?.extraTurn) {
@@ -2454,7 +2491,9 @@ const responseCastChoices = (state, card) => {
   return null;
 };
 
-export const generateDummyResponse = (gameState) => {
+export const generateDummyResponse = (gameState) => pricedFromAims(gameState, planDummyResponse(gameState));
+
+const planDummyResponse = (gameState) => {
   const pass = (why) => ({ thoughtProcess: why, dialogue: '', actions: [] });
   if (!gameState) return pass('No state.');
 
@@ -2601,6 +2640,8 @@ export const generateDummyResponse = (gameState) => {
       // EDHREC cluster 120 — a pitched counter (Force of Will) costs two
       // cards, so it answers only a spell worth three mana or more.
       if (option.pitched ? spellManaValue({ ...(top.card || {}), xValue: top.card?.xValue || 0 }) < 3 : responseCastChoices(gameState, option.card) === null) continue;
+      // EDHREC cluster 550 (review) — Mystical Dispute, Out of Air: priced from the spell it counters.
+      if (!option.pitched && !aimPayable(gameState, option.card, [top.instanceId])) continue;
       const modal = soleModalClause(option.card);
       if (modal) {
         const mode = (modalTargetSpecs(option.card) || []).findIndex(spec => spec?.counterFilter &&
@@ -2727,7 +2768,9 @@ export const generateDummyResponse = (gameState) => {
       // take is no target (the validator refused that cast on every pass).
       const filterSpec = soleModalClause(removal.card) ? null : compiledSpellTargetSpec(removal.card);
       const fits = c => !filterSpec?.legal || (filterSpec.zone && filterSpec.zone !== 'battlefield') || filterSpec.legal(c, respStatics, gameState);
-      const aimable = attackers.find(a => canTarget(removal.card, 'ai', a.card, a.seat, respStatics) && fits(a.card))?.card;
+      // EDHREC cluster 550 — and one the seat can pay for once a discount
+      // keyed to the target is priced from it (Price of Fame, Luminous Rebuke).
+      const aimable = attackers.find(a => canTarget(removal.card, 'ai', a.card, a.seat, respStatics) && fits(a.card) && aimPayable(gameState, removal.card, [a.card.instanceId]))?.card;
       const modal = soleModalClause(removal.card);
       if (!aimable) return pass('Holding my instants for a better moment.');
       if (modal) {

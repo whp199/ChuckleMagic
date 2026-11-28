@@ -452,7 +452,7 @@ const KEYWORDS = new Set([
   'protection', 'ward', 'prowess', 'convoke', 'delve', 'cascade', 'storm', 'split second',
   // Annihilator is scored by its actual triggered-ability resolver below.
   'persist', 'undying', 'exalted', 'battle cry', 'melee',
-  'partner', 'myriad', 'horsemanship', 'banding', 'changeling', 'devoid',
+  'myriad', 'horsemanship', 'banding', 'changeling', 'devoid',
   // EDHREC cluster 473 — compleated: the walker's entering loyalty (engine/planeswalkers.js).
   'compleated',
   // 0.8.0 S9 — basic landwalk: enforced at block time by services/combat.js
@@ -483,7 +483,21 @@ const KEYWORDS = new Set([
 // quality targeting.js enforces (MIRRORS engine/hexproofFrom.js QUALITY; edit
 // both); any other "hexproof from" stays unread.
 const HEXPROOF_FROM_READ = /\bhexproof from (?:activated and triggered abilities|each color|activated abilities|triggered abilities|monocolored|multicolored|colorless|white|blue|black|red|green|instants|sorceries|artifacts|creatures|enchantments|planeswalkers)\b/gi;
+// EDHREC cluster 550 — a partner ability ("Partner", "Partner—Friends
+// forever", "Doctor's companion") is a pairing the seats really make: two
+// such commanders are seated, cast and played from the command zone
+// (engine/commanderPermission.js commandPair, services/gameEngine.js). It
+// is credited by that fact, read by the engine's own reader once it is
+// loaded. "Partner with <name>" is not: it is also a trigger, which the row
+// chain measures like any other.
+// A companion's condition and a draft-only line never apply at this table
+// (engine/deckLines.js): no sideboard, no draft. Credited as the inert lines
+// they are; a line that reads what a draft noted is not one of them.
+let partnerLine = () => false;
+let inertDeckLine = () => null;
+const pairingLine = (text) => partnerLine(text);
 const isKeywordLine = (text) => {
+  if (pairingLine(text) || inertDeckLine(text)) return true;
   text = String(text || '').replace(HEXPROOF_FROM_READ, 'hexproof');
   if (/\bhexproof from\b/i.test(text)) return false;
   // EDHREC cluster 184 — "Protection from white and from black" (Animar):
@@ -1350,6 +1364,8 @@ const classifyFaceAbilitiesAs = (card, engine) => {
       const read = engine.targeting?.protectionFrom?.(clauseCard(a)) || [];
       return types.every(type => read.includes(`creature type:${type}`)) ? { text, served: true, by: 'keywords' } : { text, served: false, by: null };
     }
+    if (pairingLine(a.raw)) return { text, served: true, by: 'partner' };
+    if (inertDeckLine(a.raw)) return { text, served: true, by: inertDeckLine(a.raw) };
     if (isKeywordLine(a.raw)) return { text, served: true, by: 'keywords' };
     // EDHREC cluster 241 — a control Aura's static, applied by the SBA sweep.
     if (engine.controlAuras?.isControlAuraLine?.(a.raw)) return { text, served: true, by: 'controlAura' };
@@ -2125,6 +2141,10 @@ const main = async () => {
   }
 
   const engine = await loadEngine();
+  { const ability = engine.commanderPermission?.partnerAbility;
+    if (ability) partnerLine = (text) => !/\n/.test(String(text || '')) && ['partner', 'group', 'companion'].includes(ability({ rulesText: String(text || '') })?.kind); }
+  { const lines = engine.deckLines;
+    if (lines) inertDeckLine = (text) => /\n/.test(String(text || '')) ? null : lines.companionLine(text) ? 'companion' : lines.draftOnlyLine(text) ? 'draft' : null; }
 
   if (inspect) {
     const { found, missing } = await fetchCards([inspect]);

@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.97.0: cluster 550 — Partners, companions and
+the draft (2026-11-28).** [The milestone](milestones/edhrec-partners-550.md):
+One hundred sixty-five cards now share the command zone as partners and a
+Doctor's companion, search for and reveal the partner they name, cost less for
+the target they are given, wait for the declare attackers step they are cast
+in, and leave a companion's condition and a draft's instructions unapplied, as
+their rules say. Top 3,000 5,740 → 5,741 served rows (2,902 executable,
+unchanged); top 5,000 4,642 → 4,644 and 9,439 → 9,448. 21,920 passing tests
+plus one expected failure across 1,145 files; the browser drive and a
+four-seat Practice game (139 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions.
+
 **Development checkpoint after 0.97.0: cluster 549 — Watches until your next
 turn, and an opponent's cards (2026-11-28).**
 [The milestone](milestones/edhrec-tasha-549.md): Fourteen cards, Tasha, Unholy

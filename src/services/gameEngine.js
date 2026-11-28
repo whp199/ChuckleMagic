@@ -1,7 +1,7 @@
 import {drawLimitSources} from '../engine/drawLimits';
 import {offerFirstDraw} from '../engine/drawReveals';
 import { activeDrawReplacements, emptyLibraryDrawRequest, dredgeOptions, dredgeDrawRequest, drawStealerFor } from '../engine/drawReplacements';
-import {backgroundPair} from '../engine/commanderPermission';
+import {commandPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
 import { manaRetentionFor } from '../engine/manaRetention';
 import {attemptUntap,collectUntapTriggers,noteUntapStepUntaps} from '../engine/untap';
@@ -213,8 +213,11 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
   // sequence are consumed identically).
   const minted = seatList.map(entry => {
     const commanders = entry.commanders || (entry.commander ? [entry.commander] : []);
-    if (!Array.isArray(commanders) || commanders.length > 2 || commanders.length === 2 && !backgroundPair(commanders[0], commanders[1])) {
-      throw new Error('Choose a Background requires a commander with that ability and a legendary Background enchantment.');
+    if (!Array.isArray(commanders) || commanders.length > 2 || commanders.length === 2 && !commandPair(commanders[0], commanders[1])) {
+      // EDHREC cluster 550 — two commanders are a commander and its
+      // Background or two partners (CR 702.124); each has its own entry,
+      // commander tax and commander damage below.
+      throw new Error('Two commanders must pair: Choose a Background requires a commander with that ability and a legendary Background enchantment; partners must share a partner ability.');
     }
     const commander = commanders[0] || null;
     const library = shuffle(prepareLibrary(entry.deck, entry.id, commanders));
@@ -972,6 +975,8 @@ export const progressPhase = (state) => {
     delete updatedState.attackedCreatureRefsThisTurn;
     // EDHREC cluster 547 — and the combat's own list of attackers (Kytheon, Hero of Akros).
     delete updatedState.attackedThisCombat;
+    // EDHREC cluster 550 (review) — and who was attacked in its declare attackers step.
+    delete updatedState.attackedThisStep;
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)
     updatedState.extraEndSteps = 0;
@@ -1128,6 +1133,8 @@ export const progressPhase = (state) => {
     updatedState.blockTriggersFired = false;
     updatedState.pendingCombatDamage = null;
     updatedState.attackersDeclared = false;
+    // EDHREC cluster 550 (review) — a new combat: nobody has been attacked in it yet.
+    if (updatedState.attackedThisStep) updatedState.attackedThisStep = null;
     // 0.8.0 S2 — the defending AI seat's blocks are asked for once per combat.
     updatedState.blocksDeclared = false;
     // 2A — and the per-defender record (§6.3 of the plan; 2C/4A write it) is

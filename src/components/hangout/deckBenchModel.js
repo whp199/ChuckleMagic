@@ -37,7 +37,7 @@ import {
   CONSTRAINT_KINDS, DECK_SIZE, admitCard, backgroundOf, commanderOf, copyLimit, deckCardsOf, normalizeConstraints, outsideNotes, ruleZeroOn,
   supportLevelOf
 } from '../../services/hangoutConstraints';
-import { backgroundPair, chooseBackground } from '../../engine/commanderPermission';
+import { commandPair, takesSecondCommander } from '../../engine/commanderPermission';
 import { formatUsd, supportMark } from './cardFace';
 
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -274,6 +274,8 @@ const fixFor = (issue, count) => {
   if (issue.code === 'size') return count > FULL_DECK ? FIXES.over : FIXES.short;
   if (issue.code === 'commander' && issue.light === 'legality') return 'Crown a card that can lead a deck — or, if your table allows it, switch on Rule 0.';
   if (issue.code === 'identity' && issue.light === 'identity' && !listOf(issue.cardIds).length) return '';
+  // EDHREC cluster 550 — the second seat may hold a partner, and is named by what it holds.
+  if (issue.code === 'background' && issue.partner === true) return 'Send the partner away, or choose another.';
   return FIXES[issue.code] || '';
 };
 
@@ -444,10 +446,11 @@ export const maybeRows = (room) => listOf(room?.maybe)
  */
 export const backgroundChoices = (room) => {
   const commander = commanderOf(room);
-  if (!commander || !chooseBackground(commander) || backgroundOf(room)) return null;
+  // EDHREC cluster 550 — or a partner's: the same place holds either kind.
+  if (!commander || !takesSecondCommander(commander) || backgroundOf(room)) return null;
   const seen = new Set();
   return Object.values(room?.cards || {}).filter(card => {
-    if (!card || !backgroundPair(commander, card)) return false;
+    if (!card || !commandPair(commander, card)) return false;
     const key = card.oracleId || card.id;
     if (seen.has(key)) return false;
     seen.add(key);

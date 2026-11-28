@@ -87,7 +87,7 @@ import {
   buildSearchQuery, identityClause, matchesTheme, matchesTribe, sanitizeQueryText, themeByKey, tribeWord
 } from './cardQuery';
 import { mulberry32, seedFrom } from './packCollation';
-import { backgroundPair, canLeadDeck, chooseBackground, isBackground } from '../engine/commanderPermission';
+import { backgroundPair, canLeadDeck, chooseBackground, commandPair, isBackground, pairRefusal, partnerAbility, takesSecondCommander } from '../engine/commanderPermission';
 
 // ─── Small readers ──────────────────────────────────────────────────────────
 
@@ -167,7 +167,7 @@ const qtyOf = (entry) => (Number.isFinite(entry?.qty) ? Math.max(0, Math.floor(e
 /** The deck's commander as a card, or null before one is crowned. */
 export const commanderOf = (room) => cardAt(room, room?.deck?.commanderId);
 
-/** The Background beside the commander as a card, or null. */
+/** The second commander — a Background or a partner (cluster 550) — as a card, or null. */
 export const backgroundOf = (room) => cardAt(room, room?.deck?.backgroundId);
 
 /**
@@ -836,6 +836,9 @@ const identityRefusal = (card, room, identity) => {
   };
 };
 
+// What the second seat is to the card in it: a Background, or a partner.
+const secondSeatWords = (card) => (card && !isBackground(card) && canLeadDeck(card) ? 'standing beside the commander' : 'the deck\'s Background');
+
 const commandRefusal = (card, room, slot, waived) => {
   const name = calledOf(card);
   if (slot === 'commander') {
@@ -857,7 +860,16 @@ const commandRefusal = (card, room, slot, waived) => {
       ...(mayLeadByLeave(card) ? { waivable: true } : {})
     };
   }
+  // EDHREC cluster 550 — the 'background' slot (and the room's
+  // `backgroundId`, kept by name for the saved nights) holds the second
+  // commander of either kind: a Background, or a partner (CR 702.124). A
+  // card that is no partner, beside a commander that takes none, is
+  // answered as it always was.
   const commander = commanderOf(room);
+  if (!isBackground(card) && (partnerAbility(card) || takesSecondCommander(commander) && !chooseBackground(commander))) {
+    if (!commander) return { code: 'not-a-background', reason: `${name} needs a commander to stand beside, and none is crowned yet.` };
+    return commandPair(commander, card) ? null : { code: 'not-a-background', reason: pairRefusal(commander, card, calledOf) };
+  }
   if (!isBackground(card)) return { code: 'not-a-background', reason: `${name} is not a Background.` };
   if (!commander) return { code: 'not-a-background', reason: `${name} needs a commander to stand beside, and none is crowned yet.` };
   if (!chooseBackground(commander)) {
@@ -900,7 +912,7 @@ const formatRefusal = (card, room, slot, waived = false) => {
     const limit = copyLimit(card);
     if (have >= limit) {
       const seat = same.find(one => one.slot !== 'main');
-      if (seat) return { code: 'singleton', reason: `${name} is already ${seat.slot === 'commander' ? 'leading the deck' : 'the deck\'s Background'}.` };
+      if (seat) return { code: 'singleton', reason: `${name} is already ${seat.slot === 'commander' ? 'leading the deck' : secondSeatWords(seat.card)}.` };
       return {
         code: 'singleton',
         reason: limit === 1
@@ -909,7 +921,7 @@ const formatRefusal = (card, room, slot, waived = false) => {
       };
     }
   } else if (same.some(seat => seat.slot === slot)) {
-    return { code: 'singleton', reason: `${name} is already ${slot === 'commander' ? 'leading the deck' : 'the deck\'s Background'}.` };
+    return { code: 'singleton', reason: `${name} is already ${slot === 'commander' ? 'leading the deck' : secondSeatWords(card)}.` };
   }
 
   const count = held.reduce((n, seat) => n + seat.qty, 0);

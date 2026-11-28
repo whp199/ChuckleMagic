@@ -90,7 +90,7 @@ import {hasConvoke} from './convoke';
 import {hasImprovise} from './improvise';
 import {hasDelve} from './delve';
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
-import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,DECLARE_BLOCKERS_CAST_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
+import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,DECLARE_BLOCKERS_CAST_TIMING,DECLARE_ATTACKERS_CAST_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
 import {sharedExilePlayable} from './sharedExile';
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE,replicateManaLine,replicateManaCost} from './replicate';
 import {championTypesOf} from './championShape';
@@ -155,7 +155,8 @@ export {conditionalGraveyardCastOf} from './graveyardCasting';
 import {imprintCharacteristics,imprintHandKey} from './imprint';
 import {cardColors} from './colors';
 import {linkedCastCard} from './linkedCastExile';
-import {printedCommanderPermission,chooseBackground} from './commanderPermission';
+import {printedCommanderPermission,chooseBackground,partnerAbility} from './commanderPermission';
+import {draftMemoryClause} from './deckLines';
 import {equippedAbilityCopyOf,activationCopyOf,hasOpposingEntryCopy} from './stackCopies';
 import { splitSpentRider, restrictedUncounterableRider } from './spentMana';
 import {sacrificeRollShape} from './sacrificeRollShape';
@@ -8518,6 +8519,8 @@ export const matchesSearchFilter = (card, filter, statics=null) => {
   if (filter?.powerMin != null && printedStat(card?.power) < filter.powerMin) return false;
   if (filter?.toughnessMax != null && printedStat(card?.toughness) > filter.toughnessMax) return false;
   if (filter?.toughnessMin != null && printedStat(card?.toughness) < filter.toughnessMin) return false;
+  // EDHREC cluster 550 — the card of one name ("Partner with <name>"'s search).
+  if (filter?.exactName && String(card?.name || '').toLowerCase() !== String(filter.exactName).toLowerCase()) return false;
   if (!filter || filter.any) return true;
   const typeLine = effectiveTypeLine(card,statics).toLowerCase();
   const name = String(card?.name || '').toLowerCase();
@@ -15322,6 +15325,10 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   // teams, so the creatures your team controls are the ones you control.
   if (/\byour team controls\b/i.test(String(clause || '')))
     return classifyClause(String(clause).replace(/\byour team controls\b/gi, 'you control'), card, index);
+  // EDHREC cluster 550 — what a booster draft noted or chose (engine/deckLines.js):
+  // these games are not drafted, and a line that reads it is not read.
+  if (draftMemoryClause(clause, card)) return { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause,
+    kind: 'spell', costs: [], effects: [{ kind: 'unparsed', raw: clause }], timing: null, targetSpec: null, confidence: 'unparsed' };
   // EDHREC cluster 537 — "<effect>. If this spell was kicked, <effect>
   // instead." (CR 702.33d; engine/kicker.js): a line no older reader takes
   // whole compiles as the text its cast made it — the kicked sentence in
@@ -15723,7 +15730,7 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   // to that face (engine/transform.js transformEmblemOf).
   if(isTransformEmblemLine(clause))return {...base,kind:'static',property:'transformEmblem',costs:[],effects:[],confidence:'exact'};
   if(selfCostClauseServed(clause))return {...base,kind:'property',property:'selfCostReduction',costs:[],effects:[],confidence:'exact'};
-  if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause)||BEFORE_COMBAT_DAMAGE_TIMING.test(clause)||OPPONENT_LOST_LIFE_CAST.test(clause)||DECLARE_BLOCKERS_CAST_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
+  if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause)||BEFORE_COMBAT_DAMAGE_TIMING.test(clause)||OPPONENT_LOST_LIFE_CAST.test(clause)||DECLARE_BLOCKERS_CAST_TIMING.test(clause)||DECLARE_ATTACKERS_CAST_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
   const shared=sharedExileAbility({rulesText:clause})||sharedPlayAbility({rulesText:clause});if(shared)return {...base,...shared};
   const archive=sacrificeArchiveAbility({rulesText:clause});if(archive)return {...base,...archive};
@@ -15741,6 +15748,16 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   if(/^storm\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'storm',trigger:'When you cast this spell',costs:[],effects:[{kind:'storm'}],confidence:'exact'};
   if(printedCommanderPermission(card,clause))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'commanderPermission'};
   if(chooseBackground({rulesText:clause}))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'chooseBackground'};
+  // EDHREC cluster 550 — "Partner with <name>" is a pairing (commanderPermission.js
+  // commandPair) and a trigger (CR 702.124j; a planeswalker's is read by its
+  // own name, as its entry is): "When this permanent enters,
+  // target player may put <name> into their hand from their library, then
+  // shuffle." — that player's own search of their library for the card of
+  // that name, which they may fail to find. The rule's own words (702.124j,
+  // not the reminder) reveal it: the table is told which card was found.
+  {const partner=partnerAbility({rulesText:clause});
+   if(partner?.kind==='with')return {...base,kind:'triggered',keyword:'partnerWith',trigger:/\bcreature\b/i.test(String(card?.typeLine||'').split('//')[0])||!card?.name?'When this creature enters':`When ${card.name} enters`,costs:[],
+     effects:[{kind:'search',filter:{any:true,exactName:partner.name},destination:'hand',tapped:false,reveal:true,amount:1,who:'targetPlayer',optional:true,raw:clause}],confidence:'parsed'};}
   if(imprintCharacteristics({rulesText:clause}))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'imprintCharacteristics'};
   if (/^ascend$/i.test(clause)) return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'ascend'};
   if (/instant|sorcery/i.test(card?.typeLine || '') && /^counter target spell, activated ability, or triggered ability\. Its controller loses life equal to the number of creatures you control\.?$/i.test(clause)) {

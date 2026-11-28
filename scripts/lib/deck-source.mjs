@@ -365,6 +365,10 @@ export const loadEngine = async () => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error' });
   const engine = {
     abilities: await server.ssrLoadModule('/src/engine/abilities.js'),
+    // EDHREC cluster 550 — the partner abilities, read where commandPair reads them.
+    commanderPermission: await server.ssrLoadModule('/src/engine/commanderPermission.js'),
+    // and the companion and draft-only lines that never apply here (engine/deckLines.js).
+    deckLines: await server.ssrLoadModule('/src/engine/deckLines.js'),
     planeswalkers: await server.ssrLoadModule('/src/engine/planeswalkers.js'),
     effects: await server.ssrLoadModule('/src/engine/effects.js'),
     statics: await server.ssrLoadModule('/src/engine/statics.js'),

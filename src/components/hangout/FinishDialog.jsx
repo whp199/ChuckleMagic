@@ -93,7 +93,7 @@ function RuleZeroVerdict({ brew, legal }) {
       <ul>
         {view.cards.map(card => (
           <li key={card.cardId}>
-            <strong>{seatWord(card.slot) ? `${seatWord(card.slot)}: ` : ''}{card.name}</strong>
+            <strong>{seatWord(card.slot, card.partner) ? `${seatWord(card.slot, card.partner)}: ` : ''}{card.name}</strong>
             {card.line ? <span> — {card.line}</span> : null}
           </li>
         ))}

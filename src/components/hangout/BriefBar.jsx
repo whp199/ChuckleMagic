@@ -353,7 +353,7 @@ export function RuleZeroPop({ brew, onClose }) {
           <ul className="cm-brew-rulepop__rule0" aria-label="Cards in by Rule 0">
             {view.cards.map(card => (
               <li key={card.cardId} data-cm-brew-rule0-card={card.cardId}>
-                <strong>{seatWord(card.slot) ? `${seatWord(card.slot)}: ` : ''}{card.name}</strong>
+                <strong>{seatWord(card.slot, card.partner) ? `${seatWord(card.slot, card.partner)}: ` : ''}{card.name}</strong>
                 {card.line ? <span className="cm-brew-quiet">{card.line}</span> : null}
               </li>
             ))}

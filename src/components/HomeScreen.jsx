@@ -9,7 +9,7 @@ import SeatCard, { DeckSlot, LifeInput, SeatAiToggle, SandboxToggle } from './Se
 import { DEFAULT_OPPONENT_ID, getOpponent, allOpponents } from '../services/opponents';
 import { loadPersonaLibrary, savePersona, deletePersona } from '../services/personas';
 import PersonaEditor from './PersonaEditor';
-import { resolveDecklist, applyFixes, seatedCommanderName, fixDeclared } from '../services/deckImport';
+import { resolveDecklist, applyFixes, seatedCommanderName, seatedSecondName, fixDeclared } from '../services/deckImport';
 import { rememberDeck } from '../services/deckLibrary';
 import { PRESETS } from '../services/presetDecks';
 import { describeProvider, getSeatAiOverrides, saveSeatAiOverrides, resolveSeatAiConfig } from '../services/aiConfig';
@@ -19,7 +19,7 @@ import UpdateNotice from './UpdateNotice';
 import { updatesSupported, checkForUpdates } from '../services/updates';
 import { normalizePodConfig, startPayload, podStartPayload, PRESET_KEYS } from '../services/podSetup';
 import { seatsOf, liveSeats, seatIsHuman, seatPersonaId as personaIdOfSeat } from '../engine/seats';
-import { backgroundPair } from '../engine/commanderPermission';
+import { commandPair } from '../engine/commanderPermission';
 import playerAvatar from '../assets/khan_chuckling.jpg';
 
 // The home screen (0.6.1). Everything that used to be spread over a splash
@@ -62,7 +62,7 @@ const takeHandedBackground = (deck, commanderName) => {
   if (!wanted) return '';
   const commander = deck.find(card => card.name === commanderName);
   const beside = deck.find(card => card.name === wanted);
-  return commander && beside && backgroundPair(commander, beside) ? beside.name : '';
+  return commander && beside && commandPair(commander, beside) ? beside.name : '';
 };
 
 const freshSide = (name, text) => ({
@@ -343,7 +343,9 @@ export default function HomeScreen({
         deck: result.deck,
         commanders: result.commanders,
         commanderName,
-        backgroundName: side === 'player' ? takeHandedBackground(result.deck, commanderName) : '',
+        // EDHREC cluster 550 — a list that names two commanders that pair
+        // (a Background or a partner) seats both, at any seat.
+        backgroundName: (side === 'player' ? takeHandedBackground(result.deck, commanderName) : '') || seatedSecondName(result),
         error: ''
       };
       patch(side, ready);

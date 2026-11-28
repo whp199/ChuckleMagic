@@ -741,6 +741,19 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     ...(declared.length?{attackedThisCombat:{ordinal:working.combatOrdinal||1,refs:[
       ...(working.attackedThisCombat?.ordinal===(working.combatOrdinal||1)?working.attackedThisCombat.refs:[]),
       ...declared.map(d=>({cardId:d.card.instanceId,enteredAt:d.card.enteredAt??null}))]}}:{}),
+    // EDHREC cluster 550 (review) — who was attacked in this declare attackers
+    // step (Heavy Fog: "only if you've been attacked this step"): each player
+    // attacked, and the controller of each planeswalker attacked — not a
+    // battle's protector (CR 506.3). Kept by turn and combat, so an additional
+    // combat asks afresh, and it stays true after the attacker leaves combat.
+    // The list is `attackedSeats`, a name the seat mirror swaps (mirror.js), so
+    // an engine seat reading its own view finds itself in it.
+    ...(declared.length?{attackedThisStep:(()=>{
+      const key={turn:turnOrdinal(state),ordinal:working.combatOrdinal||1};
+      const held=working.attackedThisStep?.turn===key.turn&&working.attackedThisStep?.ordinal===key.ordinal?working.attackedThisStep.attackedSeats:[];
+      const hit=declared.filter(d=>!d.walker||/\bplaneswalker\b/i.test(d.walker.typeLine||'')).map(d=>d.defender).filter(Boolean);
+      return {...key,attackedSeats:[...new Set([...held,...hit])]};
+    })()}:{}),
     [fieldKey]: field,
     [poolKey]: pool,
     attackersDeclared: true,

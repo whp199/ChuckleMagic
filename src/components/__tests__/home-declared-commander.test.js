@@ -30,7 +30,8 @@ describe('the home screen seats a declared commander', () => {
     expect(HOME).toContain('const commanderName = seatedCommanderName(result);');
     expect(HOME).not.toContain("result.commanders[0]?.name || result.deck[0]?.name");
     // The Background is still stood only beside a legal pairing (takeHandedBackground is pinned elsewhere).
-    expect(HOME).toContain("backgroundName: side === 'player' ? takeHandedBackground(result.deck, commanderName) : '',");
+    // EDHREC cluster 550 — or the second commander the list names (deckImport.js declaredSecondCommander), at any seat.
+    expect(HOME).toContain("backgroundName: (side === 'player' ? takeHandedBackground(result.deck, commanderName) : '') || seatedSecondName(result),");
   });
 
   it('carries the declaration through the fix-names modal, with the same corrections', () => {

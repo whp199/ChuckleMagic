@@ -4315,7 +4315,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (edictSeat && !item.targetCardId) item = { ...item, targetCardId: edictSeat };
     const targetedAbility = edictSeat ? null : abilities.find(a => triggerTargetSpec(a) &&
       !(a.effects || []).some(e => e.kind === 'unparsed' || e.kind === 'chooseOne') &&
-      !(soleSearchSpec([a])?.riderEffects || []).some(e => e.kind === 'blinkOwned'));
+      !(soleSearchSpec([a])?.riderEffects || []).some(e => e.kind === 'blinkOwned') &&
+      // EDHREC cluster 550 — "target player may put <name> into their hand
+      // from their library" ("Partner with"): that player's own search, below.
+      soleSearchSpec([a])?.who !== 'targetPlayer');
     if (targetedAbility) {
       const spec = triggerTargetSpec(targetedAbility, original);
       let targetId = item.targetCardIds?.[0] || item.targetCardId || null;

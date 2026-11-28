@@ -63,7 +63,7 @@ export const pullOf = (room) => {
  * Rule 0 as the screen reads it (0.97.0): `{ on, count, cards, ask }`. `on`
  * is the brief's switch. `cards` are the deck's cards that are in by the
  * table's leave, the commander first, one entry a card —
- * `{ cardId, name, slot, shorts }`, where `shorts` are the reasons in a few
+ * `{ cardId, name, slot, partner?, shorts }`, where `shorts` are the reasons in a few
  * words each (a commander can have two). `count` is how many cards that is,
  * and `ask` the text a player sends their table ('' with nothing to ask).
  * All empty while the switch is off: with it off those cards are not "in by
@@ -72,7 +72,7 @@ export const pullOf = (room) => {
 export const ruleZeroOf = (room, legality = deckLegality(room)) => {
   const byCard = new Map();
   for (const one of legality.rule0) {
-    const held = byCard.get(one.cardId) || { cardId: one.cardId, name: one.name, slot: one.slot, shorts: [] };
+    const held = byCard.get(one.cardId) || { cardId: one.cardId, name: one.name, slot: one.slot, ...(one.partner === true ? { partner: true } : {}), shorts: [] };
     held.shorts.push(one.short);
     byCard.set(one.cardId, held);
   }
