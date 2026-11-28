@@ -10,12 +10,26 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.97.0 — Rule Zero** lets a Brew Night table agree to what the
+Version **0.98.0 — Archmages and Partners** makes the rules engine run the
+commander that Rule 0 was built for, and lets two commanders lead a deck.
+**Tasha, Unholy Archmage**'s three loyalty abilities resolve — a watch that
+lasts until your next turn, an opponent's creature card of their choice put
+under your control, a library revealed until three creatures show — and so do
+the cards that share her lines (Vraska the Unseen; Visions of Dread; Open the
+Way; Mind Grind). **Partners** share the command zone: Partner,
+Partner with, the partner groups and Doctor's companion, each commander with
+its own tax and commander damage, on the home screen, in an imported list and
+at Brew Night. Spells that cost less for the right target (Price of Fame),
+spells cast only in the declare attackers step (Heavy Fog), and companion and
+draft-only lines are read too ([release
+notes](docs/milestones/archmages-and-partners-0980.md)).
+
+Version 0.97.0 — Rule Zero let a Brew Night table agree to what the
 format does not allow. Switch on **Rule 0** and a banned or Arena-only card
 can be added and any card but a land can lead — a planeswalker with no
 commander line, say; the room marks and counts each one, calls the deck what
 it is (legal once your table agrees) and hands you the ask to send them.
-Colour identity, one copy and a hundred cards still hold. A decklist may now
+Colour identity, one copy and a hundred cards still hold. A decklist can
 name its own commander (`*CMDR*`), so the home screen seats the right card
 ([how it works](#5-brew-night), [release notes](docs/milestones/rule-zero-0970.md)).
 Brew Night itself — sit down with one to three of the planeswalkers, open
@@ -566,9 +580,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.96.0 includes Brew Night, Commander rules clusters 109–548, the card menu, the
+Version 0.98.0 includes Brew Night and Rule 0, Commander rules clusters 109–550, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/brew-night-0960.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/archmages-and-partners-0980.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
@@ -796,6 +810,10 @@ room for making a deck rather than playing one.
   only you take them, and **Finish it for me** never adds one. Switch it off
   and those cards step out to the Maybe board. The saved list names a Rule 0
   commander itself (`*CMDR*`), so the home screen seats the right card.
+- **Two commanders.** A commander with Partner, Partner with, a partner
+  group or Doctor's companion, or a Time Lord Doctor, takes a second
+  commander, as one that chooses a Background does. **Stand beside** seats
+  it; for a partner, crowning it swaps the two and the saved list tags both.
 - **Honest numbers.** Prices are approximate (Scryfall's daily data) and say
   "about"; a card with no price is "$?"; a legality nobody could check is
   "unverified", never a pass.

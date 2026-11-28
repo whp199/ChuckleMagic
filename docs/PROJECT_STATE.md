@@ -1,5 +1,31 @@
 # ChuckleMagic — Project State
 
+**Release 0.98.0 — Archmages and Partners (2026-11-28).** [The release
+notes](milestones/archmages-and-partners-0980.md): clusters 549 (watches until
+your next turn, and an opponent's cards — the three loyalty abilities of
+Tasha, Unholy Archmage and the cards that share her lines) and 550 (partner
+commanders, discounts for a kind of target, spells cast only in the declare
+attackers step, companions and the draft), a batch of two released at the
+owner's word. Validation: 21,920 passing tests plus one expected failure
+across 1,145 files. All eight browser flows of
+`scripts/drive-keywords-549-558.mjs` pass; each cluster's four-seat Practice
+game passed with zero stalls or validator refusals; `scripts/drive-rule0.mjs`
+and `scripts/drive-hangout.mjs` still play their Brew Night evenings; the
+packaged build opens the room, switches Rule 0 on, and saves and resumes the
+night. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. The coverage comparisons have no card or ability
+regressions. The top 5,000 goes from 4,641 to 4,644 executable buckets and
+from 9,437 of 10,071 to 9,448 of 10,070 served rows. Over every
+Commander-legal card (32,642, the pool of 2026-11-11) executable cards go from
+22,285 to 22,366 and served rows from 42,561 of 58,638 to 42,707 of 58,584;
+`src/data/engine-support.json` is rebuilt from that report
+(`output/release0980/pool-550.json`, made with a copy of the coverage report
+that reads the pooled list). The fixed top 1,000 has 995/1,000 executable
+buckets and 1,822/1,822 served rows; the top 3,000 has 2,902/3,000 and
+5,741/5,888; the presets 547/553 and 988/993; the supplied corpus 306/310 and
+570/583. Publication status is in release/STATUS-0.98.0.md. Cluster work is
+paused again at 550.
+
 **Development checkpoint after 0.97.0: cluster 550 — Partners, companions and
 the draft (2026-11-28).** [The milestone](milestones/edhrec-partners-550.md):
 One hundred sixty-five cards now share the command zone as partners and a

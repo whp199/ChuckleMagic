@@ -113,8 +113,8 @@ Daydreams and Kang Dynasty ("those creatures") are not read. Jhoira,
 Weatherlight Corsair's life loss, Telemin Performance's rest put first,
 Thought Dissector's "or X cards" and the reveals sized by exiled creatures
 (Synthetic Destiny, Mass Polymorph), by colors (Aurora Awakener, Sanar), or
-split among opponents (Dack Fayden), Will Riker's sacrifice and Fathom
-Trawl's nonland filter keep refusing.
+split among opponents (Dack Fayden, Helping Hand), Will Riker's sacrifice and
+Fathom Trawl's nonland filter keep refusing.
 
 The full suite passes 21,844 tests plus one expected failure across 1,144
 files. A fresh four-seat Practice game finishes in 204 seconds with zero
