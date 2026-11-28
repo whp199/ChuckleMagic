@@ -18,6 +18,10 @@ import {auraEntryPlan} from './auraEntry';
 
 const isLand = c => /\bland\b/i.test(c?.typeLine || '');
 const libraryOf = (state, side) => state[zoneKey(side, 'Library')] || [];
+// EDHREC cluster 549 — whose library the dig reads: its controller's, or the
+// opponent it names (`spec.from`, Tasha, Unholy Archmage's −6).
+export const digLibrarySeat = data => data.spec?.from || data.controller;
+const digLibrary = (state, data) => libraryOf(state, digLibrarySeat(data));
 
 export const digCardMatches = (card, slot, statics) => matchesSearchFilter(card, slot.filter, statics) &&
   (!slot.creatureTypes || creatureCardHasType(card, slot.creatureTypes, statics)) &&
@@ -26,22 +30,25 @@ export const digCardMatches = (card, slot, statics) => matchesSearchFilter(card,
 // The cards looked at: the top N, or (reveal-until) the top through the first
 // hit — the whole library when nothing hits, so every revealed card follows the
 // rest (Hermit Druid with no basic land mills its library, as printed).
+// EDHREC cluster 549 — "until N … cards are revealed": through the Nth hit,
+// or the whole library when it holds fewer (CR 701.20a).
 export const digLookedIds = (state, side, spec) => {
-  const library = libraryOf(state, side);
+  const library = libraryOf(state, spec.from || side);
   if (!spec.until) return library.slice(0, spec.amount).map(c => c.instanceId);
-  const statics = computeStatics(state);
-  const hit = library.findIndex(c => digCardMatches(c, spec.slots[0], statics));
+  const statics = computeStatics(state), wanted = spec.count || 1;
+  let hits = 0, hit = -1;
+  for (let i = 0; i < library.length; i += 1) if (digCardMatches(library[i], spec.slots[0], statics) && ++hits === wanted) { hit = i; break; }
   return library.slice(0, hit < 0 ? library.length : hit + 1).map(c => c.instanceId);
 };
 export const digStillLooked = (state, data) => {
-  const library = libraryOf(state, data.controller);
+  const library = digLibrary(state, data);
   return data.lookedIds.length > 0 && data.lookedIds.every((id, i) => library[i]?.instanceId === id);
 };
 
 // A slot's legal cards: those it names, not taken by an earlier slot, and for
 // the battlefield not an Aura with nothing to enchant (the resolveLookPick rule).
 export const digLegal = (state, data, i) => {
-  const side = data.controller, library = libraryOf(state, side), statics = computeStatics(state), slot = data.spec.slots[i];
+  const side = data.controller, library = digLibrary(state, data), statics = computeStatics(state), slot = data.spec.slots[i];
   const taken = new Set(data.picks.slice(0, i).flat());
   return data.lookedIds.filter(id => !taken.has(id)).map(id => library.find(c => c.instanceId === id)).filter(Boolean)
     .filter(c => digCardMatches(c, slot, statics) && (slot.to !== 'battlefield' || !isAura(c) || auraEntryPlan(state, c, side).status !== 'blocked'))
@@ -87,7 +94,7 @@ export const nextDigStage = (state, data) => {
 // value, ties in looked order. A "may" is always taken. The chosen bottom
 // order is the looked order.
 export const digPolicy = (state, data) => {
-  const side = data.controller, library = libraryOf(state, side);
+  const side = data.controller, library = digLibrary(state, data);
   const field = state[zoneKey(side, 'Battlefield')] || [];
   const short = field.filter(c => !c.phasedOut && isLand(c)).length < 4;
   const onField = new Set(field.filter(isLand).map(c => c.name));
@@ -106,7 +113,7 @@ export const digPolicy = (state, data) => {
 
 export const LIBRARY_DIG_KEY = 'libraryDig';
 export const digRequest = (state, data) => {
-  const library = libraryOf(state, data.controller), card = id => library.find(c => c.instanceId === id);
+  const library = digLibrary(state, data), card = id => library.find(c => c.instanceId === id);
   const base = { type: 'resolutionChoice', kind: 'cards', controller: data.controller, who: data.controller, audience: data.controller,
     sourceCardName: data.sourceName, resumeKey: LIBRARY_DIG_KEY, remainingSeats: [], answers: [], payload: data };
   if (data.stage === 'order') {
@@ -132,8 +139,11 @@ export const digRequest = (state, data) => {
 const DIG_SLOT_KEYS = ['filter', 'min', 'max', 'to', 'tapped', 'ifPreviousNone', 'entryCounters', 'creatureTypes', 'mvMax', 'text', 'attacking', 'defender', 'grant'];
 const count = n => Number.isSafeInteger(n) && n >= 0;
 export const validDigSpec = spec => !!spec && typeof spec === 'object' &&
-  Object.keys(spec).every(k => ['amount', 'until', 'reveal', 'slots', 'rest'].includes(k)) &&
+  Object.keys(spec).every(k => ['amount', 'until', 'count', 'from', 'reveal', 'slots', 'rest'].includes(k)) &&
   (spec.until === true ? spec.amount === undefined && spec.slots?.length === 1 : spec.until === undefined && count(spec.amount) && spec.amount > 0) &&
+  // EDHREC cluster 549 — a counted reveal, and an opponent's library whose cards only enter the battlefield.
+  (spec.count === undefined || (spec.until === true && count(spec.count) && spec.count >= 1)) &&
+  (spec.from === undefined || (spec.until === true && typeof spec.from === 'string' && spec.slots.every(s => s?.to === 'battlefield') && ['graveyard', 'bottom'].includes(spec.rest?.to))) &&
   ['none', 'picked', 'all'].includes(spec.reveal) && Array.isArray(spec.slots) && spec.slots.length > 0 && spec.slots.length <= 2 &&
   spec.slots.every(s => s && typeof s === 'object' && Object.keys(s).every(k => DIG_SLOT_KEYS.includes(k)) &&
     s.filter && typeof s.filter === 'object' && count(s.min) && (s.max === 'all' || s.max === 'any' || (count(s.max) && s.max >= 1)) &&
@@ -155,7 +165,7 @@ export const validLibraryDigRequest = (state, request, seatIsHuman) => {
   if (!data || request.type !== 'resolutionChoice' || request.kind !== 'cards' || !seatIsHuman(state, request.controller) ||
     request.who !== request.controller || request.audience !== request.controller || data.controller !== request.controller ||
     typeof data.sourceName !== 'string' || !validDigSpec(data.spec) || !Array.isArray(data.lookedIds) ||
-    new Set(data.lookedIds).size !== data.lookedIds.length || !same(data.lookedIds, digLookedIds(state, data.controller, data.spec)) ||
+    new Set(data.lookedIds).size !== data.lookedIds.length || !same(data.lookedIds, digLookedIds(state, data.controller, data.spec)) || data.spec.from === data.controller ||
     !Array.isArray(data.picks) || data.picks.length > data.spec.slots.length || data.restOrder !== null ||
     !Array.isArray(data.continuations) || !Array.isArray(data.previousStack) ||
     request.remainingSeats?.length !== 0 || request.answers?.length !== 0) return false;

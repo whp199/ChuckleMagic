@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.97.0: cluster 549 — Watches until your next
+turn, and an opponent's cards (2026-11-28).**
+[The milestone](milestones/edhrec-tasha-549.md): Fourteen cards, Tasha, Unholy
+Archmage among them, now keep their watches until their controller's next
+turn, take an opponent's creature card of that player's choice, and reveal
+until N cards of a kind, as they say. Top 3,000 2,901 → 2,902 executable,
+5,738 → 5,740 served rows; top 5,000 4,641 → 4,642 and 9,437 → 9,439. 21,844
+passing tests plus one expected failure across 1,144 files; the browser drive
+and a four-seat Practice game (204 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 550.
+
 **Release 0.97.0 — Rule Zero (2026-11-27).** [The release
 notes](milestones/rule-zero-0970.md): Rule 0 for Brew Night, not a rules
 batch. A table may agree to cards the format does not allow: with the Rule 0

@@ -15,7 +15,7 @@
 // destroys, copies or doubles it.
 import { liveEmblems } from './artifactEmblem';
 import { matchTriggeredAbilities } from './abilityTriggers';
-import { opponentsOf } from './seats';
+import { opponentsOf, findPermanent } from './seats';
 
 const clean = s => String(s || '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").trim();
 
@@ -42,7 +42,11 @@ export const EMBLEM_STORM_RE = /^instant and sorcery spells you cast have storm\
  * emblem with "Whenever you cast a spell, …"" is the emblem's trigger, never
  * the planeswalker's own (the bus's text gates read this).
  */
-export const withoutEmblemQuotes = text => String(text || '').replace(/(\bemblem with )["“][^"”]*["”]/gi, '$1""');
+// EDHREC cluster 549 — and of the delayed triggers it creates: "Until your
+// next turn, whenever a creature attacks you or Tasha, Unholy Archmage, …" is
+// the +1's effect (engine/nextTurnTrigger.js), never Tasha's own trigger.
+export const withoutEmblemQuotes = text => String(text || '').replace(/(\bemblem with )["“][^"”]*["”]/gi, '$1""')
+  .replace(/(\buntil your next turn, )whenever\b[^.\n]*/gi, '$1');
 
 /** The live quoted emblems a seat controls. */
 export const quotedEmblemsOf = (state, seat) =>
@@ -57,6 +61,28 @@ export const quotedEmblemCard = (emblem) => ({
 /** "Instant and sorcery spells you cast have storm": one storm per emblem. */
 export const emblemStormCount = (state, seat, card) =>
   /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') ? quotedEmblemsOf(state, seat).filter(e => EMBLEM_STORM_RE.test(e.text)).length : 0;
+
+const attackDefender = event => event.defender ?? event.payload?.defender ?? null;
+const sameObject = (card, guard) => !!card && card.instanceId === guard.cardId && (card.enteredAt ?? null) === (guard.enteredAt ?? null);
+// EDHREC cluster 549 — the planeswalker an "until your next turn" trigger
+// names: an attack on another planeswalker of its controller's is not one on
+// it (the declaration names the walker attacked), nor damage to another.
+// The name is that object's whoever controls it (CR 201.5): looked for on
+// every battlefield, not only its controller's.
+const attackedWalkerId = event => event.walkerId ?? event.subject?.attackingWalkerId ?? null;
+const guardedWalkerAttacked = (state, emblem, event) => event.type === 'attack' && !!attackedWalkerId(event) &&
+  sameObject(findPermanent(state, attackedWalkerId(event))?.card, emblem.guard);
+const guardAdmits = (state, emblem, event) => {
+  if (event.type === 'attack') return !attackedWalkerId(event) || guardedWalkerAttacked(state, emblem, event);
+  if (event.type === 'damageDealt')
+    return event.payload?.targetKind !== 'player' && event.payload?.damagedId === emblem.guard.cardId && (event.payload?.damagedEnteredAt ?? null) === (emblem.guard.enteredAt ?? null);
+  return true;
+};
+// "… deals combat damage to a planeswalker you control": a planeswalker of
+// the emblem controller's was hit, by combat damage.
+export const EMBLEM_WALKER_DAMAGE_RE = /^whenever a creature deals combat damage to a planeswalker you control\b/i;
+const walkerHit = (emblem, event) => event.type === 'damageDealt' && !!event.payload?.isCombat && event.payload.damage > 0 &&
+  event.payload.targetKind !== 'player' && /\bplaneswalker\b/i.test(event.payload.targetTypeLine || '') && event.payload.defender === emblem.controller;
 
 /**
  * The quoted emblems' triggers for one event. `build(entry, card, seat, event,
@@ -86,14 +112,28 @@ export const quotedEmblemTriggersFor = (state, event, build, catalogEntry) => {
       if (event.type !== 'damageDealt' || !event.payload?.isCombat || !(event.payload.damage > 0) || !event.payload.firstForSource ||
           !emblem.watch.some(w => w.cardId === dealer?.instanceId && (w.enteredAt ?? null) === (dealer.enteredAt ?? null))) continue;
     }
+    // EDHREC cluster 549 — a trigger naming its source planeswalker ("attacks
+    // you or Tasha, Unholy Archmage", "deals combat damage to Vraska"): an
+    // attack on another planeswalker, or damage to one, is not that object's.
+    if (emblem.guard && !guardAdmits(state, emblem, event)) continue;
+    // … and an attack on that planeswalker, or damage to it, under another
+    // player is one on it all the same: read as one on "a planeswalker you
+    // control" by the observer and the matcher, which key on the defender.
+    const named = emblem.guard && (guardedWalkerAttacked(state, emblem, event) || event.type === 'damageDealt');
+    const seen = named && attackDefender(event) !== emblem.controller
+      ? { ...event, ...(event.type === 'attack' ? { defender: emblem.controller } : {}), payload: { ...(event.payload || {}), defender: emblem.controller } } : event;
+    const walkerDamage = EMBLEM_WALKER_DAMAGE_RE.test(emblem.text);
+    if (walkerDamage && !walkerHit(emblem, seen)) continue;
     // The catalog's own observer first, as for a permanent: it reads the
     // qualifiers the matcher does not ("an instant or sorcery spell").
-    if (typeof catalogEntry.observes === 'function' && !catalogEntry.observes(card, emblem.controller, event, state)) continue;
-    const matched = matchTriggeredAbilities(card, event.type, { controller: emblem.controller, subjectController: event.controller,
-      subject: event.subject, state, ...(event.payload || {}) });
+    if (typeof catalogEntry.observes === 'function' && !catalogEntry.observes(card, emblem.controller, seen, state)) continue;
+    const matched = matchTriggeredAbilities(card, event.type, { controller: emblem.controller, subjectController: seen.controller,
+      subject: seen.subject, state, ...(seen.payload || {}),
+      // Once per creature for each planeswalker it hits (a trampler's blocker is not the hit).
+      ...(walkerDamage ? { firstForSource: seen.payload?.firstForRecipient !== false } : {}) });
     // Always stacked, like the Ring's, so the compiled rung resolves them.
     for (const ability of matched) {
-      const item = build({ ...catalogEntry, stackName: () => emblem.name }, card, emblem.controller, event, ability);
+      const item = build({ ...catalogEntry, stackName: () => emblem.name }, card, emblem.controller, seen, ability);
       items.push({ ...item, card: { ...item.card, deferredByResolution: true } });
     }
   }

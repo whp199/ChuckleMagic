@@ -65,7 +65,29 @@ const readHead = (sentence, parseX) => {
   if (/^reveal that many cards from the top of your library$/i.test(sentence)) return { amount: 'thatMuch', reveal: 'all' };
   m = sentence.match(/^reveal cards from the top of your library until you reveal an? (.+?) card$/i);
   if (m) return { until: m[1], reveal: 'all' };
+  // EDHREC cluster 549 — a counted reveal: "until you reveal two land cards"
+  // (Skyserpent Seeker), "X land cards, where X is …" (The Ring Goes South),
+  // X itself (Open the Way); and an opponent's library: "Target opponent
+  // reveals cards from the top of their library until they reveal three
+  // creature cards" (Tasha, Unholy Archmage's −6) or "… a creature card"
+  // (Telemin Performance).
+  m = sentence.match(/^(?:then )?reveal cards from the top of your library until you reveal (\w+) (.+?) cards(?:, where X is (.+))?$/i);
+  if (m) return countedHead(m[1], m[2], m[3], parseX, {});
+  m = sentence.match(/^target opponent reveals cards from the top of their library until they reveal (?:an? (.+?) card|(\w+) (.+?) cards)$/i);
+  if (m) return m[1] ? { until: m[1], reveal: 'all', from: 'targetOpponent' } : countedHead(m[2], m[3], undefined, parseX, { from: 'targetOpponent' });
+  // … and the player a trigger names: "that player reveals cards … until they
+  // reveal a creature card" (Curse of Unbinding: the enchanted player whose upkeep it is).
+  m = sentence.match(/^that player reveals cards from the top of their library until they reveal an? (.+?) card$/i);
+  if (m) return { until: m[1], reveal: 'all', from: 'thatPlayer' };
   return null;
+};
+const countedHead = (word, phrase, definition, parseX, extra) => {
+  const count = countOf(word);
+  if (count === null || (count !== 'X' && count < 2)) return null;
+  const head = { until: phrase, count, reveal: 'all', ...extra };
+  if (count !== 'X') return definition ? null : head;
+  const xFrom = definition ? parseX(definition) : { kind: 'costX' };
+  return xFrom ? { ...head, xFrom } : null;
 };
 const withX = (head, definition, parseX) => {
   if (head.amount !== 'X') return definition ? null : head;
@@ -98,8 +120,12 @@ const readPick = (sentence, { parseFilter, single, until }) => {
   const filter = phrase => parseFilter(phrase);
   let m;
   if (until) {
-    m = sentence.match(/^put that card (onto the battlefield( tapped)?|into your hand)$/i);
-    return m ? { slot: { filter: null, min: 1, max: 'all', to: /battlefield/i.test(m[1]) ? 'battlefield' : 'hand', tapped: Boolean(m[2]) } } : null;
+    // EDHREC cluster 549 — the counted reveal's cards ("put those land cards
+    // onto the battlefield tapped", "put the nonland cards revealed this way
+    // into your hand"), and an opponent's revealed card "under your control".
+    m = sentence.match(/^put that card (onto the battlefield( tapped)?( under your control)?|into your hand)$/i) ||
+      (until === 'counted' && (sentence.match(/^put (?:those|all|the) (?:[\w'-]+ )*?cards(?: revealed this way)? (onto the battlefield( tapped)?( under your control)?|into your hand)$/i)));
+    return m ? { slot: { filter: null, min: 1, max: 'all', to: /battlefield/i.test(m[1]) ? 'battlefield' : 'hand', tapped: Boolean(m[2]), ...(m[3] ? { underYourControl: true } : {}) } } : null;
   }
   m = sentence.match(/^(you may )?reveal an? creature card of the chosen type from among them and put it into your hand$/i);
   if (m) return { slot: { filter: { types: ['creature'] }, chosenType: true, min: m[1] ? 0 : 1, max: 1, to: 'hand' }, revealsPick: true };
@@ -173,8 +199,10 @@ const readPick = (sentence, { parseFilter, single, until }) => {
 // A rest sentence: where the cards not picked go.
 const readRest = (sentence, { single }) => {
   const s = sentence.replace(/^then /i, '');
-  if (/^(?:put )?the rest(?: of (?:those|the) cards)? on the bottom(?: of your library)? in a random order$/i.test(s)) return { to: 'bottom', order: 'random' };
-  if (/^(?:put )?the rest(?: of (?:those|the) cards)? on the bottom(?: of your library)? in any order$/i.test(s)) return { to: 'bottom', order: 'chosen' };
+  if (/^(?:put )?the rest(?: of (?:those|the|the revealed) cards)? on the bottom(?: of your library)? in a random order$/i.test(s)) return { to: 'bottom', order: 'random' };
+  if (/^(?:put )?the rest(?: of (?:those|the|the revealed) cards)? on the bottom(?: of your library)? in any order$/i.test(s)) return { to: 'bottom', order: 'chosen' };
+  // EDHREC cluster 549 — the revealing opponent's own graveyard (Tasha, Unholy Archmage's −6).
+  if (/^that player puts the rest(?: of the revealed cards)? into their graveyard$/i.test(s)) return { to: 'graveyard', order: 'random', theirs: true };
   if (/^(?:put )?the rest into your graveyard$/i.test(s)) return { to: 'graveyard', order: 'random' };
   // EDHREC cluster 349 — "… and the rest into your hand" (Genesis Ultimatum),
   // and ", then shuffle" (Famished Worldsire: the rest stay, shuffled).
@@ -193,6 +221,9 @@ const readRest = (sentence, { single }) => {
 const splitRest = sentence => {
   const shuffled = sentence.match(/^(.+?),? then shuffle(?: your library)?$/i);
   if (shuffled) return [shuffled[1], 'then shuffle'];
+  // EDHREC cluster 549 — "…, then put the rest of the revealed cards on the bottom …" (Fathom Trawl).
+  const thenRest = sentence.match(/^(.+?), then (put the rest\b.*)$/i);
+  if (thenRest) return [thenRest[1], thenRest[2]];
   const m = sentence.match(/^(.+?) and ((?:the (?:rest|other)|all other cards revealed this way)\b.*)$/i);
   return m ? [m[1], m[2]] : [sentence];
 };
@@ -212,7 +243,7 @@ const foldOne = (sentences, start, helpers) => {
     for (const part of splitRest(sentences[i])) {
       const r = slots.length ? readRest(part, { single }) : null;
       if (r) { rest = r; end = i + 1; break walk; }
-      const p = readPick(part, { parseFilter: helpers.parseFilter, single, until: !!untilFilter });
+      const p = readPick(part, { parseFilter: helpers.parseFilter, single, until: untilFilter ? (head.count ? 'counted' : 'one') : false });
       // A pick shape whose filter cannot be read refuses the dig whole; an
       // unknown sentence ends it (and a dig of more than one card that ends
       // with no rest clause is declined below).
@@ -251,6 +282,15 @@ const foldOne = (sentences, start, helpers) => {
   if (untilFilter) {
     if (!rest || slots.length !== 1) return null;
     slots[0] = { ...slots[0], filter: untilFilter };
+    // EDHREC cluster 549 — an opponent's revealed cards enter under your
+    // control (and only there: a hand would be the owner's); "under your
+    // control" or "that player puts the rest" is only said of their library.
+    const theirs = !!head.from;
+    if (theirs ? slots[0].to !== 'battlefield' || (rest.to !== 'graveyard' && rest.to !== 'bottom') || (rest.to === 'bottom' && rest.order !== 'random')
+      : slots[0].underYourControl || rest.theirs) return null;
+    if (rest.to === 'graveyard' && theirs !== !!rest.theirs) return null;
+    slots[0] = Object.fromEntries(Object.entries(slots[0]).filter(([k]) => k !== 'underYourControl'));
+    if (rest.theirs) rest = Object.fromEntries(Object.entries(rest).filter(([k]) => k !== 'theirs'));
   }
   if (!rest) {
     // A one-card look with no rest clause leaves the card on top (Explorer's
@@ -268,7 +308,7 @@ const foldOne = (sentences, start, helpers) => {
   const raw = sentences.slice(start, end).join('. ');
   const atom = {
     kind: 'libraryDig',
-    ...(head.until ? { until: true } : { amount: head.amount }),
+    ...(head.until ? { until: true, ...(head.count ? { count: head.count } : {}), ...(head.from ? { from: head.from, ...(head.from === 'targetOpponent' ? { target: 'target opponent' } : {}) } : {}) } : { amount: head.amount }),
     ...(head.xFrom ? { xFrom: head.xFrom } : {}),
     reveal: head.reveal === 'all' ? 'all' : revealsPick ? 'picked' : 'none',
     slots,
@@ -281,7 +321,7 @@ const foldOne = (sentences, start, helpers) => {
 };
 
 export const foldLibraryDigs = (sentences, helpers) => {
-  if (!sentences.some(s => /\b(?:look at|reveal|exile)\b.*\btop\b/i.test(s))) return sentences;
+  if (!sentences.some(s => /\b(?:look at|reveals?|exile)\b.*\btop\b/i.test(s))) return sentences;
   const out = [];
   for (let i = 0; i < sentences.length; i += 1) {
     const folded = foldOne(sentences, i, helpers);

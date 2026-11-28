@@ -129,6 +129,8 @@ import { resolveRevealPiles } from './revealPiles';
 import { resolvePermanentPiles } from './permanentPiles';
 import { permanentPilesShape, returnShuffleShape } from './permanentPilesShape';
 import { resolveReturnShuffle } from './returnShuffle';
+import { soleGraveyardGift } from './graveyardGiftShape';
+import { resolveGraveyardGift } from './graveyardGift';
 import { resolveOpponentImpulseChoice } from './impulseChoice';
 import { resolveTectonicGiant } from './tectonicGiant';
 import { resolveWard } from './ward';
@@ -2600,6 +2602,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(dread)return resolveManifestDread(state,item,dread,ctx);
   const millReanimate=soleMillReanimate(card.ability?[card.ability]:compiledSpellEffects(card));
   if(millReanimate)return resolveMillReanimate(state,item,millReanimate,ctx);
+  // EDHREC cluster 549 — the target opponent's creature card of their choice,
+  // under the controller's control (Visions of Dread; Tasha's −2).
+  const gift=soleGraveyardGift(card.ability?[card.ability]:compiledSpellEffects(card));
+  if(gift)return {handled:true,state:resolveGraveyardGift(state,item,gift,item.targetCardId,ctx)};
   // EDHREC cluster 140 — the resolution-time sacrifice gate (the Disciples).
   // EDHREC cluster 294 — and the reflexive gate on an activation (Grist's −2).
   // EDHREC cluster 312 — and a spell's (Midgar's Reactor Raid).

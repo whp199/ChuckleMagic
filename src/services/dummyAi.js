@@ -787,7 +787,8 @@ const abilityValue = (ability,state,source) => {
   // the creatures its cost taps (Belisarius Cawl would tap the whole team), and
   // a reveal-until whose misses go to the graveyard (Hermit Druid would mill a
   // deck light on its target away).
-  if ((ability.effects || []).some(e => e.kind === 'libraryDig' && (e.xFrom?.kind === 'costPaid.tapped' || (e.until && e.rest?.to === 'graveyard')))) return 0;
+  // EDHREC cluster 549 — an opponent's misses going to their own graveyard (Tasha's −6) are no loss.
+  if ((ability.effects || []).some(e => e.kind === 'libraryDig' && (e.xFrom?.kind === 'costPaid.tapped' || (e.until && e.rest?.to === 'graveyard' && !e.from)))) return 0;
   // …and a dig whose X is a board count read now (Fomori Vault's artifacts):
   // nothing to look at is not worth its tap, and one card not worth a discard
   // or a sacrifice.
@@ -848,7 +849,15 @@ const abilityValue = (ability,state,source) => {
   // EDHREC cluster 543 — and the ultimates a rung resolves whole: Liliana of
   // the Veil's piles, Teferi, Temporal Pilgrim's return and shuffle (aimed by
   // aiSingleTargetFor, or held), Tevesh Szat's commanders, Dihada's taking.
+  // EDHREC cluster 549 — a trigger that lasts only until the walker's next
+  // turn (Tasha's +1, Jace, Reality Sculptor's −3) is no lasting reward: a
+  // plus ability's worth, a minus one's held below it.
+  if (ability.kind === 'loyalty' && kinds.length > 0 && (ability.effects || []).every(e => e.kind === 'quotedEmblem' && e.untilNextTurn))
+    return (ability.costs[0]?.amount ?? 0) >= 0 ? 7 : 5;
   if (ability.kind === 'loyalty' && kinds.some(k => k === 'quotedEmblem' || k === 'anthemEmblem')) return 8;
+  // EDHREC cluster 549 — Tasha's −2: worth it while an opponent has a creature card to give.
+  if (ability.kind === 'loyalty' && kinds.length === 1 && kinds[0] === 'graveyardGift')
+    return state && opponentsOf(state, 'ai').some(o => (state[`${o}Graveyard`] || []).some(c => /\bcreature\b/i.test(c.typeLine || ''))) ? 7 : 0;
   if (ability.kind === 'loyalty' && kinds.length === 1 && ['permanentPiles', 'returnShuffle', 'takeAllCommanders'].includes(kinds[0])) return 8;
   if (ability.kind === 'loyalty' && kinds.some(k => WANTED.has(k))) {
     return (ability.costs[0]?.amount ?? 0) >= 0 ? 7 : 6;

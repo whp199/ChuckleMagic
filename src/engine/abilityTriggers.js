@@ -581,6 +581,11 @@ export const triggerScopeOf = (condition, card) => {
   // of a spell or ability you control" — the "you control" is the spell's
   // (triggerMatches reads it), and the subject is this creature alone.
   if (/^when(?:ever)?\s+this\s+\w+\s+becomes the target of a spell or ability you control\b/i.test(text)) return 'self';
+  // EDHREC cluster 549 — "whenever a creature attacks you or a planeswalker
+  // you control" (Revenge of Ravens, Tamiyo's watch): the attacker is anyone's;
+  // "you control" names the planeswalker attacked, which the attack observer
+  // reads off the declaration's defender.
+  if (/^whenever a creature attacks you or a planeswalker you control$/i.test(text)) return 'any';
   if (/\bopponent\b|\banother player\b/i.test(text)) return 'opponent';
   if (/\byou control\b|\bunder your control\b/i.test(text)) return 'ownSide';
   // 0.7.15 ZH — "when you cast THIS SPELL" names the listener, not a side.

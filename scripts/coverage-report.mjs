@@ -886,7 +886,8 @@ const classifyAs = (card, engine) => {
     // Multiverse's per-player form; engine/millReanimate.js) and the tempting
     // offer (Tempt with Discovery; engine/temptingOffer.js): decision rungs,
     // asked of the shape answers the rungs read.
-    if (engine.abilities.soleMillReanimate?.(compiled) || engine.abilities.soleTemptingOffer?.(compiled) || engine.abilities.soleTemptingOfferEffects?.(compiled) ||
+    // EDHREC cluster 549 — and an opponent's creature card of their choice (Visions of Dread; engine/graveyardGift.js).
+    if (engine.abilities.soleMillReanimate?.(compiled) || engine.abilities.soleTemptingOffer?.(compiled) || engine.abilities.soleTemptingOfferEffects?.(compiled) || engine.abilities.soleGraveyardGift?.(compiled) ||
       engine.abilities.soleChosenSourceShield?.(compiled)) return { bucket: 'spellExecutes', executable: true };
     // Fixed target sessions also emit in the resolution rung, after the
     // announced targets have been rechecked (Return to Dust, Hex).
@@ -1369,6 +1370,8 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     if (engine.castingTiming?.anyPlayerFlashClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
     // EDHREC — Necromancy's self-flash and its cleanup-step sacrifice (engine/castingTiming.js).
     if (engine.castingTiming?.selfFlashClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
+    // EDHREC cluster 549 — Open the Way's bound on X, asked as X is announced (engine/castingTiming.js).
+    if (engine.castingTiming?.xPlayersCapClause?.(clauseCard(a)) && A.compiledSpellEffects?.(card).length) return {text,served:true,by:'cast limit'};
     if (engine.openingHand?.openingHandClauseServed?.(clauseCard(a))) return {text,served:true,by:'opening hand'};
     if (engine.mutations.discardEntryShape?.(clauseCard(a))) return {text,served:true,by:'entry replacement'};
     if (engine.combat?.combatRestrictionClauseServed?.(clauseCard(a))) return {text,served:true,by:'combat restriction'};
@@ -1735,6 +1738,8 @@ const classifyFaceAbilitiesAs = (card, engine) => {
       if (A.variableTargetSpec?.(card)) return { text, served: true, by: 'decision' };
       // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening).
       if (A.graveyardVariableSpec?.(card)) return { text, served: true, by: 'decision' };
+      // EDHREC cluster 549 — the opponent's choice from their graveyard (Visions of Dread).
+      if (A.soleGraveyardGift?.(compiled)) return { text, served: true, by: 'decision' };
     }
     if ((a.effects || []).some(e => e.kind === 'unparsed')) return { text, served: false, by: null };
     // AUDIT FIX 3 — a compiled trigger with NO event behind it can never fire,

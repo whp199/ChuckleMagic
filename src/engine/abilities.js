@@ -205,6 +205,10 @@ import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServ
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { emblemStaticServed, staticFreeCastFor, firstEquipIsFree, ownsStaticGrant, freeCastStaticOf } from './statics';
 import { quotedEmblemGrant, EMBLEM_STORM_RE } from './quotedEmblem';
+import { nextTurnTriggerOf, selfNamedNextTurn } from './nextTurnTrigger';
+import { graveyardGiftAtomOf, graveyardGiftShape, soleGraveyardGift } from './graveyardGiftShape';
+// EDHREC cluster 549 — asked by the coverage report of a spell (Visions of Dread).
+export { soleGraveyardGift };
 import { keywordChoiceShape } from './keywordChoice';
 export { keywordChoiceShape } from './keywordChoice';
 import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
@@ -1596,7 +1600,16 @@ const EMBLEM_TRIGGER_RES = [
   // EDHREC cluster 543 — an artifact of its controller's becoming tapped
   // (Tezzeret, Betrayer of Flesh's emblem): recorded as the tap happens by
   // the tapped collector (engine/tappedTriggers.js), not by the bus.
-  /^whenever an artifact you control becomes tapped$/i
+  /^whenever an artifact you control becomes tapped$/i,
+  // EDHREC cluster 549 — an attack on its controller or a planeswalker of
+  // theirs (Tasha, Unholy Archmage's +1, Tamiyo's watch; the attack
+  // observer reads the defender), and any opponent's creature attacking
+  // (Jace, Architect of Thought's +1).
+  /^whenever a creature attacks you or a planeswalker you control$/i,
+  /^whenever a creature an opponent controls attacks$/i,
+  // … and combat damage to one of its controller's planeswalkers (Vraska the
+  // Unseen's +1, guarded to Vraska herself; quotedEmblem.js reads the hit).
+  /^whenever a creature deals combat damage to a planeswalker you control$/i
 ];
 export const quotedEmblemServed = (text) => {
   const t = String(text || '').trim();
@@ -7244,6 +7257,13 @@ const EFFECT_TEMPLATES = [
     re: /^X can['’]t be 0\.?$/i,
     build: () => ({ kind: 'noop' })
   },
+  // EDHREC cluster 549 — "X can't be greater than the number of players in
+  // the game." (Open the Way): a limit on the X chosen as the spell is cast,
+  // asked with the declared X (castingTiming.js); nothing to do as it resolves.
+  {
+    re: /^X can['’]t be greater than the number of players in the game\.?$/i,
+    build: () => ({ kind: 'noop' })
+  },
   // 0.6.0 E3 — "Draw cards equal to the greatest mana value among artifacts
   // you control." (One with the Machine) — a board read, like greatestPower.
   {
@@ -9248,7 +9268,10 @@ export const graveyardCastOptions = (card,state=null,controller=null) => {
   const fb=compileAbilities(card).find(a=>a.kind==='activated'&&a.keyword==='flashback');
   if(fb&&fb.confidence!=='unparsed'&&/\b(?:instant|sorcery)\b/i.test(card.typeLine||'')){
     const mana=(fb.costs||[]).find(c=>c.kind==='mana'&&c.cost),rest=(fb.costs||[]).filter(c=>c.kind!=='mana');
-    options.push({id:'printed-flashback',keyword:'flashback',cost:mana?.cost||parseManaCost(''),exileOnResolve:true,alternative:true,
+    // EDHREC cluster 549 — less generic mana by a commander's mana value (Visions of Dread).
+    const less=fb.flashbackReduction&&state?Math.max(0,Number(resolveXAmount(fb.flashbackReduction,{state,controller}))||0):0;
+    const cost=mana?.cost||parseManaCost('');
+    options.push({id:'printed-flashback',keyword:'flashback',cost:less?{...cost,generic:Math.max(0,(cost.generic||0)-less)}:cost,exileOnResolve:true,alternative:true,
       ...(rest.length?{additionalCosts:rest}:{})});
   }
   for(const grant of graveyardGrants(state,card,controller)){
@@ -10614,6 +10637,11 @@ const parseSentence = (sentence, depth = 0) => {
   { const turnTrigger = sentence.trim().match(/^(whenever .+?) this turn, (.+?)\.?$/i);
     const text = turnTrigger && `${turnTrigger[1][0].toUpperCase()}${turnTrigger[1].slice(1)}, ${turnTrigger[2]}.`;
     if (text && quotedEmblemServed(text)) return [{ kind: 'quotedEmblem', text, thisTurn: true, raw: sentence }]; }
+  // EDHREC cluster 549 — and one until its controller's next turn: "Until
+  // your next turn, whenever a creature attacks you or a planeswalker you
+  // control, it gets -1/-0 until end of turn" (engine/nextTurnTrigger.js).
+  { const next = nextTurnTriggerOf(sentence, quotedEmblemServed);
+    if (next) return [{ kind: 'quotedEmblem', text: next.text, untilNextTurn: true, ...(next.guardSelf ? { guardSelf: true } : {}), raw: sentence }]; }
   const emblem = quotedEmblemGrant(sentence);
   if (emblem) return [quotedEmblemServed(emblem.text) ? { kind: 'quotedEmblem', text: emblem.text,
     ...(emblem.who === 'targetOpponent' ? { who: 'targetOpponent', target: 'target opponent' } : emblem.who === 'eachOpponent' ? { who: 'eachOpponent' } : {}), raw: sentence } : { kind: 'unparsed', raw: sentence }];
@@ -12393,6 +12421,10 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 543 — Teferi, Temporal Pilgrim's −12: the target opponent
   // keeps one permanent in hand and shuffles the rest away (engine/returnShuffle.js).
   if (RETURN_SHUFFLE_RE.test(wholeText)) return [{ kind: 'returnShuffle', target: 'target opponent', raw: wholeText }];
+  // EDHREC cluster 549 — Visions of Dread, Tasha, Unholy Archmage's −2: the
+  // target opponent's creature card of their choice, under your control
+  // (engine/graveyardGift.js).
+  { const gift = graveyardGiftAtomOf(wholeText); if (gift) return [gift]; }
   // EDHREC cluster 543 — Tamiyo, Field Researcher's +1: "Choose up to two
   // target creatures. Until your next turn, whenever either of those
   // creatures deals combat damage, you draw a card." The targets are the
@@ -13807,6 +13839,14 @@ export const parseEffectAtoms = (right) => {
     return [{kind:'purification',raw:wholeText}];
   if (/^each opponent reveals cards from the top of their library until they reveal a land card, then puts those cards into their graveyard\.?$/i.test(wholeText))
     return [{kind:'revealUntilLandToGraveyard',raw:wholeText}];
+  // EDHREC cluster 549 — and counted: "until they reveal X land cards, then
+  // puts all cards revealed this way into their graveyard" (Mind Grind, X from
+  // the spell), "that player … four land cards" (Mirko Vosk, Mind Drinker: the
+  // player it dealt combat damage to).
+  { const counted = wholeText.match(/^(each opponent|that player) reveals cards from the top of their library until they reveal (X|two|three|four|five|\d+) land cards, then puts (?:those cards|all cards revealed this way) into their graveyard\.?$/i);
+    const n = counted && (/^x$/i.test(counted[2]) ? 'X' : toCount(counted[2]));
+    if (n === 'X' || Number.isInteger(n)) return [{ kind: 'revealUntilLandToGraveyard', count: n, ...(n === 'X' ? { xFrom: { kind: 'spellX' } } : {}),
+      ...(/^that/i.test(counted[1]) ? { who: 'thatPlayer' } : {}), raw: wholeText }]; }
   if (/^destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard\.?$/i.test(wholeText)) return [{kind:'destroy',target:'creature',controllerGraveyardCap:true,raw:wholeText}];
   if (/^you may discard all the cards in your hand\. If you do, draw that many cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'own',draw:'discarded',raw:wholeText}];
   // EDHREC cluster 341 — and its mandatory twin (Tolarian Winds).
@@ -16631,7 +16671,9 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   if (loyalty) {
     const xLoyalty = /X$/.test(loyalty[1]);
     const delta = xLoyalty ? null : parseInt(loyalty[1].replace('−', '-'), 10);
-    const effects = xLoyalty ? bindLoyaltyX(parseEffectAtoms(loyalty[2])) : parseEffectAtoms(loyalty[2]);
+    // EDHREC cluster 549 — "until your next turn, whenever … Tasha, Unholy
+    // Archmage" names the planeswalker itself (engine/nextTurnTrigger.js).
+    const effects = xLoyalty ? bindLoyaltyX(parseEffectAtoms(loyalty[2])) : parseEffectAtoms(selfNamedNextTurn(loyalty[2], card));
     return {
       ...base, kind: 'loyalty',
       costs: [xLoyalty ? { kind: 'loyalty', x: /^\+/.test(loyalty[1]) ? 1 : -1 } : { kind: 'loyalty', amount: delta }],
@@ -16813,6 +16855,18 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     };
   }
 
+  // EDHREC cluster 549 — flashback made cheaper by a commander: "Flashback
+  // {8}{B}{B}. This spell costs {X} less to cast this way, where X is the
+  // greatest mana value of a commander you own on the battlefield or in the
+  // command zone." (Visions of Dread). The flashback cost, its generic part
+  // less X as the cast is offered (graveyardCastOptions, CR 601.2f).
+  {
+    const fb = /^flashback ((?:\{[^}]+\})+)\. this spell costs \{x\} less to cast this way, where x is (.+?)\.?$/i.exec(clause);
+    const xFrom = fb && parseXDescriptor(fb[2]);
+    if (xFrom?.kind === 'commanderMv' || (fb && /^the greatest mana value of a commander you own on the battlefield or in the command zone$/i.test(fb[2])))
+      return { ...base, kind: 'activated', keyword: 'flashback', activationZone: 'graveyard', costs: [{ kind: 'mana', cost: parseManaCost(fb[1]) }],
+        flashbackReduction: { kind: 'commanderMv' }, effects: [{ kind: 'flashback', raw: clause }], timing: 'instant', targetSpec: null, confidence: 'exact' };
+  }
   // EDHREC cluster 133 — flashback with a non-mana cost, written with a dash:
   // "Flashback—{1}{U}, Pay 3 life." (Deep Analysis), "Flashback—Sacrifice
   // three creatures." (Dread Return). The costs are paid as the card is cast
@@ -18883,6 +18937,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // EDHREC cluster 543 — Liliana of the Veil's piles (engine/permanentPiles.js)
   // and Teferi, Temporal Pilgrim's return and shuffle (engine/returnShuffle.js).
   'permanentPiles', 'returnShuffle',
+  // EDHREC cluster 549 — an opponent's creature card of their choice (engine/graveyardGift.js).
+  'graveyardGift',
   // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
   'splitSearch',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
@@ -19164,6 +19220,8 @@ export const compiledSpellEffects = (card) => {
   if (soleCreatureTypePump(abilities)) return abilities;
   if (soleChooseTypeEffect(abilities)) return abilities;
   if (soleMillReanimate(abilities)) return abilities;
+  // EDHREC cluster 549 — Visions of Dread's opponent's choice (engine/graveyardGift.js).
+  if (soleGraveyardGift(abilities)) return abilities;
   // Deck D — the mandatory mill-then-choose (Incarnation Technique) escapes
   // for its own rung on the same terms: the pick is made from the graveyard
   // after the mill, which only resolution can open.
@@ -19422,6 +19480,10 @@ const TARGETING_KINDS = {
   permanentPiles: () => ({ zone: 'players', hint: 'player', legal: () => false }),
   // EDHREC cluster 543 — the opponent who returns one permanent and shuffles the rest (Teferi, Temporal Pilgrim).
   returnShuffle: () => ({ zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false }),
+  // EDHREC cluster 549 — the opponent who gives a creature card from their graveyard (Visions of Dread, Tasha's −2).
+  graveyardGift: () => ({ zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false }),
+  // EDHREC cluster 549 — the opponent whose library a dig reveals (Tasha, Unholy Archmage's −6).
+  libraryDig: e => e.from === 'targetOpponent' ? { zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false } : null,
   keepSacrifice: e => e.targetPlayer ? { zone: 'players', hint: e.opponentOnly ? 'opponent' : 'player', ...(e.opponentOnly ? { opponentOnly: true } : {}), legal: () => false, edict: true } : null,
   // EDHREC cluster 302 — a player whose creatures are goaded (Geode Rager).
   goad: e => e.targetPlayer ? { zone: 'players', hint: e.opponentOnly ? 'opponent' : 'player', ...(e.opponentOnly ? { opponentOnly: true } : {}), preferCreatures: true, legal: () => false } : specFor(e),
@@ -21142,6 +21204,8 @@ export const decisionServedActivated = (ability) => {
   if (['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'pumpOrShrinkX') return true;
   // EDHREC cluster 543 — Liliana of the Veil's −6: the piles are the rung's questions (engine/permanentPiles.js).
   if (['activated', 'loyalty'].includes(ability?.kind) && (permanentPilesShape(ability) || returnShuffleShape(ability))) return true;
+  // EDHREC cluster 549 — Tasha, Unholy Archmage's −2: the opponent's choice is the rung's question (engine/graveyardGift.js).
+  if (['activated', 'loyalty'].includes(ability?.kind) && graveyardGiftShape(ability)) return true;
   // EDHREC cluster 311 — an activated counter-unless-pay (engine/counterTax.js).
   if (ability?.kind === 'activated' && ability.effects?.length === 1 && ability.effects[0].kind === 'counterUnlessPay') return true;
   // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (engine/resolutionCast.js).
@@ -27501,9 +27565,14 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 530 — "to that player" (Great Train Heist): the chosen
         // opponent, still in the game as the spell resolves, or no trigger.
         if (e.thatPlayer && !(state && liveSeats(state).includes(targetId) && targetId !== controller)) break;
+        // EDHREC cluster 549 — until its controller's next turn begins, and
+        // watching the source as the object it is now where it names itself.
+        const guard = e.guardSelf && sourceCard?.instanceId ? { cardId: sourceCard.instanceId, enteredAt: (state && findPermanent(state, sourceCard.instanceId)?.card.enteredAt) ?? sourceCard.enteredAt ?? null } : null;
+        if (e.guardSelf && !guard) break;
         owners.forEach(seat => out.push({ type: 'ADD_QUOTED_EMBLEM', controller: seat, text: e.text,
           ...(e.thatPlayer ? { targetSeat: targetId } : {}),
-          ...(e.thisTurn ? { name: `${sourceCard?.name || 'Effect'} (this turn)`, thisTurn: true } : { name }) }));
+          ...(e.untilNextTurn ? { name: `${sourceCard?.name || 'Effect'} (until your next turn)`, until: seat, ...(guard ? { guard } : {}) }
+            : e.thisTurn ? { name: `${sourceCard?.name || 'Effect'} (this turn)`, thisTurn: true } : { name }) }));
         break;
       }
       // EDHREC cluster 131 — the Ring tempts the ability's controller.
@@ -28168,10 +28237,16 @@ export const toMutations = (ability, ctx = {}) => {
       // Step 3D — "each player" is every live seat (the caster included);
       // "each opponent" / "defending player" the seats the scope names — a
       // defending player OUTSIDE combat is refused, never defaulted (§0.4 R10).
-      case 'revealUntilLandToGraveyard':
-        for (const side of opponentsOf(state,controller)) {
+      case 'revealUntilLandToGraveyard': {
+        // EDHREC cluster 549 — N land cards (Mind Grind's X, Mirko Vosk's
+        // four), and "that player": the player the trigger's damage hit.
+        const wanted=e.count===undefined?1:e.count==='X'?resolveXAmount(e.xFrom,xctx):e.count;
+        if(!(Number.isSafeInteger(wanted)&&wanted>=1)){if(wanted===0)logX0();break;}
+        const thatPlayer=ctx.defender??ctx.damaged??null;
+        const sides=e.who==='thatPlayer'?(state&&liveSeats(state).includes(thatPlayer)&&thatPlayer!==controller?[thatPlayer]:[]):opponentsOf(state,controller);
+        for (const side of sides) {
           const library=state[zoneKey(side,'Library')]||[];
-          const land=library.findIndex(c=>/\bland\b/i.test(c.typeLine||''));
+          let hits=0;const land=library.findIndex(c=>/\bland\b/i.test(c.typeLine||'')&&++hits===wanted);
           const revealed=library.slice(0,land<0?library.length:land+1);
           out.push({type:'LOG_MESSAGE',message:`${labelFor(side)} reveals ${revealed.length?revealed.map(c=>`"${c.name}"`).join(', '):'no cards'} and puts those cards into their graveyard.`});
           // Revealing and putting cards into a graveyard is not the mill
@@ -28179,6 +28254,7 @@ export const toMutations = (ability, ctx = {}) => {
           out.push(...revealed.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'graveyard'})));
         }
         break;
+      }
       // EDHREC cluster 469 — Jace, the Mind Sculptor's −12: the target's
       // library exiled, then their hand shuffled in as their new library.
       // Exiled cards are public; the hand's are never named.
@@ -28614,6 +28690,25 @@ export const toMutations = (ability, ctx = {}) => {
         if (!e.until && !(Number.isSafeInteger(amount) && amount >= 0)) break;
         if (!e.until && amount === 0) { logX0(); break; }
         if (e.slots.some(slot => slot.mvMax === 'X') && e.amount !== 'X') break;
+        // EDHREC cluster 549 — a counted reveal whose X is a board count is
+        // read as the dig itself resolves, after what the ability did first:
+        // "The Ring tempts you. Then reveal … X land cards, where X is the
+        // number of legendary creatures you control" counts the Ring-bearer
+        // the tempt just made legendary (The Ring Goes South).
+        if (e.until && e.count === 'X' && e.xFrom?.kind === 'count' && !e.from && !e.live) {
+          out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null });
+          break;
+        }
+        // EDHREC cluster 549 — a counted reveal ("until you reveal X land
+        // cards") and the target opponent's library (Tasha's −6).
+        const count = !e.until || e.count === undefined ? null : e.count === 'X' ? resolveXAmount(e.xFrom, xctxFor(e)) : e.count;
+        if (e.until && e.count !== undefined && !(Number.isSafeInteger(count) && count >= 0)) break;
+        if (count === 0) { logX0(); break; }
+        if (e.from === 'targetOpponent' && !(state && liveSeats(state).includes(targetId) && targetId !== controller)) break;
+        // "That player": the player the trigger's event names (the step's owner for an upkeep).
+        const thatPlayer = e.from === 'thatPlayer' ? (ctx.defender ?? ctx.damaged ?? ctx.subjectController ?? null) : null;
+        if (e.from === 'thatPlayer' && !(state && liveSeats(state).includes(thatPlayer))) break;
+        const fromSeat = e.from === 'targetOpponent' ? targetId : thatPlayer && thatPlayer !== controller ? thatPlayer : null;
         const live = state && sourceCard ? allOf(state, 'Battlefield').find(c => c.instanceId === sourceCard.instanceId) : null;
         const chosen = (live || sourceCard)?.chosenType;
         // EDHREC cluster 349 — an attacking slot attacks whom the trigger's attacker attacks (Winota).
@@ -28625,7 +28720,7 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 540 — an Equipment the dig puts onto the battlefield
         // may be attached afterwards (`attach`: Armored Skyhunter, Gilgamesh).
         out.push({ type: 'LIBRARY_DIG', controller, sourceName: sourceCard?.name,
-          spec: { ...(e.until ? { until: true } : { amount }), reveal: e.reveal, slots, rest: e.rest },
+          spec: { ...(e.until ? { until: true, ...(count ? { count } : {}), ...(fromSeat ? { from: fromSeat } : {}) } : { amount }), reveal: e.reveal, slots, rest: e.rest },
           ...(e.attach && sourceCard ? { attach: { ...e.attach, source: live || sourceCard } } : {}) });
         break;
       }

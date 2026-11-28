@@ -930,7 +930,9 @@ const freshOnEntry = (card) => {
     // EDHREC cluster 238 — and so is collected evidence.
     'evidenceCollected',
     // EDHREC cluster 150 — which source's put brought THIS visit (Kodama).
-    'putBy'
+    'putBy',
+    // EDHREC cluster 549 — a ward this object gained (Tasha, Unholy Archmage's −2).
+    'gainedWard'
   ].forEach(f => { if (f !== 'faceDown' || !clean.faceDownFront) delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -1621,7 +1623,9 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
 // together — one entry batch, so "one or more" and landfall triggers see them
 // as simultaneous — and to hand; the rest go where the card says.
 const finishDig = (state, mut, controller, ctx) => {
-  const data = mut.data, side = data.controller, spec = data.spec, libKey = zoneKey(side, 'Library'), label = labelFor(side);
+  // EDHREC cluster 549 — the library read may be an opponent's (spec.from):
+  // what enters is the controller's to control, the rest stays its owner's.
+  const data = mut.data, side = data.controller, spec = data.spec, libKey = zoneKey(spec?.from || side, 'Library'), label = labelFor(side);
   const say = (s, line) => ({ ...s, logHistory: [...(s.logHistory || []), line] });
   if (!validDigSpec(spec) || !Array.isArray(data.picks) || !digStillLooked(state, data))
     return say(state, `"${data.sourceName}": the looked-at cards are no longer on top of the library — nothing moves.`);
@@ -6645,13 +6649,15 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'LIBRARY_DIG': {
           const side=asSeat(mut.controller||controller,'ai'),spec=mut.spec;
           if(!validDigSpec(spec))break;
-          const sourceName=mut.sourceName||resolvingCard?.name||'Effect',libKey=zoneKey(side,'Library');
+          // EDHREC cluster 549 — the library may be an opponent's (spec.from): they reveal, the controller takes.
+          const libSeat=spec.from||side,sourceName=mut.sourceName||resolvingCard?.name||'Effect',libKey=zoneKey(libSeat,'Library');
+          if(spec.from&&(spec.from===side||!liveSeats(updated).includes(spec.from)))break;
           const lookedIds=digLookedIds(updated,side,spec);
-          if(!lookedIds.length){logs.push(`${labelFor(side)} has no cards in their library ("${sourceName}").`);break;}
+          if(!lookedIds.length){logs.push(`${labelFor(libSeat)} has no cards in their library ("${sourceName}").`);break;}
           const looked=lookedIds.map(id=>(updated[libKey]||[]).find(c=>c.instanceId===id));
           // EDHREC cluster 543 — a dig that exiles its cards says so (Tezzeret, Master of the Bridge).
           logs.push(spec.rest.to==='exile'?`${labelFor(side)} exiles ${looked.map(c=>`"${c.name}"`).join(', ')} from the top of their library ("${sourceName}").`:
-            spec.reveal==='all'?`${labelFor(side)} reveals ${looked.map(c=>`"${c.name}"`).join(', ')} ("${sourceName}").`:
+            spec.reveal==='all'?`${labelFor(libSeat)} reveals ${looked.map(c=>`"${c.name}"`).join(', ')} ("${sourceName}").`:
             `${labelFor(side)} looks at the top ${looked.length} card${looked.length===1?'':'s'} of their library ("${sourceName}").`);
           const data=nextDigStage(updated,{controller:side,sourceName,spec,lookedIds,picks:[],restOrder:null,stage:null,continuations:[],previousStack:updated.stack||[],
             // EDHREC cluster 540 — what follows an Equipment the dig puts onto the battlefield.
@@ -7181,6 +7187,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // EDHREC cluster 543 — a watch on chosen creatures, until its controller's
               // next turn begins (Tamiyo, Field Researcher's +1; gameEngine ends it).
               ...(Array.isArray(mut.watch) && mut.watch.length ? { watch: mut.watch.map(w => ({ cardId: w.cardId, enteredAt: w.enteredAt ?? null })) } : {}),
+              // EDHREC cluster 549 — the planeswalker an "until your next turn" trigger names (Tasha, Unholy Archmage).
+              ...(mut.guard?.cardId ? { guard: { cardId: mut.guard.cardId, enteredAt: mut.guard.enteredAt ?? null } } : {}),
               ...(isSeatId(mut.until) ? { until: asSeat(mut.until, 'player') } : {}) }] };
           logs.push(isSeatId(mut.targetSeat) ? `${labelFor(seat)} gets an emblem (${name}), for damage to ${labelFor(mut.targetSeat)}: "${text}"`
             : Array.isArray(mut.watch) && mut.watch.length ? `${labelFor(seat)} gets an emblem (${name}), for ${mut.watch.map(w => `"${findPermanent(updated, w.cardId)?.card.name || 'a creature'}"`).join(' and ')}: "${text}"`

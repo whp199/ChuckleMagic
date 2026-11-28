@@ -497,6 +497,14 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat&&worth(c.instanceId)>0).sort((a,b)=>worth(b.instanceId)-worth(a.instanceId))[0];
     return pick?{targetCardId:pick.instanceId}:null;
   }
+  // EDHREC cluster 549 — an opponent's creature card of their choice (Visions
+  // of Dread, Tasha's −2): the opponent whose least creature card is worth the
+  // most, since they give the least; one with none is no target.
+  if(zoneSpec?.zone==='players'&&(ability?.effects||[]).some(e=>e.kind==='graveyardGift')){
+    const least=side=>{const cards=(state[zoneKey(side,'Graveyard')]||[]).filter(c=>/\bcreature\b/i.test(c.typeLine||''));return cards.length?Math.min(...cards.map(c=>permanentValue(c))):-1;};
+    const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat&&least(c.instanceId)>=0).sort((a,b)=>least(b.instanceId)-least(a.instanceId))[0];
+    return pick?{targetCardId:pick.instanceId}:null;
+  }
   // EDHREC cluster 147 — a punisher at a target player (Tergrid's Lantern):
   // the opponent with the least life, who pays the most for it.
   if(zoneSpec?.zone==='players'&&(ability?.effects||[]).some(e=>e.kind==='punisher')){

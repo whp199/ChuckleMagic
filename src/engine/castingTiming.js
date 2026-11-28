@@ -32,8 +32,14 @@ const castForbiddenReason=({name,controller,why,scope,self,mv,cardName,lands})=>
  return `${who}'s ${name}: you can't cast spells during ${who}'s turn.`;
 };
 
+// EDHREC cluster 549 — Open the Way: the X chosen may not exceed the players
+// still in the game, checked as X is announced (CR 601.2b).
+const X_PLAYERS_CAP=/^X can['’]t be greater than the number of players in the game\.?$/i;
+export const xPlayersCapClause=card=>X_PLAYERS_CAP.test(String(card?.rulesText||'').trim());
 export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
  if(/\bland\b/i.test(card?.typeLine||''))return 'A land cannot be cast as a spell. Play it as a land instead.';
+ if(card?.xChosen&&state&&String(card.rulesText||'').split('\n').some(line=>X_PLAYERS_CAP.test(line.trim()))&&Number(card.xValue)>liveSeats(state).length)
+  return `X can't be greater than the number of players in the game (${liveSeats(state).length}).`;
  const split=splitSecondProblem(state);if(split)return split;
  // Play report 2026-10-27 — CR 509.1: nothing is cast while a block
  // declaration is owed (engine/declarationWindow.js); a cast offered during

@@ -3101,6 +3101,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   for(const card of allPermanents)if(!card.phasedOut){
     for(const keyword of counterKeywordsOf(card))grantKeywords(ensure(card.instanceId),[keyword],
       {enteredAt:card.counterTimestamps?.[keyword]??card.enteredAt??0});
+    // EDHREC cluster 549 — a ward the permanent gained for as long as it stays
+    // (Tasha, Unholy Archmage's −2: "That creature gains ward {2}"; graveyardGift.js).
+    if(Number(card.gainedWard)>0){const rec=ensure(card.instanceId),at={enteredAt:card.enteredAt??0};grantKeywords(rec,['ward'],at);grantParams(rec,{ward:Number(card.gainedWard)},at);}
   }
   for(const rec of out.values())if(rec.abilityLossAt!=null){
     const grants=keywordGrants.filter(g=>g.rec===rec),surviving=grants.filter(g=>g.timestamp>rec.abilityLossAt||g.fromAbilityLoss&&g.timestamp===rec.abilityLossAt);

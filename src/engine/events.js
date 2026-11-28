@@ -55,6 +55,7 @@ import {earthbendTriggersFor} from './earthbendReturn';
 import {cipherTriggersFor} from './cipher';
 import {blitzDeathTriggersFor} from './blitz';
 import {findPermanent} from './seats';
+import { isBattle } from './battles';
 import {graveyardCollectorAbility} from './graveyardCollectorShape';
 import {deathDestination,deathExileCard} from './deathDestination';
 import {observeGraveyardArrivals} from './graveyardArrivals';
@@ -133,6 +134,12 @@ const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // is the seat an attack or combat damage was aimed at (written by step 2C).
 const leftGameEvent = (event) => !!(event?.leftGame || event?.payload?.leftGame);
 const attackDefenderOf = (event) => event?.defender ?? event?.payload?.defender ?? null;
+// EDHREC cluster 549 — the attack is on a battle (the declaration's walker
+// stamp names the battle attacked, CR 506.4d).
+const attacksBattle = (event, state) => {
+  const walkerId = event?.walkerId ?? event?.subject?.attackingWalkerId ?? null;
+  return !!walkerId && !!state && isBattle(findPermanent(state, walkerId)?.card);
+};
 
 // A genuine self-trigger reads "When[ever] <this card's name | this creature>
 // <verb>". Statics ("enters the battlefield tapped", "enters with three
@@ -1061,6 +1068,11 @@ const observesAttack = (listener, listenerController, event, state) => {
     // EDHREC cluster 333 — Frontier Warmonger's is the declaration's event
     // (abilityTriggers.js), once for the attackers it names.
     if (/^whenever one or more creatures attack one of your opponents or a planeswalker they control\b/i.test(c)) return false;
+    // EDHREC cluster 549 — an emblem's "whenever a creature an opponent
+    // controls attacks" (Jace, Architect of Thought's +1): any attacker of
+    // the emblem controller's opponents, whomever it attacks.
+    if (listener.isEmblem && /^whenever a creature an opponent controls attacks\b/i.test(c))
+      return !!event.controller && event.controller !== listenerController;
     // A host-bound observer (Aqueous Form's scry, an equipped trigger) fires
     // only for the permanent it is attached to — never arbitrary attackers.
     if (/^whenever\s+(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(c)) {
@@ -1095,6 +1107,11 @@ const observesAttack = (listener, listenerController, event, state) => {
     if (defender) {
       const tail = (defenderTail || '').trim().toLowerCase();
       if (tail === 'you' && defender !== listenerController) return false;
+      // EDHREC cluster 549 — a battle is neither a player nor a planeswalker
+      // (CR 310): an attack on one its protector guards is no attack on "you"
+      // nor on "a planeswalker you control" (Revenge of Ravens, Tasha's
+      // watch), though that protector is its defending player (CR 508.5).
+      if (tail === 'you' && attacksBattle(event, state)) return false;
       if (tail && tail !== 'you' && defender === listenerController) return false;
     }
     // 0.7.20 ZC — "one or more creatures attack" is ONE trigger per
