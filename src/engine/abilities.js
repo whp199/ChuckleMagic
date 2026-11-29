@@ -13268,6 +13268,10 @@ export const parseEffectAtoms = (right) => {
   // if they do, it deals the damage to them.
   const bombshell=wholeText.match(/^that player sacrifices it\. If the player does, this creature deals (\d+) damage to the player\.?$/i);
   if(bombshell)return [{kind:'sacrificeSelfThenDamage',amount:Number(bombshell[1]),raw:wholeText}];
+  // Play report 2026-11-29 — Perplexing Chimera: an exchange with the cast
+  // spell on the stack, then new targets (engine/spellExchange.js).
+  if(/^you may exchange control of (?:this creature|this permanent|~) and that spell\. If you do, you may choose new targets for (?:the|that) spell\.?$/i.test(wholeText))
+    return [{kind:'exchangeSelfWithSpell',optional:true,mayRetarget:true,raw:wholeText}];
   // Gilded Drake: exchange control with up to one target creature an opponent
   // controls; no exchange, the Drake is sacrificed.
   if(/^exchange control of this creature and up to one target creature an opponent controls\. If you don't or can't make an exchange, sacrifice this creature\. This ability still resolves if its target becomes illegal\.?$/i.test(wholeText))
@@ -21572,7 +21576,7 @@ export const drawLoseAmountsFor = (state, atom, side, x = 0) => {
 // EDHREC cluster 385 — a spell whose one effect is damage to "target player
 // or planeswalker" / "target opponent or planeswalker", by a printed amount or
 // a counted X.
-const playerOrWalkerDamage = (ability) => {
+export const playerOrWalkerDamage = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1 || effects[0].kind !== 'damage') return null;
   const m = String(effects[0].target || '').trim().match(/^target (player|opponent) or planeswalker$/i);
@@ -21891,6 +21895,8 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
   (mode?.effects?.length === 1 && mode.effects[0].kind === 'rummageUpTo' && Number.isInteger(mode.effects[0].max) ? { kind: 'numberThenDraw', action: 'discard', max: mode.effects[0].max, raw: mode.text || '' } : null);
 
 export const decisionServedTrigger = (ability) => {
+  // Play report 2026-11-29 — Perplexing Chimera's exchange with the cast spell (engine/spellExchange.js).
+  if (/^whenever an opponent casts a spell$/i.test(ability?.trigger || '') && ability.effects?.length === 1 && ability.effects[0].kind === 'exchangeSelfWithSpell') return true;
   // EDHREC cluster 539 — a poll of the players, asked seat by seat as the trigger resolves (engine/polls.js).
   if (ability?.kind === 'triggered' && solePoll(ability)) return true;
   // EDHREC cluster 538 — champion's exile or sacrifice (engine/champion.js) and enlist's tap (engine/enlist.js).

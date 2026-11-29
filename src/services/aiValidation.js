@@ -796,6 +796,13 @@ export const validateAiAction = (state, action) => {
     }
 
     case 'ACTIVATE_ABILITY': {
+      // Play report 2026-11-29 — the prompt's own capitalised seat tokens
+      // ('Player', 'AI') named as an ability's target are read as the live
+      // seat they mean; a "Player" aimed at Theater of Horrors fizzled.
+      if (typeof action.targetCardId === 'string' && !isSeatId(action.targetCardId) && !findOnBattlefield(state, action.targetCardId)) {
+        const seat = liveSeatToken(state, action.targetCardId);
+        if (seat) action = { ...action, targetCardId: seat };
+      }
       if(action.xValue!=null && (!Number.isSafeInteger(action.xValue)||action.xValue<0))return {ok:false,action,reason:'ACTIVATE_ABILITY: X must be a nonnegative integer.'};
       const found = activationSource(state, 'ai', action.cardId);
       if (!found || found.side !== 'ai') {

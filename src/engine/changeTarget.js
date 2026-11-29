@@ -48,7 +48,7 @@ export const changeTargetOptions = (state, original) => {
 // `opponentSequence` atom with no `target` field, so it read as UNKNOWN and a
 // seat that Deflecting Swatted a trigger aimed at itself kept it there.
 const PLAYER_HARMS = ['opponentSequence', 'damageUnlessSacrifice', 'millPlayer', 'randomDiscard', 'discard'];
-const polarityOf = (original) => {
+export const polarityOf = (original) => {
   const effects = original.card?.ability?.effects || compiledSpellEffects(original.card).flatMap(a => a.effects || []);
   if (aimedPolarity(effects) === POLARITY.HARM || effects.some(e => ['damage', 'dividedDamage', 'destroy', 'exileTarget', 'bounce', ...PLAYER_HARMS].includes(e.kind))) return POLARITY.HARM;
   // A slot only an OPPONENT may fill is aimed at harm ("target opponent …").
@@ -114,7 +114,7 @@ export const protectiveChangeTarget = (state, original, controller) => {
   return options.some(o => seatOfTarget(state, o.currentId) === controller && seatOfTarget(state, o.targetId) !== controller);
 };
 
-const applyChange = (state, original, option) => {
+export const applyChange = (state, original, option) => {
   const ids = copyTargetSlots(original).map((slot, i) => i === option.index ? option.targetId : slot.id);
   const changed = { ...original, ...copyTargetPatch(original, ids, state) };
   return observeTargetEvents({ ...state, stack: state.stack.map(i => i === original ? changed : i) });

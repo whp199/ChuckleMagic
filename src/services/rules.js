@@ -1219,7 +1219,12 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
         ...(lot.spentRider?{spentRider:lot.spentRider,riderSource:lot.riderSource}:{})}]
     });
   }
-  MANA_COLORS.forEach(color => {
+  // Play report 2026-11-29 — colourless first. The search takes the pool's
+  // units in this order and banks each one a pip does not need against the
+  // generic part, so a coloured unit queued ahead of {C} paid generic that
+  // {C} could have paid: R:2 C:6 floating, {3}{R} spent both reds and left
+  // a second Theater of Horrors activation unpayable (R:0 C:4, not R:1 C:3).
+  ['C', ...MANA_COLORS.filter(color => color !== 'C')].forEach(color => {
     let available = floatingPool?.[color] || 0;
     preFloatByCard.forEach(bundle => { available -= (bundle[color] || 0); });
     for(const lot of floatingPool?.lots||[])available-=lot.mana[color]||0;

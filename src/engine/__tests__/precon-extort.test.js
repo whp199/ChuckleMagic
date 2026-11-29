@@ -18,7 +18,9 @@ describe('Pontiff of Blight extort',()=>{
   expect(s[side+'Life']).toBe(40);for(let i=0;i<3;i++)s=resolve(s);
   expect(s.stack[0].card.name).toBe('Sol Ring');expect(s[side+'Life']).toBe(49);
   for(const other of seats.filter(x=>x!==side))expect(s[other+'Life']).toBe(37);
-  expect(s[side+'ManaPool'].B).toBe(0);expect(resolve(s)[side+'Battlefield'].some(c=>c.name==='Sol Ring')).toBe(true);
+  // Play report 2026-11-29 — Sol Ring's {1} is paid with the floating {C},
+  // not a black (it used to leave C:1 B:3), so one black is left over.
+  expect([s[side+'ManaPool'].B,s[side+'ManaPool'].C]).toEqual([1,0]);expect(resolve(s)[side+'Battlefield'].some(c=>c.name==='Sol Ring')).toBe(true);
  });
  it('has two instances on each Pontiff when another Pontiff grants it extort',()=>{
   const s=setup('ai');s.aiBattlefield=[card('Pontiff of Blight','ai'),card('Pontiff of Blight','ai',{instanceId:'second'}),card('Anger','ai')];
@@ -37,7 +39,7 @@ describe('Pontiff of Blight extort',()=>{
  it('a triggered instance survives source removal and can be paid with white',()=>{
   let s=setup('ai');s.aiBattlefield=s.aiBattlefield.slice(0,1);s.aiManaPool={C:1,W:2};s=cast(s,'ai');
   s=applyMutations(s,[{type:'MOVE_CARD',cardId:'ai_Pontiff of Blight',to:'graveyard'}],'ai3');
-  const done=resolve(s);expect(done.aiLife).toBe(43);expect(done.aiManaPool.W).toBe(0);
+  const done=resolve(s);expect(done.aiLife).toBe(43);expect(done.aiManaPool.W).toBe(1);
  });
  it('gains only the life actually lost and does not target protected players',()=>{
   let s=setup('ai');s.aiBattlefield=s.aiBattlefield.slice(0,1);
@@ -48,7 +50,7 @@ describe('Pontiff of Blight extort',()=>{
   const s=setup('ai');s.aiBattlefield=s.aiBattlefield.slice(0,1);s.aiManaPool={C:1};
   const unpaid=resolve(cast(s,'ai'));expect(unpaid.aiLife).toBe(40);
   const paid=cast({...s,aiManaPool:{C:1,B:2}},'ai');paid.stack.at(-1).countered=true;
-  const countered=resolve(paid);expect(countered.aiLife).toBe(40);expect(countered.aiManaPool.B).toBe(1);
+  const countered=resolve(paid);expect(countered.aiLife).toBe(40);expect(countered.aiManaPool.B).toBe(2);
  });
  it('asks the human for a separate payment on each instance',()=>{
   const s=setup('player');s.seats.player.kind='human';const paid=cast(s,'player');

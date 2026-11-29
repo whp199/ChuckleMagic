@@ -16,7 +16,7 @@ import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
 import { spellDivisionShape,spellDivisionAmount } from './abilities';
-import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec,chosenManaPlayerSpec,offeredDrawPlayerSpec,searchPlayerSpec,soleTargetPlayersEach,anyTargetShieldSpec } from './abilities';
+import { triggerTargetSpec,soleAnyTargetDamage,playerOrWalkerDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec,chosenManaPlayerSpec,offeredDrawPlayerSpec,searchPlayerSpec,soleTargetPlayersEach,anyTargetShieldSpec } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,dividedCountersShape,lockDamageDivision,validDamageDivision} from './damageDivision';
@@ -166,9 +166,24 @@ export const entryDamageTargetSpec = (ability, sourceCard = null) => ability?.en
   ability.effects?.length === 1 && ability.effects[0].kind === 'damage' && ability.effects[0].target === 'any target' && ability.effects[0].amount === 'X'
   ? {zone:'damageTargets',hint:'any target',sourceCard,legal:()=>false} : null;
 
+// Play report 2026-11-29 — "deals N damage to target opponent or
+// planeswalker" / "target player or planeswalker" on an activated or loyalty
+// ability (Theater of Horrors, Chakram Slinger, Chandra Nalaar's +1, Sorin,
+// Vengeful Bloodlord's +2): a face or a planeswalker, aimed as the ability is
+// activated — the spell form's spec (cluster 385). It had none, so a model
+// seat's player target read as a departed permanent and every activation
+// aimed at a face fizzled. Only a printed amount: an X form stays as it was.
+export const walkerDamageTargetSpec = (ability,sourceCard=null) => {
+  const walker=playerOrWalkerDamage(ability),atom=ability?.effects?.[0];
+  if(!walker||atom.optional||!Number.isFinite(Number(atom.amount))||!(Number(atom.amount)>0))return null;
+  return {zone:'damageTargets',hint:walker.opponent?'opponent or planeswalker':'player or planeswalker',planeswalkersOnly:true,
+    ...(walker.opponent?{opponentFaces:true}:{}),sourceCard,legal:()=>false,walkerDamage:true};
+};
+
 export const activatedDamageTargetSpec = (ability,sourceCard=null) =>
-  ['activated','loyalty'].includes(ability?.kind)&&soleAnyTargetDamage(ability)
-    ? {zone:'damageTargets',hint:'any target',sourceCard,legal:()=>false}:null;
+  !['activated','loyalty'].includes(ability?.kind) ? null
+    : soleAnyTargetDamage(ability) ? {zone:'damageTargets',hint:'any target',sourceCard,legal:()=>false}
+    : walkerDamageTargetSpec(ability,sourceCard);
 
 export const triggeredFlatDamageTargetSpec = (ability,sourceCard=null) => {
   const atom=ability?.kind==='triggered'&&!ability.entrySelfOrType&&soleAnyTargetDamage(ability);

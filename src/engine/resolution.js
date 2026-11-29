@@ -55,6 +55,7 @@ import {targetRedirectionShape} from './targetRedirectionSpec';
 import {resolveTargetRedirection} from './targetRedirection';
 import { resolveChangeTarget,changeTargetForItem,resolveTriggerChangeTarget } from './changeTarget';
 import { soleChangeTarget } from './changeTargetSpec';
+import { spellExchangeShape, resolveSpellExchange } from './spellExchange';
 import { soleTrickery, trickeryAmount, beginTrickery } from './trickery';
 import { soleBeseech } from './beseechShape';
 import { beseechRequest, beseechPolicyPick, finishBeseech } from './beseech';
@@ -119,7 +120,7 @@ import {copyTargetSlots} from './copyTargets';
 import {resolveTemptingOfferEffects} from './temptingOffers';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
-import {conditionalRemovalTarget,playerTokenTarget,playerTokenRider,sameNameTargetSpec,triggeredFlatDamageTargetSpec} from './zoneTargets';
+import {conditionalRemovalTarget,playerTokenTarget,playerTokenRider,sameNameTargetSpec,triggeredFlatDamageTargetSpec,walkerDamageTargetSpec} from './zoneTargets';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec, shareCreatureType } from './zoneTargets';
 import {dividedDamageShape,dividedCountersShape,validDamageDivision} from './damageDivision';
 import { resolvePurification } from './purification';
@@ -1852,6 +1853,22 @@ const allTargetsInvalid = (state, item) => {
     // that seat may still be targeted.
     if (isSeatId(id) && (item.card?.isTrigger || item.card?.isAbility) &&
         (item.card.ability ? triggerTargetSpec(item.card.ability) : null)?.zone === 'players') return !legalPlayerTargets(state, item.controller, item.card).includes(id);
+    // Play report 2026-11-29 — a model seat that names a PLAYER for an ability
+    // whose player target its own rung reads as it resolves (Chaos Wand's
+    // "Target opponent exiles cards …"): a seat does not leave the way a
+    // permanent does, so the id is no reason to fizzle — only a player who
+    // has left the game, can't be targeted now, or is the controller of a
+    // "target opponent" ability is.
+    { const text = String(item.card?.ability?.raw || item.card?.rulesText || '');
+      const own = isSeatId(id) && (item.card?.isTrigger || item.card?.isAbility) && item.card.ability ? triggerTargetSpec(item.card.ability, item.card.originalCard || null) : null;
+      // …and a face aimed at by an ability whose spec is the damage zone, on
+      // an item that carries no announcement (one put on the stack by an
+      // older build): legal while that zone still offers the seat.
+      if (own?.zone === 'damageTargets') return !zoneTargetLegal(state, { ...own, sourceCard: item.card.originalCard || item.card }, item.controller, id);
+      if (isSeatId(id) && (item.card?.isTrigger || item.card?.isAbility) && item.card.ability && !own &&
+          /\btarget (?:player|opponent)\b/i.test(text))
+        return isEliminated(state, id) || !legalPlayerTargets(state, item.controller, item.card).includes(id) ||
+          (!/\btarget player\b/i.test(text) && id === item.controller); }
     // EDHREC cluster 511 — Soul's Fire's "any target" aimed at a player: legal
     // while the damage zone still offers that seat (CR 608.2b reads each target).
     { const anySpec = isSeatId(id) && !item.card?.isAbility && !item.card?.isTrigger ? sequencedSpellTargetSpecs(item.card)?.find(s => s.zone === 'damageTargets') : null;
@@ -2837,11 +2854,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const live=findPermanent(state,card.originalCard?.instanceId);
     const sameObject=live&&live.card.enteredAt===card.originalCard?.enteredAt;
     const source=sameObject?live.card:card.originalCard||card,sourceSide=sameObject?live.seat:controller;
-    const spec={zone:'damageTargets',sourceCard:source};
+    // Play report 2026-11-29 — "target opponent or planeswalker" (Theater of
+    // Horrors): checked against its own narrower spec, a printed amount.
+    const walker=card.isAbility&&!soleAnyTargetDamage(zoneAbility)?walkerDamageTargetSpec(zoneAbility,source):null;
+    const spec=walker?{...walker,sourceCard:source}:{zone:'damageTargets',sourceCard:source};
     const target=findPermanent(state,item.targetCardId);
     if(!zoneTargetLegal(state,spec,controller,item.targetCardId)||target&&Object.hasOwn(item,'targetEnteredAt')&&
       (target.card.enteredAt??null)!==item.targetEnteredAt)return declineWith(`"${card.name}" has no legal damage target and does not resolve.`);
-    const shape=soleAnyTargetDamage(zoneAbility);
+    const shape=walker?{amount:Number(zoneAbility.effects[0].amount),riders:[]}:soleAnyTargetDamage(zoneAbility);
     const amount=anyTargetDamageAmount(shape,state,controller,item);
     if(amount===null)return {handled:false};
     const hit=findPermanent(state,item.targetCardId);
@@ -4261,6 +4281,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return { handled: true, state: resolveEvidenceGate(state, item, soleEvidenceGate(card.ability), ctx) };
   }
 
+  // Play report 2026-11-29 — Perplexing Chimera: the exchange with the spell
+  // whose cast fired it, then its new targets (engine/spellExchange.js).
+  if (card.isTrigger && spellExchangeShape(card.ability)) return { handled: true, state: resolveSpellExchange(state, item, ctx) };
   // EDHREC cluster 152 — Gilded Drake: "exchange control of this creature and
   // up to one target creature an opponent controls. If you don't or can't
   // make an exchange, sacrifice this creature. This ability still resolves if
@@ -7808,7 +7831,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const original = card.originalCard || card;
     // 3E — "target opponent" is the controller's choice at a pod; the one
     // opponent (never asked) at two players.
-    const cwPick = chosenSeatFor(state, item, controller, {
+    // Play report 2026-11-29 — and the opponent a model seat named as it
+    // activated, while that player is still a live opponent.
+    const cwNamed = isSeatId(item.targetCardId) && !isEliminated(state, item.targetCardId) &&
+      opponentsOf(state, controller).includes(item.targetCardId) ? item.targetCardId : null;
+    const cwPick = cwNamed ? { seat: cwNamed } : chosenSeatFor(state, item, controller, {
       purpose: 'librarySteal', among: opponentsOf(state, controller), sourceCardName: original.name,
       prompt: `"${original.name}" — choose an opponent`
     });

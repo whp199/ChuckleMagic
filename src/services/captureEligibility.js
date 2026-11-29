@@ -4,6 +4,7 @@ import { validDrawReturnRequest } from '../engine/sylvanLibrary';
 import {expectedCounterStorageRequest} from '../engine/counterStorageResolution';
 import {expectedCounterMovementRequest} from '../engine/counterMovement';
 import {expectedChangeTargetRequest} from '../engine/changeTarget';
+import {expectedSpellExchangeRequest} from '../engine/spellExchange';
 import {entryChoiceOptions} from '../engine/riot';
 import {devourOf} from '../engine/devour';
 import {chosenTypeEntryCounterOf} from '../engine/counterAnthemShape';
@@ -520,8 +521,9 @@ const knownRequest = (state, key, request) => {
       return human(request.controller) && !!expected && Object.keys(request).length === Object.keys(expected).length &&
         Object.keys(expected).every(key => JSON.stringify(request[key]) === JSON.stringify(expected[key]));
     }
-    if(['changeTarget','counterMovement','counterStorage'].includes(request.resumeKey)){
-      const item=stackItem(request.payload?.itemId),expected=({counterStorage:expectedCounterStorageRequest,counterMovement:expectedCounterMovementRequest,changeTarget:expectedChangeTargetRequest}[request.resumeKey])(state,item);
+    // Play report 2026-11-29 — and Perplexing Chimera's two questions (engine/spellExchange.js).
+    if(['changeTarget','counterMovement','counterStorage','spellExchange'].includes(request.resumeKey)){
+      const item=stackItem(request.payload?.itemId),expected=({counterStorage:expectedCounterStorageRequest,counterMovement:expectedCounterMovementRequest,changeTarget:expectedChangeTargetRequest,spellExchange:expectedSpellExchangeRequest}[request.resumeKey])(state,item);
       return human(request.controller)&&item?.controller===request.controller&&!!expected&&
         Object.keys(request).length===Object.keys(expected).length&&
         Object.keys(expected).every(key=>JSON.stringify(request[key])===JSON.stringify(expected[key]));
