@@ -2389,6 +2389,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const human = humanSeat(s);
     return !!human && stepStopPending(s, human, stopSettings);
   };
+  // EDHREC cluster 554 — and an AI seat's own upkeep while it holds priority
+  // there with a forecast it can activate: the priority loop asks it
+  // (`aiHasResponseWindow`), and the priority round ends the step.
+  const aiStepWindowPending = (s) => {
+    const holder = s?.priorityPlayer;
+    if (!holder || s.activePlayer !== holder || !seatIsAi(s, holder) || (s.stack || []).length || normalizeStep(s.currentPhase) !== 'upkeep') return false;
+    const view = viewFor(s, holder);
+    return aiHasResponseWindow(view) && canRespond(view, 'ai');
+  };
   // …and a held walk says so in the capture and the dev trace, in the
   // priority loop's vocabulary, so a held step never reads as a hang.
   const noteWalkHeld = (s) => {
@@ -2422,6 +2431,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.51.0 — a human stop in this upkeep or draw step holds the walk;
       // the priority round ends the step instead (see humanStepStopPending).
       if (humanStepStopPending(gameState)) { noteWalkHeld(gameState); return; }
+      // EDHREC cluster 554 — …and an AI seat's own upkeep while it is asked about a forecast.
+      if (aiStepWindowPending(gameState)) { noteWalkHeld(gameState); return; }
       // Auto-progress passive phases after a small visual delay so the player can see it tick
       // 3A (rule 11) — the advance is armed for THIS step and applied only
       // to it (`stepStillArmed`): a pass round that has already moved the
@@ -2442,6 +2453,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const live = gameStateRef.current || gameState;
         if ((live?.stack || []).length > 0) return;
         if (humanStepStopPending(live)) return;
+        if (aiStepWindowPending(live)) return;
         setGameState(prev => (stepStillArmed(prev, armed) ? advanceStepFrom(prev) : prev));
       }, delayFor('step', transitionInvolvesHuman(gameState)));
       return () => clearTimeout(timer);

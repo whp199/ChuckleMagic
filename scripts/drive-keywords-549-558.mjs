@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster549';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553'] });
+const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553', 'edhrec-jumpstart-554'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -499,6 +499,117 @@ try {
     s = await t.raw(); t.noFallback(s);
     assert.deepEqual([s.playerBattlefield.find(c => c.isToken)?.counters?.loyalty, s.playerGraveyard.map(c => c.name).sort()], [3, ['Fatehold Charm', 'Island']], 'the −1 leaves three; Surveil 1 bins the Island');
     console.log("PASS 553b: Fatehold Charm — under a Doubling Season the human draws Opt and empowers Jace 2: two Jace tokens are created, the human chooses one, it gets four loyalty and the other is put into the graveyard; the token's −1 surveils 1 and the Island goes to the graveyard.");
+  }
+
+  // 554a — Quasiduplicate's jump-start: the human casts it from their
+  // graveyard for its mana cost, discards Hill Giant as the extra cost, aims
+  // it at their Craw Wurm, and the copy enters; Quasiduplicate is exiled.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Hill Giant'], graveyard: ['Quasiduplicate'], battlefield: ['Craw Wurm', 'Island', 'Island', 'Island'], library: Array(9).fill('Plains') }, { phase: 'main1' });
+    await t.act("cast('Quasiduplicate')");
+    for (let i = 0; i < 4; i += 1) {
+      await t.progress(`p?.kind==='castCost'||p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||s.stack.some(i=>i.card.name==='Quasiduplicate')`, '554a: the cost or the target');
+      const p = await t.prompt();
+      if (p?.kind === 'castCost') await t.act("payCost('Hill Giant')");
+      else if (p?.kind === 'zoneTarget') await t.act("zoneTarget('Craw Wurm')");
+      else if (p?.kind === 'targeting' || await t.cdp.evaluate('return !!window.__chuckleFlags?.targeting;')) await t.act("target('Craw Wurm','player')");
+      else break;
+      await t.sleep(150);
+    }
+    s = await t.raw();
+    assert.deepEqual([s.stack.map(i => [i.card.name, i.graveyardMode]), s.playerGraveyard.map(c => c.name), s.playerHand], [[['Quasiduplicate', 'printed-jumpstart']], ['Hill Giant'], []], 'cast from the graveyard, Hill Giant discarded');
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.name==='Craw Wurm').length===2`, '554a: the copy');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.filter(c => c.name === 'Craw Wurm').map(c => !!c.isToken), s.playerExile.map(c => c.name), s.playerGraveyard.map(c => c.name),
+      s.playerBattlefield.filter(c => c.tapped).length], [[false, true], ['Quasiduplicate'], ['Hill Giant'], 3], 'a token copy of the Wurm; Quasiduplicate is exiled, not back in the graveyard');
+    await shot('554-jumpstart');
+    console.log('PASS 554a: Quasiduplicate — the human jump-starts it from their graveyard for {1}{U}{U}, discards Hill Giant as the extra cost, aims it at their Craw Wurm and gets a token copy; Quasiduplicate is exiled as it resolves.');
+  }
+
+  // 554b — Wall of Shards' cumulative upkeep: its second age counter, and
+  // "An opponent gains 1 life" twice. The human names AI2, then AI3; the Wall
+  // stays.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [{ name: 'Wall of Shards', counters: { age: 1 } }], library: Array(9).fill('Plains') }, { phase: 'untap' });
+    await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='cumulativeUpkeepPick'`, '554b: the first payment');
+    s = await t.raw();
+    assert.deepEqual(s.pendingResolutionChoice.labels, ['AI gains 1 life', 'AI2 gains 1 life', 'AI3 gains 1 life', 'Do not pay — sacrifice it'], 'each opponent, or let the Wall go');
+    await t.act('resolutionChoice(1)');
+    await t.cdp.until(`const r=window.__chuckle.state.pendingResolutionChoice;return r?.resumeKey==='cumulativeUpkeepPick'&&r.labels.length===3;`, 8000, '554b: the second payment');
+    await t.act('resolutionChoice(2)');
+    await t.progress(`!s.stack.length&&!p&&s.ai3Life===41`, '554b: paid');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.aiLife, s.ai2Life, s.ai3Life, s.playerBattlefield.map(c => [c.name, c.counters?.age])], [40, 41, 41, [['Wall of Shards', 2]]], 'AI2 and AI3 each gain 1; the Wall has two age counters and stays');
+    console.log('PASS 554b: Wall of Shards — at the human\'s upkeep its second age counter goes on; they pay "An opponent gains 1 life" twice, naming AI2 and then AI3, and the Wall stays.');
+  }
+
+  // 554c — Wolf-Skull Shaman's kinship: the human looks at the top card of
+  // their library (Llanowar Elves, an Elf like the Shaman), chooses to reveal
+  // it, and makes a 2/2 Wolf.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Wolf-Skull Shaman'], library: ['Llanowar Elves', ...Array(8).fill('Plains')] }, { phase: 'untap' });
+    await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='kinship'`, '554c: the look');
+    s = await t.raw();
+    const look = s.pendingResolutionChoice;
+    assert.deepEqual([look.cards.map(c => c.name), look.max, look.audience, s.logHistory.some(l => /Llanowar Elves/.test(l))], [['Llanowar Elves'], 1, 'player', false], 'the top card is shown to the human alone');
+    await t.act(`resolutionChoice([${JSON.stringify(look.cards[0].instanceId)}])`);
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Wolf Token')`, '554c: the Wolf');
+    s = await t.raw(); t.noFallback(s);
+    assert.ok(s.logHistory.some(l => /\[Kinship\] "Wolf-Skull Shaman": PLAYER reveals "Llanowar Elves"/.test(l)), 'the reveal is public');
+    console.log('PASS 554c: Wolf-Skull Shaman — at the human\'s upkeep they alone see Llanowar Elves on top, reveal it (an Elf, like the Shaman) and create a 2/2 green Wolf.');
+  }
+
+  // 554d — Pride of the Clouds' forecast: with the table's own stops (auto,
+  // no upkeep stop set) the human's upkeep waits for the forecast they can
+  // pay; they activate it from their hand for {2}{W}{U}, reveal it, and make
+  // a 1/1 Bird; the card stays in hand, and a second activation is refused.
+  {
+    await t.act('holdAi(true)');
+    await t.act("setStops({ mode: 'auto' })");
+    await t.load({ hand: ['Pride of the Clouds'], battlefield: ['Plains', 'Plains', 'Island', 'Island'], library: Array(9).fill('Plains') }, { phase: 'untap' });
+    await t.cdp.evaluate('window.__chuckle.do.nextStep();');
+    await t.cdp.until(`const s=window.__chuckle.state;return s.currentPhase==='upkeep'&&s.priorityPlayer==='player'&&!s.stack.length;`, 8000, '554d: the upkeep');
+    await t.sleep(1500);
+    assert.equal((await t.raw()).currentPhase, 'upkeep', 'the upkeep waits for the forecast');
+    await t.act("cycle('Pride of the Clouds')");
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Bird Token')`, '554d: the Bird');
+    await t.cdp.until(`return window.__chuckle.state.currentPhase==='main1';`, 8000, '554d: on to the first main phase');
+    s = await t.raw(); t.noFallback(s);
+    const at = re => s.logHistory.findIndex(l => re.test(l));
+    assert.deepEqual([s.playerHand.map(c => c.name), s.playerBattlefield.filter(c => c.tapped).length, at(/\[Cost\] PLAYER reveals "Pride of the Clouds" from their hand\./) > at(/PLAYER entering UPKEEP/),
+      at(/Bird/) < at(/PLAYER entering DRAW/)], [['Pride of the Clouds', 'Plains'], 4, true, true], 'revealed and the Bird made in the upkeep; the card is still in hand');
+    // A second forecast that turn is refused.
+    await t.act("cycle('Pride of the Clouds')");
+    await t.sleep(400);
+    s = await t.raw();
+    assert.deepEqual([s.stack.length, s.playerBattlefield.filter(c => c.name === 'Bird Token').length, s.logHistory.at(-1)],
+      [0, 1, 'Rules: "Pride of the Clouds": activate this ability only once each turn.'], 'once each turn');
+    await t.act("setStops({ mode: 'full' })");
+    console.log('PASS 554d: Pride of the Clouds — with auto stops the human\'s upkeep waits for the forecast; they activate it from their hand for {2}{W}{U}, reveal it and create a 1/1 Bird with flying; the card stays in hand, and a second forecast that turn is refused.');
+  }
+
+  // 554e — an engine seat's forecast at the table: AI holds Pride of the
+  // Clouds and four untapped lands; in its own upkeep the table asks it (the
+  // step walk waits), and it forecasts for a Bird before its draw step, the
+  // card staying in its hand.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: [], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'untap', activePlayer: 'ai', priority: 'ai', ai: { ...t.base.ai, hand: ['Pride of the Clouds'], battlefield: ['Plains', 'Plains', 'Island', 'Island'] } });
+    await t.act('holdAi(false)');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.aiBattlefield.some(c=>c.name==='Bird Token')&&!s.stack.length)return true;if(s.activePlayer!=='ai'||['main1','main2','end'].includes(s.currentPhase))return true;if(!p&&s.priorityPlayer==='player'&&s.stack.length)window.__chuckle.do.pass();return false;`, 45000, "554e: AI's upkeep");
+    await t.act('holdAi(true)');
+    s = await t.raw(); t.noFallback(s);
+    const at = re => s.logHistory.findIndex(l => re.test(l));
+    assert.deepEqual([s.aiBattlefield.filter(c => c.name === 'Bird Token').length, s.aiHand.some(c => c.name === 'Pride of the Clouds'),
+      at(/\[Cost\] AI reveals "Pride of the Clouds" from their hand\./) > at(/AI entering UPKEEP/), at(/\[Cost\] AI reveals "Pride of the Clouds"/) < Math.max(at(/AI entering DRAW/), s.logHistory.length)],
+    [1, true, true, true], 'AI forecasts in its own upkeep: a Bird, and Pride of the Clouds still in its hand');
+    console.log("PASS 554e: Pride of the Clouds — an engine seat's own upkeep is a window the table asks it in while it holds a forecast it can pay: AI reveals Pride of the Clouds from its hand for {2}{W}{U} and creates a 1/1 Bird before its draw step, the card staying in its hand.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

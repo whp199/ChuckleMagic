@@ -906,7 +906,10 @@ ${(() => {
   if (rows.length === 0) return '';
   const ninjutsuLine = rows.some(r => /Put this card onto the battlefield tapped and attacking/.test(r))
     ? `\nNINJUTSU: CYCLE_CARD on a ninja returns one of your UNBLOCKED attacking creatures to your hand as part of the cost (name it with "returnCardId"; without it your least valuable unblocked attacker goes) and puts the ninja onto the battlefield tapped and attacking the same player. It is open now because blockers have been declared.` : '';
-  return `\n-- CARDS YOU CAN CYCLE (AI) --\n${rows.join('\n')}${ninjutsuLine}
+  // EDHREC cluster 554 — forecast: only in this seat's upkeep, once a turn; the card is revealed and stays in hand.
+  const forecastLine = rows.some(r => /Reveal this card from your hand/.test(r))
+    ? `\nFORECAST: CYCLE_CARD on it reveals the card, which stays in your hand; it can be used only during your upkeep and only once each turn. It is open now because this is your upkeep.` : '';
+  return `\n-- CARDS YOU CAN CYCLE (AI) --\n${rows.join('\n')}${ninjutsuLine}${forecastLine}
 Use CYCLE_CARD with the card's ID and the listed ability ID to activate a nonmana ability from hand. Pay its listed costs; this does not cast the card.
 Cycling and channel are instant-speed. Transmute is sorcery-speed, discards this card and searches for the same mana value. Mana is still checked against your untapped sources.
 A channel ability that TARGETS something ("destroy target artifact, enchantment, or nonbasic land an opponent controls") needs "targetCardId" on the CYCLE_CARD action as well; without it the action is refused.`;

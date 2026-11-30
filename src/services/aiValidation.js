@@ -1405,6 +1405,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      counters are the engine's, paid only as a gate is
       //   OFFER_DRAW         an offered draw (EDHREC cluster 313): the choice is
       //                      the offered player's, asked of a human
+      //   LEARN              learn's optional discard to draw (EDHREC cluster
+      //                      554): the card is a choice asked of the human
       //   STACK_REFLEXIVE    a reflexive ability (EDHREC cluster 294): it
       //                      triggers only once its gate was done, a fact
       //                      about a payment no model may assert

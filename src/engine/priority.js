@@ -470,7 +470,9 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     // EDHREC cluster 124 — ninjutsu from the hand (commander ninjutsu: the
     // command zone). Only ninjutsu: cycling and channel are not the plays a
     // stop waits for, and counting them would stop the table everywhere.
-    ...(state[z.hand] || []).map(card => ({ card, zone: 'hand', abilities: handActivatableAbilities(card).filter(a => a.keyword === 'ninjutsu') })),
+    // EDHREC cluster 554 — and forecast, which can be activated only in its
+    // owner's upkeep (validateCosts reads that), so it opens no other window.
+    ...(state[z.hand] || []).map(card => ({ card, zone: 'hand', abilities: handActivatableAbilities(card).filter(a => a.keyword === 'ninjutsu' || a.keyword === 'forecast') })),
     ...commandersInZone(state[z.cmd]).map(({ commander }) => ({ card: commander, zone: 'command', abilities: handActivatableAbilities(commander).filter(a => a.keyword === 'ninjutsu' && a.commanderNinjutsu) }))];
   for (const { card, zone, abilities } of abilitySources) {
     if (zone === 'battlefield' && (card.activationLocked)) continue;

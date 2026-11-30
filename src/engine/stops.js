@@ -581,6 +581,13 @@ export const shouldStop = (state, side, settings) => {
       : { stop: false, reason: `no stop set for ${step} and nothing to do` };
   }
 
+  // EDHREC cluster 554 — a forecast is activated only in its owner's upkeep,
+  // so that window waits while one in the hand can be: payable, and with a
+  // legal target when it has one (the priority walk's own reading).
+  if (step === 'upkeep' && state.activePlayer === side && !(state.stack || []).length &&
+      respondableOptions(state, side).abilities.some(o => o.ability?.keyword === 'forecast')) {
+    return { stop: true, reason: 'your upkeep — a forecast to activate' };
+  }
   // The gate that makes real priority affordable: with no legal play, there
   // is nothing to stop FOR, whatever the other settings say.
   if (!canRespond(state, side)) {

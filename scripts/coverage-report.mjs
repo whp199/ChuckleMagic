@@ -1739,6 +1739,10 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     if (/^retrace\b/i.test((a.raw || '').trim()) && A.graveyardCastOption?.(card)?.keyword === 'retrace') {
       return { text, served: true, by: 'retrace' };
     }
+    // EDHREC cluster 554 — jump-start: the graveyard route the cast asks (engine abilities.js graveyardCastOptions).
+    if (/^jump-start\.?$/i.test((a.raw || '').trim()) && A.graveyardCastOptions?.(card)?.some(o => o.keyword === 'jump-start')) {
+      return { text, served: true, by: 'jump-start' };
+    }
     if ((/^escape\s*[—-]/i.test((a.raw || '').trim()) || /^this creature escapes with /i.test((a.raw || '').trim())) && A.escapeCostOf?.(card)) {
       return { text, served: true, by: 'escape' };
     }

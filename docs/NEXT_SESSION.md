@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.98.0: cluster 554 — Six smaller old keywords
+(2026-11-30).** [The milestone](milestones/edhrec-jumpstart-554.md):
+Seventy-eight cards now pay cumulative upkeep with an action, learn, spend
+storage counters for mana, jump-start, reveal for kinship and forecast as
+their keywords say. Top 3,000 unchanged; top 5,000 4,649 → 4,651 and 9,455 →
+9,458. 22,160 passing tests plus one expected failure across 1,150 files; the
+browser drive and a four-seat Practice game (464 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 555.
+
 **Development checkpoint after 0.98.0: cluster 553 — Four new keywords
 (2026-11-30).** [The milestone](milestones/edhrec-increment-553.md):
 Fifty-eight cards now empower Jace, increment, tell an enduring story and

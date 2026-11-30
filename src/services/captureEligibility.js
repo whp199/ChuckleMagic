@@ -5,6 +5,9 @@ import {expectedCounterStorageRequest} from '../engine/counterStorageResolution'
 import {expectedCounterMovementRequest} from '../engine/counterMovement';
 import {expectedChangeTargetRequest} from '../engine/changeTarget';
 import {expectedSpellExchangeRequest} from '../engine/spellExchange';
+import {expectedKinshipRequest} from '../engine/kinship';
+import {expectedCumulativeUpkeepRequest} from '../engine/upkeepPayments';
+import {cumulativeActionMode} from '../engine/cumulativeUpkeep';
 import {entryChoiceOptions} from '../engine/riot';
 import {devourOf} from '../engine/devour';
 import {chosenTypeEntryCounterOf} from '../engine/counterAnthemShape';
@@ -84,6 +87,8 @@ import {hasOpposingEntryCopy,triggerStage,activationCopyOf} from '../engine/stac
 // Spyglass: no `nonland`) as well as refuse them (Phyrexian Revoker).
 const nameFlagOk = request => request.nonland === undefined || typeof request.nonland === 'boolean';
 
+// EDHREC cluster 554 — a cumulative mana cost may carry hybrid pips ({W/U} per age counter).
+const CUMULATIVE_MANA = /^(?:\{(?:\d+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+$/;
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' && value.length > 0;
 const strings = value => Array.isArray(value) && value.every(text);
@@ -521,6 +526,27 @@ const knownRequest = (state, key, request) => {
       return human(request.controller) && !!expected && Object.keys(request).length === Object.keys(expected).length &&
         Object.keys(expected).every(key => JSON.stringify(request[key]) === JSON.stringify(expected[key]));
     }
+    // EDHREC cluster 554 — kinship's look, and cumulative upkeep's action
+    // payments (the cards, or the pick per age counter so far), rebuilt from
+    // the stack item and the board.
+    if(['kinship','cumulativeUpkeepCards','cumulativeUpkeepPick'].includes(request.resumeKey)){
+      const item=stackItem(request.payload?.itemId);
+      const expected=request.resumeKey==='kinship'?expectedKinshipRequest(state,item):expectedCumulativeUpkeepRequest(state,item,request.resumeKey,request.payload?.picks);
+      return human(request.controller)&&item?.controller===request.controller&&!!expected&&
+        Object.keys(request).length===Object.keys(expected).length&&
+        Object.keys(expected).every(key=>JSON.stringify(request[key])===JSON.stringify(expected[key]));
+    }
+    // EDHREC cluster 554 — learn's discard: a card still in the human's hand,
+    // or none, the parked LEARN and the continuations well-formed.
+    if(request.resumeKey==='learn'){
+      const data=request.payload,hand=state[zoneKey(request.controller,'Hand')]||[];
+      return human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&
+        request.kind==='cards'&&request.min===0&&request.max===1&&request.remainingSeats?.length===0&&request.answers?.length===0&&
+        record(data)&&data.controller===request.controller&&record(data.mutation)&&data.mutation.type==='LEARN'&&data.mutation.discardId===undefined&&
+        distinct(data.candidateIds)&&choiceCards(request)&&request.cards.length===data.candidateIds.length&&
+        request.cards.every(c=>data.candidateIds.includes(c.instanceId)&&hand.some(live=>live.instanceId===c.instanceId&&live.name===c.name))&&
+        Array.isArray(data.previousStack)&&Array.isArray(data.continuations)&&data.continuations.every(mutationStep);
+    }
     // Play report 2026-11-29 — and Perplexing Chimera's two questions (engine/spellExchange.js).
     if(['changeTarget','counterMovement','counterStorage','spellExchange'].includes(request.resumeKey)){
       const item=stackItem(request.payload?.itemId),expected=({counterStorage:expectedCounterStorageRequest,counterMovement:expectedCounterMovementRequest,changeTarget:expectedChangeTargetRequest,spellExchange:expectedSpellExchangeRequest}[request.resumeKey])(state,item);
@@ -566,7 +592,10 @@ const knownRequest = (state, key, request) => {
         const due=cumulativeUpkeepDue(cost,payment.age);
         if(payment.manaCost!==due.manaCost||payment.lifeCost!==due.lifeCost||payment.costLabel!==due.costLabel)return false;
       }
-      const costOk=payment?.kind==='cumulativeUpkeep'?(payment.lifeCost!==null?Number.isInteger(payment.lifeCost)&&payment.lifeCost>0:UPKEEP_PAYMENT_COST.test(payment?.manaCost)):UPKEEP_PAYMENT_COST.test(payment?.manaCost);
+      // EDHREC cluster 554 — and an action paid with a plain yes (Braid of
+      // Fire's mana), or a hybrid pip per counter (Jötun Owl Keeper's {W/U}).
+      const costOk=payment?.kind==='cumulativeUpkeep'?(payment.cost?.kind==='action'?cumulativeActionMode(payment.cost)==='plain'&&payment.manaCost===null&&payment.lifeCost===null
+        :payment.lifeCost!==null?Number.isInteger(payment.lifeCost)&&payment.lifeCost>0:CUMULATIVE_MANA.test(payment?.manaCost)):UPKEEP_PAYMENT_COST.test(payment?.manaCost);
       return item?.card.isTrigger&&!item.countered&&item.controller===request.controller&&human(request.controller)&&
         costOk&&text(payment?.sourceName)&&request.type==='resolutionChoice'&&request.kind==='options'&&
         request.who===request.controller&&request.audience===request.controller&&request.sourceCardName===payment.sourceName&&

@@ -140,6 +140,11 @@ export const aiHasResponseWindow = (view) => {
   // EDHREC cluster 124 — on its own turn the seat is asked in one window: its
   // declare blockers step once blocks are made, when it holds a ninjutsu it
   // could activate (the queue that declared its attackers has closed by then).
+  // EDHREC cluster 554 — and its upkeep, with the stack empty, when it holds
+  // a forecast it can activate (payable, with a legal target): the passive
+  // walk holds while it is asked (Tabletop's `aiStepWindowPending`).
+  if (view?.activePlayer === 'ai' && normalizeStep(view?.currentPhase) === 'upkeep')
+    return respondableOptions(view, 'ai').abilities.some(o => o.ability?.keyword === 'forecast');
   if (view?.activePlayer === 'ai') return normalizeStep(view?.currentPhase) === 'declareBlockers' && !!view?.blocksDeclared &&
     // EDHREC cluster 552 — or a sneak it could cast (engine/sneak.js).
     (respondableOptions(view, 'ai').abilities.some(o => o.ability?.keyword === 'ninjutsu') || respondableOptions(view, 'ai').spells.some(o => o.sneaked));

@@ -2,15 +2,17 @@ import { applyMutations } from './mutations';
 import { zoneKey,seatIsHuman } from './seats';
 import {manuallyActivatedAbilities} from './abilities';
 import {validateCosts,payNonManaCosts} from './abilityCosts';
-import {normalizeCounters} from '../services/rules';
+import {normalizeCounters,solveManaPayment,formatManaCost} from '../services/rules';
+import {payManaPool,applyManaTapPlan} from './manaPool';
+import {applyTapPlanSacrifices} from './mutations';
 import {counterManaShape,bindCounterManaCosts} from './counterMana';
 import {computeStatics,effectiveStats} from './statics';
 import {effectiveTypeLine} from './replacements';
 import {allocatedManaShape} from './allocatedMana';
 
 export const ALLOCATION_COLORS=['W','U','B','R','G'];
-export const validManaAllocation = (amount,mana) => !!mana &&
-  Object.keys(mana).every(c=>ALLOCATION_COLORS.includes(c)) &&
+export const validManaAllocation = (amount,mana,colors=ALLOCATION_COLORS) => !!mana &&
+  Object.keys(mana).every(c=>colors.includes(c)) &&
   Object.values(mana).every(n=>Number.isSafeInteger(n)&&n>=0) &&
   Object.values(mana).reduce((n,v)=>n+v,0)===amount;
 
@@ -20,23 +22,33 @@ export const manaAllocationYield = (req,mana) => {
     bonus:Object.fromEntries([...ALLOCATION_COLORS,'C'].map(c=>[c,(req.manaBonus?.[c]||0)+(colors.includes(c)?req.manaEchoColors?.[c]||0:0)]))};
 };
 
+// EDHREC cluster 554 — a storage land's {1}: paid from the pool and the
+// controller's other mana as the counters are removed (the land's own
+// "{T}: Add {C}" among them), or the activation does not happen.
+const activationManaPayment = (state,source,shape,controller) => {
+  if(!shape.manaCost)return {ok:true,tapPlan:[]};
+  const field=state[zoneKey(controller,'Battlefield')]||[];
+  return solveManaPayment(shape.manaCost,state[zoneKey(controller,'ManaPool')],field,0,{battlefield:field,staticsMap:computeStatics(state),abilitySource:source,allowTokenSelfSac:true});
+};
 export const allocateMana = (state,mana,ctx={}) => {
   const req=state.pendingManaAllocation;
   if(req?.kind==='counterMana'){
     const amount=Object.values(mana||{}).reduce((sum,n)=>sum+n,0);
-    if(!validManaAllocation(amount,mana)||amount>req.amount)return state;
+    if(!validManaAllocation(amount,mana,req.allowedColors||ALLOCATION_COLORS)||amount>req.amount)return state;
     const source=state[zoneKey(req.controller,'Battlefield')]?.find(c=>c.instanceId===req.cardId);
     if(!source||(source.enteredAt??null)!==req.sourceEnteredAt)return state;
     const ability=manuallyActivatedAbilities(source,'battlefield',computeStatics(state)).find(a=>a.id===req.abilityId),shape=counterManaShape(ability);
     if(!shape)return state;
     const rec=computeStatics(state).get(source.instanceId);
     if(source.activationLocked)return state;
-    const bound=bindCounterManaCosts(ability,amount);
-    if(!validateCosts(bound,source,state,req.controller).ok)return state;
-    const paid=payNonManaCosts({...state,pendingManaAllocation:null},bound,source,req.controller);
+    const bound=bindCounterManaCosts(ability,amount),payment=activationManaPayment(state,source,shape,req.controller);
+    if(!payment.ok||!validateCosts(bound,source,state,req.controller).ok)return state;
+    const field=zoneKey(req.controller,'Battlefield'),pool=zoneKey(req.controller,'ManaPool');
+    const spent=shape.manaCost?applyTapPlanSacrifices({...state,[field]:applyManaTapPlan(state[field],payment.tapPlan),[pool]:payManaPool(state[pool],payment)},payment.tapPlan,req.controller,ctx):state;
+    const paid=payNonManaCosts({...spent,pendingManaAllocation:null},bound,spent[field].find(c=>c.instanceId===source.instanceId)||source,req.controller);
     const factor=Math.max(1,rec?.manaMultiplier||1),scaled=Object.fromEntries(Object.entries(mana).map(([c,n])=>[c,n*factor]));
     const extra=Object.fromEntries(ALLOCATION_COLORS.map(c=>[c,(rec?.manaBonus?.[c]||0)+((mana[c]||0)>0?(rec?.manaEchoColors?.[c]||0):0)]));
-    const next=applyMutations({...paid.state,logHistory:[...state.logHistory,...paid.logs,
+    const next=applyMutations({...paid.state,logHistory:[...spent.logHistory,...paid.logs,
       `[Mana ability] "${source.name}" removes ${amount} ${shape.counterType} counters to produce mana.`]},
     [...paid.mutations,{type:'ADD_MANA',controller:req.controller,mana:scaled,restriction:shape.restriction},
       {type:'ADD_MANA',controller:req.controller,mana:extra}],req.controller,ctx);
@@ -76,10 +88,11 @@ export const requestCounterMana = (state,source,ability,controller) => {
   source=live;
   ability=manuallyActivatedAbilities(source,'battlefield',computeStatics(state)).find(a=>a.id===ability?.id);
   const shape=counterManaShape(ability);
-  if(!shape||state.pendingManaAllocation||!validateCosts(bindCounterManaCosts(ability,0),source,state,controller).ok)return state;
+  if(!shape||state.pendingManaAllocation||!validateCosts(bindCounterManaCosts(ability,0),source,state,controller).ok||!activationManaPayment(state,source,shape,controller).ok)return state;
   return {...state,pendingManaAllocation:{kind:'counterMana',controller,cardId:source.instanceId,
     sourceEnteredAt:source.enteredAt??null,abilityId:ability.id,sourceCardName:source.name,
-    amount:normalizeCounters(source)[shape.counterType]||0,counterType:shape.counterType,restriction:shape.restriction}};
+    amount:normalizeCounters(source)[shape.counterType]||0,counterType:shape.counterType,restriction:shape.restriction,
+    ...(shape.palette?{allowedColors:shape.palette}:{}),...(shape.manaCost?{activationCost:formatManaCost(shape.manaCost)}:{})}};
 };
 
 export const automaticManaAllocation = (state,side,amount,allowedColors=ALLOCATION_COLORS) => {

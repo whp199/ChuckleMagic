@@ -1209,18 +1209,23 @@ const counterManaPreparation = (state,candidates) => {
       const ctx={battlefield,staticsMap,allowTokenSelfSac:true,commanderIdentity: commanderIdentity(state.aiCommandZone),
         ...(intent.ability?{abilitySource:intent.card,...activationLifePaymentContext(state,'ai',intent.ability)}:{spell:intent.card,life:state.aiLife,lifeLocked:isLifeLocked(state,'ai')})};
       if(!manaRestrictionAllows(shape.restriction,ctx.spell,null,ctx))continue;
-      const sources=battlefield.filter(c=>c.instanceId!==source.instanceId);
       if(solveManaPayment(intent.cost,state.aiManaPool,battlefield,0,ctx).ok)continue;
-      for(let amount=1;amount<=Math.min(have,totalManaCost(intent.cost));amount++)for(let start=0;start<5;start++){
-        const colors=['W','U','B','R','G'],order=[...colors.slice(start),...colors.slice(0,start)];
+      // EDHREC cluster 554 — a storage land's {1} is paid first, by the solver the activation pays it with.
+      const fee=shape.manaCost?solveManaPayment(shape.manaCost,state.aiManaPool,battlefield,0,{battlefield,staticsMap,abilitySource:source,allowTokenSelfSac:true}):null;
+      if(fee&&!fee.ok)continue;
+      const field=fee?applyManaTapPlan(battlefield,fee.tapPlan):battlefield,start0=fee?payManaPool(state.aiManaPool,fee):state.aiManaPool;
+      const sources=fee?field:field.filter(c=>c.instanceId!==source.instanceId);
+      const colors=shape.palette||['W','U','B','R','G'];
+      for(let amount=1;amount<=Math.min(have,totalManaCost(intent.cost));amount++)for(let start=0;start<colors.length;start++){
+        const order=[...colors.slice(start),...colors.slice(0,start)];
         const symbols=order.flatMap(c=>Array(Math.min(amount,intent.cost.pips[c]||0)).fill(c)).slice(0,amount);
         while(symbols.length<amount)symbols.push(order[0]);
-        const mana=symbols.reduce((out,c)=>({...out,[c]:(out[c]||0)+1}),{}),pool={...state.aiManaPool};
+        const mana=symbols.reduce((out,c)=>({...out,[c]:(out[c]||0)+1}),{}),pool={...start0};
         for(const c of colors)pool[c]=(pool[c]||0)+(mana[c]||0);
         pool.lots=[...(pool.lots||[]),{id:'counter-mana-policy:'+source.instanceId,mana,restriction:shape.restriction}];
         if(!solveManaPayment(intent.cost,pool,sources,0,ctx).ok)continue;
         return {action:{type:'ACTIVATE_ABILITY',cardId:source.instanceId,abilityId:ability.id,xValue:amount,manaColors:symbols},
-          state:{...state,aiManaPool:pool,aiBattlefield:battlefield.map(c=>c.instanceId===source.instanceId?{...c,tapped:true,counters:{...normalizeCounters(c),[shape.counterType]:have-amount}}:c)}};
+          state:{...state,aiManaPool:pool,aiBattlefield:field.map(c=>c.instanceId===source.instanceId?{...c,...(fee?{}:{tapped:true}),counters:{...normalizeCounters(c),[shape.counterType]:have-amount}}:c)}};
       }
     }
   }
@@ -1379,6 +1384,24 @@ export const aiBloodrushPlan = (state) => {
   return null;
 };
 
+// EDHREC cluster 554 — forecast in this seat's own upkeep, once a turn: a
+// payable ability, aimed by the seat model when it targets. "Each player
+// draws a card" (Skyscribing) feeds every opponent too and is held.
+export const aiForecastPlan = (state) => {
+  if (!state || state.activePlayer !== 'ai' || normalizeStep(state.currentPhase) !== 'upkeep' || (state.stack || []).length) return null;
+  const battlefield = state.aiBattlefield || [], statics = computeStatics(state);
+  for (const card of state.aiHand || []) {
+    const ability = handActivatableAbilities(card).find(a => a.keyword === 'forecast');
+    if (!ability || ability.effects.some(e => e.kind === 'draw' && e.who === 'each') || !validateCosts(ability, card, state, 'ai').ok) continue;
+    const cost = manaCostOf(ability, state, 'ai');
+    if (cost && !solveManaPayment(cost, state.aiManaPool, battlefield, 0, { battlefield, staticsMap: statics, commanderIdentity: commanderIdentity(state.aiCommandZone) }).ok) continue;
+    if (!triggerTargetSpec(ability)) return { card, ability, aim: {} };
+    const aim = aiSingleTargetFor(state, 'ai', ability, card);
+    if (aim?.targetCardId) return { card, ability, aim };
+  }
+  return null;
+};
+
 // EDHREC cluster 550 (review) — the last word on a discount keyed to the
 // target, whichever path aimed the cast: one that costs more at the target it
 // names than the seat planned for, and that the seat cannot pay there, is not
@@ -1424,6 +1447,10 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
     const sneak = aiSneakPlan(gameState);
     if (sneak) return { thoughtProcess: `Sneak: returning ${sneak.returned.name} for ${sneak.card.name}.`, dialogue: '',
       actions: [{ type: 'CAST_SPELL', cardId: sneak.card.instanceId, sneaked: true, sacrificeIds: [sneak.returned.instanceId] }] };
+    // EDHREC cluster 554 — and forecast, in its upkeep.
+    const forecast = aiForecastPlan(gameState);
+    if (forecast) return { thoughtProcess: `Forecast: ${forecast.card.name}.`, dialogue: '',
+      actions: [{ type: 'CYCLE_CARD', cardId: forecast.card.instanceId, abilityId: forecast.ability.id, ...forecast.aim }] };
   }
 
   if (resolutionCardId || currentPhase === 'main1' || currentPhase === 'main2') {
@@ -2616,6 +2643,10 @@ const planDummyResponse = (gameState) => {
   const sneak = aiSneakPlan(gameState);
   if (sneak) return { thoughtProcess: `Sneak: returning ${sneak.returned.name} for ${sneak.card.name}.`, dialogue: '',
     actions: [{ type: 'CAST_SPELL', cardId: sneak.card.instanceId, sneaked: true, sacrificeIds: [sneak.returned.instanceId] }] };
+  // EDHREC cluster 554 — forecast, in the seat's own upkeep window.
+  const forecast = aiForecastPlan(gameState);
+  if (forecast) return { thoughtProcess: `Forecast: ${forecast.card.name}.`, dialogue: '',
+    actions: [{ type: 'CYCLE_CARD', cardId: forecast.card.instanceId, ...faceOf(forecast.card), abilityId: forecast.ability.id, ...forecast.aim }] };
 
   const options = respondableOptions(gameState, 'ai');
   // EDHREC cluster 212 — foretelling is a main-phase plan (below), not a response.

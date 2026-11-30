@@ -6913,6 +6913,33 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           updated = { ...updated, logHistory: [] };
           break;
         }
+        // EDHREC cluster 554 — learn (CR 701.48a), read as "you may discard a
+        // card; if you do, draw a card" (no card outside a Commander game to
+        // fetch). A human picks the card or none (the 'learn' resumer, the rest
+        // of the batch parked behind it); an engine seat sheds a card it has
+        // no use for: a land once it has five out, or one it can't cast soon.
+        case 'LEARN': {
+          const seat = asSeat(mut.controller || controller, 'ai'), name = mut.sourceName || resolvingCard?.name || 'Learn';
+          if (!liveSeats(updated).includes(seat)) break;
+          const hand = updated[zoneKey(seat, 'Hand')] || [];
+          if (!hand.length) { logs.push(`[Learn] ${labelFor(seat)} has no card to discard for "${name}".`); break; }
+          if (mut.discardId === undefined && seatIsHuman(updated, seat) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', controller: seat, who: seat, audience: seat, sourceCardName: name,
+              cards: hand, min: 0, max: 1, prompt: `Learn: you may discard a card. If you do, draw a card. Choose none to decline.`,
+              resumeKey: 'learn', remainingSeats: [], answers: [],
+              payload: { controller: seat, mutation: { ...mut }, candidateIds: hand.map(c => c.instanceId), continuations: [], previousStack: state.stack || [], sourceName: name } };
+            break;
+          }
+          const statics = computeStatics(updated), isLand = c => /\bland\b/i.test(c.typeLine || '');
+          const out = (updated[zoneKey(seat, 'Battlefield')] || []).filter(c => /\bland\b/i.test(effectiveTypeLine(c, statics))).length;
+          const shed = mut.discardId !== undefined ? hand.find(c => c.instanceId === mut.discardId)
+            : (out >= 5 && hand.find(isLand)) || [...hand].filter(c => !isLand(c) && (c.cmc || 0) > out + 2).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+          if (!shed) { logs.push(`[Learn] ${labelFor(seat)} discards nothing for "${name}".`); break; }
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0) }, [{ type: 'DISCARD', controller: seat, amount: 1, cardIds: [shed.instanceId] },
+            { type: 'DRAW_CARDS', controller: seat, amount: 1 }], seat, { ...ctx, resolvingCard: null });
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
         // EDHREC cluster 313 — Tataru Taru: "target opponent may draw a card".
         // A human is asked (the 'offeredDraw' resumer, the rest of the batch
         // parked behind it); an engine seat draws unless its library would run out.
@@ -9635,6 +9662,15 @@ registerResumer('acceptOffer', (request, ctx) => ({decide:()=>[], settle:(state,
   const index = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
   if (index !== 0 && index !== 1) return {...state,pendingResolutionChoice:request};
   const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,accepted:index===0}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 554 — the human's learn: the card still in hand, or none.
+registerResumer('learn', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Array.isArray(ids) || ids.length > 1 || !validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
+  const held = ids.length && (state[zoneKey(seat,'Hand')]||[]).some(c => c.instanceId === ids[0]);
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,discardId:held?ids[0]:null}],seat,
     {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return finishProliferateChoice(next, request, data, ctx);
 }}));

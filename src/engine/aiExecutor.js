@@ -1253,9 +1253,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if(!req)break;
         const amount=action.xValue??req.amount;
         if(!Number.isSafeInteger(amount)||amount<0||amount>req.amount)break;
-        const colors=action.manaColors??preferredManaColor(updated,'ai').repeat(amount);
+        // EDHREC cluster 554 — a storage land's mana is its printed colours only.
+        const palette=req.allowedColors||['W','U','B','R','G'],preferred=preferredManaColor(updated,'ai');
+        const colors=action.manaColors??(palette.includes(preferred)?preferred:palette[0]).repeat(amount);
         const symbols=Array.isArray(colors)?colors:String(colors).split('');
-        if(symbols.length!==amount||symbols.some(c=>!['W','U','B','R','G'].includes(c)))break;
+        if(symbols.length!==amount||symbols.some(c=>!palette.includes(c)))break;
         const mana=symbols.reduce((out,color)=>({...out,[color]:(out[color]||0)+1}),{});
         const next=allocateMana(pending,mana,{tokensData});
         if(next.pendingManaAllocation)break;
@@ -1491,6 +1493,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
       if (!ability) break;
       if(!sandboxMode&&ability.timing==='sorcery'&&!canActivateSorcerySpeed(updated,'ai').ok)break;
       if (!validateCosts(ability, source, updated, 'ai').ok) break;
+      // EDHREC cluster 554 — a forecast that targets is not put on the stack aimed at nothing.
+      if (ability.keyword === 'forecast' && triggerTargetSpec(ability, source) && !action.targetCardId) {
+        logs.push(`[Validator] Blocked AI forecast "${source.name}": its ability needs a target.`);
+        break;
+      }
 
       // Mana, solved for real against untapped sources, exactly as
       // ACTIVATE_ABILITY does. The model's claim is ignored.
@@ -1551,7 +1558,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         isAbility: true
       }];
       updated = afterStackPush(updated, 'ai');
-      logs.push(`AI ${ability.keyword === 'transmute' ? 'transmutes' : ability.keyword === 'channel' ? 'channels' : ability.keyword === 'ninjutsu' ? 'activates ninjutsu of' : 'cycles'} "${source.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
+      logs.push(`AI ${ability.keyword === 'transmute' ? 'transmutes' : ability.keyword === 'channel' ? 'channels' : ability.keyword === 'ninjutsu' ? 'activates ninjutsu of' : ability.keyword === 'forecast' ? 'forecasts with' : 'cycles'} "${source.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
 
       if (cyclePaid.mutations.length > 0) {
         // 0.6.4 J3b2 — NO `resolvingCard`; a cost is being PAID, nothing is

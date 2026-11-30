@@ -137,6 +137,7 @@ import { resolveTectonicGiant } from './tectonicGiant';
 import { resolveWard } from './ward';
 import { resolveDelayedDraw } from './delayedDraw';
 import {resolveUpkeepPayment} from './upkeepPayments';
+import {kinshipShape,resolveKinship} from './kinship';
 import { allocateMana, automaticManaAllocation } from './manaAllocation';
 import { payManaPool, applyManaTapPlan } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, graveyardExileRiderShape, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
@@ -2447,6 +2448,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(topExile)return {handled:true,state:applyMutations(popStack(state),(state[zoneKey(controller,'Library')]||[]).slice(0,topExile.amount).map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'exile'})),controller,{...ctx,resolvingCard:isRealCard?card:null})};
 
   if(card.isTrigger&&card.upkeepPayment)return resolveUpkeepPayment(state,item,ctx);
+  if(card.isTrigger&&kinshipShape(card.ability))return resolveKinship(state,item,ctx);
   if(millSelectionShape(item.card?.ability))return resolveMillSelection(state,item,ctx);
   if(selectionShapeForItem(item))return resolveLibrarySelection(state,item,ctx);
   if(handBottomDrawForItem(item))return resolveHandBottomDraw(state,item,ctx);
@@ -2890,7 +2892,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const excess=Math.max(0,amount-room);
       if(excess>0)excessTokens=toMutations({effects:[{...shape.excessTokens,amount:excess}]},{controller,sourceCard:source,state});
     }
-    return {handled:true,state:applyMutations(popStack(state),amount>0?[damage,...riders,...excessTokens]:[],controller,{...ctx,resolvingCard:card})};
+    // EDHREC cluster 554 — and a spell's trailing "Learn." (Igneous Inspiration), after the damage.
+    const after=!card.isAbility&&!card.isTrigger?compiledSpellEffects(card).slice(1):[];
+    const learn=after.length&&after.every(a=>a.effects?.length===1&&a.effects[0].kind==='learn')?toMutations({effects:after.flatMap(a=>a.effects)},{controller,sourceCard:source,state}):[];
+    return {handled:true,state:applyMutations(popStack(state),[...(amount>0?[damage,...riders,...excessTokens]:[]),...learn],controller,{...ctx,resolvingCard:card})};
   }
   const entryDamage = entryDamageTargetSpec(zoneAbility,item.triggerContext?.sourceLastKnown||card.originalCard);
   if (card.isTrigger && entryDamage) {

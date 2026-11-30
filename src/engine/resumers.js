@@ -42,7 +42,9 @@ export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'modeSt
   // EDHREC cluster 540 — and the creature an Equipment a dig put onto the battlefield is attached to (Armored Skyhunter).
   key === 'attachDug' ||
   // EDHREC cluster 553 — and the Jace token an empower puts its loyalty on.
-  key === 'empower';
+  key === 'empower' ||
+  // EDHREC cluster 554 — and the card a human discards to learn.
+  key === 'learn';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

@@ -507,6 +507,8 @@ export const activationConditionHolds = (condition, state, side, source = null) 
   if (!condition) return { ok: true, reason: null };
   // EDHREC cluster 162 — the board, hand, turn and source facts.
   const ok = { ok: true, reason: null }, no = reason => ({ ok: false, reason });
+  // EDHREC cluster 554 — forecast: "Activate only during your upkeep".
+  if (condition.kind === 'ownUpkeep') return state?.activePlayer === side && /^upkeep$/i.test(String(state?.currentPhase || '')) ? ok : no('Activate only during your upkeep.');
   if (condition.kind === 'controlsLegendaryCreature') {
     const statics = computeStatics(state);
     return (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && /\blegendary\b/i.test(effectiveTypeLine(c, statics)) && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
@@ -826,6 +828,10 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
       // record — a cost that falls through the default is indistinguishable
       // from one nobody thought about.
       case 'exileSelf':
+        break;
+      // EDHREC cluster 554 — forecast's "Reveal this card from your hand": it is there.
+      case 'revealSelf':
+        if (!(state[zoneKey(side, 'Hand')] || []).some(c => c.instanceId === source?.instanceId)) return { ok: false, reason: `"${source?.name}" is not in your hand.` };
         break;
 
       case 'sacrifice': {
@@ -1270,6 +1276,9 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
 
       // EDHREC cluster 546 — "Reveal your hand" (Sasaya, Orochi Ascendant):
       // every player sees the cards in it as the cost is paid.
+      case 'revealSelf':
+        logs.push(`[Cost] ${who} reveals "${source.name}" from their hand.`);
+        break;
       case 'revealHand': {
         const hand = next[zoneKey(side, 'Hand')] || [];
         logs.push(`[Cost] ${who} reveals their hand: ${hand.length ? hand.map(c => `"${c.name}"`).join(', ') : 'no cards'}.`);
@@ -1294,7 +1303,8 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       ? { ...c, exhaustedAbilities: { ...c.exhaustedAbilities, [ability.id.split('#').at(-1)]: true } } : c);
     next = { ...next, exhaustActivatedTurn: { ...(next.exhaustActivatedTurn || {}), [side]: turnOrdinal(state) } };
   }
-  if(ability.activationLimit)next[fKey]=(next[fKey]||[]).map(c=>c.instanceId===source.instanceId?{
+  // EDHREC cluster 554 — and a hand ability's (forecast), on the card in the hand.
+  if(ability.activationLimit)for(const key of [fKey,...(ability.activationZone==='hand'?[zoneKey(side,'Hand')]:[])])next[key]=(next[key]||[]).map(c=>c.instanceId===source.instanceId?{
     ...c,activationLimits:{...c.activationLimits,[ability.id.split('#').at(-1)]:turnOrdinal(state)}
   }:c);
   // EDHREC cluster 188 — the turn's first equip is spent (Bruenor, Forge Anew).

@@ -34,11 +34,13 @@ const answer=(s,n)=>resumeRequest(s,s.pendingResolutionChoice,n,ctx).state;
 const capture=async s=>{expect(canRestorePendingRequests(s)).toBe(true);return (await loadScenario(JSON.parse(JSON.stringify(toScenario(s,{mode:'capture'}))))).state;};
 
 describe('the keyword line and its arithmetic',()=>{
- it('reads a mana cost and a life payment, and refuses a sacrifice cost rather than pricing it as free',()=>{
+ // EDHREC cluster 554 — a sacrifice cost is now read as an action done once per age counter (engine/cumulativeUpkeep.js); an unknown action still refuses.
+ it('reads a mana cost and a life payment, and refuses an action it does not know rather than pricing it as free',()=>{
   expect(cumulativeUpkeepCost('Cumulative upkeep {1} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)')).toEqual({kind:'mana',manaCost:'{1}'});
   expect(cumulativeUpkeepCost('Cumulative upkeep {W}{U}')).toEqual({kind:'mana',manaCost:'{W}{U}'});
   expect(cumulativeUpkeepCost('Cumulative upkeep—Pay 2 life.')).toEqual({kind:'life',amount:2});
-  expect(cumulativeUpkeepCost('Cumulative upkeep—Sacrifice a creature.')).toBeNull();
+  expect(cumulativeUpkeepCost('Cumulative upkeep—Sacrifice a creature.')).toMatchObject({kind:'action',action:'sacrifice',cardType:'creature'});
+  expect(cumulativeUpkeepCost('Cumulative upkeep—Gain control of a land you don\'t control.')).toBeNull();
   expect(cumulativeUpkeepCost('Echo {3}{W}{W}')).toBeNull();
  });
  it('multiplies the cost by the age counters — generic pips summed, coloured ones repeated',()=>{
@@ -56,8 +58,8 @@ describe('the keyword line and its arithmetic',()=>{
   expect(abilities.some(a=>/casts a noncreature spell/i.test(a.trigger||''))).toBe(true);
   const life=compileAbilities(card(chasm)).find(a=>a.keyword==='cumulativeUpkeep');
   expect(life?.effects[0].cost).toEqual({kind:'life',amount:2});
-  const soulgorger=compileAbilities(card(remora,'ai2',{name:'Phyrexian Soulgorger',rulesText:'Cumulative upkeep—Sacrifice a creature.'}));
-  expect(soulgorger.some(a=>a.keyword==='cumulativeUpkeep')).toBe(false);
+  const herald=compileAbilities(card(remora,'ai2',{name:'Herald of Leshrac',rulesText:'Cumulative upkeep—Gain control of a land you don\'t control.'}));
+  expect(herald.some(a=>a.keyword==='cumulativeUpkeep')).toBe(false);
  });
 });
 

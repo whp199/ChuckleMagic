@@ -1323,6 +1323,10 @@ const parseCostSegment = (segment, card) => {
   m = lower.match(/^remove an? counter from an? (creature|nonland permanent|permanent|artifact|land) you control$/i);
   if (m) return [{ kind: 'removeCounterFrom', filter: m[1].toLowerCase(), amount: 1 }];
 
+  // EDHREC cluster 554 — a storage land's "Remove any number of storage
+  // counters from this land" is the X its mana ability chooses (counterMana.js).
+  m = seg.match(/^remove any number of ([\w+/-]+) counters from (this land)$/i);
+  if (m) return [{ kind: 'removeCounter', counterType: m[1].toLowerCase(), amount: 'X', from: m[2] }];
   // Remove N <type> counter(s) from ~
   m = seg.match(new RegExp(`^remove ${COUNT_RE} ([\\w+/-]+) counters? from (.+)$`, 'i'));
   if (m) {
@@ -9186,7 +9190,10 @@ export const fixedSpellTargetSpec = (card, state, controller, item = null) => {
   // EDHREC cluster 277 — and an X-count session's (Pest Infestation's "Create
   // twice X … Pest creature tokens", read with the spell's X).
   const rest = (effects[0]?.support || effects[0]?.max === 'X') && effects.length > 1 &&
-    effects.slice(1).every(e => supportTail(e) || (effects[0].max === 'X' && xCountTail(e))) ? effects.slice(1) : null;
+    effects.slice(1).every(e => supportTail(e) || (effects[0].max === 'X' && xCountTail(e))) ? effects.slice(1)
+    // EDHREC cluster 554 — and a trailing "Learn." (Study Break's taps): the rest the general arm applies after them.
+    : effects.length === 2 && effects[1].kind === 'learn' && !effects[0].zone && !effects[0].perCasualtyToken &&
+      ['tap', 'untap', 'bounce', 'destroy', 'exile', 'grantKeywords'].includes(effects[0].action) ? effects.slice(1) : null;
   // EDHREC cluster 407 — Baral's Expertise: the targets are chosen at cast, and
   // the hand-cast rung (not the fixed-target one) resolves them and its window.
   const handCastAfter = effects.length === 2 && effects[1].kind === 'castFromHandFree' && !!handResolutionCastShape(spells);
@@ -9284,6 +9291,14 @@ export const graveyardCastOptions = (card,state=null,controller=null) => {
   if (/^retrace\b/im.test(card.rulesText || '')) {
     options.push({id:'printed-retrace',keyword:'retrace',cost:parseManaCost(card.manaCost),exileOnResolve:false,
       additionalCosts:[{kind:'discard',amount:1,filter:'land'}]});
+  }
+  // EDHREC cluster 554 — jump-start (CR 702.133a): "You may cast this card
+  // from your graveyard by discarding a card in addition to paying its other
+  // costs. Then exile this card." Retrace's route with any card discarded,
+  // and flashback's exile as it leaves the stack (CR 702.133b).
+  if (/^jump-start\b/im.test(card.rulesText || '') && /\b(?:instant|sorcery)\b/i.test(card.typeLine || '')) {
+    options.push({id:'printed-jumpstart',keyword:'jump-start',cost:parseManaCost(card.manaCost),exileOnResolve:true,
+      additionalCosts:[{kind:'discard',amount:1}]});
   }
   // EDHREC cluster 222 — disturb: the back face, transformed, for the disturb
   // cost (engine/disturb.js); read on the front face whichever is showing.
@@ -14004,6 +14019,14 @@ export const parseEffectAtoms = (right) => {
     : [{kind:'unparsed',raw:wholeText}];}
   const turnMana=wholeText.match(/^until end of turn, whenever a player taps an? (Island|Swamp|Forest|Mountain|Plains|land|permanent) for mana, that player adds an additional ((?:\{[WUBRGC]\})+)\.?$/i);
   if(turnMana)return [{kind:'temporaryManaBonus',subject:turnMana[1].toLowerCase(),produces:turnMana[2],raw:wholeText}];
+  // EDHREC cluster 554 — the storage lands' mana: "Add {B} for each storage
+  // counter removed this way" (Bottomless Vault) and "Add X mana in any
+  // combination of {B} and/or {R}" (Molten Slagheap) — the counters removed,
+  // chosen with the colours (counterMana.js), in the printed colours only.
+  { const each = wholeText.match(/^add \{([WUBRGC])\} for each storage counter removed this way\.?$/i);
+    if (each) return [{ kind: 'mana', counterPayment: true, variable: 'chosenCounters', palette: [each[1].toUpperCase()], raw: wholeText }];
+    const pair = wholeText.match(/^add X mana in any combination of \{([WUBRG])\} and\/or \{([WUBRG])\}\.?$/i);
+    if (pair) return [{ kind: 'mana', counterPayment: true, variable: 'chosenCounters', palette: [pair[1].toUpperCase(), pair[2].toUpperCase()], raw: wholeText }]; }
   if(/^add X mana in any combination of colors\. Spend this mana only to cast Dragon spells or activate abilities of Dragons\.?$/i.test(wholeText))
     return [{kind:'mana',counterPayment:true,variable:'chosenCounters',restriction:{raw:'Dragon spells or activated abilities of Dragons',dragonSpellsOrAbilities:true},raw:wholeText}];
   const combinedMana=wholeText.match(/^add (one|two|three|four|five|six|\d+) mana in any combination of colors\.?$/i);
@@ -14080,6 +14103,18 @@ export const parseEffectAtoms = (right) => {
   // target already has (engine/mutations.js ADD_COUNTER_OF_KIND).
   if (/^choose a counter on target permanent\. put an additional counter of that kind on that permanent\.?$/i.test(wholeText))
     return [{ kind: 'counterKindAgain', target: 'target permanent', raw: wholeText }];
+  // EDHREC cluster 554 — learn (CR 701.48a): "reveal a Lesson card you own
+  // from outside the game and put it into your hand, or discard a card to
+  // draw a card". A Commander game has no cards outside it to fetch, so it is
+  // the optional rummage alone (engine/mutations.js LEARN).
+  if (/^learn\.?$/i.test(wholeText)) return [{ kind: 'learn', raw: wholeText }];
+  // EDHREC cluster 554 — kinship's look, its reveal and what the reveal
+  // buys (engine/kinship.js). A payoff it has not checked keeps refusing:
+  // Leaf-Crowned Elder's "play that card", Sensation Gorger's wheel.
+  { const kin = wholeText.match(/^you may look at the top card of your library\. If it shares a creature type with this creature, you may reveal it\. If you do, (.+)$/i);
+    if (kin) { const then = parseEffectAtoms(kin[1]);
+      return then.length && then.every(e => ['token', 'life', 'selfPump', 'selfPumpGrant', 'millPlayers', 'massGrant', 'discard', 'counter', 'massDamage'].includes(e.kind))
+        ? [{ kind: 'kinship', then, raw: wholeText }] : [{ kind: 'unparsed', raw: wholeText }]; } }
   // EDHREC cluster 313 — Tataru Taru: "you draw a card and target opponent
   // may draw a card": the opponent decides (engine/mutations.js OFFER_DRAW).
   { const offered = wholeText.match(/^you draw (a|one|two|three) cards? and target opponent may draw (a|one|two|three) cards?\.?$/i);
@@ -15532,6 +15567,21 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   // card: Put N +1/+1 counters on target creature." Compiled as the ability
   // it abbreviates, activated from the hand like channel. "Reinforce X—{X}…"
   // (Wren's Run Hydra) is not read: a hand activation announces no X.
+  // EDHREC cluster 554 — Forecast (CR 702.57): "{cost}, Reveal this card
+  // from your hand: <effect>", activated only from its owner's hand, only
+  // during their upkeep and only once each turn. The card stays in the hand;
+  // the reveal is public. A cost the plain reader refuses (Sky Hussar's tap
+  // of two creatures), or an effect not checked from the hand (Proclamation of
+  // Rebirth's graveyard target, Writ of Passage's power filter), keeps refusing.
+  const forecast=/^forecast\s*[—–-]\s*((?:\{(?:\d+|[WUBRGC])\})+),\s*reveal this (?:card|creature) from your hand:\s*(.+)$/i.exec(clause);
+  if(forecast){
+    const a=classifyClause(`${forecast[1]}: ${forecast[2]}`,card,index);
+    const checked=e=>['draw','token','tapTarget','pump'].includes(e.kind)||(e.kind==='targetGrant'&&e.target==='creature');
+    if(a?.kind==='activated'&&a.effects?.length&&a.effects.every(checked)&&!a.activationZone)
+      return {...a,id:base.id,raw:clause,keyword:'forecast',activationZone:'hand',timing:'instant',activationLimit:1,
+        activationCondition:{kind:'ownUpkeep'},costs:[...a.costs,{kind:'revealSelf'}]};
+    return {...base,kind:'activated',keyword:'forecast',costs:[],effects:[{kind:'unparsed',raw:clause}],confidence:'unparsed'};
+  }
   const reinforce=/^reinforce ([1-9]\d*)\s*[—–-]\s*((?:\{(?:\d+|[WUBRGC])\})+)\.?$/i.exec(clause);
   if(reinforce){
     const n=Number(reinforce[1]);
@@ -18634,7 +18684,7 @@ const isCastingModifier = (a) =>
   /^this creature escapes with \w+ \+1\/\+1 counters? on it\.?$/i.test(String(a.raw || '').trim()) ||
   /^cascade(?:\s*,\s*cascade)*\.?$/i.test(String(a.raw || '').trim()) ||
   ['demonstrate','storm','splitSecond'].includes(a.keyword) ||
-  /^(?:retrace|delve)\.?$/i.test(String(a.raw || '').trim()) ||
+  /^(?:retrace|delve|jump-start)\.?$/i.test(String(a.raw || '').trim()) ||
   /^rebound\.?$/i.test(String(a.raw || '').trim()) ||
   // EDHREC cluster 553 — paradigm: the disposal and a trigger, never a resolution effect (engine/paradigm.js).
   /^paradigm\.?$/i.test(String(a.raw || '').trim()) ||
@@ -18644,7 +18694,8 @@ const isCastingModifier = (a) =>
   // EDHREC cluster 109 — dredge functions in the graveyard, never on resolution.
   (a.kind === 'property' && a.property === 'dredge') ||
   // EDHREC cluster 538 — reinforce functions in the hand (Hunting Triad), never on resolution.
-  (a.kind === 'activated' && a.keyword === 'reinforce') ||
+  // EDHREC cluster 554 — and forecast (Skyscribing).
+  (a.kind === 'activated' && ['reinforce', 'forecast'].includes(a.keyword)) ||
   // EDHREC cluster 113 — aftermath is how the half is cast, not what it does.
   (a.kind === 'property' && a.property === 'aftermath') ||
   // EDHREC cluster 114 — fuse likewise.
@@ -19313,6 +19364,20 @@ export const compiledSpellEffects = (card) => {
   // for nothing. If the search rung will not take it, nobody may.
   const hasSearch = abilities.some(a => (a.effects || []).some(e => e.kind === 'search'));
   if (hasSearch && !soleSearchSpec(abilities)) return [];
+  // EDHREC cluster 554 — "Return target spell or permanent … to its owner's
+  // hand" (Divide by Zero, once its "Learn." reads): a spell's target spec
+  // aims at the stack alone, so the permanent half would be unreachable and
+  // a seat with no spell to aim at casts it at nothing. The card refuses.
+  if (abilities.some(a => (a.effects || []).some(e => e.kind === 'bounce' && /^spell or permanent\b/i.test(e.target || '')))) return [];
+  // …and damage "equal to its power" read as the spell's own (Gravitic
+  // Punch's "Target creature you control deals damage equal to its power to
+  // target player"): a spell has no power, and its creature is a second target.
+  if (abilities.some(a => (a.effects || []).some(e => e.kind === 'damage' && e.xFrom?.kind === 'selfPower'))) return [];
+  // …and two exiles aimed into two zones (Rise of Extus' creature and its
+  // instant or sorcery card in a graveyard): the one target the spell is cast
+  // with is the first's, and the second exile would fall on that same object.
+  { const aimed = abilities.flatMap(a => a.effects || []).filter(e => e.kind === 'exileTarget' && e.target);
+    if (aimed.length > 1 && new Set(aimed.map(e => e.zone || 'battlefield')).size > 1) return []; }
   // EDHREC cluster 510 — and after its caster's own sacrifice of lands
   // (Planar Engineering, Scapeshift), which the search rung asks and applies.
   if (hasSearch && soleSearchSpec(abilities).sacrificeFirst) return abilities;
@@ -22075,6 +22140,8 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
   (mode?.effects?.length === 1 && mode.effects[0].kind === 'rummageUpTo' && Number.isInteger(mode.effects[0].max) ? { kind: 'numberThenDraw', action: 'discard', max: mode.effects[0].max, raw: mode.text || '' } : null);
 
 export const decisionServedTrigger = (ability) => {
+  // EDHREC cluster 554 — kinship's look and reveal (engine/kinship.js).
+  if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'kinship') return true;
   // Play report 2026-11-29 — Perplexing Chimera's exchange with the cast spell (engine/spellExchange.js).
   if (/^whenever an opponent casts a spell$/i.test(ability?.trigger || '') && ability.effects?.length === 1 && ability.effects[0].kind === 'exchangeSelfWithSpell') return true;
   // EDHREC cluster 539 — a poll of the players, asked seat by seat as the trigger resolves (engine/polls.js).
@@ -23158,6 +23225,7 @@ export const describeCost = (ability) =>
       case 'exileSelf': return 'Exile this';
       case 'exert': return 'Exert this';
       case 'revealHand': return 'Reveal your hand';
+      case 'revealSelf': return 'Reveal this card from your hand';
       case 'unattach': return 'Unattach this';
       // EDHREC cluster 229 — "−X" / "+X".
       case 'loyalty': return c.x ? (c.x < 0 ? '−X' : '+X') : c.amount >= 0 ? `+${c.amount}` : String(c.amount);
@@ -25408,6 +25476,10 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({type:'ADD_TEMPORARY_MANA_BONUS',subject:e.subject,bonus,sourceName:sourceCard?.name});
         break;
       }
+      // EDHREC cluster 554 — learn: its controller may discard a card to draw one.
+      case 'learn':
+        out.push({ type: 'LEARN', controller: asSeat(controller, 'ai'), sourceName: sourceCard?.name || null });
+        break;
       // EDHREC cluster 313 — Tataru Taru: the opponent it targets may draw.
       case 'offeredDraw':
         if (state && liveSeats(state).includes(targetId) && targetId !== controller)
@@ -25706,8 +25778,12 @@ export const toMutations = (ability, ctx = {}) => {
             break;
           }
           // EDHREC cluster 318 — and "that land's controller" (Zo-Zu the Punisher).
+          // EDHREC cluster 554 — on a spell, the controller of the creature it
+          // targets as it resolves (Sonic Assault's "Tap target creature. …
+          // deals 2 damage to that creature's controller").
           if (/^that (?:creature|land|permanent|artifact)['’]s controller$/i.test(phrase)) {
-            if (ctx.subjectController && (!state || !isEliminated(state, ctx.subjectController))) faceHit(ctx.subjectController);
+            const seat = ctx.subjectController ?? (state && targetId && !sourceCard?.isTrigger ? findPermanent(state, targetId)?.seat : null);
+            if (seat && (!state || !isEliminated(state, seat))) faceHit(seat);
             break;
           }
           // EDHREC cluster 318 — Raid Bombardment: "the player or planeswalker
