@@ -12,6 +12,7 @@ import {suspendActionError} from '../engine/suspendAction';
 
 import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canPlayLandNow, canActivateSorcerySpeed, normalizeCounters, getMultikickerCost } from './rules';
 import { loyaltyXAtom } from '../engine/loyaltyX';
+import { playerCountersOf, energyXAtom } from '../engine/playerCounters';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import {activationRestrictionError} from '../engine/namedActivations';
 import { attackOptionsFor } from '../engine/attackers';
@@ -900,6 +901,12 @@ export const validateAiAction = (state, action) => {
         }
       }
 
+      // EDHREC cluster 556 — "Pay X {E}": a whole X up to the energy the seat has.
+      if (energyXAtom(ability)) {
+        const x = Number(action.xValue ?? 0), have = playerCountersOf(state, 'ai').energy || 0;
+        if (!Number.isInteger(x) || x < 0 || x > have) return { ok: false, reason: `ACTIVATE_ABILITY: choose X from 0 to ${have} (the {E} you have).`, action };
+      }
+
       // Mana affordability is enforced in the applier via solveManaPayment,
       // mirroring CAST_SPELL; everything else is checked here.
       if (ability.timing === 'sorcery') {
@@ -1414,6 +1421,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      the offered player's, asked of a human
       //   LEARN              learn's optional discard to draw (EDHREC cluster
       //                      554): the card is a choice asked of the human
+      //   CONTINUE_RESUMER   a rung's next step behind a parked choice (EDHREC
+      //                      cluster 556's energy payment): engine bookkeeping
       //   STACK_REFLEXIVE    a reflexive ability (EDHREC cluster 294): it
       //                      triggers only once its gate was done, a fact
       //                      about a payment no model may assert

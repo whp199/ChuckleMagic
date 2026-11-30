@@ -450,6 +450,12 @@ export const parseXDescriptor = (definition) => {
   // EDHREC cluster 255 — converge: "the number of colors of mana spent to cast
   // this spell" (and "for each color of mana spent to cast this spell").
   if (/^(?:the number of colors|colors?) of mana spent to cast (?:this spell|this creature|it)$/i.test(t)) return { kind: 'colorsSpent' };
+  // EDHREC cluster 556 — "the amount of mana spent to cast that spell" (Aetherflux Conduit): the cast event's spell.
+  if (/^the amount of mana spent to cast that spell$/i.test(t)) return { kind: 'subjectManaSpent' };
+  // …and "the amount of {E} paid this way" (Aether Refinery's X/X), "for each
+  // {E} paid this way" (Die Young): what its energy payment paid, which the
+  // payment's rung hands the payoff as its number (engine/energyPayment.js).
+  if (/^(?:the amount of \{E\}|\{E\}) paid this way$/i.test(t)) return { kind: 'eventAmount' };
   // EDHREC cluster 537 — "for each time it was kicked", "the number of times
   // this spell was kicked" (multikicker's payments, or the kickers paid of
   // "Kicker {A} and/or {B}"; engine/kicker.js).
@@ -737,7 +743,8 @@ export const namesCard = (phrase, card) => {
   const p = String(phrase || '').trim().toLowerCase().replace(/[‘’]/g, "'");
   if (!p) return false;
   // EDHREC cluster 544 — "this Siege" and "this battle" (the Invasions' enters triggers).
-  if (/^(?:this (?:creature|permanent|artifact|enchantment|land|saga|siege|battle)|it)$/.test(p)) return true;
+  // EDHREC cluster 556 — and "this Vehicle" (Aethersphere Harvester's lifelink).
+  if (/^(?:this (?:creature|permanent|artifact|enchantment|land|saga|siege|battle|vehicle)|it)$/.test(p)) return true;
   // EDHREC cluster 131 — a legendary card's text uses its first name: "Samwise"
   // for Samwise the Stouthearted, "Galadriel" for Galadriel of Lothlórien.
   // Cluster 138 — the rule lives in cardNames.js, shared with the statics.
@@ -919,6 +926,15 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return allOf(state, 'Battlefield').filter(c => c.attacking && !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
         (!xFrom.excludeSource || c.instanceId !== sourceCard?.instanceId))
         .reduce((best, c) => Math.max(best, effectiveStats(state, c).power), 0);
+    }
+    // EDHREC cluster 556 — the targeted spell's mana value, read off the stack
+    // before it is countered (Electrosiphon's "its mana value"); with no id,
+    // the spell COUNTER_STACK_ITEM defaults to (the top one but itself).
+    case 'targetSpellMv': {
+      const stack = state?.stack || [];
+      const aimed = targetId ? stack.find(s => s.instanceId === targetId || s.card?.instanceId === targetId)
+        : [...stack].reverse().find(s => s.card?.instanceId !== sourceCard?.instanceId);
+      return aimed && !aimed.isAbility && !aimed.isTrigger ? spellManaValue(aimed.card || {}) : null;
     }
     case 'targetMv': {
       if (!state || !targetId) return null;
@@ -1235,6 +1251,10 @@ const parseCostSegment = (segment, card) => {
   if (evidenceCost) return [{ kind: 'collectEvidence', amount: Number(evidenceCost[1]) }];
 
   // EDHREC cluster 167 — "Pay eight {E}" (Aethersquall Ancient): energy by count.
+  // EDHREC cluster 556 — "Pay X {E}" (Sphinx of the Revelation) is the X its
+  // activator names, up to the energy they have (abilityCosts.js reads
+  // `choices.energyX`).
+  if (/^pay x \{E\}$/i.test(seg)) return [{ kind: 'energy', x: true }];
   const payEnergy = seg.match(/^pay (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) \{E\}$/i);
   if (payEnergy) {
     const n = toCount(payEnergy[1]) ?? ({ four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 })[payEnergy[1].toLowerCase()];
@@ -4485,8 +4505,9 @@ const EFFECT_TEMPLATES = [
   },
   // EDHREC cluster 296 — "it deals that much damage to any target" (Leyline
   // Tyrant's reflexive ability: the {R} its controller paid).
+  // EDHREC cluster 556 — and "this enchantment" (Aether Revolt's energy).
   {
-    re: /^(it|this creature) deals that much damage to any target\.?$/i,
+    re: /^(it|this creature|this enchantment) deals that much damage to any target\.?$/i,
     build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: 'any target', ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
   },
   // EDHREC cluster 429 — All Will Be One: an opponent, or a creature or
@@ -7059,6 +7080,22 @@ const EFFECT_TEMPLATES = [
   {
     re: /^(?:you )?get (an?|one|two|three|\d+) (experience|energy) counters?\.?$/i,
     build: (m) => ({ kind: 'playerCounter', counterType: m[2].toLowerCase(), amount: toCount(m[1]) ?? 1 })
+  },
+  // EDHREC cluster 556 — energy by an amount: "you get six {E}" (Aethertide
+  // Whale), "you get X {E}" (the spell's X), "you get that many {E}" (the
+  // event's number: Sphinx of the Revelation's life, Peema Trailblazer's
+  // damage), "you get {E} for each creature you control" and "you get an
+  // amount of {E} equal to …" (Aetherflux Conduit's mana spent), read as it
+  // resolves. A size the X reader does not know keeps refusing.
+  {
+    re: /^(?:then )?(?:you )?get (?:(one|two|three|four|five|six|seven|eight|nine|ten|\d+|X|that many) \{E\}|\{E\} for each (.+?)|an amount of \{E\} equal to (.+?))\.?$/i,
+    build: (m) => {
+      const word = String(m[1] || '').toLowerCase();
+      const xFrom = word === 'x' ? { kind: 'spellX' } : word === 'that many' ? { kind: 'eventAmount' }
+        : m[2] ? parseXDescriptor(m[2].replace(/^creature attacking you$/i, 'creatures attacking you')) : m[3] ? parseXDescriptor(m[3]) : null;
+      if (word && !xFrom) return toCount(word) > 0 ? { kind: 'playerCounter', counterType: 'energy', amount: toCount(word) } : { kind: 'unparsed' };
+      return xFrom ? { kind: 'playerCounter', counterType: 'energy', amount: 'X', xFrom } : { kind: 'unparsed' };
+    }
   },
   // EDHREC cluster 297 — rad counters (Fallout): "each player gets a rad
   // counter", "target player gets two rad counters", "they get four rad
@@ -11029,6 +11066,8 @@ const parseSentence = (sentence, depth = 0) => {
       const types = words.map(singular);
       return types.length && types.every(Boolean) ? [{ kind: 'massBounce', filter: 'creature', exceptSubtype: types, raw: sentence }] : [{ kind: 'unparsed', raw: sentence }];
     } }
+  // EDHREC cluster 556 — "Return all other creatures to their owners' hands." (Aethersquall Ancient).
+  if (/^return all other creatures to their owners['’] hands\.?$/i.test(sentence)) return [{ kind: 'massBounce', filter: 'creature', other: true, raw: sentence }];
   const massBounce = sentence.match(/^return all (attacking )?((?:non-?[a-z]+ )*)(creature tokens|creatures|nonland permanents)( you control| you don'?t control| your opponents control)? to their owners?'s? hands?$/i);
   if (massBounce) {
     const head = massBounce[3].toLowerCase();
@@ -12277,6 +12316,51 @@ function quotedGrantAbility(text) {
   return a && ['mana', 'activated'].includes(a.kind) && ['exact', 'parsed'].includes(a.confidence) &&
     a.effects.length > 0 && !a.effects.some(e => e.kind === 'unparsed') && !a.costs.some(c => c.kind === 'unparsed') ? a : null;
 }
+
+// EDHREC cluster 556 — energy paid by an amount as the effect resolves, after
+// the energy it gets first: "Choose target creature or planeswalker. You get
+// {E}{E}{E}, then you may pay any amount of {E}. Galvanic Discharge deals that
+// much damage to that permanent.", "You get {E}, then you may pay one or more
+// {E}. If you do, create an X/X … where X is the amount of {E} paid this way."
+// (Aether Refinery), "… you may pay an amount of {E} equal to that
+// permanent's mana value. If you do, gain control of it." (Confiscation Coup),
+// and the "unless you pay {E}{E}" of Rush of Inspiration and Electrozoa. One
+// rung-only atom after the plain atoms before it; the amount paid is the
+// payoff's "that much" (its event number). A payoff it has not checked keeps
+// the whole sentence refusing.
+const ENERGY_PAYOFF_KINDS = ['damage', 'pumpX', 'token', 'counter', 'wipe', 'gainControl'];
+const energyPaymentAtoms = (text) => {
+  // "pay {E}{E}. If you can't, …" (Greenbelt Rampager): paid whenever it can be, never asked.
+  { const must = text.match(/^pay ((?:\{E\})+)\. if you can['’]t, (return this creature to its owner['’]s hand) and (you get (?:\{E\})+)\.?$/i);
+    if (must) { const then = [...parseEffectAtoms(must[2]), ...parseEffectAtoms(must[3])];
+      return then.map(e => e.kind).join() === 'returnSelfToHand,playerCounter'
+        ? [{ kind: 'energyPayment', pay: must[1].match(/\{E\}/gi).length, unless: true, mandatory: true, then, raw: text }] : null; } }
+  const chosen = text.match(/^choose target (creature or planeswalker|creature|artifact or creature)\.\s+(.+)$/i);
+  const target = chosen ? chosen[1].toLowerCase() : null, rest = chosen ? chosen[2] : text;
+  const unless = rest.match(/^(?:(.+?\.)\s+then |at the beginning of [^,]+, )?(discard a card at random|tap this creature) unless you pay ((?:\{E\})+)\.?$/i);
+  if (unless && !chosen) {
+    const pre = unless[1] ? parseEffectAtoms(unless[1]) : [];
+    const consequence = /^discard/i.test(unless[2]) ? { kind: 'discard', amount: 1, random: true, raw: unless[2] } : { kind: 'tapSelf', raw: unless[2] };
+    if (pre.some(e => !['draw', 'playerCounter'].includes(e.kind))) return null;
+    return [...pre, { kind: 'energyPayment', pay: unless[3].match(/\{E\}/gi).length, unless: true, then: [consequence], raw: rest }];
+  }
+  const m = rest.match(/^(?:(.+?)(?:,|\.)\s+then\s+)?you may pay (any amount of|one or more|an amount of) \{E\}( equal to that (?:card|permanent)['’]s mana value)?\.\s+(?:if you do, )?(.+?)\.?$/i);
+  if (!m || (/^an amount/i.test(m[2]) !== !!m[3]) || (m[3] && !target)) return null;
+  const pre = m[1] ? parseEffectAtoms(`${m[1]}.`) : [];
+  if (pre.some(e => e.kind !== 'playerCounter')) return null;
+  const that = target ? `target ${target}` : null, payoff = m[4].trim();
+  let then;
+  if (that && /^[\w ,'’-]+ deals that much damage to that (?:creature|permanent)$/i.test(payoff)) then = [{ kind: 'damage', amount: 'thatMuch', target: that }];
+  else if (that && /^the creature gets -1\/-1 until end of turn for each \{E\} paid this way$/i.test(payoff)) then = [{ kind: 'pumpX', target, sign: -1, xFrom: { kind: 'eventAmount' } }];
+  else if (/^destroy each artifact, creature, and enchantment with mana value less than or equal to the amount of \{E\} paid this way$/i.test(payoff))
+    then = [{ kind: 'wipe', filter: ['artifact', 'creature', 'enchantment'], side: 'both', mvMax: 'X', xFrom: { kind: 'eventAmount' } }];
+  else if (that && /^gain control of it$/i.test(payoff)) then = [{ kind: 'gainControl', target }];
+  else if (!that) then = parseEffectAtoms(payoff);
+  if (!then?.length || then.some(e => !ENERGY_PAYOFF_KINDS.includes(e.kind) || (e.kind === 'token' && e.xFrom?.kind !== 'eventAmount') ||
+    (e.kind === 'counter' && (e.xFrom?.kind !== 'eventAmount' || e.target !== 'this creature')))) return null;
+  const pay = /^any/i.test(m[2]) ? 'any' : /^one/i.test(m[2]) ? 'oneOrMore' : 'targetMv';
+  return [...pre.map(e => ({ ...e, raw: m[1] })), { kind: 'energyPayment', pay, ...(target ? { target } : {}), then: then.map(e => ({ ...e, raw: payoff })), raw: rest }];
+};
 
 export const parseEffectAtoms = (right) => {
   // EDHREC cluster 529 — a d20 table's roll line that chooses or does
@@ -14168,6 +14252,17 @@ export const parseEffectAtoms = (right) => {
   // draw a card". A Commander game has no cards outside it to fetch, so it is
   // the optional rummage alone (engine/mutations.js LEARN).
   if (/^learn\.?$/i.test(wholeText)) return [{ kind: 'learn', raw: wholeText }];
+  // EDHREC cluster 556 — energy paid by an amount as it resolves (engine/energyPayment.js).
+  { const paid = energyPaymentAtoms(wholeText); if (paid) return paid; }
+  // EDHREC cluster 556 — "You get {E}{E} and draw a card." (Liberty Prime, Recharged).
+  { const both = wholeText.match(/^you get ((?:\{E\})+) and draw (a|one|two|three) cards?\.?$/i);
+    if (both) return [{ kind: 'playerCounter', counterType: 'energy', amount: both[1].match(/\{E\}/gi).length, raw: wholeText }, { kind: 'draw', amount: toCount(both[2]), who: 'you', raw: wholeText }]; }
+  // EDHREC cluster 556 — Electrosiphon: "Counter target spell. You get an
+  // amount of {E} equal to its mana value." The spell's, read off the stack.
+  { const siphon = wholeText.match(/^(counter target spell\.) you get an amount of \{E\} equal to its mana value\.?$/i);
+    const counter = siphon && parseEffectAtoms(siphon[1]);
+    if (counter?.length === 1 && counter[0].kind === 'counterSpell')
+      return [counter[0], { kind: 'playerCounter', counterType: 'energy', amount: 'X', xFrom: { kind: 'targetSpellMv' }, raw: wholeText }]; }
   // EDHREC cluster 554 — kinship's look, its reveal and what the reveal
   // buys (engine/kinship.js). A payoff it has not checked keeps refusing:
   // Leaf-Crowned Elder's "play that card", Sensation Gorger's wheel.
@@ -16977,6 +17072,11 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   // Final Fantasy Equipment): the name is flavour; the ability is the equip.
   const namedEquip=/^[A-Z][\w'’ ,.-]{1,60} — (equip\b.*)$/i.exec(clause);
   if(namedEquip&&/\bequipment\b/i.test(card?.typeLine||'')){const inner=classifyClause(namedEquip[1],card,index);if(inner?.keyword==='equip')return {...inner,id:base.id,raw:clause};}
+  // EDHREC cluster 556 — "Equip—Pay {E}{E}" (Inventor's Axe): the equip ability, paid in energy.
+  const energyEquip=/^equip\s*[—–-]\s*pay ((?:\{E\})+)\.?$/i.exec(clause);
+  if(energyEquip&&/\bequipment\b/i.test(card?.typeLine||''))return {...base,kind:'activated',keyword:'equip',activationZone:'battlefield',
+    costs:energyEquip[1].match(/\{E\}/gi).map(()=>({kind:'energy',amount:1})),
+    effects:[{kind:'equip',raw:clause,target:'target creature you control'}],timing:'sorcery',targetSpec:{scope:'ownCreature'},confidence:'exact'};
   const legendaryEquip=clause.match(/^equip legendary creature\s*((?:\{[^}]+\}\s*)+)\.?$/i);
   if(legendaryEquip)return {...base,kind:'activated',keyword:'equip',activationZone:'battlefield',
     costs:[{kind:'mana',cost:parseManaCost(legendaryEquip[1].replace(/\s+/g,''))}],
@@ -17415,6 +17515,10 @@ const classifyClause = (clause, card, index, kickRead = true) => {
         if (retry) costs = retry;
       }
     }
+    // EDHREC cluster 556 — "Pay X {E}" is read only before "Draw X cards"
+    // (Sphinx of the Revelation): an X its effect must match to a target
+    // (HELIOS One, Chthonian Nightmare) leaves the line unread, as before.
+    if (costs?.some(c => c.kind === 'energy' && c.x) && !/^draw x cards\.?$/i.test(clause.slice(colon + 1).trim())) costs = null;
     if (costs) {
       // EDHREC cluster 140 — a card called by its own name in its activated
       // effect ("Dina gets +X/+0 until end of turn, where X is the
@@ -17451,6 +17555,8 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       if (costs.some(c=>c.kind==='mana' && c.cost.x>0)) effects=bindCostXTokens(effects,'activationX');
       // EDHREC cluster 312 — "{X}{X}, {T}: Each player draws X cards." (Folio of Fancies): the X the activation paid.
       if (costs.some(c=>c.kind==='mana' && c.cost.x>0)) effects=effects.map(e=>e.kind==='draw'&&e.amount==='X'&&!e.xFrom?{...e,xFrom:{kind:'activationX'}}:e);
+      // EDHREC cluster 556 — "Pay X {E}: Draw X cards." (Sphinx of the Revelation): the energy X the activation paid.
+      if (costs.some(c=>c.kind==='energy'&&c.x)) effects=effects.map(e=>e.kind==='draw'&&e.amount==='X'&&(!e.xFrom||e.xFrom.kind==='spellX')?{...e,xFrom:{kind:'activationX'}}:e);
       // EDHREC cluster 383 — "Tap X untapped artifacts you control: Target creature gets +X/+0 until end of turn" (Secluded Starforge): the count the cost tapped.
       if (costs.some(c=>c.kind==='tapOther'&&c.amount==='X')) effects=effects.map(e=>e.kind==='unparsed'&&/^target creature gets \+X\/\+0 until end of turn$/i.test(String(e.raw||'').trim().replace(/\.$/,''))
         ?{kind:'pumpX',target:'creature',powerSign:1,toughnessSign:0,xFrom:{kind:'costPaid.tapped'},raw:e.raw}:e);
@@ -19182,6 +19288,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
 const RUNG_ONLY_EFFECT_KINDS = [
   // EDHREC cluster 539 — a poll of the players (engine/polls.js).
   'poll',
+  // EDHREC cluster 556 — energy paid by an amount as it resolves (engine/energyPayment.js).
+  'energyPayment',
   // EDHREC cluster 529 — the rows only the d20 table rung runs (engine/rollTable.js).
   ...ROLL_ROW_KINDS,
   // …and the rolled reflexive ability, which the inline dice rung stacks.
@@ -19503,6 +19611,8 @@ export const compiledSpellEffects = (card) => {
   // damage member is a trigger's, and letting it through here would land
   // it on the generic spell rung, which emits nothing and reports success.
   if(abilities.length===1&&librarySelectionShape(abilities[0]))return abilities;
+  // EDHREC cluster 556 — an energy payment sized as it resolves (engine/energyPayment.js).
+  if (abilities.length === 1 && energyPaymentShape(abilities[0])) return abilities;
   // EDHREC cluster 540 — an attach instruction with choices (Inventory
   // Management) escapes for its own rung (engine/attachMoves.js).
   if (abilities.length === 1 && attachMoveShape(abilities[0])) return abilities;
@@ -19752,6 +19862,9 @@ const targetedSpecFor = (e) =>
 const HELPFUL_COUNTER_RE = /^(?:\+1\/\+1|shield|flying|first strike|double strike|deathtouch|hexproof|indestructible|lifelink|menace|reach|trample|vigilance|flood)$/i;
 
 const TARGETING_KINDS = {
+  // EDHREC cluster 556 — the permanent an energy payment's payoff is aimed at
+  // (Galvanic Discharge's creature or planeswalker, Confiscation Coup's).
+  energyPayment: e => e.target ? specFor(e) : null,
   // EDHREC cluster 504 — the creature whose power is the line (Mandate of Abaddon).
   destroyPowerBelowTarget: e => ({ ...specFor(e), beneficialTarget: true }),
   // EDHREC cluster 386 — the conniving target (Spymaster's Vault, Raffine).
@@ -20190,6 +20303,14 @@ export const mandatoryReflexive = ability => {
 export const reflexiveSacrificeGate = ability => {
   const effects = ability?.effects || [];
   return effects.length === 1 && effects[0].kind === 'sacrificeGate' && effects[0].reflexive ? effects[0] : null;
+};
+
+/** EDHREC cluster 556 — plain atoms, then ONE energy payment sized as it resolves (engine/energyPayment.js), or null. */
+export const energyPaymentShape = (ability) => {
+  const effects = ability?.effects || [], gate = effects[effects.length - 1];
+  if (gate?.kind !== 'energyPayment' || !['spell', 'triggered', 'activated'].includes(ability.kind)) return null;
+  const pre = effects.slice(0, -1);
+  return pre.every(e => !['unparsed', 'energyPayment', ...GATE_KINDS].includes(e.kind) && !RUNG_ONLY_EFFECT_KINDS.includes(e.kind) && !e.optional) ? { pre, gate } : null;
 };
 
 export const solePayGateShape = (ability) => {
@@ -21541,6 +21662,8 @@ export const sacrificeGateServed = ability => ability?.effects?.length === 1 && 
     costPaid: { sacrificed: [{ power: 2, toughness: 2, manaValue: 2, cmc: 2, legendary: false }] } }).length > 0;
 
 export const decisionServedActivated = (ability) => {
+  // EDHREC cluster 556 — and on an activation (Aether Refinery).
+  if (ability?.kind === 'activated' && energyPaymentShape(ability)) return true;
   // EDHREC cluster 294 — Grist's −2, Sorin's +1, Minsc & Boo's −2, Eden: the
   // reflexive sacrifice gate on an activation, served as on a trigger.
   if (['activated', 'loyalty'].includes(ability?.kind) && reflexiveSacrificeGate(ability)) return reflexivePayoffServed(reflexiveSacrificeGate(ability).then);
@@ -22225,6 +22348,8 @@ export const modeNumberThenDraw = mode => soleNumberThenDraw(mode) ||
   (mode?.effects?.length === 1 && mode.effects[0].kind === 'rummageUpTo' && Number.isInteger(mode.effects[0].max) ? { kind: 'numberThenDraw', action: 'discard', max: mode.effects[0].max, raw: mode.text || '' } : null);
 
 export const decisionServedTrigger = (ability) => {
+  // EDHREC cluster 556 — an energy payment sized as it resolves (engine/energyPayment.js).
+  if (['triggered', 'spell'].includes(ability?.kind) && energyPaymentShape(ability)) return true;
   // EDHREC cluster 554 — kinship's look and reveal (engine/kinship.js).
   if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'kinship') return true;
   // Play report 2026-11-29 — Perplexing Chimera's exchange with the cast spell (engine/spellExchange.js).
@@ -26641,6 +26766,7 @@ export const toMutations = (ability, ctx = {}) => {
             ...(e.notHistoric ? { notHistoric: true } : {}),
             // EDHREC cluster 245 — "each non-Dinosaur creature".
             ...(e.exceptSubtype ? { exceptSubtype: e.exceptSubtype } : {}),
+            ...(e.other ? { exceptIds: [sourceCard?.instanceId] } : {}),
             ...(e.toughnessMax !== undefined ? { toughnessMax: e.toughnessMax === 'X' ? resolveXAmount(e.xFrom, xctx) : e.toughnessMax } : {})
           }
         });
@@ -27352,9 +27478,19 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       // EDHREC cluster 167 — energy and experience counters on the controller.
-      case 'playerCounter':
-        if (e.amount > 0) out.push({ type: 'ADD_PLAYER_COUNTER', target: controller, counterType: e.counterType, amount: e.amount });
+      case 'playerCounter': {
+        // EDHREC cluster 556 — energy by an amount, read as it resolves (X = 0
+        // gets none); a count after a token this ability makes reads the board
+        // with the token on it (Scurry of Gremlins).
+        if (e.amount === 'X' && e.xFrom?.kind === 'count' && !e.live && state && idx > 0 && effects.slice(0, idx).some(a => MINT_ATOM_KINDS.includes(a.kind))) {
+          out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null });
+          break;
+        }
+        const n = e.amount === 'X' ? resolveXAmount(e.xFrom, xctxFor(e)) : e.amount;
+        if (e.amount === 'X' && n === 0) logX0();
+        if (n > 0) out.push({ type: 'ADD_PLAYER_COUNTER', target: controller, counterType: e.counterType, amount: n });
         break;
+      }
       // EDHREC cluster 261 — the turn's graveyard permission (Chainer).
       // EDHREC cluster 263 — and Yawgmoth's Will's, unlimited and with lands.
       case 'graveyardTurnPermission':

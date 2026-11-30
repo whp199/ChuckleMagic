@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster549';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553', 'edhrec-jumpstart-554', 'edhrec-dungeons-555'] });
+const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553', 'edhrec-jumpstart-554', 'edhrec-dungeons-555', 'edhrec-energy-556'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -676,6 +676,63 @@ try {
     assert.deepEqual([s.playerLife, s.aiLife, s.ai2Life, s.ai3Life, s.playerHand.map(c => c.name),
       await t.cdp.evaluate(`return document.querySelector('[data-dungeon-seat="player"]')?.dataset.dungeon||null;`)], [39, 39, 39, 39, ['Acererak the Archlich'], 'Tomb of Annihilation'], 'each player loses 1 life; Acererak waits in hand');
     console.log("PASS 555b: Acererak the Archlich — the human casts it; not having completed Tomb of Annihilation, its entry trigger returns it to their hand and ventures: they choose Tomb of Annihilation from the three dungeons, and Trapped Entry's ability makes every player lose 1 life.");
+  }
+
+  // 556a — Rush of Inspiration // Crackling Falls: the human casts the
+  // instant face with {E}{E}, draws two, and is asked whether to pay {E}{E}
+  // or discard a card at random; they pay, and keep both cards.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Rush of Inspiration // Crackling Falls'], battlefield: ['Island', 'Island', 'Mountain'], library: ['Hill Giant', 'Grizzly Bears', ...Array(8).fill('Plains')] },
+      { phase: 'main1', playerCounters: { player: { energy: 2 } } });
+    await t.act("cast('Rush of Inspiration // Crackling Falls')");
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='energyPayment'`, '556a: the energy question');
+    s = await t.raw();
+    assert.deepEqual([s.pendingResolutionChoice.labels, s.pendingResolutionChoice.audience, s.playerHand.map(c => c.name).sort()],
+      [['Pay {E}{E}', "Don't pay (discard a card at random)"], 'player', ['Grizzly Bears', 'Hill Giant']], 'drawn two, then asked to pay {E}{E}');
+    await shot('556-energy');
+    await t.act('resolutionChoice(0)');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Rush of Inspiration // Crackling Falls')`, '556a: resolved');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.map(c => c.name).sort(), s.playerCounters?.player?.energy || 0, s.playerGraveyard.map(c => c.name)],
+      [['Grizzly Bears', 'Hill Giant'], 0, ['Rush of Inspiration // Crackling Falls']], 'both cards kept, the energy paid');
+    console.log('PASS 556a: Rush of Inspiration — the human casts it with {E}{E}, draws Hill Giant and Grizzly Bears, is asked to pay {E}{E} or discard at random, pays, and keeps both cards.');
+  }
+
+  // 556b — Galvanic Discharge at AI's Craw Wurm: the human gets {E}{E}{E}
+  // (four in all) and chooses how much to pay; four kills the 6/4.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Galvanic Discharge'], battlefield: ['Mountain'], library: Array(8).fill('Plains') },
+      { phase: 'main1', playerCounters: { player: { energy: 1 } }, ai: { ...t.base.ai, battlefield: ['Craw Wurm'] } });
+    await t.act("cast('Galvanic Discharge')");
+    await t.aimAt('Craw Wurm', 'ai');
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='energyPayment'`, '556b: how much energy');
+    s = await t.raw();
+    assert.deepEqual([s.pendingResolutionChoice.labels, s.pendingResolutionChoice.choiceNote.startsWith('You have 4 {E}.')],
+      [['Pay {E}{E}{E}{E}', 'Pay {E}{E}{E}', 'Pay {E}{E}', 'Pay {E}', 'Pay nothing'], true], 'any amount up to the four it has');
+    await t.act('resolutionChoice(0)');
+    await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Craw Wurm')`, '556b: the Wurm dies');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerCounters?.player?.energy || 0, s.aiBattlefield.map(c => c.name)], [0, []], 'four {E} paid for four damage');
+    console.log('PASS 556b: Galvanic Discharge — the human aims it at AI\'s Craw Wurm, gets {E}{E}{E} for four in all, chooses to pay all four, and the 6/4 dies.');
+  }
+
+  // 556c — Sphinx of the Revelation's "Pay X {E}: Draw X cards": the human
+  // names X = 2 in the number prompt (up to the three {E} they have), pays
+  // {W}{U}{U}, taps it, and draws two.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Sphinx of the Revelation', 'Plains', 'Island', 'Island'], library: Array(9).fill('Plains') },
+      { phase: 'main1', playerCounters: { player: { energy: 3 } } });
+    await t.act("activate('Sphinx of the Revelation')");
+    await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>/Draw X/i.test(b.textContent));if(b)b.click();return false;}return p?.kind==='energyX';`, 8000, '556c: the X prompt');
+    assert.deepEqual(await t.prompt(), { kind: 'energyX', card: 'Sphinx of the Revelation', max: 3 }, 'X up to the energy the human has');
+    await t.act('payXLife(2)');
+    await t.progress(`!s.stack.length&&!p&&s.playerHand.length===2`, '556c: two cards');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerCounters?.player?.energy || 0, s.playerBattlefield.filter(c => c.tapped).map(c => c.name).sort()], [1, ['Island', 'Island', 'Plains', 'Sphinx of the Revelation']], 'two {E} paid, the mana and the tap');
+    console.log('PASS 556c: Sphinx of the Revelation — the human activates "Pay X {E}: Draw X cards", names X = 2 of their three {E}, pays {W}{U}{U} and the tap, and draws two.');
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

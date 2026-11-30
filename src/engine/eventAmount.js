@@ -163,7 +163,8 @@ export const eventFactsOf = (triggerContext, ability = null) => {
 // damage dealt or received, counters put. Read off the text so the parser's
 // leaf answers stay free of the trigger bus.
 // EDHREC cluster 295 — and a discard of one or more cards (how many it discarded).
-const AMOUNT_TRIGGER = /\bis prevented\b|\bdiscards? one or more cards\b|\bcards are milled\b|\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more (?:[\w+/-]+ )?counters? on\b|^whenever one or more [^,]+ you control(?: with power \d+ or greater)? attack$|^whenever one or more [^,]+ you control enter$/i;
+// EDHREC cluster 556 — and the energy its controller got (Aether Revolt).
+const AMOUNT_TRIGGER = /\bis prevented\b|\bget one or more \{E\}|\bdiscards? one or more cards\b|\bcards are milled\b|\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more (?:[\w+/-]+ )?counters? on\b|^whenever one or more [^,]+ you control(?: with power \d+ or greater)? attack$|^whenever one or more [^,]+ you control enter$/i;
 // EDHREC cluster 296 — a reflexive payoff's "that much" is its own (what its
 // gate paid), not the outer trigger's event's.
 const flat = effects => (effects || []).flatMap(e => [e, ...(Array.isArray(e?.then) && e.kind !== 'whenYouDo' ? flat(e.then) : [])]);

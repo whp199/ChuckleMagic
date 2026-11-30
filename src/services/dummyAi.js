@@ -72,6 +72,7 @@ import { effectiveStats, staticClauses } from '../engine/statics';
 import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost, modeAdapterShape, modalBudgetLegal, sequencedModeMutations } from '../engine/abilities';
 import { additionalCastCostOptions, additionalCastCosts, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
 import { loyaltyXAtom, aiLoyaltyX } from '../engine/loyaltyX';
+import { playerCountersOf, energyXAtom } from '../engine/playerCounters';
 import { isLifeLocked } from '../engine/playerProtection';
 import { normalizeStep, COMBAT_STEPS } from '../engine/phases';
 import { respondableOptions, seatCanPay } from '../engine/priority';
@@ -1175,6 +1176,14 @@ const pickAbility = (gameState, battlefield, availableSources) => {
           .sort((a, b) => effectiveStats(gameState, b).power - effectiveStats(gameState, a).power);
         if (!ready.length) return;
         aim = { ...aim, targetCardId: ready[0].instanceId };
+      }
+      // EDHREC cluster 556 — "Pay X {E}: Draw X cards." (Sphinx of the
+      // Revelation): every {E} it has, never past the library's last card.
+      if (energyXAtom(ability)) {
+        const library = (gameState.aiLibrary || []).length, x = Math.min(playerCountersOf(gameState, 'ai').energy || 0, Math.max(0, library - 1));
+        if (!(x > 0) || !ability.effects.every(e => e.kind === 'draw' && e.xFrom?.kind === 'activationX')) return;
+        options.push({ card, ability, value: value + x, aim: { ...aim, xValue: x } });
+        return;
       }
       // EDHREC cluster 229 — an X loyalty ability's X (and, for lethal damage, its target).
       if (loyaltyXAtom(ability)) {

@@ -11,7 +11,7 @@ import {chosenTypeEntryCounterOf} from './counterAnthemShape';
 export {chosenTypeEntryCounterOf} from './counterAnthemShape';
 import {proliferateCandidates} from './proliferate';
 import {addPlayerCounter,playerCountersOf,playerCounterChoices,spendEnergy,clearPlayerCounters} from './playerCounters';
-import {energyBonusFor} from './energyBonus';
+import {energyGainedFor} from './energyBonus';
 import {transformPermanent,transformFace,canTransform,flipPermanent,flipFace,transformEmblemOf} from './transform';
 import {noteCreatureDamage} from './damageLedger';
 import {quotedEmblemGrant} from './quotedEmblem';
@@ -5265,12 +5265,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           { const lock = (mut.amount ?? 1) > 0 ? playerCounterLock(updated) : null;
             if (lock) { logs.push(`${labelFor(side)} can't get counters ("${lock.name}").`); break; } }
           // EDHREC cluster 310 — Izzet Generatorium: one more {E} for each.
-          const bonus = kind === 'energy' && (mut.amount ?? 1) > 0 && liveSeats(updated).includes(side) ? energyBonusFor(updated, side) : 0;
-          const amount = (mut.amount ?? 1) + bonus;
+          // EDHREC cluster 556 — and Aether Refinery's doubling (energyBonus.js).
+          const base = mut.amount ?? 1;
+          const amount = kind === 'energy' && base > 0 && liveSeats(updated).includes(side) ? energyGainedFor(updated, side, base) : base;
+          const bonus = amount - base;
           const next = addPlayerCounter(updated, side, kind, amount);
           if (next !== updated) {
             updated = next;
-            logs.push(`${labelFor(side)} gets ${amount} ${kind} counter(s)${bonus ? ` (${bonus} more from "Izzet Generatorium")` : ''} (${playerCountersOf(updated, side)[kind]} total).`);
+            logs.push(`${labelFor(side)} gets ${amount} ${kind} counter(s)${bonus ? ` (${bonus} more from its replacement effects)` : ''} (${playerCountersOf(updated, side)[kind]} total).`);
             // EDHREC cluster 429 — counters put on a player are an event (All Will Be One).
             if (amount > 0) {
               updated = emitEvent({ ...updated, logHistory: logs.splice(0) }, { type: 'playerCountersPlaced', controller: side,
@@ -5338,6 +5340,17 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             updated = next;
             logs.push(`${labelFor(side)} loses all counters (${Object.entries(had).map(([k, n]) => `${n} ${k}`).join(', ')}).`);
           }
+          break;
+        }
+
+        // EDHREC cluster 556 — a rung's next step, run as a parked
+        // instruction's continuation once that choice settles (an energy
+        // payment behind a draw's dredge offer: engine/energyPayment.js).
+        case 'CONTINUE_RESUMER': {
+          const factory = resumerFor(mut.resumeKey);
+          if (!factory) break;
+          updated = factory({ resumeKey: mut.resumeKey, payload: mut.payload || {} }, ctx).settle({ ...updated, logHistory: logs.splice(0) }, []);
+          logs.push(...(updated.logHistory || [])); updated = { ...updated, logHistory: [] };
           break;
         }
 
@@ -8853,6 +8866,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // EDHREC — a bounce named by id (a chosen-type sweep's "all
             // creatures that aren't of the chosen type", Raise the Palisade).
             if (filter.cardIds && !filter.cardIds.includes(c.instanceId)) return false;
+            // EDHREC cluster 556 — "all other creatures" (Aethersquall Ancient): its source stays.
+            if (filter.exceptIds?.includes(c.instanceId)) return false;
             const tl = (c.typeLine || '').toLowerCase();
             if (filter.nonland && /\bland\b/.test(tl)) return false;
             if (filter.types && filter.types.length > 0 &&

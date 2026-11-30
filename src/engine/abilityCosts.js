@@ -724,7 +724,7 @@ export const activationConditionHolds = (condition, state, side, source = null) 
   return { ok: false, reason: 'This engine cannot check that ability\'s activation restriction yet.' };
 };
 
-export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null, loyaltyX = null } = {}) => {
+export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null, loyaltyX = null, energyX = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
   const split=splitSecondProblem(state,ability);if(split)return {ok:false,reason:split};
   // Play report 2026-10-27 — CR 509.1: no nonmana activation while a block
@@ -984,7 +984,8 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
       // EDHREC cluster 167 — energy is a player counter the controller must
       // have: every {E} of the cost together (one atom per symbol).
       case 'energy': {
-        const need = (ability.costs || []).filter(a => a.kind === 'energy').reduce((n, a) => n + (a.amount || 1), 0);
+        // EDHREC cluster 556 — "Pay X {E}": the X its activator named (none yet, nothing).
+        const need = (ability.costs || []).filter(a => a.kind === 'energy').reduce((n, a) => n + (a.x ? Math.max(0, Number(energyX) || 0) : (a.amount || 1)), 0);
         const have = playerCountersOf(state, side).energy || 0;
         if (have < need) return { ok: false, reason: `That costs ${need} energy; you have ${have}.` };
         break;
@@ -1272,8 +1273,11 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       // EDHREC cluster 167 — energy paid off the controller's counters.
       case 'energy': {
         // EDHREC cluster 310 — through the turn's tally of energy paid.
-        next = spendEnergy(next, side, atom.amount || 1);
-        logs.push(`[Cost] ${who} pays {E} (${playerCountersOf(next, side).energy || 0} energy left).`);
+        // EDHREC cluster 556 — "Pay X {E}" pays the X its activator named.
+        const n = atom.x ? Math.max(0, Math.floor(Number(chosen?.energyX) || 0)) : atom.amount || 1;
+        if (!n) break;
+        next = spendEnergy(next, side, n);
+        logs.push(`[Cost] ${who} pays ${atom.x ? `${n} {E} (X=${n})` : '{E}'} (${playerCountersOf(next, side).energy || 0} energy left).`);
         break;
       }
 

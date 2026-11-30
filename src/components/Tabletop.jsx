@@ -1,5 +1,5 @@
 import {canCastFromTop} from '../engine/libraryCasting';
-import {playerCountersOf} from '../engine/playerCounters';
+import {playerCountersOf,energyXAtom} from '../engine/playerCounters';
 import {hasDelve,delvePaymentProblem,delvePaymentMutations} from '../engine/delve';
 import {landFaceForPlay} from '../engine/modalFaces';
 import {drawAfterTargetSpec} from '../engine/drawAfterShape';
@@ -8668,6 +8668,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         maxLife: loyaltyXAtom(ability).x < 0 ? (normalizeCounters(card).loyalty || 0) : 20 });
       return;
     }
+    // EDHREC cluster 556 — "Pay X {E}": X is chosen first, up to the energy you have.
+    if (energyXAtom(ability) && chosen.energyX == null) {
+      setXLifeChoice({ mode: 'energy', card, ability, chosen, needIndex, maxLife: playerCountersOf(state, 'player').energy || 0 });
+      return;
+    }
 
     // Sorcery-speed abilities (equip, loyalty, "only as a sorcery")
     if (!sandboxMode && ability.timing === 'sorcery') {
@@ -8712,6 +8717,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const xFromExile = !!cost?.x && hasExileBoundX(ability);
     let xValue = xFromExile ? exileCostX(state, ability, card, 'player', chosen) : cost?.x>0 ? manualPayment?.xValue??null : null;
     if (loyaltyXAtom(ability)) xValue = chosen.loyaltyX;
+    if (energyXAtom(ability)) xValue = chosen.energyX;
     if (discardBoundX(ability) && targetCardId) xValue = ability.costs.find(c => c.kind === 'discard' && c.manaValueX)?.mvExact ?? null;
     if(cost?.x>0 && !xFromTarget && !xFromExile && xValue===null){
       setManaPayment({card,cost,ability,chosen,needIndex});return;
@@ -8775,7 +8781,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
 
     if (!sandboxMode) {
-      const check = validateCosts(ability, card, state, 'player', {
+      const check = validateCosts(ability, card, state, 'player', { energyX: chosen.energyX ?? null,
         manaSolvable: !cost || !!payment?.ok,
         manaReason: payment?.reason
       });
@@ -12141,7 +12147,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (xLifeChoice) {
       const c = xLifeChoice;
       setXLifeChoice(null);
-      if (c.mode !== 'loyalty') executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { ...c.addlChoice, xLife: 0 });
+      if (c.mode !== 'loyalty' && c.mode !== 'energy') executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { ...c.addlChoice, xLife: 0 });
       return 'xLife';
     }
     if (abilityPicker) {
@@ -12635,6 +12641,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const x = Math.max(0, Math.min(c.maxLife, Number(n) || 0));
         setXLifeChoice(null);
         if (c.mode === 'loyalty') beginAbilityActivation(c.card, c.ability, { ...c.chosen, loyaltyX: x }, c.needIndex);
+        else if (c.mode === 'energy') beginAbilityActivation(c.card, c.ability, { ...c.chosen, energyX: x }, c.needIndex);
         else executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { ...c.addlChoice, xLife: x });
       },
       chooseColor: (sym) => {
@@ -12730,7 +12737,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return { kind: 'playerChoice', source: pc.sourceCardName, purpose: pc.purpose || null, who: pc.who || null, among: pc.among || [], prompt: pc.prompt || null };
         }
         if (manaColorChoice) return { kind: 'manaColor', card: manaColorChoice.card?.name };
-        if (xLifeChoice) return { kind: xLifeChoice.mode === 'loyalty' ? 'loyaltyX' : 'xLife', card: xLifeChoice.card?.name, max: xLifeChoice.maxLife };
+        if (xLifeChoice) return { kind: xLifeChoice.mode === 'loyalty' ? 'loyaltyX' : xLifeChoice.mode === 'energy' ? 'energyX' : 'xLife', card: xLifeChoice.card?.name, max: xLifeChoice.maxLife };
         if (abilityPicker) return { kind: 'abilityPicker', card: abilityPicker.card?.name };
         if (commanderChoice) return { kind: 'commanderChoice' };
         if (live()?.mulliganPhase === 'opening') return { kind: 'openingHand', cards: openingHandCards(live()).map(c => c.name) };
@@ -14790,6 +14797,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>
               {xLifeChoice.mode === 'loyalty'
                 ? `Choose X — remove X loyalty (0–${xLifeChoice.maxLife})`
+                : xLifeChoice.mode === 'energy' ? `Choose X — pay X {E} (0–${xLifeChoice.maxLife})`
                 : `Pay how much life? (0–${xLifeChoice.maxLife})`}
             </div>
             <input
@@ -14813,10 +14821,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   const c = xLifeChoice;
                   setXLifeChoice(null);
                   if (c.mode === 'loyalty') beginAbilityActivation(c.card, c.ability, { ...c.chosen, loyaltyX: x }, c.needIndex);
+                  else if (c.mode === 'energy') beginAbilityActivation(c.card, c.ability, { ...c.chosen, energyX: x }, c.needIndex);
                   else executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { ...c.addlChoice, xLife: x });
                 }}
               >
-                {xLifeChoice.mode === 'loyalty' ? 'Activate' : 'Pay'}
+                {['loyalty', 'energy'].includes(xLifeChoice.mode) ? 'Activate' : 'Pay'}
               </button>
               <button
                 className="btn-secondary"

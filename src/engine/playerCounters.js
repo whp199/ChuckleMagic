@@ -38,6 +38,12 @@ export const spendEnergy = (state, seat, amount) => {
 // EDHREC cluster 310 — Izzet Generatorium: "If you would get one or more {E},
 // you get that many plus one {E} instead." One more for each such permanent.
 export const ENERGY_BONUS_LINE = /^if you would get one or more \{E\}, you get that many plus one \{E\} instead\.?$/i;
+// EDHREC cluster 556 — Aether Refinery: "If you would get one or more {E},
+// you get twice that many {E} instead." Doubled for each such permanent.
+export const ENERGY_DOUBLER_LINE = /^if you would get one or more \{E\}, you get twice that many \{E\} instead\.?$/i;
+
+// EDHREC cluster 556 — an activation's "Pay X {E}" cost atom, or null.
+export const energyXAtom = ability => (ability?.costs || []).find(c => c?.kind === 'energy' && c.x) || null;
 
 export const playerCounterChoices = state => liveSeats(state).flatMap(seat => {
   const counters = playerCountersOf(state, seat);

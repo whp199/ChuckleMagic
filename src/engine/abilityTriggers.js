@@ -490,6 +490,9 @@ export const triggerEventsOf = (condition) => {
   // EDHREC cluster 429 — All Will Be One: counters its controller puts on a
   // permanent, or on a player (playerCountersPlaced, mutations.js).
   if (/^whenever you put one or more counters on a permanent or player$/i.test(text)) return ['countersPlaced', 'playerCountersPlaced'];
+  // EDHREC cluster 556 — "Whenever you get one or more {E}" (Aether Revolt,
+  // Fabrication Module), and Brotherhood Scribe's "during your turn".
+  if (/^whenever you get one or more \{E\}(?: during your turn)?$/i.test(text)) return ['playerCountersPlaced'];
   // EDHREC cluster 165 — Tergrid: an opponent's sacrifice or discard.
   if (/^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i.test(text)) return ['sacrificed', 'discard'];
   if (/^when (?:this creature|.+?) enters(?: the battlefield)? and at the beginning of your upkeep$/i.test(text)) return ['etb', 'upkeep'];
@@ -1098,6 +1101,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return !m[2]||(m[2].toLowerCase()==='land'?land===true:land===false);
   }
   // EDHREC cluster 429 — any counters its controller put on a player.
+  // EDHREC cluster 556 — energy its controller got, whoever gave it (on their own turn, for "during your turn").
+  if(eventType==='playerCountersPlaced'&&/^whenever you get one or more \{E\}/i.test(ability.trigger||''))
+    return (Number(ctx.amount ?? ctx.payload?.amount)||0)>0 && (ctx.counterType ?? ctx.payload?.counterType)==='energy' && subjectController===controller &&
+      (!/during your turn$/i.test(ability.trigger) || ctx.state?.activePlayer===controller);
   if(eventType==='playerCountersPlaced')return (Number(ctx.amount ?? ctx.payload?.amount)||0)>0 && (ctx.by ?? ctx.payload?.by)===controller;
   if(eventType==='countersPlaced'){
     const counterType=ctx.counterType ?? ctx.payload?.counterType, amount=ctx.amount ?? ctx.payload?.amount;

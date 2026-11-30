@@ -35,6 +35,7 @@ import { colorsSpentBy } from './sunburst';
 import { treasureManaSpent } from './treasureMana';
 import { collectEvidenceMutations } from './evidence';
 import { loyaltyXAtom } from './loyaltyX';
+import { playerCountersOf, energyXAtom } from './playerCounters';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
@@ -1326,6 +1327,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // Gardens) is charged from the named target, the same way the player's
       // activation charges it; the number rides the stack item as `xValue`.
       // An unbound {X} keeps the standing X = 0.
+      // EDHREC cluster 556 — "Pay X {E}" pays the X the seat named, which its energy must cover.
+      const energyX = energyXAtom(ability) ? Math.max(0, parseInt(action.xValue, 10) || 0) : null;
+      if (energyX !== null && !validateCosts(ability, source, updated, 'ai', { energyX }).ok) {
+        logs.push(`[Validator] Blocked AI activating "${source.name}": X is ${energyX} and it has ${playerCountersOf(updated, 'ai').energy || 0} {E}.`);
+        break;
+      }
       let abilityX = abilityCost?.x>0 ? action.xValue??0 : 0;
       if(!Number.isSafeInteger(abilityX)||abilityX<0)break;
       if (abilityCost?.x > 0 && hasExileBoundX(ability)) {
@@ -1380,7 +1387,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       }
       // EDHREC cluster 229 — an X loyalty cost removes the X the seat named (validated ≤ loyalty).
       const loyaltyX = loyaltyXAtom(ability) ? Math.max(0, parseInt(action.xValue, 10) || 0) : null;
-      const abilityPaid = payNonManaCosts(updated, ability, source, 'ai', loyaltyX === null ? abilityChoices : { ...abilityChoices, loyaltyX });
+      const abilityPaid = payNonManaCosts(updated, ability, source, 'ai', loyaltyX === null ? energyX === null ? abilityChoices : { ...abilityChoices, energyX } : { ...abilityChoices, loyaltyX });
       updated = abilityPaid.state;
       abilityPaid.logs.forEach(l => logs.push(l));
 
@@ -1428,6 +1435,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // 0.8.4 S16 — the X charged, for an effect that reads it back.
           ...(abilityCost?.x > 0 ? { xValue: abilityX } : {}),
           ...(loyaltyX !== null ? { xValue: loyaltyX } : {}),
+          ...(energyX !== null ? { xValue: energyX } : {}),
           ...(discardX !== null ? { xValue: discardX } : {}),
           countered: false,
           isAbility: true

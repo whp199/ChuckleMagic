@@ -17,7 +17,7 @@ import {consultationForItem,resolveConsultation} from './consultationResolution'
 import {extraVillainousChoices,resolveRepeatedVillainous} from './villainousRepeat';
 import {targetedCopyShape} from './targetedCopyShape';
 import {combatPoisonShape,playerCountersOf} from './playerCounters';
-import {energyBonusFor} from './energyBonus';
+import {energyGainedFor} from './energyBonus';
 import {selectionShapeForItem,resolveLibrarySelection} from './librarySelectionResolution';
 // EDHREC cluster 66 — the card-selection spells (Valakut Awakening's hand choice, Gitaxian Probe's look).
 import {handBottomDrawForItem,resolveHandBottomDraw,lookHandRequest,finishLookHand} from './cardSelectionResolution';
@@ -139,6 +139,7 @@ import { resolveWard } from './ward';
 import { resolveDelayedDraw } from './delayedDraw';
 import {resolveUpkeepPayment} from './upkeepPayments';
 import {kinshipShape,resolveKinship} from './kinship';
+import {energyPaymentAbilityOf,resolveEnergyPayment} from './energyPayment';
 import { allocateMana, automaticManaAllocation } from './manaAllocation';
 import { payManaPool, applyManaTapPlan } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, graveyardExileRiderShape, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
@@ -4918,6 +4919,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 296 — a reflexive ability's payment its payer sizes ({X},
   // "any amount of {R}") or pays in energy (engine/reflexivePayment.js).
   if ((card.isTrigger || card.isAbility) && card.ability && reflexivePaymentShape(card.ability)) return resolveReflexivePayment(state, item, ctx);
+  // EDHREC cluster 556 — energy paid by an amount as it resolves (engine/energyPayment.js).
+  { const paying = energyPaymentAbilityOf(card); if (paying) return resolveEnergyPayment(state, item, paying, ctx); }
   // EDHREC cluster 340 — a gate paid in an amount, then that many cards drawn (engine/amountGate.js).
   if (card.isTrigger && soleAmountGate(card.ability)) return resolveAmountGate(state, item, ctx);
   // EDHREC cluster 341 — any number, then that many (engine/numberThenDraw.js): a trigger's or a spell's.
@@ -5064,7 +5067,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // EDHREC cluster 310 — the seat pays when its energy, with what the
         // effect gave just before the gate, covers it.
         const gained = shape.pre.filter(e => e.kind === 'playerCounter' && e.counterType === 'energy')
-          .reduce((n, e) => n + (Number(e.amount) || 0) + energyBonusFor(state, controller), 0);
+          .reduce((n, e) => n + energyGainedFor(state, controller, e.amount), 0);
         paid = (playerCountersOf(state, controller).energy || 0) + gained >= shape.gate.energy;
       } else if (shape.gate.discardHand) {
         // EDHREC cluster 339 — Sauron: a hand smaller than what the payoff

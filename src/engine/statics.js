@@ -30,7 +30,7 @@ import {onceFreeCastOf} from './onceFreeCast';
 import {extraTurnSkipClause} from './extraTurnShape';
 import {instantLoyaltyClause,twiceLoyaltyClause} from './loyaltyTiming';
 import {hasToxic, toxicLordOf} from './toxic';
-import {playerCountersOf,ENERGY_BONUS_LINE} from './playerCounters';
+import {playerCountersOf,ENERGY_BONUS_LINE,ENERGY_DOUBLER_LINE} from './playerCounters';
 import {attachedDamageAbilities} from './attachedDamageAbility';
 import {LANDWALK_KEYWORDS,conditionalCombatRestriction,defenderAttackRestriction,blockedByRestriction,blockPowerRestriction,opponentsBlockPowerLock} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
@@ -6003,7 +6003,8 @@ export const staticClauseServed = (card, sentence) => {
   // EDHREC cluster 146 — mana kept as steps end (engine/manaRetention.js, read by gameEngine.js).
   if(manaRetentionOf(s))return true;
   // EDHREC cluster 310 — Izzet Generatorium's energy bonus (engine/energyBonus.js).
-  if(ENERGY_BONUS_LINE.test(String(s).trim()))return true;
+  // EDHREC cluster 556 — and Aether Refinery's doubling, beside it.
+  if(ENERGY_BONUS_LINE.test(String(s).trim())||ENERGY_DOUBLER_LINE.test(String(s).trim()))return true;
   // EDHREC clusters 149/153 — "This creature can only attack alone"
   // (engine/attackers.js) and the Lure requirement (engine/blockRequirements.js).
   if(ATTACK_ALONE_CLAUSE.test(s)||LURE_STATIC_CLAUSE.test(s))return true;

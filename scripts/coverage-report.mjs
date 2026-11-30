@@ -78,6 +78,11 @@ const probeStateFor = (ability, baseState, source = null) => {
   if ((ability?.effects || []).some(e => (e.kind === 'massPump' && e.filter === 'attacking') || e.kind === 'opponentsLoseAttackers')) baseState = {
     ...baseState, playerBattlefield: baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, attacking: true, tapped: true } : c)
   };
+  // EDHREC cluster 556 — and a counterspell sized by the spell it counters
+  // (Electrosiphon's energy): a spell on the stack, which it always has.
+  if ((ability?.effects || []).some(e => e.xFrom?.kind === 'targetSpellMv')) baseState = {
+    ...baseState, stack: [{ instanceId: PROBE_TARGET, controller: 'ai', card: { instanceId: PROBE_TARGET, name: 'Probe Spell', typeLine: 'Sorcery', manaCost: '{2}{B}', cmc: 3 } }]
+  };
   // EDHREC cluster 246 — and a trigger that returns its card from the
   // graveyard (Auntie's Snitch), which listens from there (events.js).
   if ((ability.activationZone === 'graveyard' || (ability.kind === 'triggered' && (ability.effects || []).some(e => e.kind === 'returnSelfFromGraveyard'))) && source) baseState = {
@@ -312,6 +317,8 @@ const PROBE_EVENT_PAYLOADS = {
   damageDealt: { damage: 3, damageBySource: 3, damageToRecipient: 3, defender: 'ai', targetKind: 'player', isCombat: true },
   combatDamageToPlayer: { damage: 3, defender: 'ai' },
   countersPlaced: { amount: 3, counterType: '+1/+1', total: 3, by: 'player' },
+  // EDHREC cluster 556 — the energy a player got (Aether Revolt's "that much").
+  playerCountersPlaced: { amount: 2, counterType: 'energy', by: 'player' },
   // EDHREC cluster 448 — becoming monstrous carries its X (Hydra Broodmaster).
   becameMonstrous: { amount: 3 },
   // EDHREC cluster 542 — an untap step carries how many permanents it untapped (The Millennium Calendar).
@@ -615,7 +622,8 @@ const classifyAs = (card, engine) => {
         costPaid: probeCostPaidFor(ability, engine, card),
         // EDHREC cluster 229 — and an X loyalty cost's X, which the activator names.
         // EDHREC cluster 528 — and a discard's bound X (Kozilek), stamped as its target's mana value.
-        ...(ability.costs?.some(c=>(c.kind==='mana'&&c.cost.x>0)||(c.kind==='loyalty'&&c.x)||(c.kind==='discard'&&c.manaValueX))?{xValue:3}:{})
+        // EDHREC cluster 556 — and "Pay X {E}" (Sphinx of the Revelation), the X its activator names.
+        ...(ability.costs?.some(c=>(c.kind==='mana'&&c.cost.x>0)||(c.kind==='loyalty'&&c.x)||(c.kind==='discard'&&c.manaValueX)||(c.kind==='energy'&&c.x))?{xValue:3}:{})
       }).length;
     } catch {
       return 0;
@@ -934,6 +942,8 @@ const classifyAs = (card, engine) => {
     // EDHREC cluster 151 — the split searches (engine/splitSearch.js), and
     // cluster 150's hand-put walk as a spell.
     if (compiled.length === 1 && (engine.abilities.soleSplitSearch?.(compiled[0]) || engine.handPuts?.handPutWalkShape?.(compiled[0]))) return { bucket: 'spellExecutes', executable: true };
+    // EDHREC cluster 556 — energy paid by an amount as the spell resolves (engine/energyPayment.js).
+    if (compiled.length === 1 && engine.abilities.energyPaymentShape?.(compiled[0])) return { bucket: 'spellExecutes', executable: true };
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
     // Parses cleanly but produces nothing the applier can run — a UI-driven
     // effect with no rung to service it. Honest to call this not executable.
@@ -1311,7 +1321,8 @@ const classifyFaceAbilitiesAs = (card, engine) => {
         costPaid: probeCostPaidFor(ability, engine, card),
         // EDHREC cluster 229 — and an X loyalty cost's X, which the activator names.
         // EDHREC cluster 528 — and a discard's bound X (Kozilek), stamped as its target's mana value.
-        ...(ability.costs?.some(c=>(c.kind==='mana'&&c.cost.x>0)||(c.kind==='loyalty'&&c.x)||(c.kind==='discard'&&c.manaValueX))?{xValue:3}:{})
+        // EDHREC cluster 556 — and "Pay X {E}" (Sphinx of the Revelation), the X its activator names.
+        ...(ability.costs?.some(c=>(c.kind==='mana'&&c.cost.x>0)||(c.kind==='loyalty'&&c.x)||(c.kind==='discard'&&c.manaValueX)||(c.kind==='energy'&&c.x))?{xValue:3}:{})
       }).length;
     } catch {
       return 0;

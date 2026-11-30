@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.98.0: cluster 556 — Energy by the amount
+(2026-11-30).** [The milestone](milestones/edhrec-energy-556.md): Thirty cards
+now get energy by the mana spent, the life gained, the damage dealt, a count
+or twice that many, trigger whenever their controller gets it, and pay it as
+an effect resolves — any amount, one or more, a mana value, an "unless" or
+"Pay X {E}" — as their rules say. Top 3,000 unchanged; top 5,000 unchanged.
+22,253 passing tests plus one expected failure across 1,152 files; the browser
+drive and a four-seat Practice game (184 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 557.
+
 **Development checkpoint after 0.98.0: cluster 555 — Dungeons and the
 initiative (2026-11-30).** [The milestone](milestones/edhrec-dungeons-555.md):
 Fifty-three cards now venture into the dungeon and take the initiative as they
