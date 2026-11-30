@@ -20,7 +20,9 @@ import { normalizeCounters, parseManaCost, solveManaPayment, hasKeywordWithStati
 import { computeStatics } from '../statics';
 import { validateAiAction } from '../../services/aiValidation';
 import { generateDummyActions, generateDummyResponse } from '../../services/dummyAi';
-import { aiHasResponseWindow } from '../../services/tableSeats';
+import { aiHasResponseWindow, publicResponseWindow, deckHasForecast } from '../../services/tableSeats';
+import { publiclyCouldAct } from '../../services/aiTurnSkip';
+import { readFileSync } from 'node:fs';
 import { canRespond } from '../priority';
 import { canRestorePendingRequests } from '../../services/captureEligibility';
 import { toScenario, loadScenario } from '../../services/scenario';
@@ -522,5 +524,117 @@ describe('Forecast at the table, and the choices a save keeps (EDHREC cluster 55
     const shed = drain(answerResolutionChoice(loaded, [wurm.instanceId], ctx));
     expect([names(shed.playerHand), names(shed.playerGraveyard).sort(), shed.stack]).toEqual([['Forest'], ['Arcane Subtraction', 'Craw Wurm'], []]);
     expect(canRestorePendingRequests({ ...asked, playerHand: [] })).toBe(false);
+  });
+});
+
+describe('Forecast keeps a poker face: the upkeep window as the table sees it (EDHREC cluster 554 review)', () => {
+  const upkeepOf = (who, over = {}) => ({ ...board(who, over), currentPhase: 'upkeep', seats: humanSeats });
+  // Tabletop's `passLineDue`, whose answer is the pass line, the pause and the walk hold (`aiStepWindowPending`).
+  const tableSees = (s, who) => publicResponseWindow(viewFor(s, who)) && publiclyCouldAct(s, who);
+  const asked = (s, who) => aiHasResponseWindow(viewFor(s, who)) && canRespond(viewFor(s, who), 'ai');
+  const tabletop = readFileSync(new URL('../../components/Tabletop.jsx', import.meta.url), 'utf8');
+
+  it.each(ENGINE)('%s: with a forecast card in its deck, its upkeep shows the same window whether the hand holds a forecast it can use, one it cannot pay, or none — only the first is asked', who => {
+    const lands4 = () => [...lands(who, 'Plains', 2), ...lands(who, 'Island', 2)];
+    const ready = upkeepOf(who, { [who + 'Hand']: [card('Pride of the Clouds', who)], [who + 'Battlefield']: lands4() });
+    const unpaid = upkeepOf(who, { [who + 'Hand']: [card('Pride of the Clouds', who)], [who + 'Battlefield']: lands(who, 'Plains', 1) });
+    const inLibrary = upkeepOf(who, { [who + 'Hand']: [card('Grizzly Bears', who)], [who + 'Library']: [card('Forest', who), card('Pride of the Clouds', who)], [who + 'Battlefield']: lands4() });
+    const inGraveyard = upkeepOf(who, { [who + 'Hand']: [], [who + 'Graveyard']: [card('Skyscribing', who)], [who + 'Battlefield']: lands4() });
+    expect([ready, unpaid, inLibrary, inGraveyard].map(s => [tableSees(s, who), asked(s, who)])).toEqual([[true, true], [true, false], [true, false], [true, false]]);
+    expect(deckHasForecast(viewFor(inLibrary, who))).toBe(true);
+    // The seat still forecasts when it can (the response the window asks for).
+    expect(generateDummyResponse(viewFor(ready, who)).actions.map(a => a.type)).toEqual(['CYCLE_CARD']);
+    expect(generateDummyResponse(viewFor(inLibrary, who)).actions).toEqual([]);
+  });
+
+  it.each(ENGINE)('%s: a seat with no forecast card in its deck, another seat’s upkeep, its draw step or a busy stack: no window, as before', who => {
+    const [foe] = foesOf(who);
+    const plain = upkeepOf(who, { [who + 'Hand']: [card('Grizzly Bears', who)], [who + 'Library']: [card('Forest', who)], [who + 'Battlefield']: lands(who, 'Plains', 4) });
+    expect([deckHasForecast(viewFor(plain, who)), tableSees(plain, who), asked(plain, who)]).toEqual([false, false, false]);
+    // A foe's forecast card (it owns it) is no key for this seat; nor is this seat's in another seat's upkeep.
+    const theirs = upkeepOf(who, { [who + 'Battlefield']: lands(who, 'Plains', 4), [foe + 'Hand']: [card('Pride of the Clouds', foe)] });
+    const deck = { [who + 'Hand']: [card('Pride of the Clouds', who)], [who + 'Battlefield']: lands(who, 'Plains', 4) };
+    expect([tableSees(theirs, who), tableSees({ ...upkeepOf(foe, deck), priorityPlayer: who }, who), tableSees({ ...upkeepOf(who, deck), currentPhase: 'draw' }, who)]).toEqual([false, false, false]);
+  });
+
+  it('the walk hold, the pause and the pass line all key on the public window, never on the hidden hand', () => {
+    const hold = tabletop.slice(tabletop.indexOf('const aiStepWindowPending = (s) =>'), tabletop.indexOf('const noteWalkHeld = (s) =>'));
+    expect(hold).toContain('return passLineDue(s, holder);');
+    expect(hold).not.toMatch(/aiHasResponseWindow|canRespond|respondableOptions/);
+    expect(tabletop).toContain('const passLineDue = (s, seat) => seatIsAi(s, seat) && publicResponseWindow(viewFor(s, seat)) && publiclyCouldAct(s, seat);');
+  });
+});
+
+describe('A bite after a pump, keywords or a counter: the creature’s power, not the spell’s (EDHREC cluster 554 review)', () => {
+  const pool = { W: 4, U: 4, B: 4, R: 4, G: 4, C: 0 };
+  const shape = n => compiledSpellEffects(card(n, 'ai')).flatMap(a => a.effects).find(e => e.kind === 'fightPump');
+  const cast = (s, who, spell, ids, extra = {}) => drain(act(s, who, { type: 'CAST_SPELL', cardId: spell.instanceId, targetCardIds: ids, ...extra }));
+  const damage = (s, seat, c) => { const live = s[seat + 'Battlefield'].find(x => x.instanceId === c.instanceId); return live ? live.damageMarked || 0 : 'gone'; };
+
+  it('reads the two sentences as one bite with both targets; Gravitic Punch (a player target) and Jeskai Revelation (a spell or permanent, then any target) keep refusing', () => {
+    expect(['Rabid Gnaw', 'Clear Shot', 'Bite Down on Crime', 'Nature\'s Way', 'Felling Blow', 'Throw from the Saddle', 'Self-Destruct'].map(n => {
+      const e = shape(n); return [e.power, e.toughness, e.keywords || null, !!e.counterFirst, !!e.mountCounter, !!e.selfDamage, e.targets[1]]; })).toEqual([
+      [1, 0, null, false, false, false, "creature you don't control"], [1, 1, null, false, false, false, "creature you don't control"],
+      [2, 0, null, false, false, false, "creature you don't control"], [0, 0, ['vigilance', 'trample'], false, false, false, "creature you don't control"],
+      [0, 0, null, true, false, false, 'creature an opponent controls'], [1, 1, null, false, true, false, "creature you don't control"],
+      [0, 0, null, false, false, true, 'any other target']]);
+    expect([compiledSpellEffects(card('Gravitic Punch', 'ai')), compiledSpellEffects(card('Jeskai Revelation', 'ai'))]).toEqual([[], []]);
+  });
+
+  it.each(ENGINE)('%s: Rabid Gnaw’s Grizzly Bears deals 3 to the Craw Wurm, Clear Shot’s 3 and keeps 2/3, Felling Blow’s counter makes it 3; the practice seat aims Rabid Gnaw at the kill', who => {
+    const [foe] = foesOf(who);
+    for (const [name, dealt] of [['Rabid Gnaw', 3], ['Clear Shot', 3], ['Felling Blow', 3]]) {
+      const spell = card(name, who), bears = card('Grizzly Bears', who), wurm = card('Craw Wurm', foe);
+      const done = cast(board(who, { [who + 'Hand']: [spell], [who + 'Battlefield']: [bears], [who + 'ManaPool']: pool, [foe + 'Battlefield']: [wurm] }), who, spell, [bears.instanceId, wurm.instanceId]);
+      expect([name, damage(done, foe, wurm), damage(done, who, bears), names(done[who + 'Graveyard']), fallback(done)]).toEqual([name, dealt, 0, [name], false]);
+      if (name === 'Felling Blow') expect(counters(done, who, bears)['+1/+1']).toBe(1);
+    }
+    const gnaw = card('Rabid Gnaw', who), giant = card('Hill Giant', who), elves = card('Llanowar Elves', foe), wurm = card('Craw Wurm', foe);
+    const s = board(who, { [who + 'Hand']: [gnaw], [who + 'Battlefield']: [giant, ...lands(who, 'Mountain', 2)], [foe + 'Battlefield']: [elves, wurm] });
+    const done = play(s, who);
+    // Hill Giant at 4 power kills the Wurm (toughness 4), the more valuable kill.
+    expect([names(done[foe + 'Graveyard']), names(done[foe + 'Battlefield']), fallback(done)]).toEqual([['Craw Wurm'], ['Llanowar Elves'], false]);
+  });
+
+  it.each(ENGINE)('%s: Self-Destruct deals the creature’s power to the other target and to itself; the seat uses it only with a creature that survives; the creature itself is no "other" target', who => {
+    const [foe] = foesOf(who);
+    const boom = card('Self-Destruct', who), wurm = card('Craw Wurm', who);
+    const face = cast(board(who, { [who + 'Hand']: [boom], [who + 'Battlefield']: [wurm], [who + 'ManaPool']: pool }), who, boom, [wurm.instanceId, foe]);
+    expect([face[foe + 'Life'], names(face[who + 'Graveyard']).sort(), fallback(face)]).toEqual([34, ['Craw Wurm', 'Self-Destruct'], false]);
+    const herald = card('Herald of Leshrac', who), elves = card('Llanowar Elves', foe);
+    const s = board(who, { [who + 'Hand']: [card('Self-Destruct', who)], [who + 'Battlefield']: [herald, ...lands(who, 'Mountain', 2)], [foe + 'Battlefield']: [elves] });
+    const played = play(s, who);
+    expect([names(played[foe + 'Graveyard']), damage(played, who, herald), fallback(played)]).toEqual([['Llanowar Elves'], 2, false]);
+    expect(plan({ ...s, [who + 'Battlefield']: [card('Hill Giant', who), ...lands(who, 'Mountain', 2)] }, who).map(a => a.type)).toEqual([]);
+    const twice = { type: 'CAST_SPELL', cardId: s[who + 'Hand'][0].instanceId, targetCardIds: [herald.instanceId, herald.instanceId] };
+    expect(validate(s, who, twice).ok).toBe(false);
+  });
+
+  it.each(ENGINE)('%s: the bite reads the creature as the damage is dealt — gone, it deals none and the pump has nothing to land on; Throw from the Saddle puts a counter on a Mount instead', who => {
+    const [foe] = foesOf(who);
+    const gnaw = card('Rabid Gnaw', who), bears = card('Grizzly Bears', who), wurm = card('Craw Wurm', foe);
+    const s = board(who, { [who + 'Hand']: [gnaw], [who + 'Battlefield']: [bears], [who + 'ManaPool']: pool, [foe + 'Battlefield']: [wurm] });
+    const onStack = act(s, who, { type: 'CAST_SPELL', cardId: gnaw.instanceId, targetCardIds: [bears.instanceId, wurm.instanceId] });
+    const gone = drain(dies(onStack, who, bears));
+    expect([damage(gone, foe, wurm), names(gone[who + 'Graveyard']).sort()]).toEqual([0, ['Grizzly Bears', 'Rabid Gnaw']]);
+    expect(lines(gone)).toMatch(/\[Spell\] "Rabid Gnaw": its creature is no longer a legal target — no damage\./);
+    const ram = card('Bridled Bighorn', who), saddle = card('Throw from the Saddle', who);
+    const mounted = cast(board(who, { [who + 'Hand']: [saddle], [who + 'Battlefield']: [ram], [who + 'ManaPool']: pool, [foe + 'Battlefield']: [wurm] }), who, saddle, [ram.instanceId, wurm.instanceId]);
+    expect([counters(mounted, who, ram)['+1/+1'], damage(mounted, foe, wurm)]).toEqual([1, 'gone']);
+  });
+
+  it('the human names both targets as they cast; Bite Down on Crime with evidence collected costs {2} less and its creature bites with its +2/+0', () => {
+    const bite = card('Bite Down on Crime', 'player'), bears = card('Grizzly Bears', 'player'), wurm = card('Craw Wurm', 'ai');
+    const s = board('player', { seats: humanSeats, playerHand: [bite], playerBattlefield: [bears, card('Forest', 'player'), card('Forest', 'player')],
+      playerGraveyard: [card('Craw Wurm', 'player')], aiBattlefield: [wurm] });
+    const done = drain(act(s, 'player', { type: 'CAST_SPELL', cardId: bite.instanceId, targetCardIds: [bears.instanceId, wurm.instanceId], additionalCostChoices: [0] }));
+    // The Bears at 4 power kill the Wurm (toughness 4); the evidence was the Wurm in the human's graveyard.
+    expect([names(done.aiGraveyard), names(done.playerExile), done.playerBattlefield.filter(c => c.tapped).length, names(done.playerGraveyard), fallback(done)])
+      .toEqual([['Craw Wurm'], ['Craw Wurm'], 2, ['Bite Down on Crime'], false]);
+    expect(lines(done)).toMatch(/"Grizzly Bears" deals 4 damage to "Craw Wurm"\./);
+    const nature = card('Nature\'s Way', 'player'), giant = card('Hill Giant', 'player');
+    const kept = drain(act(board('player', { seats: humanSeats, playerHand: [nature], playerBattlefield: [giant], playerManaPool: pool, aiBattlefield: [card('Llanowar Elves', 'ai')] }),
+      'player', { type: 'CAST_SPELL', cardId: nature.instanceId, targetCardIds: [giant.instanceId, 'ai_unknown'] }));
+    expect(names(kept.playerHand)).toEqual(['Nature\'s Way']);
   });
 });

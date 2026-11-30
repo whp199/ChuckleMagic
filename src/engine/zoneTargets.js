@@ -522,7 +522,8 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     // Defiance): opponents' faces and planeswalkers only.
     return [...(spec.permanentsOnly?[]:legalPlayerTargets(state,controller,spec.sourceCard).filter(side=>!spec.opponentFaces||side!==controller)).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
       // EDHREC cluster 307 — only the opponents' permanents (Dragonlord Atarka).
-      ...liveSeats(state).filter(side=>!spec.opponentOnly||side!==controller).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut && !(spec.excludeCommanders&&card.isCommander) &&
+      // EDHREC cluster 554 (review) — "any other target" (Self-Destruct): not the creature already chosen (`excludeIds`).
+      ...liveSeats(state).filter(side=>!spec.opponentOnly||side!==controller).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut && !(spec.excludeCommanders&&card.isCommander) && !spec.excludeIds?.includes(card.instanceId) &&
         // EDHREC cluster 540 — "target permanent or player" (Ardenn): every permanent.
         // EDHREC cluster 544 — "any target" is a creature, player, planeswalker
         // or battle (CR 115.4); "creatures and/or planeswalkers" names no battle.

@@ -13851,6 +13851,31 @@ export const parseEffectAtoms = (right) => {
   const fightPump=wholeText.match(/^target creature you control gets \+(\d+|X)\/\+(\d+|X) until end of turn\. (?:Then )?It fights (up to one )?target creature (you don'?t control|an opponent controls)\.?$/i);
   if(fightPump)return [{kind:'fightPump',targets:['creature you control',`creature ${fightPump[4].toLowerCase().replace(/’/g,"'")}`],
     power:/^x$/i.test(fightPump[1])?'X':Number(fightPump[1]),toughness:/^x$/i.test(fightPump[2])?'X':Number(fightPump[2]),secondOptional:!!fightPump[3],raw:wholeText}];
+  // EDHREC cluster 554 (review) — the bite after what the first sentence
+  // does to the same creature: a pump and keywords until end of turn (Rabid
+  // Gnaw, Clear Shot, Diplomatic Relations, Nature's Way, Bite Down on Crime),
+  // a +1/+1 counter (Knockout Maneuver, Felling Blow, Hunter's Edge), or a
+  // pump that is a counter instead on a Mount (Throw from the Saddle). Read
+  // WHOLE: split into sentences, "it" was read as the spell, which has no
+  // power, and the bite dealt 0. The creature's power is read as the damage
+  // is dealt (fight.js, the FIGHT mutation), after the pump or the counter.
+  { const BITE_KEYWORDS = ['vigilance', 'trample', 'reach', 'haste', 'flying', 'deathtouch', 'lifelink', 'first strike', 'menace', 'indestructible'];
+    const keywordsOf = text => { const words = String(text || '').toLowerCase().split(/,\s*(?:and\s+)?|\s+and\s+/).map(w => w.trim()).filter(Boolean);
+      return words.length && words.every(w => BITE_KEYWORDS.includes(w)) ? words : null; };
+    const pumped = wholeText.match(/^target creature you control (?:gets \+(\d+)\/\+(\d+)(?: and gains ([a-z ,]+?))?|gains ([a-z ,]+?)) until end of turn\.(?: (put a \+1\/\+1 counter on it instead if it['’]s a mount)\.)? (?:then )?it deals damage equal to its power to target creature (you don'?t control|an opponent controls)\.?$/i);
+    const countered = wholeText.match(/^put a \+1\/\+1 counter on target creature you control(?:,|\.) then (?:it|that creature) deals damage equal to its power to target creature (you don'?t control|an opponent controls)\.?$/i);
+    const keywords = pumped && (pumped[3] || pumped[4]) ? keywordsOf(pumped[3] || pumped[4]) : null;
+    if ((pumped && (keywords || !(pumped[3] || pumped[4]))) || countered) {
+      const side = (pumped ? pumped[6] : countered[1]).toLowerCase().replace(/’/g, "'");
+      return [{ kind: 'fightPump', oneSided: true, targets: ['creature you control', `creature ${side}`],
+        power: pumped && pumped[1] ? Number(pumped[1]) : 0, toughness: pumped && pumped[2] ? Number(pumped[2]) : 0, secondOptional: false,
+        ...(keywords ? { keywords } : {}), ...(countered ? { counterFirst: true } : {}), ...(pumped?.[5] ? { mountCounter: true } : {}), liveBite: true, raw: wholeText }];
+    } }
+  // …and Self-Destruct: "Target creature you control deals X damage to any
+  // other target and X damage to itself, where X is its power." — both hits
+  // at once, the second target not the creature itself.
+  if (/^target creature you control deals X damage to any other target and X damage to itself, where X is its power\.?$/i.test(wholeText))
+    return [{ kind: 'fightPump', oneSided: true, targets: ['creature you control', 'any other target'], power: 0, toughness: 0, secondOptional: false, selfDamage: true, raw: wholeText }];
   // EDHREC cluster 320 — a counter first when the fighter is legendary
   // (Ancient Animus), and a pump only when cast in its controller's main
   // phase (Tail Swipe: a spell cast then resolves in that same main phase).
@@ -22386,10 +22411,11 @@ export const targetPowerSweepShape = (abilities) =>
 export const sequencedSpellTargetSpecs = (card) => {
   const shape = fightSpellShape(compiledSpellEffects(card));
   if (!shape) return null;
-  return shape.targets.map((target, i) => target === 'any target'
+  return shape.targets.map((target, i) => target === 'any target' || target === 'any other target'
     // EDHREC cluster 511 — Soul's Fire's "any target": the damage zone's
     // faces, creatures and planeswalkers that the spell itself may target.
-    ? { zone: 'damageTargets', hint: target, label: target, sourceCard: card, legal: () => false }
+    // EDHREC cluster 554 (review) — Self-Destruct's "any other target": not the first.
+    ? { zone: 'damageTargets', hint: target, label: target, sourceCard: card, legal: () => false, ...(target === 'any other target' ? { other: true } : {}) }
     : ({ ...specFor({ target }), label: target, ...(i > 0 && shape.secondOptional ? { min: 0 } : {}) }));
 };
 

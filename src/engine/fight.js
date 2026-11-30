@@ -230,10 +230,29 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
   }
   // EDHREC cluster 320 — Ancient Animus's +1/+1 counter, only on a legendary fighter.
   const legendaryCounter = shape?.counterIfLegendary && /\blegendary\b/i.test(effectiveTypeLine(first.card, statics));
-  const pump = [...(shape && (shape.power || shape.toughness)
+  // EDHREC cluster 554 (review) — the bite's own first sentence: a +1/+1
+  // counter (Felling Blow), the pump as a counter instead on a Mount (Throw
+  // from the Saddle), keywords until end of turn (Nature's Way).
+  const mount = !!shape?.mountCounter && /\bmount\b/i.test(effectiveTypeLine(first.card, statics).split(/\s[—–-]\s|—/)[1] || '');
+  const pump = [...(shape && (shape.power || shape.toughness) && !mount
     ? [{ type: 'GRANT_TEMP', cardIds: [first.card.instanceId], tempPower: shape.power, tempToughness: shape.toughness }] : []),
+  ...(shape?.keywords?.length ? [{ type: 'GRANT_TEMP', cardIds: [first.card.instanceId], flags: shape.keywords }] : []),
+  ...(shape?.counterFirst || mount ? [{ type: 'ADD_COUNTER', cardId: first.card.instanceId, counterType: '+1/+1', amount: 1 }] : []),
   ...(legendaryCounter ? [{ type: 'ADD_COUNTER', cardId: first.card.instanceId, counterType: shape.counterIfLegendary, amount: 1 }] : [])];
   const bonus = (shape?.power || 0) + (legendaryCounter ? 1 : 0);
+  // EDHREC cluster 554 (review) — Self-Destruct: X damage to the other target
+  // and X to itself at once, X its power; the other target gone (or the
+  // creature itself), it still deals X to itself.
+  if (shape?.selfDamage) {
+    const power = Math.max(0, effectiveStats(state, first.card).power);
+    const other = second && !(second.card && second.card.instanceId === first.card.instanceId) ? second : null;
+    const from = { sourceCard: sourceSnapshot(first.card), sourceSide: first.seat, sourceName: first.card.name };
+    const hits = power > 0 ? [...(other ? [other.player ? { type: 'CHANGE_LIFE', target: other.seat, amount: -power, isDamage: true, ...from }
+      : { type: 'DAMAGE_CREATURE', cardId: other.card.instanceId, amount: power, ...from }] : []),
+    { type: 'DAMAGE_CREATURE', cardId: first.card.instanceId, amount: power, ...from }] : [];
+    return { handled: true, state: finish(state, item, controller, ctx, card, [...hits, ...after],
+      [`${label}: "${first.card.name}" deals ${power} damage to ${other ? (other.player ? labelFor(other.seat) : `"${other.card.name}"`) + ' and' : 'no other target and'} ${power} to itself.`]) };
+  }
   if (before.length && second && !second.player) {
     const fight = { type: 'FIGHT', firstId: first.card.instanceId, secondId: second.card.instanceId,
       firstEnteredAt: first.card.enteredAt ?? null, secondEnteredAt: second.card.enteredAt ?? null, oneSided: !!shape.oneSided, sourceName: card.name };
@@ -243,7 +262,16 @@ export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
   if (!second) {
     const why = ids[1] ? `its second target is no longer legal — no ${shape?.oneSided ? 'damage' : 'fight'}` : `no ${shape?.oneSided ? 'target' : 'creature'} was chosen`;
     return { handled: true, state: finish(state, item, controller, ctx, card, [...before, ...pump, ...after],
-      [`${label}: ${why}${pump.length ? `; "${first.card.name}" gets +${shape.power}/+${shape.toughness} until end of turn` : ''}.`]) };
+      [`${label}: ${why}${shape?.power || shape?.toughness ? `; "${first.card.name}" gets +${shape.power}/+${shape.toughness} until end of turn` : ''}.`]) };
+  }
+  // EDHREC cluster 554 (review) — the bite after its pump, keywords or
+  // counter: the FIGHT mutation reads the creature's power as it applies,
+  // after them (a doubled counter included).
+  if (shape?.oneSided && (shape.liveBite || shape.counterFirst || shape.mountCounter || shape.keywords) && !second.player) {
+    const fight = { type: 'FIGHT', firstId: first.card.instanceId, secondId: second.card.instanceId,
+      firstEnteredAt: first.card.enteredAt ?? null, secondEnteredAt: second.card.enteredAt ?? null, oneSided: true, sourceName: card.name };
+    return { handled: true, state: finish(state, item, controller, ctx, card, [...pump, fight, ...after],
+      [`${label}: "${first.card.name}" deals damage equal to its power to "${second.card.name}".`]) };
   }
   if (shape?.oneSided) {
     // EDHREC cluster 537 — "deals twice that much damage" (Chocobo Kick kicked).
@@ -373,7 +401,8 @@ export const sequencedSpellSelection = (state, card, controller, ids) => {
   if (chosen.length < required || chosen.length > specs.length) return false;
   // EDHREC cluster 511 — CR 601.2c: one object may answer each "target";
   // Soul's Fire's creature may deal its damage to itself.
-  if (new Set(chosen).size !== chosen.length && !specs.some(s => s.zone === 'damageTargets')) return false;
+  // EDHREC cluster 554 (review) — Self-Destruct's "any other target" may not be it.
+  if (new Set(chosen).size !== chosen.length && (!specs.some(s => s.zone === 'damageTargets') || specs.some(s => s.other))) return false;
   const statics = computeStatics(state);
   return chosen.every((id, i) => sequencedTargetLegal(state, specs[i], id, card, controller, statics));
 };

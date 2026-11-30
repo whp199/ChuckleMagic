@@ -161,16 +161,18 @@ export const aiFightPair = (state, seat, source, shape, specs, staticsMap = null
   const isCreature = c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics));
   const mine = legalSequencedTargets(state, specs[0], source, seat, statics).filter(({ seat: at }) => at === seat);
   const theirs = legalSequencedTargets(state, specs[1], source, seat, statics).filter(({ card: c, seat: at }) => at !== seat && aiMayAim(c, at, seat, statics));
+  const selfSurvives = c => effectiveStats(state, c).toughness - (Number(c.damageMarked) || 0) > Math.max(0, effectiveStats(state, c).power);
   let best = null;
   for (const m of mine) for (const t of theirs) {
     if (m.card.instanceId === t.card.instanceId || t.card.isPlayerTarget) continue;
     const walker = /\bplaneswalker\b/i.test(effectiveTypeLine(t.card, statics)) && !isCreature(t.card);
     // EDHREC cluster 320 — a pump already resolved to a number (fight.js
     // fightShapeAt), and Ancient Animus's counter on a legendary fighter.
-    const bonus = (Number(shape.power) || 0) + (shape.counterIfLegendary && /\blegendary\b/i.test(effectiveTypeLine(m.card, statics)) ? 1 : 0);
+    // EDHREC cluster 554 (review) — and a bite's own +1/+1 counter first (Felling Blow).
+    const bonus = (Number(shape.power) || 0) + (shape.counterFirst ? 1 : 0) + (shape.counterIfLegendary && /\blegendary\b/i.test(effectiveTypeLine(m.card, statics)) ? 1 : 0);
     const power = effectiveStats(state, m.card).power + bonus;
     const r = walker ? { kills: power > 0 && power >= (Number(t.card.counters?.loyalty) || 0), survives: true }
-      : shape.oneSided ? { ...killsAndSurvives(state, statics, m.card, t.card, bonus), survives: true }
+      : shape.oneSided ? { ...killsAndSurvives(state, statics, m.card, t.card, bonus), survives: !shape.selfDamage || selfSurvives(m.card) }
         : killsAndSurvives(state, statics, m.card, t.card, bonus);
     if (!r.kills || !r.survives) continue;
     const value = permanentValue(t.card, statics);
@@ -179,7 +181,8 @@ export const aiFightPair = (state, seat, source, shape, specs, staticsMap = null
   // EDHREC cluster 511 — "any target" (Soul's Fire) with no kill: the first
   // opponent's face in seat order, dealt by its biggest creature.
   const face = !best && shape.oneSided && theirs.find(t => t.card.isPlayerTarget);
-  const biggest = face && mine.map(m => ({ id: m.card.instanceId, power: effectiveStats(state, m.card).power + (Number(shape.power) || 0) }))
+  // EDHREC cluster 554 (review) — Self-Destruct's damage to itself: only a creature that survives it.
+  const biggest = face && mine.filter(m => !shape.selfDamage || selfSurvives(m.card)).map(m => ({ id: m.card.instanceId, power: effectiveStats(state, m.card).power + (Number(shape.power) || 0) }))
     .filter(m => m.power > 0).sort((a, b) => b.power - a.power)[0];
   if (biggest) return [biggest.id, face.card.instanceId];
   return best ? best.ids : null;

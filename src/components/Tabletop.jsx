@@ -2391,13 +2391,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     return !!human && stepStopPending(s, human, stopSettings);
   };
   // EDHREC cluster 554 — and an AI seat's own upkeep while it holds priority
-  // there with a forecast it can activate: the priority loop asks it
+  // there in its PUBLIC window (`passLineDue`: its deck holds a forecast
+  // card and it publicly could act), whatever its hand holds — so the hold,
+  // the pause and the pass line say nothing about the hand. The priority
+  // loop asks it only when it holds a forecast it can use
   // (`aiHasResponseWindow`), and the priority round ends the step.
   const aiStepWindowPending = (s) => {
     const holder = s?.priorityPlayer;
-    if (!holder || s.activePlayer !== holder || !seatIsAi(s, holder) || (s.stack || []).length || normalizeStep(s.currentPhase) !== 'upkeep') return false;
-    const view = viewFor(s, holder);
-    return aiHasResponseWindow(view) && canRespond(view, 'ai');
+    if (!holder || s.activePlayer !== holder || (s.stack || []).length || normalizeStep(s.currentPhase) !== 'upkeep') return false;
+    return passLineDue(s, holder);
   };
   // …and a held walk says so in the capture and the dev trace, in the
   // priority loop's vocabulary, so a held step never reads as a hang.
@@ -8501,7 +8503,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // too, so the zone picker asks it, the creature already chosen kept.
       if (nextSpec.zone === 'damageTargets' && m.pendingExecute) {
         setTargeting(null);
-        setZoneTargetChoice({ card: t.card, spec: { ...nextSpec, sourceCard: t.card, hint: `${nextSpec.hint} (${collected.length + 1}/${m.count})` },
+        // EDHREC cluster 554 (review) — "any other target" offers not the creature already chosen.
+        setZoneTargetChoice({ card: t.card, spec: { ...nextSpec, sourceCard: t.card, hint: `${nextSpec.hint} (${collected.length + 1}/${m.count})`, ...(nextSpec.other ? { excludeIds: collected } : {}) },
           seqCast: { collected, ...m.pendingExecute } });
         return;
       }

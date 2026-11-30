@@ -26,6 +26,7 @@ import {blockChooserFor} from '../engine/blockingControl';
 import { isBudgetedSpellStop, spellStopSpentOn } from '../engine/stops';
 import { respondableOptions } from '../engine/priority';
 import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
+import { commanderEntries } from '../engine/commandZone';
 
 // ─── Pacing (§10.7, §0.4 P1) ─────────────────────────────────────────────
 //
@@ -157,6 +158,20 @@ export const aiHasResponseWindow = (view) => {
 };
 
 /**
+ * EDHREC cluster 554 — does the seat's DECK hold a card with forecast? Every
+ * card it owns wherever it is, its library included, so the answer is the
+ * same all game and says nothing about what is in its hand this upkeep.
+ */
+const FORECAST_LINE = /(?:^|\n)\s*Forecast\s*[—–-]/i;
+export const deckHasForecast = (view, seat = 'ai') => {
+  const forecast = c => !!c && !c.isToken && FORECAST_LINE.test(String(c.rulesText || ''));
+  if (['Library', 'Hand', 'Graveyard', 'Exile'].some(zone => (view?.[zoneKey(seat, zone)] || []).some(forecast))) return true;
+  if (commanderEntries(view?.[zoneKey(seat, 'CommandZone')]).some(entry => forecast(entry.commander))) return true;
+  return seatsOf(view).some(s => ['Battlefield', 'Graveyard', 'Exile'].some(zone => (view?.[zoneKey(s, zone)] || [])
+    .some(c => forecast(c) && (c.owner ?? s) === seat)));
+};
+
+/**
  * 0.51.0 — fix pass 2: the window as anyone at the table sees it — the one
  * the AI poker face's pass line and pause key on (Tabletop's `passLineDue`).
  * `aiHasResponseWindow`, except on the seat's OWN turn: its declare blockers
@@ -167,8 +182,14 @@ export const aiHasResponseWindow = (view) => {
  * decision: keyed on the hand, the pass line and the "considering" pause
  * appeared exactly when it held a usable ninjutsu and declined it.
  */
+// EDHREC cluster 554 — and its own upkeep, when its deck holds a forecast
+// card (`deckHasForecast`), whatever its hand holds: the walk holds, the
+// pause and the pass line come, alike whether it can forecast or not; only
+// `aiHasResponseWindow` (a usable forecast in hand) decides that it is ASKED.
+// A seat whose deck has none passes its upkeep as before.
 export const publicResponseWindow = (view) => {
   if ((view?.stack || []).length > 0 || view?.activePlayer !== 'ai') return aiHasResponseWindow(view);
+  if (normalizeStep(view?.currentPhase) === 'upkeep') return deckHasForecast(view);
   return normalizeStep(view?.currentPhase) === 'declareBlockers' && !!view?.blocksDeclared &&
     (view?.aiBattlefield || []).some(c => c?.attacking && !c.phasedOut && !(c.blockedBy || []).length);
 };
