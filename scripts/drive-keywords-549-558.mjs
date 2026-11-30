@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster549';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553', 'edhrec-jumpstart-554', 'edhrec-dungeons-555', 'edhrec-energy-556'] });
+const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553', 'edhrec-jumpstart-554', 'edhrec-dungeons-555', 'edhrec-energy-556', 'edhrec-bending-557'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -733,6 +733,72 @@ try {
     s = await t.raw(); t.noFallback(s);
     assert.deepEqual([s.playerCounters?.player?.energy || 0, s.playerBattlefield.filter(c => c.tapped).map(c => c.name).sort()], [1, ['Island', 'Island', 'Plains', 'Sphinx of the Revelation']], 'two {E} paid, the mana and the tap');
     console.log('PASS 556c: Sphinx of the Revelation — the human activates "Pay X {E}: Draw X cards", names X = 2 of their three {E}, pays {W}{U}{U} and the tap, and draws two.');
+  }
+
+  // 557a — Avatar's Wrath: the human casts it and spares their Craw Wurm;
+  // their Grizzly Bears, AI's Hill Giant and AI2's Serra Angel are airbent.
+  // Until the human's next turn their opponents may cast only from their
+  // hands; the human casts their Bears from exile for {2}.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ["Avatar's Wrath"], battlefield: ['Craw Wurm', 'Grizzly Bears', ...Array(6).fill('Plains')], library: Array(9).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant', 'Mountain', 'Mountain'] }, ai2: { ...t.base.ai2, battlefield: ['Serra Angel'] } });
+    await t.act(`cast(${JSON.stringify("Avatar's Wrath")})`);
+    await t.aimAt('Craw Wurm', 'player');
+    await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==="Avatar's Wrath")`, "557a: Avatar's Wrath resolves");
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.filter(c => !/Plains/.test(c.name)).map(c => c.name), s.aiBattlefield.map(c => c.name), s.ai2Battlefield.map(c => c.name)],
+      [['Craw Wurm'], ['Mountain', 'Mountain'], []], 'the Wurm is spared; every other creature is gone');
+    assert.deepEqual([s.aiExile.find(c => c.name === 'Hill Giant')?.castPermission?.airbend, s.ai2Exile.find(c => c.name === 'Serra Angel')?.castPermission?.by,
+      s.playerExile.find(c => c.name === 'Grizzly Bears')?.castPermission?.altCost, s.handOnlyCastLocks], [true, 'ai2', '{2}', [{ seat: 'player', source: "Avatar's Wrath" }]],
+      'each owner may cast its card for {2}; the restriction holds until the human\'s next turn');
+    await shot('557-bending');
+    // The human casts their own Bears from exile for {2}.
+    await t.act("cast('Grizzly Bears')");
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.playerBattlefield.some(c=>c.name==='Grizzly Bears')&&!s.stack.length)return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, '557a: the Bears cast from exile');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.filter(c => c.tapped).length, s.playerExile.map(c => c.name)], [6, ["Avatar's Wrath"]], 'the Bears cost {2}: six Plains tapped in all');
+    console.log("PASS 557a: Avatar's Wrath — the human spares their Craw Wurm and airbends every other creature (their Bears, AI's Hill Giant, AI2's Serra Angel), each owner free to cast its card for {2}; until the human's next turn their opponents may cast only from their hands, and the human casts their Bears from exile for {2}.");
+  }
+
+  // 557b — Spirit Water Revival: the human takes its "you may waterbend {6}"
+  // from the cast dialog and pays it in the Waterbend picker with four
+  // Grizzly Bears and two Ornithopters, the {1}{U}{U} with Islands: their
+  // graveyard is shuffled in, they draw seven and have no maximum hand size.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Spirit Water Revival'], battlefield: [...Array(3).fill('Island'), ...Array(4).fill('Grizzly Bears'), 'Ornithopter', 'Ornithopter'],
+      graveyard: ['Hill Giant', 'Hill Giant', 'Craw Wurm'], library: Array(9).fill('Plains') }, { phase: 'main1' });
+    await t.act("cast('Spirit Water Revival')");
+    await t.progress(`p?.kind==='castCost'&&p.mode==='alternative'`, '557b: the waterbend question');
+    assert.deepEqual((await t.prompt()).options.map(o => [o.label, o.available]), [['Waterbend {6}', true], ["Don't waterbend", true]], 'waterbend or not');
+    await t.cdp.evaluate(`document.querySelector('[data-additional-cost-option="0"]').click();`);
+    await t.cdp.until(`return document.querySelectorAll('[data-improvise-card]').length===6;`, 8000, '557b: the Waterbend picker');
+    assert.match(await t.cdp.evaluate('return document.querySelector("[role=dialog]").innerText;'), /\{1\}\{U\}\{U\} \+ Waterbend \{6\}/, 'the waterbend part is named apart');
+    await t.cdp.evaluate(`document.querySelectorAll('[data-improvise-card]').forEach(b=>b.click());`);
+    await t.cdp.until(`return document.querySelectorAll('[data-improvise-card][aria-pressed=true]').length===6;`, 5000, '557b: six helpers');
+    await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Spirit Water Revival'))return true;const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & Cast/.test(b.textContent));if(b&&!b.disabled){b.click();return false;}if(s.stack.length&&s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, '557b: Spirit Water Revival resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.length, s.playerGraveyard.length, s.playerLibrary.length, s.playerBattlefield.every(c => c.tapped), s.noMaximumHandSize?.player],
+      [7, 0, 5, true, true], 'the graveyard shuffled in, seven drawn, no maximum hand size; every helper and Island tapped');
+    console.log('PASS 557b: Spirit Water Revival — the human takes "you may waterbend {6}" in the cast dialog, taps four Grizzly Bears and two Ornithopters in the Waterbend picker and Islands for {1}{U}{U}: the graveyard is shuffled in, they draw seven and have no maximum hand size.');
+  }
+
+  // 557c — Waterbending Lesson: the human draws three and is asked to
+  // waterbend {2} or discard a card; they waterbend, and their two Grizzly
+  // Bears are tapped.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Waterbending Lesson'], battlefield: [...Array(4).fill('Island'), 'Grizzly Bears', 'Grizzly Bears'], library: Array(9).fill('Plains') }, { phase: 'main1' });
+    await t.act("cast('Waterbending Lesson')");
+    await t.progress(`p?.kind==='payGate'`, '557c: waterbend or discard');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Waterbend \{2\}[^]*Discard a card/, 'the two answers');
+    await t.act('chooseModes(0)');
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Waterbending Lesson')`, '557c: the Lesson resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.length, s.playerGraveyard.map(c => c.name), s.playerBattlefield.filter(c => c.tapped).map(c => c.name).sort()],
+      [3, ['Waterbending Lesson'], ['Grizzly Bears', 'Grizzly Bears', 'Island', 'Island', 'Island', 'Island']], 'three drawn, none discarded; the Bears paid the {2}');
+    console.log('PASS 557c: Waterbending Lesson — the human draws three, chooses "Waterbend {2}" over "Discard a card" and taps their two Grizzly Bears to pay; no card is discarded.');
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

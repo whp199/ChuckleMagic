@@ -266,6 +266,8 @@ import {
   // 0.8.5 S19 — an ability naming two targets with different specs (Oko's −5).
   sequencedTargetSpecs } from './abilities';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
+// EDHREC cluster 557 — a gate's waterbend.
+import { withWaterbend } from './waterbend';
 import { audienceFor } from './decisions';
 import { matchTriggeredAbilities, compiledTriggerMutations, interveningConditionHolds } from './abilityTriggers';
 // EDHREC — the fight family and the target-power sweep (engine/fight.js).
@@ -3745,7 +3747,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // EDHREC cluster 331 — Deepglow Skate: each kind of counter on each target, doubled.
       : fixedTargets.action==='doubleCounters' ? ids.flatMap(cardId=>Object.entries(normalizeCounters(findPermanent(state,cardId)?.card||{}))
         .filter(([,n])=>n>0).map(([counterType,n])=>({type:'ADD_COUNTER',cardId,counterType,amount:n})))
-      : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : []),
+      : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'},
+        // EDHREC cluster 557 — airbent (Appa): each owner may cast its card for {2}; a token is gone.
+        ...(fixedTargets.airbend?ids.filter(cardId=>!findPermanent(state,cardId)?.card.isToken).map(cardId=>({type:'GRANT_EXILED_CAST',cardId,controller,sourceName:(card.originalCard||card).name,airbend:true})):[])] : []),
       // EDHREC cluster 277 — and the untargeted rest after (Pest Infestation's Pests).
       ...(fixedTargets.action === 'counter' ? [] : rest)],
       controller, { ...ctx, resolvingCard: card }) };
@@ -4972,14 +4976,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const mctx = { controller, sourceCard, targetId: null, state, subject };
       const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
 
-      const gateCost = shape.gate.manaCost ? parseManaCost(shape.gate.manaCost) : null;
+      // EDHREC cluster 557 — a waterbend gate's artifacts and creatures may help pay.
+      const gateCost = shape.gate.manaCost ? withWaterbend(parseManaCost(shape.gate.manaCost), shape.gate.waterbend) : null;
+      // EDHREC cluster 557 — the decline arm ("discard a card unless you waterbend {2}").
+      const otherwiseMutations = shape.otherwise ? toMutations({ effects: shape.otherwise }, mctx) : [];
       // EDHREC cluster 339 — the source itself (Sanctum of Ugin) or its own
       // counters (Ingenious Prodigy) pay only while it is the same object.
       const live = findPermanent(state, sourceCard.instanceId);
       const liveSource = live && !live.card.phasedOut && (live.card.enteredAt ?? null) === (sourceCard.enteredAt ?? null) ? live.card : null;
       const removal = shape.gate.removeCounters || null;
       const costLabel = shape.gate.manaCost
-        ? `pay ${shape.gate.manaCost}${shape.gate.discard ? ` and discard ${shape.gate.discard} card(s)` : ''}`
+        ? `${shape.gate.waterbend ? 'waterbend' : 'pay'} ${shape.gate.manaCost}${shape.gate.discard ? ` and discard ${shape.gate.discard} card(s)` : ''}`
         // EDHREC cluster 310 — energy by count (Lightning Runner).
         : shape.gate.energy ? `pay ${shape.gate.energy} {E}`
         : shape.gate.life ? `pay ${shape.gate.life} life`
@@ -5020,7 +5027,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             preMutations,
             thenEffects: shape.then,
             payoffMutations,
-            subject
+            subject,
+            // EDHREC cluster 557 — a waterbend gate and its decline arm.
+            ...(shape.gate.waterbend ? { waterbend: true } : {}),
+            ...(shape.otherwise ? { declineMutations: otherwiseMutations, declineLabel: shape.otherwise.map(e => e.raw).filter(Boolean).join(', ') || 'Decline' } : {})
           }]
         };
       }
@@ -5094,6 +5104,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (paid && shape.gate.sacrificeSelf) muts.push({ type: 'MOVE_CARD', cardId: liveSource.instanceId, to: 'graveyard', controller, sacrifice: true });
       if (paid && removal) muts.push({ type: 'REMOVE_COUNTER', cardId: liveSource.instanceId, counterType: removal.counterType, amount: removal.amount });
       if (paid) muts.push(...toMutations({ effects: shape.then }, mctx), ...payoffMutations);
+      else muts.push(...otherwiseMutations);
       const line = paid
         ? `[Pay-gate] "${sourceCard.name}": ${labelFor(controller)} pays (${costLabel}).`
         : `[Pay-gate] "${sourceCard.name}": ${labelFor(controller)} declines (${costLabel}).`;
@@ -5305,7 +5316,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const dying = item.triggerContext?.subject;
       const swapsDown = mayHead.some(e => e.kind === 'imprintDyingCard') && !!dying &&
         cardsExiledBy(state, original).some(({ card: held }) => spellManaValue({ ...held, xValue: 0 }) > spellManaValue({ ...dying, xValue: 0 }));
-      const declined = harmsSelf || swapsDown;
+      // EDHREC cluster 557 — Monk Gyatso airbends its own creature away from
+      // an opponent's spell or ability only: never from its own.
+      const ownAirbend = mayHead.some(e => e.castWindow?.airbend) && asSeat(item.triggerContext?.payload?.sourceSide, null) === controller;
+      const declined = harmsSelf || swapsDown || ownAirbend;
       const popped = popStack(state);
       const line = declined
         ? `[May] "${original.name}": ${labelFor(controller)} declines — ${effectText}`

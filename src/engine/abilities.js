@@ -226,6 +226,7 @@ import { punisherAtomOf, repeatedPunisherOf, perCounterPunisherOf, offeredPunish
 import { pollAtomsOf } from './pollShape';
 import { conditionBranchClause, conditionBranchAbility } from './conditionBranches';
 import { kickedInsteadTexts, kickedEntriesOf, kickCountOf } from './kicker';
+import { waterbendAdditionalCost } from './waterbend';
 import { cascadeGrantOf, STORM_GRANT_RE } from './resolutionCast';
 import { findCastAtomOf, discardCastOf, findCastShape } from './freeCastShape';
 import { attachMoveAtomOf, attachMoveShape } from './attachMoveShape';
@@ -760,6 +761,9 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // EDHREC cluster 548 — the mana spent to cast the spell the event named (Smoldering Egg).
     case 'subjectManaSpent':
       return subject ? Math.max(0, Number(subject.castManaSpent) || 0) : null;
+    // EDHREC cluster 557 — the mana spent to cast the permanent itself (Toph, Greatest Earthbender).
+    case 'selfManaSpent':
+      return sourceCard ? Math.max(0, Number(sourceCard.entryManaSpent) || 0) : null;
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
     // EDHREC cluster 545 — "the mana value of the exiled card used to craft
@@ -2453,6 +2457,11 @@ const EFFECT_TEMPLATES = [
   // creatures"). A type word outside the closed list refuses the sentence.
   { re: /^exile (two|three|four|up to two|up to three|up to four|any number of) target ([a-z/ ,]+?) you control, then return (?:those cards|them|each of them) to the battlefield under (your|their owner['’]s|its owner['’]s) control\.?$/i,
     build: m => { const types = multiTargetTypes(m[2]); return types ? { kind: 'fixedTargets', action: 'blink', ...multiTargetRange(m[1]), types, ownSideOnly: true, returnControl: /^your$/i.test(m[3]) ? 'you' : 'owner' } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 557 — Appa, Steadfast Guardian: "airbend any number of
+  // other target nonland permanents you control" — each exiled, its owner's
+  // {2} cast with it (resolution.js, the session's `airbend`).
+  { re: /^airbend any number of other target nonland permanents you control\.?$/i,
+    build: () => ({ kind: 'fixedTargets', action: 'exile', airbend: true, types: ['nonland permanent'], min: 0, max: Number.MAX_SAFE_INTEGER, ownSideOnly: true, excludeSelf: true }) },
   { re: /^(two|three|four|up to two|up to three|up to four|any number of) (other )?target ([a-z/ ,]+?) you control phase out\.?$/i,
     build: m => { const types = multiTargetTypes(m[3]); return types ? { kind: 'fixedTargets', action: 'phaseOut', ...multiTargetRange(m[1]), types, ownSideOnly: true, ...(m[2] ? { excludeSelf: true } : {}) } : { kind: 'unparsed' }; } },
   { re: /^(exile|destroy) up to (one|two|three|four|\d+) target artifacts and\/or enchantments\.?$/i,
@@ -4694,7 +4703,10 @@ const EFFECT_TEMPLATES = [
     re: /^(?:you )?earthbend X, where X is (.+?)\.?$/i,
     // "that creature's power" is the trigger's subject (Beifong's Bounty
     // Hunters' dead creature, as it last existed).
-    build: m => { const xFrom = /^that creature['’]s power$/i.test(m[1]) ? { kind: 'subjectPower' } : parseXDescriptor(m[1]); return xFrom ? { kind: 'earthbend', amount: 'X', xFrom, target: EARTHBEND_TARGET } : { kind: 'unparsed' }; }
+    // EDHREC cluster 557 — "the amount of mana spent to cast her" (Toph,
+    // Greatest Earthbender): the mana her cast spent, which the permanent
+    // the spell became carries (`entryManaSpent`); not cast, it is 0.
+    build: m => { const xFrom = /^that creature['’]s power$/i.test(m[1]) ? { kind: 'subjectPower' } : /^the amount of mana spent to cast (?:her|him|it|this creature)$/i.test(m[1]) ? { kind: 'selfManaSpent' } : parseXDescriptor(m[1]); return xFrom ? { kind: 'earthbend', amount: 'X', xFrom, target: EARTHBEND_TARGET } : { kind: 'unparsed' }; }
   },
   // EDHREC cluster 216 — "airbend <target>": exile it; while it's exiled, its
   // owner may cast it for {2} rather than its mana cost. The targeted exile
@@ -4704,6 +4716,35 @@ const EFFECT_TEMPLATES = [
     build: m => ({ kind: 'exileTarget', target: `${m[2] ? 'another ' : ''}${m[3].toLowerCase()}${m[4] ? ' you control' : ''}`,
       ...(m[1] ? { targetMin: 0 } : {}), castWindow: { airbend: true } })
   },
+  // EDHREC cluster 557 — firebending granted until end of turn: "Target
+  // creature you control gains firebending 4" (Fire Nation Palace), "up to
+  // one target creature gets +2/+0 and gains firebending 2" (Fire Nation
+  // Turret), "Each creature you control [with a counter on it] gains
+  // firebending N" (Sozin's Comet, Iroh, Dragon of the West). The grant is
+  // the keyword's attack trigger for the turn (grantedTriggers.js
+  // `attackFirebending`), its mana kept until end of combat like the printed one.
+  { re: /^(up to one )?target creature( you control)? gains firebending (\d+) until end of turn\.?$/i,
+    build: m => ({ kind: 'targetGrant', target: `creature${m[2] ? ' you control' : ''}`, keywords: [], protection: [], firebending: Number(m[3]), ...(m[1] ? { targetMin: 0 } : {}) }) },
+  { re: /^(up to one )?target creature( you control)? gets \+(\d+)\/\+(\d+) and gains firebending (\d+) until end of turn\.?$/i,
+    build: m => ({ kind: 'targetPumpGrant', target: `creature${m[2] ? ' you control' : ''}`, power: Number(m[3]), toughness: Number(m[4]), keywords: [], protection: [],
+      firebending: Number(m[5]), ...(m[1] ? { targetMin: 0 } : {}) }) },
+  { re: /^each creature you control( with a counter on it)? gains firebending (\d+) until end of turn\.?$/i,
+    build: m => ({ kind: 'massGrant', keywords: [], protection: [], filter: 'each', scope: 'creature', firebending: Number(m[2]), ...(m[1] ? { withAnyCounter: true } : {}) }) },
+  // EDHREC cluster 557 — Avatar's Wrath: "Choose up to one target creature,
+  // then airbend all other creatures." The target is spared; every other
+  // creature is exiled, each owner's {2} cast with it (a token is gone).
+  { re: /^choose up to one target creature, then airbend all other creatures\.?$/i,
+    build: () => ({ kind: 'airbendAll', target: 'creature', targetMin: 0 }) },
+  // …and "Until your next turn, your opponents can't cast spells from
+  // anywhere other than their hands." — Drannith Magistrate's restriction,
+  // kept on the state until the caster's next turn begins.
+  { re: /^until your next turn, your opponents can['’]t cast spells from anywhere other than their hands\.?$/i,
+    build: () => ({ kind: 'handOnlyCastsUntilNextTurn' }) },
+  // EDHREC cluster 557 — "you may airbend that creature" (Monk Gyatso): the
+  // creature the trigger saw become a target, while it is the same object;
+  // the may-gate asks its controller.
+  { re: /^(you may )?airbend that creature\.?$/i,
+    build: m => ({ kind: 'exileTarget', target: 'that', castWindow: { airbend: true }, ...(m[1] ? { optional: true } : {}) }) },
   {
     // EDHREC cluster 386 — and an X sized by a count ("Monstrosity X, where X
     // is the number of counters among creatures you control", Maester Seymour).
@@ -9524,7 +9565,7 @@ export const canCastFree = (card, state, controller) => {
 // ability, gating the card's own exile-and-return (Jace, Vryn's Prodigy).
 const graveyardCountAfterDiscard = (e, effects, idx) => idx > 0 && e.condition?.kind === 'graveyardCount' && effects.slice(0, idx).some(a => a.kind === 'discard') &&
   (e.then || []).length > 0 && e.then.every(x => x.kind === 'exileReturnSelf') && !e.otherwise;
-const CAST_STAMP_READS = new Set(['altKeywordPaid', 'emergePaid', 'altCostPaid', 'kicked', 'castFromExile', 'foretold', 'bargained', 'evidenceCollected']);
+const CAST_STAMP_READS = new Set(['altKeywordPaid', 'emergePaid', 'altCostPaid', 'kicked', 'castFromExile', 'foretold', 'bargained', 'evidenceCollected', 'additionalCostPaid']);
 
 const BOARD_CONDITION_WORDS = {
   lifeOverStarting: p => `you have at least ${p.over} life more than your starting life total`,
@@ -9548,6 +9589,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'foretold') return 'this spell was foretold';
   if (condition.kind === 'bargained') return 'this spell was bargained';
   if (condition.kind === 'evidenceCollected') return 'evidence was collected';
+  if (condition.kind === 'additionalCostPaid') return "this spell's additional cost was paid";
   if (condition.kind === 'notEscaped') return 'it did not escape';
   if (condition.kind === 'anyOf') return (condition.of || []).map(c => conditionDescription(c)).join(' or ');
   if (condition.kind === 'selfCountersTotal') return `it has ${condition.min} or more counters`;
@@ -9728,6 +9770,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'bargained') return !!sourceCard?.bargained;
   // EDHREC cluster 238 — the collect branch, stamped on the cast card.
   if (condition.kind === 'evidenceCollected') return !!sourceCard?.evidenceCollected;
+  // EDHREC cluster 557 — the optional waterbend, stamped on the cast card (and its permanent).
+  if (condition.kind === 'additionalCostPaid') return !!sourceCard?.additionalCostPaid;
   // EDHREC cluster 179 — Uro's escape, the Toad's two ways to win.
   if (condition.kind === 'notEscaped') {
     const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
@@ -10716,6 +10760,21 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 229 — Ugin, the Spirit Dragon's −X: the colored sweep capped by X.
   if (/^exile each permanent with mana value X or less that['’]s one or more colors\.?$/i.test(sentence))
     return [{ kind: 'wipe', filter: 'permanent', side: 'both', exile: true, colored: true, mvMax: 'X', xFrom: { kind: 'spellX' }, raw: sentence }];
+  // EDHREC cluster 557 — Waterbending Lesson: "Then discard a card unless you
+  // waterbend {2}." — a payment its controller may make as the spell resolves
+  // (CR 118.12), the helpers allowed (engine/waterbend.js); not paid, the
+  // discard: the pay-gate with its decline arm (`otherwise`).
+  { const unless = sentence.match(/^(?:then )?(discard (?:a|one|two) cards?) unless you waterbend \{(\d+)\}\.?$/i);
+    const discard = unless && depth < 6 ? parseSentence(unless[1].charAt(0).toUpperCase() + unless[1].slice(1), depth + 1) : null;
+    if (discard?.length && !discard.some(a => a.kind === 'unparsed'))
+      return [{ kind: 'payGate', manaCost: `{${unless[2]}}`, waterbend: true, otherwise: discard, raw: sentence }]; }
+  // EDHREC cluster 557 — Katara, Seeking Revenge: "draw a card, then discard
+  // a card unless her additional cost was paid" — the discard on a cast that
+  // did not waterbend (the permanent carries the cast's stamp).
+  { const unless = sentence.match(/^(?:then )?(discard (?:a|one|two) cards?) unless (?:her|his|its|this spell['’]s) additional cost was paid\.?$/i);
+    const discard = unless && depth < 6 ? parseSentence(unless[1].charAt(0).toUpperCase() + unless[1].slice(1), depth + 1) : null;
+    if (discard?.length && !discard.some(a => a.kind === 'unparsed'))
+      return [{ kind: 'conditional', condition: { kind: 'additionalCostPaid' }, then: [], otherwise: discard, raw: sentence }]; }
   // EDHREC cluster 552 — Timeline Inquiry: "Then discard a card unless this
   // spell was cast using teamwork." — the discard on a cast without it.
   { const unless = sentence.match(/^then (discard (?:a|one|two) cards?) unless this spell was cast using teamwork\.?$/i);
@@ -10725,7 +10784,11 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 552 — and teamwork's ("If this spell was cast using
   // teamwork, draw a card", Heroic Teamwork; Beast Mode's "Also put … if this
   // spell was cast using teamwork" read the same way).
+  // EDHREC cluster 557 — and the optional waterbend's ("If this spell's
+  // additional cost was paid, whenever a creature dies this turn, you gain 1
+  // life", Ruinous Waterbending).
   { const kicked = sentence.match(/^if this spell was (kicked|cast from exile|foretold|bargained|cast using teamwork), (.+)$/i) || sentence.match(/^if (evidence) was collected, (.+)$/i) ||
+      sentence.match(/^if this spell['’]s (additional cost) was paid, (.+)$/i) ||
       (m => m && [m[0], 'cast using teamwork', m[1]])(sentence.match(/^also (.+?) if this spell was cast using teamwork\.?$/i));
     if (kicked && !/\binstead\b/i.test(kicked[2])) {
       // EDHREC cluster 227 — "that creature ALSO gains …" (Archon's Glory).
@@ -10734,7 +10797,7 @@ const parseSentence = (sentence, depth = 0) => {
       // EDHREC cluster 212 — and the foretell riders (Poison the Cup's scry 2);
       // cluster 227 — and bargain's.
       const kind = /^kicked$/i.test(kicked[1]) ? 'kicked' : /^foretold$/i.test(kicked[1]) ? 'foretold' : /^bargained$/i.test(kicked[1]) ? 'bargained'
-        : /^evidence$/i.test(kicked[1]) ? 'evidenceCollected' : /teamwork/i.test(kicked[1]) ? 'teamwork' : 'castFromExile';
+        : /^evidence$/i.test(kicked[1]) ? 'evidenceCollected' : /teamwork/i.test(kicked[1]) ? 'teamwork' : /^additional cost$/i.test(kicked[1]) ? 'additionalCostPaid' : 'castFromExile';
       if (rider.length && !rider.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: kind === 'teamwork' ? { kind: 'altKeywordPaid', keyword: 'teamwork' } : { kind }, then: rider, raw: sentence }];
     } }
   // EDHREC cluster 177 — Temur Battle Rage's Ferocious rider: "That creature
@@ -12382,6 +12445,15 @@ export const parseEffectAtoms = (right) => {
     } }
   if (/^untap this creature\. put a \+1\/\+1 counter on it\.?$/i.test(String(right).trim()))
     return [{ kind: 'untapSelf' }, { kind: 'counter', amount: 1, counterType: '+1/+1', target: 'this creature' }];
+  // EDHREC cluster 557 — a rider on the land an earthbend aimed at ("that
+  // land"): "That land becomes an Island in addition to its other types" (The
+  // Legend of Kyoshi's II: a type added for good, its mana ability with it,
+  // CR 305.6), "If that spell is a Lesson, put an additional +1/+1 counter on
+  // that land" (Toph, Hardheaded Teacher: the spell her trigger saw cast).
+  { const rider = String(right || '').trim().match(/^((?:[Yy]ou )?[Ee]arthbend [^.]+?)\.\s+(?:That land becomes an? (Plains|Island|Swamp|Mountain|Forest) in addition to its other types|If that spell is an? ([A-Z][a-z]+), put an additional \+1\/\+1 counter on that land)\.?$/);
+    const bend = rider && parseEffectAtoms(`${rider[1]}.`);
+    if (bend?.length === 1 && bend[0].kind === 'earthbend')
+      return [{ ...bend[0], ...(rider[2] ? { addTypes: [rider[2]] } : { subjectTypeBonus: { type: rider[3], amount: 1 } }), raw: right }]; }
   // EDHREC cluster 533 — Brudiclad, Telchor Engineer: "… Then you may choose
   // a token you control. If you do, each other token you control becomes a
   // copy of that token." One atom after whatever precedes it: the choice
@@ -12689,6 +12761,17 @@ export const parseEffectAtoms = (right) => {
       if (!then.some(a => a.kind === 'unparsed' || /\btarget\b/i.test(String(a.target || ''))))
         return [{ kind: 'evidenceGate', amount: Number(gate[1]), then, raw: wholeText }];
     } }
+  // EDHREC cluster 557 — the optional waterbend's, its rider a list of
+  // instructions (Spirit Water Revival: "Draw two cards. If this spell's
+  // additional cost was paid, instead shuffle your graveyard into your
+  // library, draw seven cards, and you have no maximum hand size for the rest
+  // of the game.") — each read on its own, all of them or the line refuses.
+  { const paid = wholeText.match(/^(.+?\.)\s+If this spell['’]s additional cost was paid, instead (.+?)\.?$/i);
+    const base = paid && parseEffectAtoms(paid[1]);
+    const parts = paid && paid[2].split(/,\s*(?:and\s+)?/);
+    const rider = parts && parts.flatMap(part => parseEffectAtoms(`${part.charAt(0).toUpperCase()}${part.slice(1)}.`));
+    if (base?.length && rider?.length && ![...base, ...rider].some(a => a.kind === 'unparsed'))
+      return [{ kind: 'conditional', condition: { kind: 'additionalCostPaid' }, then: rider, otherwise: base, raw: wholeText }]; }
   { const instead = wholeText.match(/^(.+?\.)\s+If this spell was (cast from exile|foretold|bargained), (.+?) instead\.?$/i)
       || wholeText.match(/^(.+?\.)\s+If this spell was (bargained), instead (.+?)\.?$/i)
       || wholeText.match(/^(.+?\.)\s+If (evidence) was collected, (.+?) instead\.?$/i)
@@ -16368,6 +16451,19 @@ const classifyClause = (clause, card, index, kickRead = true) => {
           labels: [`Collect evidence ${evidence[1]}${less ? ` (costs {${less}} less)` : ''}`, "Don't collect evidence"] }],
         effects: [], timing: null, targetSpec: null, confidence: 'exact' };
     }
+    // EDHREC cluster 557 — "you may waterbend {6}" / "waterbend {5}": more
+    // mana on the spell's cost, its waterbend part payable by tapping
+    // artifacts and creatures (engine/waterbend.js). The optional one is a
+    // choice like bargain's: its paying branch stamps `additionalCostPaid`
+    // (engine/bargain.js castWaterbendPaid); an engine seat that names no
+    // choice declines.
+    const bend = waterbendAdditionalCost(text);
+    if (bend) {
+      const atom = { kind: 'mana', cost: bend.cost };
+      return { ...base, kind: 'additionalCost', keyword: 'waterbend',
+        costs: [bend.optional ? { kind: 'choice', waterbend: true, declined: 1, options: [[atom], []], labels: [`Waterbend {${bend.amount}}`, "Don't waterbend"] } : atom],
+        effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+    }
     // Alternative additional costs choose one complete branch. An "or"
     // within a type filter ("artifact or creature") is not a cost choice.
     if (/\bor\s+(?:sacrifice|discard|pay|reveal|exile|tap|untap|remove|return)\b/i.test(text)) {
@@ -19963,6 +20059,8 @@ const TARGETING_KINDS = {
   // lesson, honored by field discipline rather than by keeping the kind out.
   wipe: specFor,
   exileTarget: specFor,
+  // EDHREC cluster 557 — the creature Avatar's Wrath spares.
+  airbendAll: e => ({ ...specFor(e), beneficialTarget: true }),
   bounce: specFor,
   // EDHREC cluster 245 — Lashweed Lurker's tuck.
   tuckTarget: specFor,
@@ -20336,7 +20434,10 @@ export const solePayGateShape = (ability) => {
     return { pre, gate, then: [{ kind: 'reflexive', effects: payoff, raw: rest[0].raw, ...(rest[0].interveningIf ? { interveningIf: rest[0].interveningIf } : {}) }], reflexive: true,
       ...(paid ? { paidAmount: true } : {}) };
   }
-  if (rest.length !== 1 || rest[0].kind !== 'ifYouDo') return null;
+  // EDHREC cluster 557 — or no payoff, only a decline arm ("discard a card
+  // unless you waterbend {2}", Waterbending Lesson).
+  const declineOnly = rest.length === 0 && effects[gi].otherwise?.length > 0;
+  if (!declineOnly && (rest.length !== 1 || rest[0].kind !== 'ifYouDo')) return null;
   // E9a review closed the same latent hole here as in solePutLandShape: a
   // targeted atom resolved with targetId null silently ignores the target.
   // E11a: the whole rung-only family is undeliverable here — toMutations
@@ -20350,6 +20451,7 @@ export const solePayGateShape = (ability) => {
     // target (Nadir Kraken's counter on itself, Emiel's on the creature).
     !!(TARGETING_KINDS[e.kind] && e.target && /\btarget\b/i.test(String(e.target)));
   if (pre.some(undeliverable)) return null;
+  if (declineOnly) return effects[gi].otherwise.some(undeliverable) ? null : { pre, gate: effects[gi], then: [], otherwise: effects[gi].otherwise };
   // EDHREC cluster 339 — a payoff that is a search of its controller's own
   // library (Formidable Speaker, Sanctum of Ugin): a choice for a human and a
   // policy pick for an engine seat, made once the cost is paid.
@@ -20690,7 +20792,7 @@ export const soleKeepSacrifice = (ability) => {
 // Confession: "If evidence was collected, instead each opponent sacrifices a
 // creature with the greatest power"): the edict the spell's own stamp picks,
 // or null. With no card, the printed (otherwise) arm.
-const CAST_STAMP_CONDITIONS = { kicked: 'isKicked', bargained: 'bargained', foretold: 'foretold', castFromExile: 'castFromExile', evidenceCollected: 'evidenceCollected' };
+const CAST_STAMP_CONDITIONS = { kicked: 'isKicked', bargained: 'bargained', foretold: 'foretold', castFromExile: 'castFromExile', evidenceCollected: 'evidenceCollected', additionalCostPaid: 'additionalCostPaid' };
 export const castBranchEdict = (ability, card = null) => {
   const effects = ability?.effects || [];
   const branch = effects.length === 1 && effects[0].kind === 'conditional' ? effects[0] : null;
@@ -22929,7 +23031,7 @@ const spellTargetSpecOf = (card) => {
     // EDHREC cluster 227 — a cast-origin branch ("If this spell was bargained,
     // … instead") aims where its printed arm aims (Candy Grapple): the other
     // arm names "that creature".
-    const arms = (ability.effects || []).flatMap(atom => atom.kind === 'conditional' && ['bargained', 'castFromExile', 'foretold', 'evidenceCollected'].includes(atom.condition?.kind)
+    const arms = (ability.effects || []).flatMap(atom => atom.kind === 'conditional' && ['bargained', 'castFromExile', 'foretold', 'evidenceCollected', 'additionalCostPaid'].includes(atom.condition?.kind)
       && Array.isArray(atom.otherwise) ? atom.otherwise : [atom]);
     for (const atom of arms) {
       // EDHREC cluster 516 — kicked, Galadriel's Dismissal aims at a player
@@ -23510,6 +23612,10 @@ const applyCopyExceptions = (spec, e, source) => {
   return withTransformCopyExceptions(spec, e);
 };
 
+// EDHREC cluster 557 — a grant's "gains firebending N until end of turn":
+// the keyword's attack trigger for the turn (grantedTriggers.js).
+const firebendingGrant = (e, sourceCard) => e.firebending > 0
+  ? { triggeredAbilities: [{ kind: 'attackFirebending', amount: e.firebending, sourceName: sourceCard?.name || null }] } : {};
 export const toMutations = (ability, ctx = {}) => {
   // EDHREC cluster 60 — the typed graveyard exile with riders is RUNG-ONLY
   // (resolution.js resolveGraveyardExile): emitted inline, the exile would
@@ -25208,7 +25314,7 @@ export const toMutations = (ability, ctx = {}) => {
         out.push(e.kind === 'massPump'
           ? { type: 'GRANT_TEMP', cardIds: ids, tempPower: power, tempToughness: toughness,
             ...(e.keywords ? { flags: e.keywords, protection: e.protection } : {}) }
-          : { type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords, protection: e.protection });
+          : { type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords, protection: e.protection, ...firebendingGrant(e, sourceCard) });
         // EDHREC cluster 57 — "You and …": the caster's own hexproof.
         if (e.alsoYou && (e.keywords || []).some(k => String(k).toLowerCase() === 'hexproof'))
           out.push({ type: 'GRANT_PLAYER_HEXPROOF', side: controller, sourceName: sourceCard?.name });
@@ -25311,6 +25417,21 @@ export const toMutations = (ability, ctx = {}) => {
       case 'opponentsCantCastThisTurn':
         out.push({ type: 'FORBID_OPPONENT_CASTS_THIS_TURN', controller, scope: e.scope, sourceName: sourceCard?.name || null });
         break;
+      // EDHREC cluster 557 — Avatar's Wrath's restriction, until its caster's next turn.
+      case 'handOnlyCastsUntilNextTurn':
+        out.push({ type: 'FORBID_OPPONENT_CASTS_OUTSIDE_HAND', controller, sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 557 — Avatar's Wrath: every creature but the one
+      // chosen (none, when none was) exiled at once, each owner may cast its
+      // card for {2} while it stays exiled; a token is gone.
+      case 'airbendAll': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        const bent = allOf(state, 'Battlefield').filter(c => !c.phasedOut && c.instanceId !== targetId && /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
+        out.push({ type: 'DESTROY_ALL', filter: { types: ['creature'], side: 'both', ...(targetId ? { excludeIds: [targetId] } : {}) }, exile: true });
+        for (const c of bent) if (!c.isToken) out.push({ type: 'GRANT_EXILED_CAST', cardId: c.instanceId, controller, sourceName: sourceCard?.name, airbend: true });
+        break;
+      }
       // EDHREC cluster 155 — Single Combat: every player, those types, until
       // the end of the caster's next turn.
       case 'castLockUntil':
@@ -25395,7 +25516,7 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         if (targetId) {
-          out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection, ...(e.colors ? { colors: e.colors } : {}) });
+          out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection, ...(e.colors ? { colors: e.colors } : {}), ...firebendingGrant(e, sourceCard) });
           // EDHREC cluster 398 — Sorin's "If it's a Vampire, put a +1/+1 counter on it.", read as it resolves.
           if (e.subtypeCounter && state) {
             const hit = findPermanent(state, targetId);
@@ -25418,7 +25539,7 @@ export const toMutations = (ability, ctx = {}) => {
           out.push({
             type: 'GRANT_TEMP', cardIds: [targetId],
             tempPower: power, tempToughness: toughness,
-            flags: e.keywords, protection: e.protection
+            flags: e.keywords, protection: e.protection, ...firebendingGrant(e, sourceCard)
           });
         }
         break;
@@ -26164,6 +26285,11 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'EARTHBEND', cardId: targetId, amount: n });
         if (n > 0) out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType: '+1/+1', amount: n });
         if (e.untap) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: false });
+        // EDHREC cluster 557 — the riders on that land: a type added for good,
+        // and a counter more when the spell the trigger saw cast is a Lesson.
+        if (e.addTypes?.length) out.push({ type: 'ADD_PERMANENT_TYPES', controller: findPermanent(state, targetId).seat, cardIds: [targetId], types: e.addTypes, sourceName: sourceCard?.name });
+        if (e.subjectTypeBonus && new RegExp(`\\b${e.subjectTypeBonus.type}\\b`, 'i').test(String(ctx.subject?.typeLine || '')))
+          out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType: '+1/+1', amount: e.subjectTypeBonus.amount });
         break;
       }
       // EDHREC cluster 215 — monstrosity: the same object, once (CR 701.37b).
@@ -26599,6 +26725,16 @@ export const toMutations = (ability, ctx = {}) => {
             !findPermanent(state, sourceCard.instanceId)) {
           const dead = allOf(state, 'Graveyard').find(c => c.instanceId === sourceCard.instanceId);
           if (dead) out.push({ type: 'MOVE_CARD', cardId: dead.instanceId, to: 'exile' });
+          break;
+        }
+        // EDHREC cluster 557 — "you may airbend that creature" (Monk Gyatso):
+        // the trigger's subject while it is the same object, exiled with its
+        // owner's {2} cast (the may-gate hands the subject in).
+        if (!targetId && e.target === 'that' && e.kind === 'exileTarget' && e.castWindow?.airbend && state && ctx.subject?.instanceId) {
+          const live = findPermanent(state, ctx.subject.instanceId);
+          if (live && !live.card.phasedOut && (ctx.subject.enteredAt == null || (live.card.enteredAt ?? null) === ctx.subject.enteredAt))
+            out.push({ type: 'MOVE_CARD', cardId: live.card.instanceId, to: 'exile' },
+              { type: 'GRANT_EXILED_CAST', cardId: live.card.instanceId, controller, sourceName: sourceCard?.name, ...e.castWindow });
           break;
         }
         // EDHREC cluster 141 (review) — "destroy it" on a trigger with nothing

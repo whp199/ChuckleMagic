@@ -83,7 +83,11 @@ export default function ManaPaymentModal({
   const attempt = solveManaPayment(baseCost, pool,
     [...selectedSources, ...floatedUnselected], baseCost.x > 0 ? xValue : 0, { ...solveCtx, phyrexianChoices,...(convoking?{convokeIds}:{}),...(delving?{delveIds}:{}),...(improvising?{improviseIds}:{}) });
 
-  const costText = `${waterbending ? 'Waterbend ' : ''}${baseCost.x > 0
+  // EDHREC cluster 557 — a spell's waterbend part is named apart from the rest of its cost.
+  const bentPart = waterbending && Number.isFinite(baseCost.waterbendCap) ? Math.min(baseCost.waterbendCap, baseCost.generic || 0) : null;
+  const costText = bentPart !== null && formatManaCost({ ...baseCost, generic: (baseCost.generic || 0) - bentPart }) !== '{0}'
+    ? `${formatManaCost({ ...baseCost, generic: (baseCost.generic || 0) - bentPart })} + Waterbend {${bentPart}}`
+    : `${waterbending ? 'Waterbend ' : ''}${baseCost.x > 0
     ? `${formatManaCost(baseCost)} (X = ${xValue})`
     : formatManaCost(baseCost)}`;
 

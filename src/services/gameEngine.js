@@ -865,6 +865,8 @@ export const progressPhase = (state) => {
     updatedState.flashThisTurn = {};
     // EDHREC cluster 132 — Teferi's "until your next turn" ends as that turn begins.
     if (updatedState.flashUntilNextTurn?.length) updatedState.flashUntilNextTurn = updatedState.flashUntilNextTurn.filter(g => g.seat !== nextActivePlayer);
+    // EDHREC cluster 557 — Avatar's Wrath's restriction ends as its caster's next turn begins.
+    if (updatedState.handOnlyCastLocks?.length) updatedState.handOnlyCastLocks = updatedState.handOnlyCastLocks.filter(l => l.seat !== nextActivePlayer);
     // EDHREC cluster 536 — but for a shield made "until your next turn".
     { const lasting = lastingPreventions(updatedState.combatPreventionEffects, nextActivePlayer);
       if (lasting.length) updatedState.combatPreventionEffects = lasting; else delete updatedState.combatPreventionEffects; }

@@ -8,6 +8,7 @@ import {isLifeLocked} from './playerProtection';
 import {wardPaymentText,wardPaymentLabels} from './wardShape';
 import {matchesFilter} from './abilityCosts';
 import {permanentValue} from './sequencedTargets';
+import {withWaterbend} from './waterbend';
 
 // EDHREC cluster 126 — what a sacrifice ward may take ("three nonland
 // permanents", "a Food", "a creature"), and the cards a discard ward may take.
@@ -20,7 +21,8 @@ const discardPoolFor = (state, ward) => state[zoneKey(ward.who, 'Hand')] || [];
 const pickPoolFor = (state, ward) => ward.sacrifice ? sacrificePoolFor(state, ward) : ward.discard ? discardPoolFor(state, ward) : [];
 const pickCountOf = ward => ward.sacrifice?.count ?? ward.discard?.count ?? 0;
 
-const manaPaymentFor = (state, ward) => solveManaPayment(parseManaCost(`{${ward.cost}}`), state[zoneKey(ward.who,'ManaPool')],
+// EDHREC cluster 557 — a waterbend ward's payer may tap artifacts and creatures to help.
+const manaPaymentFor = (state, ward) => solveManaPayment(withWaterbend(parseManaCost(`{${ward.cost}}`), ward.waterbend), state[zoneKey(ward.who,'ManaPool')],
   state[zoneKey(ward.who,'Battlefield')] || [], 0, {
     battlefield:state[zoneKey(ward.who,'Battlefield')] || [],staticsMap:computeStatics(state),allowTokenSelfSac:true
   });

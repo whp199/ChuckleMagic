@@ -41,7 +41,7 @@ import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COS
 import {permissionCastCost} from '../engine/castPermissionCost';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
 import {buybackCostOf} from '../engine/buyback';
-import { castBargained, castLandBuyback, castKickerPaid } from '../engine/bargain';
+import { castBargained, castLandBuyback, castKickerPaid, castWaterbendPaid } from '../engine/bargain';
 import { kickerCostTexts, kickedWithFor, kickedStamps, withoutKick } from '../engine/kicker';
 import { stampCastCopies } from '../engine/castCopies';
 import { hiddenAwayCard } from '../engine/hideaway';
@@ -103,6 +103,7 @@ import {printedCastTimingProblem} from '../engine/castingTiming';
 import {beginChosenBlocks,confirmBlockPlan} from '../engine/blockChoices';
 import {hasConvoke,convokePaymentProblem} from '../engine/convoke';
 import {hasImprovise,improvisePaymentProblem} from '../engine/improvise';
+import { withWaterbend } from '../engine/waterbend';
 import {blockTaxFor} from '../engine/blockCosts';
 import {blockPlanProblem,currentBlockPlan,requiredBlockPlan} from '../engine/blockRequirements';
 import {collectTappedTriggers,queueTappedTriggers} from '../engine/tappedTriggers';
@@ -6165,10 +6166,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return req.declineMutations?.length ? applyMutations(declined, req.declineMutations, 'player', { tokensData }) : declined;
       }
       if (req.manaCost) {
-        const cost = parseManaCost(req.manaCost);
+        // EDHREC cluster 557 — a waterbend gate taps artifacts and creatures to help.
+        const cost = withWaterbend(parseManaCost(req.manaCost), req.waterbend);
         const payment = solveManaPayment(cost, prev.playerManaPool, prev.playerBattlefield || [], 0, playerSolveCtx(prev));
         if (!payment.ok) {
-          return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot pay — declined.`] };
+          const declined = { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot pay — declined.`] };
+          // EDHREC cluster 557 — and an unpaid cost is the decline arm (the discard).
+          return req.declineMutations?.length ? applyMutations(declined, req.declineMutations, 'player', { tokensData }) : declined;
         }
         const newPool = payManaPool(prev.playerManaPool, payment);
         // EDHREC cluster 342 — a combined cost's discard needs the cards (Conspiracy Theorist).
@@ -7037,6 +7041,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     delete castCard.bargained; if (castBargained(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.bargained = true;
     // EDHREC cluster 537 — and a "Kicker—<cost>" this cast paid (a sacrifice, life, a tap).
     if (castKickerPaid(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.isKicked = true;
+    // EDHREC cluster 557 — and the optional waterbend it paid ("if this spell's additional cost was paid").
+    delete castCard.additionalCostPaid; if (castWaterbendPaid(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.additionalCostPaid = true;
     // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.
     stampCastCopies(castCard, card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices);
     // EDHREC cluster 538 — the replicate count is the cast's (the stack item's), never the card's.
@@ -7142,7 +7148,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       const convokeProblem=convokePaymentProblem(card,prev.playerBattlefield,payment,playerSolveCtx(prev,card,null,addlChoice));
       if(convokeProblem)return {...prev,logHistory:[...prev.logHistory,`[Rules] ${card.name}: ${convokeProblem}`]};
-      const improviseProblem=improvisePaymentProblem(card,prev.playerBattlefield,payment,{...playerSolveCtx(prev,card,null,addlChoice),improviseGranted:!!prev.nextSpellImprovise?.player});
+      // EDHREC cluster 557 — a spell's waterbend part may be paid with creatures too.
+      const improviseProblem=improvisePaymentProblem(card,prev.playerBattlefield,payment,{...playerSolveCtx(prev,card,null,addlChoice),improviseGranted:!!prev.nextSpellImprovise?.player||!!cost?.waterbend,waterbend:!!cost?.waterbend});
       if(improviseProblem)return {...prev,logHistory:[...prev.logHistory,`[Rules] ${card.name}: ${improviseProblem}`]};
       stackItem.card={...stackItem.card};delete stackItem.card.convokedBy;
       if(payment?.convoke?.length)stackItem.card={...stackItem.card,convokedBy:payment.convoke};
@@ -9456,7 +9463,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             const base = applyMutations(popped, request.preMutations || [], 'player',
               { tokensData, resolvingCard: itemToResolve.card });
             if (request.manaCost) {
-              const cost = parseManaCost(request.manaCost);
+              // EDHREC cluster 557 — a waterbend gate counts the artifacts and creatures that can help.
+              const cost = withWaterbend(parseManaCost(request.manaCost), request.waterbend);
               const payment = solveManaPayment(cost, base.playerManaPool, base.playerBattlefield || [], 0, playerSolveCtx(base));
               if (!payment.ok) {
                 const declined = {
@@ -9466,8 +9474,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 };
                 // Deck D — a gate with a DECLINE arm (the upkeep ransom's
                 // sacrifice): unaffordable is declined, and declined lands.
+                // EDHREC cluster 557 — the spell already reached its graveyard with the pre-atoms above.
                 return request.declineMutations?.length
-                  ? applyMutations(declined, request.declineMutations, 'player', { tokensData, resolvingCard: itemToResolve.card })
+                  ? applyMutations(declined, request.declineMutations, 'player', { tokensData, ...(itemToResolve.card?.isTrigger || itemToResolve.card?.isAbility ? { resolvingCard: itemToResolve.card } : {}) })
                   : declined;
               }
             }
@@ -9489,7 +9498,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               payoffMutations: request.payoffMutations || [],
               subject: request.subject || null,
               declineMutations: request.declineMutations || null,
-              declineLabel: request.declineLabel || null
+              declineLabel: request.declineLabel || null,
+              // EDHREC cluster 557 — a waterbend gate's helpers.
+              waterbend: !!request.waterbend
             });
             return base;
           });

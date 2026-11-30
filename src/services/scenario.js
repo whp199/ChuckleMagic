@@ -888,6 +888,8 @@ export const loadScenario = async (spec) => {
     .map(r=>({controller:r.controller,max:r.max,combat:Number.isSafeInteger(r.combat)?r.combat:1,sourceName:r.sourceName||null}));
   if(Array.isArray(spec.flashUntilNextTurn))state.flashUntilNextTurn=spec.flashUntilNextTurn.filter(g=>sides.includes(g.seat))
     .map(g=>({seat:g.seat,scope:typeof g.scope==='string'?g.scope:'spells',source:g.source||null}));
+  // EDHREC cluster 557 — Avatar's Wrath's restriction until its caster's next turn.
+  if(Array.isArray(spec.handOnlyCastLocks))state.handOnlyCastLocks=spec.handOnlyCastLocks.filter(l=>sides.includes(l.seat)).map(l=>({seat:l.seat,source:l.source||null}));
   if(spec.blockChooser&&sides.includes(spec.blockChooser.controller))state.blockChooser={controller:spec.blockChooser.controller,
     sourceName:spec.blockChooser.sourceName||"Berserker's Frenzy",untilTurn:turnOrdinal(state)};
   const damageRecords=sides.flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).flatMap(card=>(card.scenarioCombatDamage||[]).map(hit=>({
@@ -1132,6 +1134,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...((state.blockTaxes||[]).some(t=>t.untilTurn===turnOrdinal(state))?{blockTaxes:state.blockTaxes.filter(t=>t.untilTurn===turnOrdinal(state)).map(({amount,controller,sourceName})=>({amount,controller,sourceName}))}:{}),
     ...(state.blockLimits?.length?{blockLimits:state.blockLimits.map(({controller,max,combat,sourceName})=>({controller,max,combat,sourceName}))}:{}),
     ...(state.flashUntilNextTurn?.length?{flashUntilNextTurn:state.flashUntilNextTurn.map(({seat,scope,source})=>({seat,scope,source}))}:{}),
+    ...(state.handOnlyCastLocks?.length?{handOnlyCastLocks:state.handOnlyCastLocks.map(({seat,source})=>({seat,source}))}:{}),
     ...(state.castLocksUntil?.length?{castLocksUntil:state.castLocksUntil.map(({seat,types,since,source})=>({seat,types:[...(types||[])],since,source}))}:{}),
     ...(state.blockChooser?.untilTurn===turnOrdinal(state)?{blockChooser:{controller:state.blockChooser.controller,sourceName:state.blockChooser.sourceName}}:{}),
     ...(state.entryOrdinal!==undefined?{entryOrdinal:state.entryOrdinal}:{}),

@@ -104,7 +104,8 @@ export const legalSequencedTargets = (state, spec, source, controller, staticsMa
  */
 export const aiMayAim = (card, seat, controller, staticsMap = null) =>
   // EDHREC cluster 126 — a ward paid with permanents or cards is withheld too.
-  seat === controller || (wardCost(card, staticsMap) === 0 && !wardCosts(card, staticsMap).some(w => w?.sacrifice || w?.discard));
+  // EDHREC cluster 557 — and a waterbend, mana as ward {N} is.
+  seat === controller || (wardCost(card, staticsMap) === 0 && !wardCosts(card, staticsMap).some(w => w?.sacrifice || w?.discard || w?.waterbend !== undefined));
 
 /**
  * What a permanent is worth on its controller's side: a creature's power plus

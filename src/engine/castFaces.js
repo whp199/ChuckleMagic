@@ -213,7 +213,7 @@ export const restoreCastFace = card => {
   const out = restored === card ? withoutChoice(card) : restored;
   // EDHREC cluster 133 — the stack-only exile mark never leaves the stack.
   // EDHREC cluster 212 — nor the cast's origin stamps.
-  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.castTransformed === undefined && out?.bargained === undefined && out?.evidenceCollected === undefined && out?.giftPromised === undefined && out?.discardedTurn === undefined && out?.casualtyPaid === undefined && out?.conspired === undefined && out?.emerged === undefined && out?.emergeSacrificed === undefined && out?.prowled === undefined && out?.freerun === undefined && out?.surged === undefined && out?.spectacled === undefined && out?.sneaked === undefined && out?.sneakDefender === undefined && out?.teamworked === undefined && out?.webSlung === undefined && out?.webSlingReturned === undefined && out?.awakened === undefined && out?.awakenTargetId === undefined && out?.mutating === undefined && out?.mutateTargetId === undefined && out?.onceFree === undefined && out?.isKicked === undefined && out?.kickedWith === undefined && out?.timesKicked === undefined) return out;
+  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.castTransformed === undefined && out?.bargained === undefined && out?.evidenceCollected === undefined && out?.giftPromised === undefined && out?.discardedTurn === undefined && out?.casualtyPaid === undefined && out?.conspired === undefined && out?.emerged === undefined && out?.emergeSacrificed === undefined && out?.prowled === undefined && out?.freerun === undefined && out?.surged === undefined && out?.spectacled === undefined && out?.sneaked === undefined && out?.sneakDefender === undefined && out?.teamworked === undefined && out?.webSlung === undefined && out?.webSlingReturned === undefined && out?.awakened === undefined && out?.awakenTargetId === undefined && out?.mutating === undefined && out?.mutateTargetId === undefined && out?.onceFree === undefined && out?.isKicked === undefined && out?.kickedWith === undefined && out?.timesKicked === undefined && out?.additionalCostPaid === undefined) return out;
   const clean = { ...out };
   delete clean.castExile; delete clean.castFromExile; delete clean.foretold; delete clean.castBuyback;
   // EDHREC cluster 222 — the disturb stamp is the spell's.
@@ -223,6 +223,8 @@ export const restoreCastFace = card => {
   // EDHREC cluster 227 — and bargain's; cluster 238 — and collected evidence.
   delete clean.bargained;
   delete clean.evidenceCollected;
+  // EDHREC cluster 557 — and the optional waterbend's.
+  delete clean.additionalCostPaid;
   // EDHREC cluster 240 — and the gift promise (a recast asks again).
   delete clean.giftPromised;
   // EDHREC cluster 242 — a spell cast by its mayhem was discarded once, not again.

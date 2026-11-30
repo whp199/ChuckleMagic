@@ -40,6 +40,11 @@ export const solveImprovisePayment=(cost,pool,sources,xValue,ctx,solve)=>{
    tapPlan:[...taps.values()]}:payment;
  };
  if(explicit)return attempt(cards);
+ // EDHREC cluster 557 (review) — a Treasure is eaten only when the cost is
+ // otherwise unpayable (0.7.3 S5): the whole search, helpers included, runs
+ // strict first, so a free helper (a Treasure tapped as an artifact among
+ // them) pays before any token is sacrificed for mana.
+ if(ctx.allowTokenSelfSac){const strict=solveImprovisePayment(cost,pool,sources,xValue,{...ctx,allowTokenSelfSac:false},solve);if(strict.ok)return strict;}
  const direct=attempt([]);if(direct.ok)return direct;
  const relaxed=solve({...cost,generic:Math.max(0,total-Math.min(cards.length,most)),x:0},pool,sources,0,{...ctx,skipImprovise:true});
  if(!relaxed.ok)return fail(relaxed.reason);

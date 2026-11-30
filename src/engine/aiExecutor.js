@@ -16,7 +16,7 @@ import { onceFreeCastSource } from './onceFreeCast';
 import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
-import { castBargained, castLandBuyback, castKickerPaid } from './bargain';
+import { castBargained, castLandBuyback, castKickerPaid, castWaterbendPaid } from './bargain';
 import { kickedWithFor, kickedStamps, withoutKick } from './kicker';
 import { stampCastCopies } from './castCopies';
 import { prototypeOf, prototypeCard } from './prototype';
@@ -1010,6 +1010,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
     delete castCard.bargained; if (castBargained(card, updated, 'ai', action.additionalCostChoices)) castCard.bargained = true;
     // EDHREC cluster 537 — and a "Kicker—<cost>" this cast paid (a sacrifice, life, a tap).
     if (castKickerPaid(card, updated, 'ai', action.additionalCostChoices)) castCard.isKicked = true;
+    // EDHREC cluster 557 — and the optional waterbend it paid ("if this spell's additional cost was paid").
+    delete castCard.additionalCostPaid; if (castWaterbendPaid(card, updated, 'ai', action.additionalCostChoices)) castCard.additionalCostPaid = true;
     // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.
     stampCastCopies(castCard, card, updated, 'ai', action.additionalCostChoices);
     // EDHREC cluster 238 — "if evidence was collected" reads this cast's stamp.

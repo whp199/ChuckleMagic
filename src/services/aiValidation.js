@@ -1700,6 +1700,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   REVEAL_UNTIL_COUNT EDHREC cluster 151: Old Stickfingers' cast trigger only; a model minting one would mill a library at will.
       //   SKIP_TURNS         EDHREC cluster 153: Eater of Days' entry only; a model minting one would take a seat's turns away.
       //   GRANT_FLASH_UNTIL_NEXT_TURN  EDHREC cluster 132: Teferi's +1 only; a model minting it would cast sorceries at instant speed for free.
+      //   FORBID_OPPONENT_CASTS_OUTSIDE_HAND  EDHREC cluster 557: Avatar's Wrath's restriction only; a model minting it would lock every opponent's commander in the command zone.
       //   GRANT_FLASHBACK    EDHREC cluster 133: Snapcaster Mage, Flashback and Past in Flames only; a model minting it would recast its graveyard.
       //   BECOME_MONSTROUS   EDHREC cluster 215: monstrosity's own designation, after its counters; a model minting it would fire "becomes monstrous" triggers at will.
       //   GRANT_BACKUP       EDHREC cluster 225: backup's grant of the source's printed lines to its target, emitted by the compiled trigger; a model minting it could hand any creature any text.

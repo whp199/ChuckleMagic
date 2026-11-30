@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.98.0: cluster 557 — Bending in other forms
+(2026-11-30).** [The milestone](milestones/edhrec-bending-557.md): Eighteen
+Avatar cards now bend as printed: waterbend paid as a spell's additional cost,
+as the price of keeping a card and as ward, earthbend sized by the mana spent
+and riding on that land, airbend on every creature but one, on Appa's
+permanents and on Monk Gyatso's targeted creature, and firebending granted
+until end of turn. Top 3,000 2,903 → 2,904 executable, 5,742 → 5,747 served
+rows; top 5,000 4,652 → 4,656 and 9,461 → 9,470. 22,311 passing tests plus one
+expected failure across 1,153 files; the browser drive and a four-seat
+Practice game (128 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 558.
+
 **Development checkpoint after 0.98.0: cluster 556 — Energy by the amount
 (2026-11-30).** [The milestone](milestones/edhrec-energy-556.md): Thirty cards
 now get energy by the mana spent, the life gained, the damage dealt, a count

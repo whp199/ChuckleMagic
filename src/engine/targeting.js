@@ -17,6 +17,7 @@ import {CREATURE_TYPES,creatureTypeNames,typeLineOf} from './creatureTypeEffects
 import {cardTypeProtectionsIn,protectionWordsIn,CARD_TYPE_QUALITY} from './protectionTypes';
 import {grantedAfterControlLock} from './linkedControl';
 import { manaLifeWardCost,lifeWardCost,sacrificeWardCost,discardWardCost,wardLineServed} from './wardShape';
+import { waterbendWardCost } from './waterbend';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 
@@ -65,7 +66,10 @@ export const wardCosts = (card, staticsMap = null) => {
   // EDHREC cluster 285 — mana and life together ("Ward—{3}, Pay 3 life.").
   const manaLifePrinted=!record?.losesAbilities&&hasKeyword(card,'ward')?String(card.rulesText||'').split('\n')
     .map(manaLifeWardCost).filter(Boolean):[];
-  return [...printed, ...granted,...lifePrinted,...(record?.lifeWardCosts||[]).map(life=>({life})),...otherPrinted,...manaLifePrinted];
+  // EDHREC cluster 557 — mana the payer's artifacts and creatures may help pay ("Ward—Waterbend {4}.").
+  const waterbendPrinted=!record?.losesAbilities&&hasKeyword(card,'ward')?String(card.rulesText||'').split('\n')
+    .map(waterbendWardCost).filter(n=>n!==null).map(n=>({waterbend:n})):[];
+  return [...printed, ...granted,...lifePrinted,...(record?.lifeWardCosts||[]).map(life=>({life})),...otherPrinted,...manaLifePrinted,...waterbendPrinted];
 };
 export const wardClauseServed=card=>wardLineServed(card?.rulesText);
 

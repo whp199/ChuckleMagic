@@ -299,6 +299,8 @@ import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from '../engine/convert'
 import { attackersAimedAt, attackOptionsFor, defenderOf, cantAttackAlone } from '../engine/attackers';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
 import { castableFaces, faceForCast } from '../engine/castFaces';
+// EDHREC cluster 557 — an optional waterbend's paying branch.
+import { castWaterbendPaid } from '../engine/bargain';
 
 // EDHREC cluster 57 — the practice seat's gift promise (engine/gift.js).
 // A promise that WIDENS the target (Into the Flood Maw's "instead return
@@ -316,12 +318,17 @@ import { castableFaces, faceForCast } from '../engine/castFaces';
 // busy board. An untargeted spell's wipe, or a permanent's entry wipe (Bane
 // of Progress); null for a card with neither.
 export const sweepTakes = (state, card, seat = 'ai') => {
-  const isSweep = a => (a.effects || []).some(e => e.kind === 'wipe' && !e.targetPlayer);
+  // EDHREC cluster 557 — and a mass airbend (Avatar's Wrath), a sweep by exile.
+  const isSweep = a => (a.effects || []).some(e => (e.kind === 'wipe' && !e.targetPlayer) || e.kind === 'airbendAll');
   const abilities = isPermanentCard(card)
     ? compileAbilities(card).filter(a => a.kind === 'triggered' && /\benters\b/i.test(a.trigger || '') && isSweep(a))
     : compiledSpellEffects(card).filter(isSweep);
   if (!abilities.length) return null;
-  return abilities.map(ability => ({ ability, takes: toMutations(ability, { controller: seat, sourceCard: card, state })
+  // EDHREC cluster 557 — Avatar's Wrath spares the creature it is aimed at: this seat's biggest.
+  const spared = () => (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, computeStatics(state))))
+    .sort((a, b) => (Number(effectiveStats(state, b).power) || 0) - (Number(effectiveStats(state, a).power) || 0))[0]?.instanceId || null;
+  return abilities.map(ability => ({ ability, takes: toMutations(ability, { controller: seat, sourceCard: card, state,
+    ...((ability.effects || []).some(e => e.kind === 'airbendAll') ? { targetId: spared() } : {}) })
     .filter(m => m.type === 'DESTROY_ALL' || m.type === 'SACRIFICE_ALL')
     .flatMap(m => wipeTakes(state, m, seat)).filter(t => t.card.instanceId !== card.instanceId) }));
 };
@@ -1815,6 +1822,12 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
           }
           const proposedPayment = solveManaPayment(planCost, aiManaPool, availableSources, proposedX, solveCtx);
           if (!proposedPayment.ok) continue;
+          // EDHREC cluster 557 — an optional waterbend that would tap this
+          // seat's creatures waits for its own combat to be over, as a
+          // waterbend activation does (cluster 217); the plain cast is next.
+          if (planCost.waterbend && castState.activePlayer === 'ai' && castWaterbendPaid(card, castState, 'ai', selection.additionalCostChoices) &&
+            ['upkeep', 'draw', 'main1', 'beginCombat'].includes(normalizeStep(castState.currentPhase)) &&
+            (proposedPayment.improvise || []).some(c => /\bcreature\b/i.test(virtualBattlefield.find(v => v.instanceId === c.instanceId)?.typeLine || ''))) continue;
           // EDHREC cluster 214 — buyback taken whenever it can be paid too.
           const bb = !card.castFaceDown && buybackCostOf(card);
           if (bb) {

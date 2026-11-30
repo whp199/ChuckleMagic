@@ -1726,6 +1726,11 @@ export const addCosts = (a, b) => {
     ...((a.xReduction || b.xReduction) ? { xReduction: (a.xReduction || 0) + (b.xReduction || 0) } : {})
   };
   MANA_COLORS.forEach(c => { sum.pips[c] = a.pips[c] + b.pips[c]; });
+  // EDHREC cluster 557 — a waterbend part rides the sum: an additional
+  // "waterbend {N}" is the only part of a spell's total cost that tapped
+  // artifacts and creatures may help pay (`waterbendCap`, engine/improvise.js).
+  const bent = c => !c.waterbend ? 0 : Number.isFinite(c.waterbendCap) ? c.waterbendCap : c.generic;
+  if (a.waterbend || b.waterbend) Object.assign(sum, { improvise: true, waterbend: true, waterbendCap: bent(a) + bent(b) });
   return sum;
 };
 

@@ -40,7 +40,8 @@ const wardNote = (gameState) => {
   const warded = opponentsOf(gameState, 'ai').flatMap(seat => gameState?.[zoneKey(seat, 'Battlefield')] || [])
     .filter(c => !c.phasedOut && wardCosts(c, statics).length);
   if (!warded.length) return '';
-  const cost = w => typeof w === 'number' ? `{${w}}` : w.life !== undefined ? `${w.life} life` : w.sacrifice ? `sacrifice ${w.sacrifice.count} ${w.sacrifice.filter}(s)` : `discard ${w.discard.count} card(s)`;
+  // EDHREC cluster 557 — a waterbend ward's payer may tap artifacts and creatures to help.
+  const cost = w => typeof w === 'number' ? `{${w}}` : w.waterbend !== undefined ? `waterbend {${w.waterbend}}: {${w.waterbend}}, your artifacts and creatures may be tapped to pay {1} each` : w.life !== undefined ? `${w.life} life` : w.sacrifice ? `sacrifice ${w.sacrifice.count} ${w.sacrifice.filter}(s)` : `discard ${w.discard.count} card(s)`;
   return `\nWARD: targeting ${warded.map(c => `"${c.name}" (${wardCosts(c, statics).map(cost).join(' and ')})`).join(', ')} makes you pay that cost or your spell or ability is countered (the engine picks your least valuable permanents or cheapest cards to pay with).`;
 };
 

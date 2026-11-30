@@ -78,6 +78,9 @@ export const atomPolarity = (e) => {
     // …and a lure for the turn goes on the caster's own creature (Roar of Challenge).
     case 'lure':
       return POLARITY.GIFT;
+    // EDHREC cluster 557 — the one creature Avatar's Wrath spares.
+    case 'airbendAll':
+      return POLARITY.GIFT;
     // EDHREC cluster 130 — a regeneration shield is protection.
     case 'targetAnimation':
     case 'targetGrant':

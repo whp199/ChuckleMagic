@@ -80,7 +80,15 @@ export const fixedAbilityTargets = ability => counterRest(ability) ? { ...abilit
     hint:ability.effects[0].amounts ? `any target (${ability.effects[0].amounts[0]} damage to the first, ${ability.effects[0].amounts.at(-1)} to each other)` : 'any targets' }
   // EDHREC cluster 62 — a blink or a phase-out of one's own permanents is a
   // benefit, so the practice seat picks its own (Brago, Guardian of Faith).
+  // EDHREC cluster 557 — an airbend of one's own (Appa): an engine seat takes
+  // back only what is worth casting again for {2} (airbendAim).
+  : ability.effects[0].airbend ? { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '), beneficialTarget:true, aim:airbendAim }
   : { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '),beneficialTarget:['counter','blink','blinkEndStep','phaseOut','doubleCounters','untap'].includes(ability.effects[0].action) } : null;
+// EDHREC cluster 557 — a permanent of its own an engine seat airbends: a
+// nontoken one with an entry trigger that costs more than {2} to cast again.
+function airbendAim(state, item, c) {
+  return !c.isToken && (Number(c.cmc) || 0) > 2 && String(c.rulesText || '').split('\n').some(line => /^(?:when|whenever) [^,]*\benters\b/i.test(line.trim()));
+}
 
 // EDHREC cluster 529 — a session capped by its targets' total mana value
 // (Ancient Brass Dragon): a card's mana value in a graveyard (its X is 0),

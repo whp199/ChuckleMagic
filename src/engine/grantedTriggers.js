@@ -23,7 +23,8 @@ export const damageGrantAbility = (grant, index) => ({
 export const activeDamageGrants = (card, statics) => activeGrants(card, statics, 'damageSacrifice');
 // EDHREC cluster 344 — and a manland's own attack trigger while it is a
 // creature (Raging Ravine's counter, Den of the Bugbear's Goblin).
-export const activeAttackGrants = (card, statics) => [...activeGrants(card, statics, 'attackToken'), ...activeGrants(card, statics, 'attackCounter')];
+// EDHREC cluster 557 — and firebending granted until end of turn (Sozin's Comet).
+export const activeAttackGrants = (card, statics) => [...activeGrants(card, statics, 'attackToken'), ...activeGrants(card, statics, 'attackCounter'), ...activeGrants(card, statics, 'attackFirebending')];
 export const activeDeathReturnGrants = (card, statics) => activeGrants(card, statics, 'deathReturn');
 const titled = role => String(role || '').replace(/\b[a-z]/g, ch => ch.toUpperCase());
 export const deathReturnGrantAbility = (grant,index) => ({
@@ -34,7 +35,12 @@ export const deathReturnGrantAbility = (grant,index) => ({
  effects:[{kind:'returnDepartedSelf',tapped:true,...(grant.counters?{entryCounters:grant.counters}:{}),...(grant.treasure?{treasure:true}:{}),...(grant.role?{role:grant.role}:{})}]
 });
 const COLOR_NAMES = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
-export const attackGrantAbility = (grant, index) => grant.kind === 'attackCounter' ? {
+export const attackGrantAbility = (grant, index) => grant.kind === 'attackFirebending' ? {
+  // EDHREC cluster 557 — "Whenever it attacks, add N {R}. This mana lasts until end of combat."
+  id:`grantedAttack:${index}`, kind:'triggered', keyword:'firebending', grantedKeyword:true, confidence:'exact', costs:[], trigger:'Whenever this creature attacks',
+  raw:`Firebending ${grant.amount}${grant.sourceName ? ` (${grant.sourceName})` : ''}`, effectText:`add ${'{R}'.repeat(grant.amount)}. This mana lasts until end of combat`,
+  effects:[{kind:'mana',produces:'{R}'.repeat(grant.amount),untilEndOfCombat:true,raw:`Firebending ${grant.amount}`}]
+} : grant.kind === 'attackCounter' ? {
   id:`grantedAttack:${index}`, kind:'triggered', confidence:'exact', costs:[], trigger:'Whenever this creature attacks',
   raw:`Whenever this creature attacks, put a +1/+1 counter on it. (${grant.sourceName})`,
   effects:[{kind:'counter',amount:1,counterType:'+1/+1',target:'it'}]

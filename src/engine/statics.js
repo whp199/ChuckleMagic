@@ -1144,6 +1144,9 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
         return { name: source.name, controller: other, why: 'zone' };
       }
     }
+    // EDHREC cluster 557 — the same restriction until another seat's next turn (Avatar's Wrath).
+    const lock = (state.handOnlyCastLocks || []).find(l => l?.seat && l.seat !== seat && !isEliminated(state, l.seat));
+    if (lock) return { name: lock.source, controller: lock.seat, why: 'zone' };
   }
   const creature = /\bcreature\b/i.test(String(card.typeLine || ''));
   for (const lock of state.castLockThisTurn || []) {

@@ -1,3 +1,4 @@
+import {waterbendWardCost} from './waterbend';
 const clean=text=>String(text||'').replace(/\([^)]*\)/g,'').trim();
 export const lifeWardCost=text=>{
  const m=clean(text).match(/^ward\s*[—–-]\s*pay (\d+) life\.?$/i);
@@ -30,8 +31,9 @@ export const manaLifeWardCost=text=>{
  return m?{mana:Number(m[1]),life:Number(m[2])}:null;
 };
 /** Any ward line this engine can charge, printed on one line. */
-export const wardLineServed=text=>lifeWardCost(text)!==null||!!sacrificeWardCost(text)||!!discardWardCost(text)||!!manaLifeWardCost(text);
-export const wardPaymentText=ward=>ward.sacrifice?`sacrifice ${ward.sacrifice.count} ${ward.sacrifice.filter}${ward.sacrifice.count===1?'':'s'}`
+// EDHREC cluster 557 — and "Ward—Waterbend {4}." (The Unagi of Kyoshi Island).
+export const wardLineServed=text=>lifeWardCost(text)!==null||!!sacrificeWardCost(text)||!!discardWardCost(text)||!!manaLifeWardCost(text)||waterbendWardCost(text)!==null;
+export const wardPaymentText=ward=>ward.waterbend?`waterbend {${ward.cost}}`:ward.sacrifice?`sacrifice ${ward.sacrifice.count} ${ward.sacrifice.filter}${ward.sacrifice.count===1?'':'s'}`
  :ward.discard?`discard ${ward.discard.count} card${ward.discard.count===1?'':'s'}`
  :ward.lifeCost!==undefined&&ward.cost!==undefined?`{${ward.cost}} and ${ward.lifeCost} life`
  :ward.lifeCost!==undefined?`${ward.lifeCost} life`:`{${ward.cost}}`;

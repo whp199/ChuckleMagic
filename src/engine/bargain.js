@@ -45,3 +45,14 @@ export const castKickerPaid = (card, state, controller, choices) => {
   const chosen = choices ?? unnamedCostChoices(card, state, controller);
   return chosen?.[index] === 0;
 };
+
+// EDHREC cluster 557 — "As an additional cost to cast this spell, you may
+// waterbend {N}" is the same choice shape: a cast that took its paying branch
+// paid its additional cost (`additionalCostPaid`, engine/waterbend.js).
+/** Whether a cast with these additional-cost choices paid its optional waterbend. */
+export const castWaterbendPaid = (card, state, controller, choices) => {
+  const index = additionalCastCosts(card, state, controller, []).filter(atom => atom.kind === 'choice').findIndex(atom => atom.waterbend);
+  if (index < 0) return false;
+  const chosen = choices ?? unnamedCostChoices(card, state, controller);
+  return chosen?.[index] === 0;
+};
