@@ -31,10 +31,11 @@ import { clearPlayerProtection, clearPlayerHexproof } from '../engine/playerProt
 import { phaseInFor, phaseOutPermanents, phasingPermanentIds } from '../engine/phasing';
 import { untapDayNight } from '../engine/dayNight';
 import { computeStatics, hasLostAllAbilities, skipsDrawStep, expireCastLocks, effectiveStats } from '../engine/statics';
+import { staticConditionHolds } from '../engine/staticConditions';
 import { effectiveTypeLine, KEEPS_DAMAGE_LINE } from '../engine/replacements';
 import { lastingPreventions } from '../engine/combatPrevention';
 import { cardColors } from '../engine/colors';
-import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapsAllColorsOf, untapLockClassOf } from './triggers';
+import { staysTappedInUntap, staysTappedUnlessStory, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapsAllColorsOf, untapLockClassOf } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
 // seat vocabulary (engine/seats.js, a leaf), the turn wraps to the next LIVE
 // seat, and priority opens for `activeForPriority` (engine/priorityCore.js).
@@ -1284,6 +1285,9 @@ export const progressPhase = (state) => {
       if (staysTappedInUntap(card) && !hasLostAllAbilities(untapStatics, card)) {
         return { ...card, ...common };
       }
+      // EDHREC cluster 553 — "… unless you have an enduring story" (Bombur, Gentle Dreamer).
+      if (card.tapped && staysTappedUnlessStory(card) && !hasLostAllAbilities(untapStatics, card) &&
+        !staticConditionHolds({ kind: 'enduringStory' }, updatedState, nextActivePlayer, card)) return { ...card, ...common };
       // EDHREC cluster 251 — "Enchanted creature doesn't untap during its
       // controller's untap step" (Claustrophobia): the Aura's lock on its host.
       if (card.tapped && untapStatics?.get?.(card.instanceId)?.doesntUntap) return { ...card, ...common };

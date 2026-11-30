@@ -476,7 +476,10 @@ const KEYWORDS = new Set([
   'daybound', 'nightbound',
   // EDHREC cluster 538 — phasing: out and in as its controller's untap step
   // begins (services/gameEngine.js, engine/phasing.js phasingPermanentIds).
-  'phasing'
+  'phasing',
+  // EDHREC cluster 553 — storied: the enduring story its controller gains
+  // and keeps (engine/storied.js, checked with the state-based actions).
+  'storied'
 ]);
 
 // EDHREC cluster 359 — "hexproof from <quality>" is the keyword only for a
@@ -1742,6 +1745,9 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     if (/^rebound\b/i.test((a.raw || '').trim()) && engine.rebound?.reboundsOnResolution({ card, castFrom: 'hand' })) {
       return { text, served: true, by: 'rebound' };
     }
+    // EDHREC cluster 553 — paradigm: the spell exiled as it resolves, and the
+    // copy its controller may cast at each precombat main phase.
+    if (/^paradigm\.?$/i.test((a.raw || '').trim()) && engine.paradigm?.hasParadigm(card)) return { text, served: true, by: 'paradigm' };
     if (isSpellCard(card) && a.kind === 'spell') {
       const compiled = A.compiledSpellEffects(card);
       if (compiled.length === 1 && (A.soleImpulseExile?.(compiled[0]) || A.soleSelfImpulse?.(compiled[0]))) {

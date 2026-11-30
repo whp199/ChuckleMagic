@@ -17,6 +17,10 @@ export const scopedTriggerDoublerOf = text => {
     return 'equippedCreature';
   if (/^if a legendary permanent or an artifact entering or leaving the battlefield causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/i.test(line))
     return 'legendaryOrArtifactArrivalDeparture';
+  // EDHREC cluster 553 — Bifur, Melodic Rider: a Dwarf's, while its controller
+  // has an enduring story (engine/storied.js).
+  if (/^as long as you have an enduring story, if a triggered ability of a dwarf you control triggers, that ability triggers an additional time\.?$/i.test(line))
+    return 'storyDwarf';
   return null;
 };
 

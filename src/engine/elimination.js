@@ -331,6 +331,8 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
   if (updated.delayedDraws) updated.delayedDraws = updated.delayedDraws.filter(r => r.controller !== seat);
   if (updated.upkeepPayments) updated.upkeepPayments = updated.upkeepPayments.filter(r => r.controller !== seat);
   if (updated.delayedRebound) updated.delayedRebound = updated.delayedRebound.filter(r => r.controller !== seat);
+  // EDHREC cluster 553 — and its paradigm records (engine/paradigm.js).
+  if (updated.paradigms) updated.paradigms = updated.paradigms.filter(r => r.controller !== seat);
   if (updated.delayedDepartures) updated.delayedDepartures = updated.delayedDepartures.filter(r => r.controller !== seat);
   if (updated.emblems) updated.emblems=updated.emblems.filter(e=>e.controller!==seat);
 

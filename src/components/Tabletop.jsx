@@ -11973,7 +11973,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     ? seatsOf(gameState).map(seat => {
       const v = seatViewOf(seat);
       return {
-        id: seat, model: seatIsAi(gameState, seat) ? aiModelLabel(getAiConfig(seat)) : null, monarch: gameState.monarch === seat, cityBlessing:!!gameState.cityBlessing?.[seat], speed: speedOf(gameState, seat), emblems:(gameState.emblems||[]).filter(e=>e.controller===seat),
+        id: seat, model: seatIsAi(gameState, seat) ? aiModelLabel(getAiConfig(seat)) : null, monarch: gameState.monarch === seat, cityBlessing:!!gameState.cityBlessing?.[seat], enduringStory:!!gameState.enduringStory?.[seat], speed: speedOf(gameState, seat), emblems:(gameState.emblems||[]).filter(e=>e.controller===seat),
         label: v.isMine && playerPersona ? `${playerPersona.short} · your seat` : v.short,
         color: v.accent, life: v.life, active: activePlayer === seat, hasPriority: v.hasPriority,
         eliminated: eliminatedViewOf(seat, v.eliminated), isMine: v.isMine,
@@ -11981,8 +11981,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       };
     })
     : [
-      { id: 'player', model: playerPersona ? aiModelLabel(getAiConfig('player')) : null, emblems:(gameState.emblems||[]).filter(e=>e.controller==='player'), monarch: gameState.monarch === 'player', cityBlessing:!!gameState.cityBlessing?.player, speed: speedOf(gameState, 'player'), label: playerPersona ? `${playerPersona.short} · your seat` : (playerProfile?.name || 'You'), color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
-      { id: 'ai', model: aiModelLabel(getAiConfig('ai')), emblems:(gameState.emblems||[]).filter(e=>e.controller==='ai'), monarch: gameState.monarch === 'ai', cityBlessing:!!gameState.cityBlessing?.ai, speed: speedOf(gameState, 'ai'), label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
+      { id: 'player', model: playerPersona ? aiModelLabel(getAiConfig('player')) : null, emblems:(gameState.emblems||[]).filter(e=>e.controller==='player'), monarch: gameState.monarch === 'player', cityBlessing:!!gameState.cityBlessing?.player, enduringStory:!!gameState.enduringStory?.player, speed: speedOf(gameState, 'player'), label: playerPersona ? `${playerPersona.short} · your seat` : (playerProfile?.name || 'You'), color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
+      { id: 'ai', model: aiModelLabel(getAiConfig('ai')), emblems:(gameState.emblems||[]).filter(e=>e.controller==='ai'), monarch: gameState.monarch === 'ai', cityBlessing:!!gameState.cityBlessing?.ai, enduringStory:!!gameState.enduringStory?.ai, speed: speedOf(gameState, 'ai'), label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
     ];
   const commanderMatrix = podSized
     ? {

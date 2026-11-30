@@ -207,7 +207,7 @@ import { permissionLapsed, windowExpiry, turnOrdinal, endStepKeyOf, COMBAT_STEPS
 import { STASH_COUNTER, stashPlaySources } from './stash';
 import { selfImpulseMutation } from './selfImpulse';
 import { resolutionCastAllowed } from './resolutionCastPermission';
-import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
+import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, storyStaysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { emblemStaticServed, staticFreeCastFor, firstEquipIsFree, ownsStaticGrant, freeCastStaticOf } from './statics';
 import { quotedEmblemGrant, EMBLEM_STORM_RE } from './quotedEmblem';
@@ -3462,6 +3462,8 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 547 — Nicol Bolas, the Arisen's −12: "Exile all but the
   // bottom card of target player's library."
   { re: /^exile all but the bottom card of target player['’]s library\.?$/i, build: () => ({ kind: 'exileLibraryAllButBottom' }) },
+  // EDHREC cluster 553 — and each opponent's (Jace, Reality Sculptor's 0).
+  { re: /^exile all but the bottom card of each opponent['’]s library\.?$/i, build: () => ({ kind: 'exileLibraryAllButBottom', each: 'opponent' }) },
   // EDHREC cluster 270 — "When you next cast …" (engine/nextCast.js): a
   // one-shot record the next matching cast this turn consumes.
   // EDHREC cluster 271 — and Twinferno's "When you cast your next instant or
@@ -7347,6 +7349,15 @@ const EFFECT_TEMPLATES = [
     build: (m) => { if (m[3]) { const xFrom = /^x$/i.test(m[2]) ? parseXDescriptor(m[3]) : null; return xFrom ? { kind: 'amass', subtype: m[1], amount: 'X', xFrom } : { kind: 'unparsed' }; }
       return /^x$/i.test(m[2]) ? { kind: 'amass', subtype: m[1], amount: 'X', xFrom: { kind: 'costX' } } : { kind: 'amass', subtype: m[1], amount: Number(m[2]) }; }
   },
+  // EDHREC cluster 553 — "Empower Jace 2" (engine/empower.js): two loyalty
+  // counters on a Jace token you control, a blue Jace planeswalker token
+  // created first if you control none; "… X, where X is …" read as it resolves.
+  {
+    re: /^(?:then )?empower jace (\d+|X)(?:, where X is (.+?))?\.?$/i,
+    build: (m) => { if (!m[2]) return /^x$/i.test(m[1]) ? { kind: 'unparsed' } : { kind: 'empower', amount: Number(m[1]) };
+      const xFrom = /^x$/i.test(m[1]) ? parseXDescriptor(m[2]) || casualtyCountOf(m[2].replace(/^the number of /i, '')) : null;
+      return xFrom ? { kind: 'empower', amount: 'X', xFrom } : { kind: 'unparsed' }; }
+  },
 
   // Pump
   // 0.7.19 — the SELF pump: "This creature gets +X/+0 until end of turn,
@@ -9518,7 +9529,8 @@ const CASUALTY_WRITER_TYPES = ['DESTROY_ALL', 'SACRIFICE_ALL', 'MOVE_CARD'];
 let casualtyKeySeq = 0;
 const COUNT_CHANGER_KINDS = ['wipe', 'counter', 'draw', 'token', 'destroyAll'];
 // EDHREC cluster 292 — and incubate (Sunfall's "the number of creatures exiled this way").
-const COUNT_SIZED_KINDS = new Set(['token', 'counter', 'damage', 'draw', 'life', 'millPlayers', 'massPump', 'pumpX', 'targetPumpGrant', 'incubate']);
+// EDHREC cluster 553 — and empower (Overwrite the Multiverse's creatures exiled this way).
+const COUNT_SIZED_KINDS = new Set(['token', 'counter', 'damage', 'draw', 'life', 'millPlayers', 'massPump', 'pumpX', 'targetPumpGrant', 'incubate', 'empower']);
 // EDHREC cluster 292 — the Incubator token (CR 111.10j): a transforming token
 // whose back face is a 0/0 Phyrexian artifact creature.
 const INCUBATOR_TOKEN = {
@@ -9533,7 +9545,7 @@ const countScaleOf = (atom, m) => {
   const pick = fields => Object.fromEntries(fields.filter(f => Number.isFinite(m[f])).map(f => [f, m[f]]));
   switch (m.type) {
     case 'CREATE_TOKEN': return pick(atom.kind === 'incubate' ? ['incubate'] : ['amount', 'power', 'toughness'].filter(f => atom[f] === 'X'));
-    case 'DRAW_CARDS': case 'MILL': case 'ADD_COUNTER': case 'CHANGE_LIFE': case 'DAMAGE_CREATURE':
+    case 'DRAW_CARDS': case 'MILL': case 'ADD_COUNTER': case 'CHANGE_LIFE': case 'DAMAGE_CREATURE': case 'EMPOWER':
       return pick(['amount']);
     case 'GRANT_TEMP': return pick([
       ...(atom.power === 'X' || atom.kind === 'pumpX' ? ['tempPower'] : []),
@@ -13705,6 +13717,12 @@ export const parseEffectAtoms = (right) => {
   const capBlast=wholeText.match(/^(.+?) deals (\d+) damage to any target\. if excess damage was dealt to a permanent this way, create that many (tapped )?(treasure) tokens\.?$/i);
   if(capBlast){const excessTokens=parseTokenSpec(`create a ${capBlast[3]||''}Treasure token`);
     if(excessTokens)return [{kind:'damage',amount:Number(capBlast[2]),target:'any target',excessTokens,raw:wholeText}];}
+  // EDHREC cluster 553 — Violent Echoes: "… deals 6 damage to target creature
+  // or planeswalker. If excess damage was dealt to that permanent this way,
+  // empower Jace X, where X is that excess damage." The excess is read before
+  // the damage lands, beyond lethal damage or the planeswalker's loyalty.
+  const echoes=wholeText.match(/^(.+?) deals (\d+) damage to target creature or planeswalker\. if excess damage was dealt to that permanent this way, empower jace x, where x is that excess damage\.?$/i);
+  if(echoes)return [{kind:'damage',amount:Number(echoes[2]),target:'target creature or planeswalker',excessTokens:{kind:'empower',amount:1},raw:wholeText}];
   const hellToPay=wholeText.match(/^(.+?) deals X damage to target creature\. create a number of (tapped )?(treasure) tokens equal to the amount of excess damage dealt to that creature this way\.?$/i);
   if(hellToPay){const excessTokens=parseTokenSpec(`create a ${hellToPay[2]||''}Treasure token`);
     if(excessTokens)return [{kind:'damage',amount:'X',xFrom:{kind:'spellX'},target:'target creature',excessTokens,raw:wholeText}];}
@@ -15286,6 +15304,9 @@ const activationConditionBody = (text) => {
     ?? count(`^you have ${COUNT_RE} or more cards in hand$`, n => ({ kind: 'handAtLeast', min: n }))
     // EDHREC cluster 548 — coven (Ambitious Farmhand): "you control three or more creatures with different powers".
     ?? count(`^you control ${COUNT_RE} or more creatures with different powers$`, n => ({ kind: 'differentPowersAtLeast', min: n }))
+    // EDHREC cluster 553 — Jace, Reality Sculptor's 0: "there are twenty-five or more loyalty counters among Jaces you control".
+    ?? (() => { const jaces = t.match(/^there are (\d+|twenty-five) or more loyalty counters among jaces you control$/i);
+      return jaces ? { kind: 'loyaltyAmongJacesAtLeast', min: /^\d+$/.test(jaces[1]) ? Number(jaces[1]) : 25 } : undefined; })()
     ?? null;
 };
 
@@ -15628,6 +15649,14 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     effectText:'That creature gets +1/+1 until end of turn.',costs:[],effects:[{kind:'attackAlonePump',power:1,toughness:1}],confidence:'exact'};
   if(/^prowess\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'prowess',trigger:'Whenever you cast a noncreature spell',
     effectText:'This creature gets +1/+1 until end of turn.',costs:[],effects:[{kind:'selfPump',power:1,toughness:1}],confidence:'exact'};
+  // EDHREC cluster 553 — Increment (Pensive Professor): "Whenever you cast a
+  // spell, if the amount of mana you spent is greater than this creature's
+  // power or toughness, put a +1/+1 counter on this creature." An
+  // intervening if (CR 603.4) on the cast's own record, against the creature
+  // as it is when the spell is cast and again as the trigger resolves.
+  if(/^increment\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'increment',trigger:'Whenever you cast a spell',
+    interveningIf:{kind:'manaSpentAbovePowerOrToughness'},effectText:'Put a +1/+1 counter on this creature.',costs:[],
+    effects:[{kind:'counter',amount:1,counterType:'+1/+1',target:'this creature',raw:'put a +1/+1 counter on this creature'}],confidence:'exact'};
   // EDHREC cluster 226 — level up (CR 711): "Level up {cost}" is "{cost}: Put a
   // level counter on this. Level up only as a sorcery."; the band headers and
   // their power/toughness lines are the card's frame (engine/station.js).
@@ -16798,9 +16827,14 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     const delta = xLoyalty ? null : parseInt(loyalty[1].replace('−', '-'), 10);
     // EDHREC cluster 549 — "until your next turn, whenever … Tasha, Unholy
     // Archmage" names the planeswalker itself (engine/nextTurnTrigger.js).
-    const effects = xLoyalty ? bindLoyaltyX(parseEffectAtoms(loyalty[2])) : parseEffectAtoms(selfNamedNextTurn(loyalty[2], card));
+    let effects = xLoyalty ? bindLoyaltyX(parseEffectAtoms(loyalty[2])) : parseEffectAtoms(selfNamedNextTurn(loyalty[2], card));
+    // EDHREC cluster 553 — "Activate only if …" this engine can check, hoisted
+    // as the activated branch does (Jace, Reality Sculptor's twenty-five).
+    const conditionAtom = effects.length > 1 && effects.find(e => e.kind === 'activationCondition' && !e.sorcery);
+    if (conditionAtom) effects = effects.filter(e => e !== conditionAtom);
     return {
       ...base, kind: 'loyalty',
+      ...(conditionAtom ? { activationCondition: conditionAtom.condition } : {}),
       costs: [xLoyalty ? { kind: 'loyalty', x: /^\+/.test(loyalty[1]) ? 1 : -1 } : { kind: 'loyalty', amount: delta }],
       // Without this the log reads "+2: +2: Each player draws a card."
       effectText: loyalty[2].trim(),
@@ -17444,7 +17478,7 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   }
   // 0.8.0 S7 — the untap-step statics (Mana Vault, the Monoliths, Bender's
   // Waterskin), claimed where gameEngine's untap step reads them.
-  if (staysTappedServed(clause) || untapsOnOthersServed(clause) || triggerSuppressionOf(clause)) {
+  if (staysTappedServed(clause) || storyStaysTappedServed(clause, card) || untapsOnOthersServed(clause) || triggerSuppressionOf(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // EDHREC cluster 61 — Moraug's per-attack anthem (statics.js's scan reads
@@ -18602,6 +18636,8 @@ const isCastingModifier = (a) =>
   ['demonstrate','storm','splitSecond'].includes(a.keyword) ||
   /^(?:retrace|delve)\.?$/i.test(String(a.raw || '').trim()) ||
   /^rebound\.?$/i.test(String(a.raw || '').trim()) ||
+  // EDHREC cluster 553 — paradigm: the disposal and a trigger, never a resolution effect (engine/paradigm.js).
+  /^paradigm\.?$/i.test(String(a.raw || '').trim()) ||
   // EDHREC cluster 59 — the splice line (Through the Breach): a casting
   // option, never a resolution effect of the card cast on its own.
   (a.kind === 'property' && a.property === 'splice') ||
@@ -25271,6 +25307,13 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'AMASS', controller, subtype: e.subtype, amount, sourceName: sourceCard?.name });
         break;
       }
+      // EDHREC cluster 553 — empower: a zero still creates the token (engine/empower.js).
+      case 'empower': {
+        const amount = e.amount === 'X' ? (e.xUnit ? 1 : resolveXAmount(e.xFrom, xctx)) : Number(e.amount);
+        if (!Number.isFinite(amount)) break;
+        out.push({ type: 'EMPOWER', controller: asSeat(controller, 'ai'), amount: Math.max(0, amount), sourceName: sourceCard?.name || null });
+        break;
+      }
       // EDHREC — Sensei's Divining Top: the draw first, then the source to the
       // TOP of its owner's library (MOVE_CARD's library default is the top;
       // the owner is read by the applier, CR 400.3).
@@ -25812,7 +25855,10 @@ export const toMutations = (ability, ctx = {}) => {
           // the damage lands.
           const victim = e.excessTokens && state ? findPermanent(state, targetId)?.card : null;
           if (victim) {
-            const lethal = Math.max(0, effectiveStats(state, victim).toughness - (Number(victim.damageMarked) || 0));
+            // EDHREC cluster 553 — a planeswalker's is its loyalty (Violent Echoes).
+            const victimTypes = effectiveTypeLine(victim, computeStatics(state));
+            const lethal = /\bcreature\b/i.test(victimTypes) || !/\bplaneswalker\b/i.test(victimTypes)
+              ? Math.max(0, effectiveStats(state, victim).toughness - (Number(victim.damageMarked) || 0)) : Math.max(0, Number(normalizeCounters(victim).loyalty) || 0);
             const excess = Math.max(0, dmgAmount - lethal);
             if (excess > 0) out.push(...toMutations({ effects: [{ ...e.excessTokens, amount: excess }] }, { ...ctx, controller, sourceCard, state }));
           }
@@ -28428,10 +28474,14 @@ export const toMutations = (ability, ctx = {}) => {
       // EDHREC cluster 547 — every card of the target player's library but
       // the last (Nicol Bolas, the Arisen), exiled face up.
       case 'exileLibraryAllButBottom': {
-        if (!state || !legalPlayerTargets(state, controller, sourceCard).includes(targetId)) break;
-        const library = state[zoneKey(targetId, 'Library')] || [];
-        out.push({ type: 'LOG_MESSAGE', message: `${labelFor(targetId)} exiles all but the bottom card of their library (${Math.max(0, library.length - 1)} card${library.length === 2 ? '' : 's'}).` });
-        library.slice(0, -1).forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' }));
+        // EDHREC cluster 553 — each opponent's, nothing targeted.
+        const seats = !state ? [] : e.each === 'opponent' ? opponentsOf(state, asSeat(controller, 'ai'))
+          : legalPlayerTargets(state, controller, sourceCard).includes(targetId) ? [targetId] : [];
+        for (const seat of seats) {
+          const library = state[zoneKey(seat, 'Library')] || [];
+          out.push({ type: 'LOG_MESSAGE', message: `${labelFor(seat)} exiles all but the bottom card of their library (${Math.max(0, library.length - 1)} card${library.length === 2 ? '' : 's'}).` });
+          library.slice(0, -1).forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' }));
+        }
         break;
       }
       case 'exileLibraryShuffleHand': {

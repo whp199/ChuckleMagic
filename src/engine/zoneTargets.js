@@ -144,7 +144,9 @@ const modalTargetSpec = (ability, sourceCard) => {
 // EDHREC cluster 469 — and Jace, the Mind Sculptor's −12, a player-aimed library exile.
 export const playerMillTargetSpec = ability => ability?.effects?.length === 1 &&
   // EDHREC cluster 547 — and Nicol Bolas, the Arisen's −12, all but the bottom card.
-  ['millPlayer', 'exileLibraryShuffleHand', 'exileLibraryAllButBottom'].includes(ability.effects[0].kind)
+  ['millPlayer', 'exileLibraryShuffleHand', 'exileLibraryAllButBottom'].includes(ability.effects[0].kind) &&
+  // EDHREC cluster 553 — each opponent's is aimed at no one (Jace, Reality Sculptor's 0).
+  !ability.effects[0].each
   // EDHREC cluster 149 — "target opponent mills …" (Overture).
   ? {zone:'players',hint:ability.effects[0].target==='opponent'?'opponent':'player',
     ...(ability.effects[0].target==='opponent'?{opponentOnly:true}:{}),legal:()=>false} : null;

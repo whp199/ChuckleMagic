@@ -75,7 +75,7 @@ import { targetDiscountOf, targetDiscountFor } from './targetDiscount';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, landCountCastLockOf, castLimitClause, isPhyrexianSpell } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
-import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
+import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, storyStaysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed, loyaltyQuoteServed, commanderTriggerQuoteServed, compiledSpellTargetSpec, soleModalClause } from './abilities';
 import { isAura, enchantScope } from './auras';
 import { commanderGrantQuotes, isTriggerQuote, commanderGrantView } from './commanderGrants';
@@ -1011,12 +1011,17 @@ export const instantEquipOf = (line) => {
   const m = String(line || '').trim().match(/^(?:(during your turn|as long as it's your turn), )?you may activate equip abilities any time you could cast an instant\.?$/i);
   return m ? { ownTurnOnly: !!m[1] } : null;
 };
+// EDHREC cluster 553 — Kíli the Resourceful: "As long as you have an enduring
+// story, you may pay {0} rather than …" (engine/storied.js).
+const STORY_GATE_RE = /^as long as you have an enduring story, (.+)$/i;
+const storyGated = (line, read, state, side) => { const m = String(line || '').trim().match(STORY_GATE_RE);
+  return m && staticConditionHolds({ kind: 'enduringStory' }, state, side) ? read(m[1]) : null; };
 export const firstEquipIsFree = (state, side) => {
   if (!state || !side || state.equipsActivatedTurn?.[side] === turnOrdinal(state)) return false;
   let statics = null;
   for (const source of state[zoneKey(side, 'Battlefield')] || []) {
     if (source.phasedOut) continue;
-    const free = printedLines(source).map(freeFirstEquipOf).find(Boolean);
+    const free = printedLines(source).map(line => freeFirstEquipOf(line) || storyGated(line, freeFirstEquipOf, state, side)).find(Boolean);
     if (!free || (free.ownTurnOnly && state.activePlayer !== side)) continue;
     if (statics === null) statics = computeStatics(state);
     if (!hasLostAllAbilities(statics, source)) return true;
@@ -2684,6 +2689,21 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           field.forEach(target => {
             if (wantsCreature && !isCreature(target)) return;
             if (!Object.values(normalizeCounters(target)).some(n => n > 0)) return;
+            const rec = ensure(target.instanceId);
+            grantParams(rec, params, source);
+            grantKeywords(rec, kws, source);
+          });
+          return;
+        }
+        // EDHREC cluster 553 — two card types, each permanent once: "artifacts
+        // and creatures you control have ward {1}" (Thorin Oakenshield's story).
+        const both = sentence.match(/^(other )?(artifacts|creatures) and (artifacts|creatures) you control have ([^\n.]+)/i);
+        if (both && both[2].toLowerCase() !== both[3].toLowerCase()) {
+          if (conditionalTail(both[4])) return;
+          const kws = expressibleKeywords(both[4], parseKeywords(both[4])), params = keywordParamsFrom(both[4]);
+          if (kws.length === 0 && Object.keys(params).length === 0) return;
+          field.forEach(target => {
+            if ((both[1] && target.instanceId === source.instanceId) || (!isCreature(target) && !matchesSubtype(target, ['artifacts']))) return;
             const rec = ensure(target.instanceId);
             grantParams(rec, params, source);
             grantKeywords(rec, kws, source);
@@ -5327,7 +5347,9 @@ const attackTaxes = (state, defendingSide, planeswalker=false) => {
  if(!candidates.length)return temporary;
  const statics=computeStatics(state);
  const enchantments=field.filter(c=>!c.phasedOut&&/\benchantment\b/i.test(effectiveTypeLine(c,statics))).length;
- return [...temporary,...candidates.filter(({source,shape})=>!statics.get(source.instanceId)?.losesAbilities&&!(shape.whileUntapped&&source.tapped)).map(({source,shape})=>({source,amount:shape.countEnchantments?enchantments:shape.amount}))];
+ // EDHREC cluster 553 — Dáin, Lord of the Iron Hills: only while the defender has an enduring story.
+ return [...temporary,...candidates.filter(({source,shape})=>!statics.get(source.instanceId)?.losesAbilities&&!(shape.whileUntapped&&source.tapped)&&
+  !(shape.whileEnduringStory&&!staticConditionHolds({kind:'enduringStory'},state,asSeat(defendingSide,'ai'),source))).map(({source,shape})=>({source,amount:shape.countEnchantments?enchantments:shape.amount}))];
 };
 export const attackTaxFor = (state, defendingSide, planeswalker=false) => attackTaxes(state,defendingSide,planeswalker).reduce((n,t)=>n+t.amount,0);
 export const attackTaxSources = (state, defendingSide, planeswalker=false) => [...new Set(attackTaxes(state,defendingSide,planeswalker).filter(t=>t.amount>0).map(t=>t.source))];
@@ -5438,7 +5460,7 @@ export const ownsStaticGrant = (card) => {
   // sentence is not claimed here: its cast half is another arm's question.
   if (staticClauses(card).some(s => libraryCastingOf(s) || (topLandPlayServed(s) && !/cast spells/i.test(s)) || topRevealedServed(s))) return true;
   // 0.8.0 S7 — the untap-step statics, read by gameEngine's untap step.
-  if (staticClauses(card).some(s => staysTappedServed(s) || untapsOnOthersServed(s) || untapsAllOnOthersServed(s) || untapLockServed(s))) return true;
+  if (staticClauses(card).some(s => staysTappedServed(s) || storyStaysTappedServed(s, card) || untapsOnOthersServed(s) || untapsAllOnOthersServed(s) || untapLockServed(s))) return true;
   // 0.8.0 S11 — "attacks each combat if able", read by the attack declaration.
   if (staticClauses(card).some(mustAttackServed)) return true;
   // EDHREC clusters 149/153 — "can only attack alone" (engine/attackers.js)

@@ -12,6 +12,7 @@ import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { hasMaxSpeed } from './speed';
 import { turnOrdinal } from './phases';
 import { selfNamesOf } from './cardNames';
+import { canTellStory } from './storied';
 
 const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const num = w => (/^\d+$/.test(w) ? Number(w) : WORDS[String(w).toLowerCase()] ?? null);
@@ -28,6 +29,8 @@ const CONDITIONS = [
   [new RegExp(`^you have ${N} or more life$`, 'i'), m => ({ kind: 'lifeAtLeast', n: num(m[1]) })],
   [new RegExp(`^an opponent has ${N} or less life$`, 'i'), m => ({ kind: 'opponentLifeAtMost', n: num(m[1]) })],
   [/^you have the city['’]s blessing$/i, () => ({ kind: 'cityBlessing' })],
+  // EDHREC cluster 553 — storied's designation (engine/storied.js).
+  [/^you have an enduring story$/i, () => ({ kind: 'enduringStory' })],
   [new RegExp(`^there are ${N} or more card types among cards in your graveyard$`, 'i'), m => ({ kind: 'graveyardCardTypes', min: num(m[1]) })],
   [new RegExp(`^there are ${N} or more (land|creature|instant|sorcery|artifact|enchantment) cards in your graveyard$`, 'i'),
     m => ({ kind: 'graveyardTypeCount', min: num(m[1]), type: m[2].toLowerCase() })],
@@ -121,6 +124,8 @@ export const staticConditionHolds = (condition, state, side, source) => {
     // map, which is the one being built.
     case 'cityBlessing': return !!state.cityBlessing?.[side] ||
       (fieldOf(state, side).length >= 10 && fieldOf(state, side).some(c => /(?:^|\n)ascend\b/i.test(c.rulesText || '')));
+    // EDHREC cluster 553 — the stamp, or the count met before it lands.
+    case 'enduringStory': return !!state.enduringStory?.[side] || canTellStory(state, side);
     // A split card counts both halves' types (CR 709.4).
     case 'graveyardCardTypes': return distinctCardTypes((state[zoneKey(side, 'Graveyard')] || []).flatMap(cardTypeLinesOf)).length >= condition.min;
     case 'graveyardCount': return (state[zoneKey(side, 'Graveyard')] || []).length >= condition.min;

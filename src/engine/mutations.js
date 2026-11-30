@@ -37,6 +37,8 @@ import {clashOpponentOf,clashValueOf,clashKeepsOnTop} from './clash';
 import { performFlips, flipLogLine } from './coins';
 import {bloodthirstCounters} from './bloodthirst';
 import {bolsterCandidates,bestBolsterTarget} from './bolster';
+import {JACE_TOKEN,empowerCandidates,bestEmpowerTarget} from './empower';
+import {hasParadigm,exileForParadigm} from './paradigm';
 import './lookResolution';
 import './libraryDigResolution';
 import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digRequest,validDigSpec} from './libraryDig';
@@ -46,6 +48,7 @@ import {resolveEquipAttachment, attachEquipment, detachEquipment, canAttachEquip
 import {beginTokenCreation} from './tokenEntry';
 import {resumeEntryTransaction} from './entryTransactions';
 import { updateCityBlessing } from './ascend';
+import { updateEnduringStory } from './storied';
 import {validAttackingDefender} from './attackingTokens';
 import {attemptUntap,collectUntapTriggers} from './untap';
 import {addControlEffect,withPostControlGrants} from './linkedControl';
@@ -2203,7 +2206,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       }
     }
   }
-  updated = updateCityBlessing(updated);
+  updated = updateEnduringStory(updateCityBlessing(updated));
   if (ctx.deferEntryEvents) {
     ctx.deferEntryEvents({ card: cardToInsert, controller, entryRolled, evoked, from: enteredFromOf(ctx, cardToInsert) });
     return updated;
@@ -2585,7 +2588,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
     });
   }
   const { resolvingCard = null } = ctx;
-  let updated = updateCityBlessing({ ...state },resolvingCard,controller);
+  let updated = updateEnduringStory(updateCityBlessing({ ...state },resolvingCard,controller));
   const logs = [...updated.logHistory];
   const movedCardIds = new Set();
   // 0.8.4 S18 — "Exile Teferi's Protection": the resolving spell asked to be
@@ -3379,6 +3382,38 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ? String(army.typeLine || '').replace(/\bArmy\b/, `${word} Army`) : army.typeLine;
           updated[fKey] = (updated[fKey] || []).map(c => c.instanceId === army.instanceId ? { ...c, counters, typeLine } : c);
           logs.push(`[Amass] ${labelFor(seat)} amasses ${mut.subtype || 'an Army'} ${n}: "${army.name}" gets ${grown.amount} +1/+1 counter(s)${typeLine !== army.typeLine ? ` and is ${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word} Army` : ''}.`);
+          break;
+        }
+        // EDHREC cluster 553 — empower (engine/empower.js): N loyalty counters
+        // on a Jace token, a blue Jace planeswalker token created first when
+        // the controller has none; a choice among two or more.
+        case 'EMPOWER': {
+          const seat=asSeat(mut.controller||controller,'ai'),amount=Math.max(0,Math.floor(Number(mut.amount)||0));
+          const name=mut.sourceName||resolvingCard?.name||'Empower';
+          if(!liveSeats(updated).includes(seat))break;
+          let cands=empowerCandidates(updated,seat);
+          if(!cands.length){
+            logs.push(`[Empower] "${name}": ${labelFor(seat)} controls no Jace token and creates one.`);
+            updated=beginTokenCreation({...updated,logHistory:logs.splice(0,logs.length)},[{type:'CREATE_TOKEN',controller:seat,amount:1,...JACE_TOKEN}],seat,ctx);
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+            cands=empowerCandidates(updated,seat);
+            if(!cands.length){logs.push(`[Empower] "${name}": ${labelFor(seat)} has no Jace token to empower.`);break;}
+          }
+          let pick=mut.chosenId?cands.find(c=>c.instanceId===mut.chosenId)||null:null;
+          if(!pick&&cands.length>1&&seatIsHuman(updated,seat)&&!updated.pendingCardPick&&!updated.pendingResolutionChoice&&!updated.pendingAsEntersChoice){
+            updated.pendingResolutionChoice={type:'resolutionChoice',kind:'cards',controller:seat,who:seat,audience:seat,sourceCardName:name,
+              cards:cands,min:1,max:1,choiceLabel:'Empower',resumeKey:'empower',remainingSeats:[],answers:[],
+              prompt:`Empower Jace ${amount}: choose the Jace token to put ${amount} loyalty counter${amount===1?'':'s'} on.`,
+              payload:{controller:seat,amount,candidateIds:cands.map(c=>c.instanceId),candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null])),
+                continuations:[],previousStack:state.stack||[],sourceName:name}};
+            logs.push(`[Empower] "${name}": ${labelFor(seat)} chooses which Jace token to empower.`);
+            break;
+          }
+          pick=pick||bestEmpowerTarget(cands);
+          logs.push(`[Empower] "${name}": ${labelFor(seat)} empowers Jace ${amount} — "${pick.name}" gets ${amount} loyalty counter${amount===1?'':'s'}.`);
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'ADD_COUNTER',cardId:pick.instanceId,counterType:'loyalty',amount}],seat,
+            {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
         }
 
@@ -4216,7 +4251,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const parts = (mut.parts || []).filter(p => p?.mutation && p.mutation.type !== 'COUNT_SIZED');
           // At zero, only what X does not size still happens: Fists of
           // Flame's trample at +0/+0, a fixed half of a pump.
-          const kept = x > 0 ? parts : parts.filter(p => p.mutation.type === 'GRANT_TEMP' &&
+          // EDHREC cluster 553 — and an empower, whose token is created at zero.
+          const kept = x > 0 ? parts : parts.filter(p => p.mutation.type === 'EMPOWER' || p.mutation.type === 'GRANT_TEMP' &&
             ((p.mutation.flags || []).length || (p.mutation.protection || []).length ||
               ['tempPower', 'tempToughness'].some(f => !(f in (p.scale || {})) && Number(p.mutation[f]))));
           if (x <= 0) logs.push(['casualties', 'casualtyStat'].includes(mut.xFrom?.kind) && !casualtiesFor(casualties, mut.xFrom).length
@@ -8902,7 +8938,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         updated.pendingCardPick!==state.pendingCardPick)){
         entryRest=withPriorCasualties(mutations.slice(mutIndex+1));halted=true;
       }
-      const blessed = updateCityBlessing(updated);
+      // EDHREC cluster 553 — and an enduring story, gained the same way.
+      const blessed = updateEnduringStory(updateCityBlessing(updated));
       if (blessed !== updated) {
         logs.push(...blessed.logHistory.slice((updated.logHistory || []).length));
         updated = {...blessed,logHistory:updated.logHistory};
@@ -9066,6 +9103,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       logs.push(`"${resolvingCard.name}" resolves and goes on an adventure — ${labelFor(asSeat(controller, 'player'))} may cast ${JSON.stringify(restoreCastFace(resolvingCard).cardFaces?.[0]?.name || restoreCastFace(resolvingCard).name)} from exile.`);
       updated = fireCardsExiled({ ...updated, logHistory: [] }, owner, ctx);
       logs.push(...(updated.logHistory || []));
+      updated = { ...updated, logHistory: [] };
+    } else if (hasParadigm(resolvingCard) && !ctx.fizzled) {
+      // EDHREC cluster 553 — paradigm (engine/paradigm.js): "Then exile this
+      // spell", and the first spell of its name its controller resolves is
+      // the card a copy is cast from at their precombat main phases.
+      updated = exileForParadigm({ ...updated, logHistory: [] }, restoreCastFace(resolvingCard), caster);
+      updated = fireCardsExiled(updated, owner, ctx);
+      logs.push(...updated.logHistory);
       updated = { ...updated, logHistory: [] };
     } else if (ctx.rebound && !ctx.exileOnResolve && !exileResolvingSpell && !castExileFor(resolvingCard)) {
       updated = exileForRebound({ ...updated, logHistory: [] }, resolvingCard, controller, generateInstanceId);
@@ -9656,6 +9701,19 @@ registerResumer('bolster', (request, ctx) => ({decide:()=>[], settle:(state, ans
     payload:{...data, candidateIds:cands.map(c=>c.instanceId), candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null]))}}};
   const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
   const next = applyMutations(state,[{type:'BOLSTER',controller:seat,amount:data.amount,chosenId:stale?null:ids[0],sourceName:data.sourceName}],seat,deferred);
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 553 — the human's Jace token for an empower: still one of
+// their Jace tokens and the same object; a stale answer asks again.
+registerResumer('empower', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0])) return {...state,pendingResolutionChoice:request};
+  const cands = empowerCandidates(state, seat), live = cands.find(c => c.instanceId === ids[0]);
+  const stale = !live || (live.enteredAt ?? null) !== (data.candidateEnteredAt?.[ids[0]] ?? null);
+  if (stale && cands.length > 1) return {...state,pendingResolutionChoice:{...request, cards:cands, answers:[],
+    payload:{...data, candidateIds:cands.map(c=>c.instanceId), candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null]))}}};
+  const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
+  const next = applyMutations(state,[{type:'EMPOWER',controller:seat,amount:data.amount,chosenId:stale?null:ids[0],sourceName:data.sourceName}],seat,deferred);
   return finishProliferateChoice(next, request, data, ctx);
 }}));
 // EDHREC cluster 139 — Starfall Invocation's pick: one of the offered

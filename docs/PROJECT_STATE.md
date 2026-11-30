@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.98.0: cluster 553 — Four new keywords
+(2026-11-30).** [The milestone](milestones/edhrec-increment-553.md):
+Fifty-eight cards now empower Jace, increment, tell an enduring story and
+recur their Lessons by paradigm as their keywords say. Top 3,000 5,741 → 5,742
+served rows (2,903 executable, unchanged); top 5,000 4,646 → 4,649 and 9,449 →
+9,455. 22,087 passing tests plus one expected failure across 1,149 files; the
+browser drive and a four-seat Practice game (183 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 554.
+
 **Development checkpoint after 0.98.0: cluster 552 — Sneak, web-slinging, beam
 me up and teamwork (2026-11-30).**
 [The milestone](milestones/edhrec-sneak-552.md): Fifty-nine cards now sneak in

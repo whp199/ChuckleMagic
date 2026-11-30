@@ -70,7 +70,7 @@ const fourSeatState = () => ({
   },
   activePlayer: 'player', priorityPlayer: 'ai2', passedInSuccession: 1, turnNumber: 4, holdingPriority: false,
   currentPhase: 'declareBlockers', attackersDeclared: true,
-  blocksDeclaredBy: { ai2: true }, cityBlessing:{ai2:true}, blocksDeclared: false,
+  blocksDeclaredBy: { ai2: true }, cityBlessing:{ai2:true}, enduringStory:{ai3:true}, blocksDeclared: false,
   pendingTurnDrawEvent: 'ai2',
   // 4D fourth fix pass — the ids of the objects the human's spell stops were
   // spent on this turn. Not a seat-valued or seat-keyed field, so it needs no

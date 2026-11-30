@@ -49,6 +49,7 @@ import {observeSacrificeReturns} from './sacrificeReturns';
 import { generateInstanceId } from '../services/gameEngine';
 import { monarchTriggerFor, insertMonarchTrigger, combatMonarchTriggerFor } from './monarch';
 import { reboundTriggersFor } from './rebound';
+import { paradigmTriggersFor } from './paradigm';
 import {suspendTriggersFor,suspendGraveyardObserver} from './suspend';
 import {madnessTriggersFor} from './madness';
 import {earthbendTriggersFor} from './earthbendReturn';
@@ -848,7 +849,7 @@ const observesCast = (listener, listenerController, event, state = null) => {
   // "their second spell each turn") is asked through it, payload and all: an
   // observer that said yes on the text alone stacked a phantom trigger for
   // the enactor on every unqualified cast (the opponent-draw lesson).
-  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.interveningIf?.kind === 'manaSpentAbovePower' || a.interveningIf?.kind === 'manaSpentAtLeast' || a.manaProducedBySelf || a.interveningIf?.kind === 'treasureManaSpent' || a.castOrdinal || a.castNotOwned || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger) ||
+  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.interveningIf?.kind === 'manaSpentAbovePower' || a.interveningIf?.kind === 'manaSpentAtLeast' || a.manaProducedBySelf || a.interveningIf?.kind === 'treasureManaSpent' || a.castOrdinal || a.castNotOwned || a.opponentSecondEvent || a.keyword==='prowess' || a.keyword==='increment' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger) ||
       // EDHREC cluster 145 — "a creature spell with power 5 or greater".
       !!castStatQualifierOf(a.trigger) ||
       // EDHREC cluster 272 — and where it was cast from ("from exile", Nalfeshnee).
@@ -3011,7 +3012,9 @@ const emitEventCore = (state, event, ctx = {}) => {
   }
   const inherent = monarchTriggerFor(state, event);
   const rebound = reboundTriggersFor(state, event, generateInstanceId);
-  const suspend=suspendTriggersFor(rebound.state,event,generateInstanceId);
+  // EDHREC cluster 553 — paradigm's copy at the precombat main phase (engine/paradigm.js).
+  const paradigm = paradigmTriggersFor(rebound.state, event, generateInstanceId);
+  const suspend=suspendTriggersFor(paradigm.state,event,generateInstanceId);
   const payments=upkeepPaymentTriggersFor(suspend.state,event,generateInstanceId);
   const draws = upkeepDrawTriggersFor(payments.state, event, generateInstanceId);
   const departures = departureTriggersFor(draws.state, event, generateInstanceId);
@@ -3084,7 +3087,7 @@ const emitEventCore = (state, event, ctx = {}) => {
     buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Exalted` }, card, side, ev, ability));
   const grantedAfflict = grantedAfflictTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.becomesBlocked, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
-  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...myriad,...deathReturnGrants,...deathLosses,...combatHitPrepares,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...myriad,...deathReturnGrants,...deathLosses,...combatHitPrepares,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...paradigm.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

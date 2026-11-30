@@ -40,7 +40,9 @@ export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'modeSt
   // EDHREC cluster 534 — and the Human Werewolves Tovolar transforms.
   key === 'transformAny' ||
   // EDHREC cluster 540 — and the creature an Equipment a dig put onto the battlefield is attached to (Armored Skyhunter).
-  key === 'attachDug';
+  key === 'attachDug' ||
+  // EDHREC cluster 553 — and the Jace token an empower puts its loyalty on.
+  key === 'empower';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

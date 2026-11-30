@@ -18,6 +18,7 @@ import { computeStatics, hasLostAllAbilities } from './statics';
 import { triggerSuppressions } from './triggerSuppressionShape';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import {scopedTriggerDoublers,hasScopedTriggerDoubler} from './triggerDoublerShape';
+import {canTellStory} from './storied';
 import {getStats,hasKeywordWithStatics} from '../services/rules';
 import { staticShieldOf, shieldNames } from './shieldShape';
 import { zoneKey, asSeat, seatsOf, liveSeats, findPermanent, seatOfPermanent } from './seats';
@@ -1472,6 +1473,8 @@ const scopedTriggerExtraTimes = (state, listener, side, event, statics) => {
         if (sourceSide !== side) continue;
         if (scope === 'legendaryCreature' && permanent && /\blegendary\b/i.test(line) && /\bcreature\b/i.test(line)) extra++;
         if (scope === 'anyPermanent' && permanent) extra++;
+        if (scope === 'storyDwarf' && permanent && creatureTypeNames(listener, statics).includes('Dwarf') &&
+          (state.enduringStory?.[side] || canTellStory(state, side, statics))) extra++;
         if (scope === 'colorless' && cardColors(listener, statics).size === 0 &&
           (spell || permanent && !sameObject(listener, source))) extra++;
         if (scope === 'legendaryOrArtifactArrivalDeparture' && permanent && (event?.causes || [event]).some(cause => cause?.subject &&

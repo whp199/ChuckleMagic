@@ -103,6 +103,8 @@ export const SIDE_KEYED_MAPS = new Set([
   // EDHREC cluster 385 — a seat's token doublers this turn (Kaya, Geist Hunter).
   'tokenMultipliersThisTurn',
   'extraLandDrops', 'seats', 'startingLife', 'cityBlessing',
+  // EDHREC cluster 553 — a seat's enduring story (engine/storied.js).
+  'enduringStory',
   // 0.8.4 S18 — a player's protection from everything / locked life total.
   'playerProtection', 'playerCounters',
   // wave-0 0B — which attacked seats have declared their blocks (2C/4A write it).

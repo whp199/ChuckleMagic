@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster549';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552'] });
+const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -417,6 +417,88 @@ try {
     assert.deepEqual([s.playerHand.map(c => c.name).sort(), s.playerBattlefield.map(c => c.name), s.playerGraveyard.length, s.playerExile.map(c => c.name)],
       [['Craw Wurm', 'Island'], ['Grizzly Bears'], 0, ['Open Communications']], 'the Wurm returns, a card is drawn, the spell is exiled');
     console.log('PASS 552d: Open Communications — cast from the human\'s graveyard for its beam me up cost {2}{U}, the Craw Wurm they pick returns to hand, they draw a card, and the spell is exiled rather than returned to the graveyard.');
+  }
+
+  // 553a — Germination Practicum, a Lesson with paradigm: the human casts it
+  // for {3}{G}{G}, its Grizzly Bears get two +1/+1 counters and the card is
+  // exiled, not put into the graveyard. The table goes round; as the human's
+  // next precombat main phase begins, the paradigm trigger offers a copy of
+  // it without paying its mana cost. The human casts the copy: the Bears get
+  // two more, and the card is still in exile for the turn after.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Germination Practicum'], battlefield: ['Grizzly Bears'], mana: { G: 2, C: 3 }, library: Array(12).fill('Plains') }, { phase: 'main1' });
+    await t.act("cast('Germination Practicum')");
+    await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Germination Practicum')`, '553a: Germination Practicum resolves');
+    s = await t.raw(); t.noFallback(s);
+    const bearsId = s.playerBattlefield.find(c => c.name === 'Grizzly Bears').instanceId;
+    const grown = st => st.playerBattlefield.find(c => c.instanceId === bearsId)?.counters?.['+1/+1'] || 0;
+    assert.deepEqual([grown(s), s.playerGraveyard.map(c => c.name), s.playerExile.map(c => c.name), (s.paradigms || []).map(r => [r.controller, r.name])],
+      [2, [], ['Germination Practicum'], [['player', 'Germination Practicum']]], 'two counters; the card is exiled and its paradigm set up');
+    const turn = s.turnNumber;
+    // Round the table: the engine seats play their turns; the human passes.
+    await t.act('holdAi(false)');
+    for (let i = 0; i < 1500; i += 1) {
+      s = await t.raw();
+      if (s.activePlayer === 'player' && s.turnNumber > turn && s.pendingResolutionCast) break;
+      if (await t.cdp.evaluate(`return document.querySelector('[data-cm-combat-bar]')?.dataset.cmCombatPrimary==='confirmBlocks';`)) { await t.act('confirmBlocks()'); await t.sleep(60); continue; }
+      if (s.pendingResolutionChoice?.resumeKey === 'triggerOrder') { await t.cdp.evaluate("document.getElementById('btn-cost-confirm')?.click();"); await t.sleep(60); continue; }
+      if (s.priorityPlayer === 'player' && !(await t.prompt())) { if (s.stack.length) await t.act('pass()'); else await t.act('nextStep()'); }
+      await t.sleep(60);
+    }
+    await t.act('holdAi(true)');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.activePlayer, s.currentPhase, s.pendingResolutionCast?.sourceCardName, (await t.prompt())?.kind], ['player', 'main1', 'Germination Practicum Paradigm', 'resolutionCast'],
+      "at the human's next precombat main phase the paradigm trigger offers the copy");
+    const copy = s.playerExile.find(c => c.instanceId === s.pendingResolutionCast.cardIds[0]);
+    assert.deepEqual([copy.name, !!copy.isCopy, !!copy.castPermission?.free], ['Germination Practicum', true, true], 'a free copy of the exiled card');
+    await shot('553-increment');
+    await t.act('chooseModes(0)');
+    await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionCast&&(s.playerBattlefield.find(c=>c.instanceId===${JSON.stringify(bearsId)})?.counters?.['+1/+1']||0)>=4`, '553a: the copy resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([grown(s), s.playerExile.map(c => c.name), s.playerGraveyard.map(c => c.name)], [4, ['Germination Practicum'], []], 'two more counters; the card stays in exile and the copy is gone');
+    assert.ok(s.logHistory.some(l => /The copy of "Germination Practicum" resolves and ceases to exist\./.test(l)), 'the copy ceased to exist');
+    console.log("PASS 553a: Germination Practicum — the human casts it, its Grizzly Bears get two +1/+1 counters and the card is exiled by paradigm; after the table goes round, the paradigm trigger offers a free copy as the human's precombat main phase begins, the human casts it and the Bears get two more, the card still in exile.");
+  }
+
+  // 553b — Fatehold Charm's first mode under a Doubling Season: the human
+  // draws a card and empowers Jace 2. With no Jace token, one is created —
+  // two, doubled — so the human chooses which takes the loyalty (four, also
+  // doubled); the other has none and is put into the graveyard. Then the
+  // human activates the token's −1: Surveil 1, and bins the top card.
+  {
+    const pickAbility = async (name, pattern, label) => {
+      await t.cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);
+      await t.cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind!=='abilityPicker')return !!window.__chuckle.state.stack.length||!!window.__chuckle.state.pendingResolutionChoice;const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>${pattern}.test(b.textContent));if(!b)return false;b.click();return false;`, 8000, label);
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Fatehold Charm'], battlefield: ['Doubling Season'], mana: { W: 1, U: 1 }, library: ['Opt', 'Island', ...Array(8).fill('Plains')] }, { phase: 'main1' });
+    await t.act("cast('Fatehold Charm')");
+    await t.progress(`p?.kind==='castModalChoice'`, '553b: the mode choice');
+    await t.act('chooseModes(0)');
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='empower'`, '553b: which Jace token');
+    s = await t.raw();
+    const asked = s.pendingResolutionChoice;
+    assert.deepEqual([asked.who, asked.prompt, asked.cards.map(c => c.name)], ['player', 'Empower Jace 2: choose the Jace token to put 2 loyalty counters on.', ['Jace Token', 'Jace Token']], 'two Jace tokens: the human chooses');
+    const chosen = asked.cards[1].instanceId;
+    await t.cdp.evaluate(`window.__chuckle.do.resolutionChoice([${JSON.stringify(chosen)}]);return true;`);
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Fatehold Charm')&&s.playerBattlefield.filter(c=>c.isToken).length===1`, '553b: the empower');
+    s = await t.raw(); t.noFallback(s);
+    const jace = s.playerBattlefield.find(c => c.isToken);
+    assert.deepEqual([jace.instanceId, jace.name, jace.typeLine, jace.counters.loyalty, s.playerHand.map(c => c.name)], [chosen, 'Jace Token', 'Token Planeswalker — Jace', 4, ['Opt']],
+      'the chosen token has four loyalty; the other is gone; Opt was drawn');
+    await pickAbility('Jace Token', '/Surveil 1/i', '553b: the −1');
+    for (let i = 0; i < 6; i += 1) {
+      await t.progress(`(!s.stack.length&&!p)||s.pendingResolutionChoice?.sourceCardName==='Jace Token'||!!p`, '553b: the surveil');
+      const q = await t.prompt();
+      if (!q) break;
+      if (q.kind === 'resolutionChoice') { await t.cdp.evaluate("const q=window.__chuckle.state.pendingResolutionChoice;window.__chuckle.do.resolutionChoice(q.cards.slice(0,Math.max(1,q.min||0)).map(c=>c.instanceId));return true;"); await t.sleep(300); continue; }
+      break;
+    }
+    await t.progress(`!s.stack.length&&!p`, '553b: the −1 resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.find(c => c.isToken)?.counters?.loyalty, s.playerGraveyard.map(c => c.name).sort()], [3, ['Fatehold Charm', 'Island']], 'the −1 leaves three; Surveil 1 bins the Island');
+    console.log("PASS 553b: Fatehold Charm — under a Doubling Season the human draws Opt and empowers Jace 2: two Jace tokens are created, the human chooses one, it gets four loyalty and the other is put into the graveyard; the token's −1 surveils 1 and the Island goes to the graveyard.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -29,6 +29,7 @@ import { creatureTypeNames } from './creatureTypeEffects';
 import { ringLevel, isRingBearer } from './theRing';
 import { isInstructionParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
+import { updateEnduringStory } from './storied';
 import { syncPrepared } from './prepare';
 import { canFlip } from './transform';
 import { settleDayNight } from './dayNight';
@@ -597,6 +598,8 @@ export const runStateBasedActions = (state,ctx={}) => {
     // EDHREC cluster 394 — a permanent held out until its source leaves (Oubliette).
     updated = settleLinkedPhasing(updated);
     updated = updateCityBlessing(updated);
+    // EDHREC cluster 553 — an enduring story (engine/storied.js).
+    updated = updateEnduringStory(updated);
     // EDHREC cluster 380 — prepared permanents and their castable copies (engine/prepare.js).
     updated = syncPrepared(updated);
     // EDHREC cluster 534 — day and night (engine/dayNight.js): a daybound

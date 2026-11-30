@@ -221,6 +221,7 @@ import { fixedSpellTargetSpec, compileAbilities, sharedTypeGrantSpec } from './a
 import { endBestow } from './bestow';
 import { resolveSacrificeGain } from './sacrificeGain';
 import { reboundsOnResolution, reboundCard } from './rebound';
+import { paradigmCard } from './paradigm';
 import {suspendedCard,suspended} from './suspend';
 import {resolveSuspendRemoval} from './suspendResolution';
 import {observeGraveyardArrivals} from './graveyardArrivals';
@@ -3880,6 +3881,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const key = zoneKey(controller, 'Exile');
     const next = { ...state, [key]: [...(state[key] || []), copy],
       logHistory: [...state.logHistory, `[Cipher] "${host}": ${labelFor(controller)} may cast a copy of "${encoded.name}" without paying its mana cost.`] };
+    const opened = beginExiledResolutionCast(next, item, [copy], { cleanup: 'removeCopies' });
+    return { handled: true, state: seatIsAi(opened, controller) ? resolveAutomaticCastChoice(opened, ctx) : opened };
+  }
+
+  // EDHREC cluster 553 — paradigm's trigger (engine/paradigm.js): a copy of
+  // the exiled card, cast for free through the same window cipher's is.
+  if (card.isTrigger && card.paradigmCast) {
+    const exiled = paradigmCard(state, card.paradigmCast);
+    if (!exiled) return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+      `[Paradigm] "${card.paradigmCast.name}" is no longer exiled — there is nothing to copy.`] }, [], controller, { ...ctx, resolvingCard: card }) };
+    const copy = { ...exiled, instanceId: generateInstanceId('card_copy'), owner: controller, isCopy: true };
+    delete copy.castPermission;
+    const key = zoneKey(controller, 'Exile');
+    const next = { ...state, [key]: [...(state[key] || []), copy],
+      logHistory: [...state.logHistory, `[Paradigm] ${labelFor(controller)} may cast a copy of "${exiled.name}" without paying its mana cost.`] };
     const opened = beginExiledResolutionCast(next, item, [copy], { cleanup: 'removeCopies' });
     return { handled: true, state: seatIsAi(opened, controller) ? resolveAutomaticCastChoice(opened, ctx) : opened };
   }

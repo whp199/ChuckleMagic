@@ -477,6 +477,8 @@ export const loadScenario = async (spec) => {
     gameOver: null,
     ...(spec.monarch ? { monarch: spec.monarch } : {}),
     ...(spec.cityBlessing ? {cityBlessing:{...spec.cityBlessing}} : {}),
+    // EDHREC cluster 553 — a seat's enduring story (engine/storied.js).
+    ...(spec.enduringStory ? {enduringStory:{...spec.enduringStory}} : {}),
     // EDHREC cluster 534 — day or night (CR 730), the previous turn's casts
     // per seat, and a day/night change the upkeep has yet to raise.
     ...(spec.dayNight === 'day' || spec.dayNight === 'night' ? { dayNight: spec.dayNight } : {}),
@@ -721,6 +723,15 @@ export const loadScenario = async (spec) => {
     state[key] = state[key].map(c => c === candidate ? { ...c, reboundId } : c);
     state.delayedRebound = [...(state.delayedRebound || []), { controller: record.controller,
       cardId: candidate.instanceId, reboundId, sourceName: candidate.name }];
+  }
+
+  // EDHREC cluster 553 — a paradigm record names the exiled card the copy is
+  // cast from (engine/paradigm.js), linked the same way: index plus name.
+  for (const record of spec.paradigms || []) {
+    if (!sides.includes(record.controller) || !sides.includes(record.owner)) continue;
+    const candidate = (state[zoneKey(record.owner, 'Exile')] || [])[record.exileIndex];
+    if (!candidate || candidate.name !== record.card || candidate.isCopy) continue;
+    state.paradigms = [...(state.paradigms || []), { controller: record.controller, name: candidate.name, cardId: candidate.instanceId }];
   }
 
   // 0.4.3 Z2 — declared blocks, by NAME, for the same reason. A block is the
@@ -1148,6 +1159,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     activePlayer: state.activePlayer,
     ...(state.monarch ? { monarch: state.monarch } : {}),
     ...(state.cityBlessing ? {cityBlessing:{...state.cityBlessing}} : {}),
+    ...(state.enduringStory ? {enduringStory:{...state.enduringStory}} : {}),
     // EDHREC cluster 534 — day or night, last turn's casts, a change not yet raised.
     ...(state.dayNight ? { dayNight: state.dayNight } : {}),
     ...(state.spellsCastLastTurn ? { spellsCastLastTurn: { ...state.spellsCastLastTurn } } : {}),
@@ -1180,6 +1192,14 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
         if (battlefieldIndex >= 0) return { ...base, battlefieldSeat, battlefieldIndex, card: pile[battlefieldIndex].name };
       }
       return base;
+    }) } : {}),
+    // EDHREC cluster 553 — the paradigm records, by exile index (engine/paradigm.js).
+    ...(state.paradigms?.length ? { paradigms: state.paradigms.flatMap(r => {
+      for (const owner of seatIds) {
+        const exileIndex = (state[zoneKey(owner, 'Exile')] || []).findIndex(c => c.instanceId === r.cardId && !c.isCopy);
+        if (exileIndex >= 0) return [{ controller: r.controller, owner, exileIndex, card: r.name }];
+      }
+      return [];
     }) } : {}),
     ...(state.delayedRebound?.length ? { delayedRebound: state.delayedRebound.flatMap(r => {
       for (const owner of seatIds) {

@@ -27,6 +27,7 @@
 import { opponentsOf, labelFor, zoneKey } from '../engine/seats';
 import { liveStationText } from '../engine/station';
 import { classGatedLines } from '../engine/classLevels';
+import { selfNamesOf } from '../engine/cardNames';
 
 /** The live opponent with the lowest life; ties to turn order after the controller. */
 const lowestLifeOpponent = (state, controller) => {
@@ -426,6 +427,13 @@ export const untapsAllColorsOf = (card) => {
   return [];
 };
 export const staysTappedServed = (sentence) => STAYS_TAPPED_RE.test(String(sentence || ''));
+// EDHREC cluster 553 — Bombur, Gentle Dreamer: "Bombur doesn't untap during
+// your untap step unless you have an enduring story." — the untap step asks
+// its controller's enduring story (engine/storied.js).
+const STORY_STAYS_TAPPED_RE = /^(this creature|[A-Z][\w' ,-]*?) doesn['’]t untap during your untap step unless you have an enduring story\.?$/;
+export const storyStaysTappedServed = (sentence, card = null) => { const m = String(sentence || '').trim().match(STORY_STAYS_TAPPED_RE);
+  return !!m && (m[1] === 'this creature' || !card || selfNamesOf(card).includes(m[1])); };
+export const staysTappedUnlessStory = (card) => String(card?.rulesText || '').split('\n').some(line => storyStaysTappedServed(line, card));
 // EDHREC cluster 167 — Intruder Alarm's "Creatures don't untap during their
 // controllers' untap steps": every seat's permanents of the class stay tapped.
 // EDHREC cluster 176 — and "Creatures with power 3 or greater …" (Meekstone):

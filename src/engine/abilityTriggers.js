@@ -730,6 +730,14 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const spent=Number(ctx.subject?.castManaSpent),source=sourceForCondition(ctx);
     return Number.isFinite(spent)&&!!source&&!!ctx.state&&spent>effectiveStats(ctx.state,source).power;
   }
+  // EDHREC cluster 553 — increment: more than the source's power or its
+  // toughness, as it is now (the lesser of the two decides).
+  if(ability.interveningIf.kind==='manaSpentAbovePowerOrToughness'){
+    const spent=Number(ctx.subject?.castManaSpent),source=sourceForCondition(ctx),live=source&&ctx.state?findPermanent(ctx.state,source.instanceId)?.card:null;
+    if(!Number.isFinite(spent)||!live)return false;
+    const stats=effectiveStats(ctx.state,live);
+    return spent>(Number(stats.power)||0)||spent>(Number(stats.toughness)||0);
+  }
   // EDHREC cluster 541 — The Emperor of Palamecia: "if at least four mana was
   // spent to cast it" (a cast that never said how much reads as none).
   if(ability.interveningIf.kind==='manaSpentAtLeast'){

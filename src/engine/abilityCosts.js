@@ -4,6 +4,7 @@ import {splitSecondProblem} from './splitSecond';
 import {combatDeclarationProblem} from './declarationWindow';
 import {activationAbilityExists} from './borrowedAbilities';
 import { hasCityBlessing } from './ascend';
+import { loyaltyAmongJaces } from './empower';
 // Activated-ability cost checking and payment (0.3.0 R2).
 //
 // Pure counterpart to the abilities.js compiler: given an ability's parsed
@@ -594,6 +595,9 @@ export const activationConditionHolds = (condition, state, side, source = null) 
   // that opponent may be targeted (CR 601.2c via 602.2b).
   if (condition.kind === 'activeOpponentTarget') return activeOpponentTargetOf(state, side, source) ? { ok: true, reason: null }
     : { ok: false, reason: "Its target is the opponent whose turn it is — activate it during an opponent's turn." };
+  // EDHREC cluster 553 — the loyalty counters among the seat's Jaces (engine/empower.js).
+  if (condition.kind === 'loyaltyAmongJacesAtLeast') { const n = loyaltyAmongJaces(state, side);
+    return n >= condition.min ? { ok: true, reason: null } : { ok: false, reason: `Activate only if there are ${condition.min} or more loyalty counters among Jaces you control (there are ${n}).` }; }
   if (condition.kind === 'cityBlessing') return hasCityBlessing(state,side) ? {ok:true,reason:null}
     : {ok:false,reason:"Activate only if you have the city's blessing."};
   if (condition.kind === 'noCreatures') {
