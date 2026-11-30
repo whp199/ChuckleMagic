@@ -1,3 +1,4 @@
+import { hasMutate } from './mutate';
 import { isControlAuraLine } from './controlAuras';
 import { hasLivingMetal } from './convert';
 import { graveyardPermissionOf } from './graveyardPermissions';
@@ -4703,6 +4704,11 @@ export const spellCostClauseOf = (line) => {
   // second spell you cast each turn costs {2} less to cast." (Alisaie
   // Leveilleur) and "The first artifact spell you cast each turn costs {1}
   // less to cast." (Artificer Class).
+  // EDHREC cluster 551 — "Each creature spell you cast costs {1} less to cast
+  // if it has mutate." (Pollywog Symbiote): a card that prints mutate, cast
+  // for it or not.
+  const mutating = t.match(/^each creature spell you cast costs \{(\d+)\} less to cast if it has mutate$/i);
+  if (mutating) return { types: ['creature'], hasMutate: true, who: 'you', zones: null, amount: Number(mutating[1]), sign: -1 };
   const keyworded = t.match(/^creature spells with (flying|trample|deathtouch|lifelink|haste|vigilance|menace|reach) you cast cost \{(\d+)\} less to cast$/i);
   if (keyworded) return { types: ['creature'], keyword: keyworded[1].toLowerCase(), who: 'you', zones: null, amount: Number(keyworded[2]), sign: -1 };
   const notHand = t.match(/^spells you cast from anywhere other than your hand cost \{(\d+)\} less to cast$/i);
@@ -4740,6 +4746,8 @@ export const spellCostClauseOf = (line) => {
  */
 export const castTargetIdsOf = (card, selection = {}) => {
   if (card?.isOverloaded || selection.isOverloaded || card?.isAbility || card?.isTrigger) return new Set();
+  // EDHREC cluster 551 — a mutating creature spell targets its creature (CR 702.140a).
+  if (card?.mutating && card.mutateTargetId) return new Set([card.mutateTargetId]);
   if (card?.typeLine && !/\b(?:instant|sorcery|aura)\b/i.test(card.typeLine)) return new Set();
   const list = value => Array.isArray(value) ? value : [];
   return new Set([selection.targetCardId, ...list(selection.targetCardIds), ...list(selection.multiTargets || card?.multiTargets),
@@ -4785,6 +4793,7 @@ const spellCostClauseMatches = (clause, spell, state, side, map, selection = nul
   }
   // EDHREC cluster 303 — a printed keyword on the spell; the turn's Nth spell (of a type).
   if (clause.keyword && !(spell.keywords || []).some(k => String(k).toLowerCase() === clause.keyword)) return false;
+  if (clause.hasMutate && !hasMutate(spell)) return false;
   if (clause.nth) {
     const cast = state?.spellsCastThisTurn?.[asSeat(side, 'ai')] || {};
     if ((Number(clause.nth.artifact ? cast.artifact : cast.all) || 0) !== clause.nth.n - 1) return false;

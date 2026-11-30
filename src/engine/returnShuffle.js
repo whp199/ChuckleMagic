@@ -43,9 +43,10 @@ const finish = (state, item, target, chosenId, ctx) => {
     : { ...next, logHistory: [...next.logHistory, `${labelFor(target)} controls no permanent to return ("${nameOf(item)}").`] };
   // Read again: what that player controls now.
   const rest = permanentsOf(next, target).filter(c => !isLand(c));
-  const owners = [...new Set(rest.filter(c => !c.isToken && !c.isCommander).map(c => ownerOf(c, target)))];
+  // EDHREC cluster 551 — a merged commander's other cards are shuffled in (engine/mutate.js).
+  const owners = [...new Set(rest.filter(c => !c.isToken && (!c.isCommander || c.mergedCards)).map(c => ownerOf(c, target)))];
   return applyMutations(next, [
-    ...rest.flatMap(c => c.isCommander ? [{ type: 'LOG_MESSAGE', message: `"${c.name}" goes to the Command Zone instead of the library (CR 903.9).` }, { type: 'MOVE_CARD', cardId: c.instanceId, to: 'commandZone' }]
+    ...rest.flatMap(c => c.isCommander ? [{ type: 'LOG_MESSAGE', message: `"${c.name}" goes to the Command Zone instead of the library (CR 903.9).` }, { type: 'MOVE_CARD', cardId: c.instanceId, to: 'commandZone', insteadOf: 'library' }]
       : [{ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library' }]),
     ...owners.map(seat => ({ type: 'SHUFFLE_LIBRARY', controller: seat })),
     ...(rest.length ? [] : [{ type: 'LOG_MESSAGE', message: `${labelFor(target)} controls no nonland permanent to shuffle away.` }])

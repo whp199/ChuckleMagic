@@ -23,6 +23,7 @@ import { cleaveCostOf, cleavedText } from '../engine/cleave';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { awakenOf, awakenLandCandidates } from '../engine/awaken';
+import { mutateCostOf, mutateHosts } from '../engine/mutate';
 import { mtmteCostOf } from '../engine/convert';
 import { graveyardLandPermission } from '../engine/graveyardPermissions';
 import { canTarget } from '../engine/targeting';
@@ -341,6 +342,9 @@ const additionalCastPrompt = state => {
       const awaken = awakenOf(card), awakenStatics = awaken ? computeStatics(state) : null;
       const awakenLands = awaken ? awakenLandCandidates(state, 'ai', c => canTarget(card, 'ai', c, 'ai', awakenStatics)) : [];
       if (awaken && awakenLands.length) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": awaken ${awaken.count} for ${awaken.cost} — add "awakened": true and "awakenTargetId" (one of ${JSON.stringify(awakenLands.map(c => c.instanceId))}) to its CAST_SPELL to pay ${awaken.cost} instead of ${card.manaCost || 'its mana cost'}; after the spell's other instructions, that land gets ${awaken.count} +1/+1 counters and becomes a 0/0 Elemental creature with haste that's still a land.`);
+      // EDHREC cluster 551 — mutate, with the creatures it may target.
+      const mutateCost = mutateCostOf(card), mutateIds = mutateCost ? mutateHosts(state, card, 'ai').map(h => h.card.instanceId) : [];
+      if (mutateCost && mutateIds.length) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": mutate ${mutateCost} — add "mutated": true and "mutateTargetId" (one of ${JSON.stringify(mutateIds)}, a non-Human creature you own) to its CAST_SPELL to pay ${mutateCost} instead of ${card.manaCost || 'its mana cost'}; as it resolves it merges with that creature, on top when its power is greater: one creature with the top card's name, power and toughness and every ability of both, which keeps the creature's counters and status and can attack if it could. Its "whenever this creature mutates" abilities trigger.`);
       if (spectacleAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": spectacle ${spectacleCostOf(card)} — available now (an opponent lost life this turn): add "spectacled": true to its CAST_SPELL to pay ${spectacleCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
       if (emerge) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": emerge ${emerge.cost} — add "emerged": true and "sacrificeIds": [the ID of ${emerge.from === 'artifact' ? 'an artifact' : 'a creature'} you control] to its CAST_SPELL to pay ${emerge.cost} instead of ${card.manaCost || 'its mana cost'}, reduced by the sacrificed permanent's mana value (generic mana only).`);
       // EDHREC cluster 218 — blitz.

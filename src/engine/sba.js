@@ -24,6 +24,7 @@
 // Returns a new state. Pure; loops until stable (an SBA death can orphan an
 // aura, which is itself an SBA).
 
+import { settleMergedPiles } from './mutate';
 import { creatureTypeNames } from './creatureTypeEffects';
 import { ringLevel, isRingBearer } from './theRing';
 import { isInstructionParkKey } from './resumers';
@@ -588,6 +589,8 @@ export const runStateBasedActions = (state,ctx={}) => {
   // Fixed-point: an SBA death can drop an anthem's power, flipping another
   // creature to lethal. Cap iterations to avoid pathological loops.
   for (let i = 0; i < 8; i++) {
+    // EDHREC cluster 551 — a merged permanent that left is its cards (CR 725.3, engine/mutate.js).
+    updated = settleMergedPiles(updated);
     updated = settleLinkedControl(updated);
     // EDHREC cluster 535 — a hold whose source has untapped or left (engine/tappedHolds.js).
     updated = settleTappedHolds(updated);

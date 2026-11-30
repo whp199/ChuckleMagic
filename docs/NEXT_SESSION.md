@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.98.0: cluster 551 — Creatures that mutate
+(2026-11-30).** [The milestone](milestones/edhrec-mutate-551.md): Thirty-four
+cards now mutate onto a non-Human creature as one permanent with every card's
+abilities, and twenty-five cards do what a mutation triggers or counts. Top
+3,000 unchanged; top 5,000 4,644 → 4,645 and 9,448 → 9,449. 21,982 passing
+tests plus one expected failure across 1,147 files; the browser drive and a
+four-seat Practice game (144 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 552.
+
 **Release 0.98.0 — Archmages and Partners (2026-11-28).** [The release
 notes](milestones/archmages-and-partners-0980.md): clusters 549 (watches until
 your next turn, and an opponent's cards — the three loyalty abilities of

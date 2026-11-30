@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster549';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550'] });
+const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -222,6 +222,71 @@ try {
     s = await t.raw(); t.noFallback(s);
     assert.equal(s.playerLife, 40, 'the Wurm deals no damage');
     console.log('PASS 550d: Heavy Fog — AI attacks the human with a Craw Wurm; in the declare attackers step the human casts Heavy Fog, and the Wurm deals no damage.');
+  }
+
+  // 551a — Gemrazer cast for its mutate cost: the human chooses mutate in the
+  // cast dialog, aims it at their Grizzly Bears (a +1/+1 counter on it),
+  // puts it on top as it resolves, and aims its "Whenever this creature
+  // mutates" trigger at AI's Glorious Anthem. One creature: Gemrazer, 5/5 with
+  // the Bears' counter, reach and trample, two cards in it.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Gemrazer'], battlefield: [{ name: 'Grizzly Bears', counters: { '+1/+1': 1 } }, 'Forest', 'Forest', 'Forest'], library: Array(9).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Glorious Anthem'] } });
+    s = await t.raw();
+    const bearsId = s.playerBattlefield.find(c => c.name === 'Grizzly Bears').instanceId;
+    await t.act("cast('Gemrazer')");
+    await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>b.textContent.trim().startsWith('Mutate'));`, 10000, '551a: the mutate choice');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Cast it normally for .*,\s*or mutate it for/, 'the dialog offers both costs');
+    await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('Mutate')).click();`);
+    await t.progress(`p?.kind==='castCost'&&p.mode==='mutate'`, '551a: the mutate target');
+    assert.equal(await t.cdp.evaluate(`return !!document.getElementById('cost-pick-'+${JSON.stringify(bearsId)});`), true, 'the Bears is offered');
+    await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(bearsId)}).click();`);
+    await t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled)b.click();`);
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='mutateOrder'`, '551a: on top or underneath');
+    s = await t.raw();
+    assert.deepEqual(s.pendingResolutionChoice.labels, ['Put it on top', 'Put it underneath'], 'the order is asked');
+    assert.ok(s.logHistory.some(l => /PLAYER casts "Gemrazer" onto the Stack \[Mutate\]/.test(l)), 'cast for its mutate cost');
+    await t.act('resolutionChoice(0)');
+    await t.aimAt('Glorious Anthem', 'ai');
+    await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Glorious Anthem')`, '551a: the mutate trigger');
+    s = await t.raw(); t.noFallback(s);
+    const merged = s.playerBattlefield.find(c => c.instanceId === bearsId);
+    assert.deepEqual([merged.name, merged.mergedCards.map(c => c.name), merged.counters['+1/+1'], merged.mutateCount, s.playerBattlefield.filter(c => !/Forest/.test(c.name)).length],
+      ['Gemrazer', ['Gemrazer', 'Grizzly Bears'], 1, 1, 1], 'one creature: Gemrazer on top of the Bears, the counter kept');
+    assert.equal(await t.cdp.evaluate(`return document.querySelector('[data-merged]')?.dataset.merged;`), '2', 'its tile counts the two cards');
+    assert.match(await t.cdp.evaluate(`return document.querySelector('[data-merged]')?.title;`), /Mutated once: "Gemrazer" on top of "Grizzly Bears"/, 'hover names the card under it');
+    await shot('551-mutate');
+    console.log("PASS 551a: Gemrazer — the human casts it for its mutate cost from the cast dialog, aims it at their Grizzly Bears, puts it on top as it resolves and aims its mutate trigger at AI's Glorious Anthem, which is destroyed; one creature, Gemrazer with the Bears' +1/+1 counter, its tile counting two cards.");
+  }
+
+  // 551b — the human's commander, Snapdax, Apex of the Hunt, cast from the
+  // command zone for its mutate cost: the same dialog from the command-zone
+  // control, its creature picked, the order asked. It goes under the human's
+  // Craw Wurm, which keeps its 6/4 and gains double strike, and is a commander;
+  // the mutate trigger deals 4 damage to AI's Serra Angel and the human gains 4.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ commander: 'Snapdax, Apex of the Hunt', hand: [], battlefield: ['Craw Wurm', 'Plains', 'Plains', 'Swamp', 'Swamp', 'Swamp'], library: Array(9).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel'] } });
+    s = await t.raw();
+    const wurmId = s.playerBattlefield.find(c => c.name === 'Craw Wurm').instanceId, snapdaxId = s.playerCommandZone.commander.instanceId;
+    await t.cdp.evaluate(`const b=document.getElementById('commander-'+${JSON.stringify(snapdaxId)});if(!b||b.disabled)throw Error('commander control unavailable');b.click();`);
+    await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>b.textContent.trim().startsWith('Mutate'));`, 10000, '551b: the mutate choice');
+    await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('Mutate')).click();`);
+    await t.progress(`p?.kind==='castCost'&&p.mode==='mutate'`, '551b: the mutate target');
+    await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(wurmId)}).click();`);
+    await t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled)b.click();`);
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='mutateOrder'`, '551b: on top or underneath');
+    await t.act('resolutionChoice(1)');
+    await t.aimAt('Serra Angel', 'ai');
+    await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Serra Angel')`, '551b: the mutate trigger');
+    s = await t.raw(); t.noFallback(s);
+    const merged = s.playerBattlefield.find(c => c.instanceId === wurmId);
+    assert.deepEqual([merged.name, merged.mergedCards.map(c => c.name), !!merged.isCommander, s.playerCommandZone.inZone, s.playerCommandZone.taxCount, s.playerLife],
+      ['Craw Wurm', ['Craw Wurm', 'Snapdax, Apex of the Hunt'], true, false, 1, 44], 'Snapdax under the Wurm: a commander, its tax counted; 4 life gained');
+    assert.ok((merged.keywords || []).some(k => /double strike/i.test(k)), 'the Wurm has double strike');
+    console.log("PASS 551b: Snapdax, Apex of the Hunt — the human's commander, cast from the command zone for its mutate cost and put under their Craw Wurm, which stays a 6/4 with double strike and is now a commander (tax 1); its trigger deals 4 damage to AI's Serra Angel and the human gains 4 life.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

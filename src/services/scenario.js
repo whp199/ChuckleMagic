@@ -152,6 +152,7 @@ const namesIn = (spec, sides) => {
  * a rendering bug three hours later.
  */
 import { bestowCard } from '../engine/bestow';
+import { withPile } from '../engine/mutate';
 import { faceDownObject } from '../engine/faceDown';
 import { applyEarthbend } from '../engine/earthbend';
 import { imprintKey } from '../engine/imprint';
@@ -296,6 +297,9 @@ const mintCard = (data, owner, mods = {}) => {
   // EDHREC cluster 543 — an artifact that became a creature for good (its added subtypes and set stats).
   if (mods.animated) { const animated = { subtypes: Array.isArray(mods.animated.subtypes) ? mods.animated.subtypes : [], stats: Array.isArray(mods.animated.stats) ? mods.animated.stats.map(Number) : null };
     return applyEarthbend(card, 0, { returns: 0, subtypes: animated.subtypes, awaken: true, animated }); }
+  // EDHREC cluster 551 — a merged permanent: its cards, the one it began as ('@self') this object.
+  if (Array.isArray(mods.mergedCards) && mods.mergedCards.length > 1)
+    return withPile(card, mods.mergedCards.map(c => ({ ...c, owner: card.owner, instanceId: c.instanceId === '@self' ? card.instanceId : generateInstanceId(owner) })), mods.mutateCount);
   return mods.bestowed ? bestowCard(card) : card;
 };
 const FACE_DOWN_WAYS = ['morph', 'megamorph', 'disguise', 'manifest', 'cloak'];
@@ -1054,6 +1058,11 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
         mods.permanentKeywords = mods.permanentKeywords.filter(k => String(k).toLowerCase() !== 'haste');
         if (!mods.permanentKeywords.length) delete mods.permanentKeywords;
       }
+    }
+    // EDHREC cluster 551 — a merged permanent's cards, top first, and how often it mutated.
+    if (card.mergedCards?.length > 1) {
+      mods.mergedCards = card.mergedCards.map(c => ({ ...c, instanceId: c.instanceId === card.instanceId ? '@self' : c.instanceId }));
+      if (card.mutateCount) mods.mutateCount = card.mutateCount;
     }
     // EDHREC cluster 541 — a permanent with its back face up, by its front's name.
     if (card.transformFaceIndex === 1 && card.transformFront?.name && !card.isToken && !card.copyOriginal) mods.transformed = true;

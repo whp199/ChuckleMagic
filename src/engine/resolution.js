@@ -206,6 +206,7 @@ import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginLookCastResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast, beginCastTopOrBurn } from './resolutionCast';
 import { resolutionCastCandidates } from './resolutionCastPermission';
 import { awakenLandNow } from './awaken';
+import { mutateCountOf } from './mutate';
 import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
 import { soleAttachMoveSpell, handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, isOwnDrawRider, isOwnTokenRider, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
@@ -1967,6 +1968,11 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
   // EDHREC cluster 547 — the life its controller gained this turn (Sorin,
   // Ravenous Neonate's −1), read off the turn's ledger as it resolves.
   if (shape.lifeGained) return Math.max(0, Number(state.lifeGainedThisTurn?.[controller]) || 0);
+  // EDHREC cluster 551 — the times the ability's source has mutated, as it is now (engine/mutate.js).
+  if (shape.timesMutated) {
+    const source = item?.card?.originalCard || null;
+    return mutateCountOf((source && findPermanent(state, source.instanceId)?.card) || source);
+  }
   // EDHREC cluster 266 — a spell's own X (Blaze), as it was cast.
   if (shape.spellX) {
     const x = Number(item?.card?.xValue);
@@ -3699,7 +3705,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (fixedTargets.action === 'tuck') return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" puts ${named} into ${ids.length === 1 ? 'its owner\'s library' : 'their owners\' libraries'} ${['', 'on top', 'second from the top', 'third from the top', 'fourth from the top', 'fifth from the top'][fixedTargets.depth] || 'from the top'}.` },
         ...ids.flatMap(cardId => {
           const target = findPermanent(state, cardId)?.card || spellOf(cardId)?.card;
-          return target?.isCommander ? [{ type: 'LOG_MESSAGE', message: `"${target.name}" goes to the Command Zone instead of the library (CR 903.9b).` }, { type: 'MOVE_CARD', cardId, to: 'commandZone' }]
+          return target?.isCommander ? [{ type: 'LOG_MESSAGE', message: `"${target.name}" goes to the Command Zone instead of the library (CR 903.9b).` }, { type: 'MOVE_CARD', cardId, to: 'commandZone', insteadOf: 'library', position: fixedTargets.depth - 1 }]
             : [{ type: 'MOVE_CARD', cardId, to: 'library', position: fixedTargets.depth - 1, ...(spellOf(cardId) ? { controller: spellOf(cardId).controller } : {}) }];
         })]);
       const haste = (fixedTargets.keywords || []).includes('haste'), others = (fixedTargets.keywords || []).filter(k => k !== 'haste');
@@ -8813,6 +8819,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // Without it the token enchanted nothing and the CR 704.5m sweep binned it
   // in the same apply — every copied Aura under the served "Enchantment"
   // choice was lost silently.
+  // EDHREC cluster 551 — a mutating creature spell (or a copy of one, CR
+  // 707.10) merges with its target, or enters when that target is no longer
+  // legal: the applier's disposal (mutations.js, engine/mutate.js).
+  if (card.mutating && isPermanentCard(card) && !card.isTrigger && !card.isAbility)
+    return { handled: true, state: applyMutations(popStack(state), [], controller, { ...ctx, resolvingCard: card, entryCastFrom: item.castFrom ?? null }) };
   if (card.isCopy && isPermanentCard(card) && !card.isTrigger && !card.isAbility) {
     const popped = popStack(state);
     const toEnter = attachAuraOnResolve(card, item, popped);
@@ -8954,6 +8965,8 @@ export const resolveWithFallback = (rawState, item, ctx = {}) => {
     }
     return { ...popped, logHistory: [...popped.logHistory, ...logs] };
   }
+  // EDHREC cluster 551 — a mutating creature spell, through the applier's disposal.
+  if (isPermanentCard(card) && card.mutating) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card, entryCastFrom: item.castFrom ?? null });
   // 0.8.4 S16 — a COPY reaches no pile: the applier's fallback drops an
   // instant or sorcery copy and mints a permanent copy as a token.
   if (card.isCopy) {

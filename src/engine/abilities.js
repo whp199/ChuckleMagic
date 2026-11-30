@@ -188,6 +188,7 @@ import { isProwlLine, isFreerunningLine } from './prowl';
 import { isSurgeLine, isSpectacleLine } from './surge';
 import { isTributeLine } from './tribute';
 import { isAwakenLine } from './awaken';
+import { isMutateLine, mergedPile, mutateCountOf, componentAbilityKey } from './mutate';
 import { isMtmteLine } from './convert';
 import { graveyardPermissionsFor, graveyardLandPermission, graveyardPermissionOf, graveyardEmblemClause } from './graveyardPermissions';
 import { PERMANENT_PILES_RE, RETURN_SHUFFLE_RE, permanentPilesShape, returnShuffleShape } from './permanentPilesShape';
@@ -448,6 +449,8 @@ export const parseXDescriptor = (definition) => {
   // this spell was kicked" (multikicker's payments, or the kickers paid of
   // "Kicker {A} and/or {B}"; engine/kicker.js).
   if (/^(?:the number of times|times?) (?:it|this spell|this creature) was kicked$/i.test(t)) return { kind: 'timesKicked' };
+  // EDHREC cluster 551 — "the number of times this creature has mutated" (engine/mutate.js).
+  if (/^the number of times (?:it|this creature) has mutated$/i.test(t)) return { kind: 'timesMutated' };
   // EDHREC cluster 216 — "the number of experience counters you have" (Toph,
   // Earthbending Master): a player counter the controller has.
   const ownPlayerCounters = t.match(/^the number of (experience|energy|poison|rad|ticket) counters you have$/i);
@@ -830,6 +833,9 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // the count a permanent keeps from its cast entry (`kickCount`). Not cast: 0.
     case 'timesKicked':
       return Math.max(0, Number(sourceCard?.kickCount) || 0) || kickCountOf(sourceCard);
+    // EDHREC cluster 551 — the merges onto the source permanent, as it is now.
+    case 'timesMutated':
+      return mutateCountOf((state && sourceCard && findPermanent(state, sourceCard.instanceId)?.card) || sourceCard);
     // 0.7.19 — every zone count, through the one evaluator statics.js's CDA
     // stamp also calls. `subjectSide` is the player the ATOM addresses, which
     // only the emitter knows ("for each card in THEIR graveyard"); without one
@@ -3889,6 +3895,12 @@ const EFFECT_TEMPLATES = [
     re: /^return target (creature|permanent|artifact|enchantment) card with mana value (\d+) or less from your graveyard to your hand\.?$/i,
     build: (m) => ({ kind: 'regrowth', filter: m[1].toLowerCase(), maxManaValue: Number(m[2]) })
   },
+  // EDHREC cluster 551 — "… creature card with mutate …" (Otrimi, the
+  // Ever-Playful): a card that prints mutate (engine/mutate.js).
+  {
+    re: /^return target creature card with mutate from your graveyard to your hand\.?$/i,
+    build: () => ({ kind: 'regrowth', filter: 'creature', withMutate: true })
+  },
   {
     // EDHREC cluster 294 — "… to the battlefield tapped" (The Restoration of Eiganjo).
     // EDHREC cluster 326 — and "up to one target …" (Moseo, Vein's New Dean).
@@ -4618,6 +4630,9 @@ const EFFECT_TEMPLATES = [
           const xFrom = parseXDescriptor(xDefinition);
           if (xFrom) atom.xFrom = xFrom;
         }
+        // EDHREC cluster 551 — "where X is the number of times this creature
+        // has mutated" (Porcuparrot): the any-target rung reads the count.
+        if (atom.amount === 'X' && /^any target$/i.test(target) && parseXDescriptor(xDefinition)?.kind === 'timesMutated') atom.xFrom = { kind: 'timesMutated' };
       }
       return atom;
     }
@@ -6675,9 +6690,10 @@ const EFFECT_TEMPLATES = [
   // Swamp you control" (Mutilate: the printed pair per unit, a zero half
   // fixed), "Each non-Vampire creature gets -X/-X …, where X is …" (Olivia's
   // Wrath). The count is read as the effect applies — before the pump.
+  // EDHREC cluster 551 — and "Other creatures you control …" (Huntmaster Liger).
   {
-    re: /^creatures you control get \+X\/\+X until end of turn, where X is (.+?)\.?$/i,
-    build: m => { const xFrom = parseXDescriptor(m[1]); return xFrom ? { kind: 'massPump', filter: null, power: 'X', toughness: 'X', xFrom } : { kind: 'unparsed' }; }
+    re: /^(other )?creatures you control get \+X\/\+X until end of turn, where X is (.+?)\.?$/i,
+    build: m => { const xFrom = parseXDescriptor(m[2]); return xFrom ? { kind: 'massPump', filter: m[1] ? 'other' : null, power: 'X', toughness: 'X', xFrom } : { kind: 'unparsed' }; }
   },
   // EDHREC cluster 383 — Jazal Goldmane: "Attacking creatures you control get
   // +X/+X until end of turn, where X is the number of attacking creatures."
@@ -15708,6 +15724,8 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   if(isSurgeLine(clause))return {...base,kind:'property',property:'surge',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 258 — "Awaken N—{cost}": a way to cast, with its land (engine/awaken.js).
   if(isAwakenLine(clause))return {...base,kind:'property',property:'awaken',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 551 — "Mutate {cost}": a way to cast, with its creature (engine/mutate.js).
+  if(isMutateLine(clause))return {...base,kind:'property',property:'mutate',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 260 — the Transformers' "More Than Meets the Eye {cost}"
   // (a way to cast the converted face) and "Living metal" (statics.js).
   if(isMtmteLine(clause))return {...base,kind:'property',property:'moreThanMeetsTheEye',costs:[],effects:[],confidence:'exact'};
@@ -16287,6 +16305,9 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     // (High Fae Negotiator), read off the entering object's cast stamp.
     const bargainEntry = /^when (.+?) enters(?: the battlefield)?$/i.exec(split?.trigger || '');
     const bargainedIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if it was bargained,\s*(.+)$/i) : null;
+    // EDHREC cluster 551 — "Whenever you cast a creature spell, if it has
+    // mutate, …" (Pollywog Symbiote): the cast card prints mutate.
+    const mutateIf = /^whenever you cast a creature spell$/i.test(split?.trigger || '') ? effectText.match(/^if it has mutate,\s*(.+)$/i) : null;
     // EDHREC cluster 332 — "When this artifact enters, if it was kicked, …"
     // (Skyclave Relic, Nullpriest of Oblivion): the kick on the entering object.
     // EDHREC cluster 537 — and "if it was kicked with its {R} kicker"
@@ -16351,7 +16372,7 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       ? (m => m && namesCard(m[1], card) && Number.isFinite(toCount(m[2])) ? m : null)(effectText.match(/^if (.+?) and at least (\w+) other creatures attacked this combat,\s*(.+)$/i)) : null;
     let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
       : batchGraveyardCopy ? [{ kind: 'tokenCopyOfBatchEntrant', fromGraveyard: true, raw: batchGraveyardCopy[1] }, ...(batchGraveyardCopy[2] ? parseEffectAtoms(batchGraveyardCopy[2].trim()) : [])]
-      : parseEffectAtoms(attackedWithIf ? attackedWithIf[3] : graveyardEntryIf ? graveyardEntryIf[1] : attackingIf ? attackingIf[1] : batchGraveyardIf ? batchGraveyardIf[1] : bargainedIf ? bargainedIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : fromHandIf ? fromHandIf[1] : tappedIf ? tappedIf[3].replace(/\b(on|from) it\b/gi, '$1 this creature') : typedHitIf ? typedHitIf[2] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
+      : parseEffectAtoms(attackedWithIf ? attackedWithIf[3] : graveyardEntryIf ? graveyardEntryIf[1] : attackingIf ? attackingIf[1] : batchGraveyardIf ? batchGraveyardIf[1] : bargainedIf ? bargainedIf[1] : mutateIf ? mutateIf[1] : kickedIf ? kickedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : fromHandIf ? fromHandIf[1] : tappedIf ? tappedIf[3].replace(/\b(on|from) it\b/gi, '$1 this creature') : typedHitIf ? typedHitIf[2] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : treasureSpent ? treasureSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : manaAtLeast ? manaAtLeast[2] : effectText);
     // EDHREC cluster 252 — "Whenever this creature becomes blocked by a
@@ -16637,6 +16658,7 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       ...(noneAtYou ? { interveningIf: { kind: 'attackersAtYou', max: 0 } } : {}),
       ...(subjectIf ? { interveningIf: subjectIf } : {}),
       ...(bargainedIf ? { interveningIf: { kind: 'subjectBargained' } } : {}),
+      ...(mutateIf ? { interveningIf: { kind: 'subjectHasMutate' } } : {}),
       ...(kickedIf ? { interveningIf: kickedIfKind } : {}),
       ...(notSuspected ? { interveningIf: { kind: 'selfNotSuspected' } } : {}),
       ...(renownedIf ? { interveningIf: { kind: 'sourceRenowned' } } : {}),
@@ -18042,8 +18064,22 @@ export const LURE_CLAUSE = /^all creatures able to block (?:this creature|~|ench
 const withImprintReaders = abilities => abilities.some(a => (a.effects || []).some(e => e.kind === 'imprintFromHand')) ? abilities
   : abilities.map(a => (a.effects || []).some(e => e.kind === 'returnImprinted')
     ? { ...a, effects: a.effects.map(e => e.kind === 'returnImprinted' ? { kind: 'unparsed', raw: e.raw } : e), confidence: 'unparsed' } : a);
+// EDHREC cluster 551 — a merged permanent has every component's abilities
+// (CR 725.2a), each component compiled as the permanent under its own name
+// (engine/mutate.js). The card it began as keeps its abilities' ids; every
+// other card's are keyed by that card, so a card merged on top later renames
+// none of them (an activation limit, an exhausted ability).
+const compileMergedOrPrinted = card => {
+  const pile = mergedPile(card);
+  if (!pile) return compilePrintedAbilities(card);
+  return pile.flatMap(c => {
+    const key = componentAbilityKey(card, c);
+    return compilePrintedAbilities({ ...card, name: c.name, rulesText: c.rulesText || '', keywords: c.keywords || [] })
+      .map(a => key ? { ...a, id: String(a.id).replace('#', `#${key}`) } : a);
+  });
+};
 export const compileAbilities = (card, statics) => [
-  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : withImprintReaders(compilePrintedAbilities(card)).map(a => withReadHoldTap(withOwnBoundName(withOwnRansomOnly(a, card), card)))),
+  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : withImprintReaders(compileMergedOrPrinted(card)).map(a => withReadHoldTap(withOwnBoundName(withOwnRansomOnly(a, card), card)))),
   ...activeBorrowedAbilities(card, statics),
   ...(statics?.get(card?.instanceId)?.equipGrants||[]).flatMap(grant=>
     compilePrintedAbilities({...card,rulesText:`Equip ${grant.cost}`,keywords:[]}).filter(a=>a.keyword==='equip')
@@ -21625,6 +21661,8 @@ export const soleAnyTargetDamage = (ability) => {
   // with the type the target may not be and the subject dealing it.
   // EDHREC cluster 158 — "damage equal to that spell's mana value" (Kaervek).
   if (atom.amount === 'X' && atom.xFrom?.kind === 'subjectMv') return withRiders({ subjectMv: true });
+  // EDHREC cluster 551 — the times its source has mutated (Porcuparrot).
+  if (atom.amount === 'X' && atom.xFrom?.kind === 'timesMutated') return withRiders({ timesMutated: true });
   // EDHREC cluster 547 — the life its controller gained this turn (Sorin, Ravenous Neonate).
   if (atom.amount === 'X' && atom.xFrom?.kind === 'lifeGainedThisTurn' && atom.xFrom.of === 'you') return withRiders({ lifeGained: true });
   // EDHREC cluster 266 — a spell's own X (Blaze): read off the cast.

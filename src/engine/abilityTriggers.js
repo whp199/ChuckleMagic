@@ -1,3 +1,4 @@
+import { hasMutate } from './mutate';
 import {dealtDamageThisTurn} from './damageLedger';
 import { hiddenCardsOf } from './hideaway';
 import {soulbondConditionHolds} from './soulbondShape';
@@ -131,6 +132,9 @@ const EVENT_PATTERNS = [
   [/^when this card becomes plotted$/i,'plotted'],
   // EDHREC cluster 215 — "When this creature becomes monstrous".
   [/\bbecomes monstrous\b/i,'becameMonstrous'],
+  // EDHREC cluster 551 — "Whenever this creature mutates" and "Whenever a
+  // creature you control mutates" (engine/mutate.js).
+  [/^whenever (?:this creature|a creature you control) mutates$/i,'mutated'],
   // EDHREC cluster 534 — "Whenever this creature transforms into Ravager of
   // the Fells", and "Whenever day becomes night or night becomes day".
   [/^when(?:ever)? this creature transforms into .+$/i,'transformed'],
@@ -804,6 +808,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   if(ability.interveningIf.kind==='tributeNotPaid')return !(ctx.subject||ctx.sourceCard)?.tributePaid;
   // EDHREC cluster 227 — "if it was bargained": the entering object's cast stamp.
   if(ability.interveningIf.kind==='subjectBargained')return !!(ctx.subject||ctx.sourceCard)?.bargained;
+  // EDHREC cluster 551 — "if it has mutate": the cast card prints it (engine/mutate.js).
+  if(ability.interveningIf.kind==='subjectHasMutate')return !!ctx.subject&&hasMutate(ctx.subject);
   if(ability.interveningIf.kind==='subjectNotCastFromHand'){const s=ctx.subject;return !!s&&!(s.wasCast&&(s.castFromZone??'hand')==='hand');}
   // EDHREC cluster 300 — Preston, the Vanisher: the entering creature wasn't cast.
   if(ability.interveningIf.kind==='subjectNotCast'){const s=ctx.subject;return !!s&&!s.wasCast;}
@@ -993,6 +999,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (eventType === 'exerted') return !!subject && subjectController === controller;
   // EDHREC cluster 538 — "Whenever this creature enlists a creature": its own enlist only.
   if (eventType === 'enlisted') return !!subject && card?.instanceId === subject.instanceId;
+  // EDHREC cluster 551 — the merged permanent's own mutating, or (Essence
+  // Symbiote) a creature its controller controls.
+  if (eventType === 'mutated') return !!subject && (/^whenever a creature you control mutates$/i.test(ability.trigger || '')
+    ? subjectController === controller : subject.instanceId === card.instanceId);
   // EDHREC cluster 252 — "When this creature becomes renowned" / "a creature you control".
   if (eventType === 'becameRenowned') return !!subject && (/^whenever a creature you control/i.test(ability.trigger || '')
     ? subjectController === controller : subject.instanceId === card.instanceId);

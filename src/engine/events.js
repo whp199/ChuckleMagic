@@ -81,6 +81,7 @@ import {equippedAbilityCopyOf,activationCopyOf,hasDemonstrate,hasOpposingEntryCo
 import { turnOrdinal } from './phases';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
+import { settleMergedPiles, mergedCardIds } from './mutate';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
 import { compiledTriggerMutations, inlineRefused, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds , combatBatchQualifierHolds, LEGENDARY_CAST_RE, diedOfExcludedType } from './abilityTriggers';
@@ -376,6 +377,10 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
         infect:hasKeywordWithStatics(card,'infect',map),wither:hasKeywordWithStatics(card,'wither',map)},
       lastKnownChangeling: hasKeywordWithStatics(card, 'changeling', map) };
   }
+  // EDHREC cluster 551 — a merged permanent is its cards in the zone it went
+  // to, each on its own, before anything below reads the card it began as
+  // (CR 725.3, engine/mutate.js) — whichever path filed it.
+  if (card?.mergedCards) state = settleMergedPiles(state, card.instanceId);
   // EDHREC cluster 450 — revolt (Fatal Push): a permanent left the
   // battlefield under this seat's control this turn.
   if (controller && !state.permanentLeftThisTurn?.[controller])
@@ -462,9 +467,11 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   // EDHREC cluster 258 — not an awakened land's (it has no return).
   if((returnListener||(Number(card.earthbentOf?.returns??1)||0)>0&&!!card.earthbentOf)&&!leftGame&&['graveyard','exile'].includes(destination)){
     const owner=ownerOf(card,controller),key=zoneKey(owner,destination==='graveyard'?'Graveyard':'Exile');
-    const target=!card.isToken&&(updated[key]||[]).find(c=>c.instanceId===card.instanceId);
-    const marker=target?{id:generateInstanceId('departure_return'),zoneKey:key}:null;
-    if(target)updated={...updated,[key]:updated[key].map(c=>c===target?{...c,departureReturn:marker}:c)};
+    // EDHREC cluster 551 — "return it" finds every card a merged permanent was (engine/mutate.js).
+    const returnIds=new Set(mergedCardIds(card));
+    const targets=card.isToken?[]:(updated[key]||[]).filter(c=>returnIds.has(c.instanceId));
+    const marker=targets.length?{id:generateInstanceId('departure_return'),zoneKey:key}:null;
+    if(marker)updated={...updated,[key]:updated[key].map(c=>targets.includes(c)?{...c,departureReturn:marker}:c)};
     departurePayload={...departurePayload,departureReturn:{owner,zoneKey:key,cardId:card.instanceId,objectId:marker?.id||null}};
   }
   const previousStack=updated.stack||[];
@@ -2134,6 +2141,19 @@ export const EVENT_CATALOG = {
     idSuffix: '_renowned_trigger', stackName: card => `${card.name} Renowned Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] "${event.subject?.name}" becomes renowned — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
+  // EDHREC cluster 551 — "Whenever this creature mutates": the merged
+  // permanent (every component's trigger, CR 702.140d), and "Whenever a
+  // creature you control mutates" (Essence Symbiote) on its controller's side.
+  mutated: {
+    mode: 'observed', forceStack: true, checkSubject: true,
+    selfMatches: (card, event, state) => !!event && matchTriggeredAbilities(card, 'mutated', { controller: event.controller, subjectController: event.controller, subject: event.subject || card, state, ...event.payload }).length > 0,
+    observes: (card, side, event, state) => !!event &&
+      matchTriggeredAbilities(card, 'mutated', { controller: side, subjectController: event.controller, subject: event.subject, state, ...event.payload }).length > 0,
+    patterns: [/\bwhenever (?:this creature|a creature you control) mutates\b/i],
+    idSuffix: '_mutate_trigger', stackName: card => `${card.name} Mutate Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" mutates — ${names.join(', ')} trigger(s) go on the Stack.`
   },
   becameMonstrous: {
     mode: 'observed', forceStack: true, checkSubject: true,

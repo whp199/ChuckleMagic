@@ -51,6 +51,7 @@ import { emergeOf, emergeCandidates } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { awakenCostOf, awakenLandCandidates } from '../engine/awaken';
+import { mutateCostOf, mutateHosts } from '../engine/mutate';
 import { mtmteAvailable, convertedFaceOf } from '../engine/convert';
 import { graveyardLandPermission } from '../engine/graveyardPermissions';
 import {
@@ -526,6 +527,16 @@ export const validateAiAction = (state, action) => {
         if (!lands.length || (action.awakenTargetId && !lands.some(c => c.instanceId === action.awakenTargetId)))
           return { ok: false, reason: `CAST_SPELL: awaken needs "awakenTargetId", a land you control: ${JSON.stringify(lands.map(c => c.instanceId))}.`, action };
         card = { ...card, awakened: true };
+      }
+      // EDHREC cluster 551 — mutate: its cost, and a non-Human creature you own to target.
+      if (action.mutated) {
+        if (!mutateCostOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no mutate cost.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || action.surged || action.spectacled || action.awakened || action.castConverted)
+          return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        const hosts = mutateHosts(state, card, 'ai').map(h => h.card.instanceId);
+        if (!hosts.length || (action.mutateTargetId && !hosts.includes(action.mutateTargetId)))
+          return { ok: false, reason: `CAST_SPELL: mutate needs "mutateTargetId", a non-Human creature you own: ${JSON.stringify(hosts)}.`, action };
+        card = { ...card, mutating: true };
       }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);
@@ -1655,6 +1666,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   ATTACH_TO_TARGET   EDHREC cluster 263: Codsworth's and Brass Squire's attachment, emitted by the compiled ability with its two targets.
       //   GRANT_GRAVEYARD_PERMISSION EDHREC cluster 261: Chainer's turn permission, emitted by its compiled ability; a model minting it would cast from its graveyard for free.
       //   AWAKEN             EDHREC cluster 258: awaken's stamp, emitted as an awakened spell finishes resolving; a model minting it would animate lands for free.
+      //   MUTATE_MERGE       EDHREC cluster 551: a mutating spell's merge, emitted as it resolves (engine/mutate.js); a model minting it would merge any card onto any creature.
       //   ANIMATE_ARTIFACT   EDHREC cluster 543: an artifact made a creature for good (Tezzeret's Robot and 4/4), emitted by the compiled ability with its target; a model minting it would animate artifacts for free.
       //   GRANT_LOYALTY_ACTIVATIONS EDHREC cluster 543: The Chain Veil's extra loyalty activation, emitted by its compiled ability; a model minting it would activate its planeswalkers without limit.
       //   PUT_ALL_COMMANDERS EDHREC cluster 543: Tevesh Szat's −10, emitted by its compiled ability; a model minting it would take every commander from the command zones.

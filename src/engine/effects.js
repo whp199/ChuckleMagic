@@ -9,6 +9,7 @@
 // sends unmoved non-permanents to the graveyard, so entries only emit what the
 // spell DOES. Entries with `targetSpec` use the cast-time click-to-target flow.
 
+import { mergedCardIds } from './mutate';
 import { getStats } from '../services/rules';
 import { draftMemoryClause } from './deckLines';
 import { effectiveStats, computeStatics } from './statics';
@@ -1186,7 +1187,9 @@ export const EFFECT_REGISTRY = [
         return {
           mutations: [
             { type: 'LOG_MESSAGE', message: `"${item.card.name}": "${target.name}" goes to the Command Zone instead of the library (CR 903.9b).` },
-            { type: 'MOVE_CARD', cardId: targetId, to: 'commandZone' },
+            // EDHREC cluster 551 — a merged commander's other cards are shuffled in (engine/mutate.js).
+            { type: 'MOVE_CARD', cardId: targetId, to: 'commandZone', insteadOf: 'library' },
+            ...(target.mergedCards ? [{ type: 'SHUFFLE_LIBRARY', controller: ownerSide }] : []),
             { type: 'REVEAL_TOP_ROUTE', controller: ownerSide, match: 'permanent', matchTo: 'battlefield', otherTo: 'top' }
           ]
         };
@@ -1610,7 +1613,8 @@ export const EFFECT_REGISTRY = [
         mutations: [
           { type: 'LOG_MESSAGE', message: `"${source.name}" blinks "${target.name}" — it leaves and returns.` },
           { type: 'MOVE_CARD', cardId: targetId, to: 'exile', controller: owner },
-          { type: 'MOVE_CARD', cardId: targetId, to: 'battlefield', controller: owner, summoningSickness: true },
+          // EDHREC cluster 551 — a merged permanent returns as each of its cards (engine/mutate.js).
+          ...mergedCardIds(target).map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'battlefield', controller: owner, summoningSickness: true })),
           ...(firstEndStep
             ? [{ type: 'ADD_END_STEP' }]
             : [{ type: 'LOG_MESSAGE', message: `"${source.name}": not the first end step of the turn — no additional end step.` }])
@@ -1672,7 +1676,9 @@ export const EFFECT_REGISTRY = [
           { type: 'MOVE_CARD', cardId: targetId, to: 'exile', controller: owner },
           // Returning through MOVE_CARD re-runs enterBattlefield, so the
           // creature's ETB trigger fires again — the point of blinking.
-          { type: 'MOVE_CARD', cardId: targetId, to: 'battlefield', controller: owner, summoningSickness: true }
+          // EDHREC cluster 551 — a merged permanent returns as each of its
+          // cards, permanents of their own (engine/mutate.js).
+          ...mergedCardIds(target).map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'battlefield', controller: owner, summoningSickness: true }))
         ]
       };
     }

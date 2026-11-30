@@ -14,6 +14,7 @@ import { minBlockersOf, blocksOnlyFlyingOf, aloneRestrictionsOf } from '../engin
 import { protectiveDivision } from '../engine/banding';
 import { toxicTotal } from '../engine/toxic';
 import { creatureTypeNames } from '../engine/creatureTypeEffects';
+import { commanderCardOf } from '../engine/mutate';
 
 /**
  * Resolves combat for one attacking side.
@@ -881,7 +882,9 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
       creditLifelink(attacker, amount, true);
     }
     if (attacker.isCommander) {
-      commanderDamage.push({ instanceId: attacker.instanceId, name: attacker.name, amount });
+      // EDHREC cluster 551 — a merged permanent's damage is its commander card's (engine/mutate.js).
+      const commander = commanderCardOf(attacker);
+      commanderDamage.push({ instanceId: commander.instanceId, name: commander.name, amount });
     }
     return amount;
   };

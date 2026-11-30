@@ -1,3 +1,4 @@
+import { hasMutate } from './mutate';
 import {evaluateCondition,toMutations} from './abilities';
 import {effectiveStats} from './statics';
 import {opponentsOf} from './seats';
@@ -45,7 +46,8 @@ export const graveyardReturnShape=ability=>{
  // Preserve the distinction between a targeted return and choosing a card
  // during resolution (for example, "a creature card").
  // EDHREC cluster 294 — and "another target …", never the source's own card.
- if(atom.kind==='regrowth'&&/^return (?:another )?target (?:artifact|creature|enchantment|permanent) card (?:with mana value \d+ or less )?from your graveyard to your hand\.?$/i.test(atom.raw||''))
+ // EDHREC cluster 551 — and "with mutate" (Otrimi).
+ if(atom.kind==='regrowth'&&/^return (?:another )?target (?:artifact|creature|enchantment|permanent) card (?:with mana value \d+ or less |with mutate )?from your graveyard to your hand\.?$/i.test(atom.raw||''))
   return {...atom,destination:'hand',...(atom.another?{another:true,source:ability.source??null}:{})};
  return null;
 };
@@ -58,7 +60,7 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
  const shape=graveyardReturnShape(ability);
  if(!shape)return null;
  // EDHREC cluster 326 — a subtype narrows the card, or spares one (Heliod's God).
- const words=`${shape.subtypes?shape.subtypes.join(', ')+' ':''}${shape.filter==='card'?'':shape.filter+' '}card`;
+ const words=`${shape.subtypes?shape.subtypes.join(', ')+' ':''}${shape.filter==='card'?'':shape.filter+' '}card${shape.withMutate?' with mutate':''}`;
  const subtypeOf=card=>String(card?.typeLine||'').split(/\s+[—-]\s+/)[1]||'';
  // EDHREC cluster 538 — a changeling card is every creature type in every zone (CR 702.73a).
  const changeling=card=>/\b(?:creature|kindred)\b/i.test(card?.typeLine||'')&&(/(?:^|\n)changeling\b/i.test(card?.rulesText||'')||(card?.keywords||[]).some(k=>/^changeling$/i.test(k)));
@@ -86,6 +88,7 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
    const value=spellManaValue({...card,xValue:0});
    if(shape.another&&card?.instanceId&&card.instanceId===shape.source)return false;
    if(shape.subtypes&&!named(shape.subtypes,card)||shape.exceptSubtype&&named([shape.exceptSubtype],card))return false;
+   if(shape.withMutate&&!hasMutate(card))return false;
    return (shape.filter==='card'||type.test(card?.typeLine||''))&&(shape.lesser?value<cap:value<=cap);
   }};
 };

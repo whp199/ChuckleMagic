@@ -3,6 +3,7 @@ import {KEYWORD_COUNTERS} from './counterKeywords';
 import {entryRiotCount,entryChoiceOf,humanEntryChoice} from './riot';
 import {printedTribute,tributeChoiceOf,tributeChoices,tributePays} from './tribute';
 import {awakenOf,awakenLandNow} from './awaken';
+import {mergeOnto,mutateHostNow,mutateOnTop,splitMerged,mergedSplitNote,mergedCardIds,mutateTokenOf} from './mutate';
 import {printedCipher,cipherHostCandidates,bestCipherHost,encodeOn} from './cipher';
 import {permissionTurn} from './graveyardPermissions';
 import {riotChoices,riotAnswerCount,printedUnleash,UNLEASH_CHOICES} from './riotShape';
@@ -2863,10 +2864,15 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // (a Saga's chapter I) are ordered and announced together after.
           const deferred={...ctx,resolvingCard:null,deferStateBasedActions:true,deferTriggerAnnouncement:true,forceStackTriggers:true};
           const before=updated.stack||[];
+          // EDHREC cluster 551 — a merged permanent is exiled as its cards,
+          // and "return that card" finds each: they return as permanents of
+          // their own (CR 725.3, engine/mutate.js).
+          const returning=mergedCardIds(hit.card);
           let next=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'MOVE_CARD',cardId:mut.cardId,to:'exile'}],controller,deferred);
-          const landed=seatsOf(next).some(seat=>(next[zoneKey(seat,'Exile')]||[]).some(c=>c.instanceId===mut.cardId));
-          if(landed)next=applyMutations(next,[{type:'MOVE_CARD',cardId:mut.cardId,to:'battlefield',transformed:!!mut.transformed,
-            ...(mut.controller?{controller:mut.controller}:{})}],controller,deferred);
+          const exiled=new Set(seatsOf(next).flatMap(seat=>(next[zoneKey(seat,'Exile')]||[]).map(c=>c.instanceId)));
+          const landed=returning.some(id=>exiled.has(id));
+          if(landed)next=applyMutations(next,returning.filter(id=>exiled.has(id)).map(id=>({type:'MOVE_CARD',cardId:id,to:'battlefield',transformed:!!mut.transformed&&id===mut.cardId,
+            ...(mut.controller?{controller:mut.controller}:{})})),controller,deferred);
           // EDHREC cluster 547 — "If you do, …" (Liliana, Heretical Healer's
           // Zombie): only once the card is back on the battlefield.
           if(mut.then?.length&&landed&&findPermanent(next,mut.cardId))next=applyMutations(next,mut.then,controller,deferred);
@@ -3135,8 +3141,28 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // instead; the zone holds its own commander instance, so the
             // battlefield copy simply leaves and the flag flips.
             const czKey = zoneKey(destController, 'CommandZone');
-            updated[czKey] = updateCommander(updated[czKey],foundCard,{inZone:true});
-            logs.push(`Commander "${foundCard.name}" returns to ${labelFor(destController)}'s Command Zone.`);
+            // EDHREC cluster 551 — a merged permanent's commander card alone
+            // goes home (CR 725.3); its other cards go where the effect sent
+            // the permanent (`insteadOf`, the zone the command zone replaced).
+            if (fromZone?.zone === 'Battlefield' && foundCard.mergedCards) {
+              const elsewhere = ['library', 'hand', 'exile'].includes(mut.insteadOf) ? mut.insteadOf : 'graveyard';
+              for (const piece of splitMerged(foundCard)) {
+                const owner = ownerOf(piece, destController);
+                if (piece.isCommander) {
+                  const ownCz = zoneKey(owner, 'CommandZone');
+                  updated[ownCz] = updateCommander(updated[ownCz], piece, { inZone: true });
+                  logs.push(`Commander "${piece.name}" returns to ${labelFor(owner)}'s Command Zone.`);
+                  continue;
+                }
+                const key = zoneKey(owner, elsewhere[0].toUpperCase() + elsewhere.slice(1)), pile = updated[key] || [];
+                const at = elsewhere !== 'library' ? pile.length : Number.isFinite(position) ? Math.max(0, Math.min(Math.floor(position), pile.length)) : 0;
+                updated[key] = [...pile.slice(0, at), piece, ...pile.slice(at)];
+                logs.push(elsewhere === 'library' ? `[Mutate] A card of "${foundCard.name}" is put into ${labelFor(owner)}'s library.` : `[Mutate] "${piece.name}", a card of "${foundCard.name}", moves to ${labelFor(owner)}'s ${elsewhere}.`);
+              }
+            } else {
+              updated[czKey] = updateCommander(updated[czKey],foundCard,{inZone:true});
+              logs.push(`Commander "${foundCard.name}" returns to ${labelFor(destController)}'s Command Zone.`);
+            }
           } else if (to === 'battlefield') {
             const currentLogs = logs.splice(0, logs.length); // hand logs to enterBattlefield chain
             const enteredFrom = fromZone ? { zone: fromZone.zone, seat: fromZone.seat, cardId: foundCard.instanceId } : { zone: 'Stack', seat: null, cardId: foundCard.instanceId };
@@ -3200,6 +3226,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // EDHREC cluster 532 — "exile it … with a stash counter on it"
               // (Tinybones, Bauble Burglar): the counters it is exiled with.
               const placedCard = to === 'exile' && mut.exileCounters ? { ...linkedPlaced, counters: { ...mut.exileCounters } } : linkedPlaced;
+              // EDHREC cluster 551 — a merged permanent is its cards in the new
+              // zone at once, each on its own (CR 725.3, engine/mutate.js).
+              const placedCards = fromZone?.zone === 'Battlefield' && placedCard.mergedCards ? splitMerged(placedCard) : [placedCard];
+              const splitLine = mergedSplitNote(placedCard, placedCards, to);
               // 0.7.19 — a NUMERIC position is a depth: "just beneath the top N
               // cards of that library" (Underdark Rift). Read here rather than
               // in a second mover so the tuck inherits everything this case
@@ -3209,24 +3239,25 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               if (to === 'library' && Number.isFinite(position)) {
                 const lib = updated[destKey] || [];
                 const at = Math.max(0, Math.min(Math.floor(position), lib.length));
-                updated[destKey] = [...lib.slice(0, at), placedCard, ...lib.slice(at)];
+                updated[destKey] = [...lib.slice(0, at), ...placedCards, ...lib.slice(at)];
                 logs.push(`"${foundCard.name}" is put into ${labelFor(destController)}'s library beneath the top ${at} card(s).`);
               } else if (to === 'library' && position !== 'bottom') {
-                updated[destKey] = [placedCard, ...(updated[destKey] || [])];
+                updated[destKey] = [...placedCards, ...(updated[destKey] || [])];
                 // EDHREC cluster 464 — a hidden card put back (Brainstorm's,
                 // Brainstone's) is not named: the log feeds every seat.
                 logs.push(mut.unrevealed ? `A card moves to top of ${labelFor(destController)}'s library.` : `"${foundCard.name}" moves to top of ${labelFor(destController)}'s library.`);
               } else if (to === 'library') {
-                updated[destKey] = [...(updated[destKey] || []), placedCard];
+                updated[destKey] = [...(updated[destKey] || []), ...placedCards];
                 logs.push(mut.unrevealed ? `A card moves to bottom of ${labelFor(destController)}'s library.` : `"${foundCard.name}" moves to bottom of ${labelFor(destController)}'s library.`);
               } else {
-                updated[destKey] = [...(updated[destKey] || []), placedCard];
+                updated[destKey] = [...(updated[destKey] || []), ...placedCards];
                 logs.push(mut.unrevealed&&fromZone?.zone==='Library'&&to==='hand'
                   ?`${labelFor(destController)} puts a searched card into their hand.`
                   :mut.unrevealed&&fromZone?.zone==='Exile'&&to==='hand'
                     ?`${labelFor(destController)} puts a face-down exiled card into their hand.`
                   :`"${foundCard.name}" moves to ${labelFor(destController)}'s ${to}.`);
               }
+              if (splitLine) logs.push(splitLine);
             }
           }
 
@@ -4909,6 +4940,22 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           updated = applyMutations({ ...updated, logHistory: logs.splice(0) },
             chosen.map(c => ({ type: 'TRANSFORM', cardId: c.instanceId, enteredAt: c.enteredAt ?? null, count: c.transformCount || 0 })), seat, { ...ctx, resolvingCard: null });
           logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
+        // EDHREC cluster 551 — a mutating creature spell merges with its
+        // creature, on top or underneath (CR 702.140c, engine/mutate.js): the
+        // same permanent, mutated once more, and its "whenever this creature
+        // mutates" triggers (702.140d).
+        case 'MUTATE_MERGE': {
+          const hit = findPermanent(updated, mut.hostId);
+          if (!hit || !mut.card) break;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          const merged = mergeOnto(hit.card, mut.card, !!mut.onTop);
+          updated[key] = updated[key].map(c => c.instanceId === mut.hostId ? merged : c);
+          logs.push(`[Mutate] "${mut.card.name}" merges with "${hit.card.name}", ${mut.onTop ? 'on top' : 'underneath'} — "${merged.name}" is ${merged.mergedCards.length} cards and has mutated ${merged.mutateCount === 1 ? 'once' : `${merged.mutateCount} times`}.`);
+          const fired = emitEvent({ ...updated, logHistory: logs.splice(0) }, { type: 'mutated', controller: hit.seat,
+            subject: merged, payload: { mutatedCardId: mut.card.instanceId } }, { ...ctx, deferTriggerAnnouncement: false });
+          logs.push(...fired.state.logHistory); updated = { ...fired.state, logHistory: [] };
           break;
         }
         // EDHREC cluster 215 — the monstrous designation (CR 701.37b) and its trigger.
@@ -8871,9 +8918,17 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
     // 2D — a copy whose controller left the game mid-resolution ceases to
     // exist (CR 800.4a: its non-card stack objects cease; the 800.4 sub-rule
     // on objects: nothing is created for a departed player).
-    const asToken = isPermanentCard(resolvingCard) && !isEliminated(updated, asSeat(controller, 'player'))
+    // EDHREC cluster 551 — a copy of a mutating creature spell is mutating
+    // too (CR 707.10): while its target is legal it merges, as a token.
+    const copyCaster = asSeat(controller, 'player');
+    // The copy is its controller's (CR 707.10), so it merges only with a creature that player owns.
+    const copyHost = resolvingCard.mutating && isPermanentCard(resolvingCard) && !isEliminated(updated, copyCaster) ? mutateHostNow(updated, { ...resolvingCard, owner: copyCaster }, copyCaster) : null;
+    const asToken = !copyHost && isPermanentCard(resolvingCard) && !isEliminated(updated, asSeat(controller, 'player'))
       ? tokenCopySpec(resolvingCard, { controller, amount: 1, copyingSpell: true }) : null;
-    if (asToken) {
+    if (copyHost) {
+      logs.push(`The copy of "${resolvingCard.name}" resolves and mutates as a token.`);
+      updated = mergeOnResolve(updated, logs, mutateTokenOf({ ...restoreCastFace(resolvingCard), owner: copyCaster }), copyHost, copyCaster, ctx);
+    } else if (asToken) {
       // An AURA copy's attachment — stamped by attachAuraOnResolve in the
       // rung, off the copy's own stack target — rides the mint (CR 111.13,
       // 303.4): the token enters attached to its host, or to its player for
@@ -8957,10 +9012,21 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       delete exiled.castPermission;
       updated[exKey] = [...(updated[exKey] || []), exiled];
       logs.push(`"${resolvingCard.name}" is exiled to ${labelFor(owner)}'s exile — ${labelFor(caster)} controlled it and has left the game.`);
+    } else if (isPermanentCard(resolvingCard) && resolvingCard.mutating && mutateHostNow(updated, resolvingCard, caster)) {
+      // EDHREC cluster 551 — a mutating creature spell whose target is still
+      // legal does not enter: it merges (CR 702.140c, engine/mutate.js).
+      updated = mergeOnResolve(updated, logs, restoreCastFace(resolvingCard), mutateHostNow(updated, resolvingCard, caster), caster, ctx);
     } else if (isPermanentCard(resolvingCard)) {
+      // EDHREC cluster 551 — a mutating spell whose target is gone or no
+      // longer legal is a creature spell again and enters (CR 702.140b).
+      const entering = resolvingCard.mutating ? { ...resolvingCard } : resolvingCard;
+      if (resolvingCard.mutating) {
+        logs.push(`[Mutate] "${resolvingCard.name}": its target is no longer legal — it enters the battlefield as a creature.`);
+        delete entering.mutating; delete entering.mutateTargetId;
+      }
       const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
       // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
-      updated = enterBattlefield(withLogs, resolvingCard, controller, { ...ctx, castEntry: true, enteredFrom: { zone: 'Stack', seat: null, cardId: resolvingCard.instanceId } });
+      updated = enterBattlefield(withLogs, entering, controller, { ...ctx, castEntry: true, enteredFrom: { zone: 'Stack', seat: null, cardId: resolvingCard.instanceId } });
       logs.push(...updated.logHistory);
       updated = { ...updated, logHistory: [] };
       logs.push(deferredEntryChoice(updated.pendingAsEntersChoice)?`"${resolvingCard.name}" awaits its entry choice.`:
@@ -9386,6 +9452,36 @@ registerResumer('cipherEncode', (request, ctx) => ({ decide: () => null, settle:
   return applyMutations(next, [], seat, { ...ctx, resolvingCard: null });
 } }));
 
+// EDHREC cluster 551 — a resolving mutating spell (or its copy, as a token)
+// merging with its creature: its controller puts it on top or underneath —
+// the human asked ('mutateOrder'), an engine seat on top when the card's
+// printed power is greater (engine/mutate.js). Writes the disposal's logs.
+const mergeOnResolve = (updated, logs, spell, host, caster, ctx) => {
+  if (seatIsHuman(updated, caster)) {
+    logs.push(`"${spell.name}" resolves; ${labelFor(caster)} puts it on top of or under "${host.card.name}".`);
+    return { ...updated, pendingResolutionChoice: { type: 'resolutionChoice', kind: 'options', controller: caster, who: caster, audience: caster,
+      sourceCardName: spell.name, choiceLabel: 'Mutate',
+      choiceNote: `Mutate: put "${spell.name}" on top of "${host.card.name}" (the creature becomes ${spell.name}, ${spell.power ?? '?'}/${spell.toughness ?? '?'}) or underneath it (it stays ${host.card.name}). Either way it has the abilities of both, and keeps its counters, damage and status.`,
+      labels: ['Put it on top', 'Put it underneath'], min: 1, max: 1, resumeKey: 'mutateOrder', remainingSeats: [], answers: [],
+      payload: { card: spell, hostId: host.card.instanceId, controller: caster, castFrom: ctx.entryCastFrom ?? null } } };
+  }
+  const merged = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
+    [{ type: 'MUTATE_MERGE', card: spell, hostId: host.card.instanceId, onTop: mutateOnTop(spell, host.card) }],
+    caster, { ...ctx, resolvingCard: null, deferStateBasedActions: true });
+  logs.push(...merged.logHistory);
+  return { ...merged, logHistory: [] };
+};
+// EDHREC cluster 551 — the human's mutate order: on top (0) or underneath
+// (1); a creature gone meanwhile makes the card enter as a creature.
+registerResumer('mutateOrder', (request, ctx) => ({ decide: () => 0, settle: (state, answers) => {
+  const { card, hostId, controller: seat, castFrom = null } = request.payload || {};
+  if (!card) return state;
+  if (!mutateHostNow(state, { ...card, mutateTargetId: hostId }, seat)) {
+    const logged = { ...state, logHistory: [...(state.logHistory || []), `[Mutate] "${card.name}": its target is no longer legal — it enters the battlefield as a creature.`] };
+    return applyMutations(enterBattlefield(logged, card, seat, { ...ctx, castEntry: true, entryCastFrom: castFrom, enteredFrom: { zone: 'Stack', seat: null, cardId: card.instanceId } }), [], seat, { ...ctx, resolvingCard: null });
+  }
+  return applyMutations(state, [{ type: 'MUTATE_MERGE', card, hostId, onTop: answers.at(-1)?.answer !== 1 }], seat, { ...ctx, resolvingCard: null });
+} }));
 registerResumer('clash', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
   const data = request.payload, seat = request.controller, key = zoneKey(seat, 'Library'), lib = state[key] || [];
   const bottom = answers.at(-1)?.answer === 1 && lib[0]?.instanceId === data.cardId;

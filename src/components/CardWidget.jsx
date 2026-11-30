@@ -10,6 +10,7 @@ import CardActionMenu from './CardActionMenu';
 import { cardMenuModel } from './cardMenuModel';
 import { isRingBearer } from '../engine/theRing';
 import { lockedDoors, doorFace } from '../engine/rooms';
+import { cardsUnder } from '../engine/mutate';
 import KeywordBadges from './KeywordBadges';
 import { useHoverPreview } from './hoverPreview';
 import { hoverSourceProps } from './hoverGuard';
@@ -394,6 +395,15 @@ export default function CardWidget({
             style={{position:'absolute',left:4,bottom:(card.monstrous?16:0)+(card.earthbentOf?16:0)+(card.saddledTurn!=null?16:0)+24,padding:'1px 5px',borderRadius:6,background:'rgba(12,24,48,.95)',
               border:'1px solid #60a5fa',color:'#dbeafe',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
             PREPARED
+          </div>
+        )}
+        {/* EDHREC cluster 551 — a merged permanent (engine/mutate.js): its top card,
+            and how many cards are under it; hover for their names. */}
+        {zone==='battlefield'&&cardsUnder(card).length>0&&(
+          <div data-merged={cardsUnder(card).length+1} title={`Mutated${card.mutateCount?` ${card.mutateCount===1?'once':`${card.mutateCount} times`}`:''}: "${card.name}" on top of ${cardsUnder(card).map(c=>`"${c.name}"`).join(', ')}. It has every ability of all ${cardsUnder(card).length+1} cards.`}
+            style={{position:'absolute',left:4,bottom:(card.monstrous?16:0)+(card.earthbentOf?16:0)+(card.saddledTurn!=null?16:0)+(card.prepared?16:0)+24,padding:'1px 5px',borderRadius:6,background:'rgba(20,32,12,.95)',
+              border:'1px solid #84cc16',color:'#ecfccb',fontSize:8,fontWeight:800,letterSpacing:'0.06em',cursor:'help',zIndex:6}}>
+            MUTATED +{cardsUnder(card).length}
           </div>
         )}
         {/* EDHREC cluster 237 — a suspected creature: menace, and it can't block.

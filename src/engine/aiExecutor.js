@@ -25,6 +25,7 @@ import { emergeOf, emergeCostOf, bestEmergeSacrifice } from './emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from './prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from './surge';
 import { awakenCostOf, awakenLandCandidates, bestAwakenLand } from './awaken';
+import { mutateCostOf, mutateHosts, bestMutateHost } from './mutate';
 import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from './convert';
 import { graveyardLandPermission, spendGraveyardPermission } from './graveyardPermissions';
 import { colorsSpentBy } from './sunburst';
@@ -100,7 +101,7 @@ import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { pushPaidSpellToStack } from './castPayment';
 import { afterStackPush } from './priority';
 import { observeTargetEvents } from './targetEvents';
-import { effectiveCost, computeStatics, hasLostAllAbilities, equipCostReadsTarget } from './statics';
+import { effectiveCost, computeStatics, hasLostAllAbilities, equipCostReadsTarget, effectiveStats } from './statics';
 import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
 import { compiledSpellTargetSpec, compiledSpellEffects } from './abilities';
@@ -494,6 +495,16 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if (other || fromZone !== 'aiHand' || !mtmteAvailable(card)) { logs.push(`[Validator] Blocked "${card.name}": it cannot be cast converted that way.`); break; }
           card = convertedFaceOf(card);
         }
+        // EDHREC cluster 551 — mutate (engine/mutate.js): its cost, never with
+        // another alternative cost, aimed at a non-Human creature this seat
+        // owns — the one it names, or its greatest.
+        if (action.mutated) {
+          const other = action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || action.surged || action.spectacled || action.awakened || action.castConverted;
+          const host = action.mutateTargetId ? mutateHosts(updated, card, 'ai').find(h => h.card.instanceId === action.mutateTargetId)?.card
+            : bestMutateHost(updated, card, 'ai', c => effectiveStats(updated, c));
+          if (other || !mutateCostOf(card) || !host) { logs.push(`[Validator] Blocked "${card.name}": ${host ? 'it cannot be cast for its mutate cost that way' : 'mutate needs a non-Human creature you own to target'}.`); break; }
+          card = { ...card, mutating: true, mutateTargetId: host.instanceId };
+        }
         // EDHREC cluster 214 — buyback: an additional cost, never on a face-down cast.
         if (action.buyback) {
           if (!buybackCostOf(card) || card.castFaceDown) { logs.push(`[Validator] Blocked "${card.name}": it has no buyback cost to pay.`); break; }
@@ -678,8 +689,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // EDHREC cluster 531 — a commander cast from the command zone for
           // free still pays its tax, an additional cost (CR 903.8; Geode Golem).
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? (isCmd ? getCommanderCost({ ...card, manaCost: '' }, commandEntry.taxCount) : parseManaCost('')) : isCmd
-            ? getCommanderCost(card.emerged ? { ...card, manaCost: emergeOf(card, updated, 'ai')?.cost || card.manaCost } : card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.emerged ? emergeCostOf(card, updated, 'ai') : card.cleaved ? parseManaCost(cleaveCostOf(card)) : card.prowled ? parseManaCost(prowlCostOf(card)) : card.freerun ? parseManaCost(freerunningCostOf(card)) : card.surged ? parseManaCost(surgeCostOf(card)) : card.spectacled ? parseManaCost(spectacleCostOf(card)) : card.awakened ? parseManaCost(awakenCostOf(card)) : card.castConverted ? parseManaCost(mtmteCostOf(card)) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai',
+            ? getCommanderCost(card.emerged ? { ...card, manaCost: emergeOf(card, updated, 'ai')?.cost || card.manaCost } : card.mutating ? { ...card, manaCost: mutateCostOf(card) || card.manaCost } : card, commandEntry.taxCount)
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.emerged ? emergeCostOf(card, updated, 'ai') : card.cleaved ? parseManaCost(cleaveCostOf(card)) : card.prowled ? parseManaCost(prowlCostOf(card)) : card.freerun ? parseManaCost(freerunningCostOf(card)) : card.surged ? parseManaCost(surgeCostOf(card)) : card.spectacled ? parseManaCost(spectacleCostOf(card)) : card.awakened ? parseManaCost(awakenCostOf(card)) : card.mutating ? parseManaCost(mutateCostOf(card)) : card.castConverted ? parseManaCost(mtmteCostOf(card)) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai',
             // EDHREC cluster 518 — the action's targets, as the human's path passes its own (Killian, Ink Duelist).
             action));
           const solveCtx = {
@@ -1043,7 +1054,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             .map(t => `"${everywhere.find(c => c.instanceId === t.targetId)?.name || t.targetId}"`);
           logs.push(`AI casts "${card.name}" onto the Stack (Modes: ${action.chosenModes.map(i => i + 1).join(', ')}${names.length > 0 ? `; Targeting ${names.join(', ')}` : ''}).`);
         } else {
-          logs.push(`AI casts "${card.name}" onto the Stack${castCard.isKicked ? ' [Kicked]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
+          logs.push(`AI casts "${card.name}" onto the Stack${castCard.isKicked ? ' [Kicked]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.mutating ? ' [Mutate]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
           const flash=requiredFlashCost(card,state,'ai');
           if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
         }
