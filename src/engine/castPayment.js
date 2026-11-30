@@ -8,6 +8,8 @@ import { findPermanent, zoneKey } from './seats';
 import { perOpponentRefs } from './fixedTargets';
 import { lastKnownRecord } from './lastKnown';
 import { emergeSacrificedRecord } from './emerge';
+import { sneakDefenderOf } from './sneak';
+import { webSlingReturnedRecord } from './webSlinging';
 import { selfFlashClause } from './castingTiming';
 import { isMainPhase } from './phases';
 import { spendGraveyardPermission } from './graveyardPermissions';
@@ -50,6 +52,21 @@ export const pushPaidSpellToStack = (state, stackItem, {
   // the permanent it becomes (Adipose Offspring's "the sacrificed creature's
   // toughness"); the emerge sacrifice is the cast's last.
   if (stackItem.card?.emerged && sacrificed.length) stackItem = {...stackItem, card:{...stackItem.card, emergeSacrificed:emergeSacrificedRecord(sacrificed.at(-1))}};
+  // EDHREC cluster 552 — a sneaked spell records whom its returned attacker
+  // was attacking, read before the return: the player its permanent attacks.
+  // The record is this cast's: one an earlier cast left is replaced.
+  if (stackItem.card?.sneaked) {
+    const returned = costMutations.filter(m => m.type === 'MOVE_CARD' && m.to === 'hand').map(m => findPermanent(state, m.cardId)).find(hit => hit?.card?.attacking);
+    const card = {...stackItem.card}; delete card.sneakDefender;
+    stackItem = {...stackItem, card:returned ? {...card, sneakDefender:sneakDefenderOf(state, returned.card, returned.seat)} : card};
+  }
+  // EDHREC cluster 552 — and a web-slung one, the creature it returned as it
+  // was (Scarlet Spider's "the mana value of the returned creature").
+  if (stackItem.card?.webSlung) {
+    const returned = costMutations.filter(m => m.type === 'MOVE_CARD' && m.to === 'hand').map(m => findPermanent(state, m.cardId)).find(Boolean);
+    const card = {...stackItem.card}; delete card.webSlingReturned;
+    stackItem = {...stackItem, card:returned ? {...card, webSlingReturned:webSlingReturnedRecord(returned.card)} : card};
+  }
   // EDHREC cluster 276 — and a per-opponent spell's, with the seat each target was chosen from.
   // EDHREC cluster 521 — and Commit's permanent, followed through this visit to the battlefield.
   const fixed = fixedSpellTargetSpec(stackItem.card,state,stackItem.controller);

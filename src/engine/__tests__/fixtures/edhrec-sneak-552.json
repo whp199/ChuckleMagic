@@ -1,0 +1,965 @@
+{
+ "cards": [
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Splinter's Technique",
+   "typeLine": "Sorcery",
+   "rulesText": "Sneak {1}{B} (You may cast this spell for {1}{B} if you also return an unblocked attacker you control to hand during the declare blockers step.)\nSearch your library for a card, put that card into your hand, then shuffle.",
+   "manaCost": "{3}{B}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Sneak"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Raphael, the Nightwatcher",
+   "typeLine": "Legendary Creature — Mutant Ninja Turtle",
+   "rulesText": "Sneak {1}{R}{R} (You may cast this spell for {1}{R}{R} if you also return an unblocked attacker you control to hand during the declare blockers step. He enters tapped and attacking.)\nAttacking creatures you control have double strike.",
+   "manaCost": "{2}{R}{R}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Sneak"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Donatello's Technique",
+   "typeLine": "Sorcery",
+   "rulesText": "Sneak {U} (You may cast this spell for {U} if you also return an unblocked attacker you control to hand during the declare blockers step.)\nDraw two cards.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Sneak"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Leonardo, Leader in Blue",
+   "typeLine": "Legendary Creature — Mutant Ninja Turtle",
+   "rulesText": "Sneak {3}{W}{W} (You may cast this spell for {3}{W}{W} if you also return an unblocked attacker you control to hand during the declare blockers step. He enters tapped and attacking.)\nWhen Leonardo enters, if his sneak cost was paid, creatures you control get +2/+0 until end of turn.\n{1}{W}: Leonardo gains first strike until end of turn.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": "2",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Sneak"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Kitsune's Technique",
+   "typeLine": "Instant",
+   "rulesText": "Sneak {1}{U} (You may cast this spell for {1}{U} if you also return an unblocked attacker you control to hand during the declare blockers step.)\nTarget opponent mills half their library, rounded up.",
+   "manaCost": "{4}{U}{U}",
+   "cmc": 6,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Mill",
+    "Sneak"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "The Last Ronin's Technique",
+   "typeLine": "Instant",
+   "rulesText": "Sneak {1}{W} (You may cast this spell for {1}{W} if you also return an unblocked attacker you control to hand during the declare blockers step.)\nCreate three 1/1 white Ninja Turtle Spirit creature tokens. If this spell's sneak cost was paid, they enter tapped and attacking.",
+   "manaCost": "{3}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Sneak"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "HULK SMASH!",
+   "typeLine": "Instant",
+   "rulesText": "Teamwork 4 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 4 or more.)\nChoose one. If this spell was cast using teamwork, choose both instead.\n• Destroy target noncreature artifact.\n• Target creature you control deals damage equal to its power to target creature an opponent controls.",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Teamwork"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "We Say Thee Nay!",
+   "typeLine": "Instant — Arcane",
+   "rulesText": "Teamwork 2 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 2 or more.)\nCounter target spell unless its controller pays {2}. Counter that spell unless its controller pays {4} instead if this spell was cast using teamwork.",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Teamwork"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Go Nuts!",
+   "typeLine": "Sorcery",
+   "rulesText": "Teamwork 3 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 3 or more.)\nChoose one. If this spell was cast using teamwork, choose both instead.\n• Put a +1/+1 counter on target creature.\n• Target creature you control fights target creature an opponent controls.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Fight",
+    "Teamwork"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Widow's Bite",
+   "typeLine": "Instant",
+   "rulesText": "Teamwork 3 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 3 or more.)\nChoose one. If this spell was cast using teamwork, choose both instead.\n• Target creature gains deathtouch until end of turn.\n• Target creature gets -2/-2 until end of turn.",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Teamwork"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Team Tactics",
+   "typeLine": "Instant",
+   "rulesText": "Teamwork 1 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 1 or more.)\nTarget creature gains double strike until end of turn. If this spell was cast using teamwork, that creature also gains trample until end of turn.",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Teamwork"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Helicarrier Strike",
+   "typeLine": "Instant",
+   "rulesText": "Teamwork 2 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 2 or more.)\nHelicarrier Strike deals 2 damage to target attacking or blocking creature. If this spell was cast using teamwork, it deals 4 damage to that creature instead.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Teamwork"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Timeline Inquiry",
+   "typeLine": "Instant",
+   "rulesText": "Teamwork 2 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 2 or more.)\nDraw three cards. Then discard a card unless this spell was cast using teamwork.",
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Teamwork"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Spider-Sense",
+   "typeLine": "Instant",
+   "rulesText": "Web-slinging {U} (You may cast this spell for {U} if you also return a tapped creature you control to its owner's hand.)\nCounter target instant spell, sorcery spell, or triggered ability.",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Web-slinging"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Spider-Man, Brooklyn Visionary",
+   "typeLine": "Legendary Creature — Spider Human Hero",
+   "rulesText": "Web-slinging {2}{G} (You may cast this spell for {2}{G} if you also return a tapped creature you control to its owner's hand.)\nWhen Spider-Man enters, search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
+   "manaCost": "{4}{G}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Web-slinging"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Silk, Web Weaver",
+   "typeLine": "Legendary Creature — Spider Human Hero",
+   "rulesText": "Web-slinging {1}{G}{W} (You may cast this spell for {1}{G}{W} if you also return a tapped creature you control to its owner's hand.)\nWhenever you cast a creature spell, create a 1/1 green and white Human Citizen creature token.\n{3}{G}{W}: Creatures you control get +2/+2 and gain vigilance until end of turn.",
+   "manaCost": "{2}{G}{W}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Web-slinging"
+   ],
+   "colors": [
+    "G",
+    "W"
+   ],
+   "colorIdentity": [
+    "G",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Spider-Man, Web-Slinger",
+   "typeLine": "Legendary Creature — Spider Human Hero",
+   "rulesText": "Web-slinging {W} (You may cast this spell for {W} if you also return a tapped creature you control to its owner's hand.)",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Web-slinging"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Scarlet Spider, Ben Reilly",
+   "typeLine": "Legendary Creature — Spider Human Hero",
+   "rulesText": "Web-slinging {R}{G} (You may cast this spell for {R}{G} if you also return a tapped creature you control to its owner's hand.)\nTrample\nSensational Save — If Scarlet Spider was cast using web-slinging, he enters with X +1/+1 counters on him, where X is the mana value of the returned creature.",
+   "manaCost": "{1}{R}{G}",
+   "cmc": 3,
+   "power": "4",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Trample",
+    "Web-slinging",
+    "Sensational Save"
+   ],
+   "colors": [
+    "G",
+    "R"
+   ],
+   "colorIdentity": [
+    "G",
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Spiders-Man, Heroic Horde",
+   "typeLine": "Legendary Creature — Spider Hero",
+   "rulesText": "Web-slinging {4}{G}{G} (You may cast this spell for {4}{G}{G} if you also return a tapped creature you control to its owner's hand.)\nWhen Spiders-Man enters, if they were cast using web-slinging, you gain 3 life and create two 2/1 green Spider creature tokens with reach.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Web-slinging"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Peter Parker // Amazing Spider-Man",
+   "typeLine": "Legendary Creature — Human Scientist Hero",
+   "rulesText": "When Peter Parker enters, create a 2/1 green Spider creature token with reach.\n{1}{G}{W}{U}: Transform Peter Parker. Activate only as a sorcery.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": "0",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Reach",
+    "Transform"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "G",
+    "U",
+    "W"
+   ],
+   "layout": "modal_dfc",
+   "backRulesText": "Vigilance, reach\nEach legendary spell you cast that's one or more colors has web-slinging {G}{W}{U}. (You may cast a spell for its web-slinging cost if you also return a tapped creature you control to its owner's hand.)",
+   "cardFaces": [
+    {
+     "name": "Peter Parker",
+     "keywords": [
+      "Reach",
+      "Transform"
+     ],
+     "typeLine": "Legendary Creature — Human Scientist Hero",
+     "rulesText": "When Peter Parker enters, create a 2/1 green Spider creature token with reach.\n{1}{G}{W}{U}: Transform Peter Parker. Activate only as a sorcery.",
+     "manaCost": "{1}{W}",
+     "colors": [
+      "W"
+     ],
+     "power": "0",
+     "toughness": "1"
+    },
+    {
+     "name": "Amazing Spider-Man",
+     "keywords": [
+      "Reach",
+      "Vigilance"
+     ],
+     "typeLine": "Legendary Creature — Spider Human Hero",
+     "rulesText": "Vigilance, reach\nEach legendary spell you cast that's one or more colors has web-slinging {G}{W}{U}. (You may cast a spell for its web-slinging cost if you also return a tapped creature you control to its owner's hand.)",
+     "manaCost": "{1}{G}{W}{U}",
+     "colors": [
+      "G",
+      "U",
+      "W"
+     ],
+     "power": "4",
+     "toughness": "4"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Federation Resupply",
+   "typeLine": "Sorcery",
+   "rulesText": "Search your library for an Aura, Equipment, or Spacecraft card, reveal it, put it into your hand, then shuffle.\nBeam me up {3}{W} (You may cast this card from your graveyard for {3}{W} if you also return a creature you control to its owner's hand. Then exile this spell.)",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Beam me up"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Final Frontier",
+   "typeLine": "Sorcery",
+   "rulesText": "Search your library for a basic land card or Planet card, put it onto the battlefield tapped, then shuffle.\nBeam me up {1}{G} (You may cast this card from your graveyard for {1}{G} if you also return a creature you control to its owner's hand. Then exile this spell.)",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Beam me up"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Open Communications",
+   "typeLine": "Sorcery",
+   "rulesText": "Draw a card.\nBeam me up {2}{U} (You may cast this card from your graveyard for {2}{U} if you also return a creature you control to its owner's hand. Then exile this spell.)",
+   "manaCost": "{U}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Beam me up"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Boarding Action",
+   "typeLine": "Sorcery",
+   "rulesText": "Create a 2/1 red Klingon Warrior creature token with haste.\nBeam me up {2}{R} (You may cast this card from your graveyard for {2}{R} if you also return a creature you control to its owner's hand. Then exile this spell.)",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Beam me up"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Transporter Malfunction",
+   "typeLine": "Sorcery",
+   "rulesText": "Transporter Malfunction deals 3 damage to any target.\nBeam me up {3}{R}{R}{R} (You may cast this card from your graveyard for {3}{R}{R}{R} if you also return a creature you control to its owner's hand. Then exile this spell.)",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Beam me up"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Scotty, Miracle Worker",
+   "typeLine": "Legendary Creature — Human Artificer",
+   "rulesText": "During your main phase, each card in your graveyard has beam me up. The beam me up cost is equal to that spell's mana cost. Scotty can't be beamed up to cast a spell this way. (Only instant and sorcery spells can be cast this way. You may cast a card from your graveyard for its beam me up cost if you also return another creature you control to its owner's hand. Then exile that spell.)",
+   "manaCost": "{1}{U}{U}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Deadly Dispute",
+   "typeLine": "Instant",
+   "rulesText": "As an additional cost to cast this spell, sacrifice an artifact or creature.\nDraw two cards and create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Treasure"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Craw Wurm",
+   "typeLine": "Creature — Wurm",
+   "rulesText": "",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Hill Giant",
+   "typeLine": "Creature — Giant",
+   "rulesText": "",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Llanowar Elves",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Ornithopter",
+   "typeLine": "Artifact Creature — Thopter",
+   "rulesText": "Flying",
+   "manaCost": "{0}",
+   "cmc": 0,
+   "power": "0",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Divination",
+   "typeLine": "Sorcery",
+   "rulesText": "Draw two cards.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Memnite",
+   "typeLine": "Artifact Creature — Construct",
+   "rulesText": "",
+   "manaCost": "{0}",
+   "cmc": 0,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Pacifism",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature can't attack or block.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Bonesplitter",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +2/+0.\nEquip {1}",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Starfield Shepherd",
+   "typeLine": "Creature — Angel",
+   "rulesText": "Flying\nWhen this creature enters, search your library for a basic Plains card or a creature card with mana value 1 or less, reveal it, put it into your hand, then shuffle.\nWarp {1}{W} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": "3",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Warp"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_undefined",
+   "owner": "player",
+   "name": "Scampering Surveyor",
+   "typeLine": "Artifact Creature — Gnome",
+   "rulesText": "When this creature enters, search your library for a basic land card or Cave card, put it onto the battlefield tapped, then shuffle.",
+   "manaCost": "{4}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "normal"
+  }
+ ]
+}

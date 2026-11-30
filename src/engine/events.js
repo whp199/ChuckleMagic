@@ -450,6 +450,9 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       delete clean.permanentAddedTypes;
       // EDHREC cluster 523 — the unattachings this object owed (raised below).
       delete clean.unattachedFrom;
+      // EDHREC cluster 552 — and the cast that put it there (sneak,
+      // web-slinging): its next cast asks again.
+      delete clean.sneaked; delete clean.sneakDefender; delete clean.webSlung; delete clean.webSlingReturned;
       // EDHREC cluster 273 — a gained quoted ability was this object's.
       return restoreGainedText(clean);
     });

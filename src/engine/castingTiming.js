@@ -9,6 +9,7 @@ import {normalizeStep,isCombatStep,turnOrdinal} from './phases';
 import {printedFlashCost} from './flashCost';
 import {resolutionCastAllowed} from './resolutionCastPermission';
 import { cardColors } from './colors';
+import { sneakWindowOpen } from './sneak';
 
 // EDHREC — the three refusals castForbiddenBySource can name, as the rules
 // line every cast site logs.
@@ -54,6 +55,8 @@ export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
  // declaration is owed (engine/declarationWindow.js); a cast offered during
  // a resolution (cascade, discover) carries its own timing permission.
  const owed=combatDeclarationProblem(state,side);if(owed&&!resolutionCastAllowed(state,card,side))return owed;
+ // EDHREC cluster 552 — a cast by sneak only in its caster's declare blockers step (engine/sneak.js).
+ if(card?.sneaked&&state?.currentPhase&&!sneakWindowOpen(state,side))return 'Sneak: cast this spell for its sneak cost only during your declare blockers step, once blockers are declared.';
  // EDHREC — "Your opponents can't cast spells during your turn." (Kutzil,
  // Malamet Exemplar; Grand Abolisher's spell half), Drannith Magistrate's
  // hand-only rule and the turn's cast locks (Silence): asked of every cast
@@ -170,7 +173,8 @@ export const hasInstantTimingPermission = (card, state, side) => {
   return [...sources, ...shared].some(source => !hasLostAllAbilities(statics, source));
 };
 
-export const canCastAtInstantSpeed=(card,state,side)=>hasInstantTimingPermission(card,state,side)||
+// EDHREC cluster 552 — and a cast by sneak, in its window, whatever its type.
+export const canCastAtInstantSpeed=(card,state,side)=>hasInstantTimingPermission(card,state,side)||(!!card?.sneaked&&sneakWindowOpen(state,side))||
  !!printedFlashCost(card)&&!/\bland\b/i.test(card?.typeLine||'');
 
 // Choose the ordinary cost whenever a separate timing permission suffices.

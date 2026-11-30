@@ -22,6 +22,9 @@ import { emergeOf } from '../engine/emerge';
 import { cleaveCostOf, cleavedText } from '../engine/cleave';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
+import { sneakCostOf, sneakAvailable, sneakCandidates } from '../engine/sneak';
+import { teamworkOf, teamworkCandidates } from '../engine/teamwork';
+import { webSlingingCostOf, webSlingingAvailable, webSlingingCandidates } from '../engine/webSlinging';
 import { awakenOf, awakenLandCandidates } from '../engine/awaken';
 import { mutateCostOf, mutateHosts } from '../engine/mutate';
 import { mtmteCostOf } from '../engine/convert';
@@ -336,6 +339,12 @@ const additionalCastPrompt = state => {
       if (freerunningAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": freerunning ${freerunningCostOf(card)} — available now (you dealt combat damage to a player this turn with an Assassin or a commander): add "freerunning": true to its CAST_SPELL to pay ${freerunningCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
       // EDHREC cluster 254 — surge and spectacle, named only while available.
       if (surgeAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": surge ${surgeCostOf(card)} — available now (you cast another spell this turn): add "surged": true to its CAST_SPELL to pay ${surgeCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
+      // EDHREC cluster 552 — sneak, named only in this seat's declare blockers step.
+      if (sneakAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": sneak ${sneakCostOf(card)} — available now (your declare blockers step): add "sneaked": true and "sacrificeIds": [the ID of an unblocked attacker you control to return to hand: one of ${JSON.stringify(sneakCandidates(card, state, 'ai').map(c => c.instanceId))}] to its CAST_SPELL to pay ${sneakCostOf(card)} instead of ${card.manaCost || 'its mana cost'}, whatever its card type${/\bcreature\b/i.test(card.typeLine || '') ? '; it enters tapped and attacking whom the returned creature attacked' : ''}.`);
+      // EDHREC cluster 552 — web-slinging, named while a tapped creature can return.
+      if (webSlingingAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": web-slinging ${webSlingingCostOf(card, state, 'ai')} — add "webSlinging": true and "sacrificeIds": [the ID of a tapped creature you control to return to its owner's hand: one of ${JSON.stringify(webSlingingCandidates(card, state, 'ai').map(c => c.instanceId))}] to its CAST_SPELL to pay ${webSlingingCostOf(card, state, 'ai')} instead of ${card.manaCost || 'its mana cost'}.`);
+      // EDHREC cluster 552 — teamwork, an optional additional cost.
+      if (teamworkOf(card) && teamworkCandidates(card, state, 'ai').length) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": teamwork ${teamworkOf(card)} — add "teamwork": true to its CAST_SPELL, and "tapIds": [untapped creatures you control with total power ${teamworkOf(card)} or more, from ${JSON.stringify(teamworkCandidates(card, state, 'ai').map(c => c.instanceId))}] (or omit it and your least needed creatures are tapped), to cast it using teamwork: it then does what its "cast using teamwork" text says.`);
       // EDHREC cluster 260 — More Than Meets the Eye.
       if (mtmteCostOf(card)) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": More Than Meets the Eye ${mtmteCostOf(card)} — add "castConverted": true to its CAST_SPELL to cast its converted face (${card.cardFaces?.[1]?.name || 'the back face'}) for ${mtmteCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
       // EDHREC cluster 258 — awaken, with the lands it may target.

@@ -50,6 +50,9 @@ import { cleaveCostOf, cleaveCard } from '../engine/cleave';
 import { emergeOf, emergeCandidates } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
+import { sneakCostOf, sneakAvailable } from '../engine/sneak';
+import { teamworkOf } from '../engine/teamwork';
+import { webSlingingCostOf, webSlingingAvailable } from '../engine/webSlinging';
 import { awakenCostOf, awakenLandCandidates } from '../engine/awaken';
 import { mutateCostOf, mutateHosts } from '../engine/mutate';
 import { mtmteAvailable, convertedFaceOf } from '../engine/convert';
@@ -59,7 +62,7 @@ import {
 } from '../engine/seats';
 import { chooseOpponent } from '../engine/threat';
 // EDHREC clusters 113/114 — a split card is cast as one face.
-import { castableFaces, castFaceOf, faceLayoutOf } from '../engine/castFaces';
+import { castableFaces, castFaceOf, faceLayoutOf, withoutReturnCastStamps } from '../engine/castFaces';
 import { modalLandFaces } from '../engine/modalFaces';
 
 const VALID_ZONES = new Set(['hand', 'battlefield', 'graveyard', 'exile', 'library']);
@@ -508,6 +511,36 @@ export const validateAiAction = (state, action) => {
         if (!(action.surged ? surgeAvailable(card, state, 'ai') : spectacleAvailable(card, state, 'ai')))
           return { ok: false, reason: `CAST_SPELL: "${card.name}"'s ${keyword} cost is available only ${action.surged ? 'after you cast another spell this turn' : 'after an opponent lost life this turn'}.`, action };
         card = { ...card, ...(action.surged ? { surged: true } : { spectacled: true }) };
+      }
+      // EDHREC cluster 552 — teamwork: only a card that prints it; the
+      // creatures it taps (tapIds, else the policy's) are checked with the
+      // other cast costs below, their total power at least N.
+      card = withoutReturnCastStamps(card);
+      if (action.teamwork) {
+        if (!teamworkOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no teamwork cost.`, action };
+        card = { ...card, teamworked: true };
+      }
+      // EDHREC cluster 552 — sneak, from the hand in this seat's declare
+      // blockers step; the returned attacker (sacrificeIds, else the least
+      // valuable) is checked with the other cast costs below.
+      if (action.sneaked) {
+        if (!sneakCostOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no sneak cost.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || action.surged || action.spectacled || action.awakened || action.castConverted || action.cleaved)
+          return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        if (!fromHand || !sneakAvailable(card, state, 'ai'))
+          return { ok: false, reason: `CAST_SPELL: "${card.name}"'s sneak cost is available only from your hand during your declare blockers step, returning an unblocked attacker you control.`, action };
+        card = { ...card, sneaked: true };
+      }
+      // EDHREC cluster 552 — web-slinging, from the hand; the returned tapped
+      // creature (sacrificeIds, else the least valuable) is checked with the
+      // other cast costs below.
+      if (action.webSlinging) {
+        if (!webSlingingCostOf(card, state, 'ai')) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no web-slinging cost.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || action.surged || action.spectacled || action.awakened || action.castConverted || action.cleaved || action.sneaked)
+          return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        if (!fromHand || !webSlingingAvailable(card, state, 'ai'))
+          return { ok: false, reason: `CAST_SPELL: "${card.name}"'s web-slinging cost is available only from your hand, returning a tapped creature you control.`, action };
+        card = { ...card, webSlung: true };
       }
       // EDHREC cluster 260 — More Than Meets the Eye: the converted face, from the hand.
       if (action.castConverted) {

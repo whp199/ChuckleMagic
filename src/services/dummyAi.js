@@ -70,7 +70,7 @@ import { survivorWipeForecast } from '../engine/survivorWipe';
 import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
 import { effectiveStats, staticClauses } from '../engine/statics';
 import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost, modeAdapterShape, modalBudgetLegal, sequencedModeMutations } from '../engine/abilities';
-import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
+import { additionalCastCostOptions, additionalCastCosts, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
 import { loyaltyXAtom, aiLoyaltyX } from '../engine/loyaltyX';
 import { isLifeLocked } from '../engine/playerProtection';
 import { normalizeStep, COMBAT_STEPS } from '../engine/phases';
@@ -147,6 +147,32 @@ const additionalCastPlans = (card, state) => {
   if (card?.emerged) {
     const pick = bestEmergeSacrifice(card, state, 'ai', { smallerOnly: true });
     return pick ? [{ selection: { sacrificeIds: [pick.instanceId] }, score: 0 }] : [];
+  }
+  // EDHREC cluster 552 — and a web-slung one its returned creature, a
+  // beamed-up one too (engine/beamMeUp.js), named in printed order beside a
+  // sacrifice the card asks for itself (Deadly Dispute under Scotty): that
+  // permanent loss is its least valuable other permanent — never the
+  // granting Scotty while another will do — and the return is chosen from
+  // the rest.
+  if (card?.webSlung) {
+    const pick = bestWebSlingingReturn(card, state, 'ai');
+    return pick ? [{ selection: { sacrificeIds: [pick.instanceId] }, score: 0 }] : [];
+  }
+  if (isBeamMeUpMode(card?.graveyardMode)) {
+    const atoms = additionalCastCosts(card, state, 'ai').filter(c => c.kind === 'sacrifice' && !c.self);
+    const beam = atoms.find(c => c.beamMeUp), grantors = beam?.exceptIds || [];
+    const worth = c => { const stats = effectiveStats(state, c); return Math.max(0, stats.power) + Math.max(0, stats.toughness) + (c.isToken ? 0 : (c.cmc || 0)) + (grantors.includes(c.instanceId) ? 50 : 0); };
+    const sacrificed = [];
+    for (const atom of atoms.filter(c => !c.beamMeUp)) for (let i = 0; i < (atom.count ?? 1); i++) {
+      const pick = candidatesForCost(state, 'ai', atom, card).filter(c => c.instanceId !== card.instanceId && !sacrificed.includes(c.instanceId) && !c.isCommander)
+        .sort((a, b) => worth(a) - worth(b))[0];
+      if (!pick) return [];
+      sacrificed.push(pick.instanceId);
+    }
+    const ret = bestBeamMeUpReturn(card, state, 'ai', beam && { ...beam, exceptIds: [...grantors, ...sacrificed] });
+    if (!ret) return [];
+    let next = 0;
+    return [{ selection: { sacrificeIds: atoms.flatMap(atom => atom.beamMeUp ? [ret.instanceId] : sacrificed.slice(next, next += atom.count ?? 1)) }, score: 0 }];
   }
   const groups = additionalCastCostOptions(card, state, 'ai');
   if (!groups.length) {
@@ -262,6 +288,10 @@ import { cleaveCostOf, cleaveCard } from '../engine/cleave';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
+import { sneakCostOf, sneakAvailable, sneakWindowOpen, bestSneakReturn } from '../engine/sneak';
+import { teamworkOf, bestTeamworkTaps } from '../engine/teamwork';
+import { webSlingingCostOf, webSlingingAvailable, bestWebSlingingReturn } from '../engine/webSlinging';
+import { bestBeamMeUpReturn, isBeamMeUpMode } from '../engine/beamMeUp';
 import { awakenCostOf, awakenAvailable } from '../engine/awaken';
 import { mutateCostOf, mutateAvailable } from '../engine/mutate';
 import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from '../engine/convert';
@@ -325,7 +355,7 @@ export const survivorWipeWorth = (state, atom, seat = 'ai') => {
     }
   return { mine, theirs };
 };
-const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}), ...(card?.surged ? { surged: true } : {}), ...(card?.spectacled ? { spectacled: true } : {}), ...(card?.awakened ? { awakened: true } : {}), ...(card?.mutating ? { mutated: true } : {}), ...(card?.castConverted === true ? { castConverted: true } : {}), ...(card?.cleaved === true ? { cleaved: true } : {}) });
+const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}), ...(card?.surged ? { surged: true } : {}), ...(card?.spectacled ? { spectacled: true } : {}), ...(card?.awakened ? { awakened: true } : {}), ...(card?.mutating ? { mutated: true } : {}), ...(card?.castConverted === true ? { castConverted: true } : {}), ...(card?.cleaved === true ? { cleaved: true } : {}), ...(card?.teamworked ? { teamwork: true } : {}), ...(card?.webSlung ? { webSlinging: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -1281,6 +1311,47 @@ export const aiNinjutsuPlan = (state) => {
 };
 
 /**
+ * EDHREC cluster 552 — the practice seat's sneak, in ninjutsu's window (its
+ * own declare blockers step, blocks made): a sneak card in hand it can pay
+ * for, returning its least valuable unblocked attacker (engine/sneak.js
+ * bestSneakReturn). A creature takes the attacker's place when it hits
+ * harder or carries a "deals combat damage to a player" trigger (ninjutsu's
+ * rule); an instant or sorcery is cast when it aims at nothing and is no
+ * sweep that costs this seat more than the table — a targeted one waits for
+ * a main phase. Returns { card, returned }, or null.
+ */
+export const aiSneakPlan = (state) => {
+  if (!sneakWindowOpen(state, 'ai')) return null;
+  const battlefield = state.aiBattlefield || [];
+  const power = c => Number(effectiveStats(state, c).power) || 0;
+  for (const card of state.aiHand || []) {
+    if (!sneakAvailable(card, state, 'ai')) continue;
+    const sneaked = { ...card, sneaked: true };
+    const returned = bestSneakReturn(sneaked, state, 'ai');
+    if (!returned) continue;
+    if (/\bcreature\b/i.test(card.typeLine || '')) {
+      const payoff = compileAbilities(card).some(a => a.kind === 'triggered' && /deals combat damage to a player/i.test(a.trigger || ''));
+      if (!payoff && (Number(getStats(card).power) || 0) <= power(returned)) continue;
+    } else {
+      const spell = compiledSpellEffects(card);
+      if (!spell.length || spell.some(a => (a.effects || []).some(e => e.kind === 'unparsed')) || compiledSpellTargetSpec(card) || soleModalClause(card)) continue;
+      const sweep = sweepWorth(state, card, 'ai');
+      if (sweep && (sweep.taken === 0 || sweep.mine >= sweep.theirs)) continue;
+    }
+    const selection = { sacrificeIds: [returned.instanceId] };
+    const additional = validateAdditionalCastPayment(sneaked, state, 'ai', selection);
+    if (!additional.ok) continue;
+    const extra = additionalCastManaCost(sneaked, state, 'ai', null, selection);
+    const printed = parseManaCost(sneakCostOf(card));
+    const payment = solveManaPayment(effectiveCost(sneaked, extra ? addCosts(printed, extra) : printed, state, 'ai'), state.aiManaPool, battlefield, 0,
+      { battlefield, staticsMap: computeStatics(state), spell: sneaked, life: state.aiLife || 0, lifeLocked: isLifeLocked(state, 'ai'),
+        reservedSacrificeIds: [returned.instanceId], commanderIdentity: commanderIdentity(state.aiCommandZone) });
+    if (payment.ok) return { card, returned };
+  }
+  return null;
+};
+
+/**
  * EDHREC cluster 248 — bloodrush once blockers are declared: the card in hand
  * the seat can pay for, onto its own unblocked attacker with the most power
  * (the damage reaches a player), else onto a blocked one the pump lets
@@ -1349,6 +1420,10 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
     const rush = aiBloodrushPlan(gameState);
     if (rush) return { thoughtProcess: `Bloodrush: ${rush.card.name} onto ${rush.target.name}.`, dialogue: '',
       actions: [{ type: 'CYCLE_CARD', cardId: rush.card.instanceId, abilityId: rush.ability.id, targetCardId: rush.target.instanceId }] };
+    // EDHREC cluster 552 — and sneak.
+    const sneak = aiSneakPlan(gameState);
+    if (sneak) return { thoughtProcess: `Sneak: returning ${sneak.returned.name} for ${sneak.card.name}.`, dialogue: '',
+      actions: [{ type: 'CAST_SPELL', cardId: sneak.card.instanceId, sneaked: true, sacrificeIds: [sneak.returned.instanceId] }] };
   }
 
   if (resolutionCardId || currentPhase === 'main1' || currentPhase === 'main2') {
@@ -1464,6 +1539,16 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         // can pay for it.
         if (mutateAvailable(entry.card, gameState, 'ai'))
           extra.push({ card: { ...entry.card, mutating: true }, cost: effectiveCost(entry.card, parseManaCost(mutateCostOf(entry.card)), gameState, 'ai'), sortCost: entry.cost });
+        // EDHREC cluster 552 — web-slinging, while a tapped creature can
+        // return: the same card for its web-slinging cost, its least valuable
+        // tapped creature back to hand; the cheaper cast is tried first.
+        if (webSlingingAvailable(entry.card, gameState, 'ai') && bestWebSlingingReturn({ ...entry.card, webSlung: true }, gameState, 'ai'))
+          extra.push({ card: { ...entry.card, webSlung: true }, cost: effectiveCost(entry.card, parseManaCost(webSlingingCostOf(entry.card, gameState, 'ai')), gameState, 'ai') });
+        // EDHREC cluster 552 — teamwork: the same cast with the creatures it
+        // values least tapped, tried first beside the printed one (the sort
+        // below), so the seat pays it whenever it can.
+        if (teamworkOf(entry.card) && bestTeamworkTaps({ ...entry.card, teamworked: true }, gameState, 'ai'))
+          extra.push({ card: { ...entry.card, teamworked: true }, cost: entry.cost, sortCost: entry.cost });
         // EDHREC cluster 260 — More Than Meets the Eye: the converted face, from the hand.
         if (mtmteAvailable(entry.card) && (gameState.aiHand || []).some(c => c.instanceId === entry.card.instanceId)) {
           const converted = convertedFaceOf(entry.card);
@@ -1542,6 +1627,8 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         if (c.kind === 'sacrifice' && c.filter === 'land')
           return (gameState.aiBattlefield || []).filter(p => /\bland\b/i.test(p.typeLine || '') && !p.phasedOut).length >= 5;
         if (c.kind !== 'sacrifice') return true;
+        // EDHREC cluster 552 — beam me up's return: a creature the seat would give back.
+        if (c.returnToHand) return !!bestBeamMeUpReturn(null, gameState, 'ai', c);
         const pool = (gameState.aiBattlefield || []).filter(p => /\bcreature\b/i.test(p.typeLine || '') && !p.phasedOut)
           .map(p => p.isToken ? 0 : spellManaValue({ ...p, xValue: 0 })).sort((a, b) => a - b);
         return pool.length >= (c.count || 1) && graveCreatures.length > 0 && bestReturn > pool.slice(0, c.count || 1).reduce((n, v) => n + v, 0);
@@ -1556,7 +1643,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
     }
     if(!resolutionCardId)for(const entry of ghostHandEntries(gameState,'ai').filter(e=>e.zone==='library'&&!e.landPlay&&!held(e.card)))
       candidates.push({card:entry.card,cost:effectiveCost(entry.card,parseManaCost(entry.card.manaCost),gameState,'ai')});
-    candidates.sort((a, b) => Number(!!(a.card.warped || a.card.blitzed || a.card.pitched || a.card.castFaceDown || a.card.prototyped || a.card.emerged || a.card.cleaved)) - Number(!!(b.card.warped || b.card.blitzed || b.card.pitched || b.card.castFaceDown || b.card.prototyped || b.card.emerged || b.card.cleaved)) || totalManaCost(a.sortCost || a.cost) - totalManaCost(b.sortCost || b.cost) || Number(!!b.card.awakened) - Number(!!a.card.awakened) || Number(!!b.card.mutating) - Number(!!a.card.mutating));
+    candidates.sort((a, b) => Number(!!(a.card.warped || a.card.blitzed || a.card.pitched || a.card.castFaceDown || a.card.prototyped || a.card.emerged || a.card.cleaved)) - Number(!!(b.card.warped || b.card.blitzed || b.card.pitched || b.card.castFaceDown || b.card.prototyped || b.card.emerged || b.card.cleaved)) || totalManaCost(a.sortCost || a.cost) - totalManaCost(b.sortCost || b.cost) || Number(!!b.card.awakened) - Number(!!a.card.awakened) || Number(!!b.card.mutating) - Number(!!a.card.mutating) || Number(!!b.card.teamworked) - Number(!!a.card.teamworked));
     // EDHREC cluster 132 — one spell a turn (Archon of Emeria, Rule of Law):
     // spend it on the biggest affordable spell, not the cheapest.
     if (castRestrictionsFor(gameState, 'ai').some(r => r.kind === 'limit')) candidates.sort((a, b) =>
@@ -2478,13 +2565,23 @@ const fillResponseModes = (gameState, card, modal, counterMode, count) => {
 // modal back face) names it on the action, as the main-phase casts do.
 const faceOf = card => card?.castFace != null ? { castFace: card.castFace } : {};
 const responseCastChoices = (state, card) => {
-  if (!additionalCastCostOptions(card, state, 'ai').length) return {};
+  // EDHREC cluster 552 — a response pays teamwork whenever it can.
+  if (teamworkOf(card) && !card.teamworked && bestTeamworkTaps({ ...card, teamworked: true }, state, 'ai')) {
+    const teamworked = responseCastChoices(state, { ...card, teamworked: true });
+    if (teamworked) return { ...teamworked, teamwork: true };
+  }
+  // …and web-slinging, for its cost, whenever a tapped creature can return.
+  if (!card.webSlung && webSlingingAvailable(card, state, 'ai') && bestWebSlingingReturn({ ...card, webSlung: true }, state, 'ai')) {
+    const slung = responseCastChoices(state, { ...card, webSlung: true });
+    if (slung) return { ...slung, webSlinging: true };
+  }
+  if (!additionalCastCostOptions(card, state, 'ai').length && !card.teamworked && !card.webSlung) return {};
   const sources = state.aiBattlefield || [];
   for (const { selection } of additionalCastPlans(card, state)) {
     const additional = validateAdditionalCastPayment(card, state, 'ai', selection);
     if (!additional.ok) continue;
     const extra = additionalCastManaCost(card, state, 'ai', selection.additionalCostChoices, selection);
-    const printed = parseManaCost(card.castPermission?.free ? '' : card.manaCost);
+    const printed = parseManaCost(card.castPermission?.free ? '' : card.webSlung ? webSlingingCostOf(card, state, 'ai') : card.manaCost);
     const cost = castCostUnderPermission(card, state, 'ai', effectiveCost(card, extra ? addCosts(printed, extra) : printed, state, 'ai'));
     const payment = solveManaPayment(cost, state.aiManaPool, sources, 0, {
       battlefield: sources, staticsMap: computeStatics(state), allowTokenSelfSac: true, spell: card,
@@ -2515,6 +2612,10 @@ const planDummyResponse = (gameState) => {
   const rush = aiBloodrushPlan(gameState);
   if (rush) return { thoughtProcess: `Bloodrush: ${rush.card.name} onto ${rush.target.name}.`, dialogue: '',
     actions: [{ type: 'CYCLE_CARD', cardId: rush.card.instanceId, ...faceOf(rush.card), abilityId: rush.ability.id, targetCardId: rush.target.instanceId }] };
+  // EDHREC cluster 552 — sneak, in the same window.
+  const sneak = aiSneakPlan(gameState);
+  if (sneak) return { thoughtProcess: `Sneak: returning ${sneak.returned.name} for ${sneak.card.name}.`, dialogue: '',
+    actions: [{ type: 'CAST_SPELL', cardId: sneak.card.instanceId, sneaked: true, sacrificeIds: [sneak.returned.instanceId] }] };
 
   const options = respondableOptions(gameState, 'ai');
   // EDHREC cluster 212 — foretelling is a main-phase plan (below), not a response.

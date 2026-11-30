@@ -202,7 +202,7 @@ export const matchesFilter = (card, filter, source, statics = null) => {
 // defender, the controller of the planeswalker it attacked, else the seat a
 // two-seat attack always meant (attackers.js `defenderOf`, restated here
 // because this module sits below it).
-const returnedAttackerDefender = (state, card, side) => {
+export const returnedAttackerDefender = (state, card, side) => {
   if (isSeatId(card.attackingPlayer)) return card.attackingPlayer;
   const walkerSeat = card.attackingWalkerId ? seatOfPermanent(state, card.attackingWalkerId) : null;
   if (walkerSeat && walkerSeat !== side) return walkerSeat;
@@ -229,8 +229,12 @@ export const candidatesFor = (state, side, atom, source) => {
     // EDHREC cluster 152 — a permanent that can't be sacrificed (Alexios)
     // pays no sacrifice cost.
     // EDHREC cluster 243 — casualty's "with power N or greater" (`minPower`).
+    // EDHREC cluster 552 — a return chosen like a sacrifice (`returnToHand`)
+    // is no sacrifice; sneak's is of an unblocked attacker, web-slinging's of
+    // a tapped creature.
     case 'sacrifice':
-      return field.filter(c => matchesFilter(c, atom.filter, source, statics) && !cantBeSacrificed(c) &&
+      return field.filter(c => matchesFilter(c, atom.filter, source, statics) && (atom.returnToHand || !cantBeSacrificed(c)) &&
+        (!atom.unblockedAttacker || (c.attacking && !(c.blockedBy || []).length)) && (!atom.tappedOnly || !!c.tapped) && !(atom.exceptIds || []).includes(c.instanceId) &&
         (!atom.nontoken || !c.isToken) && (!atom.color || cardColors(c, statics).has(atom.color)) &&
         (!Number.isFinite(atom.minPower) || effectiveStats(state, c).power >= atom.minPower));
     // EDHREC cluster 243 — conspire's "that share a color with it" (the spell).

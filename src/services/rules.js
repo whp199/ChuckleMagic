@@ -21,6 +21,7 @@ import { isMainPhase } from '../engine/phases';
 import {grantedAfterControlLock} from '../engine/linkedControl';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { canCastAtInstantSpeed,printedCastTimingProblem } from '../engine/castingTiming';
+import { sneakAvailable } from '../engine/sneak';
 // engine/replacements.js imports nothing, so this cannot cycle. It owns the one
 // answer to "what types does this permanent actually have" (0.7.0 P6's added
 // types, 0.7.12 Z7's removed ones).
@@ -1736,6 +1737,9 @@ export const canCastNow = (card, state, side) => {
   if (canCastAtInstantSpeed(card, state, side)) {
     return { ok: true, reason: null };
   }
+  // EDHREC cluster 552 — sneak is the timing permission of its own cast: in
+  // the declare blockers step a card is cast that way or not at all.
+  if (card?.sneaked === undefined && sneakAvailable(card, state, side)) return { ok: true, reason: null, sneakOnly: true };
   if (state.activePlayer !== side) {
     return { ok: false, reason: `"${card.name}" can only be cast during your own turn.` };
   }

@@ -141,7 +141,8 @@ export const aiHasResponseWindow = (view) => {
   // declare blockers step once blocks are made, when it holds a ninjutsu it
   // could activate (the queue that declared its attackers has closed by then).
   if (view?.activePlayer === 'ai') return normalizeStep(view?.currentPhase) === 'declareBlockers' && !!view?.blocksDeclared &&
-    respondableOptions(view, 'ai').abilities.some(o => o.ability?.keyword === 'ninjutsu');
+    // EDHREC cluster 552 — or a sneak it could cast (engine/sneak.js).
+    (respondableOptions(view, 'ai').abilities.some(o => o.ability?.keyword === 'ninjutsu') || respondableOptions(view, 'ai').spells.some(o => o.sneaked));
   const step = normalizeStep(view?.currentPhase);
   if (step === 'end') return true;
   if (step === 'declareAttackers' || step === 'declareBlockers') {

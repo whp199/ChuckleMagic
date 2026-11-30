@@ -193,6 +193,19 @@ export const faceChoicesOf = (card, zone) => castableFaces(card, zone).map(index
     adventure: faceLayoutOf(card) === 'adventure' && index === adventureFaceIndex(card) };
 });
 
+// EDHREC cluster 552 — the stamps a cast by sneak or web-slinging (with the
+// returned creature's record) and a cast using teamwork leave on a card: a
+// new cast from any zone carries none of them unless it asks again (a
+// sneaked permanent bounced to hand is a new object, CR 400.7).
+const RETURN_CAST_STAMPS = ['sneaked', 'sneakDefender', 'webSlung', 'webSlingReturned', 'teamworked'];
+/** The card without those stamps, or the card itself when it has none. */
+export const withoutReturnCastStamps = (card, keep = []) => {
+  if (!card || !RETURN_CAST_STAMPS.some(k => !keep.includes(k) && card[k] !== undefined)) return card;
+  const clean = { ...card };
+  for (const k of RETURN_CAST_STAMPS) if (!keep.includes(k)) delete clean[k];
+  return clean;
+};
+
 /** The whole card again, for any face leaving the stack: no cast stamps, no permission it was cast under. */
 export const restoreCastFace = card => {
   if (!card) return card;
@@ -200,7 +213,7 @@ export const restoreCastFace = card => {
   const out = restored === card ? withoutChoice(card) : restored;
   // EDHREC cluster 133 — the stack-only exile mark never leaves the stack.
   // EDHREC cluster 212 — nor the cast's origin stamps.
-  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.castTransformed === undefined && out?.bargained === undefined && out?.evidenceCollected === undefined && out?.giftPromised === undefined && out?.discardedTurn === undefined && out?.casualtyPaid === undefined && out?.conspired === undefined && out?.emerged === undefined && out?.emergeSacrificed === undefined && out?.prowled === undefined && out?.freerun === undefined && out?.surged === undefined && out?.spectacled === undefined && out?.awakened === undefined && out?.awakenTargetId === undefined && out?.mutating === undefined && out?.mutateTargetId === undefined && out?.onceFree === undefined && out?.isKicked === undefined && out?.kickedWith === undefined && out?.timesKicked === undefined) return out;
+  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.castTransformed === undefined && out?.bargained === undefined && out?.evidenceCollected === undefined && out?.giftPromised === undefined && out?.discardedTurn === undefined && out?.casualtyPaid === undefined && out?.conspired === undefined && out?.emerged === undefined && out?.emergeSacrificed === undefined && out?.prowled === undefined && out?.freerun === undefined && out?.surged === undefined && out?.spectacled === undefined && out?.sneaked === undefined && out?.sneakDefender === undefined && out?.teamworked === undefined && out?.webSlung === undefined && out?.webSlingReturned === undefined && out?.awakened === undefined && out?.awakenTargetId === undefined && out?.mutating === undefined && out?.mutateTargetId === undefined && out?.onceFree === undefined && out?.isKicked === undefined && out?.kickedWith === undefined && out?.timesKicked === undefined) return out;
   const clean = { ...out };
   delete clean.castExile; delete clean.castFromExile; delete clean.foretold; delete clean.castBuyback;
   // EDHREC cluster 222 — the disturb stamp is the spell's.
@@ -222,6 +235,12 @@ export const restoreCastFace = card => {
   delete clean.prowled; delete clean.freerun;
   // EDHREC cluster 254 — and surge's and spectacle's.
   delete clean.surged; delete clean.spectacled;
+  // EDHREC cluster 552 — and sneak's, with whom its returned attacker attacked.
+  delete clean.sneaked; delete clean.sneakDefender;
+  // EDHREC cluster 552 — and teamwork's.
+  delete clean.teamworked;
+  // EDHREC cluster 552 — and web-slinging's, with the returned creature's record.
+  delete clean.webSlung; delete clean.webSlingReturned;
   // EDHREC cluster 258 — and awaken's, with its land.
   delete clean.awakened; delete clean.awakenTargetId;
   // EDHREC cluster 551 — and mutate's, with its creature.

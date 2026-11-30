@@ -185,6 +185,10 @@ import { harmonizeCostOf } from './harmonize';
 import { isPrototypeLine } from './prototype';
 import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
 import { isProwlLine, isFreerunningLine } from './prowl';
+import { isSneakLine, sneakCastAtoms } from './sneak';
+import { isBeamMeUpLine, isBeamMeUpGrantLine, beamMeUpOption, grantedBeamMeUpOption } from './beamMeUp';
+import { isWebSlingingLine, isWebSlingingGrantLine, webSlingingCastAtoms } from './webSlinging';
+import { isTeamworkLine, teamworkCastAtoms, teamworkInsteadTexts, teamworkPays, bestTeamworkTaps, TEAMWORK_MODAL_HEAD } from './teamwork';
 import { isSurgeLine, isSpectacleLine } from './surge';
 import { isTributeLine } from './tribute';
 import { isAwakenLine } from './awaken';
@@ -7836,7 +7840,14 @@ const TUTOR_SUBTYPES = [
   // card", and the rest of that set's creature types.
   'bat', 'mouse', 'rabbit', 'otter', 'raccoon', 'lizard', 'frog',
   // EDHREC cluster 544 — Invasion of Theros's "an Aura, God, or Demigod card".
-  'demigod'
+  'demigod',
+  // EDHREC cluster 552 — Federation Resupply's "an Aura, Equipment, or
+  // Spacecraft card" and Final Frontier's "a basic land card or Planet card":
+  // an artifact subtype and a land subtype, read off the type line; and the
+  // land subtypes the pool's other "a basic land card or … card" searches
+  // name: Scampering Surveyor's Cave, Dance of the Tumbleweeds' Desert,
+  // Prishe's Wanderings' Town.
+  'spacecraft', 'planet', 'cave', 'desert', 'town'
 ];
 
 /**
@@ -7970,14 +7981,29 @@ const EITHER_OF_FILTERS = [
 ];
 
 function parseSearchSpec(filterPhrase, sentence) {
-  const s = String(sentence || '').toLowerCase();
+  let s = String(sentence || '').toLowerCase();
   // EDHREC cluster 131 — "a card that shares a color with a legendary creature
   // you control" (Ringsight) is a restriction the filter cannot hold; read as
   // "a card" it would be a tutor for anything.
   if (/\bcards? that shares? a colou?r with\b/.test(s)) return null;
   const eitherOf = EITHER_OF_FILTERS.find(([re]) => re.test(s));
-  const filter = eitherOf ? eitherOf[1]() : parseSearchFilter(filterPhrase);
+  let filter = eitherOf ? eitherOf[1]() : parseSearchFilter(filterPhrase);
   if (!filter) return null;
+  // EDHREC cluster 552 — "a basic land card or Planet card" (Final Frontier):
+  // a second kind of card after the one the filter phrase stopped at is
+  // either one, read by the same parser; a kind the parser does not know
+  // leaves the older reading of the first alone (TUTOR_SUBTYPES holds every
+  // second kind the card pool prints: Cave, Desert, Gate, Planet, Town).
+  { const phrase = String(filterPhrase || '').toLowerCase().trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const second = !eitherOf && phrase ? s.match(new RegExp(`\\bfor ${phrase} cards? or (?:an? )?([a-z][\\w'-]*(?: [a-z][\\w'-]*)?) cards?\\b`)) : null;
+    const more = second ? parseSearchFilter(second[1]) : null;
+    if (more && !more.any) {
+      // …with its own cap ("or a creature card with mana value 1 or less",
+      // Starfield Shepherd), which is that kind's alone.
+      const end = second.index + second[0].length, cap = s.slice(end).match(/^ with mana value (\d+) or less\b/);
+      if (cap) { more.mvMax = Number(cap[1]); s = s.slice(0, end) + s.slice(end + cap[0].length); }
+      filter = { anyOf: [filter, more] };
+    } }
   if (!eitherOf) {
   // Restrictions after “card” belong to the search filter too. In
   // particular, Chord's chosen X cannot disappear at the template boundary.
@@ -8212,8 +8238,12 @@ export const modeAdapterShape = (mode) => {
   // EDHREC cluster 509 — "Target creature you control fights target creature
   // you don't control." (Bushwhack, Decisive Denial): the bare fight, no pump,
   // both targets announced with the mode (CR 700.2, 601.2c).
+  // EDHREC cluster 552 — and the bite, "Target creature you control deals
+  // damage equal to its power to target creature an opponent controls."
+  // (HULK SMASH!): the same two targets, only the first dealing damage.
   if (e.kind === 'fightPump' && e.targets?.length === 2 && e.targets[0] === 'creature you control' && !e.power && !e.toughness && !e.secondOptional &&
-      Object.keys(e).every(k => ['kind', 'targets', 'power', 'toughness', 'secondOptional', 'raw'].includes(k))) return { kind: 'fight', e };
+      (!e.oneSided || /^creature (?:an opponent controls|you don't control)$/.test(e.targets[1])) &&
+      Object.keys(e).every(k => ['kind', 'targets', 'power', 'toughness', 'secondOptional', 'oneSided', 'raw'].includes(k))) return { kind: 'fight', e };
   // EDHREC cluster 514 — Naya Charm's "Return target card from a graveyard to
   // its owner's hand" and "Tap all creatures target player controls", and
   // Thraben Charm's "Exile any number of target players' graveyards": each
@@ -8266,8 +8296,8 @@ export const modeAdapterMutations = (shape, ctx) => {
       const a = firstId && state ? findPermanent(state, firstId) : null, b = secondId && state ? findPermanent(state, secondId) : null;
       const name = sourceCard?.name || 'The spell';
       if (!a || !b) return [{ type: 'LOG_MESSAGE', message: `[Spell] "${name}": a fighter is no longer a legal target — no fight.` }];
-      return [{ type: 'LOG_MESSAGE', message: `[Spell] "${name}": "${a.card.name}" fights "${b.card.name}".` },
-        { type: 'FIGHT', firstId, secondId, firstEnteredAt: a.card.enteredAt ?? null, secondEnteredAt: b.card.enteredAt ?? null, oneSided: false, sourceName: name }];
+      return [{ type: 'LOG_MESSAGE', message: `[Spell] "${name}": "${a.card.name}" ${shape.e.oneSided ? 'deals damage equal to its power to' : 'fights'} "${b.card.name}".` },
+        { type: 'FIGHT', firstId, secondId, firstEnteredAt: a.card.enteredAt ?? null, secondEnteredAt: b.card.enteredAt ?? null, oneSided: !!shape.e.oneSided, sourceName: name }];
     }
     // EDHREC cluster 514 — the card, still that graveyard object as the spell
     // resolves (resolution.js checks the record), goes to its owner's hand.
@@ -9293,6 +9323,12 @@ export const graveyardCastOptions = (card,state=null,controller=null) => {
     options.push({id:'printed-flashback',keyword:'flashback',cost:less?{...cost,generic:Math.max(0,(cost.generic||0)-less)}:cost,exileOnResolve:true,alternative:true,
       ...(rest.length?{additionalCosts:rest}:{})});
   }
+  // EDHREC cluster 552 — beam me up: flashback's route, with the return of a
+  // creature its caster controls as its additional cost (engine/beamMeUp.js).
+  // Scotty, Miracle Worker's grant of it, during its controller's main phase.
+  const beam=beamMeUpOption(card,parseManaCost);
+  if(beam)options.push(beam);
+  if(state&&controller){let statics=null;const granted=grantedBeamMeUpOption(card,state,controller,parseManaCost,source=>!hasLostAllAbilities(statics??=computeStatics(state),source));if(granted)options.push(granted);}
   for(const grant of graveyardGrants(state,card,controller)){
     if(grant.keyword==='flashback')continue;
     options.push({id:`granted-${grant.keyword}`,keyword:grant.keyword,
@@ -9717,7 +9753,7 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // only the emitter has (toMutations' costPaid): unknowable here.
   if (condition.kind === 'sacrificedSubtype' || condition.kind === 'sacrificedCommander') return false;
   if (condition.kind === 'altKeywordPaid') return condition.keyword === 'prowl' ? !!sourceCard?.prowled : condition.keyword === 'freerunning' ? !!sourceCard?.freerun
-    : condition.keyword === 'surge' ? !!sourceCard?.surged : !!sourceCard?.spectacled;
+    : condition.keyword === 'surge' ? !!sourceCard?.surged : condition.keyword === 'sneak' ? !!sourceCard?.sneaked : condition.keyword === 'teamwork' ? !!sourceCard?.teamworked : condition.keyword === 'webSlinging' ? !!sourceCard?.webSlung : !!sourceCard?.spectacled;
   if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0;
   if (condition.kind === 'yourMainPhase') return !!state && state.activePlayer === asSeat(controller, 'ai') && ['main1', 'main2'].includes(String(state.currentPhase || '').toLowerCase());
   // EDHREC cluster 301 — Tifa, Martial Artist: the turn's first combat, on its controller's turn.
@@ -10568,7 +10604,17 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 229 — Ugin, the Spirit Dragon's −X: the colored sweep capped by X.
   if (/^exile each permanent with mana value X or less that['’]s one or more colors\.?$/i.test(sentence))
     return [{ kind: 'wipe', filter: 'permanent', side: 'both', exile: true, colored: true, mvMax: 'X', xFrom: { kind: 'spellX' }, raw: sentence }];
-  { const kicked = sentence.match(/^if this spell was (kicked|cast from exile|foretold|bargained), (.+)$/i) || sentence.match(/^if (evidence) was collected, (.+)$/i);
+  // EDHREC cluster 552 — Timeline Inquiry: "Then discard a card unless this
+  // spell was cast using teamwork." — the discard on a cast without it.
+  { const unless = sentence.match(/^then (discard (?:a|one|two) cards?) unless this spell was cast using teamwork\.?$/i);
+    const discard = unless && depth < 6 ? parseSentence(unless[1].charAt(0).toUpperCase() + unless[1].slice(1), depth + 1) : null;
+    if (discard?.length && !discard.some(a => a.kind === 'unparsed'))
+      return [{ kind: 'conditional', condition: { kind: 'altKeywordPaid', keyword: 'teamwork' }, then: [], otherwise: discard, raw: sentence }]; }
+  // EDHREC cluster 552 — and teamwork's ("If this spell was cast using
+  // teamwork, draw a card", Heroic Teamwork; Beast Mode's "Also put … if this
+  // spell was cast using teamwork" read the same way).
+  { const kicked = sentence.match(/^if this spell was (kicked|cast from exile|foretold|bargained|cast using teamwork), (.+)$/i) || sentence.match(/^if (evidence) was collected, (.+)$/i) ||
+      (m => m && [m[0], 'cast using teamwork', m[1]])(sentence.match(/^also (.+?) if this spell was cast using teamwork\.?$/i));
     if (kicked && !/\binstead\b/i.test(kicked[2])) {
       // EDHREC cluster 227 — "that creature ALSO gains …" (Archon's Glory).
       const riderText = kicked[2].replace(/^(that creature) also (gains?|gets?) /i, '$1 $2 ');
@@ -10576,8 +10622,8 @@ const parseSentence = (sentence, depth = 0) => {
       // EDHREC cluster 212 — and the foretell riders (Poison the Cup's scry 2);
       // cluster 227 — and bargain's.
       const kind = /^kicked$/i.test(kicked[1]) ? 'kicked' : /^foretold$/i.test(kicked[1]) ? 'foretold' : /^bargained$/i.test(kicked[1]) ? 'bargained'
-        : /^evidence$/i.test(kicked[1]) ? 'evidenceCollected' : 'castFromExile';
-      if (rider.length && !rider.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind }, then: rider, raw: sentence }];
+        : /^evidence$/i.test(kicked[1]) ? 'evidenceCollected' : /teamwork/i.test(kicked[1]) ? 'teamwork' : 'castFromExile';
+      if (rider.length && !rider.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: kind === 'teamwork' ? { kind: 'altKeywordPaid', keyword: 'teamwork' } : { kind }, then: rider, raw: sentence }];
     } }
   // EDHREC cluster 177 — Temur Battle Rage's Ferocious rider: "That creature
   // also gains trample until end of turn if you control a creature with power
@@ -11045,11 +11091,16 @@ const parseSentence = (sentence, depth = 0) => {
   // Faerie's entry), and freerunning's: the cast's stamp (engine/prowl.js).
   // EDHREC cluster 254 — and surge's and spectacle's ("If this spell's surge
   // cost was paid", Crush of Tentacles; "if its spectacle cost was paid").
-  const keywordPaid = sentence.match(/^if (?:this spell['’]s|its|this creature['’]s) (prowl|freerunning|surge|spectacle) cost was paid,\s*(.+)$/i);
+  // EDHREC cluster 552 — and sneak's, a creature's by its pronoun ("if his
+  // sneak cost was paid", Leonardo, Leader in Blue).
+  // EDHREC cluster 552 — and web-slinging's ("if they were cast using
+  // web-slinging", Spiders-Man, Heroic Horde's entry).
+  const webSlung = sentence.match(/^if (?:it was|he was|she was|they were|this spell was) cast using (web-slinging),\s*(.+)$/i);
+  const keywordPaid = sentence.match(/^if (?:this spell['’]s|its|his|her|their|this creature['’]s) (prowl|freerunning|surge|spectacle|sneak) cost was paid,\s*(.+)$/i) || webSlung;
   if (keywordPaid) {
     const then = parseSentence(deconjugate(keywordPaid[2].trim()), depth + 1);
     if (!then.length || then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
-    return [{ kind: 'conditional', condition: { kind: 'altKeywordPaid', keyword: keywordPaid[1].toLowerCase() }, then, raw: sentence }];
+    return [{ kind: 'conditional', condition: { kind: 'altKeywordPaid', keyword: webSlung ? 'webSlinging' : keywordPaid[1].toLowerCase() }, then, raw: sentence }];
   }
   // EDHREC cluster 246 — "If another creature died this turn, draw a card."
   // (Chain Assassination): read before its own destroy lands, so any death
@@ -13111,6 +13162,13 @@ export const parseEffectAtoms = (right) => {
         return [{ kind: 'conditional', condition: { kind: 'hostLegendary' }, then: [{ ...tapped[0], attacking: true }], otherwise: tapped, raw: wholeText }]; }
     if (blade) { const one = read(blade[1]), two = read(`${blade[3]} equipped creature`);
       if (one && two) return [{ kind: 'conditional', condition: { kind: 'hostSubtype', subtype: blade[2] }, then: two, otherwise: one, raw: wholeText }]; } }
+  // EDHREC cluster 552 — The Last Ronin's Technique: "Create three 1/1 …
+  // tokens. If this spell's sneak cost was paid, they enter tapped and
+  // attacking." — Flame of the West's attacking tokens, on the cast's stamp.
+  { const ronin = wholeText.match(/^(create (?:a|an|one|two|three|four|five) [^.]+? creature tokens?)\. if this spell['’]s sneak cost was paid, (?:they enter|it enters) tapped and attacking\.?$/i);
+    const minted = ronin ? parseSentence(ronin[1], 1) : null;
+    if (minted?.length === 1 && minted[0].kind === 'token')
+      return [{ kind: 'conditional', condition: { kind: 'altKeywordPaid', keyword: 'sneak' }, then: [{ ...minted[0], tapped: true, attacking: true }], otherwise: minted, raw: wholeText }]; }
   // EDHREC cluster 391 — Combat Calligrapher: "that attacking player creates a
   // tapped 2/1 white and black Inkling creature token with flying that's
   // attacking that opponent" — the trigger's attacker mints it, attacking the
@@ -15364,6 +15422,16 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     const aims = a => JSON.stringify(a.effects.map(e => [e.target ?? null, e.targets ?? null]));
     return whole(base) && whole(kicked) && aims(base) === aims(kicked) ? { ...(card?.isKicked ? kicked : base), raw: clause, kickedInstead: true } : printed;
   }
+  // EDHREC cluster 552 — and "… instead" bought by teamwork (Helicarrier
+  // Strike, We Say Thee Nay!; engine/teamwork.js): the text a teamworked
+  // cast has, the printed one otherwise, only when both are read whole.
+  const teamTexts = kickRead && /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') ? teamworkInsteadTexts(clause) : null;
+  if (teamTexts) {
+    const whole = a => a?.kind === 'spell' && a.confidence !== 'unparsed' && (a.effects || []).length > 0 && a.effects.every(e => e.kind !== 'unparsed');
+    const base = classifyClause(teamTexts.base, card, index, false), teamwork = classifyClause(teamTexts.teamwork, card, index, false);
+    const aims = a => JSON.stringify(a.effects.map(e => [e.target ?? null, e.targets ?? null, e.filterText ?? null]));
+    if (whole(base) && whole(teamwork) && aims(base) === aims(teamwork)) return { ...(card?.teamworked ? teamwork : base), raw: clause, teamworkInstead: true };
+  }
   // EDHREC cluster 255 — "Converge — <instruction>" on a spell or a static: an
   // ability word with no rules meaning, so the instruction is read without it
   // (a trigger's is stripped below, as every ability word is).
@@ -15720,6 +15788,20 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   // (engine/prowl.js): ways to cast, offered while their combat condition holds.
   if(isProwlLine(clause))return {...base,kind:'property',property:'prowl',costs:[],effects:[],confidence:'exact'};
   if(isFreerunningLine(clause))return {...base,kind:'property',property:'freerunning',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 552 — "Sneak {cost}" (engine/sneak.js): a way to cast in
+  // the declare blockers step, offered while an unblocked attacker can return.
+  if(isSneakLine(clause))return {...base,kind:'property',property:'sneak',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 552 — "Web-slinging {cost}" and Amazing Spider-Man's grant
+  // of it (engine/webSlinging.js): ways to cast, read by the cast paths.
+  if(isWebSlingingLine(clause))return {...base,kind:'property',property:'webSlinging',costs:[],effects:[],confidence:'exact'};
+  if(isWebSlingingGrantLine(clause))return {...base,kind:'property',property:'webSlingingGrant',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 552 — "Beam me up {cost}" (engine/beamMeUp.js): a route
+  // from the graveyard, read by graveyardCastOptions.
+  if(isBeamMeUpLine(clause))return {...base,kind:'property',property:'beamMeUp',costs:[],effects:[],confidence:'exact'};
+  if(isBeamMeUpGrantLine(clause))return {...base,kind:'property',property:'beamMeUpGrant',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 552 — "Teamwork N" (engine/teamwork.js): an optional
+  // additional cost, charged by the cast flow on a cast stamped `teamworked`.
+  if(isTeamworkLine(clause))return {...base,kind:'additionalCost',keyword:'teamwork',costs:[],effects:[],timing:null,targetSpec:null,confidence:'exact'};
   // EDHREC cluster 254 — surge and spectacle (engine/surge.js), the same way.
   if(isSurgeLine(clause))return {...base,kind:'property',property:'surge',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 258 — "Awaken N—{cost}": a way to cast, with its land (engine/awaken.js).
@@ -17526,7 +17608,7 @@ const MODAL_HEAD_CONTROLS_RE = /^choose (one|two)\.\s*if you control (?:a|an) (?
  * Regroups a "Choose one —" header and its bullets into one modal clause.
  * Returns the clause list with the group replaced, or the input unchanged.
  */
-const groupModalClauses = (clauses) => {
+const groupModalClauses = (clauses, card = null) => {
   const out = [];
   // EDHREC cluster 130 — an Entwine line lets the spell choose every mode.
   const entwined = clauses.some(c => typeof c === 'string' && ENTWINE_LINE_RE.test(c.trim()));
@@ -17583,6 +17665,19 @@ const groupModalClauses = (clauses) => {
       if (modes.length === 0) continue;
       out.push({ __modal: true, raw: ['Choose one —', ...modes.map((m, k) => `• ${modeCosts[k]} — ${m}`)].join('\n'),
         condition: null, choose: 1, bothIfCommander: false, spree: true, tiered: true, modeCosts, modes });
+      i = j - 1;
+      continue;
+    }
+    // EDHREC cluster 552 — "Choose one. If this spell was cast using
+    // teamwork, choose both instead." (engine/teamwork.js): two modes on a
+    // teamworked cast, one otherwise — the stamp is announced first (CR 601.2b).
+    if (typeof head === 'string' && TEAMWORK_MODAL_HEAD.test(head.trim())) {
+      const modes = [];
+      let j = i + 1;
+      while (j < clauses.length && /^\s*•/.test(clauses[j])) { modes.push(clauses[j].replace(/^\s*•\s*/, '').trim()); j++; }
+      if (modes.length !== 2) { out.push(head); continue; }
+      out.push({ __modal: true, raw: [head, ...modes.map(m => `• ${m}`)].join('\n'), condition: null, choose: card?.teamworked ? 2 : 1,
+        bothIfCommander: false, teamworkBoth: true, modes });
       i = j - 1;
       continue;
     }
@@ -17877,7 +17972,7 @@ const compilePrintedAbilities = (card) => {
     if(leaveSplit)return [leaveSplit[1],leaveSplit[2]];
     const chapter=/\bsaga\b/i.test(card.typeLine||'')&&CHAPTER_LINE.exec(clause);
     return chapter&&chapter[1].includes(',')?chapter[1].split(/,\s*/).map(n=>`${n} — ${chapter[2]}`):[clause];
-  }));
+  }), card);
   // 0.6.5 K1 — the stage is a property of WHERE the clause sits on the card, so
   // it is computed over the whole list before any clause is classified.
   const stages = stagesForClauses(clauses, card);
@@ -18621,6 +18716,9 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   // EDHREC cluster 245 — an emerged cast's sacrifice, and the generic mana
   // its mana value takes off once it is named (engine/emerge.js).
   const emerged = emergeCastAtoms(card, state, controller, selection);
+  // EDHREC cluster 552 — a sneaked cast's returned attacker (engine/sneak.js),
+  // and a teamworked cast's tapped creatures (engine/teamwork.js).
+  const sneaked = [...sneakCastAtoms(card), ...webSlingingCastAtoms(card), ...teamworkCastAtoms(card, state, controller, selection)];
   const targetLife = targetLifeCostFor(card, state, controller, selection);
   // EDHREC cluster 481 — a madness cast's life (Shadowgrange Archfiend's 8),
   // when this card is cast from the madness window.
@@ -18631,7 +18729,7 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   // in place of the mana it waives, while the card is cast under it.
   const stolenLife = permissionLifeCost(card, state, controller);
   let choiceIndex = 0;
-  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(madLife ? [{ kind: 'life', amount: madLife }] : []), ...(stolenLife ? [{ kind: 'life', amount: stolenLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
+  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...sneaked, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(madLife ? [{ kind: 'life', amount: madLife }] : []), ...(stolenLife ? [{ kind: 'life', amount: stolenLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
     if (atom.kind !== 'choice') return [atom];
     const selected = choices?.[choiceIndex++];
     return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];
@@ -18817,7 +18915,11 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
     }
     return null;
   };
-  const chosenIds = choose(0, []);
+  // EDHREC cluster 552 — named ids are taken in the order the costs are
+  // printed when each fits its own (a sacrifice, then beam me up's return:
+  // Deadly Dispute under Scotty); otherwise any assignment that fits.
+  const ordered = supplied && supplied.every((id, i) => (needs[i] || []).some(c => c.instanceId === id)) ? [...supplied] : null;
+  const chosenIds = ordered || choose(0, []);
   if (!chosenIds) return fail('Choose eligible permanents you control to sacrifice as the additional cost.');
   // EDHREC cluster 537 — a permanent a kicker returns to its owner's hand is
   // chosen with the sacrifices and paid apart from them (`returnIds`).
@@ -18827,9 +18929,13 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
     return fail('A permanent cannot be sacrificed both for mana and for the additional cost.');
   const tapAtoms=costs.filter(atom=>atom.kind==='tapOther');
   const tapCount=tapAtoms.reduce((sum,atom)=>sum+atom.count,0),tapCandidates=tapCostCandidates(card,state,controller,costs);
-  const tapIds=selection.tapIds??(tapCount===0?[]:null);
+  // EDHREC cluster 552 — teamwork's taps, sized by the selection (or the
+  // policy's), are paid when their total power reaches N.
+  const teamwork=tapAtoms.find(atom=>atom.teamwork);
+  const tapIds=selection.tapIds??(tapCount===0?[]:teamwork?bestTeamworkTaps(card,state,controller)||[]:null);
   if(!Array.isArray(tapIds)||tapIds.length!==tapCount||new Set(tapIds).size!==tapCount||
     tapIds.some(id=>!tapCandidates.some(c=>c.instanceId===id)))return fail(`Choose ${tapCount} distinct untapped creature(s) you control for the additional cost.`);
+  if(teamwork&&!teamworkPays(state,tapIds,teamwork.teamwork))return fail(`Teamwork ${teamwork.teamwork}: tap untapped creatures you control with total power ${teamwork.teamwork} or more.`);
   if((payment?.tapPlan||[]).some(tap=>tapIds.includes(tap.instanceId)&&(!tap.preFloated||tap.sacrifice)))
     return fail('A creature cannot be tapped both for mana and for the additional cost.');
   // A card pitched cannot also be discarded for the same cast.

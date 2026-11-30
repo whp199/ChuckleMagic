@@ -1073,6 +1073,8 @@ const classifyAs = (card, engine) => {
   // entry replacement (CR 614.1c) seedKickedEntry runs for a cast that paid
   // the kicker; it has no compiled clause for the rungs above to see.
   if (meaningful.some(a => engine.mutations?.kickedEntryServed?.({ ...card, rulesText: a.raw || '' }, card))) return { bucket: 'replacementExecutes', executable: true };
+  // EDHREC cluster 552 — and Scarlet Spider's web-slinging entry (seedWebSlingEntry).
+  if (meaningful.some(a => engine.mutations?.webSlingingEntryOf?.({ ...card, rulesText: a.raw || '' }))) return { bucket: 'replacementExecutes', executable: true };
   // EDHREC cluster 544 — a Siege's intrinsic abilities (CR 310.4b, 310.11):
   // it enters with its printed defense under a protector its controller
   // chooses, is attacked, and its defeat casts its back face. They are
@@ -1425,6 +1427,10 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     // counter … for each instant and sorcery spell you've cast this turn"
     // (Ral, Leyline Prodigy): seeded by seedSpellLoyalty as it enters.
     if(engine.mutations?.spellLoyaltyEntryOf?.(clauseCard(a)))return {text,served:true,by:'entersWith'};
+    // EDHREC cluster 552 — Scarlet Spider's "If … was cast using web-slinging,
+    // he enters with X +1/+1 counters on him, where X is the mana value of the
+    // returned creature": seeded by seedWebSlingEntry from the cast's record.
+    if(engine.mutations?.webSlingingEntryOf?.(clauseCard(a)))return {text,served:true,by:'entersWith'};
     // EDHREC cluster 537 — "If this creature was kicked[ with its {A}
     // kicker], it enters with …": seeded by seedKickedEntry for a cast that
     // paid a kicker the card prints; an ability it enters with in quotation

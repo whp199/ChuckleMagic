@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.98.0: cluster 552 — Sneak, web-slinging, beam
+me up and teamwork (2026-11-30).**
+[The milestone](milestones/edhrec-sneak-552.md): Fifty-nine cards now sneak in
+during the declare blockers step, web-sling and beam up by returning a
+creature to hand, and tap a team for teamwork as their keywords say. Top 3,000
+2,902 → 2,903 executable, 5,741 → 5,741 served rows; top 5,000 4,645 → 4,646
+and 9,449 → 9,449. 22,029 passing tests plus one expected failure across 1,148
+files; the browser drive and a four-seat Practice game (172 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+553.
+
 **Development checkpoint after 0.98.0: cluster 551 — Creatures that mutate
 (2026-11-30).** [The milestone](milestones/edhrec-mutate-551.md): Thirty-four
 cards now mutate onto a non-Human creature as one permanent with every card's

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster549';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551'] });
+const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -287,6 +287,136 @@ try {
       ['Craw Wurm', ['Craw Wurm', 'Snapdax, Apex of the Hunt'], true, false, 1, 44], 'Snapdax under the Wurm: a commander, its tax counted; 4 life gained');
     assert.ok((merged.keywords || []).some(k => /double strike/i.test(k)), 'the Wurm has double strike');
     console.log("PASS 551b: Snapdax, Apex of the Hunt — the human's commander, cast from the command zone for its mutate cost and put under their Craw Wurm, which stays a 6/4 with double strike and is now a commander (tax 1); its trigger deals 4 damage to AI's Serra Angel and the human gains 4 life.");
+  }
+
+  // 552a — Spider-Sense for its web-slinging cost: AI casts Divination; with
+  // only {U} the human is offered web-slinging beside the printed cost, takes
+  // it, aims it at Divination and returns their tapped Grizzly Bears to hand
+  // in the cost picker (the untapped Craw Wurm is not offered). Divination is
+  // countered.
+  {
+    const answer = async (label, done) => {
+      for (let i = 0; i < 40; i += 1) {
+        s = await t.raw();
+        if (await t.cdp.evaluate(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();return !!(${done});`)) return;
+        const p = await t.prompt();
+        if (p?.kind === 'evokeChoice') await t.act('chooseModes(0)');
+        else if (p?.kind === 'zoneTarget') await t.act(`zoneTarget(${JSON.stringify(p.candidates.includes('Divination') ? 'Divination' : p.candidates[0])})`);
+        else if (p?.kind === 'castCost') { assert.deepEqual(p.candidates, ['Grizzly Bears'], 'only the tapped creature may return'); await t.act("payCost('Grizzly Bears')"); }
+        else if (p?.kind === 'manaPayment') await t.act('payX(0)');
+        else if (s.priorityPlayer === 'player' && s.stack.length) await t.act('pass()');
+        await t.sleep(120);
+      }
+      throw new Error(`${label}: did not finish`);
+    };
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Spider-Sense'], battlefield: [{ name: 'Grizzly Bears', tapped: true }, 'Craw Wurm'], mana: { U: 1 }, library: Array(9).fill('Plains') },
+      { phase: 'main1', activePlayer: 'ai', priority: 'player', stack: [{ card: 'Divination', controller: 'ai' }] });
+    s = await t.raw();
+    assert.deepEqual([s.stack.map(i => i.card.name), s.priorityPlayer], [['Divination'], 'player'], "AI's Divination waits on the stack");
+    await t.act("cast('Spider-Sense')");
+    await t.progress(`p?.kind==='evokeChoice'`, '552a: web-slinging is offered');
+    const offer = await t.prompt();
+    assert.equal(offer.keyword, 'webSlinging', 'the offer is web-slinging');
+    assert.match(await t.cdp.evaluate('return document.body.innerText;'), /web-sling[\s\S]*Also return a tapped creature you control/i, 'the offer says what it costs');
+    await shot('552-sneak');
+    await answer('552a', `s.aiGraveyard.some(c=>c.name==='Divination')&&!s.stack.length`);
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.map(c => c.name), s.playerBattlefield.map(c => c.name), s.playerGraveyard.map(c => c.name), s.aiHand.length, s.playerManaPool.U],
+      [['Grizzly Bears'], ['Craw Wurm'], ['Spider-Sense'], 0, 0], 'Divination is countered; the Bears are back in hand; {U} paid');
+    assert.ok(s.logHistory.some(l => /PLAYER casts "Spider-Sense" onto the Stack \[Web-slinging\]/.test(l)), 'the cast is logged as web-slinging');
+    console.log("PASS 552a: Spider-Sense — with only {U} open the human takes its web-slinging cost, aims it at AI's Divination and returns their tapped Grizzly Bears to hand (the untapped Craw Wurm is not offered); Divination is countered.");
+  }
+
+  // 552b — sneak in the human's declare blockers step: their Grizzly Bears
+  // and Craw Wurm attack AI, which blocks the Wurm with its Hill Giant. The
+  // human casts the sorcery Splinter's Technique for {1}{B} — the step allows
+  // it only by sneak — returns the unblocked Bears (the blocked Wurm is not
+  // offered) and tutors a card.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ["Splinter's Technique"], battlefield: [{ name: 'Grizzly Bears', attacking: 'ai' }, { name: 'Craw Wurm', attacking: 'ai', blockedBy: ['Hill Giant'] }], mana: { B: 1, C: 1 }, library: ['Plains', 'Lightning Bolt', 'Plains'] },
+      { phase: 'declareBlockers', activePlayer: 'player', priority: 'player', blocksDeclared: true, blockTriggersFired: true,
+        blocksDeclaredBy: { player: true, ai: true, ai2: true, ai3: true }, ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+    s = await t.raw();
+    assert.deepEqual(s.playerBattlefield.map(c => [c.name, (c.blockedBy || []).length > 0]), [['Grizzly Bears', false], ['Craw Wurm', true]], 'the Wurm is blocked, the Bears are not');
+    await t.act("cast(\"Splinter's Technique\")");
+    await t.progress(`p?.kind==='castCost'`, '552b: the sneak return');
+    const pick = await t.prompt();
+    assert.deepEqual(pick.candidates, ['Grizzly Bears'], 'only the unblocked attacker may return');
+    await t.act("payCost('Grizzly Bears')");
+    await t.progress(`p?.kind==='librarySearch'||!!s.isSearchingLibrary||(!s.stack.length&&s.playerGraveyard.some(c=>c.name==="Splinter's Technique"))`, '552b: the search');
+    s = await t.raw();
+    if (s.isSearchingLibrary) {
+      await t.cdp.until('return document.querySelectorAll("[data-search-card]").length>0;', 15000, 'the search cards');
+      await t.cdp.evaluate(`const c=document.querySelector('[data-search-card="Lightning Bolt"]');if(!c)throw Error('Bolt unavailable');c.click();`);
+      await t.cdp.until("const b=[...document.querySelectorAll('button')].find(b=>/^Confirm Selection/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return true;}return false;", 5000, 'the confirm');
+    }
+    await t.progress(`!s.stack.length&&!p&&!s.isSearchingLibrary&&s.playerGraveyard.some(c=>c.name==="Splinter's Technique")`, "552b: Splinter's Technique resolves");
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.map(c => c.name).sort(), s.playerBattlefield.map(c => c.name), s.currentPhase, ['W', 'U', 'B', 'R', 'G', 'C'].reduce((n, c) => n + (s.playerManaPool[c] || 0), 0)],
+      [['Grizzly Bears', 'Lightning Bolt'], ['Craw Wurm'], 'declareBlockers', 0], 'the Bears return, the Bolt is found, still in the declare blockers step');
+    assert.ok(s.logHistory.some(l => /PLAYER casts "Splinter's Technique" onto the Stack \[Sneak\]/.test(l)), 'the cast is logged as sneak');
+    console.log("PASS 552b: Splinter's Technique — in the human's declare blockers step, AI's Hill Giant blocking their Craw Wurm, the human casts the sorcery for its sneak cost {1}{B}, returns the unblocked Grizzly Bears (the blocked Wurm is not offered) and tutors Lightning Bolt.");
+  }
+
+  // 552c — teamwork: Go Nuts! for {G}, the human is asked whether to use
+  // teamwork 3, taps their Grizzly Bears and Hill Giant (total power 5; the
+  // Bears alone are refused) and chooses both modes: a +1/+1 counter on the
+  // Craw Wurm, which then fights AI's Hill Giant.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Go Nuts!'], battlefield: ['Grizzly Bears', 'Hill Giant', 'Craw Wurm'], mana: { G: 1 }, library: Array(9).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+    await t.act("cast('Go Nuts!')");
+    await t.progress(`p?.kind==='evokeChoice'`, '552c: teamwork is asked');
+    assert.equal((await t.prompt()).keyword, 'teamwork', 'the question is teamwork');
+    await t.cdp.evaluate("document.getElementById('btn-teamwork-pay').click();");
+    await t.progress(`p?.kind==='castModalChoice'`, '552c: the modes');
+    await t.act('chooseModes(0,1)');
+    // The counter's target, then the fight's two: the Craw Wurm twice, then AI's Hill Giant.
+    for (let i = 0, aimed = 0; i < 12 && aimed < 3; i += 1) {
+      const p = await t.prompt();
+      if (p?.kind === 'castCost') break;
+      if (p?.kind === 'targeting' || p?.kind === 'zoneTarget') {
+        const [name, side] = aimed < 2 ? ['Craw Wurm', 'player'] : ['Hill Giant', 'ai'];
+        if (p.kind === 'targeting') await t.act(`target(${JSON.stringify(name)},${JSON.stringify(side)})`); else await t.act(`zoneTarget(${JSON.stringify(name)},${JSON.stringify(side)})`);
+        aimed += 1;
+      }
+      await t.sleep(250);
+    }
+    await t.progress(`p?.kind==='castCost'`, '552c: the creatures to tap');
+    const taps = await t.prompt();
+    assert.deepEqual(taps.candidates.sort(), ['Craw Wurm', 'Grizzly Bears', 'Hill Giant'], 'every untapped creature may be tapped');
+    await t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');const pick=n=>[...document.querySelectorAll('[id^="cost-pick-"]')].find(e=>e.textContent.includes(n));pick('Grizzly Bears').click();return true;`);
+    await t.sleep(150);
+    assert.equal(await t.cdp.evaluate("return document.getElementById('btn-cost-confirm')?.disabled;"), true, 'the Bears alone (power 2) do not reach 3');
+    await t.cdp.evaluate(`const pick=n=>[...document.querySelectorAll('[id^="cost-pick-"]')].find(e=>e.textContent.includes(n));pick('Hill Giant').click();return true;`);
+    await t.sleep(150);
+    await t.cdp.evaluate("const b=document.getElementById('btn-cost-confirm');if(!b||b.disabled)throw Error('confirm unavailable');b.click();");
+    await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Go Nuts!')`, '552c: Go Nuts! resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.map(c => [c.name, !!c.tapped, c.counters?.['+1/+1'] || 0]), s.aiBattlefield.map(c => c.name), s.aiGraveyard.map(c => c.name)],
+      [[['Grizzly Bears', true, 0], ['Hill Giant', true, 0], ['Craw Wurm', false, 1]], [], ['Hill Giant']], "the Bears and Giant are tapped; the Wurm gets the counter and fights AI's Giant");
+    console.log("PASS 552c: Go Nuts! — the human casts it using teamwork 3: the Grizzly Bears alone are refused, the Bears and their Hill Giant (power 5) are tapped, both modes are chosen, and the Craw Wurm gets a +1/+1 counter and fights AI's Hill Giant.");
+  }
+
+  // 552d — beam me up: Open Communications in the human's graveyard is cast
+  // for {2}{U}, returning the Craw Wurm they pick to hand; they draw a card
+  // and the spell is exiled, not put back into the graveyard.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Grizzly Bears', 'Craw Wurm'], graveyard: ['Open Communications'], mana: { U: 1, C: 2 }, library: ['Island', 'Plains', 'Plains'] }, { phase: 'main1' });
+    await t.act("cast('Open Communications')");
+    await t.progress(`p?.kind==='castCost'`, '552d: the creature to return');
+    const pick = await t.prompt();
+    assert.deepEqual(pick.candidates.sort(), ['Craw Wurm', 'Grizzly Bears'], 'any creature the human controls may return');
+    await t.act("payCost('Craw Wurm')");
+    await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Open Communications')`, '552d: Open Communications resolves');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.map(c => c.name).sort(), s.playerBattlefield.map(c => c.name), s.playerGraveyard.length, s.playerExile.map(c => c.name)],
+      [['Craw Wurm', 'Island'], ['Grizzly Bears'], 0, ['Open Communications']], 'the Wurm returns, a card is drawn, the spell is exiled');
+    console.log('PASS 552d: Open Communications — cast from the human\'s graveyard for its beam me up cost {2}{U}, the Craw Wurm they pick returns to hand, they draw a card, and the spell is exiled rather than returned to the graveyard.');
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

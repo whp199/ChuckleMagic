@@ -24,6 +24,9 @@ import { cleaveCostOf, cleaveCard } from './cleave';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice } from './emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from './prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from './surge';
+import { sneakCostOf, sneakAvailable, bestSneakReturn } from './sneak';
+import { teamworkOf } from './teamwork';
+import { webSlingingCostOf, webSlingingAvailable, bestWebSlingingReturn } from './webSlinging';
 import { awakenCostOf, awakenLandCandidates, bestAwakenLand } from './awaken';
 import { mutateCostOf, mutateHosts, bestMutateHost } from './mutate';
 import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from './convert';
@@ -130,7 +133,7 @@ import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeat
 import { chooseOpponent } from './threat';
 import { isAura, enchantScope, canEnchant } from './auras';
 // EDHREC cluster 113 — a split card with an aftermath half is cast as one face.
-import { castFaceOf, castZoneWord } from './castFaces';
+import { castFaceOf, castZoneWord, withoutReturnCastStamps } from './castFaces';
 
 // Every live opponent's battlefield, one array per seat — what the mana
 // solver counts "for each … on the battlefield" over (rules.js unions the
@@ -399,6 +402,16 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Validator] Blocked "${card.name}": alternative casting costs cannot be combined.`);break;
         }
 
+        // EDHREC cluster 552 — teamwork (engine/teamwork.js), announced before
+        // the modes it may double: the creatures it taps are the ones the
+        // action names (`tapIds`), else the ones its policy values least.
+        // EDHREC cluster 552 — and a stale sneak or web-slinging stamp is
+        // cleared: the cast is the one this action asks for (castFaces.js).
+        card = withoutReturnCastStamps(card);
+        if (action.teamwork) {
+          if (!teamworkOf(card) || card.castFaceDown) { logs.push(`[Validator] Blocked "${card.name}": it has no teamwork cost to pay.`); break; }
+          card = { ...card, teamworked: true };
+        }
         const timing=printedCastTimingProblem(card,updated,'ai');
         if(timing&&!sandboxMode){logs.push(`[Validator] Blocked "${card.name}": ${timing}`);break;}
         if (!groupedTargetSelection(updated,card,'ai',action.targetGroups)) {
@@ -477,6 +490,30 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const ok = action.surged ? surgeAvailable(card, updated, 'ai') : spectacleAvailable(card, updated, 'ai');
           if (other || !ok) { logs.push(`[Validator] Blocked "${card.name}": its ${action.surged ? 'surge' : 'spectacle'} cost is not available now.`); break; }
           card = { ...card, ...(action.surged ? { surged: true } : { spectacled: true }) };
+        }
+        // EDHREC cluster 552 — sneak (engine/sneak.js): in this seat's declare
+        // blockers step, never with another alternative cost, returning the
+        // unblocked attacker it names or the one its policy values least.
+        if (action.sneaked) {
+          const other = action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || action.surged || action.spectacled || action.awakened || action.castConverted || action.cleaved;
+          if (other || fromZone !== 'aiHand' || !sneakAvailable(card, updated, 'ai')) { logs.push(`[Validator] Blocked "${card.name}": its sneak cost is not available now.`); break; }
+          card = { ...card, sneaked: true };
+          if (!action.sacrificeIds?.length) {
+            const pick = bestSneakReturn(card, updated, 'ai');
+            if (pick) action = { ...action, sacrificeIds: [pick.instanceId] };
+          }
+        }
+        // EDHREC cluster 552 — web-slinging (engine/webSlinging.js): from the
+        // hand, never with another alternative cost, returning the tapped
+        // creature it names or the one its policy values least.
+        if (action.webSlinging) {
+          const other = action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || action.surged || action.spectacled || action.awakened || action.castConverted || action.cleaved || action.sneaked;
+          if (other || fromZone !== 'aiHand' || !webSlingingAvailable(card, updated, 'ai')) { logs.push(`[Validator] Blocked "${card.name}": its web-slinging cost is not available now.`); break; }
+          card = { ...card, webSlung: true };
+          if (!action.sacrificeIds?.length) {
+            const pick = bestWebSlingingReturn(card, updated, 'ai');
+            if (pick) action = { ...action, sacrificeIds: [pick.instanceId] };
+          }
         }
         // EDHREC cluster 258 — awaken (engine/awaken.js): its cost, never with
         // another alternative cost, and a land this seat controls to target —
@@ -690,7 +727,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // free still pays its tax, an additional cost (CR 903.8; Geode Golem).
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? (isCmd ? getCommanderCost({ ...card, manaCost: '' }, commandEntry.taxCount) : parseManaCost('')) : isCmd
             ? getCommanderCost(card.emerged ? { ...card, manaCost: emergeOf(card, updated, 'ai')?.cost || card.manaCost } : card.mutating ? { ...card, manaCost: mutateCostOf(card) || card.manaCost } : card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.emerged ? emergeCostOf(card, updated, 'ai') : card.cleaved ? parseManaCost(cleaveCostOf(card)) : card.prowled ? parseManaCost(prowlCostOf(card)) : card.freerun ? parseManaCost(freerunningCostOf(card)) : card.surged ? parseManaCost(surgeCostOf(card)) : card.spectacled ? parseManaCost(spectacleCostOf(card)) : card.awakened ? parseManaCost(awakenCostOf(card)) : card.mutating ? parseManaCost(mutateCostOf(card)) : card.castConverted ? parseManaCost(mtmteCostOf(card)) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai',
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.emerged ? emergeCostOf(card, updated, 'ai') : card.cleaved ? parseManaCost(cleaveCostOf(card)) : card.prowled ? parseManaCost(prowlCostOf(card)) : card.freerun ? parseManaCost(freerunningCostOf(card)) : card.surged ? parseManaCost(surgeCostOf(card)) : card.spectacled ? parseManaCost(spectacleCostOf(card)) : card.sneaked ? parseManaCost(sneakCostOf(card)) : card.webSlung ? parseManaCost(webSlingingCostOf(card, updated, 'ai')) : card.awakened ? parseManaCost(awakenCostOf(card)) : card.mutating ? parseManaCost(mutateCostOf(card)) : card.castConverted ? parseManaCost(mtmteCostOf(card)) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai',
             // EDHREC cluster 518 — the action's targets, as the human's path passes its own (Killian, Ink Duelist).
             action));
           const solveCtx = {
@@ -902,7 +939,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // EDHREC cluster 537 — a kicker's return of a permanent to its owner's hand.
           if ((castPayment.returnIds || []).length) {
             pendingDiscards.push(...castPayment.returnIds.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'hand' })));
-            logs.push(`[Cost] AI returns ${castPayment.returnIds.map(id => `"${(updated.aiBattlefield || []).find(c => c.instanceId === id)?.name || id}"`).join(', ')} to its owner's hand to kick "${card.name}".`);
+            logs.push(`[Cost] AI returns ${castPayment.returnIds.map(id => `"${(updated.aiBattlefield || []).find(c => c.instanceId === id)?.name || id}"`).join(', ')} to its owner's hand to ${(castPayment.costs || []).some(atom => atom.returnToHand && (atom.sneak || atom.webSlinging || atom.beamMeUp)) ? 'cast' : 'kick'} "${card.name}".`);
           }
           if (castPayment.sacrificeIds.length) pendingDiscards.push({
             type: 'SACRIFICE_ALL', filter: { side: 'ai', cardIds: castPayment.sacrificeIds }
@@ -1054,7 +1091,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             .map(t => `"${everywhere.find(c => c.instanceId === t.targetId)?.name || t.targetId}"`);
           logs.push(`AI casts "${card.name}" onto the Stack (Modes: ${action.chosenModes.map(i => i + 1).join(', ')}${names.length > 0 ? `; Targeting ${names.join(', ')}` : ''}).`);
         } else {
-          logs.push(`AI casts "${card.name}" onto the Stack${castCard.isKicked ? ' [Kicked]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.mutating ? ' [Mutate]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
+          logs.push(`AI casts "${card.name}" onto the Stack${castCard.isKicked ? ' [Kicked]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.sneaked ? ' [Sneak]' : ''}${card.webSlung ? ' [Web-slinging]' : ''}${card.teamworked ? ' [Teamwork]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.mutating ? ' [Mutate]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
           const flash=requiredFlashCost(card,state,'ai');
           if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
         }

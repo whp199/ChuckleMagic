@@ -155,6 +155,7 @@ import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLog
 import { playerCounterLock, permanentCounterLock } from './counterLocks';
 import { gainText, restoreGainedText } from './gainedText';
 import { kickedEntriesOf, kickedEntryApplies, kickerCostTexts, kickCountOf } from './kicker';
+import { webSlingingEntryCounters, isWebSlingingEntryLine } from './webSlinging';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 // EDHREC cluster 113 — a split card's face leaving the stack is the whole card again.
 import { restoreCastFace, isAdventureSpell, adventureExileCard, withinManaValueCap, castExileFor } from './castFaces';
@@ -645,6 +646,17 @@ export const seedKickedEntry = (card, state, side) => {
   return next;
 };
 
+// EDHREC cluster 552 — Scarlet Spider, Ben Reilly: "If Scarlet Spider was cast
+// using web-slinging, he enters with X +1/+1 counters on him, where X is the
+// mana value of the returned creature." (CR 614.1c), read off the record the
+// cast carried (engine/webSlinging.js); any other entry has none.
+/** The report's question of one such line: is it the entry the seeder reads? */
+export const webSlingingEntryOf = card => String(card?.rulesText || '').split('\n').some(isWebSlingingEntryLine);
+const seedWebSlingEntry = (card) => {
+  const n = webSlingingEntryCounters(card);
+  return n > 0 ? { ...card, counters: { ...normalizeCounters(card), '+1/+1': (normalizeCounters(card)['+1/+1'] || 0) + n } } : card;
+};
+
 /**
  * EDHREC cluster 547 — Ral, Leyline Prodigy: "Ral enters with an additional
  * loyalty counter on him for each instant and sorcery spell you've cast this
@@ -828,6 +840,10 @@ const freshOnEntry = (card) => {
     'noMaxHandFor',
     // EDHREC cluster 254 — and surge and spectacle.
     'surged', 'spectacled',
+    // EDHREC cluster 552 — and sneak, with whom its returned attacker attacked.
+    'sneaked', 'sneakDefender',
+    // EDHREC cluster 552 — and web-slinging, with the returned creature's record.
+    'webSlung', 'webSlingReturned',
     // EDHREC cluster 255 — and converge's colors.
     'convergeColors',
     // EDHREC cluster 257 — a tribute is paid (or not) as this object enters.
@@ -1217,7 +1233,7 @@ export const stampEntering = (state, card, controller, {
   // to its starting loyalty (Ral, Leyline Prodigy), once that is on it.
   const freshLoyalty = card?.counters?.loyalty === undefined;
   let cardToInsert = withFirstLoreCounter(withStartingDefense(withStartingLoyalty(
-    seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedKickedEntry(seedEnterCounters(card), state, controller), state, controller), state, controller), state, controller))),first);
+    seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedWebSlingEntry(seedKickedEntry(seedEnterCounters(card), state, controller)), state, controller), state, controller), state, controller))),first);
   if (freshLoyalty) cardToInsert = seedSpellLoyalty(cardToInsert, state, controller);
   // EDHREC cluster 389 — Solemnity: an artifact, creature, enchantment or land
   // enters with no counters (a planeswalker keeps its loyalty).
@@ -1996,7 +2012,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const tappedBy = opponentEntersTappedSource(ctx.entryReplacementState || state, seat, scrubbed);
   // EDHREC cluster 167 — and from which zone (Chainer's "if you didn't cast it from your hand").
   // EDHREC cluster 179 — and whether that cast was an escape (Uro's "unless it escaped").
-  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.isKicked ? { isKicked: true, ...(Array.isArray(card.kickedWith) ? { kickedWith: [...card.kickedWith] } : {}) } : {}), ...(ctx.castEntry && kickCountOf(card) > 0 ? { kickCount: kickCountOf(card) } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.isKicked ? { isKicked: true, ...(Array.isArray(card.kickedWith) ? { kickedWith: [...card.kickedWith] } : {}) } : {}), ...(ctx.castEntry && kickCountOf(card) > 0 ? { kickCount: kickCountOf(card) } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.sneaked ? { sneaked: true } : {}), ...(ctx.castEntry && card.webSlung ? { webSlung: true, ...(card.webSlingReturned ? { webSlingReturned: card.webSlingReturned } : {}) } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry && !card.isCopy && card.castManaHasteTurn === turnOrdinal(state) ? { haste: true } : {}),
@@ -2059,6 +2075,11 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // attacker, so no attack trigger fires (CR 506.3, 702.49c).
   // EDHREC cluster 350 — a put "tapped and attacking" (Ilharg): the player the put's trigger attacker attacks.
   if (putRiders?.attackingDefender) cardToInsert = { ...cardToInsert, tapped: true, attacking: true, attackingPlayer: putRiders.attackingDefender, blockedBy: [] };
+  // EDHREC cluster 552 — a permanent spell cast by sneak enters tapped and
+  // attacking whom its returned attacker attacked, unblocked (engine/sneak.js).
+  if (ctx.castEntry && card.sneaked && card.sneakDefender?.defender && /\bcreature\b/i.test(cardToInsert.typeLine || ''))
+    cardToInsert = { ...cardToInsert, tapped: true, attacking: true, attackingPlayer: card.sneakDefender.defender,
+      ...(card.sneakDefender.walkerId ? { attackingWalkerId: card.sneakDefender.walkerId } : {}), blockedBy: [] };
   if (overrides.enterAttacking?.defender) cardToInsert = { ...cardToInsert, attacking: true, attackingPlayer: overrides.enterAttacking.defender,
     ...(overrides.enterAttacking.walkerId ? { attackingWalkerId: overrides.enterAttacking.walkerId } : {}), blockedBy: [] };
   let updated = {

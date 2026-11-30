@@ -21,6 +21,8 @@ import {plotActionError,plotPayment} from './plot';
 
 import { stepGrantsPriority } from './phases';
 import { canCastAtInstantSpeed, printedCastTimingProblem } from './castingTiming';
+import { sneakCostOf, sneakAvailable } from './sneak';
+import { webSlingingCostOf, webSlingingAvailable } from './webSlinging';
 // 0.6.6 L1 — the pure grant primitives live in a leaf so this module can import
 // sba.js without the cycle priority → sba → events → priority. Re-exported below
 // so every existing import path keeps working.
@@ -405,6 +407,14 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     // cluster 216 — or an airbended one, for {2}.
     ...seatsOf(state).flatMap(seat => state[zoneKey(seat, 'Exile')] || []).filter(c => permissionCastCost(c) && castableFromExile(c, state, side))];
   for (const card of castFaces) {
+    // EDHREC cluster 552 — a card cast by sneak in its caster's declare
+    // blockers step, whatever its type (engine/sneak.js): a play there.
+    if (!anySpeed && sneakAvailable(card, state, side) && (state[z.hand] || []).some(c => c.instanceId === card.instanceId) && !printedCastTimingProblem({ ...card, sneaked: true }, state, side, 'hand') &&
+        !ruledOutByTargeting(card, state, side) && canPay(state, side, effectiveCost(card, parseManaCost(sneakCostOf(card)), state, side), untapped, card)) {
+      found.spells.push({ card, free: false, sneaked: true });
+      if (firstOnly) return found;
+      continue;
+    }
     if (!anySpeed && !canCastAtInstantSpeed(card, state, side)) continue;
     if (anySpeed && /\bland\b/i.test(String(card?.typeLine || ''))) continue;   // played, not cast
     // EDHREC cluster 132 — the printed cast limits and locks (Archon of
@@ -418,6 +428,12 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     }
     if (canPay(state, side, effectiveCost(card, parseManaCost(permissionCastCost(card) || card.manaCost), state, side), untapped, card)) {
       found.spells.push({ card, free: false });
+      if (firstOnly) return found;
+      continue;
+    }
+    // EDHREC cluster 552 — or for its web-slinging cost, a tapped creature to return.
+    if (webSlingingAvailable(card, state, side) && canPay(state, side, effectiveCost(card, parseManaCost(webSlingingCostOf(card, state, side)), state, side), untapped, card)) {
+      found.spells.push({ card, free: false, webSlung: true });
       if (firstOnly) return found;
       continue;
     }
