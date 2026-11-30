@@ -1358,6 +1358,13 @@ export const validateEnactorMutations = (state, mutations) => {
       //   BOLSTER            may open a player REQUEST (a tie for the least toughness)
       //   EMPOWER            empower (EDHREC cluster 553): creates a Jace token and
       //                      may open a player REQUEST (two Jace tokens)
+      //   VENTURE            venture into the dungeon (EDHREC cluster 555): moves a
+      //                      seat's venture marker, stacks a room ability and may open
+      //                      a player REQUEST (the dungeon, or the room at a fork)
+      //   TAKE_INITIATIVE    the initiative (EDHREC cluster 555): a designation whose
+      //                      venture trigger the engine stacks
+      //   UNTAP_CHOSEN       "untap a creature you control" (EDHREC cluster 555): may
+      //                      open a player REQUEST (two or more tapped creatures)
       //   BECOME_RENOWNED    renown's stamp, set by its own combat-damage trigger
       //   CLASH              reveals two libraries' top cards and may open a player REQUEST
       //   COIN_FLIP          coin flips (EDHREC cluster 287): the randomness

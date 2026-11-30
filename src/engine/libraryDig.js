@@ -136,7 +136,9 @@ export const digRequest = (state, data) => {
 // builds.
 // EDHREC cluster 349 — `attacking` (and the player it attacks, `defender`)
 // and `grant`, keywords until end of turn (Winota).
-const DIG_SLOT_KEYS = ['filter', 'min', 'max', 'to', 'tapped', 'ifPreviousNone', 'entryCounters', 'creatureTypes', 'mvMax', 'text', 'attacking', 'defender', 'grant'];
+// EDHREC cluster 555 — a grant until its controller's next turn, and entry
+// counters with no mana value cap (Throne of the Dead Three).
+const DIG_SLOT_KEYS = ['filter', 'min', 'max', 'to', 'tapped', 'ifPreviousNone', 'entryCounters', 'creatureTypes', 'mvMax', 'text', 'attacking', 'defender', 'grant', 'grantUntilNextTurn'];
 const count = n => Number.isSafeInteger(n) && n >= 0;
 export const validDigSpec = spec => !!spec && typeof spec === 'object' &&
   Object.keys(spec).every(k => ['amount', 'until', 'count', 'from', 'reveal', 'slots', 'rest'].includes(k)) &&
@@ -150,7 +152,8 @@ export const validDigSpec = spec => !!spec && typeof spec === 'object' &&
     ['hand', 'battlefield'].includes(s.to) && typeof s.text === 'string' &&
     (s.creatureTypes === undefined || (Array.isArray(s.creatureTypes) && s.creatureTypes.every(t => typeof t === 'string'))) &&
     (s.mvMax === undefined || count(s.mvMax)) &&
-    (s.entryCounters === undefined || (s.to === 'battlefield' && s.entryCounters.type === '+1/+1' && count(s.entryCounters.amount) && count(s.entryCounters.mvMax))) &&
+    (s.entryCounters === undefined || (s.to === 'battlefield' && s.entryCounters.type === '+1/+1' && count(s.entryCounters.amount) && (s.entryCounters.mvMax === undefined || count(s.entryCounters.mvMax)))) &&
+    (s.grantUntilNextTurn === undefined || (s.grantUntilNextTurn === true && Array.isArray(s.grant))) &&
     (s.attacking === undefined || (s.attacking === true && s.to === 'battlefield')) && (s.defender === undefined || typeof s.defender === 'string') &&
     (s.grant === undefined || (s.to === 'battlefield' && Array.isArray(s.grant) && s.grant.every(k => typeof k === 'string')))) &&
   // EDHREC cluster 543 — a rest left in exile (Tezzeret, Master of the Bridge),

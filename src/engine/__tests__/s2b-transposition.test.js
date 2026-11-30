@@ -71,6 +71,8 @@ const fourSeatState = () => ({
   activePlayer: 'player', priorityPlayer: 'ai2', passedInSuccession: 1, turnNumber: 4, holdingPriority: false,
   currentPhase: 'declareBlockers', attackersDeclared: true,
   blocksDeclaredBy: { ai2: true }, cityBlessing:{ai2:true}, enduringStory:{ai3:true}, blocksDeclared: false,
+  // EDHREC cluster 555 — a seat's dungeon record (keyed by seat) and the initiative's holder.
+  dungeons: { ai2: { dungeon: 'Undercity', room: 'Forge', entry: 1, completed: ['Tomb of Annihilation'] } }, initiative: 'ai2', venturesThisTurn: { ai2: 1 },
   pendingTurnDrawEvent: 'ai2',
   // 4D fourth fix pass — the ids of the objects the human's spell stops were
   // spent on this turn. Not a seat-valued or seat-keyed field, so it needs no
@@ -522,6 +524,7 @@ describe('0B — the ai2 view, field by field', () => {
     expect(v.lifeLostThisTurn).toEqual({ player: 0, ai2: 0, ai: 5, ai3: 0 });
     expect(v.damageToPlayersThisTurn).toEqual({ player: 0, ai2: 0, ai: 5, ai3: 0 });
     expect(v.extraLandDrops).toEqual({ ai: 1 });
+    expect([v.dungeons, v.initiative, v.venturesThisTurn]).toEqual([{ ai: s.dungeons.ai2 }, 'ai', { ai: 1 }]);
     expect(v.spellsCastThisTurn).toEqual(s.spellsCastThisTurn);
     expect(v.startingLife).toEqual(s.startingLife);
     expect(v.stack[0]).toMatchObject({

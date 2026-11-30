@@ -57,6 +57,7 @@ import { sweepDeadPlaneswalkers } from './planeswalkers';
 import { sweepBattles, isSiege, hasKnownDefense, defenseOf, siegeDefeatTrigger } from './battles';
 import { generateInstanceId } from '../services/gameEngine';
 import { sweepFinishedSagas } from './sagas';
+import { sweepCompletedDungeons } from './venture';
 import { ownerOf, revertControlWhere } from './ownership';
 // Four-seat series, step 1A — every battlefield at the table, through the
 // seat vocabulary: the toughness sweep walks `seatsOf`, the control-revert
@@ -690,6 +691,11 @@ export const runStateBasedActions = (state,ctx={}) => {
     // waiting is how a Saga's last chapter silently does nothing.
     const sagas = sweepFinishedSagas(updated,ctx);
     updated = sagas.state;
+    // EDHREC cluster 555 — CR 309.7 (704.5t): a venture marker on a dungeon's
+    // bottommost room, its ability gone from the stack, completes the dungeon.
+    const dungeons = sweepCompletedDungeons(updated);
+    updated = dungeons.state;
+    for (const done of dungeons.completed) updated = emitEvent(updated, { type: 'completedDungeon', controller: done.seat, payload: { dungeon: done.dungeon } }, { ...ctx, forceStackTriggers: true }).state;
     // EDHREC cluster 230 — CR 704.5y: a player's older Roles on a permanent go.
     const roles = sweepRedundantRoles(updated,ctx);
     updated = roles.state;
@@ -711,8 +717,8 @@ export const runStateBasedActions = (state,ctx={}) => {
     updated = departed.state;
     // A reverted permanent can orphan an aura in the same way a death can, so
     // it has to keep the fixed point running.
-    if(pass.changed||walkers.changed||battles.changed||legends.changed||sagas.changed||roles.changed||speed.changed||attachmentsChanged||control.changed||departed.changed)ctx.onStateBasedAction?.();
-    if (!pass.changed && !walkers.changed && !battles.changed && !legends.changed && !sagas.changed && !roles.changed && !speed.changed &&
+    if(pass.changed||walkers.changed||battles.changed||legends.changed||sagas.changed||dungeons.changed||roles.changed||speed.changed||attachmentsChanged||control.changed||departed.changed)ctx.onStateBasedAction?.();
+    if (!pass.changed && !walkers.changed && !battles.changed && !legends.changed && !sagas.changed && !dungeons.changed && !roles.changed && !speed.changed &&
         !attachmentsChanged && !control.changed && !departed.changed && !dayNight.transformed.length) break;
   }
   return raiseStateTriggers(observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack)),ctx);

@@ -15,6 +15,8 @@ export {deathExileCard} from './graveyardReplacementCore';
 export const deathDestination=(state,card,controller)=>{
  if(card.phasedOut||isEliminated(state,controller))return 'Graveyard';
  if(card.unearthed?.id)return 'Exile';
+ // EDHREC cluster 555 — From the Catacombs' "exile it instead of putting it anywhere else".
+ if(card.leavesToExile)return 'Exile';
  if(deathReplacementOf(state,card,controller))return 'Exile';
  const statics=computeStatics(state);
  if(!/\bcreature\b/i.test(effectiveTypeLine(card,statics))||!creatureTypeNames(card,statics).includes('Warlock'))return 'Graveyard';

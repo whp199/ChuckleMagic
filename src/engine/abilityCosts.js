@@ -602,6 +602,9 @@ export const activationConditionHolds = (condition, state, side, source = null) 
     return n >= condition.min ? { ok: true, reason: null } : { ok: false, reason: `Activate only if there are ${condition.min} or more loyalty counters among Jaces you control (there are ${n}).` }; }
   if (condition.kind === 'cityBlessing') return hasCityBlessing(state,side) ? {ok:true,reason:null}
     : {ok:false,reason:"Activate only if you have the city's blessing."};
+  // EDHREC cluster 555 — Sarevok's Tome: a dungeon completed (engine/venture.js).
+  if (condition.kind === 'completedDungeon') return (state?.dungeons?.[side]?.completed || []).length ? {ok:true,reason:null}
+    : {ok:false,reason:"Activate only if you've completed a dungeon."};
   if (condition.kind === 'noCreatures') {
     const statics=computeStatics(state);
     return (state[zoneKey(side,'Battlefield')]||[]).some(c=>!c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c,statics)))

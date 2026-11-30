@@ -9698,6 +9698,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               gainPerMv: !!request.gainPerMv,   // 0.7.4 T2
               attachSource: !!request.attachSource,   // 0.7.7 W3
               suspectIt: !!request.suspectIt,   // EDHREC cluster 237
+              // EDHREC cluster 555 — From the Catacombs' corpse counter, exile replacement and initiative.
+              entryCounter: request.entryCounter || null, takesInitiative: !!request.takesInitiative, leavesToExile: !!request.leavesToExile,
               // 0.7.9 X3 — the rung's own candidate list rides through. It is
               // the only thing that knows a card reading "from A graveyard"
               // may reach the opponent's pile, and the modal used to re-derive
@@ -10549,7 +10551,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // "queue owns it" with nothing scheduled to wake it, and the game froze.
   const handleReanimatePickComplete = (pickedCard) => {
     if (!reanimatePick) return;
-    const { sourceCardName, lifePerMv, gainPerMv, attachSource, suspectIt, sourceCardId, destination = 'battlefield', tapped = false } = reanimatePick;
+    const { sourceCardName, lifePerMv, gainPerMv, attachSource, suspectIt, sourceCardId, destination = 'battlefield', tapped = false,
+      entryCounter = null, takesInitiative = false, leavesToExile = false } = reanimatePick;
     recordHistory();
     setReanimatePick(null);
     const pickResult = (prev) => {
@@ -10560,7 +10563,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const mutations = [
         { type: 'LOG_MESSAGE', message: `"${sourceCardName}": PLAYER returns "${pickedCard.name}" from their graveyard to ${destination === 'hand' ? 'their hand' : 'the battlefield'}.` },
         // EDHREC cluster 327 — "… to the battlefield tapped" (Blossoming Tortoise).
-        { type: 'MOVE_CARD', cardId: pickedCard.instanceId, to: destination, controller: 'player', ...(tapped && destination === 'battlefield' ? { tapped: true } : {}) }
+        { type: 'MOVE_CARD', cardId: pickedCard.instanceId, to: destination, controller: 'player', ...(tapped && destination === 'battlefield' ? { tapped: true } : {}),
+          // EDHREC cluster 555 — From the Catacombs' corpse counter and exile replacement.
+          ...(entryCounter && destination === 'battlefield' ? { entryCounters: { [entryCounter]: 1 } } : {}),
+          ...(leavesToExile && destination === 'battlefield' ? { leavesToExile: { sourceName: sourceCardName } } : {}) }
       ];
       if (lifeCost > 0) {
         mutations.push({ type: 'CHANGE_LIFE', target: 'Player', amount: -lifeCost });
@@ -10570,6 +10576,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           { type: 'CHANGE_LIFE', target: 'Player', amount: lifeGain },
           { type: 'LOG_MESSAGE', message: `"${sourceCardName}": PLAYER gains ${lifeGain} life.` });
       }
+      // EDHREC cluster 555 — "You take the initiative." (From the Catacombs), once it has returned.
+      if (takesInitiative) mutations.push({ type: 'TAKE_INITIATIVE', controller: 'player' });
       const moved = applyEnactorMutations(prev, mutations, 'player', null);
       // EDHREC cluster 237 — "Suspect it." (It Doesn't Add Up): the engine's
       // own verb, applied to the returned creature once it is on the battlefield.
@@ -11985,7 +11993,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     ? seatsOf(gameState).map(seat => {
       const v = seatViewOf(seat);
       return {
-        id: seat, model: seatIsAi(gameState, seat) ? aiModelLabel(getAiConfig(seat)) : null, monarch: gameState.monarch === seat, cityBlessing:!!gameState.cityBlessing?.[seat], enduringStory:!!gameState.enduringStory?.[seat], speed: speedOf(gameState, seat), emblems:(gameState.emblems||[]).filter(e=>e.controller===seat),
+        id: seat, model: seatIsAi(gameState, seat) ? aiModelLabel(getAiConfig(seat)) : null, monarch: gameState.monarch === seat, initiative: gameState.initiative === seat, dungeon: gameState.dungeons?.[seat] || null, cityBlessing:!!gameState.cityBlessing?.[seat], enduringStory:!!gameState.enduringStory?.[seat], speed: speedOf(gameState, seat), emblems:(gameState.emblems||[]).filter(e=>e.controller===seat),
         label: v.isMine && playerPersona ? `${playerPersona.short} · your seat` : v.short,
         color: v.accent, life: v.life, active: activePlayer === seat, hasPriority: v.hasPriority,
         eliminated: eliminatedViewOf(seat, v.eliminated), isMine: v.isMine,
@@ -11993,8 +12001,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       };
     })
     : [
-      { id: 'player', model: playerPersona ? aiModelLabel(getAiConfig('player')) : null, emblems:(gameState.emblems||[]).filter(e=>e.controller==='player'), monarch: gameState.monarch === 'player', cityBlessing:!!gameState.cityBlessing?.player, enduringStory:!!gameState.enduringStory?.player, speed: speedOf(gameState, 'player'), label: playerPersona ? `${playerPersona.short} · your seat` : (playerProfile?.name || 'You'), color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
-      { id: 'ai', model: aiModelLabel(getAiConfig('ai')), emblems:(gameState.emblems||[]).filter(e=>e.controller==='ai'), monarch: gameState.monarch === 'ai', cityBlessing:!!gameState.cityBlessing?.ai, enduringStory:!!gameState.enduringStory?.ai, speed: speedOf(gameState, 'ai'), label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
+      { id: 'player', model: playerPersona ? aiModelLabel(getAiConfig('player')) : null, emblems:(gameState.emblems||[]).filter(e=>e.controller==='player'), monarch: gameState.monarch === 'player', initiative: gameState.initiative === 'player', dungeon: gameState.dungeons?.player || null, cityBlessing:!!gameState.cityBlessing?.player, enduringStory:!!gameState.enduringStory?.player, speed: speedOf(gameState, 'player'), label: playerPersona ? `${playerPersona.short} · your seat` : (playerProfile?.name || 'You'), color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
+      { id: 'ai', model: aiModelLabel(getAiConfig('ai')), emblems:(gameState.emblems||[]).filter(e=>e.controller==='ai'), monarch: gameState.monarch === 'ai', initiative: gameState.initiative === 'ai', dungeon: gameState.dungeons?.ai || null, cityBlessing:!!gameState.cityBlessing?.ai, enduringStory:!!gameState.enduringStory?.ai, speed: speedOf(gameState, 'ai'), label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
     ];
   const commanderMatrix = podSized
     ? {

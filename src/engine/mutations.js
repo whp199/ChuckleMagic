@@ -174,6 +174,8 @@ import { goadStamp } from './goad';
 import {nextEffectTimestamp} from './effectTimestamps';
 import {entersPrepared,isPrepareCard} from './prepare';
 import { becomeMonarch } from './monarch';
+import { takeInitiative } from './initiative';
+import { ventureStep, ventureQuestion, engineVentureChoice, ventureLimitOf, countVenture } from './venture';
 import { leaveGraveyard } from './graveyardObject';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
 // engine has of "put there from their library this turn" (Captain N'ghathrod).
@@ -934,7 +936,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'castFromZone', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn','ringBearer',
+    'wasCast', 'castFromZone', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','leavesToExile','sacrificeReturn','departureReturn','ringBearer',
     // EDHREC cluster 149 — facts about ONE visit: the life Soulgorger Orgg's
     // entry took, and a combat this creature assigns no damage in.
     'entryLifeLost', 'noCombatDamage',
@@ -1665,7 +1667,7 @@ const finishDig = (state, mut, controller, ctx) => {
       overrides: { summoningSickness: true, ...(slot.tapped ? { tapped: true } : {}),
         // EDHREC cluster 349 — Winota's Human enters attacking the player the trigger's attacker attacks.
         ...(slot.attacking && slot.defender ? { enterAttacking: { defender: slot.defender } } : {}),
-        ...(slot.entryCounters && (Number(card.cmc) || 0) <= slot.entryCounters.mvMax ? { entryCounters: { '+1/+1': slot.entryCounters.amount } } : {}) } }));
+        ...(slot.entryCounters && (slot.entryCounters.mvMax === undefined || (Number(card.cmc) || 0) <= slot.entryCounters.mvMax) ? { entryCounters: { '+1/+1': slot.entryCounters.amount } } : {}) } }));
     const prep = preflightMutationEntries(state, entries, mut, controller, ctx);
     if (prep.pending) return prep.state;
     entering = prep.ready.map(entry => entry.card);
@@ -1727,7 +1729,10 @@ const finishDig = (state, mut, controller, ctx) => {
   // end of turn (Winota's indestructible), and ", then shuffle" (Famished
   // Worldsire: the rest stayed in the library).
   const granted = picked.filter(p => p.slot.grant?.length && enteringIds.has(p.card.instanceId));
-  for (const p of granted) next = applyMutations(next, [{ type: 'GRANT_TEMP', cardIds: [p.card.instanceId], flags: p.slot.grant }], controller,
+  // EDHREC cluster 555 — or until the dig's controller's next turn (Throne of the Dead Three).
+  for (const p of granted) next = applyMutations(next, [p.slot.grantUntilNextTurn
+    ? { type: 'GRANT_UNTIL_NEXT_TURN', cardIds: [p.card.instanceId], flags: p.slot.grant, controller: side, sourceName: data.sourceName }
+    : { type: 'GRANT_TEMP', cardIds: [p.card.instanceId], flags: p.slot.grant }], controller,
     { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
   if (spec.rest.to === 'shuffle') next = say({ ...next, [libKey]: shuffle(next[libKey] || []) }, `${label} shuffles their library ("${data.sourceName}").`);
   // EDHREC cluster 540 — an Equipment put onto the battlefield this way may be
@@ -2018,6 +2023,10 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.isKicked ? { isKicked: true, ...(Array.isArray(card.kickedWith) ? { kickedWith: [...card.kickedWith] } : {}) } : {}), ...(ctx.castEntry && kickCountOf(card) > 0 ? { kickCount: kickCountOf(card) } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.sneaked ? { sneaked: true } : {}), ...(ctx.castEntry && card.webSlung ? { webSlung: true, ...(card.webSlingReturned ? { webSlingReturned: card.webSlingReturned } : {}) } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
+    // EDHREC cluster 555 — "If that creature would leave the battlefield, exile
+    // it instead of putting it anywhere else." (From the Catacombs): unearth's
+    // replacement alone, on this object.
+    ...(overrides.leavesToExile?{leavesToExile:{...overrides.leavesToExile}}:{}),
     ...(ctx.castEntry && !card.isCopy && card.castManaHasteTurn === turnOrdinal(state) ? { haste: true } : {}),
     ...(ctx.castEntry&&card.suspendHaste?.controller===seat?{suspendHaste:card.suspendHaste}:{}),
     ...('exileCostLink' in scrubbed ? {exileCostLink:ctx.castEntry ? scrubbed.exileCostLink : null} : {}),
@@ -3024,7 +3033,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // EDHREC cluster 59 — the human's put pick arrives as a MOVE_CARD
             // carrying the put riders (Sneak Attack's haste and end-step sacrifice).
             ...(mut.putRiders?{putRiders:mut.putRiders}:{}),
-            ...(mut.entryAddedTypes?{entryAddedTypes:mut.entryAddedTypes}:{}),...(mut.unearthed?{unearthed:mut.unearthed}:{})};
+            ...(mut.entryAddedTypes?{entryAddedTypes:mut.entryAddedTypes}:{}),...(mut.unearthed?{unearthed:mut.unearthed}:{}),
+            ...(mut.leavesToExile?{leavesToExile:mut.leavesToExile}:{})};
           if(to==='battlefield'){
             const resolving=foundZone==='stack'||foundZone==='resolving';
             const prep=preflightMutationEntries(updated,[{card:foundCard,controller:destController,
@@ -3120,6 +3130,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
 
           if(foundZone?.endsWith('Battlefield')&&foundCard.unearthed?.id&&to!=='exile'&&to!=='battlefield'){
             to='exile';logs.push(`[Unearth] "${foundCard.name}" is exiled instead of leaving for another zone.`);
+          }else if(foundZone?.endsWith('Battlefield')&&foundCard.leavesToExile&&to!=='exile'&&to!=='battlefield'){
+            // EDHREC cluster 555 — From the Catacombs' replacement (unearth's, alone).
+            to='exile';logs.push(`"${foundCard.name}" is exiled instead of leaving for another zone ("${foundCard.leavesToExile.sourceName||'replacement'}").`);
           }
           // Flashback replaces every departure from the stack, including a
           // spell's own instruction to return or shuffle itself elsewhere.
@@ -3502,7 +3515,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             });
           }
           const what = [...flags, ...acts.map(g => `"${String(g.ability?.raw || '').replace(/\.$/, '')}"`)].join(', ');
-          if (granted.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} gain${granted.length === 1 ? 's' : ''} ${what} until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          // EDHREC cluster 555 — an attack ban reads as one (Twisted Caverns).
+          if (granted.length && flags.length === 1 && flags[0] === 'cantattack' && !acts.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} can't attack until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          else if (granted.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} gain${granted.length === 1 ? 's' : ''} ${what} until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
         // EDHREC cluster 113 — Dawn: "Return all creature cards with power 2
@@ -7344,6 +7359,62 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(...changed.logHistory); updated = { ...changed, logHistory: updated.logHistory };
           break;
         }
+        // EDHREC cluster 555 — "untap a creature you control" (White Plume
+        // Adventurer): a human chooses among two or more tapped creatures, an
+        // engine seat untaps the one of the highest mana value (the earliest
+        // on a tie); untapping an untapped one would do nothing, so only
+        // tapped ones are offered.
+        case 'UNTAP_CHOSEN': {
+          const seat = asSeat(mut.controller || controller, 'ai'), name = mut.sourceName || resolvingCard?.name || 'Untap';
+          const cands = (updated[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && c.tapped && /\bcreature\b/i.test(effectiveTypeLine(c, computeStatics(updated))));
+          if (!cands.length) { logs.push(`"${name}": ${labelFor(seat)} has no tapped creature to untap.`); break; }
+          let pick = mut.chosenId ? cands.find(c => c.instanceId === mut.chosenId) || null : null;
+          if (!pick && cands.length > 1 && seatIsHuman(updated, seat) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', controller: seat, who: seat, audience: seat, sourceCardName: name,
+              cards: cands, min: 1, max: 1, choiceLabel: 'Untap', resumeKey: 'untapChosen', remainingSeats: [], answers: [],
+              prompt: `"${name}": choose a creature you control to untap.`,
+              payload: { controller: seat, candidateIds: cands.map(c => c.instanceId), continuations: [], previousStack: state.stack || [], sourceName: name } };
+            break;
+          }
+          pick = pick || [...cands].sort((a, b) => (Number(b.cmc) || 0) - (Number(a.cmc) || 0) || (Number(a.enteredAt) || 0) - (Number(b.enteredAt) || 0))[0];
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0) }, [{ type: 'TAP_UNTAP_CARD', cardId: pick.instanceId, tapped: false }], seat,
+            { ...ctx, resolvingCard: null, deferStateBasedActions: true, forceStackTriggers: true, deferTriggerAnnouncement: true });
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
+        // EDHREC cluster 555 — the initiative (engine/initiative.js): taken,
+        // and its venture into Undercity on the stack (CR 725.2, 725.3).
+        case 'TAKE_INITIATIVE': {
+          const changed = takeInitiative({ ...updated, logHistory: [] }, asSeat(mut.controller || controller, 'ai'));
+          logs.push(...changed.logHistory); updated = { ...changed, logHistory: updated.logHistory };
+          break;
+        }
+        // EDHREC cluster 555 — one venture (CR 701.49, engine/venture.js): a
+        // human asked the dungeon or the fork (the rest of the batch waits).
+        case 'VENTURE': {
+          const seat = asSeat(mut.controller || controller, 'ai'), name = mut.sourceName || resolvingCard?.name || 'Venture';
+          if (!liveSeats(updated).includes(seat)) break;
+          // Keen-Eared Sentry: once each turn for its opponents (engine/venture.js).
+          const sentry = mut.into !== 'undercity' ? ventureLimitOf(updated, seat) : null;
+          if (sentry) { logs.push(`"${name}": ${labelFor(seat)} can't venture into the dungeon more than once each turn ("${sentry.name}").`); break; }
+          let step = ventureStep(updated, seat, { into: mut.into, choice: mut.choice ?? null });
+          // A question already open elsewhere: the engine's choice stands in.
+          if (step.ask && (updated.pendingCardPick || updated.pendingResolutionChoice || updated.pendingAsEntersChoice))
+            step = ventureStep(updated, seat, { into: mut.into, choice: engineVentureChoice(step.state, seat, step.ask) });
+          updated = step.state; logs.push(...step.logs);
+          if (!step.ask && mut.into !== 'undercity') updated = countVenture(updated, seat);
+          // CR 701.49c — a dungeon completed by venturing from its last room.
+          if (step.completed) {
+            const fired = emitEvent({ ...updated, logHistory: logs.splice(0) }, { type: 'completedDungeon', controller: seat, payload: { dungeon: step.completed } },
+              { ...ctx, deferTriggerAnnouncement: true, forceStackTriggers: true });
+            logs.push(...fired.state.logHistory); updated = { ...fired.state, logHistory: [] };
+          }
+          if (step.ask) {
+            updated.pendingResolutionChoice = ventureQuestion(state, seat, step.ask, mut, name);
+            logs.push(`[Dungeon] "${name}": ${labelFor(seat)} chooses ${step.ask.kind === 'dungeon' ? 'a dungeon to venture into' : `the next room of ${step.ask.dungeon}`}.`);
+          }
+          break;
+        }
         case 'BLOCK_TAX': {
           if(Number.isSafeInteger(mut.amount)&&mut.amount>=0)updated={...updated,
             blockTaxes:[...(updated.blockTaxes||[]).filter(t=>t.untilTurn===turnOrdinal(updated)),
@@ -8001,11 +8072,17 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             ...(mut.loseAbilities?{loseAbilities:true}:{}),
             ...(Array.isArray(mut.colorOverride)?{colorOverride:mut.colorOverride}:{}),
             ...(Array.isArray(mut.setSubtypes)?{setSubtypes:mut.setSubtypes}:{}),
-            ...(Number.isFinite(mut.power)&&Number.isFinite(mut.toughness)?{power:mut.power,toughness:mut.toughness}:{})};
+            ...(Number.isFinite(mut.power)&&Number.isFinite(mut.toughness)?{power:mut.power,toughness:mut.toughness}:{}),
+            // EDHREC cluster 555 — a P/T change (statics reads it; Fungi Cavern's -4/-0).
+            ...(Number.isFinite(mut.powerDelta)||Number.isFinite(mut.toughnessDelta)?{powerDelta:Number(mut.powerDelta)||0,toughnessDelta:Number(mut.toughnessDelta)||0}:{})};
           updated.entryOrdinal=timestamp;
           for(const key of battlefieldKeys(updated))updated[key]=(updated[key]||[]).map(c=>ids.has(c.instanceId)&&!c.phasedOut?
             {...c,tempCharacteristics:[...(c.tempCharacteristics||[]),effect]}:c);
-          logs.push(`Temporary characteristics apply to ${ids.size} permanent(s) until ${mut.untilNextTurn?`${labelFor(asSeat(mut.controller||controller,'ai'))}'s next turn`:'end of turn'}.`);
+          const until=mut.untilNextTurn?`${labelFor(asSeat(mut.controller||controller,'ai'))}'s next turn`:'end of turn';
+          const sign=(n,lead)=>`${n<0||(n===0&&lead<0)?'-':'+'}${Math.abs(n)}`;
+          const delta=Number.isFinite(effect.powerDelta)?`${sign(effect.powerDelta,0)}/${sign(effect.toughnessDelta,effect.powerDelta)}`:null;
+          logs.push(delta?`${battlefieldKeys(updated).flatMap(k=>updated[k]||[]).filter(c=>ids.has(c.instanceId)&&!c.phasedOut).map(c=>`"${c.name}"`).join(', ')||'Nothing'} gets ${delta} until ${until}.`
+            :`Temporary characteristics apply to ${ids.size} permanent(s) until ${until}.`);
           break;
         }
 
@@ -8802,7 +8879,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               if (!matches(c)) { keep.push(c); return; }
               moved += 1;
               departures.push({card:c,side});
-              const exiling=!!c.unearthed?.id;
+              const exiling=!!c.unearthed?.id||!!c.leavesToExile;
               if (c.isToken) {
                 logs.push(`Token "${c.name}" is ${exiling?'exiled':'returned to hand'} and ceases to exist.`);
                 return;
@@ -8827,7 +8904,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // the battlefield before the move, including leaving observers.
           for(const {card,side} of departures){
             updated=emitPermanentLeft({...updated,logHistory:logs.splice(0)},card,side,
-              {...ctx,beforeBattlefieldState:beforeBounce},{toGraveyard:false,destination:card.unearthed?.id?'exile':'hand'}).state;
+              {...ctx,beforeBattlefieldState:beforeBounce},{toGraveyard:false,destination:card.unearthed?.id||card.leavesToExile?'exile':'hand'}).state;
             logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           }
           updated=orderSimultaneousTriggers(updated,beforeBounce.stack);
@@ -9750,6 +9827,23 @@ registerResumer('empower', (request, ctx) => ({decide:()=>[], settle:(state, ans
     payload:{...data, candidateIds:cands.map(c=>c.instanceId), candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null]))}}};
   const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
   const next = applyMutations(state,[{type:'EMPOWER',controller:seat,amount:data.amount,chosenId:stale?null:ids[0],sourceName:data.sourceName}],seat,deferred);
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 555 — the human's creature to untap: one of those offered, still tapped; else asked again.
+registerResumer('untapChosen', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0])) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{type:'UNTAP_CHOSEN',controller:seat,chosenId:ids[0],sourceName:data.sourceName}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 555 — the human's dungeon or room for a venture: one of
+// the options offered; anything else asks again.
+registerResumer('venture', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const index = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Number.isInteger(index) || !data.options[index]) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,choice:data.options[index]}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return finishProliferateChoice(next, request, data, ctx);
 }}));
 // EDHREC cluster 139 — Starfall Invocation's pick: one of the offered

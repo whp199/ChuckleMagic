@@ -897,6 +897,18 @@ export const getManaProduction = (card, ctx = {}) => {
     // imprint, adds NOTHING — the over-claim direction nobody notices.
     // EDHREC cluster 405 — Ugin's Labyrinth: {C}{C} while a card is exiled
     // with it (the imprint stamped on it, engine/imprintHand.js), else {C}.
+    // EDHREC cluster 555 — "Add {C}. If you have the initiative, add {C}{C}
+    // instead." (Sarevok's Tome), "Add {G}{G}. If you've completed a dungeon,
+    // add six {G} instead." (Undermountain Adventurer): the statics scan
+    // stamps the controller's initiative and completed dungeons on it.
+    const dungeonInstead = String(effect).trim().match(/^add ((?:\{[WUBRGC]\})+)\. if you( have the initiative|['’]ve completed a dungeon), add (?:((?:\{[WUBRGC]\})+)|(two|three|four|five|six|seven|eight) \{([WUBRGC])\}) instead\.?$/i);
+    if (dungeonInstead) {
+      const symbols = text => (text.match(/\{[WUBRGC]\}/gi) || []).reduce((b, sym) => ({ ...b, [sym[1].toUpperCase()]: (b[sym[1].toUpperCase()] || 0) + 1 }), emptyBundle());
+      const holds = /initiative/i.test(dungeonInstead[2]) ? !!transformed?.hasInitiative : !!transformed?.completedDungeon;
+      const counted = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 }[String(dungeonInstead[4] || '').toLowerCase()];
+      pushOption(!holds ? symbols(dungeonInstead[1]) : dungeonInstead[3] ? symbols(dungeonInstead[3]) : { ...emptyBundle(), [dungeonInstead[5].toUpperCase()]: counted }, cost, restriction);
+      continue;
+    }
     if (/^add \{c\}\. if a card is exiled with this land, add \{c\}\{c\} instead\.?$/i.test(String(effect).trim())) {
       pushOption({ ...emptyBundle(), C: card.imprintedName ? 2 : 1 }, cost, restriction);
       continue;
@@ -1820,6 +1832,8 @@ export { checkGameEnd } from '../engine/elimination';
 export const canDeclareAttacker = (card, staticsMap = null) => {
   if(card?.phasedOut)return {ok:false,reason:'A phased-out permanent cannot attack.'};
   if (!card) return { ok: false, reason: 'No creature selected.' };
+  // EDHREC cluster 555 — "can't attack until your next turn" (Twisted Caverns' next-turn grant).
+  if(card.nextTurnGrants?.some(g=>String(g.keyword).toLowerCase()==='cantattack'))return {ok:false,reason:`"${card.name}" can't attack until a player's next turn.`};
   if(card.cantAttack||staticsMap?.get(card.instanceId)?.cantAttack){
     // EDHREC cluster 132 — Moat, Stormtide Leviathan: the source is named.
     const by=staticsMap?.get(card.instanceId)?.cantAttackBy;

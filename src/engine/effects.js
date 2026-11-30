@@ -1365,7 +1365,9 @@ export const EFFECT_REGISTRY = [
       if (interveningIfFor(card, ['reanimate'], RECURSION_TO_FIELD).unreadable) return false;
       // EDHREC cluster 237 — "Suspect it." is a rider on the returned card
       // (It Doesn't Add Up), applied from the pick below.
-      return !dropsAnEmittingSibling(card, ['reanimate'], RECURSION_TO_FIELD, e => e.kind === 'suspect' && e.scope === 'it');
+      // EDHREC cluster 555 — and "You take the initiative." (From the
+      // Catacombs), taken once the card has returned.
+      return !dropsAnEmittingSibling(card, ['reanimate'], RECURSION_TO_FIELD, e => (e.kind === 'suspect' && e.scope === 'it') || e.kind === 'takeInitiative');
     },
     resolve: ({ state, item, controller }) => {
       const source = item.card?.originalCard || item.card;
@@ -1423,6 +1425,15 @@ export const EFFECT_REGISTRY = [
       const attachSource = /attach (?:this enchantment|it) to (?:it|that creature)/i.test(text);
       // EDHREC cluster 237 — "Suspect it." (It Doesn't Add Up), the same kind of rider.
       const suspectIt = /(?:^|[.\n]\s*)suspect it\b/i.test(text);
+      // EDHREC cluster 555 — From the Catacombs: "… onto the battlefield under
+      // your control with a corpse counter on it. You take the initiative. If
+      // that creature would leave the battlefield, exile it instead of putting
+      // it anywhere else." The counter and the exile replacement ride the
+      // returned card (mutations.js `leavesToExile`, unearth's replacement
+      // alone); the initiative is taken once it has returned.
+      const entryCounter = (text.match(/onto the battlefield under your control with an? ([a-z+/-]+) counter on it/) || [])[1] || null;
+      const takesInitiative = /(?:^|[.\n]\s*)you take the initiative\b/.test(text);
+      const leavesToExile = /\bif that creature would leave the battlefield, exile it instead of putting it anywhere else\b/.test(text);
 
       if (seatIsHuman(state, controller)) {
         return {
@@ -1434,6 +1445,7 @@ export const EFFECT_REGISTRY = [
             gainPerMv,
             attachSource,
             suspectIt,
+            ...(entryCounter ? { entryCounter } : {}), ...(takesInitiative ? { takesInitiative } : {}), ...(leavesToExile ? { leavesToExile } : {}),
             candidates: creatures.map(c => ({
               instanceId: c.instanceId, name: c.name, manaCost: c.manaCost,
               cmc: c.cmc || 0, power: c.power, toughness: c.toughness,
@@ -1455,7 +1467,8 @@ export const EFFECT_REGISTRY = [
       const fromFoe = fromSeat !== own;
       const mutations = [
         { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(controller)} returns "${best.name}" from ${fromFoe ? `${labelFor(fromSeat)}'s` : 'its'} graveyard to the battlefield.` },
-        { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller }
+        { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller,
+          ...(entryCounter ? { entryCounters: { [entryCounter]: 1 } } : {}), ...(leavesToExile ? { leavesToExile: { sourceName: source.name } } : {}) }
       ];
       // EDHREC — the AI's Necromancy attaches itself too (0.7.7 W3 gave the
       // human path this; the AI's entered unattached, so its printed
@@ -1470,6 +1483,7 @@ export const EFFECT_REGISTRY = [
           { type: 'CHANGE_LIFE', target: controller, amount: (best.cmc || 0) },
           { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(controller)} gains ${best.cmc || 0} life.` });
       }
+      if (takesInitiative) mutations.push({ type: 'TAKE_INITIATIVE', controller });
       return { mutations };
     }
   },
@@ -1489,6 +1503,9 @@ export const EFFECT_REGISTRY = [
     resolve: ({ state, item, controller }) => {
       const source = item.card?.originalCard || item.card;
       const spec = parseLandRamp(rampTextOf(item.card));
+      // EDHREC cluster 555 — "You take the initiative." printed after the
+      // search (Explore the Underdark): taken once the search is done.
+      const takesInitiative = /(?:^|[.\n]\s*)you take the initiative\b/i.test(rampTextOf(item.card));
       const label = spec.basicOnly
         ? `To Battlefield (Basic land${spec.tapped ? ', tapped' : ''})`
         : `To Battlefield (${spec.subtype}${spec.tapped ? ', tapped' : ''})`;
@@ -1513,7 +1530,8 @@ export const EFFECT_REGISTRY = [
               : (spec.subtype && spec.subtype !== 'land'
                 ? { types: ['land'], subtypes: [spec.subtype] }
                 : { types: ['land'] }),
-            slotConfig: [{ id: 'battlefield', label, count: spec.count, tapped: spec.tapped }]
+            slotConfig: [{ id: 'battlefield', label, count: spec.count, tapped: spec.tapped }],
+            ...(takesInitiative ? { afterSearchEffects: [{ kind: 'takeInitiative' }] } : {})
           }]
         };
       }
@@ -1540,6 +1558,7 @@ export const EFFECT_REGISTRY = [
         controller, tapped: spec.tapped, summoningSickness: false
       }));
       mutations.push({ type: 'SHUFFLE_LIBRARY', controller });
+      if (takesInitiative) mutations.push({ type: 'TAKE_INITIATIVE', controller });
       return { mutations };
     }
   },

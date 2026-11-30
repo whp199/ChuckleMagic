@@ -29,6 +29,8 @@ const sacrificeable = (state, seat, type, nontoken = false) => {
   return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => {
     if (c.phasedOut || (nontoken && c.isToken)) return false;
     const line = effectiveTypeLine(c, statics);
+    // EDHREC cluster 555 — "a creature, artifact, or land" (Sandfall Cell): any of the three.
+    if (/,/.test(type)) return type.split(/,\s*(?:or\s+)?/).some(t => new RegExp(`\\b${t.trim()}\\b`, 'i').test(line));
     return type === 'permanent' || (type === 'nonland permanent' ? !/\bland\b/i.test(line) : new RegExp(`\\b${type}\\b`, 'i').test(line));
   });
 };
@@ -144,6 +146,8 @@ export const punisherRounds = (state, item, atom) => {
 /** The players facing it, in APNAP order. */
 export const punisherSeats = (state, item, atom) => {
   if (atom.who === 'eachOpponent') return apnapSort(state, opponentsOf(state, item.controller).filter(s => !isEliminated(state, s)));
+  // EDHREC cluster 555 — every player (Tomb of Annihilation's Veils of Fear).
+  if (atom.who === 'eachPlayer') return apnapSort(state, liveSeats(state));
   // EDHREC cluster 400 — Star Athlete: the controller of the target permanent, while it is there.
   if (atom.who === 'targetPermanentController') {
     const hit = item.targetCardId ? findPermanent(state, item.targetCardId) : null;

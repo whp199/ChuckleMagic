@@ -295,6 +295,9 @@ const EVENT_PATTERNS = [
   // Class). Ahead of the generic rules below because the sentence contains no
   // other trigger word at all; it is here for order-consistency, not conflict.
   [/\brolls? one or more dice\b/i, 'diceRolled'],
+  // EDHREC cluster 555 — "Whenever you complete a dungeon" (Varis, Silverymoon
+  // Ranger; Loot Dispute): engine/venture.js raises it.
+  [/\bwhenever you complete a dungeon\b/i, 'completedDungeon'],
   [/whenever a land an opponent controls enters/i, 'etb'],
   // EDHREC cluster 322 — and any player's land, the bare wording only (Zo-Zu
   // the Punisher, Ankh of Mishra); "… enters the battlefield under your

@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.98.0: cluster 555 — Dungeons and the
+initiative (2026-11-30).** [The milestone](milestones/edhrec-dungeons-555.md):
+Fifty-three cards now venture into the dungeon and take the initiative as they
+say: the room each venture enters triggers from the stack, a human chooses the
+dungeon and each fork, Undercity is entered by the initiative alone, and a
+completed dungeon or the initiative switches on what they promise. Top 3,000
+unchanged; top 5,000 4,651 → 4,652 and 9,458 → 9,461. 22,208 passing tests
+plus one expected failure across 1,151 files; the browser drive and a
+four-seat Practice game (170 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 556.
+
 **Development checkpoint after 0.98.0: cluster 554 — Six smaller old keywords
 (2026-11-30).** [The milestone](milestones/edhrec-jumpstart-554.md):
 Seventy-eight cards now pay cumulative upkeep with an action, learn, spend

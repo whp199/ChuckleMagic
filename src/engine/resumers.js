@@ -44,7 +44,9 @@ export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'modeSt
   // EDHREC cluster 553 — and the Jace token an empower puts its loyalty on.
   key === 'empower' ||
   // EDHREC cluster 554 — and the card a human discards to learn.
-  key === 'learn';
+  key === 'learn' ||
+  // EDHREC cluster 555 — and the dungeon or room a human ventures into, and the creature they untap.
+  key === 'venture' || key === 'untapChosen';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

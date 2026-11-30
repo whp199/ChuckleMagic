@@ -10,6 +10,7 @@ import {anthemEmblemShape,addAnthemEmblem} from './anthemEmblem';
 import { soleDiscover, discoverAmount, beginDiscoverResolution, discoverOnceSpent, spendDiscoverOnce, largerDiscoverWaits, discoverMayRequest } from './discover';
 import { nthResolutionStamp, applyNthResolutionStamp, nthResolutionAbility, nthResolutionLine, carryNthResolutionStamp, countedOutsideRungs } from './nthResolution';
 import { resolvePunisher, punisherDeferred } from './punisher';
+import { sacrificeEachShape, resolveSacrificeEach } from './sacrificeEach';
 import { resolveZonePut, zonePutPool } from './zonePut';
 import { conditionHolds, conditionBranchAbility } from './conditionBranches';
 import {consultationForItem,resolveConsultation} from './consultationResolution';
@@ -204,7 +205,7 @@ import {resolveAnnihilator} from './annihilatorResolution';
 import {resolveSacrificeReturn} from './sacrificeReturnResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
-import { beginCascadeResolution, beginLookCastResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast, beginCastTopOrBurn } from './resolutionCast';
+import { beginCascadeResolution, beginLookCastResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast, beginCastTopOrBurn, beginDrawnResolutionCast } from './resolutionCast';
 import { resolutionCastCandidates } from './resolutionCastPermission';
 import { awakenLandNow } from './awaken';
 import { mutateCountOf } from './mutate';
@@ -419,6 +420,8 @@ const triggerAbilitiesFor = (card, item, ctxForMatch) => {
   // EDHREC cluster 354 — a GRANTED prowess or mobilize (grantedKeywordTriggers.js)
   // is not printed on the card: the stamped ability is the one to resolve.
   if (card.ability?.grantedKeyword) return [card.ability];
+  // EDHREC cluster 555 — nor is a dungeon's room ability (engine/venture.js): no event names it.
+  if (card.dungeonRoom && card.ability) return [card.ability];
   const matched = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, ctxForMatch);
   // EDHREC cluster 179 — a wrapper stamped with ONE of several abilities the
   // event matched resolves that one: Uro's "sacrifice it unless it escaped"
@@ -1609,6 +1612,8 @@ registerResumer(VILLAINOUS_KEY, (request, ctx) => villainousWalk({
 const selfImpulseLog = (shape, amount) => {
   const until = shape.duration === 'endOfNextTurn' ? 'the end of their next turn' : shape.duration === 'untilNextEndStep' ? 'their next end step' : 'the end of this turn';
   const verb = shape.verb === 'play' ? 'played' : 'cast';
+  // EDHREC cluster 555 — no window (Runestone Caverns' "You may play them").
+  if (shape.duration === 'unbounded') return `exiles the top ${amount} of their library; those cards may be ${verb} for as long as they remain exiled.`;
   return `exiles the top ${amount} of their library; those cards may be ${verb} until ${until}.`;
 };
 
@@ -3905,6 +3910,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return { handled: true, state: seatIsAi(opened, controller) ? resolveAutomaticCastChoice(opened, ctx) : opened };
   }
 
+  // EDHREC cluster 555 — the initiative's inherent triggers (engine/initiative.js):
+  // the dealer takes it, or the holder ventures into Undercity.
+  if (card.isTrigger && card.initiativeAction) {
+    const { kind, targetSeat } = card.initiativeAction;
+    const muts = [kind === 'take' ? { type: 'TAKE_INITIATIVE', controller: targetSeat }
+      : { type: 'VENTURE', controller: targetSeat, into: 'undercity', sourceName: 'The Initiative' }];
+    return { handled: true, state: applyMutations(popStack(state), muts, controller, { ...ctx, resolvingCard: card }) };
+  }
   if (card.isTrigger && card.monarchAction) {
     const { kind, targetSeat } = card.monarchAction;
     const muts = [{ type: kind === 'draw' ? 'DRAW_CARDS' : 'BECOME_MONARCH', controller: targetSeat, amount: 1 }];
@@ -3941,6 +3954,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const next = beginLookCastResolution(state, item, card.ability.effects[0].amount);
     if (!next.pendingResolutionCast || seatIsHuman(next, controller)) return { handled: true, state: next };
     return { handled: true, state: resolveAutomaticCastChoice(next, ctx) };
+  }
+  // EDHREC cluster 555 — Oubliette: a card and one permanent of each type (engine/sacrificeEach.js).
+  if ((card.isAbility || card.isTrigger) && sacrificeEachShape(card.ability)) return resolveSacrificeEach(state, item, sacrificeEachShape(card.ability), ctx);
+  // EDHREC cluster 555 — Mad Wizard's Lair: draw, reveal the cards drawn,
+  // and cast one of them free (engine/resolutionCast.js).
+  if ((card.isAbility || card.isTrigger) && card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'drawRevealCastFree') {
+    if (state.pendingResolutionCast?.sourceItemId === item.instanceId) return { handled: true, state };
+    const handKey = zoneKey(controller, 'Hand'), before = new Set((state[handKey] || []).map(c => c.instanceId));
+    const drawn = applyMutations(state, [{ type: 'DRAW_CARDS', controller, amount: card.ability.effects[0].amount }], controller,
+      { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+    const cards = (drawn[handKey] || []).filter(c => !before.has(c.instanceId));
+    const said = { ...drawn, logHistory: [...drawn.logHistory, `[Reveal] ${labelFor(controller)} reveals ${cards.map(c => `"${c.name}"`).join(', ') || 'no cards'} ("${card.originalCard?.name || card.name}").`] };
+    const next = beginDrawnResolutionCast(said, item, cards.map(c => c.instanceId));
+    return { handled: true, state: next.pendingResolutionCast && seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
   }
   // EDHREC cluster 323 — Chandra, Torch of Defiance's +1: cast the exiled
   // card at its own cost, or its source deals the damage.

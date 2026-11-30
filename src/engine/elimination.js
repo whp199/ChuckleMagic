@@ -3,6 +3,7 @@ import {currentPlayerMetrics} from './playerMetrics';
 import {restoreCastFace} from './castFaces';
 import {sharedExileLossTriggers} from './sharedExile';
 import {generateInstanceId} from '../services/gameEngine';
+import {takeInitiative} from './initiative';
 import {commanderEntry} from './commandZone';
 import { announceZoneTargets } from './zoneTargets';
 // Elimination — loss as a state-based action, CR 800.4a departure in its
@@ -534,6 +535,13 @@ const settleDepartedSeat = (state, seat, ctx) => {
   if (updated.monarch === seat) {
     const monarch = liveSeats(updated).includes(updated.activePlayer) ? updated.activePlayer : nextSeatAfter(updated, updated.activePlayer);
     updated = withLog({ ...updated, monarch }, monarch ? `[Monarch] ${labelFor(monarch)} becomes the monarch as ${label} leaves the game.` : null);
+  }
+  // EDHREC cluster 555 — CR 725.4: the active player takes the initiative as
+  // its holder leaves (the next player in turn order when the active player
+  // is leaving too), and ventures into Undercity for taking it.
+  if (updated.initiative === seat) {
+    const taker = liveSeats(updated).includes(updated.activePlayer) ? updated.activePlayer : nextSeatAfter(updated, updated.activePlayer);
+    updated = taker ? takeInitiative({ ...updated, initiative: null }, taker, `${label} leaves the game`) : { ...updated, initiative: null };
   }
 
   // Clause 7 — the requests.

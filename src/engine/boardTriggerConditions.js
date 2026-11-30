@@ -53,7 +53,11 @@ const conditions=[
  // EDHREC cluster 541 — descend (Brass's Tunnel-Grinder; CR 700.11): a
  // permanent card was put into this player's graveyard from anywhere this
  // turn (engine/graveyardArrivalLedger.js keeps `descendedThisTurn`).
- [/^if you descended this turn,\s*(.+)$/i,'descended']
+ [/^if you descended this turn,\s*(.+)$/i,'descended'],
+ // EDHREC cluster 555 — a dungeon completed (engine/venture.js), and the
+ // initiative (engine/initiative.js).
+ [/^if you['’]ve completed a dungeon,\s*(.+)$/i,'completedDungeon'],
+ [/^if you have the initiative,\s*(.+)$/i,'hasInitiative']
 ];
 /** EDHREC cluster 353 — the conditions under which a clause functions from the command zone. */
 export const COMMAND_ZONE_CONDITIONS=new Set(['sourceCommandOrBattlefield','sourceInCommandZone']);
@@ -83,6 +87,8 @@ const parameterized=[
  [/^if you have at least (\w+) life more than your starting life total,\s*(.+)$/i,'lifeOverStarting',m=>({over:num(m[1])})],
  [/^if you have exactly (\w+) cards? in your hand,\s*(.+)$/i,'handExactly',m=>({count:num(m[1])})],
  [/^if an opponent is the monarch,\s*(.+)$/i,'opponentMonarch',()=>({})],
+ // EDHREC cluster 555 — Acererak the Archlich: one dungeon, by name, never completed.
+ [/^if you haven['’]t completed (Lost Mine of Phandelver|Dungeon of the Mad Mage|Tomb of Annihilation|Undercity),\s*(.+)$/i,'notCompletedDungeon',m=>({name:m[1]})],
  [/^if that player controls more creatures than you,\s*(.+)$/i,'subjectMoreCreatures',()=>({})],
  [/^if that player has no cards in hand,\s*(.+)$/i,'subjectEmptyHand',()=>({})],
  [/^if an opponent controls (\w+) or more creatures,\s*(.+)$/i,'opponentCreatures',m=>({min:num(m[1])})],
@@ -133,6 +139,8 @@ const parameterized=[
  [/^if you control no creatures with (\w+),\s*(.+)$/i,'noKeywordCreatures',m=>({keyword:m[1].toLowerCase()})],
  [/^if you control no (artifacts|creatures|enchantments|lands|planeswalkers),\s*(.+)$/i,'noneControlled',m=>({type:m[1].toLowerCase().replace(/s$/,'')})],
  [/^if another ([A-Z][a-z]+) entered the battlefield under your control this turn,\s*(.+)$/,'typeEnteredThisTurn',m=>({type:m[1]})],
+ // EDHREC cluster 555 — Wandering Troubadour: "if you had a land enter the battlefield under your control this turn".
+ [/^if you had a land enter the battlefield under your control this turn,\s*(.+)$/i,'typeEnteredThisTurn',()=>({type:'Land'})],
  [/^if that player has (\w+) or fewer cards in hand,\s*(.+)$/i,'subjectHandAtMost',m=>({max:num(m[1])})],
  // EDHREC cluster 334 — Betor, Kin to All: "if creatures you control have
  // total toughness 10 or greater".
@@ -197,6 +205,10 @@ export const sourceForCondition=ctx=>{
 export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  const {state,controller}=ctx;if(!state||!controller)return false;
  if(kind==='cityBlessing')return hasCityBlessing(state,controller);
+ // EDHREC cluster 555 — the seat's completed dungeons, and who has the initiative.
+ if(kind==='completedDungeon')return (state.dungeons?.[controller]?.completed||[]).length>0;
+ if(kind==='notCompletedDungeon')return !(state.dungeons?.[controller]?.completed||[]).includes(params.name);
+ if(kind==='hasInitiative')return state.initiative===controller;
  // EDHREC cluster 534 — last turn's casts, per seat.
  if(kind==='noSpellsLastTurn')return !Object.values(state.spellsCastLastTurn||{}).some(n=>Number(n)>0);
  if(kind==='twoSpellsLastTurn')return Object.values(state.spellsCastLastTurn||{}).some(n=>Number(n)>=2);

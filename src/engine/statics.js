@@ -1668,9 +1668,21 @@ const combatTypeConditionHolds = (host, state, types, statics = null) => {
   return [...blockers, ...attackers].some(c => creatureTypeNames(c, statics).some(t => types.includes(t)));
 };
 
+// EDHREC cluster 555 — "Enchanted creature gets -2/-2. It gets -5/-5 instead
+// as long as you've completed a dungeon." (Precipitous Drop): the second
+// sentence replaces the first's P/T while its controller's condition holds;
+// either way it is no sentence of its own.
+const withInsteadPT = (source, state, sentences) => sentences.reduce((out, sentence) => {
+  const instead = sentence.match(/^it gets ([+-]\d+)\/([+-]\d+) instead as long as (.+)$/i);
+  const base = instead && out.length ? out[out.length - 1].match(/^(equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+)$/i) : null;
+  const condition = base ? readStaticCondition(instead[3]) : null;
+  if (!condition) return [...out, sentence];
+  if (!staticConditionHolds(condition, state, seatOfPermanent(state, source.instanceId), source)) return out;
+  return [...out.slice(0, -1), `${base[1]} creature gets ${instead[1]}/${instead[2]}`];
+}, []);
 const attachGrantSentences = (source, host, state, statics = null) => {
   const out = [];
-  attachClauses(source).forEach(sentence => {
+  withInsteadPT(source, state, attachClauses(source)).forEach(sentence => {
     const combatTyped = combatTypeGrantOf(sentence);
     if (combatTyped) { if (combatTypeConditionHolds(host, state, combatTyped.types, statics)) out.push(`${combatTyped.subject} creature ${combatTyped.rest}`); return; }
     // EDHREC cluster 305 — "During your turn, equipped creature has hexproof and
@@ -2066,6 +2078,19 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       rec.toughnessDelta += Number(hold.toughness) || 0;
       if (hold.keywords?.length) grantKeywords(rec, hold.keywords, source.card);
       if (hold.freeze) rec.doesntUntap = true;
+    }
+  });
+
+  // EDHREC cluster 555 — a P/T change until a player's next turn (Lost Mine of
+  // Phandelver's Fungi Cavern: "Target creature gets -4/-0 until your next
+  // turn"): the characteristics entry the effect wrote, ended by the turn wrap.
+  allPermanents.forEach(card => {
+    if (card.phasedOut) return;
+    for (const e of card.tempCharacteristics || []) {
+      if (!Number.isFinite(e?.powerDelta) && !Number.isFinite(e?.toughnessDelta)) continue;
+      const rec = ensure(card.instanceId);
+      rec.powerDelta += Number(e.powerDelta) || 0;
+      rec.toughnessDelta += Number(e.toughnessDelta) || 0;
     }
   });
 
@@ -2775,6 +2800,15 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     // stamped here for getManaProduction, as the multipliers below are.
     if (hasMaxSpeed(state, side)) field.forEach(c => {
       if (!c.phasedOut && /max speed/i.test(c.rulesText || '') && String(c.rulesText).split('\n').some(isMaxSpeedLine)) ensure(c.instanceId).maxSpeed = true;
+    });
+    // EDHREC cluster 555 — a mana line's "instead" that reads the initiative
+    // or a completed dungeon (Sarevok's Tome, Undermountain Adventurer):
+    // stamped here for getManaProduction, as max speed is.
+    const initiative = state?.initiative === side, completed = (state?.dungeons?.[side]?.completed || []).length > 0;
+    if (initiative || completed) field.forEach(c => {
+      if (c.phasedOut || !DUNGEON_MANA_RE.test(c.rulesText || '')) return;
+      if (initiative) ensure(c.instanceId).hasInitiative = true;
+      if (completed) ensure(c.instanceId).completedDungeon = true;
     });
 
     // EDHREC cluster 308 — a mana line's restriction that reads the game, not
@@ -5699,6 +5733,8 @@ const MANA_BONUS_BOARD_RE = /^whenever you tap an? (swamp|island|forest|mountain
 //                      more of it, whoever controls it.
 //   Virtue of Strength a multiplier on basic lands only.
 const MANA_BONUS_ANY_ATTACHED_RE = /^whenever enchanted land is tapped for mana, its controller adds an additional one mana of any colou?r\.?$/i;
+// EDHREC cluster 555 — the mana lines whose amount reads the initiative or a completed dungeon.
+const DUNGEON_MANA_RE = /\bif you(?: have the initiative|['’]ve completed a dungeon), add\b/i;
 const MANA_BONUS_ANY_MONARCH_RE = /^whenever you tap a land for mana while you['’]re the monarch, add an additional one mana of any colou?r\.?$/i;
 // EDHREC cluster 373 — and an artifact token's (Roxanne, Starfall Savant's Meteorites).
 const MANA_ECHO_SUBJECT_RE = /^whenever you tap an? (nonland permanent|creature|permanent|artifact token) for mana, add one (?:additional )?mana of any type that (?:permanent|creature|artifact token) produced\.?$/i;

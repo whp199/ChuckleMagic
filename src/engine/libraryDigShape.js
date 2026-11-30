@@ -163,19 +163,24 @@ const readPick = (sentence, { parseFilter, single, until }) => {
   // filter; a plural with no count is refused rather than read as one card.
   // EDHREC cluster 349 — "… and put the revealed cards into your hand"
   // (Karumonix), and "onto the battlefield tapped and attacking" (Winota).
-  m = sentence.match(new RegExp(`^(you may )?(reveal|put) ${FILTER} (cards?) from among them(?: and put (?:it|that card|them|those cards|the revealed cards))? (into your hand|onto the battlefield)( tapped and attacking| tapped)?$`, 'i'));
+  // EDHREC cluster 555 — and "onto the battlefield with three +1/+1 counters
+  // on it" (Undercity's Throne of the Dead Three): one card, its counters.
+  m = sentence.match(new RegExp(`^(you may )?(reveal|put) ${FILTER} (cards?) from among them(?: and put (?:it|that card|them|those cards|the revealed cards))? (into your hand|onto the battlefield)( tapped and attacking| tapped)?(?: with (\\w+) \\+1/\\+1 counters? on it)?$`, 'i'));
   if (m) {
     const counted = pickCount(m[3], m[4], !!m[1]);
     const f = counted && filter(counted.phrase);
+    const counters = m[7] === undefined ? null : countOf(m[7]);
+    if (m[7] !== undefined && (!/battlefield/i.test(m[5]) || !Number.isInteger(counters) || counters < 1 || counted?.max !== 1)) return { fail: true };
     return f ? { slot: { filter: f, min: counted.min, max: counted.max, to: /hand/i.test(m[5]) ? 'hand' : 'battlefield', tapped: Boolean(m[6]),
-      ...(/attacking/i.test(m[6] || '') ? { attacking: true } : {}) },
+      ...(/attacking/i.test(m[6] || '') ? { attacking: true } : {}), ...(counters ? { entryCounters: { type: '+1/+1', amount: counters } } : {}) },
       revealsPick: /reveal/i.test(m[2]) } : { fail: true };
   }
   if (/^if you don't, put a card from among them into your hand$/i.test(sentence))
     return { slot: { filter: { any: true }, min: 1, max: 1, to: 'hand', ifPreviousNone: true } };
   // EDHREC cluster 349 — "It gains indestructible until end of turn" (Winota): the card the slot put onto the battlefield.
-  m = sentence.match(new RegExp(`^(?:it|that creature) gains (${GRANT_WORDS}(?:(?:, | and |, and )${GRANT_WORDS})*) until end of turn$`, 'i'));
-  if (m) return { rider: { grant: m[1].toLowerCase().split(/, and |, | and /) } };
+  // EDHREC cluster 555 — or "until your next turn" (Throne of the Dead Three's hexproof).
+  m = sentence.match(new RegExp(`^(?:it|that creature) gains (${GRANT_WORDS}(?:(?:, | and |, and )${GRANT_WORDS})*) until (end of turn|your next turn)$`, 'i'));
+  if (m) return { rider: { grant: m[1].toLowerCase().split(/, and |, | and /), ...(/next/i.test(m[2]) ? { grantUntilNextTurn: true } : {}) } };
   m = sentence.match(/^if that card has mana value (\d+) or less, it enters with (\w+) additional \+1\/\+1 counters? on it$/i);
   if (m) {
     const n = countOf(m[2]);
@@ -255,7 +260,9 @@ const foldOne = (sentences, start, helpers) => {
         attach = p.attach;
       } else if (p.rider) {
         const last = slots[slots.length - 1];
-        if (!last || last.to !== 'battlefield' || last.max !== 1 || last.entryCounters || last.grant) return null;
+        // EDHREC cluster 555 — a grant may follow a slot that put the card
+        // with its counters (Throne of the Dead Three); one rider of each.
+        if (!last || last.to !== 'battlefield' || last.max !== 1 || last.grant || (p.rider.entryCounters && last.entryCounters)) return null;
         slots[slots.length - 1] = { ...last, ...p.rider };
       } else {
         for (const slot of p.slots || [p.slot]) slots.push({ ...slot, text: part });

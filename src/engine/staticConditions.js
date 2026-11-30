@@ -31,6 +31,10 @@ const CONDITIONS = [
   [/^you have the city['’]s blessing$/i, () => ({ kind: 'cityBlessing' })],
   // EDHREC cluster 553 — storied's designation (engine/storied.js).
   [/^you have an enduring story$/i, () => ({ kind: 'enduringStory' })],
+  // EDHREC cluster 555 — a dungeon completed (engine/venture.js) and the
+  // initiative (engine/initiative.js).
+  [/^you['’]ve completed a dungeon$/i, () => ({ kind: 'completedDungeon' })],
+  [/^you have the initiative$/i, () => ({ kind: 'hasInitiative' })],
   [new RegExp(`^there are ${N} or more card types among cards in your graveyard$`, 'i'), m => ({ kind: 'graveyardCardTypes', min: num(m[1]) })],
   [new RegExp(`^there are ${N} or more (land|creature|instant|sorcery|artifact|enchantment) cards in your graveyard$`, 'i'),
     m => ({ kind: 'graveyardTypeCount', min: num(m[1]), type: m[2].toLowerCase() })],
@@ -126,6 +130,9 @@ export const staticConditionHolds = (condition, state, side, source) => {
       (fieldOf(state, side).length >= 10 && fieldOf(state, side).some(c => /(?:^|\n)ascend\b/i.test(c.rulesText || '')));
     // EDHREC cluster 553 — the stamp, or the count met before it lands.
     case 'enduringStory': return !!state.enduringStory?.[side] || canTellStory(state, side);
+    // EDHREC cluster 555 — the seat's completed dungeons, and who has the initiative.
+    case 'completedDungeon': return (state.dungeons?.[side]?.completed || []).length > 0;
+    case 'hasInitiative': return !!side && state.initiative === side;
     // A split card counts both halves' types (CR 709.4).
     case 'graveyardCardTypes': return distinctCardTypes((state[zoneKey(side, 'Graveyard')] || []).flatMap(cardTypeLinesOf)).length >= condition.min;
     case 'graveyardCount': return (state[zoneKey(side, 'Graveyard')] || []).length >= condition.min;

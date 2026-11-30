@@ -48,6 +48,7 @@ import {observeSacrificeReturns} from './sacrificeReturns';
 
 import { generateInstanceId } from '../services/gameEngine';
 import { monarchTriggerFor, insertMonarchTrigger, combatMonarchTriggerFor } from './monarch';
+import { initiativeTriggerFor } from './initiative';
 import { reboundTriggersFor } from './rebound';
 import { paradigmTriggersFor } from './paradigm';
 import {suspendTriggersFor,suspendGraveyardObserver} from './suspend';
@@ -1971,6 +1972,19 @@ export const EVENT_CATALOG = {
   // because every printed wording is "whenever YOU roll" — there is no subject
   // card (the roll is an event, not a permanent) and no opponent form to
   // observe. Vrondiss and Barbarian Class are the two in the corpus.
+  // EDHREC cluster 555 — a player completed a dungeon (CR 309.7; engine/venture.js):
+  // that player's listeners, a card in their graveyard that returns itself too
+  // (Dungeon Crawler).
+  completedDungeon: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => side === event.controller && matchTriggeredAbilities(card, 'completedDungeon', {
+      controller: side, subjectController: event.controller, state, ...event.payload }).length > 0,
+    idSuffix: '_dungeon',
+    stackName: (card) => `${card.name} Dungeon Trigger`,
+    fallbackRules: (card) => card.rulesText || `dungeon trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} dungeon trigger(s) pushed onto the Stack.`
+  },
+
   diceRolled: {
     mode: 'scan',
     patterns: [/whenever you roll one or more dice/i],
@@ -3011,6 +3025,8 @@ const emitEventCore = (state, event, ctx = {}) => {
     state={...state,entriesThisTurn:{...(state.entriesThisTurn||{}),[event.controller]:[...(state.entriesThisTurn?.[event.controller]||[]),entry]}};
   }
   const inherent = monarchTriggerFor(state, event);
+  // EDHREC cluster 555 — the initiative's upkeep venture and combat-damage steal.
+  const initiative = initiativeTriggerFor(state, event);
   const rebound = reboundTriggersFor(state, event, generateInstanceId);
   // EDHREC cluster 553 — paradigm's copy at the precombat main phase (engine/paradigm.js).
   const paradigm = paradigmTriggersFor(rebound.state, event, generateInstanceId);
@@ -3042,6 +3058,7 @@ const emitEventCore = (state, event, ctx = {}) => {
   let result = insertMonarchTrigger(state, emitCardEvent(cipher.state, event, ctx), inherent);
   // EDHREC cluster 298 — Forth Eorlingas!'s crown for this turn's combat damage.
   result = insertMonarchTrigger(state, result, combatMonarchTriggerFor(result.state, event));
+  result = insertMonarchTrigger(state, result, initiative, 'The Initiative');
   if(ctx.forceStackTriggers){
     const old=new Set((state.stack||[]).map(i=>i.instanceId));
     result={...result,state:{...result.state,stack:(result.state.stack||[]).map(i=>old.has(i.instanceId)?i:

@@ -215,6 +215,17 @@ export const beginExiledResolutionCast = (state, item, cards, { multiple = false
   return cardIds.length ? next : finishResolutionCast(next);
 };
 
+// EDHREC cluster 555 — "Draw three cards and reveal them. You may cast one of
+// them without paying its mana cost." (Dungeon of the Mad Mage's Mad Wizard's
+// Lair): the window over the nonland cards just drawn, still in hand.
+export const beginDrawnResolutionCast = (state, item, drawnIds) => {
+  const cardIds = (state[zoneKey(item.controller, 'Hand')] || []).filter(c => drawnIds.includes(c.instanceId) && !/\bland\b/i.test(c.typeLine || '')).map(c => c.instanceId);
+  const source = item.card;
+  const next = { ...state, pendingResolutionCast: { controller: item.controller, sourceItemId: item.instanceId,
+    sourceCardName: source.originalCard?.name || source.name, sourceZone: 'Hand', cardIds, exiledIds: [], cleanup: 'stay' } };
+  return cardIds.length ? next : finishResolutionCast(next);
+};
+
 // EDHREC cluster 257 — an uncapped cast (`maxManaValue` null) of the named
 // types only (Oracle of Bones: "an instant or sorcery spell").
 // EDHREC cluster 541 — `multiple` keeps the window open after each cast (The

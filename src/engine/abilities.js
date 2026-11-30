@@ -1,4 +1,5 @@
 import { necropotenceExileClause } from './necropotenceShape';
+import { ROOM_TRIGGER, UNDERCITY, VENTURE_DUNGEONS, roomsOf, roomCard } from './dungeons';
 import { entryBatchShapeOf, qualifyingBatch } from './battlefieldBatch';
 import { lifeForManaCost } from './lifeForMana';
 import { anyColorCreatureActivationLine } from './borrowedActivations';
@@ -3561,6 +3562,10 @@ const EFFECT_TEMPLATES = [
     re: /^(?:you may )?(play|cast) (?:that card|those cards) for as long as (?:it remains|they remain) exiled\.?$/i,
     build: (m) => ({ kind: 'playExiledUnbounded', verb: m[1].toLowerCase() === 'cast' ? 'cast' : 'play' })
   },
+  // EDHREC cluster 555 — and with no duration at all: "Exile the top two
+  // cards of your library. You may play them." (Dungeon of the Mad Mage's
+  // Runestone Caverns): played for as long as they remain exiled.
+  { re: /^(?:you may )?play them\.?$/i, build: () => ({ kind: 'playExiledUnbounded', verb: 'play' }) },
   {
     re: /^exile cards equal to its power from the top of its owner's library\.?$/i,
     build: () => ({ kind: 'exileTopSubjectPower' })
@@ -5206,6 +5211,11 @@ const EFFECT_TEMPLATES = [
     re: /^activate only if you have the city['’]s blessing$/i,
     build: () => ({kind:'activationCondition',condition:{kind:'cityBlessing'}})
   },
+  // EDHREC cluster 555 — "Activate only if you've completed a dungeon." (Sarevok's Tome).
+  {
+    re: /^activate only if you['’]ve completed a dungeon\.?$/i,
+    build: () => ({kind:'activationCondition',condition:{kind:'completedDungeon'}})
+  },
   {
     re: new RegExp(`^activate only if there are ${COUNT_RE} or more card types among cards in your graveyard$`, 'i'),
     build: (m) => {
@@ -6029,6 +6039,12 @@ const EFFECT_TEMPLATES = [
   { re: /^(?:then )?goad all suspected creatures\.?$/i,
     build: () => ({ kind: 'goad', suspected: true }) },
   { re: /^you become the monarch\.?$/i, build: () => ({ kind: 'becomeMonarch' }) },
+  // EDHREC cluster 555 — the initiative (CR 725) and venture into the dungeon
+  // (CR 701.49; engine/initiative.js, engine/venture.js): read only while
+  // every dungeon the act can enter reads room by room (`dungeonsRead`), so
+  // a room the compiler cannot read keeps the sentence the enactor's.
+  { re: /^you take the initiative\.?$/i, build: () => dungeonsRead('undercity') ? { kind: 'takeInitiative' } : { kind: 'unparsed' } },
+  { re: /^venture into the dungeon\.?$/i, build: () => dungeonsRead('dungeon') ? { kind: 'venture' } : { kind: 'unparsed' } },
   // EDHREC cluster 131 — "the Ring tempts you" (CR 701.54).
   { re: /^the ring tempts you\.?$/i, build: () => ({ kind: 'ringTempts' }) },
   // EDHREC cluster 132 — The Immortal Sun: "At the beginning of your draw step, draw an additional card."
@@ -6209,6 +6225,14 @@ const EFFECT_TEMPLATES = [
   // lifelink, and indestructible until your next turn" (Dihada, Binder of
   // Wills), "up to one target creature gains reach and vigilance" (Vivien,
   // Champion of the Wilds, said with the duration first).
+  // EDHREC cluster 555 — "Target creature gets -4/-0 until your next turn"
+  // (Lost Mine of Phandelver's Fungi Cavern): a P/T change kept until its
+  // controller's next turn begins; and "Target creature can't attack until
+  // your next turn" (Dungeon of the Mad Mage's Twisted Caverns), held as long.
+  { re: /^target creature gets ([+-]\d+)\/([+-]\d+) until your next turn\.?$/i,
+    build: m => ({ kind: 'targetPumpUntilNextTurn', target: 'creature', power: Number(m[1]) || 0, toughness: Number(m[2]) || 0 }) },
+  { re: /^target creature can['’]t attack until your next turn\.?$/i,
+    build: () => ({ kind: 'targetCantAttackUntilNextTurn', target: 'creature' }) },
   { re: /^(up to one )?target ((?:legendary )?creature(?: you control)?) gains (.+?) until your next turn\.?$/i,
     build: (m) => { const parsed = parseKeywordList(m[3]); return parsed && parsed.keywords.length && !parsed.protection.length
       ? { kind: 'targetGrantUntilNextTurn', target: m[2].toLowerCase(), keywords: parsed.keywords, ...(m[1] ? { targetMin: 0 } : {}) } : { kind: 'unparsed' }; } },
@@ -6294,6 +6318,11 @@ const EFFECT_TEMPLATES = [
   // EDHREC — "Untap all nonland permanents you control" (Dramatic Reversal),
   // "Untap all creatures you control", "Untap all artifacts you control": the
   // controller's tapped permanents of that class, one TAP_UNTAP_CARD each.
+  // EDHREC cluster 555 — White Plume Adventurer: "untap a creature you
+  // control" — one of its controller's own, chosen as it resolves (no
+  // target): the UNTAP_CHOSEN applier asks a human among two or more tapped
+  // creatures, an engine seat untaps its tapped one of the highest mana value.
+  { re: /^untap a creature you control\.?$/i, build: () => ({ kind: 'untapOwnCreature' }) },
   {
     re: /^(?:you )?untap (?:all|each) (creatures?|artifacts?|nonland permanents?|permanents?) you control\.?$/i,
     build: (m) => { const f = m[1].toLowerCase(); return { kind: 'untapAll', filter: f.endsWith('s') ? f : `${f}s` }; }
@@ -9712,6 +9741,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // 0.8.0 S7 — the source's own tapped state, read off the LIVE permanent
   // (the compiled source is a snapshot from cast or trigger time).
   if (condition.kind === 'cityBlessing') return staticConditionHolds(condition, state, asSeat(controller, 'ai'), sourceCard);
+  // EDHREC cluster 555 — a dungeon completed, the initiative (staticConditions.js).
+  if (condition.kind === 'completedDungeon' || condition.kind === 'hasInitiative') return staticConditionHolds(condition, state, asSeat(controller, 'ai'), sourceCard);
   // EDHREC cluster 288 — the Equipment's host as it stands (Andúril, Flame of
   // the West's legendary creature; Blade of the Bloodchief's Vampire).
   if (condition.kind === 'hostLegendary' || condition.kind === 'hostSubtype') {
@@ -9988,11 +10019,28 @@ const parseSentence = (sentence, depth = 0) => {
   { const pair = sentence.match(/^(create .+? tokens?), then (mill (?:a|one|two|three|four|\d+) cards?)\.?$/i) ||
       sentence.match(/^(create an? (?:Food|Treasure|Clue|Blood) token) and (exile up to one target card from a graveyard)\.?$/i) ||
       sentence.match(/^(each player mills (?:a|one|two|three|four|\d+) cards?), then (each opponent discards (?:a|one|two|\d+) cards? and you draw (?:a|one|two|\d+) cards?)\.?$/i) ||
-      sentence.match(/^(tap target (?:artifact or creature|creature|artifact|permanent|nonland permanent)(?: an opponent controls| you don['’]t control)?) and (put a stun counter on it)\.?$/i);
+      sentence.match(/^(tap target (?:artifact or creature|creature|artifact|permanent|nonland permanent)(?: an opponent controls| you don['’]t control)?) and (put a stun counter on it)\.?$/i) ||
+      // EDHREC cluster 555 — a venture or the initiative beside a token or a
+      // return (You Find a Cursed Idol's Treasure, Loot Dispute's, Acererak
+      // the Archlich's "return Acererak to its owner's hand and venture …").
+      sentence.match(/^(create an? (?:Food|Treasure|Clue|Blood) token) and (venture into the dungeon)\.?$/i) ||
+      sentence.match(/^(you take the initiative) and (create an? (?:Food|Treasure|Clue|Blood) token)\.?$/i) ||
+      sentence.match(/^(return (?:this (?:creature|artifact|enchantment|permanent)|[A-Z][\w'’-]*(?: [A-Z][\w'’-]*)*) to its owner['’]s hand) and (venture into the dungeon)\.?$/);
     if (pair && depth < 6) {
       const first = parseSentence(pair[1], depth + 1), second = parseSentence(pair[2], depth + 1);
       if (first.length && second.length && ![...first, ...second].some(a => a.kind === 'unparsed')) return [...first, ...second];
     } }
+  // EDHREC cluster 555 — Dungeoneer's Pack: "You take the initiative, gain 3
+  // life, draw a card, and create a Treasure token." — each of its own, its
+  // subject the controller; all of them or none.
+  { const list = depth < 6 && sentence.match(/^(you take the initiative), ([^,]+), ([^,]+), and ([^,]+?)\.?$/i);
+    const read = part => { const own = parseSentence(part, depth + 1); return own.length && !own.some(a => a.kind === 'unparsed') ? own : parseSentence(`you ${part}`, depth + 1); };
+    const parts = list ? list.slice(1).map(read) : null;
+    if (parts && parts.every(p => p.length && !p.some(a => a.kind === 'unparsed'))) return parts.flat(); }
+  // EDHREC cluster 555 — Imoen, Mystic Trickster: "Draw another card if you've
+  // completed a dungeon." — read as the effect resolves.
+  if (/^draw another card if you['’]ve completed a dungeon\.?$/i.test(sentence.trim()))
+    return [{ kind: 'conditional', condition: { kind: 'completedDungeon' }, then: [{ kind: 'draw', amount: 1, who: 'you' }], raw: sentence }];
   // EDHREC cluster 332 — "if it was kicked, …" on a permanent's own trigger
   // (Skyclave Relic): the kick its cast stamped on it.
   { const kicked = sentence.match(/^if (?:it|this (?:creature|artifact|enchantment|permanent)) was kicked, (.+?)\.?$/i);
@@ -10688,6 +10736,12 @@ const parseSentence = (sentence, depth = 0) => {
   { const own = sentence.trim().match(/^sacrifice an? (land|creature|artifact|enchantment)(?: or (land|creature|artifact|enchantment))?, then draw (a card|two cards)\.?$/i);
     if (own) return [{ kind: 'keepSacrifice', sacrifice: 1, filter: own[2] ? `${own[1].toLowerCase()} or ${own[2].toLowerCase()}` : own[1].toLowerCase(), scope: 'own', raw: sentence },
       { kind: 'draw', amount: /^two/i.test(own[3]) ? 2 : 1, who: 'you', raw: sentence }]; }
+  // EDHREC cluster 555 — Tomb of Annihilation's Oubliette: "Discard a card and
+  // sacrifice a creature, an artifact, and a land" — its controller's own, one
+  // permanent of each type and a card (the rung: engine/sacrificeEach.js).
+  { const three = sentence.trim().match(/^discard a card and sacrifice an? (creature|artifact|land|enchantment), an? (creature|artifact|land|enchantment), and an? (creature|artifact|land|enchantment)\.?$/i);
+    if (three && new Set([three[1], three[2], three[3]].map(t => t.toLowerCase())).size === 3)
+      return [{ kind: 'discardSacrificeEach', discard: 1, types: [three[1], three[2], three[3]].map(t => t.toLowerCase()), raw: sentence }]; }
   // EDHREC cluster 499 — Kogla and Yidaro's discarded card: "Shuffle this
   // card into your library from your graveyard, then draw a card" — shuffled
   // only while it is still in its owner's graveyard; the draw either way.
@@ -13377,6 +13431,12 @@ export const parseEffectAtoms = (right) => {
   // controls; no exchange, the Drake is sacrificed.
   if(/^exchange control of this creature and up to one target creature an opponent controls\. If you don't or can't make an exchange, sacrifice this creature\. This ability still resolves if its target becomes illegal\.?$/i.test(wholeText))
     return [{kind:'exchangeSelfWithTarget',target:'creature an opponent controls',optional:true,sacrificeIfNone:true,raw:wholeText}];
+  // EDHREC cluster 555 — Dungeon of the Mad Mage's Mad Wizard's Lair: "Draw
+  // three cards and reveal them. You may cast one of them without paying its
+  // mana cost." The draw, the reveal, and a free cast of one of the cards
+  // drawn (the rung: resolution.js, the resolution cast over them).
+  { const lair = wholeText.match(/^draw (two|three|four) cards and reveal them\. You may cast one of them without paying its mana cost\.?$/i);
+    if (lair && Number.isFinite(toCount(lair[1]))) return [{ kind: 'drawRevealCastFree', amount: toCount(lair[1]), raw: wholeText }]; }
   // EDHREC cluster 153 — Hellcarver Demon: everything else sacrificed and the
   // hand discarded, the top six exiled, and any number of them cast free
   // (the rung: resolution.js, the resolution cast).
@@ -18257,6 +18317,25 @@ const compileMergedOrPrinted = card => {
       .map(a => key ? { ...a, id: String(a.id).replace('#', `#${key}`) } : a);
   });
 };
+// EDHREC cluster 555 — a dungeon's room ability (CR 309.4c): "When you move
+// your venture marker into this room, <effect>", compiled as the dungeon's
+// own trigger (engine/dungeons.js `roomCard`), and kept only when the whole
+// sentence reads. Undercity is the initiative's dungeon; the three of
+// Adventures in the Forgotten Realms are venture's.
+const roomAbilities = new Map();
+export const dungeonRoomAbility = (dungeon, room) => {
+  const key = `${dungeon}|${room}`;
+  if (!roomAbilities.has(key)) {
+    const source = roomCard(dungeon, room, 'player');
+    const compiled = source ? compilePrintedAbilities(source) : [];
+    const ability = compiled.length === 1 ? compiled[0] : null;
+    roomAbilities.set(key, ability && ability.kind === 'triggered' && ability.trigger === ROOM_TRIGGER && ability.confidence === 'parsed' &&
+      !ability.interveningIf && ability.effects?.length && ability.effects.every(e => e.kind !== 'unparsed') ? ability : null);
+  }
+  return roomAbilities.get(key);
+};
+export const dungeonReads = dungeon => roomsOf(dungeon).length > 0 && roomsOf(dungeon).every(r => !!dungeonRoomAbility(dungeon, r.name));
+const dungeonsRead = into => into === 'undercity' ? dungeonReads(UNDERCITY) : VENTURE_DUNGEONS.every(dungeonReads);
 export const compileAbilities = (card, statics) => [
   ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : withImprintReaders(compileMergedOrPrinted(card)).map(a => withReadHoldTap(withOwnBoundName(withOwnRansomOnly(a, card), card)))),
   ...activeBorrowedAbilities(card, statics),
@@ -19122,6 +19201,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'numberThenDraw',
   // EDHREC cluster 310 — Aetherworks Marvel's look-and-cast (resolution.js).
   'lookCastFree',
+  // EDHREC cluster 555 — the drawn cards' free cast (Mad Wizard's Lair), and Oubliette's sacrifices.
+  'drawRevealCastFree', 'discardSacrificeEach',
   // EDHREC cluster 531 — the free casts off a search (engine/freeCastResolution.js).
   'findCastFree',
   // EDHREC cluster 540 — Auras and Equipment that move (engine/attachMoves.js).
@@ -19870,6 +19951,10 @@ const TARGETING_KINDS = {
   quotedEmblem: e => e.who === 'targetOpponent' || e.thatPlayer ? { zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false } : null,
   // EDHREC cluster 337 — "target creature gains … until your next turn".
   targetGrantUntilNextTurn: e => ({ ...specFor(e), beneficialTarget: true }),
+  // EDHREC cluster 555 — a P/T change (aimed where it helps or hurts) and an
+  // attack ban, until its controller's next turn (the dungeons' rooms).
+  targetPumpUntilNextTurn: e => ({ ...specFor(e), ...(e.power + e.toughness > 0 ? { beneficialTarget: true } : {}) }),
+  targetCantAttackUntilNextTurn: specFor,
   doublePower: e => e.who === 'target' ? specFor({ ...e, target: /you control$/i.test(String(e.target || '')) ? 'creature you control' : 'creature' }) : null,
   // EDHREC cluster 289 — Heartless Act's and Glissa's counters.
   removeCountersTarget: specFor,
@@ -22017,7 +22102,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // card (a champion sacrificed as it entered) resolves and does nothing.
 // EDHREC cluster 547 — and 'subjectGainsRebound' (Ojer Pakpatiq): it finds the
 // spell on the stack beneath it.
-export const stackedEffectRequired = ability => ability?.effects?.[0]?.kind === 'subjectGainsRebound' || !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','flipSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone','returnLinkedExiles'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) || !!attachMoveShape(ability) ||
+export const stackedEffectRequired = ability => ability?.effects?.[0]?.kind === 'subjectGainsRebound' || !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','flipSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone','returnLinkedExiles','takeInitiative','venture'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) || !!attachMoveShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -27252,6 +27337,14 @@ export const toMutations = (ability, ctx = {}) => {
       case 'targetGrantUntilNextTurn':
         if (targetId && state && findPermanent(state, targetId)) out.push({ type: 'GRANT_UNTIL_NEXT_TURN', cardIds: [targetId], flags: e.keywords, controller, sourceName: sourceCard?.name || null });
         break;
+      // EDHREC cluster 555 — until its controller's next turn: the P/T change
+      // as a characteristics entry, the attack ban as a next-turn grant.
+      case 'targetPumpUntilNextTurn':
+        if (targetId && state && findPermanent(state, targetId)) out.push({ type: 'SET_TEMP_CHARACTERISTICS', cardIds: [targetId], untilNextTurn: true, controller, powerDelta: e.power, toughnessDelta: e.toughness });
+        break;
+      case 'targetCantAttackUntilNextTurn':
+        if (targetId && state && findPermanent(state, targetId)) out.push({ type: 'GRANT_UNTIL_NEXT_TURN', cardIds: [targetId], flags: ['cantattack'], controller, sourceName: sourceCard?.name || null });
+        break;
       // EDHREC cluster 167 — Chainer: "it gains haste until your next turn".
       case 'grantItUntilNextTurn': {
         const id = targetId || ctx.subject?.instanceId;
@@ -27542,6 +27635,17 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'becomeMonarch':
         out.push({ type: 'BECOME_MONARCH', controller });
+        break;
+      // EDHREC cluster 555 — one of its controller's creatures, untapped (White Plume Adventurer).
+      case 'untapOwnCreature':
+        out.push({ type: 'UNTAP_CHOSEN', controller, sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 555 — the initiative and a venture (engine/initiative.js, engine/venture.js).
+      case 'takeInitiative':
+        out.push({ type: 'TAKE_INITIATIVE', controller, sourceName: sourceCard?.name || null });
+        break;
+      case 'venture':
+        out.push({ type: 'VENTURE', controller, into: 'dungeon', sourceName: sourceCard?.name || null });
         break;
       // EDHREC cluster 256 — clash: one CLASH (its opponent the defending
       // player when the text names it), and a named self-return.

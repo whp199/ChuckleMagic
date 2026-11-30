@@ -962,6 +962,7 @@ export const progressPhase = (state) => {
     // EDHREC cluster 546 — and the turn's record of which creature damaged which.
     delete updatedState.creatureDamageThisTurn;
     delete updatedState.descendedThisTurn;
+    delete updatedState.venturesThisTurn;   // EDHREC cluster 555 — Keen-Eared Sentry's count
     // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
     updatedState.tokensCreatedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     updatedState.attackedWithThisTurn = Object.fromEntries(seats.map(s => [s, 0]));

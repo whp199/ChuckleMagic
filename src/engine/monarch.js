@@ -42,13 +42,14 @@ export const combatMonarchTriggerFor = (state, event) => {
     monarchAction: { kind: 'take', targetSeat: seat } } };
 };
 
-export const insertMonarchTrigger = (before, result, item) => {
+// EDHREC cluster 555 — and the initiative's (engine/initiative.js), under its own label.
+export const insertMonarchTrigger = (before, result, item, label = 'Monarch') => {
   if (!item || !liveSeats(result.state).includes(item.controller)) return result;
   const previous = new Set((before.stack || []).map(i => i.instanceId));
   const stack = [...(result.state.stack || [])];
   const order = apnapOrder(before); const rank = order.indexOf(item.controller);
   const index = stack.findIndex(i => !previous.has(i.instanceId) && order.indexOf(i.controller) > rank);
   stack.splice(index < 0 ? stack.length : index, 0, item);
-  return { ...result, stacked: [...result.stacked, 'Monarch'], state: { ...result.state, stack,
+  return { ...result, stacked: [...result.stacked, label], state: { ...result.state, stack,
     logHistory: [...result.state.logHistory, `[Trigger] ${item.card.rulesText}`] } };
 };

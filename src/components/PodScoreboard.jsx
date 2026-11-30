@@ -3,6 +3,15 @@ import { RING_ABILITY_TEXT } from '../engine/theRing';
 const ringTitle = e => `The Ring tempted this seat ${e.tempted || 0} time(s). ${[1,2,3,4].filter(n => n <= (e.tempted || 0)).map(n => RING_ABILITY_TEXT[n]).join(' ')}`;
 import React from 'react';
 import CardHover from './CardHover';
+import { dungeonMapText } from '../engine/dungeons';
+// EDHREC cluster 555 — the initiative and a seat's dungeon (engine/initiative.js,
+// engine/venture.js): the dungeon and the room its venture marker is on, the
+// map on hover, and the dungeons it has completed.
+const INITIATIVE_TITLE = 'The initiative: whenever this player takes it, and at the beginning of their upkeep, they venture into Undercity. Combat damage to them hands it to the attacking player.';
+const dungeonShown = d => !!d && (!!d.dungeon || (d.completed || []).length > 0);
+const dungeonLabel = d => d.dungeon ? `⛫ ${d.room}` : `⛫ ${d.completed.length} completed`;
+const dungeonTitle = d => [d.dungeon ? `${d.dungeon} — venture marker on ${d.room}.\n\n${dungeonMapText(d.dungeon)}` : null,
+  (d.completed || []).length ? `Completed: ${d.completed.join(', ')}.` : null].filter(Boolean).join('\n\n');
 
 // 5A (the four-seat series, plan §10.2) — THE SCOREBOARD, one row per seat.
 //
@@ -69,6 +78,8 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
               {row.speed > 0 && <span data-speed-seat={row.id} data-speed={row.speed} title="Speed (start your engines!): it rises once on each of this player's turns when an opponent loses life. Max speed is 4." style={{ color: row.speed >= 4 ? '#fca5a5' : '#93c5fd', fontSize: '0.65rem' }}>{row.speed >= 4 ? 'Max speed' : `Speed ${row.speed}`}</span>}
               {(row.emblems||[]).map(e=>(e.kind==='theRing'?<span key={e.id} data-emblem-seat={row.id} data-ring-seat={row.id} data-ring-level={Math.min(4,e.tempted||0)} title={ringTitle(e)} style={{color:'#fcd34d',fontSize:'0.65rem'}}>The Ring {Math.min(4,e.tempted||0)}/4</span>:<span key={e.id} data-emblem-seat={row.id} title={e.text||undefined} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>))}
               {row.monarch && <span data-monarch-seat={row.id} style={{ color: '#fde68a', fontSize: '0.65rem' }}>♛ Monarch</span>}
+              {row.initiative && <span data-initiative-seat={row.id} title={INITIATIVE_TITLE} style={{ color: '#fca5a5', fontSize: '0.65rem', whiteSpace: 'nowrap' }}>⚑ Initiative</span>}
+              {dungeonShown(row.dungeon) && <span data-dungeon-seat={row.id} data-dungeon-room={row.dungeon.room || ''} data-dungeon={row.dungeon.dungeon || ''} title={dungeonTitle(row.dungeon)} style={{ color: '#a5b4fc', fontSize: '0.65rem', whiteSpace: 'nowrap' }}>{dungeonLabel(row.dungeon)}</span>}
               {curses.length > 0 && (
                 <span
                   title={curses.map(c => `${c.name} (enchanting you)`).join('\n')}
@@ -152,6 +163,8 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
             {row.speed > 0 && !out && <span data-speed-seat={row.id} data-speed={row.speed} title="Speed (start your engines!): it rises once on each of this player's turns when an opponent loses life. Max speed is 4." style={{ color: row.speed >= 4 ? '#fca5a5' : '#93c5fd', fontSize: '0.65rem' }}>{row.speed >= 4 ? 'Max speed' : `Speed ${row.speed}`}</span>}
             {!out&&(row.emblems||[]).map(e=>(e.kind==='theRing'?<span key={e.id} data-emblem-seat={row.id} data-ring-seat={row.id} data-ring-level={Math.min(4,e.tempted||0)} title={ringTitle(e)} style={{color:'#fcd34d',fontSize:'0.65rem'}}>The Ring {Math.min(4,e.tempted||0)}/4</span>:<span key={e.id} data-emblem-seat={row.id} title={e.text||undefined} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>))}
             {row.monarch && !out && <span data-monarch-seat={row.id} style={{ color: '#fde68a', fontSize: '0.65rem' }}>♛ Monarch</span>}
+            {row.initiative && !out && <span data-initiative-seat={row.id} title={INITIATIVE_TITLE} style={{ color: '#fca5a5', fontSize: '0.65rem', whiteSpace: 'nowrap' }}>⚑ Initiative</span>}
+            {dungeonShown(row.dungeon) && !out && <span data-dungeon-seat={row.id} data-dungeon-room={row.dungeon.room || ''} data-dungeon={row.dungeon.dungeon || ''} title={dungeonTitle(row.dungeon)} style={{ color: '#a5b4fc', fontSize: '0.65rem', whiteSpace: 'nowrap' }}>{dungeonLabel(row.dungeon)}</span>}
             {curses.length > 0 && !out && (
               <span
                 title={curses.map(c => `${c.name} (enchanting ${row.isMine ? 'you' : row.label})`).join('\n')}

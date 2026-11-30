@@ -105,6 +105,9 @@ export const SIDE_KEYED_MAPS = new Set([
   'extraLandDrops', 'seats', 'startingLife', 'cityBlessing',
   // EDHREC cluster 553 — a seat's enduring story (engine/storied.js).
   'enduringStory',
+  // EDHREC cluster 555 — a seat's dungeon, its venture marker's room and the
+  // dungeons it completed, and its ventures this turn (engine/venture.js).
+  'dungeons', 'venturesThisTurn',
   // 0.8.4 S18 — a player's protection from everything / locked life total.
   'playerProtection', 'playerCounters',
   // wave-0 0B — which attacked seats have declared their blocks (2C/4A write it).
@@ -190,7 +193,9 @@ export const SIDE_VALUE_KEYS = new Set([
   // long as you control this Saga" names (The Great Synthesis).
   'noMaxHandFor',
   // EDHREC cluster 544 — the player protecting a battle (engine/battles.js).
-  'protector'
+  'protector',
+  // EDHREC cluster 555 — the player who has the initiative (engine/initiative.js).
+  'initiative'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

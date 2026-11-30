@@ -61,15 +61,21 @@ export const punisherAtomOf = (sentence) => {
     return { kind: 'punisher', who: who === 'each opponent' ? 'eachOpponent' : 'target', ...(who === 'target opponent' ? { opponentOnly: true } : {}),
       ...(who.startsWith('target') ? { target: who } : {}), reward: draws[2] ? { returnSubject: 'hand' } : { draw: num(draws[1]) }, options };
   }
-  const loses = s.match(/^(each opponent|target player|target opponent|that player) loses? (\d+) life unless (?:they|that player) (.+)$/i);
+  // EDHREC cluster 555 — and "each player" (Tomb of Annihilation's Veils of
+  // Fear and Sandfall Cell): every player, its controller too.
+  const loses = s.match(/^(each opponent|each player|target player|target opponent|that player) loses? (\d+) life unless (?:they|that player) (.+)$/i);
   const deals = !loses && s.match(/^(?:~|it|this \w+|[A-Z][\w' ,-]*?) deals (\d+) damage to (that player|each opponent) unless (?:they|that player) (.+)$/);
   if (!loses && !deals) return null;
   const who = (loses ? loses[1] : deals[2]).toLowerCase();
-  const options = (loses ? loses[3] : deals[3]).split(/\s+or\s+/i).map(optionOf);
+  // EDHREC cluster 555 — one sacrifice of any of three types ("sacrifice a
+  // creature, artifact, or land of their choice", Sandfall Cell) is one option.
+  const anyOf = (loses ? loses[3] : deals[3]).match(/^sacrifices? an? (creature|artifact|enchantment|land), (creature|artifact|enchantment|land), or (creature|artifact|enchantment|land)(?: of their choice)?$/i);
+  const options = anyOf ? [{ sacrifice: `${anyOf[1]}, ${anyOf[2]}, or ${anyOf[3]}`.toLowerCase() }]
+    : (loses ? loses[3] : deals[3]).split(/\s+or\s+/i).map(optionOf);
   if (!options.length || options.some(o => !o)) return null;
   return {
     kind: 'punisher',
-    who: who === 'each opponent' ? 'eachOpponent' : who === 'that player' ? 'subjectController' : 'target',
+    who: who === 'each opponent' ? 'eachOpponent' : who === 'each player' ? 'eachPlayer' : who === 'that player' ? 'subjectController' : 'target',
     ...(who === 'target opponent' ? { opponentOnly: true } : {}),
     ...(who.startsWith('target') ? { target: who } : {}),
     ...(loses ? { life: Number(loses[2]) } : { damage: Number(deals[1]) }),

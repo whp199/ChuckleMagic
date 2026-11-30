@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster549';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553', 'edhrec-jumpstart-554'] });
+const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553', 'edhrec-jumpstart-554', 'edhrec-dungeons-555'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -610,6 +610,72 @@ try {
       at(/\[Cost\] AI reveals "Pride of the Clouds" from their hand\./) > at(/AI entering UPKEEP/), at(/\[Cost\] AI reveals "Pride of the Clouds"/) < Math.max(at(/AI entering DRAW/), s.logHistory.length)],
     [1, true, true, true], 'AI forecasts in its own upkeep: a Bird, and Pride of the Clouds still in its hand');
     console.log("PASS 554e: Pride of the Clouds — an engine seat's own upkeep is a window the table asks it in while it holds a forecast it can pay: AI reveals Pride of the Clouds from its hand for {2}{W}{U} and creates a 1/1 Bird before its draw step, the card staying in its hand.");
+  }
+
+  // 555a — White Plume Adventurer: the human casts it and takes the
+  // initiative; the initiative's venture puts Undercity in their command zone
+  // and Secret Entrance's ability resolves from the stack (the human searches
+  // for a basic land). The turn passes round the table; at the human's next
+  // upkeep the initiative ventures again: they choose Forge at the fork, and
+  // its two +1/+1 counters go on White Plume Adventurer.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['White Plume Adventurer'], battlefield: ['Plains', 'Plains', 'Plains'], library: ['Forest', ...Array(12).fill('Plains')] }, { phase: 'main1' });
+    await t.act("cast('White Plume Adventurer')");
+    await t.progress(`p?.kind==='librarySearch'||!!s.isSearchingLibrary`, '555a: Secret Entrance');
+    s = await t.raw();
+    assert.deepEqual([s.initiative, s.dungeons?.player?.dungeon, s.dungeons?.player?.room], ['player', 'Undercity', 'Secret Entrance'], 'the human takes the initiative and enters Undercity');
+    assert.ok(s.logHistory.some(l => /\[Initiative\] PLAYER takes the initiative\./.test(l)) && s.logHistory.some(l => /\[Trigger\] Undercity — Secret Entrance: Search your library/.test(l)), 'the room ability triggered');
+    await t.cdp.evaluate(`const c=[...document.querySelectorAll('.mtg-card-container')].find(e=>[...e.querySelectorAll('span')].some(n=>n.textContent.trim()==='Forest'));if(!c)throw Error('Forest unavailable');c.click();`);
+    await t.cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>/^Confirm Selection/.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return true;}return false;`, 5000, '555a: the confirm');
+    await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Forest')`, '555a: the basic land');
+    s = await t.raw(); t.noFallback(s);
+    const chip = await t.cdp.evaluate(`const d=document.querySelector('[data-dungeon-seat="player"]'),i=document.querySelector('[data-initiative-seat="player"]');return [d?.dataset.dungeon||null,d?.textContent||null,d?.getAttribute('title')||'',!!i];`);
+    assert.deepEqual([chip[0], chip[1], /Forge — Put two \+1\/\+1 counters on target creature\./.test(chip[2]), chip[3]], ['Undercity', '⛫ Secret Entrance', true, true], 'the chip shows the room, the dungeon and its map on hover, and the initiative');
+    await shot('555-dungeons');
+    // Round the table: the engine seats play their turns; the human's next upkeep asks the fork.
+    let released = false;
+    for (let i = 0; i < 900; i += 1) {
+      s = await t.raw();
+      if (s.pendingResolutionChoice?.resumeKey === 'venture') break;
+      if (s.activePlayer !== 'player' && !released) { released = true; await t.act('holdAi(false)'); }
+      if (s.activePlayer === 'player' && released) { released = false; await t.act('holdAi(true)'); }
+      if (await t.cdp.evaluate(`return document.querySelector('[data-cm-combat-bar]')?.dataset.cmCombatPrimary==='confirmBlocks';`)) { await t.act('confirmBlocks()'); await t.sleep(60); continue; }
+      if (s.pendingResolutionChoice?.resumeKey === 'triggerOrder') { await t.cdp.evaluate("document.getElementById('btn-cost-confirm')?.click();"); await t.sleep(60); continue; }
+      if (s.priorityPlayer === 'player' && !(await t.prompt())) { if (s.stack.length) await t.act('pass()'); else await t.act('nextStep()'); }
+      await t.sleep(60);
+    }
+    await t.act('holdAi(true)');
+    s = await t.raw();
+    assert.deepEqual([s.activePlayer, s.currentPhase, s.initiative, s.pendingResolutionChoice?.labels], ['player', 'upkeep', 'player',
+      ['Forge — Put two +1/+1 counters on target creature.', 'Lost Well — Scry 2.']], "at the human's next upkeep the initiative ventures: Forge or Lost Well");
+    await t.act('resolutionChoice(0)');
+    await t.aimAt('White Plume Adventurer', 'player');
+    await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='White Plume Adventurer'&&c.counters?.['+1/+1']===2)`, '555a: Forge');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.dungeons.player.room, s.playerBattlefield.find(c => c.name === 'White Plume Adventurer').counters['+1/+1'],
+      await t.cdp.evaluate(`return document.querySelector('[data-dungeon-seat="player"]')?.textContent||null;`)], ['Forge', 2, '⛫ Forge'], 'the marker on Forge; two +1/+1 counters on White Plume Adventurer');
+    console.log("PASS 555a: White Plume Adventurer — the human casts it and takes the initiative: Undercity enters their command zone and Secret Entrance's ability resolves from the stack (they search out a Forest); the turn goes round the table, and at their next upkeep the initiative ventures again — they choose Forge at the fork and its two +1/+1 counters go on White Plume Adventurer.");
+  }
+
+  // 555b — Acererak the Archlich: the human casts it; its entry trigger (they
+  // have not completed Tomb of Annihilation) returns it to their hand and
+  // ventures into the dungeon: they choose Tomb of Annihilation, and Trapped
+  // Entry's ability makes every player lose 1 life.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Acererak the Archlich'], battlefield: ['Swamp', 'Swamp', 'Swamp'], library: Array(12).fill('Plains') }, { phase: 'main1' });
+    await t.act("cast('Acererak the Archlich')");
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='venture'`, '555b: the dungeon');
+    s = await t.raw();
+    assert.deepEqual([s.pendingResolutionChoice.choiceLabel, s.pendingResolutionChoice.labels.map(l => l.split(' — ')[0]), s.playerHand.map(c => c.name)],
+      ['Choose a dungeon', ['Lost Mine of Phandelver', 'Dungeon of the Mad Mage', 'Tomb of Annihilation'], ['Acererak the Archlich']], 'Acererak is back in hand; the human chooses among the three dungeons (never Undercity)');
+    await t.act('resolutionChoice(2)');
+    await t.progress(`!s.stack.length&&!p&&s.dungeons?.player?.room==='Trapped Entry'&&s.aiLife===39`, '555b: Trapped Entry');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerLife, s.aiLife, s.ai2Life, s.ai3Life, s.playerHand.map(c => c.name),
+      await t.cdp.evaluate(`return document.querySelector('[data-dungeon-seat="player"]')?.dataset.dungeon||null;`)], [39, 39, 39, 39, ['Acererak the Archlich'], 'Tomb of Annihilation'], 'each player loses 1 life; Acererak waits in hand');
+    console.log("PASS 555b: Acererak the Archlich — the human casts it; not having completed Tomb of Annihilation, its entry trigger returns it to their hand and ventures: they choose Tomb of Annihilation from the three dungeons, and Trapped Entry's ability makes every player lose 1 life.");
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

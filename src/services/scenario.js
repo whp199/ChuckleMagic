@@ -242,6 +242,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.defeated) card.defeated = true;
   if (isSeatId(mods.attachedToPlayer)) card.attachedToPlayer = mods.attachedToPlayer;
   if (mods.unearthed?.id) card.unearthed={...mods.unearthed};
+  // EDHREC cluster 555 — From the Catacombs' exile replacement.
+  if (mods.leavesToExile && typeof mods.leavesToExile === 'object') card.leavesToExile={ sourceName: String(mods.leavesToExile.sourceName || '') };
   if (mods.putHaste) card.putHaste=true;
   if (typeof mods.putId==='string') card.putId=mods.putId;
   // EDHREC cluster 119 — the warped object's id, which its end-step exile names.
@@ -370,6 +372,10 @@ const turnOrderOf = (spec, sides, warnings) => {
 const seatEntryLife = (spec, side) =>
   (isPodSpec(spec) ? spec.seats : []).find(s => s?.id === side)?.life;
 
+// EDHREC cluster 555 — a seat's dungeon record, copied field by field.
+const copyDungeons = map => Object.fromEntries(Object.entries(map).filter(([, r]) => r && typeof r === 'object').map(([seat, r]) => [seat, {
+  dungeon: r.dungeon || null, room: r.room || null, entry: Number(r.entry) || 0, completed: Array.isArray(r.completed) ? [...r.completed] : [] }]));
+
 /**
  * spec → gameState. Async because card data is resolved through the real
  * Scryfall path; every name in the scenario is fetched once, in parallel.
@@ -479,6 +485,11 @@ export const loadScenario = async (spec) => {
     ...(spec.cityBlessing ? {cityBlessing:{...spec.cityBlessing}} : {}),
     // EDHREC cluster 553 — a seat's enduring story (engine/storied.js).
     ...(spec.enduringStory ? {enduringStory:{...spec.enduringStory}} : {}),
+    // EDHREC cluster 555 — the initiative and each seat's dungeon (engine/venture.js).
+    ...(spec.initiative ? { initiative: spec.initiative } : {}),
+    ...(spec.dungeons && typeof spec.dungeons === 'object' ? { dungeons: copyDungeons(spec.dungeons) } : {}),
+    ...(spec.venturesThisTurn && typeof spec.venturesThisTurn === 'object' ? { venturesThisTurn: Object.fromEntries(
+      Object.entries(spec.venturesThisTurn).filter(([seat, n]) => isSeatId(seat) && Number.isSafeInteger(n) && n > 0)) } : {}),
     // EDHREC cluster 534 — day or night (CR 730), the previous turn's casts
     // per seat, and a day/night change the upkeep has yet to raise.
     ...(spec.dayNight === 'day' || spec.dayNight === 'night' ? { dayNight: spec.dayNight } : {}),
@@ -1017,6 +1028,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (isSeatId(card.protector)) mods.protector = card.protector;
     if (card.defeated) mods.defeated = true;
     if (card.unearthed) mods.unearthed={...card.unearthed};
+    if (card.leavesToExile) mods.leavesToExile={...card.leavesToExile};
     // EDHREC cluster 59 — the put riders' stamps (Sneak Attack).
     if (card.putHaste) mods.putHaste=true;
     if (card.putId) mods.putId=card.putId;
@@ -1160,6 +1172,10 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.monarch ? { monarch: state.monarch } : {}),
     ...(state.cityBlessing ? {cityBlessing:{...state.cityBlessing}} : {}),
     ...(state.enduringStory ? {enduringStory:{...state.enduringStory}} : {}),
+    // EDHREC cluster 555 — the initiative and each seat's dungeon.
+    ...(state.initiative ? { initiative: state.initiative } : {}),
+    ...(state.dungeons ? { dungeons: copyDungeons(state.dungeons) } : {}),
+    ...(state.venturesThisTurn ? { venturesThisTurn: { ...state.venturesThisTurn } } : {}),
     // EDHREC cluster 534 — day or night, last turn's casts, a change not yet raised.
     ...(state.dayNight ? { dayNight: state.dayNight } : {}),
     ...(state.spellsCastLastTurn ? { spellsCastLastTurn: { ...state.spellsCastLastTurn } } : {}),
