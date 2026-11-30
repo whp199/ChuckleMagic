@@ -101,6 +101,9 @@ const parameterized=[
  // EDHREC cluster 386 — corrupted on a trigger (Contaminant Grafter): some
  // live opponent has that much poison.
  [/^if an opponent has (\w+) or more poison counters,\s*(.+)$/i,'opponentPoisonAtLeast',m=>({min:num(m[1])})],
+ // EDHREC cluster 558 — Norn's Decree: a player the declaration attacks is
+ // poisoned (has one or more poison counters).
+ [/^if one or more players being attacked are poisoned,\s*(.+)$/i,'attackedPlayerPoisoned',()=>({})],
  [/^if you control (\w+) or more permanents you don['’]t own,\s*(.+)$/i,'permanentsNotOwned',m=>({min:num(m[1])})],
  [/^if no creatures are on the battlefield,\s*(.+)$/i,'noCreatures',()=>({})],
  // EDHREC cluster 183 — Proft's Eidetic Memory: "if you've drawn more than one card this turn".
@@ -263,6 +266,11 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='attacked')return (state.attackedWithThisTurn?.[controller]||0)>0;
  if(kind==='creaturesDiedAtLeast')return (Number(state.creaturesDiedThisTurn)||(state.creatureDiedThisTurn?1:0))>=params.min;
  if(kind==='opponentPoisonAtLeast')return opponentsOf(state,controller).some(seat=>(Number(playerCountersOf(state,seat).poison)||0)>=params.min);
+ // The players attacked, not a planeswalker's controller (the declaration's facts).
+ if(kind==='attackedPlayerPoisoned'){
+  const attacks=ctx.attacks??ctx.payload?.attacks,seats=Array.isArray(attacks)?attacks.filter(a=>!a.walker).map(a=>a.defender):(ctx.defenders??ctx.payload?.defenders??[]);
+  return seats.some(seat=>liveSeats(state).includes(seat)&&(Number(playerCountersOf(state,seat).poison)||0)>0);
+ }
  if(COMMAND_ZONE_CONDITIONS.has(kind)){
   const id=ctx.sourceCard?.instanceId;
   const commanded=!!id&&liveSeats(state).some(seat=>commandersInZone(state[zoneKey(seat,'CommandZone')]).some(e=>e.commander.instanceId===id));

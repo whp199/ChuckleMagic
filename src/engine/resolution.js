@@ -34,7 +34,7 @@ import {powerTriggerShape} from './powerTriggerShape';
 import {resolvePowerTrigger} from './powerTriggerResolution';
 import {counterChoiceShape} from './counterChoiceShape';
 import {resolveCounterChoice} from './counterChoiceResolution';
-import {selfTapDamage,selfTapAbility,selfManaTapAbility,observedTapType,manaTapWatcher,emblemTapType} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapAbility,observedTapType,manaTapWatcher,emblemTapType,attachedTapType} from './tappedTriggerShape';
 import {drawAfterShape} from './drawAfterShape';
 import {resolveDrawAfter} from './drawAfterResolution';
 import {resolveDrawThenPut} from './drawThenPut';
@@ -2514,7 +2514,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 185 — and Manabarbs: "that player" is the land's controller.
   // EDHREC cluster 433 — and "that land" / "that artifact": the tapped permanent, while it is the same object.
   // EDHREC cluster 543 — and an emblem's watcher of its controller's artifacts (Tezzeret, Betrayer of Flesh).
-  if(card.isTrigger&&item.tappedName&&(observedTapType(card.ability)||manaTapWatcher(card.ability)||emblemTapType(card.ability))){
+  // EDHREC cluster 558 — and an Aura's watcher of what it enchants (Relic Putrescence).
+  if(card.isTrigger&&item.tappedName&&(observedTapType(card.ability)||manaTapWatcher(card.ability)||emblemTapType(card.ability)||attachedTapType(card.ability))){
     const tapped=item.tappedSubjectId?findPermanent(state,item.tappedSubjectId)?.card:null;
     const subject=tapped&&(tapped.enteredAt??null)===(item.tappedSubjectEnteredAt??null)?tapped:null;
     return {handled:true,state:applyMutations(popStack(state),

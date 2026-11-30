@@ -718,6 +718,11 @@ const keywordParamsFrom = (tail) => {
   // EDHREC cluster 357 — a granted afflict (Cyberman Patrol, Lost Monarch of Ifnir).
   const afflict = [...readable.matchAll(/\bafflict (\d+)\b/gi)].map(m => Number(m[1]));
   if (afflict.length) out.afflict = afflict;
+  // EDHREC cluster 558 — a granted toxic (Necrogen Communion's "Enchanted
+  // creature has toxic 2", Prosthetic Injector): each instance adds to the
+  // total (CR 702.180b), read by engine/toxic.js.
+  const toxic = [...readable.matchAll(/\btoxic (\d+)\b/gi)].map(m => Number(m[1]));
+  if (toxic.length) out.toxic = toxic;
   // 0.8.2 S13 — "protection from black and from green" (the Swords): the
   // colours are carried as a parameter; targeting.js's `protectionFrom`
   // reads them off the statics map beside the printed keyword.
@@ -771,6 +776,7 @@ const mergeKeywordParams = (rec, params) => {
     if (kw === 'annihilator') rec.annihilatorValues = [...(rec.annihilatorValues || []), ...n];
     if (kw === 'mobilize') { rec.mobilizeValues = [...(rec.mobilizeValues || []), ...n]; return; }
     if (kw === 'afflict') { rec.afflictValues = [...(rec.afflictValues || []), ...n]; return; }
+    if (kw === 'toxic') { rec.toxicValues = [...(rec.toxicValues || []), ...n]; return; }
     if(kw==='lifeWard'){rec.lifeWardCosts=[...(rec.lifeWardCosts||[]),n];return;}
     if (kw === 'ward' && Number.isFinite(n)) rec.wardCosts = [...(rec.wardCosts || []), n];
     // 0.8.2 S13 — a colour LIST (protection) unions; a number (ward) maxes.
@@ -3172,6 +3178,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     if (rec.annihilatorValues) rec.annihilatorValues = [];
     if (rec.mobilizeValues) rec.mobilizeValues = [];
     if (rec.afflictValues) rec.afflictValues = [];
+    if (rec.toxicValues) rec.toxicValues = [];
     if (rec.keywordInstances) rec.keywordInstances = Object.fromEntries(Object.keys(rec.keywordInstances).map(kw => [kw, surviving.filter(g => g.keywords.includes(kw)).length]));
     for(const g of surviving)if(g.params)mergeKeywordParams(rec,g.params);
   }
@@ -3956,6 +3963,10 @@ export const parseCountPhrase = (phrase) => {
   if (/^your life total$/i.test(p)) return { kind: 'count', metric: 'lifeTotal' };
   // EDHREC cluster 232 — "your speed" (Samut, the Driving Force; engine/speed.js).
   if (/^your speed$/i.test(p)) return { kind: 'count', metric: 'speed' };
+  // EDHREC cluster 558 — "for each poison counter your opponents have"
+  // (Vishgraz, the Doomhive; Mycosynth Fiend): every live opponent's, summed.
+  const foeCounters = /^(?:the number of )?(poison|energy|experience|rad) counters? your opponents have$/i.exec(p);
+  if (foeCounters) return { kind: 'count', metric: 'opponentsPlayerCounters', counterType: foeCounters[1].toLowerCase() };
   // 0.7.20 ZF — "your devotion to black" (Gray Merchant of Asphodel; CR
   // 700.5: the number of mana symbols of that colour among the mana costs of
   // permanents you control). A named metric like the two above: not a zone
@@ -4206,6 +4217,7 @@ export const attachSentenceRest = (sentence) => {
     // and creature-type set (Nim Deathmantle's "is a black Zombie").
     .replace(/\bmobilize (?:\d+|X, where X is its power)\b/gi, ' ')
     .replace(/\bafflict \d+\b/gi, ' ')
+    .replace(/\btoxic \d+\b/gi, ' ')
     .replace(attachSetOf(whole) ? /\bis an? (?:(?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))? )?[A-Z][a-z]+$/ : /^\b$/, ' ')
     .replace(/\b(?:is )?goaded\b/gi, ' ')
     .replace(/\b(?:is )?an? [\w' -]+? in addition to its other types\b/gi, ' ')
@@ -4493,6 +4505,7 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
   const own = asSeat(side, 'ai');
   if (count.metric === 'lifeTotal') return toNumber(state[zoneKey(own, 'Life')]);
   if (count.metric === 'speed') return speedOf(state, own);
+  if (count.metric === 'opponentsPlayerCounters') return opponentsOf(state, own).reduce((n, seat) => n + (playerCountersOf(state, seat)[count.counterType] || 0), 0);
   if (count.metric === 'tribalMax') return tribalMaxFor(state, own);
   if (count.metric === 'sameNameMax') return sameNameMaxFor(state, own, count.filter);
   if (count.metric === 'devotion') return devotionOf(state[zoneKey(own, 'Battlefield')], count.color);
@@ -5249,6 +5262,7 @@ export const selfCostClauseServed = text => {
 // turn (Bloodsoaked Insight), and the flat one if an opponent controls no
 // basic lands (Hagra Mauling). Matched whole; the count or the condition is
 // read on the board as the spell is paid for.
+const NUMBER_WORDS_SMALL = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
 const SELF_METRIC_RES = [
   // EDHREC cluster 456 — "for each creature that died this turn" (Blood for
   // the Blood God!): the turn's deaths, any player's. Read before the noun
@@ -5270,6 +5284,9 @@ const SELF_METRIC_RES = [
   // the Roots (delirium), Scion of Draco (domain), The Magic Mirror and
   // Shadow of Mortality.
   [/^this spell costs \{(\d+)\} less to cast if you gained life this turn\.?$/i, (m, state, side) => (Number(state?.lifeGainedThisTurn?.[asSeat(side, 'ai')]) || 0) > 0 ? 1 : 0],
+  // EDHREC cluster 558 — corrupted (Distorted Curiosity): an opponent's poison.
+  [/^this spell costs \{(\d+)\} less to cast if an opponent has (one|two|three|four|five|six|seven|eight|nine|\d+) or more poison counters\.?$/i, (m, state, side) =>
+    opponentsOf(state, asSeat(side, 'ai')).some(seat => (Number(playerCountersOf(state, seat).poison) || 0) >= (NUMBER_WORDS_SMALL[m[2].toLowerCase()] ?? Number(m[2]))) ? 1 : 0],
   [/^this spell costs \{(\d+)\} less to cast if you control a creature with (flying|deathtouch|lifelink|trample|haste|vigilance|menace|reach)\.?$/i, (m, state, side) => {
     const map = computeStatics(state);
     return (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, map)) && hasKeywordWithStatics(c, m[2].toLowerCase(), map)) ? 1 : 0;
@@ -5705,7 +5722,9 @@ const grantsAnything = (rec) => !!rec && (
   rec.grantedKeywords.length > 0 || rec.typeGrants?.some(grant=>grant.addCreatureSubtypes?.length||grant.setCreatureSubtypes?.length) ||
   Object.keys(rec.keywordParams || {}).length > 0 || !!rec.blockExcept ||
   // EDHREC cluster 354 — a granted mobilize, a set colour, a host prevention.
-  !!rec.mobilizeValues?.length || !!rec.colorOverride || !!rec.preventAllDamage || !!rec.afflictValues?.length
+  !!rec.mobilizeValues?.length || !!rec.colorOverride || !!rec.preventAllDamage || !!rec.afflictValues?.length ||
+  // EDHREC cluster 558 — a granted toxic.
+  !!rec.toxicValues?.length
 );
 
 // 0.8.2 S13 — the mana-bonus Aura sentence. The COLOUR may be printed or

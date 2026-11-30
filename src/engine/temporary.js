@@ -66,6 +66,8 @@ export const UNTIL_EOT_FLAGS = [
   // (Anzrag), the seats whose creatures can't block it (The Black
   // Gate), "can't be blocked by creature tokens" (Legion Loyalist).
   'mustBeBlockedThisTurn', 'unblockableBySeats', 'unblockableByTokens',
+  // EDHREC cluster 558 — the colours whose creatures can't block it this turn (Skrelv, Defector Mite).
+  'unblockableByColors',
   // EDHREC cluster 535 — the creatures this one must block, or can't block,
   // this turn (Torchling, Kozilek's Pathfinder), and a lure for the turn
   // (Roar of Challenge).

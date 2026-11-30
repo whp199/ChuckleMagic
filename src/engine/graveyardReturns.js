@@ -33,7 +33,10 @@ export const graveyardReturnShape=ability=>{
   return {...paired[0],destination:paired[0].destination||'battlefield',entryCounterByType:paired[1].byType};
  // EDHREC cluster 465 — Beacon of Unrest: the spell shuffles itself into its
  // owner's library after the return, a rider like the ones above.
- if(ability.kind==='spell'&&paired.length===2&&paired[0].kind==='graveyardReturn'&&paired[1].kind==='shuffleSelfIntoLibrary')
+ // EDHREC cluster 558 — and Vat Emergence's "Proliferate." after its return
+ // from any graveyard: the creature is on the battlefield before the counters
+ // are chosen, so it may have one to grow.
+ if(ability.kind==='spell'&&paired.length===2&&paired[0].kind==='graveyardReturn'&&['shuffleSelfIntoLibrary','proliferate'].includes(paired[1].kind)&&!paired[1].times)
   return {...paired[0],destination:paired[0].destination||'battlefield',riders:[paired[1]]};
  if(ability.effects?.length!==1)return null;
  const atom=ability.effects[0];
@@ -47,7 +50,7 @@ export const graveyardReturnShape=ability=>{
  // during resolution (for example, "a creature card").
  // EDHREC cluster 294 — and "another target …", never the source's own card.
  // EDHREC cluster 551 — and "with mutate" (Otrimi).
- if(atom.kind==='regrowth'&&/^return (?:another )?target (?:artifact|creature|enchantment|permanent) card (?:with mana value \d+ or less |with mutate )?from your graveyard to your hand\.?$/i.test(atom.raw||''))
+ if(atom.kind==='regrowth'&&/^return (?:another )?target (?:artifact|creature|enchantment|permanent) card (?:with mana value \d+ or less |with mutate |with infect )?from your graveyard to your hand\.?$/i.test(atom.raw||''))
   return {...atom,destination:'hand',...(atom.another?{another:true,source:ability.source??null}:{})};
  return null;
 };
@@ -60,7 +63,7 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
  const shape=graveyardReturnShape(ability);
  if(!shape)return null;
  // EDHREC cluster 326 — a subtype narrows the card, or spares one (Heliod's God).
- const words=`${shape.subtypes?shape.subtypes.join(', ')+' ':''}${shape.filter==='card'?'':shape.filter+' '}card${shape.withMutate?' with mutate':''}`;
+ const words=`${shape.subtypes?shape.subtypes.join(', ')+' ':''}${shape.filter==='card'?'':shape.filter+' '}card${shape.withMutate?' with mutate':''}${shape.withInfect?' with infect':''}`;
  const subtypeOf=card=>String(card?.typeLine||'').split(/\s+[—-]\s+/)[1]||'';
  // EDHREC cluster 538 — a changeling card is every creature type in every zone (CR 702.73a).
  const changeling=card=>/\b(?:creature|kindred)\b/i.test(card?.typeLine||'')&&(/(?:^|\n)changeling\b/i.test(card?.rulesText||'')||(card?.keywords||[]).some(k=>/^changeling$/i.test(k)));
@@ -89,6 +92,8 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
    if(shape.another&&card?.instanceId&&card.instanceId===shape.source)return false;
    if(shape.subtypes&&!named(shape.subtypes,card)||shape.exceptSubtype&&named([shape.exceptSubtype],card))return false;
    if(shape.withMutate&&!hasMutate(card))return false;
+   // EDHREC cluster 558 — a card that prints infect (Corpse Cur).
+   if(shape.withInfect&&!((card?.keywords||[]).some(k=>/^infect$/i.test(k))||/(?:^|\n)infect\b/i.test(card?.rulesText||'')))return false;
    return (shape.filter==='card'||type.test(card?.typeLine||''))&&(shape.lesser?value<cap:value<=cap);
   }};
 };

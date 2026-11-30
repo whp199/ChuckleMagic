@@ -48,6 +48,7 @@ import { turnOrdinal, hasSeating, normalizeStep, extraTurnTag, isFirstUpkeep } f
 import { registerResumer } from './resumers';
 import { applyMutations as applyMutationsModule } from './mutations';
 import { entryBatchShapeOf, leaveBatchShapeOf, qualifyingBatch, batchFromGraveyard } from './battlefieldBatch';
+import {hasToxic} from './toxic';
 
 const lower = (s) => String(s || '').toLowerCase();
 const typeOf = (card,state=null) => lower(state?effectiveTypeLine(card,computeStatics(state)):card?.typeLine);
@@ -320,6 +321,9 @@ const EVENT_PATTERNS = [
   // claimed it and fired it once per connecting creature.
   // EDHREC cluster 386 — "… to one or more players" (Contaminant Grafter):
   // once per combat damage step, however many players were hit.
+  // EDHREC cluster 558 — the defending side's batch (Norn's Decree): the
+  // attacking seat's creatures, together, hitting this trigger's controller.
+  [/^whenever one or more creatures an opponent controls deal combat damage to you$/i, 'combatDamagedYou'],
   [/whenever one or more[^,]*\bdeal combat damage to one or more players/i, 'combatDamageBatchAll'],
   [/whenever one or more[^,]*\bdeal combat damage to a player/i, 'combatDamageBatch'],
   [/deals combat damage to a player or planeswalker/i, 'damageDealt'],
@@ -391,6 +395,9 @@ const EVENT_PATTERNS = [
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
   // EDHREC cluster 61 — "Whenever you attack" (Karlach): once per declaration.
   [/^whenever you attack$/i, 'attackDeclared'],
+  // EDHREC cluster 558 — "Whenever a player attacks" (Norn's Decree): any
+  // player's declaration of one or more attackers (CR 508.3a), once.
+  [/^whenever a player attacks$/i, 'attackDeclared'],
   // EDHREC cluster 532 — "Whenever an opponent attacks you and/or one or more
   // planeswalkers you control" (Cunning Rhetoric): once per declaration that
   // attacks its controller or a planeswalker of theirs.
@@ -1063,6 +1070,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 523 — the Equipment's own unattaching.
   if(eventType==='unattached')return subject?.instanceId===card.instanceId;
   if((eventType==='combatDamageBatch'||eventType==='combatDamageBatchAll')&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;
+  // EDHREC cluster 558 — Norn's Decree: an opponent's creatures dealt the damage, to this trigger's controller.
+  if(eventType==='combatDamagedYou')return (ctx.defender??ctx.payload?.defender)===ctx.controller&&!!ctx.subjectController&&ctx.subjectController!==ctx.controller;
   // EDHREC cluster 215 — only the creature that became monstrous.
   if(eventType==='becameMonstrous')return !!subject&&subject.instanceId===card.instanceId;
   // EDHREC cluster 534 — only the permanent that transformed, and only into
@@ -1309,6 +1318,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     const statics = ctx.state && computeStatics(ctx.state);
     if (eventType === 'etb' && /^whenever (.+?) or another legendary creature you control enters(?: the battlefield)?$/i.test(t) &&
         !(controller === subjectController && subject && (subject.instanceId === card.instanceId || /\blegendary\b/i.test(effectiveTypeLine(subject, statics)))))
+      return false;
+    // EDHREC cluster 558 — "a creature you control with toxic" (Necrogen
+    // Rotpriest): the attacker has toxic, printed or granted.
+    if (eventType === 'combatDamageToPlayer' && /^whenever a creature you control with toxic deals combat damage to a player$/i.test(t) && !(subject && hasToxic(subject, statics)))
       return false;
     const subtypeHit = /^whenever (?:a|an|another) ([a-z][\w-]*) you control deals combat damage to a player$/i.exec(t);
     if (eventType === 'combatDamageToPlayer' && subtypeHit && !['creature', 'permanent', 'artifact', 'token'].includes(subtypeHit[1].toLowerCase()) &&

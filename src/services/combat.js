@@ -173,6 +173,9 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // EDHREC cluster 333 — Legion Loyalist: "can't be blocked by creature tokens this turn".
   if(!atDamage&&attacker.unblockableByTokens===true&&blocker.isToken)
     return `"${attacker.name}" can't be blocked by creature tokens this turn.`;
+  // EDHREC cluster 558 — Skrelv, Defector Mite: "can't be blocked by creatures of that color this turn".
+  if(!atDamage&&Array.isArray(attacker.unblockableByColors)&&attacker.unblockableByColors.some(color=>cardColors(blocker,staticsMap).has(color)))
+    return `"${attacker.name}" can't be blocked by ${attacker.unblockableByColors.filter(color=>cardColors(blocker,staticsMap).has(color)).join(' or ')} creatures this turn.`;
 
   // 0.7.4 T6 — the BLOCKER's own printed restriction. Every branch below
   // reads what the ATTACKER forbids; nothing ever read the blocker's own

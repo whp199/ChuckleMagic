@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster549';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553', 'edhrec-jumpstart-554', 'edhrec-dungeons-555', 'edhrec-energy-556', 'edhrec-bending-557'] });
+const t = await openTable({ scenario: 'keywords-549-558', fixtures: ['edhrec-tasha-549', 'edhrec-partners-550', 'edhrec-mutate-551', 'edhrec-sneak-552', 'edhrec-increment-553', 'edhrec-jumpstart-554', 'edhrec-dungeons-555', 'edhrec-energy-556', 'edhrec-bending-557', 'edhrec-poison-558'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -799,6 +799,103 @@ try {
     assert.deepEqual([s.playerHand.length, s.playerGraveyard.map(c => c.name), s.playerBattlefield.filter(c => c.tapped).map(c => c.name).sort()],
       [3, ['Waterbending Lesson'], ['Grizzly Bears', 'Grizzly Bears', 'Island', 'Island', 'Island', 'Island']], 'three drawn, none discarded; the Bears paid the {2}');
     console.log('PASS 557c: Waterbending Lesson — the human draws three, chooses "Waterbend {2}" over "Discard a card" and taps their two Grizzly Bears to pay; no card is discarded.');
+  }
+
+  // 558a — Skrelv, Defector Mite: the human pays {W} and taps it, aims its
+  // ability at their Grizzly Bears and names green, the colour of AI's only
+  // creature (Llanowar Elves), offered first. The Bears gain toxic 1, hexproof
+  // from green and "can't be blocked by green creatures"; they attack AI,
+  // deal 2 and give a poison counter.
+  {
+    const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Skrelv, Defector Mite', 'Grizzly Bears', 'Plains'], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Llanowar Elves'] } });
+    await t.act("activate('Skrelv, Defector Mite')");
+    // The Phyrexian pip is paid with the Plains ({W}, not 2 life), then the target.
+    await t.progress(`p?.kind==='manaPayment'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, "558a: Skrelv's payment");
+    if ((await t.prompt())?.kind === 'manaPayment') await t.act('payX(0)');
+    await t.aimAt('Grizzly Bears', 'player');
+    await t.progress(`p?.kind==='chooseOne'||p?.kind==='manaPayment'`, '558a: the colour or the payment');
+    if ((await t.prompt())?.kind === 'manaPayment') await t.act('payX(0)');
+    await t.progress(`p?.kind==='chooseOne'`, '558a: the colour');
+    const ask = await t.prompt();
+    assert.deepEqual([ask.source, ask.labels], ['Skrelv, Defector Mite', ['Green', 'White', 'Blue', 'Black', 'Red']], 'the five colours, the opponents’ green first');
+    await t.act('choose(0)');
+    await t.progress(`!s.stack.length&&!p&&!!s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.unblockableByColors`, '558a: the grant');
+    s = await t.raw(); t.noFallback(s);
+    let bears = s.playerBattlefield.find(c => c.name === 'Grizzly Bears');
+    assert.deepEqual([bears.tempKeywordGrants.filter(g => g.keyword === 'toxic').map(g => g.amount), bears.tempHexproofColors.map(g => g.color), bears.unblockableByColors,
+      s.playerBattlefield.find(c => c.name === 'Skrelv, Defector Mite').tapped], [[1], ['green'], ['green'], true], 'toxic 1, hexproof from green, no green blocker; Skrelv tapped');
+    await shot('558-poison');
+    await walk(`s.currentPhase==='declareAttackers'&&s.activePlayer==='player'`, '558a: to combat');
+    await t.act("attack('Grizzly Bears','ai')");
+    await t.act('confirmAttackers()');
+    await walk(`s.currentPhase==='main2'&&!s.stack.length`, '558a: the hit');
+    s = await t.raw(); t.noFallback(s);
+    bears = s.playerBattlefield.find(c => c.name === 'Grizzly Bears');
+    assert.deepEqual([s.aiLife, s.playerCounters?.ai?.poison, (bears.blockedBy || []).length], [38, 1, 0], 'unblocked by the green Elves, the Bears deal 2 and give a poison counter');
+    console.log("PASS 558a: Skrelv, Defector Mite — the human pays {W}, aims its ability at their Grizzly Bears and names green, offered first for AI's Llanowar Elves; the Bears gain toxic 1, hexproof from green and can't be blocked by green creatures, then attack AI unblocked for 2 and a poison counter.");
+  }
+
+  // 558b — Decimator Web: the human activates it and is asked which opponent;
+  // they name AI2, who loses 2 life, gets a poison counter and mills six.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: [], battlefield: ['Decimator Web', ...Array(4).fill('Island')], mana: {}, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    await t.act("activate('Decimator Web')");
+    await t.progress(`p?.kind==='playerChoice'`, '558b: the opponent');
+    const ask = await t.prompt();
+    assert.deepEqual([ask.source, ask.among], ['Decimator Web', ['ai', 'ai2', 'ai3']], 'any opponent');
+    await t.act("choosePlayer('ai2')");
+    await t.progress(`!s.stack.length&&!p&&s.ai2Life===38`, '558b: the web');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([[s.aiLife, s.ai2Life, s.ai3Life], s.playerCounters?.ai2?.poison, s.ai2Graveyard.length, s.aiGraveyard.length], [[40, 38, 40], 1, 6, 0], 'AI2 loses 2, gets a poison counter and mills six');
+    console.log('PASS 558b: Decimator Web — the human activates it for {4} and names AI2 among the opponents; AI2 loses 2 life, gets a poison counter and mills six cards.');
+  }
+
+  // 558c — Expansion Algorithm: the human casts it with X = 2 and is asked
+  // twice what to proliferate; they pick their Grizzly Bears each time (not
+  // AI's), which grows from one +1/+1 counter to three.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Expansion Algorithm'], battlefield: [{ name: 'Grizzly Bears', counters: { '+1/+1': 1 } }, ...Array(4).fill('Island')], mana: {}, library: Array(8).fill('Plains') },
+      { phase: 'main1', ai: { ...t.base.ai, battlefield: [{ name: 'Grizzly Bears', counters: { '+1/+1': 1 } }] } });
+    await t.act("cast('Expansion Algorithm')");
+    await t.progress(`p?.kind==='manaPayment'`, '558c: the payment');
+    await t.act('payX(2)');
+    for (const n of [1, 2]) {
+      await t.progress(`s.pendingResolutionChoice?.resumeKey==='proliferate'`, `558c: proliferate ${n}`);
+      s = await t.raw();
+      const own = s.pendingResolutionChoice.cards.find(c => c.owner === 'player');
+      assert.deepEqual(s.pendingResolutionChoice.cards.map(c => c.name), ['Grizzly Bears', 'Grizzly Bears'], 'both Bears are offered');
+      await t.act(`resolutionChoice([${JSON.stringify(own.instanceId)}])`);
+      await t.sleep(150);
+    }
+    await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice`, '558c: resolved');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerBattlefield.find(c => c.name === 'Grizzly Bears').counters['+1/+1'], s.aiBattlefield.find(c => c.name === 'Grizzly Bears').counters['+1/+1'], s.playerGraveyard.map(c => c.name)],
+      [3, 1, ['Expansion Algorithm']], "the human's Bears grow twice; AI's do not");
+    console.log("PASS 558c: Expansion Algorithm — the human casts it with X = 2, is asked twice what to proliferate and picks their own Grizzly Bears each time: one +1/+1 counter becomes three, AI's Bears keep one.");
+  }
+
+  // 558d — Corpse Cur: the human casts it; its entry trigger offers only the
+  // creature card with infect in their graveyard (Plague Myr, not the Grizzly
+  // Bears), and the human chooses to return it to hand.
+  {
+    await t.act('holdAi(true)');
+    await t.load({ hand: ['Corpse Cur'], graveyard: ['Grizzly Bears', 'Plague Myr'], battlefield: Array(4).fill('Swamp'), mana: {}, library: Array(8).fill('Plains') }, { phase: 'main1' });
+    await t.act("cast('Corpse Cur')");
+    await t.progress(`p?.kind==='zoneTarget'`, "558d: the Cur's target");
+    const ask = await t.prompt();
+    assert.deepEqual(ask.candidates, ['Plague Myr'], 'only the infect creature card is offered');
+    await t.act("zoneTarget('Plague Myr')");
+    await t.progress(`s.pendingResolutionChoice?.resumeKey==='graveyardReturn'`, '558d: may return');
+    await t.act('resolutionChoice(0)');
+    await t.progress(`!s.stack.length&&!p&&s.playerHand.some(c=>c.name==='Plague Myr')`, '558d: returned');
+    s = await t.raw(); t.noFallback(s);
+    assert.deepEqual([s.playerHand.map(c => c.name), s.playerGraveyard.map(c => c.name), s.playerBattlefield.some(c => c.name === 'Corpse Cur')], [['Plague Myr'], ['Grizzly Bears'], true], 'Plague Myr returns to hand; the Bears stay');
+    console.log('PASS 558d: Corpse Cur — cast by the human, its entry trigger offers only Plague Myr (the creature card with infect) in their graveyard, not the Grizzly Bears, and they return it to hand.');
   }
 
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

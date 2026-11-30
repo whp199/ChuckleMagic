@@ -675,12 +675,17 @@ const REMOVAL_IGNORABLE = [
 ];
 
 /** Sentences on a removal card that are neither the removal itself nor
- *  something another rung owns. Reminder text in parens is not rules text. */
+ *  something another rung owns. Reminder text in parens is not rules text.
+ *  EDHREC cluster 558 — "Destroy target creature, then proliferate." (Spread
+ *  the Sickness, Wanderer's Strike): the proliferate after ", then" in the
+ *  removal sentence is a rider of its own, so the entry declines and the
+ *  compiled spell rung, which reads both, does both. */
 export const removalRiders = (card) => String(card?.rulesText || '')
   .replace(/\([^)]*\)/g, ' ')
   .split(/\n|(?<=\.)\s+/)
   .map(s => s.trim())
   .filter(Boolean)
+  .flatMap(s => { const then = /(destroy|exile) target/i.test(s) && s.match(/,\s*then\s+(proliferate)\.?$/i); return then ? [then[1]] : [s]; })
   .filter(s => !/(destroy|exile) target/i.test(s))
   .filter(s => !REMOVAL_IGNORABLE.some(re => re.test(s)));
 

@@ -77,7 +77,13 @@ const CONDITIONS = [
   // EDHREC cluster 305 — Merry, Esquire of Rohan: "as long as it's equipped".
   [/^it['’]s equipped$/i, () => ({ kind: 'selfEquipped' })],
   // EDHREC cluster 471 — Elturel Survivors: "As long as this creature is attacking, …".
-  [/^(?:this creature|it) is attacking$/i, () => ({ kind: 'selfAttacking' })]
+  [/^(?:this creature|it) is attacking$/i, () => ({ kind: 'selfAttacking' })],
+  // EDHREC cluster 558 — corrupted: "As long as an opponent has three or more
+  // poison counters, this creature has double strike" (Apostle of Invasion,
+  // Bonepicker Skirge), and "as long as an opponent is poisoned" (Viridian
+  // Betrayers: one or more poison counters).
+  [new RegExp(`^an opponent has ${N} or more poison counters$`, 'i'), m => ({ kind: 'opponentPoisonAtLeast', min: num(m[1]) })],
+  [/^an opponent is poisoned$/i, () => ({ kind: 'opponentPoisonAtLeast', min: 1 })]
 ];
 
 /** A condition clause read, or null. */
@@ -123,6 +129,7 @@ export const staticConditionHolds = (condition, state, side, source) => {
     case 'maxSpeed': return hasMaxSpeed(state, side);
     case 'lifeAtLeast': return lifeOf(state, side) >= condition.n;
     case 'opponentLifeAtMost': return opponentsOf(state, side).some(s => !isEliminated(state, s) && lifeOf(state, s) <= condition.n);
+    case 'opponentPoisonAtLeast': return opponentsOf(state, side).some(s => !isEliminated(state, s) && (Number(state.playerCounters?.[s]?.poison) || 0) >= condition.min);
     // The stamped designation (ascend.js keeps it); a board of ten with an
     // ascend source counts before the stamp lands. Read without the statics
     // map, which is the one being built.

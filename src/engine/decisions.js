@@ -181,7 +181,7 @@ export const audiencesFor = (e, rawCtx = {}) => {
   const controller = asSeat(rawCtx.controller, 'player');
   const ctx = { ...rawCtx, controller };
   const {
-    state = null, chosenSeat = null, defender = null, damaged = null,
+    state = null, chosenSeat = null, defender = null, damaged = null, subjectController = null,
     attackedSeats = null, choose = null
   } = ctx;
   const s = state || {};
@@ -215,6 +215,12 @@ export const audiencesFor = (e, rawCtx = {}) => {
 
   if (who === 'each' || scope === 'all') return { seats: apnapOrder(s) };
   if (who === 'opponent') {
+    // EDHREC cluster 558 — corrupted: "each opponent who has three or more
+    // poison counters" (Feed the Infection) — those with that many now.
+    if (scope === 'each' && e?.minPoison > 0) {
+      const seats = apnapOrder(s).filter(seat => seat !== controller && (Number(s.playerCounters?.[seat]?.poison) || 0) >= e.minPoison);
+      return seats.length ? { seats } : { seats: [], reason: `no opponent has ${e.minPoison} or more poison counters` };
+    }
     if (scope === 'each') return { seats: apnapOrder(s).filter(seat => seat !== controller) };
     if (scope === 'target') {
       return chosenSeat ? named(chosenSeat) : decide(opponentsOf(s, controller), 'target opponent');
@@ -251,6 +257,10 @@ export const audiencesFor = (e, rawCtx = {}) => {
   if (who === 'facingOpponent') {
     return { seats: [], reason: 'the facing player is chosen by the villainous continuation' };
   }
+  // EDHREC cluster 558 — the event's player ("its controller" in a trigger
+  // that targets nothing, Chronic Flooding's enchanted land's), when the
+  // caller has one; nobody otherwise, never the controller by default.
+  if (who === 'subjectController') return subjectController ? named(subjectController) : { seats: [], reason: 'there is no such player' };
   return named(audienceFor(who, ctx));
 };
 

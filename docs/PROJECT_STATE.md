@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.98.0: cluster 558 — Poison given, toxic
+granted and corrupted (2026-11-30).**
+[The milestone](milestones/edhrec-poison-558.md): Thirty-seven cards now give,
+count and grant poison and toxic, read corrupted's poisoned opponents, and
+proliferate X times or after another effect as their lines say. Top 3,000
+2,904 → 2,905 executable, 5,747 → 5,748 served rows; top 5,000 4,656 → 4,659
+and 9,470 → 9,474. 22,388 passing tests plus one expected failure across 1,154
+files; the browser drive and a four-seat Practice game (175 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: release
+0.99.0.
+
 **Development checkpoint after 0.98.0: cluster 557 — Bending in other forms
 (2026-11-30).** [The milestone](milestones/edhrec-bending-557.md): Eighteen
 Avatar cards now bend as printed: waterbend paid as a spell's additional cost,

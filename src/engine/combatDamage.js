@@ -214,6 +214,11 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
       { ...ctx,tokensData, eventBattlefieldState:batch.beforeBattlefieldState });
     next = res.state;
     res.fired.forEach(n => ctx.onTrigger?.(`Combat damage: "${n}" trigger resolves.`));
+    // EDHREC cluster 558 — and the same batch heard by the player it hit (Norn's Decree).
+    const hit = emitEvent(next, { type: 'combatDamagedYou', controller: attackerSeat, defender: defenderSeat, payload: { defender: defenderSeat, amount } },
+      { ...ctx,tokensData, eventBattlefieldState:batch.beforeBattlefieldState });
+    next = hit.state;
+    hit.fired.forEach(n => ctx.onTrigger?.(`Combat damage: "${n}" trigger resolves.`));
   });
   // EDHREC cluster 386 — "… deal combat damage to one or more players"
   // (Contaminant Grafter): once per attacking seat, however many players its

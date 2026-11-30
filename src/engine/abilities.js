@@ -25,6 +25,7 @@ export {consultationShape} from './consultationShape';
 import {targetedCopyShape,targetedCopySpec} from './targetedCopyShape';
 export {targetedCopyShape,targetedCopySpec} from './targetedCopyShape';
 import {combatPoisonShape, playerCountersOf} from './playerCounters';
+import {hasToxic} from './toxic';
 import {withTransformCopyExceptions,canTransform,isFlipCard,isTransformEmblemLine} from './transform';
 import {parseLibrarySelection,librarySelectionShape} from './librarySelectionShape';
 export {librarySelectionShape} from './librarySelectionShape';
@@ -535,6 +536,9 @@ export const parseXDescriptor = (definition) => {
   // EDHREC cluster 530 — and those that died under its controller's control
   // (Season of Loss), off the per-seat ledger (events.js).
   if (/^(?:the number of )?creatures? (?:that )?died under your control this turn$/i.test(t)) return { kind: 'creatureDeathsUnderYou' };
+  // EDHREC cluster 558 — Tam, the Possibility: "the number of planeswalker
+  // types among planeswalkers you control" — distinct subtypes, read live.
+  if (/^the number of planeswalker types among planeswalkers you control$/i.test(t)) return { kind: 'planeswalkerTypesAmong' };
   // EDHREC cluster 284 — the nontoken ones (Gadrak), and the nontoken
   // creatures that entered under the seat's control this turn (Gyome), read
   // off the turn's ledgers (events.js).
@@ -959,6 +963,14 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // EDHREC cluster 530 — the deaths under this seat's control this turn (Season of Loss).
     case 'creatureDeathsUnderYou':
       return state ? (Number(state.creatureDeathsBySeatThisTurn?.[asSeat(controller, 'ai')]) || 0) : null;
+    case 'planeswalkerTypesAmong': {
+      if (!state) return null;
+      const statics = computeStatics(state);
+      const types = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut)
+        .map(c => effectiveTypeLine(c, statics)).filter(line => /\bplaneswalker\b/i.test(line.split('—')[0]))
+        .flatMap(line => (line.split('—')[1] || '').trim().split(/\s+/).filter(Boolean));
+      return new Set(types).size;
+    }
     case 'instantSorceryCastThisTurn':
       return state ? (Number(state.spellsCastThisTurn?.[asSeat(controller, 'ai')]?.instantSorcery) || 0) : null;
     // EDHREC cluster 318 — Thundering Raiju's modified creatures (Volcanic
@@ -3003,6 +3015,13 @@ const EFFECT_TEMPLATES = [
   { re: /^that token attacks this combat if able\.?$/i, build: () => ({ kind: 'tokenAttackRider' }) },
   // EDHREC cluster 377 — Rammas Echor: "creatures you control with defender
   // gain exalted until end of turn" — only those with the keyword.
+  // EDHREC cluster 558 — Plague Nurse: "Each other creature you control with
+  // toxic gains toxic 1 until end of turn." — each one's toxic grows by one.
+  { re: /^each other creature you control with toxic gains toxic (\d+) until end of turn\.?$/i,
+    build: m => ({ kind: 'massGrant', keywords: [], protection: [], filter: 'each other', scope: 'creature', withToxic: true, toxic: Number(m[1]) }) },
+  // EDHREC cluster 558 — Necrogen Rotpriest: "that player gets an additional
+  // poison counter" — one more, for the player the toxic creature hit.
+  { re: /^that player gets an additional poison counter\.?$/i, build: () => ({ kind: 'poison', amount: 1, who: 'opponent', scope: 'damaged' }) },
   { re: /^creatures you control with (defender|flying|reach|trample|haste|vigilance|lifelink|deathtouch) gain (.+?) until end of turn\.?$/i,
     build: m => { const parsed = parseKeywordList(m[2]);
       return parsed && !parsed.protection.length ? { kind: 'massGrant', keywords: parsed.keywords, protection: [], filter: null, scope: 'creature', withKeyword: m[1].toLowerCase() } : { kind: 'unparsed' }; } },
@@ -3945,6 +3964,12 @@ const EFFECT_TEMPLATES = [
     re: /^return target creature card with mutate from your graveyard to your hand\.?$/i,
     build: () => ({ kind: 'regrowth', filter: 'creature', withMutate: true })
   },
+  // EDHREC cluster 558 — "… creature card with infect …" (Corpse Cur): a card
+  // that prints infect.
+  {
+    re: /^return target creature card with infect from your graveyard to your hand\.?$/i,
+    build: () => ({ kind: 'regrowth', filter: 'creature', withInfect: true })
+  },
   {
     // EDHREC cluster 294 — "… to the battlefield tapped" (The Restoration of Eiganjo).
     // EDHREC cluster 326 — and "up to one target …" (Moseo, Vein's New Dean).
@@ -4367,6 +4392,12 @@ const EFFECT_TEMPLATES = [
   // …and Ghirapur Orrery's "that player draws three cards": the player whose
   // step it is (the event's player).
   { re: /^that player draws (\w+) cards?\.?$/i, build: (m) => {
+    const n = toCount(m[1]);
+    return Number.isSafeInteger(n) && n > 0 ? { kind: 'draw', amount: n, who: 'subjectController' } : { kind: 'unparsed' };
+  } },
+  // EDHREC cluster 558 — "the attacking player draws a card" (Norn's Decree):
+  // the declaration's player, the event's.
+  { re: /^the attacking player draws (\w+) cards?\.?$/i, build: (m) => {
     const n = toCount(m[1]);
     return Number.isSafeInteger(n) && n > 0 ? { kind: 'draw', amount: n, who: 'subjectController' } : { kind: 'unparsed' };
   } },
@@ -6474,8 +6505,22 @@ const EFFECT_TEMPLATES = [
   // "that player gets two poison counters" (Fynn, the Fangbearer's damaged
   // player). The applier is ADD_PLAYER_COUNTER, the one combat poison and
   // proliferate use.
-  { re: new RegExp(`^(each opponent|target opponent|target player|that player) gets? ${COUNT_RE} poison counters?\\.?$`, 'i'),
+  // EDHREC cluster 558 — and "defending player gets a poison counter" (Swamp
+  // Mosquito's unblocked attack), and "you get a poison counter" (Phyrexian
+  // Vatmother's upkeep; the its-controller rewrite reads Pistus Strike's
+  // "Its controller gets a poison counter" through it).
+  // A poison counter given beside other instructions ("Target opponent loses
+  // 2 life, gets a poison counter, then mills six cards", Decimator Web) is
+  // read as a prefix: what follows must read too, or nothing does.
+  { re: new RegExp(`^(each opponent|target opponent|target player|that player|defending player) gets? ${COUNT_RE} poison counters?(?=[,.]|$| and | then )`, 'i'),
     build: (m) => toCount(m[2]) > 0 ? ({ kind: 'poison', amount: toCount(m[2]), who: 'opponent', scope: subjectScopeOf(m[1]) }) : ({ kind: 'unparsed' }) },
+  // …and "that opponent gets a poison counter" (Norn's Decree): the
+  // opponent the event named, its attacking seat; "that source's controller"
+  // (Reaper of Sheoldred): a damage event's source's seat, the event's.
+  { re: new RegExp(`^(?:that opponent|that source['’]s controller) gets ${COUNT_RE} poison counters?\\.?$`, 'i'),
+    build: (m) => toCount(m[1]) > 0 ? ({ kind: 'poison', amount: toCount(m[1]), who: 'subjectController' }) : ({ kind: 'unparsed' }) },
+  { re: new RegExp(`^you gets? ${COUNT_RE} poison counters?\\.?$`, 'i'),
+    build: (m) => toCount(m[1]) > 0 ? ({ kind: 'poison', amount: toCount(m[1]), who: 'you' }) : ({ kind: 'unparsed' }) },
   // EDHREC cluster 351 — "each player gets a poison counter" (Ichor Rats): every seat, its controller's too.
   { re: new RegExp(`^each player gets? ${COUNT_RE} poison counters?\\.?$`, 'i'),
     build: (m) => toCount(m[1]) > 0 ? ({ kind: 'poison', amount: toCount(m[1]), who: 'each', scope: 'all' }) : ({ kind: 'unparsed' }) },
@@ -6763,6 +6808,14 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'massPump', audience: 'opponents', filter: null, power: parseInt(m[1], 10), toughness: parseInt(m[2], 10) })
   },
   {
+    // EDHREC cluster 558 — Phyresis Outbreak: "Then each creature your
+    // opponents control gets -1/-1 until end of turn for each poison counter
+    // its controller has." Sized seat by seat, counted after the poison the
+    // sentence before it gave.
+    re: /^(?:then )?each creature your opponents control gets ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn for each (poison) counter its controller has\.?$/i,
+    build: (m) => ({ kind: 'massPump', audience: 'opponents', filter: null, power: parseInt(m[1], 10), toughness: parseInt(m[2], 10), perControllerCounter: m[3].toLowerCase() })
+  },
+  {
     // EDHREC — a SUBTYPE LIST in place of the creature noun (Valley
     // Floodcaller: "Birds, Frogs, Otters, and Rats you control get +1/+1 until
     // end of turn"). Each plural names a creature type; a permanent carrying
@@ -6911,7 +6964,8 @@ const EFFECT_TEMPLATES = [
     // template that actually owns that shape.
     // EDHREC cluster 383 — or any counter (Hidden Hideout's "with a counter on it").
     // EDHREC cluster 452 — and "creature or enchantment" (Alseid of Life's Bounty).
-    re: /^(another )?target (attacking |legendary )?(creature or enchantment|creature|permanent)( you control)?( with an? (?:\+1\/\+1 )?counter on it)? gains? (.+?) until end of turn\.?$/i,
+    // EDHREC cluster 558 — or toxic (Necrogen Rotpriest's "with toxic").
+    re: /^(another )?target (attacking |legendary )?(creature or enchantment|creature|permanent)( you control)?( with an? (?:\+1\/\+1 )?counter on it| with toxic)? gains? (.+?) until end of turn\.?$/i,
     build: (m) => {
       const parsed = parseKeywordList(m[6], { allowChosen: true });
       // 0.7.0 P4 — carry the FILTER. Without `target` the atom is invisible to
@@ -6970,12 +7024,15 @@ const EFFECT_TEMPLATES = [
     // EDHREC cluster 248 — "target ATTACKING creature …" (the bloodrush pumps).
     // EDHREC cluster 548 — and "up to one target creature …" (Dowsing Device,
     // Arlinn Kord's +1): the same pump, with no target allowed.
+    // EDHREC cluster 558 — and a toxic among the keywords ("gains flying and
+    // toxic 1", Aspirant's Ascent), carried as the grant's number.
     re: /^(up to one )?target (attacking )?creature( you control)? gets ([+-](?:\d+|X))\s*\/\s*([+-](?:\d+|X)) and gains (.+?) until end of turn\.?$/i,
     build: (full) => {
       const mm = [full[0], ...full.slice(2)];
       const m = [mm[0], mm[2], mm[3], mm[4], mm[5]];
-      const parsed = parseKeywordList(m[4]);
-      if (!parsed) return { kind: 'unparsed' };
+      const peeled = peelToxic(m[4]);
+      const parsed = peeled.rest ? parseKeywordList(peeled.rest) : { keywords: [], protection: [] };
+      if (!parsed || (peeled.toxic && parsed.protection.includes('chosen'))) return { kind: 'unparsed' };
       return {
         kind: 'targetPumpGrant',
         // 0.7.19 — CARRY THE FILTER, the verbatim 0.7.0 P4 fix its `targetGrant`
@@ -6989,7 +7046,7 @@ const EFFECT_TEMPLATES = [
         target: `${mm[1] ? 'attacking ' : ''}creature${m[1] || ''}`.trim(),
         power: /X/i.test(m[2]) ? 'X' : Number(m[2]), toughness: /X/i.test(m[3]) ? 'X' : Number(m[3]),
         ...(/X/i.test(m[2]+m[3]) ? {xFrom:{kind:'costX'},powerSign:m[2][0]==='-'?-1:1,toughnessSign:m[3][0]==='-'?-1:1} : {}),
-        keywords: parsed.keywords, protection: parsed.protection, ...(full[1] ? { targetMin: 0 } : {})
+        keywords: parsed.keywords, protection: parsed.protection, ...(full[1] ? { targetMin: 0 } : {}), ...(peeled.toxic ? { toxic: peeled.toxic } : {})
       };
     }
   },
@@ -7319,7 +7376,8 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 333 — and "another target artifact creature you control" (Imotekh the Stormlord).
   // EDHREC cluster 353 — and one creature type, "another target Cat you
   // control" (Arahbo, Roar of the World's eminence).
-  { re: /^another target (creature you control|artifact creature you control|attacking creature|creature|[A-Z][a-z]+ you control) gets \+(\d+)\/\+(\d+)(?: and gains (.+?))? until end of turn\.?$/i,
+  // EDHREC cluster 558 — and "… you control with toxic" (Flensing Raptor).
+  { re: /^another target (creature you control with toxic|creature you control|artifact creature you control|attacking creature|creature|[A-Z][a-z]+ you control) gets \+(\d+)\/\+(\d+)(?: and gains (.+?))? until end of turn\.?$/i,
     build: (m) => { const parsed = m[4] ? parseKeywordList(m[4]) : { keywords: [], protection: [] };
       const typed = /^[A-Z]/.test(m[1]) && !/^(?:creature|artifact|attacking)\b/i.test(m[1]);
       return parsed ? { kind: 'pump', target: `another ${typed ? m[1] : m[1].toLowerCase()}`, power: Number(m[2]), toughness: Number(m[3]), keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' }; } },
@@ -7915,6 +7973,9 @@ const THIRD_PERSON = {
   // EDHREC cluster 210 — "Its controller manifests/cloaks the top card of their library".
   manifests: 'manifest', cloaks: 'cloak'
 };
+
+// EDHREC cluster 558 — Chittering Skitterling's corrupted gate with its once a turn.
+const CORRUPTED_GATE_ONCE_RE = new RegExp(`^activate only if an opponent has ${COUNT_RE} or more poison counters and only once each turn\\.?$`, 'i');
 
 const deconjugate = (text) =>
   String(text || '').replace(/^(\w+)/, (verb) => THIRD_PERSON[verb.toLowerCase()] || verb);
@@ -10274,6 +10335,12 @@ const parseSentence = (sentence, depth = 0) => {
   // (Invigorating Hot Spring): both riders, hoisted by the activated builder.
   if (/^activate only as a sorcery and only once each turn\.?$/i.test(sentence))
     return [{ kind: 'activationTiming', timing: 'sorcery', raw: sentence }, { kind: 'activationLimit', limit: 1, raw: sentence }];
+  // EDHREC cluster 558 — Chittering Skitterling: "Activate only if an
+  // opponent has three or more poison counters and only once each turn." —
+  // corrupted's gate and the once a turn, each hoisted the same way.
+  { const corrupted = sentence.match(CORRUPTED_GATE_ONCE_RE);
+    if (corrupted && toCount(corrupted[1]) > 0) return [{ kind: 'activationCondition', condition: { kind: 'opponentPoisonAtLeast', min: toCount(corrupted[1]) }, raw: sentence },
+      { kind: 'activationLimit', limit: 1, raw: sentence }]; }
   // Frenetic Efreet: "this creature phases out" (its own).
   if (/^this creature phases out\.?$/i.test(sentence)) return [{ kind: 'phaseOutSelf', raw: sentence }];
   // EDHREC cluster 352 — "You may attach this Equipment to it." after a
@@ -10650,7 +10717,8 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 548 — Arlinn Kord's +1, said with the duration first: "Until
   // end of turn, up to one target creature gets +2/+2 and gains vigilance and
   // haste" — the pump and grant, read as printed the other way round.
-  { const first = sentence.match(/^until end of turn, ((?:up to one )?target creature(?: you control)? gets [+-]\d+\/[+-]\d+ and gains [a-z, ]+?)\.?$/i);
+  // EDHREC cluster 558 — and a toxic among them (Aspirant's Ascent: "gains flying and toxic 1").
+  { const first = sentence.match(/^until end of turn, ((?:up to one )?target creature(?: you control)? gets [+-]\d+\/[+-]\d+ and gains [a-z, ]+?(?: toxic \d+)?)\.?$/i);
     if (first && depth < 6) {
       const atoms = parseSentence(`${first[1]} until end of turn`, depth + 1);
       if (atoms.length === 1 && atoms[0].kind === 'targetPumpGrant') return [{ ...atoms[0], raw: sentence }];
@@ -10716,6 +10784,11 @@ const parseSentence = (sentence, depth = 0) => {
   { const instead = sentence.match(/^if you control (.+?), counter that spell instead\.?$/i);
     const condition = instead && parseControlCondition(instead[1]);
     if (condition) return [{ kind: 'counterInsteadIf', condition, raw: sentence }]; }
+  // EDHREC cluster 558 — Bring the Ending's corrupted rider: "Counter that
+  // spell instead if its controller has three or more poison counters." —
+  // the target spell's controller, the tax's payer (engine/counterTax.js).
+  { const poisoned = sentence.match(/^counter that spell instead if its controller has (one|two|three|four|five|six|seven|eight|nine|\d+) or more poison counters\.?$/i);
+    if (poisoned) return [{ kind: 'counterInsteadIf', condition: { kind: 'payerPoisonAtLeast', min: toCount(poisoned[1]) }, raw: sentence }]; }
   // EDHREC cluster 179 — Creeping Bloodsucker: "You gain life equal to the
   // damage dealt this way" — the damage the sentence before it dealt.
   if (/^you gain life equal to the damage dealt this way\.?$/i.test(sentence)) return [{ kind: 'gainLifeFromDamage', raw: sentence }];
@@ -10905,12 +10978,29 @@ const parseSentence = (sentence, depth = 0) => {
   // of the Hordes) is the mass pump-and-grant with its tail moved.
   const leadingEndOfTurn = sentence.match(/^until end of turn, (creatures you control get [+-]\d+\/[+-]\d+ and gain .+?)\.?$/i);
   if (leadingEndOfTurn) return parseSentence(`${leadingEndOfTurn[1]} until end of turn`, depth + 1);
+  // EDHREC cluster 558 — corrupted's audience: "each opponent who has three
+  // or more poison counters loses 3 life" (Feed the Infection, Phyrexian
+  // Atlas): the opponents with that much poison as it resolves, through the
+  // one audience every life loss reads (decisions.js `minPoison`).
+  { const corrupted = sentence.match(/^each opponent (?:who has|with) (one|two|three|four|five|six|seven|eight|nine|\d+) or more poison counters (loses .+?)\.?$/i);
+    if (corrupted && depth < 6) {
+      const then = parseSentence(`each opponent ${corrupted[2]}`, depth + 1);
+      if (then.length && then.every(a => a.kind === 'life' && a.who === 'opponent' && a.scope === 'each' && Number(a.amount) < 0))
+        return then.map(a => ({ ...a, minPoison: toCount(corrupted[1]), raw: sentence }));
+    } }
   // EDHREC cluster 337 — "If that creature is legendary, draw a card." (Venat,
   // Heart of Hydaelyn's Hydaelyn): the ability's target, as it resolves.
   { const legendary = sentence.match(/^if that creature is legendary, (.+?)\.?$/i);
     if (legendary && depth < 6) {
       const then = parseSentence(legendary[1], depth + 1);
       if (then.length && !then.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind: 'targetLegendary' }, then, raw: sentence }];
+    } }
+  // EDHREC cluster 558 — "If that creature has toxic, draw a card." (Compleat
+  // Devotion): the ability's target, as it resolves, printed or granted toxic.
+  { const toxic = sentence.match(/^if that creature has toxic, (draw (?:a|one|two) cards?)\.?$/i);
+    if (toxic && depth < 6) {
+      const then = parseSentence(toxic[1], depth + 1);
+      if (then.length && !then.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind: 'targetHasToxic' }, then, raw: sentence }];
     } }
   // EDHREC cluster 337 — "Until your next turn, up to one target creature gains
   // reach and vigilance." (Vivien, Champion of the Wilds), "Until your next
@@ -11325,7 +11415,10 @@ const parseSentence = (sentence, depth = 0) => {
     return [{ kind: 'conditional', condition: { kind: 'subjectWasAttacking' }, then: [{ kind: 'draw', amount: 1, who: 'you', raw: 'draw a card' }], raw: sentence }];
   // EDHREC cluster 386 — Serum Snare: "If that permanent had mana value 3 or
   // less, proliferate." — the target's mana value before the bounce lands.
-  { const mv = sentence.match(/^if that (?:permanent|creature|artifact|spell) had mana value (\d+) or (less|greater),\s*(.+?)\.?$/i);
+  // EDHREC cluster 558 — and "If that permanent's mana value was 3 or less,
+  // proliferate." (Carnivorous Canopy), the same question asked the other way.
+  { const mv = sentence.match(/^if that (?:permanent|creature|artifact|spell) had mana value (\d+) or (less|greater),\s*(.+?)\.?$/i) ||
+      sentence.match(/^if that (?:permanent|creature|artifact)['’]s mana value was (\d+) or (less|greater),\s*(.+?)\.?$/i);
     if (mv) { const then = parseSentence(mv[3], depth + 1);
       return then.length && !then.some(a => a.kind === 'unparsed') ? [{ kind: 'conditional', condition: { kind: 'targetManaValue', [/less/i.test(mv[2]) ? 'max' : 'min']: Number(mv[1]) }, then, raw: sentence }] : [{ kind: 'unparsed', raw: sentence }]; } }
   // EDHREC cluster 366 — Kellan, Inquisitive Prodigy: "If you controlled that
@@ -11646,6 +11739,20 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ kind: 'massPump', audience: 'all', filter: null, subtypes: [typed[1]], power: Number(typed[2]), toughness: Number(typed[3]), raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 558 — "proliferate, then proliferate again" (Roalesk,
+  // Apex Hybrid), and "Proliferate X times" with the spell's own X
+  // (Expansion Algorithm).
+  if (/^proliferate, then proliferate again\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  if (/^proliferate X times\.?$/i.test(sentence)) return [{ kind: 'proliferate', times: 'X', xFrom: { kind: 'spellX' }, raw: sentence }];
+  // EDHREC cluster 558 — a proliferate after another instruction, said in
+  // one sentence: "Counter target spell, then proliferate." (Fuel for the
+  // Cause), "tap enchanted creature, then proliferate" (Mesmerizing Dose).
+  // The first instruction must read whole, or nothing does.
+  { const after = sentence.match(/^(.+?),? then proliferate\.?$/i);
+    if (after && depth < 6 && !/\bproliferate\b/i.test(after[1])) {
+      const head = parseSentence(after[1], depth + 1);
+      if (head.length && !head.some(a => a.kind === 'unparsed')) return [...head, { kind: 'proliferate', raw: sentence }];
+    } }
   // EDHREC cluster 398 — Sorin, Imperious Bloodlord's +1: "If it's a Vampire,
   // put a +1/+1 counter on it." — folded onto the grant before it.
   { const typed = sentence.match(/^[Ii]f it['’]s an? ([A-Z][a-z]+), put an? \+1\/\+1 counter on it\.?$/);
@@ -13810,6 +13917,14 @@ export const parseEffectAtoms = (right) => {
     const stolen=wholeText.match(/^exile the top (card|\w+ cards) of each opponent['’]s library\. until end of turn, you may (cast spells|play cards|play lands and cast spells) from among (?:those )?(?:exiled )?cards(?: exiled this way)?(, and you may spend mana as though it were mana of any (?:color|type) to cast (?:those|these) spells)?\.?$/i);
     const stolenN=stolen?(/^card$/i.test(stolen[1])?1:toCount(stolen[1].split(' ')[0])):null;
     if(stolen&&Number.isFinite(stolenN))return [{kind:'exileTopPlayersPlay',who:'eachOpponent',amount:stolenN,verb:/play/i.test(stolen[2])?'play':'cast',free:false,anyColor:!!stolen[3],duration:'endOfTurn',raw:wholeText}]; }
+  // EDHREC cluster 558 — Ixhel, Scion of Atraxa's corrupted end step: "each
+  // opponent who has three or more poison counters exiles the top card of
+  // their library face down. You may look at and play those cards for as long
+  // as they remain exiled, and you may spend mana as though it were mana of
+  // any color to cast those spells." — those opponents' cards, face down, for
+  // the controller alone to look at, with no clock (Gonti's stamp).
+  { const ixhel=wholeText.match(/^each opponent who has (one|two|three|four|five|six|seven|eight|nine|\d+) or more poison counters exiles the top card of their library face down\. you may look at and play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any colou?r to cast those spells\.?$/i);
+    if(ixhel&&toCount(ixhel[1])>0)return [{kind:'exileTopPlayersPlay',who:'eachOpponent',minPoison:toCount(ixhel[1]),amount:1,verb:'play',free:false,anyColor:true,faceDown:true,duration:'unbounded',raw:wholeText}]; }
   // EDHREC cluster 532 — "exile the top X cards of your library, where X is
   // the number of creatures you control with power 4 or greater. You may play
   // those cards until your next end step. At the beginning of your next end
@@ -14447,6 +14562,13 @@ export const parseEffectAtoms = (right) => {
   if (/^each player rolls a d20\. if one or more opponents had the highest result, (?:this creature|chaos dragon) can't attack those players or planeswalkers they control this combat\.?$/i.test(wholeText)) {
     return [{ kind: 'combatRollRestrictions', sides: 20, raw: wholeText }];
   }
+  // EDHREC cluster 558 — Skrelv, Defector Mite: "Choose a color. Another
+  // target creature you control gains toxic 1 and hexproof from that color
+  // until end of turn. It can't be blocked by creatures of that color this
+  // turn." The chosen-colour rung's question (engine/protectionColor.js),
+  // its answer a hexproof, the toxic and the block restriction.
+  { const skrelv = wholeText.match(/^choose a colou?r\. (another target creature you control) gains toxic (\d+) and hexproof from that colou?r until end of turn\. it can['’]t be blocked by creatures of that colou?r this turn\.?$/i);
+    if (skrelv) return [{ kind: 'chosenColorProtection', target: skrelv[1].replace(/^another target /i, 'another '), keywords: [], hexproofOnly: true, toxic: Number(skrelv[2]), unblockableByColor: true, raw: wholeText }]; }
   // EDHREC cluster 308 — "Choose a color. Add one mana of that color for each
   // charge counter on this artifact." (Astral Cornucopia), read as it taps.
   { const perCounter = wholeText.match(/^choose a colou?r\. add one mana of that colou?r for each ([\w+/-]+) counter on this (?:artifact|permanent|land|creature)\.?$/i);
@@ -15089,6 +15211,13 @@ const ALL_COLORS = ['white', 'blue', 'black', 'red', 'green'];
  * a LIST of colours, so granting it needs the colours carried explicitly
  * (0.3.4 V5). "protection from all colors" is Akroma's Will.
  */
+// EDHREC cluster 558 — one "toxic N" in a granted keyword list ("flying and
+// toxic 1"): the rest, and the number, which only the grants that carry it read.
+const peelToxic = (text) => {
+  const t = String(text || '').trim(), m = t.match(/^(?:(.+?),? and )?toxic (\d+)$/i);
+  return m && !/\btoxic\b/i.test(m[1] || '') ? { rest: (m[1] || '').trim(), toxic: Number(m[2]) } : { rest: t, toxic: 0 };
+};
+
 const parseKeywordList = (text, { allowChosen = false } = {}) => {
   const parts = String(text || '').toLowerCase()
     .split(/,|\band\b/).map(s => s.trim()).filter(Boolean);
@@ -15731,6 +15860,11 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   // (a trigger's is stripped below, as every ability word is).
   if (/^converge\s*[—–-]\s*(?!when\b|whenever\b|at the beginning\b)/i.test(String(clause || '')))
     return classifyClause(String(clause).replace(/^converge\s*[—–-]\s*/i, ''), card, index);
+  // EDHREC cluster 558 — and "Corrupted — <instruction>" on an instant or a
+  // sorcery (Feed the Infection, Bring the Ending): the poison it asks about
+  // is printed in the instruction itself, which must read whole.
+  if (/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && /^corrupted\s*[—–-]\s*/i.test(String(clause || '')))
+    return classifyClause(String(clause).replace(/^corrupted\s*[—–-]\s*/i, ''), card, index);
   const branched = !nthResolutionClause(clause) && conditionBranchClause(clause);
   if (branched) {
     // A card stamped with the answer its resolution read (`conditionHolds`)
@@ -17006,9 +17140,17 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     // creature's controller" / "its controller" is the controller of the
     // creature the event named (Revenge of Ravens' attacker, Parasitic
     // Impetus's enchanted creature), never a spell beneath on the stack.
-    if (triggeredEffects.some(e => e.who === 'targetController' && e.kind === 'life') &&
-        !triggeredEffects.some(e => /\btarget\b/i.test(String(e.target || ''))))
-      triggeredEffects = triggeredEffects.map(e => e.who === 'targetController' && e.kind === 'life' ? { ...e, who: 'subjectController' } : e);
+    // EDHREC cluster 558 — and every other instruction "its controller" is
+    // given (Relic Putrescence's poison counter, Chronic Flooding's mill):
+    // the event's player, through the one audience every emitter reads. A
+    // casualty's search (the wipes' "their controllers search") keeps its own.
+    const subjectsController = e => e.who === 'targetController' && !e.perCasualty;
+    const toSubject = list => (list || []).map(e => subjectsController(e) ? { ...e, who: 'subjectController' }
+      : Array.isArray(e.then) || Array.isArray(e.otherwise) ? { ...e, ...(e.then ? { then: toSubject(e.then) } : {}), ...(e.otherwise ? { otherwise: toSubject(e.otherwise) } : {}) } : e);
+    // A trigger that names a target anywhere (Amphin Mutineer's "up to one
+    // target non-Salamander creature … That creature's controller") keeps it.
+    if (triggeredEffects.some(subjectsController) && !/\btarget\b/i.test(effectText) && !triggeredEffects.some(e => /\btarget\b/i.test(String(e.target || ''))))
+      triggeredEffects = toSubject(triggeredEffects);
     return {
       ...base, kind: 'triggered', costs: [], timing: 'triggered',
       trigger: split ? split.trigger : triggerText,
@@ -20253,6 +20395,9 @@ const legalForFilter = (filter) => {
   // now. It used to restrict nothing.
   // EDHREC cluster 536 — and "with shadow" (Maze of Shadows' "target attacking creature with shadow").
   const flying = want.match(/\bwith(out)? (flying|shadow)\b/);
+  // EDHREC cluster 558 — "with toxic" (Necrogen Rotpriest, Flensing Raptor):
+  // any toxic it has now, printed or granted (engine/toxic.js).
+  const withToxic = /\bwith toxic\b/.test(want);
   const scan = want.replace(/\bnon-?(artifact|creature|enchantment|planeswalker|land|battle)\b/g, ' ')
     .replace(/\bwith power or toughness \d+ or less\b/g, ' ').replace(/\bwith power \d+ or (?:less|greater)\b/g, ' ')
     .replace(/\bwith mana value \d+ or (?:less|greater)\b/g, ' ');
@@ -20323,6 +20468,7 @@ const legalForFilter = (filter) => {
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
     if (tokenOnly && !(c?.isToken || /^token\b/.test(tl))) return false;
     if (flying && hasKeywordWithStatics(c, flying[2], staticsMap) === !!flying[1]) return false;
+    if (withToxic && !hasToxic(c, typeof staticsMap?.get === 'function' ? staticsMap : null)) return false;
     if (/\blegendary\b/.test(want) && !/\blegendary\b/.test(tl)) return false;
     if (subtypeWord && !new RegExp(`\\b${subtypeWord}\\b`).test(tl.split('—')[1] || '')) return false;
     // EDHREC cluster 178 — "target commander" (Witch's Clinic): the stamp, not a type.
@@ -23665,6 +23811,7 @@ export const toMutations = (ability, ctx = {}) => {
     defender: ctx.defender ?? ctx.chosenSeat ?? null,
     damaged: ctx.damaged ?? ctx.chosenSeat ?? null,
     attackedSeats: Array.isArray(ctx.attackedSeats) ? ctx.attackedSeats : null,
+    subjectController: isSeatId(ctx.subjectController) ? ctx.subjectController : null,
     choose: chooserFor(purpose)
   });
   // The emit context the carrier re-runs this emitter with: every plain
@@ -24034,6 +24181,11 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         // EDHREC cluster 337 — "If that creature is legendary" (Venat): the target now.
+        if (e.condition?.kind === 'targetHasToxic') {
+          const hit = targetId ? findPermanent(state, targetId) : null;
+          if (hit && !hit.card.phasedOut && hasToxic(hit.card, computeStatics(state))) emit(e.then || []);
+          break;
+        }
         if (e.condition?.kind === 'targetLegendary') {
           const hit = targetId ? findPermanent(state, targetId) : null;
           if (hit && /\blegendary\b/i.test(effectiveTypeLine(hit.card, computeStatics(state)))) emit(e.then || []);
@@ -25172,7 +25324,12 @@ export const toMutations = (ability, ctx = {}) => {
       }
       // EDHREC cluster 123 — poison counters to the addressed seats.
       case 'poison': {
-        const seats = seatsFor(e, e, 'poison');
+        // EDHREC cluster 558 — "its controller": the target's after a removal
+        // (Pistus Strike), or in a trigger that targets nothing the event's
+        // permanent's (Relic Putrescence); "that opponent" the event's player.
+        const own = e.who === 'subjectController' || e.who === 'targetController' ? sideFor(e) : null;
+        const seats = own || e.who === 'subjectController' || e.who === 'targetController'
+          ? (own && (!state || liveSeats(state).includes(own)) ? [own] : null) : seatsFor(e, e, 'poison');
         if (!seats) break;
         seats.forEach(s => out.push({ type: 'ADD_PLAYER_COUNTER', target: s, counterType: 'poison', amount: e.amount || 1 }));
         break;
@@ -25210,7 +25367,7 @@ export const toMutations = (ability, ctx = {}) => {
         // (Rootborn Defenses: "Populate. Creatures you control gain indestructible").
         // EDHREC cluster 366 — and "the amount of life you gained this turn" after
         // a gain in the same ability (Blossoming Bogbeast's 2), counted with it.
-        if ((e.withCounter || (effects || []).slice(0, idx).some(a => a.kind === 'populate' ||
+        if ((e.withCounter || e.perControllerCounter || (effects || []).slice(0, idx).some(a => a.kind === 'populate' ||
           (e.xFrom?.kind === 'lifeGainedThisTurn' && a.kind === 'life' && (a.sign ?? Math.sign(Number(a.amount) || 0)) > 0))) && !e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
         if (e.targetPlayer && !seatsOf(state).includes(targetId)) break;
         const fieldKey = zoneKey(e.targetPlayer ? targetId : asSeat(controller, 'ai'), 'Battlefield');
@@ -25232,6 +25389,8 @@ export const toMutations = (ability, ctx = {}) => {
           if (e.withKeyword && !hasKeywordWithStatics(c, e.withKeyword, statics)) return false;
           // EDHREC cluster 546 — "with flying, deathtouch, and/or lifelink" (Henrika, Infernal Seer).
           if (e.withAnyKeyword && !e.withAnyKeyword.some(k => hasKeywordWithStatics(c, k, statics))) return false;
+          // EDHREC cluster 558 — "with toxic" (Plague Nurse), printed or granted.
+          if (e.withToxic && !hasToxic(c, statics)) return false;
           // EDHREC cluster 250 — "with a +1/+1 counter on it".
           if (e.withCounter && !((normalizeCounters(c)[e.withCounter] || 0) > 0)) return false;
           // EDHREC cluster 279 — "with counters on them" (any kind).
@@ -25292,6 +25451,15 @@ export const toMutations = (ability, ctx = {}) => {
           if(e.withAnyKeyword)out.push({type:'LOG_MESSAGE',message:`${sourceCard?.name||'The ability'}: no creature you control has ${e.withAnyKeyword.join(', ')} — no effect.`});
           break;
         }
+        // EDHREC cluster 558 — each controller's own count: one grant per seat,
+        // none for a seat with no such counters.
+        if (e.perControllerCounter) {
+          for (const seat of othersOf()) {
+            const n = playerCountersOf(state, seat)[e.perControllerCounter] || 0, mine = ids.filter(id => seatOfPermanent(state, id) === seat);
+            if (n > 0 && mine.length) out.push({ type: 'GRANT_TEMP', cardIds: mine, tempPower: e.power * n, tempToughness: e.toughness * n });
+          }
+          break;
+        }
         // Both sentences refer to this exact set, even if a replacement
         // prevents counters from being placed on one of the creatures.
         if(e.counters)for(const id of ids)out.push({type:'ADD_COUNTER',cardId:id,counterType:e.counters.type,amount:e.counters.amount});
@@ -25314,7 +25482,7 @@ export const toMutations = (ability, ctx = {}) => {
         out.push(e.kind === 'massPump'
           ? { type: 'GRANT_TEMP', cardIds: ids, tempPower: power, tempToughness: toughness,
             ...(e.keywords ? { flags: e.keywords, protection: e.protection } : {}) }
-          : { type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords, protection: e.protection, ...firebendingGrant(e, sourceCard) });
+          : { type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords, protection: e.protection, ...firebendingGrant(e, sourceCard), ...(e.toxic > 0 ? { toxic: e.toxic } : {}) });
         // EDHREC cluster 57 — "You and …": the caster's own hexproof.
         if (e.alsoYou && (e.keywords || []).some(k => String(k).toLowerCase() === 'hexproof'))
           out.push({ type: 'GRANT_PLAYER_HEXPROOF', side: controller, sourceName: sourceCard?.name });
@@ -25539,7 +25707,7 @@ export const toMutations = (ability, ctx = {}) => {
           out.push({
             type: 'GRANT_TEMP', cardIds: [targetId],
             tempPower: power, tempToughness: toughness,
-            flags: e.keywords, protection: e.protection, ...firebendingGrant(e, sourceCard)
+            flags: e.keywords, protection: e.protection, ...firebendingGrant(e, sourceCard), ...(e.toxic > 0 ? { toxic: e.toxic } : {})
           });
         }
         break;
@@ -28462,18 +28630,21 @@ export const toMutations = (ability, ctx = {}) => {
         // … or the one opponent a spell targets (Bloodsoaked Insight).
         const seats = e.who === 'damaged' ? [ctx.damaged ?? ctx.defender ?? null].filter(s => s && liveSeats(state).includes(s))
           : e.who === 'targetOpponent' ? opponentsOf(state, me).filter(s => s === targetId)
-          : e.who === 'eachPlayer' ? liveSeats(state) : opponentsOf(state, me);
-        if (!seats.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": no player to exile from.` }); break; }
+          : e.who === 'eachPlayer' ? liveSeats(state) : opponentsOf(state, me)
+            // EDHREC cluster 558 — corrupted: only the opponents with that much poison (Ixhel).
+            .filter(seat => !(e.minPoison > 0) || (Number(playerCountersOf(state, seat).poison) || 0) >= e.minPoison);
+        if (!seats.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": ${e.minPoison > 0 ? `no opponent has ${e.minPoison} or more poison counters` : 'no player to exile from'}.` }); break; }
         // "You may play ONE of those cards": the cards about to be exiled, one
         // play between them (castableFromExile reads `oneOf`). "Pay life equal
         // to its mana value rather than paying its mana cost": the mana cost is
         // waived and the life is charged with the cast's other costs
         // (additionalCastCosts reads `lifeForMana`).
         const group = e.oneOf ? seats.flatMap(seat => (state[zoneKey(seat, 'Library')] || []).slice(0, e.amount).map(c => c.instanceId)) : null;
-        for (const seat of seats) out.push({ type: 'EXILE_TOP', from: seat, amount: e.amount,
+        // EDHREC cluster 558 — face down, the controller alone may look (Ixhel); "for as long as they remain exiled": no clock.
+        for (const seat of seats) out.push({ type: 'EXILE_TOP', from: seat, amount: e.amount, ...(e.faceDown ? { faceDown: true, sourceName: sourceCard?.name || null } : {}),
           castPermission: { by: me, maxMv: null, free: !!e.free || !!e.lifeForMana, includeLands: e.verb === 'play', ...(e.anyColor ? { anyColor: true } : {}),
-            ...(e.anyType ? { anyType: true } : {}), ...(group ? { oneOf: group } : {}), ...(e.lifeForMana ? { lifeForMana: true } : {}),
-            sourceName: sourceCard?.name || null, expiresAfterTurn: windowExpiry(state, me, e.duration || 'endOfTurn') } });
+            ...(e.anyType ? { anyType: true } : {}), ...(group ? { oneOf: group } : {}), ...(e.lifeForMana ? { lifeForMana: true } : {}), ...(e.faceDown ? { faceDown: true } : {}),
+            sourceName: sourceCard?.name || null, ...(e.duration === 'unbounded' ? {} : { expiresAfterTurn: windowExpiry(state, me, e.duration || 'endOfTurn') }) } });
         if (group) out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": only one of those cards may be played.` });
         break;
       }

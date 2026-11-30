@@ -8573,7 +8573,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // EDHREC cluster 187 — Crimson Wisps: "becomes red" until end of turn (temporary.js clears it).
           const idSet = new Set(cardIds || []);
           const grantStatics=mut.triggeredAbilities?.length||mut.activatedAbilities?.length?computeStatics(updated):null;
-          const timestamp=flags.length||protection.length||mut.hexproofColors?.length||mut.triggeredAbilities?.length||mut.activatedAbilities?.length||mut.annihilator?nextEffectTimestamp(updated):null;
+          const timestamp=flags.length||protection.length||mut.hexproofColors?.length||mut.triggeredAbilities?.length||mut.activatedAbilities?.length||mut.annihilator||mut.toxic?nextEffectTimestamp(updated):null;
           if(timestamp!==null)updated.entryOrdinal=timestamp;
           for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
@@ -8596,11 +8596,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // EDHREC cluster 276 — "annihilator 1" until end of turn (Hideous
               // Taskmaster's steals): its trigger is annihilatorGrants.js's.
               if(mut.annihilator>0)next.tempKeywordGrants=[...(next.tempKeywordGrants||[]),{keyword:'annihilator',amount:mut.annihilator,timestamp}];
+              // EDHREC cluster 558 — "gains toxic 1 until end of turn" (Skrelv,
+              // Defector Mite; Aspirant's Ascent): engine/toxic.js adds it.
+              if(mut.toxic>0)next.tempKeywordGrants=[...(next.tempKeywordGrants||[]),{keyword:'toxic',amount:mut.toxic,timestamp}];
               flags.forEach(flag => { next[flag] = true; });
               // EDHREC cluster 533 — "attack this turn if able" (Gogo, Mysterious Mime): the turn's stamp.
               if (mut.mustAttackThisTurn) next.mustAttackThisTurn = true;
               // EDHREC cluster 333 — the seats whose creatures can't block it this turn (The Black Gate).
               if (Array.isArray(mut.unblockableBySeats) && mut.unblockableBySeats.length) next.unblockableBySeats = [...new Set([...(c.unblockableBySeats || []), ...mut.unblockableBySeats])];
+              // EDHREC cluster 558 — "can't be blocked by creatures of that color this turn" (Skrelv, Defector Mite).
+              if (Array.isArray(mut.unblockableByColors) && mut.unblockableByColors.length) next.unblockableByColors = [...new Set([...(c.unblockableByColors || []), ...mut.unblockableByColors])];
               if (Array.isArray(mut.colors) && mut.colors.length) next.tempColors = mut.colors.filter(c => ['W','U','B','R','G'].includes(c));
               if (next.tempLostKeywords) next.tempLostKeywords = next.tempLostKeywords.filter(k => !flags.includes(k));
               // 0.3.4 V5: protection is a LIST of colours, not a boolean —

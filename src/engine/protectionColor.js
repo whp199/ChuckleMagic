@@ -48,8 +48,13 @@ export const protectionColorOptions = (state, controller, target, shape, { resol
     }
   }
   const order = [...pool].sort((a, b) => score[b] - score[a] || pool.indexOf(a) - pool.indexOf(b));
+  // EDHREC cluster 558 — Skrelv, Defector Mite's answer: hexproof from the
+  // colour (not protection), its toxic, and no blocker of that colour.
+  const grant = color => shape?.hexproofOnly
+    ? { hexproofColors: [color], ...(shape.toxic > 0 ? { toxic: shape.toxic } : {}), ...(shape.unblockableByColor ? { unblockableByColors: [color] } : {}) }
+    : { protection: [color] };
   return order.map(color => ({
     color, label: label(color),
-    mutations: recipients.length ? [{ type: 'GRANT_TEMP', cardIds: recipients, flags: shape?.keywords || [], protection: [color] }] : []
+    mutations: recipients.length ? [{ type: 'GRANT_TEMP', cardIds: recipients, flags: shape?.keywords || [], ...grant(color) }] : []
   }));
 };

@@ -22,10 +22,21 @@ export const toxicLordOf = line => {
   return m ? { subtype: m[1].toLowerCase(), amount: Number(m[2]) } : null;
 };
 
-/** The total toxic this permanent has, 0 when none (with `statics`, a lord's grant too). */
+// EDHREC cluster 558 — and the grants the other keywords with a number ride:
+// an Aura's or Equipment's "has toxic N" and a lord's "have toxic N" (the
+// statics record's `toxicValues`, emptied by a later loss of all abilities),
+// and "gains toxic N until end of turn" (GRANT_TEMP's `toxic`, a
+// `tempKeywordGrants` entry torn down with the turn's other grants), unless a
+// later loss of all abilities took it away.
+
+/** The total toxic this permanent has, 0 when none (with `statics`, its grants too). */
 export const toxicTotal = (card, statics = null) => {
   if (!card || card.phasedOut) return 0;
-  let total = 0;
+  const rec = statics?.get?.(card.instanceId);
+  const granted = (rec?.toxicValues || []).reduce((n, v) => n + (Number(v) || 0), 0) +
+    (card.tempKeywordGrants || []).filter(g => g.keyword === 'toxic' && g.amount > 0 && (rec?.abilityLossAt == null || g.timestamp > rec.abilityLossAt))
+      .reduce((n, g) => n + g.amount, 0);
+  let total = granted;
   for (const raw of String(card.rulesText || '').split('\n')) {
     const line = raw.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
     for (const part of line.split(/,\s*/)) {

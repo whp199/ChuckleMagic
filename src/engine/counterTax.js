@@ -15,6 +15,7 @@ import { payManaPool, applyManaTapPlan } from './manaPool';
 import { applyTapPlanSacrifices } from './mutations';
 import { computeStatics } from './statics';
 import { evaluateCondition, conditionDescription } from './abilities';
+import { playerCountersOf } from './playerCounters';
 
 /** The sole counter-unless-pay atom of a compiled spell, or null. */
 export const soleCounterUnlessPay = (abilities) => {
@@ -43,8 +44,12 @@ export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, po
   const payer = target.controller;
   const counter = [{ type: 'COUNTER_STACK_ITEM', stackItemId: target.instanceId, sourceName: card.name }];
   // EDHREC cluster 181 — Stubborn Denial's Ferocious: no tax is asked.
-  if (tax.insteadIf && evaluateCondition(state, tax.insteadIf, controller, card))
-    return finish({ state, card, controller, ctx, popStack, line: `"${card.name}": ${conditionDescription(tax.insteadIf)} — "${target.card?.name}" is countered outright.`, mutations: counter });
+  // EDHREC cluster 558 — and Bring the Ending's corrupted: the payer's poison.
+  const outright = tax.insteadIf?.kind === 'payerPoisonAtLeast'
+    ? ((Number(playerCountersOf(state, payer).poison) || 0) >= tax.insteadIf.min ? `${labelFor(payer)} has ${tax.insteadIf.min} or more poison counters` : null)
+    : tax.insteadIf && evaluateCondition(state, tax.insteadIf, controller, card) ? conditionDescription(tax.insteadIf) : null;
+  if (outright)
+    return finish({ state, card, controller, ctx, popStack, line: `"${card.name}": ${outright} — "${target.card?.name}" is countered outright.`, mutations: counter });
   // EDHREC cluster 311 — Dazzling Denial's Bird ("… pays {4} instead") and
   // Spell Stutter's "{2} plus an additional {1} for each Faerie you control".
   const typed = subtype => (state[zoneKey(controller, 'Battlefield')] || []).filter(c => !c.phasedOut &&

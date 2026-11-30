@@ -5,7 +5,7 @@ import {departureReturnShape,HOST_DEPARTURE_RETURN,observesDeathReturn} from './
 import {splitSecondSpell} from './splitSecond';
 import {restoreModalZoneFaces} from './modalFaces';
 import {entryAttachmentShape} from './entryAttachmentShape';
-import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher,attachedTapType} from './tappedTriggerShape';
 import {chapterReached} from './sagaShape';
 import {stackGraveyardPile} from './graveyardPile';
 import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from './grantedTriggers';
@@ -1959,6 +1959,20 @@ export const EVENT_CATALOG = {
     fallbackRules: (card) => card.rulesText || `combat-damage trigger of ${card.name}.`,
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} combat-damage trigger(s) pushed onto the Stack.`
   },
+  // EDHREC cluster 558 — the defender's side of the same batch: "Whenever one
+  // or more creatures an opponent controls deal combat damage to you"
+  // (Norn's Decree). Observed on every seat; the matcher takes the defender's
+  // own permanents, and the attacking seat is the event's controller.
+  combatDamagedYou: {
+    mode: 'observed',
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'combatDamagedYou', {
+      state, controller: side, subjectController: event.controller, ...(event.payload || {})
+    }).length > 0,
+    idSuffix: '_combatDamagedYou',
+    stackName: (card) => `${card.name} Combat Trigger`,
+    fallbackRules: (card) => card.rulesText || `combat-damage trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} combat-damage trigger(s) pushed onto the Stack.`
+  },
   combatDamageBatch: {
     mode: 'scan',
     patterns: [/whenever one or more[^,]*\bdeal combat damage to a player/i],
@@ -2598,7 +2612,7 @@ export const triggerReachable = (card, ability) => {
   // instruction is never asked. Unreachable until something reads it.
   if (/\.\s*when you do$/i.test(String(ability?.trigger || '').trim())) return false;
   // Tap records capture this compiled ability through every payment and tap path.
-  if(selfTapDamage(ability)||selfTapAbility(ability,card)||selfManaTapToken(ability)||selfManaTapAbility(ability)||observedTapType(ability)||manaTapWatcher(ability))return true;
+  if(selfTapDamage(ability)||selfTapAbility(ability,card)||selfManaTapToken(ability)||selfManaTapAbility(ability)||observedTapType(ability)||manaTapWatcher(ability)||attachedTapType(ability))return true;
   if(ability.sacrificeReturn)return true;
   if(ability.graveyardPile)return true;
   if(ability.firstDrawReveal)return true;

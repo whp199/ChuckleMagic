@@ -94,6 +94,11 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (source && (ability?.effects || []).some(e => e.kind === 'returnSelfTransformedAttached')) baseState = {
     ...baseState, playerGraveyard: [...baseState.playerGraveyard, source]
   };
+  // EDHREC cluster 558 — a grant to "each other creature you control with
+  // toxic" (Plague Nurse) reaches one where the game has one: the Bear has toxic.
+  if ((ability?.effects || []).some(e => e.kind === 'massGrant' && e.withToxic)) baseState = {
+    ...baseState, playerBattlefield: baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, rulesText: 'Toxic 1' } : c)
+  };
   // EDHREC cluster 119 — Station charges the permanent it was activated on,
   // which is on the battlefield whenever the game activates it.
   if (ability.keyword === 'station' && source) baseState = {

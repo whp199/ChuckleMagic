@@ -45,7 +45,9 @@ export const selfTapAbility=(ability,card)=>{
  if(!m)return false;
  const who=m[1].toLowerCase(),name=String(card?.name||'').split(' // ')[0].toLowerCase();
  return (/^this (?:land|creature|artifact|permanent)$/.test(who)||!!name&&[name,name.split(',')[0]].includes(who))&&
-  !!ability.effects?.length&&ability.effects.every(e=>e.kind==='proliferate');
+  !!ability.effects?.length&&ability.effects.every(e=>e.kind==='proliferate'||
+   // EDHREC cluster 558 — Phyrexian Atlas: corrupted's loss for the opponents with the poison.
+   e.kind==='life'&&e.minPoison>0&&e.who==='opponent'&&e.scope==='each');
 };
 
 // EDHREC cluster 543 — an emblem's "Whenever an artifact you control becomes
@@ -53,3 +55,15 @@ export const selfTapAbility=(ability,card)=>{
 // watches its controller's artifacts, as Magda watches her Dwarves.
 export const emblemTapType=ability=>ability?.kind==='triggered'&&!!ability.effects?.length&&!ability.effects.some(e=>e.kind==='unparsed')&&
  /^whenever an artifact you control becomes tapped$/i.test(String(ability.trigger||''))?'artifact':null;
+
+// EDHREC cluster 558 — Relic Putrescence: "Whenever enchanted artifact
+// becomes tapped, its controller gets a poison counter." The Aura watches the
+// permanent it is attached to; "its controller" is that permanent's.
+// A pay-or-suffer rider folded into a target ("… to that creature's
+// controller unless that player pays {3}", Seizures) is read by nobody: the
+// trigger keeps refusing rather than resolving to nothing.
+export const attachedTapType=ability=>{
+ if(ability?.kind!=='triggered'||!ability.effects?.length||ability.effects.some(e=>e.kind==='unparsed'||/\bunless\b/i.test(String(e.target||''))))return null;
+ const m=/^whenever enchanted (artifact|creature|land|permanent) becomes tapped$/i.exec(String(ability.trigger||''));
+ return m?m[1].toLowerCase():null;
+};
