@@ -1,5 +1,37 @@
 # ChuckleMagic — Project State
 
+**Release 0.99.0 — Mutations and Dungeons (2026-11-30).** [The release
+notes](milestones/mutations-and-dungeons-0990.md): clusters 551 (mutate), 552
+(sneak, web-slinging, beam me up and teamwork), 553 (empower, increment,
+storied and paradigm), 554 (cumulative upkeep's other costs, learn, storage
+lands, jump-start, kinship and forecast), 555 (dungeons and the initiative),
+556 (energy by the amount), 557 (bending in other forms) and 558 (poison,
+toxic and corrupted), each reviewed and fixed before it landed; a play-report
+fix (Theater of Horrors and Chaos Wand aimed at a player, floating colourless
+mana spent first, Perplexing Chimera); and two follow-ups found by the
+release's own checks (the forecast upkeep pause keyed on the deck, not the
+hand, and thirteen pump-then-bite spells, From the Catacombs and Explore the
+Underdark made to play in full). A batch of eight released at the owner's
+word. Validation: 22,406 passing tests plus one expected failure across 1,154
+files. All thirty-three browser flows of `scripts/drive-keywords-549-558.mjs`
+and the four of `scripts/drive-play-report-1129.mjs` pass; each cluster's
+four-seat Practice game passed with zero stalls or validator refusals;
+`scripts/drive-rule0.mjs` and `scripts/drive-hangout.mjs` still play their
+Brew Night evenings; the packaged build opens the room, switches Rule 0 on,
+and saves and resumes the night. Lint has no errors and one existing hook
+warning; build and included-precon checks pass. The coverage comparisons have
+no card or ability regressions. The top 5,000 goes from 4,644 to 4,659
+executable buckets and from 9,448 of 10,070 to 9,474 of 10,066 served rows.
+Over every Commander-legal card (32,642, the pool of 2026-11-11) executable
+cards go from 22,366 to 22,608 and served rows from 42,707 of 58,584 to 43,070
+of 58,467; `src/data/engine-support.json` is rebuilt from that report
+(`output/release0990/pool-558f.json`, made with a copy of the coverage report
+that reads the pooled list). The fixed top 1,000 has 995/1,000 executable
+buckets and 1,822/1,822 served rows; the top 3,000 has 2,905/3,000 and
+5,748/5,887; the presets 547/553 and 988/993; the supplied corpus 306/310 and
+570/583. Publication status is in release/STATUS-0.99.0.md. Cluster work is
+paused again at 558.
+
 **Development checkpoint after 0.98.0: cluster 558 — Poison given, toxic
 granted and corrupted (2026-11-30).**
 [The milestone](milestones/edhrec-poison-558.md): Thirty-seven cards now give,

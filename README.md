@@ -10,8 +10,22 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.98.0 — Archmages and Partners** makes the rules engine run the
-commander that Rule 0 was built for, and lets two commanders lead a deck.
+Version **0.99.0 — Mutations and Dungeons** reads eight more families of
+cards across the whole Commander pool. A creature cast for its **mutate**
+cost merges with one of yours into a single creature with every card's
+abilities (Gemrazer). The **dungeons** and **the initiative** are in: venture
+room by room, choose each fork, complete a dungeon (White Plume Adventurer).
+The newest sets' casting keywords — sneak, web-slinging, beam me up and
+teamwork (Spider-Sense) — and empower, increment, storied and paradigm play,
+as do six older keywords from cumulative upkeep to forecast, energy got and
+paid by an amount (Galvanic Discharge), bending in its other forms (Avatar's
+Wrath) and poison, toxic and corrupted (Skrelv, Defector Mite). Three faults
+from a Brew Night game are fixed too, Perplexing Chimera and Theater of
+Horrors among them ([release
+notes](docs/milestones/mutations-and-dungeons-0990.md)).
+
+Version 0.98.0 — Archmages and Partners made the rules engine run the
+commander that Rule 0 was built for, and let two commanders lead a deck.
 **Tasha, Unholy Archmage**'s three loyalty abilities resolve — a watch that
 lasts until your next turn, an opponent's creature card of their choice put
 under your control, a library revealed until three creatures show — and so do
@@ -580,9 +594,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.98.0 includes Brew Night and Rule 0, Commander rules clusters 109–550, the card menu, the
+Version 0.99.0 includes Brew Night and Rule 0, Commander rules clusters 109–558, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/archmages-and-partners-0980.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/mutations-and-dungeons-0990.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

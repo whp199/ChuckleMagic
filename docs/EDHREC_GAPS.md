@@ -1,21 +1,21 @@
 # EDHREC gap audit
 
-The latest [0.98.0 audit](milestones/archmages-and-partners-0980.md) covers
-clusters 549 and 550, each a family of cards sharing one mechanism, measured
-over every Commander-legal card: watches that last until your next turn, an
-opponent's cards put onto the battlefield under your control and reveals
-counted to a number (the lines of Tasha, Unholy Archmage); and partner
-commanders, discounts for a kind of target, spells cast only in the declare
-attackers step, and companion and draft-only lines. The [0.95.0
-audit](milestones/ballots-and-battles-0950.md) covered clusters 539–548. The
-fixed top 1,000 still serves every row: 1,822/1,822 served rows and 995/1,000
-executable buckets. The historical inventory below is the cluster 148
-checkpoint; use a fresh coverage report to select the next batch, 551–558. Of
-the whole-pool keyword survey, mutate, splice, haunt, ripple, recover, epic,
-provoke and amplify remain, with the newest sets' keywords (sneak, teamwork,
-web-slinging, increment, storied, paradigm); the other batches come from the
-top-5,000 dead rows grouped by mechanism and from sentences printed on many
-cards across the whole Commander pool.
+The latest [0.99.0 audit](milestones/mutations-and-dungeons-0990.md) covers
+clusters 551–558, each a family of cards sharing one mechanism, measured over
+every Commander-legal card: mutate; sneak, web-slinging, beam me up and
+teamwork; empower, increment, storied and paradigm; cumulative upkeep's other
+costs, learn, storage lands, jump-start, kinship and forecast; the dungeons
+and the initiative; energy got and paid by an amount; bending in its other
+forms; and poison, toxic and corrupted. The [0.98.0
+audit](milestones/archmages-and-partners-0980.md) covered clusters 549 and
+550, and the [0.95.0 audit](milestones/ballots-and-battles-0950.md) clusters
+539–548. The fixed top 1,000 still serves every row: 1,822/1,822 served rows
+and 995/1,000 executable buckets. The historical inventory below is the
+cluster 148 checkpoint; use a fresh coverage report to select the next batch,
+559–568. Of the whole-pool keyword survey, splice, haunt, ripple, recover,
+epic, provoke and amplify remain; the other batches come from the top-5,000
+dead rows grouped by mechanism and from sentences printed on many cards across
+the whole Commander pool.
 
 ## Historical inventory after cluster 148
 

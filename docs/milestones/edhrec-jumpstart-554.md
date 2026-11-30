@@ -141,17 +141,19 @@ Clouds in its own upkeep, is asked there and forecasts for a Bird before
 its draw step.
 
 Not served: Herald of Leshrac's "Gain control of a land you don't control"
-(its two other lines return the lands), Thought Lash's "Exile the top card
-of your library" (with its "When a player doesn't pay" trigger), Jötun
-Grunt's two cards from a single graveyard and the {S} snow pip (Glacial
-Plating, Cover of Winter: the engine has no snow mana) keep refusing; so
-does Retriever Phoenix's "if you cast it, learn" and its learn replacement,
-Leaf-Crowned Elder's free play of the revealed card and Sensation Gorger's
-wheel, Sky Hussar's tap of two creatures, Writ of Passage's power filter,
-Govern the Guildless' colour choice, Proclamation of Rebirth's graveyard
-target and Paladin of Prahv's damage watch. An engine seat's upkeep window
-opens only while it holds a usable forecast, so that upkeep can take a
-moment longer than another seat's.
+(its two other lines return the lands), Thought Lash's "Exile the top card of
+your library" (with its "When a player doesn't pay" trigger), Jötun Grunt's
+two cards from a single graveyard and the {S} snow pip (Glacial Plating, Cover
+of Winter: the engine has no snow mana) keep refusing; so does Retriever
+Phoenix's "if you cast it, learn" and its learn replacement, Leaf-Crowned
+Elder's free play of the revealed card and Sensation Gorger's wheel, Sky
+Hussar's tap of two creatures, Writ of Passage's power filter, Govern the
+Guildless' colour choice, Proclamation of Rebirth's graveyard target and
+Paladin of Prahv's damage watch. An engine seat whose deck holds a forecast
+card shows the same upkeep pause and pass line every turn, whether or not its
+hand can forecast, so the pause tells only what the deck contains (the
+release's follow-up; as this cluster landed, the window opened only while the
+hand held a usable forecast).
 
 The full suite passes 22,160 tests plus one expected failure across 1,150
 files. A fresh four-seat Practice game finishes in 464 seconds with zero

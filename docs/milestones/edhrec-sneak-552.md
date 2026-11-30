@@ -126,18 +126,19 @@ Giant (the Bears alone are refused), choose both modes and the Wurm fights
 AI's Giant; and they cast Open Communications from their graveyard by beam
 me up, return the Craw Wurm they pick, draw, and the spell is exiled.
 
-HULK SMASH!'s bite mode and the "<kind> card or <kind> card" searches are
-read beyond this family, the second kind added to the search vocabulary
-(Cave, Desert, Planet, Spacecraft, Town); a kind it does not know leaves
-the older reading. Two of the 5,000 most played stay served and now find
-what they print, where they found only a basic land before: Scampering
-Surveyor's "a basic land card or Cave card" and Starfield Shepherd's "a
-basic Plains card or a creature card with mana value 1 or less", the cap
-the creature's alone; so do Open the Gates, Dance of the Tumbleweeds and
-Prishe's Wanderings. Over all 432 cached cards that search a library, none
-reads less than before. New Generation's Technique, a sneak card outside
-the family list, is served too. An older test counted the table's
-inline choice overlays: there are twelve now, with teamwork's.
+HULK SMASH!'s bite mode and the "<kind> card or <kind> card" searches are read
+beyond this family, the second kind added to the search vocabulary (Cave,
+Desert, Planet, Spacecraft, Town); a kind it does not know leaves the older
+reading. Two of the 5,000 most played stay served and now find what they
+print, where they found only a basic land before: Scampering Surveyor's "a
+basic land card or Cave card" and Starfield Shepherd's "a basic Plains card or
+a creature card with mana value 1 or less", the cap the creature's alone; so
+does Open the Gates, and the searches of Dance of the Tumbleweeds and Prishe's
+Wanderings read so too, though both cards still refuse other lines. Over all
+432 cached cards that search a library, none reads less than before. New
+Generation's Technique, a sneak card outside the family list, is served too.
+An older test counted the table's inline choice overlays: there are twelve
+now, with teamwork's.
 
 Still refused: Ninja Teen's level 3 (creature cards in a graveyard given
 sneak and cast from there — a graveyard route in the declare blockers step
