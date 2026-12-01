@@ -10,7 +10,14 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.99.0 — Mutations and Dungeons** reads eight more families of
+Version **0.99.1 — Brew to Go** lets a Brew Night deck leave the app as
+text: **Finish…** now copies the list, or saves it as a .txt, laid out for a
+deck site (Moxfield, Archidekt — the commander under its own heading) or for
+a shop's paste box (Card Kingdom, TCGplayer — a quantity and a name a line,
+basic lands left out if you like) ([release
+notes](docs/milestones/brew-to-go-0991.md)).
+
+Version 0.99.0 — Mutations and Dungeons read eight more families of
 cards across the whole Commander pool. A creature cast for its **mutate**
 cost merges with one of yours into a single creature with every card's
 abilities (Gemrazer). The **dungeons** and **the initiative** are in: venture
@@ -594,9 +601,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.99.0 includes Brew Night and Rule 0, Commander rules clusters 109–558, the card menu, the
+Version 0.99.1 includes Brew Night and Rule 0, Commander rules clusters 109–558, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/mutations-and-dungeons-0990.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/brew-to-go-0991.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
@@ -834,6 +841,10 @@ room for making a deck rather than playing one.
 - **Finish…** for the guests' verdicts and a name, **Save to Deck Box**, or
   **Play it now — against us** to sit straight down to a game with tonight's
   guests in the other chairs.
+- **Take the list elsewhere** (in Finish…, 0.99.1): copy the deck or save it
+  as a .txt for a deck site (Moxfield, Archidekt: `Commander` and `Deck`
+  headings) or a shop (Card Kingdom, TCGplayer: a quantity and a name a
+  line, plain basics left out by default).
 
 It needs no model: in Practice Mode the guests answer from a script, in
 their own voices, and pick by the same tastes. With a model connected, one

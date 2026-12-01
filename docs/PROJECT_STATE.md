@@ -1,5 +1,37 @@
 # ChuckleMagic — Project State
 
+**Release 0.99.1 — Brew to Go (2026-12-01).** [The release
+notes](milestones/brew-to-go-0991.md): a point release asked for by the owner
+— a Brew Night deck can leave the app as text for Moxfield or Archidekt, or
+for Card Kingdom or TCGplayer, copied or saved as a .txt. The checkpoint below
+describes it. Validation: 22,416 passing tests plus one expected failure
+across 1,154 files. `scripts/drive-hangout.mjs` plays a whole night through
+the real app in Practice Mode against the live Scryfall and now copies both
+shapes off the finished hundred, and `scripts/drive-rule0.mjs` still plays its
+Rule 0 night, both with no console error; the packaged build opens the room,
+switches Rule 0 on, saves and resumes the night, and copies the list through
+its own clipboard. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. The engine is the 0.99.0 engine and the coverage
+reports are unchanged, card for card; `src/data/engine-support.json` differs
+from 0.99.0's only in its version. Publication status is in
+release/STATUS-0.99.1.md. Cluster work stays paused at 558.
+
+**Development checkpoint after 0.99.0: Brew Night lists to go (2026-12-01).**
+[The milestone](milestones/brew-to-go-0991.md): a Brew Night feature, not a
+rules cluster. The finish dialog has a panel, **Take the list elsewhere**,
+that copies the deck or saves it as a .txt in one of two shapes: for a deck
+site (Moxfield, Archidekt — the Arena layout, the command zone under a
+`Commander` heading and the rest under `Deck`, no `*CMDR*` tag) or for a
+shop's paste box (Card Kingdom, TCGplayer — a quantity and a name on every
+line, commanders first, plain basics left out by default; snow-covered basics
+stay). Both are cut from `deckText`'s own lines (`exportText(room, { format,
+basics })`, `exportFileName` in `deckRules.js`), so they cannot disagree with
+the Deck Box. `saveTextFile` hands a file over the way the profile export
+does; a copy or save that fails shows the text to take by hand.
+`scripts/drive-hangout.mjs` checks both shapes off a finished hundred in the
+real app, and the packaged smoke copies the deck-site list through Electron's
+own clipboard.
+
 **Release 0.99.0 — Mutations and Dungeons (2026-11-30).** [The release
 notes](milestones/mutations-and-dungeons-0990.md): clusters 551 (mutate), 552
 (sneak, web-slinging, beam me up and teamwork), 553 (empower, increment,
