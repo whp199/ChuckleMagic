@@ -58,7 +58,7 @@ import { COLOR_ORDER, ROLES } from './hangoutTypes';
 import { frontNameOf, isBasicLand, isLand, priceOf } from './cardCatalogue';
 import { roleOf } from './cardQuery';
 import { getOpponent } from './opponents';
-import { COMMANDER_MARK } from './decklist';
+import { COMMANDER_MARK, parseDecklistLine } from './decklist';
 import { canLeadDeck, commandPair, isBackground, pairRefusal } from '../engine/commanderPermission';
 import {
   DECK_SIZE, admitCard, backgroundOf, commanderOf, copyLimit, deckCardsOf, deckCount, identityOf,
@@ -552,6 +552,55 @@ export const deckText = (room) => {
     for (const [name, qty] of [...shelf].sort(byName)) lines.push(`${qty} ${name}`);
   }
   return lines.join('\n');
+};
+
+// 0.99.1 — TAKING THE LIST ELSEWHERE. `deckText` is the list this app reads
+// back, and its `*CMDR*` tag is a promise to this app's importer. A deck
+// site or a shop reads lists its own way, so the deck goes out in one of two
+// shapes, both made from the same lines `deckText` writes:
+//
+//   * 'moxfield' — the Arena layout deck sites take in (Moxfield, Archidekt,
+//     Arena itself): the command zone under a "Commander" header, the rest
+//     under "Deck". The header says who leads, so no line carries a tag.
+//     This app's own importer reads the header too.
+//   * 'shopping' — what a shop's paste box wants (Card Kingdom, TCGplayer):
+//     a quantity and a name on every line and nothing else, commanders
+//     first. `basics: false` leaves out the plain basic lands, which most
+//     players already own; snow-covered basics are bought, so they stay.
+export const EXPORT_FORMATS = Object.freeze(['moxfield', 'shopping']);
+
+const isPlainBasic = (card) => isBasicLand(card) && !/\bSnow\b/i.test(card?.typeLine || '');
+
+/**
+ * The deck as text for another site: `format` 'moxfield' (the default) or
+ * 'shopping' (see above). Empty for a room with no cards.
+ */
+export const exportText = (room, { format = 'moxfield', basics = true } = {}) => {
+  if (!EXPORT_FORMATS.includes(format)) throw new Error(`Unknown decklist format: ${format}`);
+  const zone = [commanderOf(room), backgroundOf(room)].filter(Boolean);
+  const leaders = zone.map(card => `1 ${calledOf(card)}`);
+  const dropped = new Set();
+  if (!basics) {
+    for (const seat of deckCardsOf(room)) {
+      if (seat.slot === 'main' && seat.card && isPlainBasic(seat.card)) dropped.add(calledOf(seat.card));
+    }
+  }
+  // The rest is `deckText`'s own lines past the command zone, tags and all
+  // stripped — so the two can never disagree about what is in the deck.
+  const rest = deckText(room).split('\n').filter(Boolean).slice(zone.length)
+    .filter(line => !dropped.has(parseDecklistLine(line)?.name));
+  if (format === 'shopping') return [...leaders, ...rest].join('\n');
+  const blocks = [];
+  if (leaders.length) blocks.push(['Commander', ...leaders].join('\n'));
+  if (rest.length) blocks.push(['Deck', ...rest].join('\n'));
+  return blocks.join('\n\n');
+};
+
+/** A file name for the exported list: the deck's name, made safe for any disk. */
+export const exportFileName = (room, format = 'moxfield') => {
+  const base = deckNameOf(room).normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'brew-night-deck';
+  return `${base}${format === 'shopping' ? '-shopping-list' : ''}.txt`;
 };
 
 /** What the deck is called: its own name, else the brief's title, else its commander's name. */

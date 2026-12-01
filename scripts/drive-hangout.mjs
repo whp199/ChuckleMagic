@@ -589,6 +589,33 @@ try {
   await shot('finish-named-and-saved');
   pass(`the finish dialog: ${verdicts} of 3 verdicts in, ${offered} name${offered === 1 ? '' : 's'} on offer, one taken, the deck saved.`);
 
+  // ── 13b. Taking the list elsewhere (0.99.1) ──
+  // The clipboard is caught on its way out, so what was copied can be read back.
+  where = 'exporting the list';
+  await cdp.evaluate(`window.__copied = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text) => { window.__copied.push(text); return Promise.resolve(); } } });
+    return true;`);
+  assert.equal(await attr('[data-cm-brew-export-format="moxfield"]', 'aria-pressed'), 'true', 'the deck-site list is the one on offer first');
+  await click('[data-cm-brew-export-copy]', 'Copy the list');
+  await cdp.until(`return window.__copied.length === 1;`, 5000, 'the deck-site list to be copied', { every: 100 });
+  const forSite = await cdp.evaluate(`return window.__copied[0];`);
+  const siteLines = forSite.split('\n');
+  assert.equal(siteLines[0], 'Commander', 'the deck-site list opens with the command zone');
+  assert.ok(siteLines.includes('Deck'), 'the deck-site list heads the rest Deck');
+  assert.ok(!forSite.includes('*CMDR*'), 'the header names the commander, so no line is tagged');
+  const siteCards = siteLines.map(line => /^(\d+) \S/.exec(line)).filter(Boolean).reduce((n, m) => n + Number(m[1]), 0);
+  assert.equal(siteCards, 100, 'the deck-site list holds the hundred');
+  await cdp.until(`return /Copied/.test(document.querySelector('[data-cm-brew-export] [role="status"]')?.textContent || '');`, 3000, 'the copy to be confirmed', { every: 100 });
+  await click('[data-cm-brew-export-format="shopping"]', 'the shop list');
+  await waitFor('[data-cm-brew-export-basics]', 3000, 'the basic-lands switch');
+  await click('[data-cm-brew-export-copy]', 'Copy the list');
+  await cdp.until(`return window.__copied.length === 2;`, 5000, 'the shop list to be copied', { every: 100 });
+  const forShop = await cdp.evaluate(`return window.__copied[1];`);
+  for (const line of forShop.split('\n')) assert.match(line, /^\d+ [^*[\]()]+$/, `a shop line is a quantity and a name: ${line}`);
+  for (const basic of ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest']) assert.ok(!forShop.split('\n').some(line => line.endsWith(` ${basic}`)), `the shop list leaves out ${basic}`);
+  await shot('finish-export-shopping');
+  pass(`the list taken elsewhere: ${siteLines.length} lines for a deck site (Commander / Deck, 100 cards), ${forShop.split('\n').length} for a shop (no basics, no tags).`);
+
   // ── 14. Play it now ──
   where = 'play it now';
   await click('[data-cm-brew-play]', 'Play it now — against us');

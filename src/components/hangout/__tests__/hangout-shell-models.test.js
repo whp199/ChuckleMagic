@@ -22,7 +22,7 @@ import {
 } from '../lobbyModel';
 import {
   BRIEF_FAMILIES, RULE_ZERO_LINE, chipView, copyText, dealCards, editorOf, exceptionsOf, ghostRules, lockedBut, probeLine, redealLine, ruleMenu,
-  ruleSource, ruleWith, ruleZeroView, seatWord, themeChoices, themeRule, tribeRule
+  ruleSource, ruleWith, ruleZeroView, saveTextFile, seatWord, themeChoices, themeRule, tribeRule
 } from '../briefModel';
 import { chipsOf, ruleZeroOf } from '../useHangoutRoom';
 import { BRIEF_PARTS, CONSTRAINT_KINDS, dealBrief, normalizeConstraint } from '../../../services/hangoutConstraints';
@@ -534,6 +534,26 @@ describe('Rule 0 in the header', () => {
     // No navigator in a node test: the default reaches for nothing and says so.
     expect(await copyText('the ask')).toBe(false);
     expect(await copyText('', { writeText: () => Promise.resolve() })).toBe(false);
+  });
+
+  it('hands a list over as a file through a clicked link, and fails soft with no page to do it on (0.99.1)', async () => {
+    const made = [];
+    const revoked = [];
+    const doc = { createElement: (tag) => { const link = { tag, click() { made.push({ ...this }); } }; return link; } };
+    const urls = { createObjectURL: (blob) => { made.push(blob); return 'blob:list'; }, revokeObjectURL: (url) => revoked.push(url) };
+    expect(saveTextFile('Rats.txt', '1 Sol Ring', doc, urls)).toBe(true);
+    const [blob, link] = made;
+    expect(await blob.text()).toBe('1 Sol Ring\n');
+    expect(blob.type).toMatch(/^text\/plain/);
+    expect(link).toMatchObject({ tag: 'a', href: 'blob:list', download: 'Rats.txt' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(revoked).toEqual(['blob:list']);
+    expect(saveTextFile('Rats.txt', '', doc, urls)).toBe(false);
+    expect(saveTextFile('', '1 Sol Ring', doc, urls)).toBe(false);
+    expect(saveTextFile('Rats.txt', '1 Sol Ring', null, urls)).toBe(false);
+    expect(saveTextFile('Rats.txt', '1 Sol Ring', { createElement: () => { throw new Error('no'); } }, urls)).toBe(false);
+    // No document in a node test: the default reaches for nothing and says so.
+    expect(saveTextFile('Rats.txt', '1 Sol Ring')).toBe(false);
   });
 });
 

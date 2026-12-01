@@ -107,6 +107,12 @@
 .cm-brew-finish__ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .cm-brew-finish__ask-text { width: 100%; margin: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--brew-line); background: var(--brew-raised); color: var(--text-soft); font-size: 0.68rem; line-height: 1.45; white-space: pre-wrap; user-select: all; }
 
+/* Taking the list elsewhere (0.99.1): where it is going, then the two ways to take it. */
+.cm-brew-finish__export { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--brew-line); background: var(--brew-sunk); }
+.cm-brew-finish__export-to { display: flex; flex-wrap: wrap; gap: 6px; }
+.cm-brew-finish__export-basics { display: inline-flex; align-items: center; gap: 6px; font-size: 0.72rem; color: var(--text-soft); cursor: pointer; }
+.cm-brew-finish__export-basics input { accent-color: var(--brew-accent); }
+
 .cm-brew-finish__issues { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--brew-line-strong); background: var(--brew-sunk); }
 .cm-brew-finish__issues[data-tone="bad"] { border-color: var(--brew-bad); }
 .cm-brew-finish__issues[data-tone="unverified"] { border-style: dashed; }

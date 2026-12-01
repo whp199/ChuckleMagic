@@ -318,6 +318,28 @@ export const copyText = (text, clipboard = globalThis.navigator?.clipboard) => {
   }
 };
 
+/**
+ * Text handed over as a file (0.99.1), the way the app already hands over a
+ * profile: a link to a blob, clicked. Electron asks where to keep it; a
+ * browser drops it in Downloads. True when the hand-over was made, false
+ * when there is nothing to save or no page to do it on — never a throw.
+ * `doc` and `urls` are handed in by a test; the app passes nothing.
+ */
+export const saveTextFile = (name, text, doc = globalThis.document, urls = globalThis.URL) => {
+  if (typeof text !== 'string' || !text || !name || typeof doc?.createElement !== 'function' || typeof urls?.createObjectURL !== 'function') return false;
+  try {
+    const url = urls.createObjectURL(new Blob([`${text}\n`], { type: 'text/plain;charset=utf-8' }));
+    const link = doc.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => urls.revokeObjectURL?.(url), 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 // ─── Whether it can be built ────────────────────────────────────────────────
 
 /**

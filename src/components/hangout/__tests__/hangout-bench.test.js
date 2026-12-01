@@ -822,3 +822,38 @@ describe('what the finish dialog says of a Rule 0 deck', () => {
     expect(dialog).toContain('Copied — paste it to your table.');
   });
 });
+
+// ─── Taking the list elsewhere (0.99.1) ─────────────────────────────────────
+
+describe('the finish dialog hands the list over for a deck site or a shop', () => {
+  it('offers the list for Moxfield by default, to copy or save, for a finished deck', async () => {
+    const { table } = await fullDeck();
+    const html = draw(Finish, { table, open: true });
+    expect(html).toContain('data-cm-brew-export=""');
+    expect(html).toContain('Take the list elsewhere');
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*data-cm-brew-export-format="moxfield"/);
+    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*data-cm-brew-export-format="shopping"/);
+    expect(html).toContain('data-cm-brew-export-copy=""');
+    expect(html).toContain('data-cm-brew-export-save=""');
+    expect(html).toContain('For a deck site — the commander under its own header.');
+    // The basics switch is the shop's, and the shop is not chosen yet.
+    expect(html).not.toContain('data-cm-brew-export-basics');
+    // Nothing on this deck is Rule 0, and the export does not say it is.
+    expect(html).not.toContain('Rule 0');
+  });
+
+  it('is there for an unfinished deck too, and not for an empty one', async () => {
+    const { table } = await midDeck();
+    expect(draw(Finish, { table, open: true })).toContain('data-cm-brew-export=""');
+    const { table: empty } = tableFor();
+    expect(draw(Finish, { table: empty, open: true })).not.toContain('data-cm-brew-export');
+  });
+
+  it('copies through the clipboard helper and saves through the file helper, showing the text when either cannot', () => {
+    const dialog = source('FinishDialog.jsx');
+    expect(dialog).toContain('copyText(text).then(ok => setDone({ text, how: \'copy\', ok }))');
+    expect(dialog).toContain('saveTextFile(exportFileName(room, format), text)');
+    expect(dialog).toContain('{said && !said.ok ? <pre className="cm-brew-finish__ask-text">{text}</pre> : null}');
+    expect(dialog).toContain('exportText(room, { format, basics: !(shopping && skipBasics) })');
+  });
+});

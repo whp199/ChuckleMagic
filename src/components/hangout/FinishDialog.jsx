@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, CircleHelp, Copy, Handshake, Save, Swords, X } from 'lucide-react';
+import { Check, CircleHelp, Copy, Download, Handshake, Save, Swords, X } from 'lucide-react';
 import OpponentPortrait from '../OpponentPortrait';
 import { HoverPreviewContext } from '../hoverPreview';
 import CardFace from './CardFace';
 import GuestDot from './GuestDot';
 import { DECK_SIZE, backgroundOf, commanderOf } from '../../services/hangoutConstraints';
-import { deckNameOf } from '../../services/deckRules';
-import { copyText, ruleZeroView, seatWord } from './briefModel';
+import { deckNameOf, exportFileName, exportText } from '../../services/deckRules';
+import { copyText, ruleZeroView, saveTextFile, seatWord } from './briefModel';
 import {
   companyLine, countLine, freshLine, issuesByWeight, lightsOf, nameOffersOf, priceLine, saveBlock, verdictsOf
 } from './deckBenchModel';
@@ -118,6 +118,70 @@ function RuleZeroVerdict({ brew, legal }) {
   );
 }
 
+// Taking the list elsewhere (0.99.1): the deck as a deck site reads it, or
+// as a shop's paste box wants it — copied, or saved as a .txt. It is there
+// for a deck that is not finished or not legal too: a list to keep working on
+// somewhere else, or to price up, is still a list. A copy that could not reach
+// a clipboard shows the text instead, as the Rule 0 ask does.
+const EXPORTS = Object.freeze([
+  { format: 'moxfield', label: 'Moxfield · Archidekt', note: 'For a deck site — the commander under its own header.' },
+  { format: 'shopping', label: 'Card Kingdom · TCGplayer', note: 'For a shop’s paste box — a quantity and a name on every line.' }
+]);
+
+function ExportList({ room }) {
+  const [format, setFormat] = useState('moxfield');
+  const [skipBasics, setSkipBasics] = useState(true);
+  const [done, setDone] = useState(null);   // { text, how, ok } — what the last copy or save came to, for the text as it was then
+  const shopping = format === 'shopping';
+  const text = exportText(room, { format, basics: !(shopping && skipBasics) });
+  if (!text) return null;
+  const said = done && done.text === text ? done : null;
+  const chosen = EXPORTS.find(one => one.format === format);
+  const copy = () => copyText(text).then(ok => setDone({ text, how: 'copy', ok }));
+  const save = () => setDone({ text, how: 'save', ok: saveTextFile(exportFileName(room, format), text) });
+  const status = !said
+    ? chosen.note
+    : said.how === 'copy'
+      ? (said.ok ? 'Copied — paste it into the import box.' : 'Could not reach the clipboard — here it is to copy by hand:')
+      : (said.ok ? `Handed over to be saved as ${exportFileName(room, format)}.` : 'Could not hand over a file here — here it is to copy by hand:');
+
+  return (
+    <div className="cm-brew-finish__export" data-cm-brew-export="">
+      <h4 className="cm-brew-eyebrow">Take the list elsewhere</h4>
+      <div className="cm-brew-finish__export-to" role="group" aria-label="Where the list is going">
+        {EXPORTS.map(one => (
+          <button
+            key={one.format}
+            type="button"
+            className="cm-brew-chip"
+            aria-pressed={format === one.format}
+            data-cm-brew-export-format={one.format}
+            onClick={() => setFormat(one.format)}
+          >
+            {one.label}
+          </button>
+        ))}
+      </div>
+      {shopping ? (
+        <label className="cm-brew-finish__export-basics">
+          <input type="checkbox" checked={skipBasics} onChange={(e) => setSkipBasics(e.target.checked)} data-cm-brew-export-basics="" />
+          Leave out basic lands
+        </label>
+      ) : null}
+      <div className="cm-brew-finish__ask">
+        <button type="button" className="cm-brew-btn cm-brew-btn--small" data-cm-brew-export-copy="" onClick={copy}>
+          {said?.how === 'copy' && said.ok ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}Copy the list
+        </button>
+        <button type="button" className="cm-brew-btn cm-brew-btn--small cm-brew-btn--ghost" data-cm-brew-export-save="" onClick={save}>
+          {said?.how === 'save' && said.ok ? <Check size={12} aria-hidden="true" /> : <Download size={12} aria-hidden="true" />}Save as .txt
+        </button>
+        <span className="cm-brew-finish__small" role="status">{status}</span>
+        {said && !said.ok ? <pre className="cm-brew-finish__ask-text">{text}</pre> : null}
+      </div>
+    </div>
+  );
+}
+
 function Summary({ brew }) {
   const { room, stats, legality } = brew;
   const commander = commanderOf(room);
@@ -214,6 +278,8 @@ function Summary({ brew }) {
           <ul>{unverified.map(issue => <li key={issue.text}>{issue.text}{issue.fix ? <span> {issue.fix}</span> : null}</li>)}</ul>
         </div>
       ) : null}
+
+      <ExportList room={room} />
     </section>
   );
 }

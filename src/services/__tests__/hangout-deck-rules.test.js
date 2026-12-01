@@ -29,7 +29,7 @@ import { readFileSync } from 'node:fs';
 import {
   BIG_PULL_USD, DEEP_CUT_RANK, FRESH_RANK, SKELETON, STAPLE_RANK,
   autoFill, backgroundOf, balanceBasics, commanderOf, copyLimit, deckBlurb, deckCount, deckLegality, deckNameOf,
-  deckStats, deckText, handoffKeys, landTarget, largestGap, pullValue, ruleZeroAsk, skeletonFor
+  deckStats, deckText, exportFileName, exportText, handoffKeys, landTarget, largestGap, pullValue, ruleZeroAsk, skeletonFor
 } from '../deckRules';
 import * as gate from '../hangoutConstraints';
 import { admitCard, spendOf } from '../hangoutConstraints';
@@ -1216,5 +1216,69 @@ describe('deckBlurb — Rule 0 cards are counted on the Deck Box line', () => {
     expect(deckBlurb(byLeave({ commander: MEREN, main: [LOTUS, [SWAMP, 98]] }))).toMatch(/ · 1 Rule 0 card$/);
     expect(deckBlurb(byLeave({ commander: MEREN, main: [[SWAMP, 99]] }))).not.toMatch(/Rule 0/);
     expect(deckBlurb(roomOf(tashaDeck()))).not.toMatch(/Rule 0/);
+  });
+});
+
+describe('exportText — the deck for a deck site or a shop (0.99.1)', () => {
+  const pair = () => roomOf({
+    commander: WILSON, background: AGENT,
+    main: [[FOREST, 5], SOL_RING, card('Command Tower'), [RAT_COLONY, 3], card('Fell the Profane'), [card('Snow-Covered Swamp'), 1, 'land']]
+  });
+
+  it('lays a deck site\'s list out as Arena does: the command zone under Commander, the rest under Deck', () => {
+    expect(exportText(pair())).toBe([
+      'Commander',
+      '1 Wilson, Refined Grizzly',
+      '1 Agent of the Iron Throne',
+      '',
+      'Deck',
+      '1 Fell the Profane',
+      '3 Rat Colony',
+      '1 Sol Ring',
+      '1 Command Tower',
+      '5 Forest',
+      '1 Snow-Covered Swamp'
+    ].join('\n'));
+    expect(exportText(pair(), { format: 'moxfield' })).toBe(exportText(pair()));
+  });
+
+  it('names a Rule 0 commander by the header, not the tag, and this app reads the header back', () => {
+    const text = exportText(byLeave(tashaDeck()));
+    expect(text).not.toContain('*');
+    expect(text.split('\n').slice(0, 4)).toEqual(['Commander', '1 Tasha, Unholy Archmage', '', 'Deck']);
+    expect(declaredCommanders(text)).toEqual(['Tasha, Unholy Archmage']);
+    expect(parseDecklist(text)).toHaveLength(100);
+  });
+
+  it('gives a shop nothing but a quantity and a name on every line, commanders first', () => {
+    const text = exportText(byLeave(tashaDeck()), { format: 'shopping' });
+    expect(text.split('\n').slice(0, 3)).toEqual(['1 Tasha, Unholy Archmage', '1 Black Lotus', '1 Sol Ring']);
+    for (const line of exportText(hundred(), { format: 'shopping' }).split('\n')) {
+      expect(line).toMatch(/^\d+ [^*[\]()]+$/);
+      expect(line).not.toMatch(/^(Commander|Deck)$/);
+    }
+    expect(parseDecklist(exportText(hundred(), { format: 'shopping' }))).toHaveLength(100);
+  });
+
+  it('leaves out the plain basics when asked, and keeps the snow-covered ones a player has to buy', () => {
+    const lines = exportText(pair(), { format: 'shopping', basics: false }).split('\n');
+    expect(lines).not.toContain('5 Forest');
+    expect(lines).toContain('1 Snow-Covered Swamp');
+    expect(lines).toContain('1 Command Tower');
+    expect(exportText(pair(), { basics: false })).not.toContain('Forest');
+  });
+
+  it('writes what there is of a deck with no commander, nothing for no deck, and refuses a format it does not know', () => {
+    expect(exportText(roomOf({ main: [SOL_RING] }))).toBe('Deck\n1 Sol Ring');
+    expect(exportText(roomOf({ commander: MEREN }))).toBe('Commander\n1 Meren of Clan Nel Toth');
+    expect(exportText(roomOf())).toBe('');
+    expect(exportText(undefined, { format: 'shopping' })).toBe('');
+    expect(() => exportText(pair(), { format: 'mtgo' })).toThrow(/mtgo/);
+  });
+
+  it('names the file after the deck, safe for any disk', () => {
+    expect(exportFileName(roomOf({ commander: MEREN, main: [SOL_RING], name: 'Lórien: Rats & Elves?' }))).toBe('Lorien-Rats-Elves.txt');
+    expect(exportFileName(roomOf({ commander: MEREN }), 'shopping')).toBe('Meren-of-Clan-Nel-Toth-shopping-list.txt');
+    expect(exportFileName(roomOf({ name: '???' }))).toBe('brew-night-deck.txt');
   });
 });
