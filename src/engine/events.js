@@ -51,6 +51,9 @@ import { monarchTriggerFor, insertMonarchTrigger, combatMonarchTriggerFor } from
 import { initiativeTriggerFor } from './initiative';
 import { reboundTriggersFor } from './rebound';
 import { paradigmTriggersFor } from './paradigm';
+import { hauntCreatureDeathTriggers, hauntLinkedTriggersForDeparture, hasHaunt } from './haunt';
+import { recoverTriggersForDeath } from './recover';
+import { epicTriggersFor } from './epic';
 import {suspendTriggersFor,suspendGraveyardObserver} from './suspend';
 import {madnessTriggersFor} from './madness';
 import {earthbendTriggersFor} from './earthbendReturn';
@@ -167,6 +170,8 @@ const hasSelfTrigger = (card, verb) => {
     .replace(/\bannihilator\s+(\d+)\s*\([^)]*\)/gi,'Annihilator $1')
     // EDHREC cluster 471 — myriad's "(Whenever this creature attacks, …)" is myriadTriggersFor's.
     .replace(/\bmyriad\s*\([^)]*\)/gi,'Myriad')
+    // EDHREC cluster 561 — haunt's "(When this creature dies, …)" is hauntCreatureDeathTriggers's.
+    .replace(/\bhaunt\s*\([^)]*\)/gi,'Haunt')
     .replace(/"[^"]*"|“[^”]*”/g,'');
   const fullName = escapeRe(String(card.name||'').split(' // ')[0]);
   const shortName = escapeRe((card.name || '').split(' // ')[0].split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
@@ -489,6 +494,20 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     const res=emitEvent(updated,{type:'sacrificed',controller,subject:card},{...eventCtx,forceStackTriggers:true});
     updated=res.state;fired.push(...res.fired);stacked.push(...res.stacked);
   }
+  let hauntOrRecoverItems = false;
+  if (!leftGame) {
+    const linked = hauntLinkedTriggersForDeparture(updated, card, controller, toGraveyard, generateInstanceId);
+    updated = linked.state;
+    if (linked.items.length) {
+      hauntOrRecoverItems = true;
+      updated = afterStackPush({
+        ...updated,
+        stack: [...(updated.stack || []), ...linked.items],
+        logHistory: [...(updated.logHistory || []), ...linked.items.map(i => `[Haunt] "${i.card.originalCard.name}" triggers as "${card.name}" dies.`)]
+      });
+      stacked.push(...linked.items.map(i => i.card.name));
+    }
+  }
   if (toGraveyard && !leftGame) {
     const owner=ownerOf(card,controller),key=zoneKey(owner,'Graveyard');
     const before={...updated};
@@ -496,6 +515,23 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     before[key]=(updated[key]||[]).filter(c=>c.instanceId!==card.instanceId);
     updated=observeGraveyardArrivals(before,updated);
     updated=stackGraveyardPile(updated,card,controller,ctx,generateInstanceId);
+    const hauntItems = hauntCreatureDeathTriggers(updated, card, controller, ctx.beforeBattlefieldState || state, generateInstanceId);
+    const recoverRes = recoverTriggersForDeath(updated, card, controller, ctx.beforeBattlefieldState || state, generateInstanceId);
+    updated = recoverRes.state;
+    const extraDeath = [...hauntItems, ...recoverRes.items];
+    if (extraDeath.length) {
+      hauntOrRecoverItems = true;
+      updated = afterStackPush({
+        ...updated,
+        stack: [...(updated.stack || []), ...extraDeath],
+        logHistory: [
+          ...(updated.logHistory || []),
+          ...hauntItems.map(() => `[Trigger] "${card.name}" Haunt goes on the Stack.`),
+          ...recoverRes.items.map(i => `[Recover] "${i.card.originalCard.name}" triggers from ${labelFor(i.controller)}'s graveyard.`)
+        ]
+      });
+      stacked.push(...extraDeath.map(i => i.card.name));
+    }
     const res = emitEvent(updated, { type: 'dies', controller, subject: card, payload:departurePayload }, eventCtx);
     updated = res.state;
     fired.push(...(res.fired || []));
@@ -519,7 +555,9 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   }, eventCtx);
   // Returns emitEvent's own shape so a caller that toasts what fired keeps
   // working — dropping `fired` here silently loses every death-trigger toast.
-  return { state: sacrificed?orderSimultaneousTriggers(res.state,previousStack):res.state, fired: [...fired, ...(res.fired || [])], stacked: [...stacked, ...(res.stacked || [])] };
+  let ordered = (sacrificed || hauntOrRecoverItems) ? orderSimultaneousTriggers(res.state, previousStack) : res.state;
+  if (hauntOrRecoverItems && !eventCtx.deferTriggerAnnouncement) ordered = announceZoneTargets(ordered);
+  return { state: ordered, fired: [...fired, ...(res.fired || [])], stacked: [...stacked, ...(res.stacked || [])] };
 };
 
 // EDHREC cluster 523 — "Whenever this Equipment becomes unattached from a
@@ -2645,6 +2683,7 @@ export const triggerReachable = (card, ability) => {
   // to answer, which a static reachability question does not have, so they stay
   // permissive — under-claiming reachability would be the same lie inverted.
   const events = triggerEventsOf(ability?.trigger || '');
+  if (events.includes('hauntedDies') && hasHaunt(card)) return true;
   const selects = (ev) => {
     const entry = EVENT_CATALOG[ev];
     if (!entry) return false;
@@ -3047,7 +3086,9 @@ const emitEventCore = (state, event, ctx = {}) => {
   const rebound = reboundTriggersFor(state, event, generateInstanceId);
   // EDHREC cluster 553 — paradigm's copy at the precombat main phase (engine/paradigm.js).
   const paradigm = paradigmTriggersFor(rebound.state, event, generateInstanceId);
-  const suspend=suspendTriggersFor(paradigm.state,event,generateInstanceId);
+  // EDHREC cluster 561 — epic's upkeep copy (engine/epic.js).
+  const epic = epicTriggersFor(paradigm.state, event, generateInstanceId);
+  const suspend=suspendTriggersFor(epic.state,event,generateInstanceId);
   const payments=upkeepPaymentTriggersFor(suspend.state,event,generateInstanceId);
   const draws = upkeepDrawTriggersFor(payments.state, event, generateInstanceId);
   const departures = departureTriggersFor(draws.state, event, generateInstanceId);
@@ -3128,7 +3169,7 @@ const emitEventCore = (state, event, ctx = {}) => {
     buildStackItem({ ...EVENT_CATALOG.becomesBlocked, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
   const grantedPoisonous = grantedPoisonousTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.combatDamageToPlayer, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
-  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...grantedProvoke,...grantedRampage,...grantedPoisonous,...myriad,...deathReturnGrants,...deathLosses,...combatHitPrepares,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...paradigm.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...grantedProvoke,...grantedRampage,...grantedPoisonous,...myriad,...deathReturnGrants,...deathLosses,...combatHitPrepares,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...paradigm.items,...epic.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

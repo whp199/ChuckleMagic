@@ -39,6 +39,8 @@ import {bloodthirstCounters} from './bloodthirst';
 import {bolsterCandidates,bestBolsterTarget} from './bolster';
 import {JACE_TOKEN,empowerCandidates,bestEmpowerTarget} from './empower';
 import {hasParadigm,exileForParadigm} from './paradigm';
+import { hasHaunt, makeHauntExileTrigger } from './haunt';
+import { hasEpic, recordEpicSpell } from './epic';
 import './lookResolution';
 import './libraryDigResolution';
 import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digRequest,validDigSpec} from './libraryDig';
@@ -9183,6 +9185,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   }
   // Standard fallback: a resolving spell the mutations didn't move goes to
   // the battlefield (permanents) or its controller's graveyard
+  let hauntTriggered = false;
   if (resolvingCard && (resolvingCard.isTrigger || resolvingCard.isAbility)) {
     logs.push(`[Ability/Trigger] "${resolvingCard.name}" resolves and is removed from the Stack.`);
   } else if (resolvingCard && resolvingCard.isCopy && !movedCardIds.has(resolvingCard.instanceId)) {
@@ -9235,6 +9238,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       updated = { ...updated, logHistory: [] };
     } else {
       logs.push(`The copy of "${resolvingCard.name}" resolves and ceases to exist.`);
+      if (!ctx.fizzled && !isPermanentCard(resolvingCard) && hasEpic(resolvingCard)) {
+        updated = recordEpicSpell({ ...updated, logHistory: logs.splice(0, logs.length) }, restoreCastFace(resolvingCard), controller, generateInstanceId,
+          { targetCardId: ctx.targetCardId ?? ctx.targetId, targetEnteredAt: ctx.targetEnteredAt });
+        logs.push(...(updated.logHistory || []));
+        updated = { ...updated, logHistory: [] };
+      }
     }
   } else if (resolvingCard && !movedCardIds.has(resolvingCard.instanceId) && !ctx.deferSpellDisposal) {
     // EDHREC cluster 258 — awaken: "also put N +1/+1 counters on target land
@@ -9265,6 +9274,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
     // departure's own exiles fire none.
     const owner = ownerOf(resolvingCard, controller);
     const caster = asSeat(controller, 'player');
+    if (!ctx.fizzled && !isPermanentCard(resolvingCard) && hasEpic(resolvingCard)) {
+      updated = recordEpicSpell({ ...updated, logHistory: logs.splice(0, logs.length) }, restoreCastFace(resolvingCard), caster, generateInstanceId,
+        { targetCardId: ctx.targetCardId ?? ctx.targetId, targetEnteredAt: ctx.targetEnteredAt });
+      logs.push(...(updated.logHistory || []));
+      updated = { ...updated, logHistory: [] };
+    }
     // EDHREC cluster 259 — cipher (engine/cipher.js): the card may be exiled
     // encoded on a creature its controller controls instead.
     const cipherStatics = printedCipher(resolvingCard) && !ctx.fizzled && !isPermanentCard(resolvingCard) &&
@@ -9375,8 +9390,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       logs.push(`[Buyback] "${resolvingCard.name}" resolves and returns to its owner's hand.`);
     } else {
       const graveKey = zoneKey(ownerOf(resolvingCard, controller), 'Graveyard');
-      updated[graveKey] = [...(updated[graveKey] || []), restoreCastFace(resolvingCard)];
+      const filed = restoreCastFace(resolvingCard);
+      updated[graveKey] = [...(updated[graveKey] || []), filed];
       logs.push(`"${resolvingCard.name}" resolves and moves to Graveyard.`);
+      if (!ctx.fizzled && !isPermanentCard(resolvingCard) && hasHaunt(filed) && !isEliminated(updated, owner) && !isEliminated(updated, caster)) {
+        updated.stack = [...(updated.stack || []), makeHauntExileTrigger(filed, caster, generateInstanceId)];
+        hauntTriggered = true;
+        logs.push(`[Haunt] "${filed.name}" is put into ${labelFor(owner)}'s graveyard — Haunt triggers.`);
+      }
     }
   }
 
@@ -9422,7 +9443,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   // triggers its batch caused.
   const reflexive=mutations.some(m=>m.type==='STACK_REFLEXIVE');
   const final=ctx.simultaneousDamage||sacrificed||copied||reflexive?orderSimultaneousTriggers(tapped,state.stack):tapped;
-  return (copied||sacrificed||reflexive||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
+  return (copied||sacrificed||reflexive||hauntTriggered||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
 };
 
 // EDHREC cluster 267 — the returns of "until ~ leaves the battlefield".

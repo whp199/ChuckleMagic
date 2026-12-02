@@ -7,6 +7,8 @@ import {expectedChangeTargetRequest} from '../engine/changeTarget';
 import {expectedSpellExchangeRequest} from '../engine/spellExchange';
 import { expectedEachOpponentTapGoadRequest, expectedSpliceColorChoiceRequest } from '../engine/splice';
 import {expectedKinshipRequest} from '../engine/kinship';
+import {expectedRecoverRequest} from '../engine/recover';
+import {expectedEpicTargetRequest} from '../engine/epic';
 import {expectedCumulativeUpkeepRequest} from '../engine/upkeepPayments';
 import {cumulativeActionMode} from '../engine/cumulativeUpkeep';
 import {entryChoiceOptions} from '../engine/riot';
@@ -560,6 +562,15 @@ const knownRequest = (state, key, request) => {
       const expected=request.resumeKey==='kinship'?expectedKinshipRequest(state,item)
         :request.resumeKey==='provoke'?expectedProvokeRequest(state,item)
         :expectedCumulativeUpkeepRequest(state,item,request.resumeKey,request.payload?.picks);
+      return human(request.controller)&&item?.controller===request.controller&&!!expected&&
+        Object.keys(request).length===Object.keys(expected).length&&
+        Object.keys(expected).every(key=>JSON.stringify(request[key])===JSON.stringify(expected[key]));
+    }
+    // EDHREC cluster 561 — recover's payment offer & epic copy's target choice,
+    // rebuilt from the stack item and board.
+    if(['recover','epicCopyTarget'].includes(request.resumeKey)){
+      const item=stackItem(request.payload?.itemId);
+      const expected=request.resumeKey==='recover'?expectedRecoverRequest(state,item):expectedEpicTargetRequest(state,item);
       return human(request.controller)&&item?.controller===request.controller&&!!expected&&
         Object.keys(request).length===Object.keys(expected).length&&
         Object.keys(expected).every(key=>JSON.stringify(request[key])===JSON.stringify(expected[key]));

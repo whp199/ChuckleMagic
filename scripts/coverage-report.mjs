@@ -793,6 +793,9 @@ const classifyAs = (card, engine) => {
     if (engine.abilities.soleApexShape?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
+    if (impulse.length === 1 && impulse[0].effects?.length === 1 && impulse[0].effects[0].kind === 'undyingFlamesDamage') {
+      return { bucket: 'spellExecutes', executable: true };
+    }
   }
 
   // --- modal ABILITIES (0.6.2 G4) ------------------------------------------
@@ -1773,6 +1776,10 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     // EDHREC cluster 553 — paradigm: the spell exiled as it resolves, and the
     // copy its controller may cast at each precombat main phase.
     if (/^paradigm\.?$/i.test((a.raw || '').trim()) && engine.paradigm?.hasParadigm(card)) return { text, served: true, by: 'paradigm' };
+    // EDHREC cluster 561 — haunt, recover, epic (engine/haunt.js, engine/recover.js, engine/epic.js).
+    if (/^haunt\b/i.test((a.raw || '').trim()) && engine.haunt?.hasHaunt(card)) return { text, served: true, by: 'haunt' };
+    if (/^recover\s*[—-]/i.test((a.raw || '').trim()) && engine.recover?.hasRecover(card)) return { text, served: true, by: 'recover' };
+    if (/^epic\b/i.test((a.raw || '').trim()) && engine.epic?.hasEpic(card)) return { text, served: true, by: 'epic' };
     if (isSpellCard(card) && a.kind === 'spell') {
       const compiled = A.compiledSpellEffects(card);
       if (compiled.length === 1 && (A.soleImpulseExile?.(compiled[0]) || A.soleSelfImpulse?.(compiled[0]))) {
@@ -1793,6 +1800,8 @@ const classifyFaceAbilitiesAs = (card, engine) => {
       if (A.graveyardVariableSpec?.(card)) return { text, served: true, by: 'decision' };
       // EDHREC cluster 549 — the opponent's choice from their graveyard (Visions of Dread).
       if (A.soleGraveyardGift?.(compiled)) return { text, served: true, by: 'decision' };
+      // EDHREC cluster 561 — Undying Flames' exile-and-damage body (engine/epic.js).
+      if (compiled.length === 1 && compiled[0].kind === 'undyingFlamesDamage') return { text, served: true, by: 'epic' };
     }
     if ((a.effects || []).some(e => e.kind === 'unparsed')) return { text, served: false, by: null };
     // AUDIT FIX 3 — a compiled trigger with NO event behind it can never fire,

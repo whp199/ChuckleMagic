@@ -405,6 +405,10 @@ export const loadEngine = async () => {
     rebound: await server.ssrLoadModule('/src/engine/rebound.js'),
     // EDHREC cluster 553 — paradigm's exile and copy (engine/paradigm.js).
     paradigm: await server.ssrLoadModule('/src/engine/paradigm.js'),
+    // EDHREC cluster 561 — haunt (engine/haunt.js), recover (engine/recover.js), epic (engine/epic.js).
+    haunt: await server.ssrLoadModule('/src/engine/haunt.js'),
+    recover: await server.ssrLoadModule('/src/engine/recover.js'),
+    epic: await server.ssrLoadModule('/src/engine/epic.js'),
     auras: await server.ssrLoadModule('/src/engine/auras.js'),
     equipment: await server.ssrLoadModule('/src/engine/equipment.js'),
     // 0.7.0 P1 — seedEnterCounters runs an "enters with N counters" clause on

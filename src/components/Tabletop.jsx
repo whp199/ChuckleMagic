@@ -3709,7 +3709,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (m.collected.some(r => r.mode === m.queue[at] && r.targetId === targetCard.instanceId)) { notifyRule(`"${targetCard.name}" is already a target — choose a different creature.`); return; }
       }
     } else if (targeting.multi) {
-      if (!targeting.multi.spec.legal(targetCard, targetStatics)) {
+      if (!targeting.multi.spec.legal(targetCard, targetStatics, gameStateRef.current || gameState)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — ${targeting.card.name} targets ${targeting.multi.spec.hint}s.`);
         return;
       }
@@ -3771,7 +3771,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     } else if (targeting.card && !targeting.equipment && !targeting.resolveItem) {
       // EDHREC cluster 105 — a kicked cast is judged on its kicked target.
       const spec = getTargetSpec(targeting.isKicked ? { ...targeting.card, isKicked: true } : targeting.card);
-      if (spec && !spec.legal(targetCard, targetStatics)) {
+      if (spec && !spec.legal(targetCard, targetStatics, gameStateRef.current || gameState)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — ${targeting.card.name} targets ${spec.hint}.`);
         return;
       }
@@ -3850,7 +3850,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           notifyRule(`That ability targets ${/^[aeiou]/i.test(what) ? 'an' : 'a'} ${what} controlled by ${getOpponent(personaFor(rtSpec.targetSeat)).short}.`);
           return;
         }
-        if (!rtSpec.legal(targetCard, targetStatics)) {
+        if (!rtSpec.legal(targetCard, targetStatics, gameStateRef.current || gameState)) {
           notifyRule(`"${targetCard.name}" isn't a legal target — that ability targets ${rtSpec.hint}.`);
           return;
         }
@@ -5692,7 +5692,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (librarySearch.afterSearchEffects || (assignments?.battlefield || []).some(shouldDeferLibraryEntry) || librarySearch.libraryOwner || librarySearch.faceDownExile || librarySearch.grantPermission) {
       // EDHREC cluster 532 — and where the cards not taken go (`restTo`, Thief of Sanity).
       const request = Object.fromEntries(['card','newStack','mode','lookedIds','lookLibraryOwner','libraryOwner','faceDownExile','searchedBy','slotConfig',
-        'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound','alsoGraveyard','restTo'].filter(key => librarySearch[key] !== undefined)
+        'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound','alsoGraveyard','restTo','targetCardId','targetEnteredAt'].filter(key => librarySearch[key] !== undefined)
         .map(key => [key, librarySearch[key]]));
       setLibrarySearch(CLOSED_LIBRARY_SEARCH);
       setGameState(prev => resumeAiQueueIfIdle(completeLibraryEntry(prev,

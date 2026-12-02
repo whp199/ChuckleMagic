@@ -10,6 +10,7 @@ import {printedFlashCost} from './flashCost';
 import {resolutionCastAllowed} from './resolutionCastPermission';
 import { cardColors } from './colors';
 import { sneakWindowOpen } from './sneak';
+import { epicLockReason } from './epic';
 
 // EDHREC — the three refusals castForbiddenBySource can name, as the rules
 // line every cast site logs.
@@ -48,6 +49,7 @@ const beingAttacked=(state,side)=>(state?.attackedThisStep?.turn===turnOrdinal(s
  (c.attackingWalkerId?(state[zoneKey(side,'Battlefield')]||[]).some(p=>p.instanceId===c.attackingWalkerId&&/\bplaneswalker\b/i.test(p.typeLine||'')):c.attackingPlayer===side)));
 export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
  if(/\bland\b/i.test(card?.typeLine||''))return 'A land cannot be cast as a spell. Play it as a land instead.';
+ if(side&&state){const epic=epicLockReason(state,side);if(epic)return epic;}
  if(card?.xChosen&&state&&String(card.rulesText||'').split('\n').some(line=>X_PLAYERS_CAP.test(line.trim()))&&Number(card.xValue)>liveSeats(state).length)
   return `X can't be greater than the number of players in the game (${liveSeats(state).length}).`;
  const split=splitSecondProblem(state);if(split)return split;

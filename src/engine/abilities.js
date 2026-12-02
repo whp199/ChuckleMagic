@@ -450,6 +450,7 @@ export const parseXDescriptor = (definition) => {
     return of ? { kind: 'half', of, round: halved[2].toLowerCase() } : null;
   }
   if (/^(?:the number of )?opponents(?: you have)?$/i.test(t)) return { kind: 'opponents' };
+  if (/^(?:the number of )?players?$/i.test(t)) return { kind: 'players' };
   // EDHREC cluster 366 — "the amount of life you gained this turn" (Blossoming Bogbeast).
   if (/^the amount of life you(?:['’]ve)? gained this turn$/i.test(t)) return { kind: 'lifeGainedThisTurn', of: 'you' };
   // EDHREC cluster 255 — converge: "the number of colors of mana spent to cast
@@ -773,6 +774,8 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return sourceCard ? Math.max(0, Number(sourceCard.entryManaSpent) || 0) : null;
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
+    case 'players':
+      return state ? liveSeats(state).length : null;
     // EDHREC cluster 545 — "the mana value of the exiled card used to craft
     // it" (Jadeheart Attendant; CR 702.167c): the materials still in exile
     // under the source's craft, as it carries it.
@@ -6805,9 +6808,9 @@ const EFFECT_TEMPLATES = [
   },
   {
     // EDHREC — the OPPONENTS' form (Massacre Wurm's entry: "creatures your
-    // opponents control get -2/-2 until end of turn"): every other live
-    // seat's field, the same temporary grant.
-    re: /^creatures your opponents control get ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
+    // opponents control get -2/-2 until end of turn"; Orzhov Pontiff's
+    // "Creatures you don't control get -1/-1 until end of turn").
+    re: /^creatures (?:your opponents|you don['’]t) control get ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
     build: (m) => ({ kind: 'massPump', audience: 'opponents', filter: null, power: parseInt(m[1], 10), toughness: parseInt(m[2], 10) })
   },
   {
@@ -13686,9 +13689,13 @@ export const parseEffectAtoms = (right) => {
   // Broodlord's in its own library), and "target player searches" (Varragoth,
   // Bloodsky Sire's boast, Fertilid).
   { const s = wholeText.replace(/[’]/g, "'").trim();
-    let m = /^search target opponent's library for (.+?) cards? and put (?:that card|it) onto the battlefield under your control\. then that player shuffles\.?$/i.exec(s);
+    let m = /^search target opponent's library for (.+?) cards?(?: and|\.)\s*put (?:that card|it) onto the battlefield under your control\. then that player shuffles\.?$/i.exec(s);
     let filter = m ? parseSearchFilter(m[1]) : null;
     if (filter) return [{ kind: 'search', filter, destination: 'battlefield', tapped: false, amount: 1, library: 'targetOpponent', raw: wholeText }];
+    if (/^search target player's library for X cards, where X is the number of cards in your hand, and exile them\. then that player shuffles\.?$/i.test(s))
+      return [{ kind: 'search', filter: { any: true }, destination: 'exile', tapped: false, amount: 'X', xFrom: { kind: 'handSize' }, library: 'targetPlayer', raw: wholeText }];
+    if (/^exile cards from the top of your library until you exile a nonland card\.\s*.+? deals damage to any target equal to that card's mana value\.?$/i.test(s))
+      return [{ kind: 'undyingFlamesDamage', target: 'any target', raw: wholeText }];
     m = /^search target opponent's library for (.+?) cards? and exile it face down\. then that player shuffles\. you may play that card for as long as it remains exiled\.?$/i.exec(s);
     filter = m ? parseSearchFilter(m[1]) : null;
     if (filter) return [{ kind: 'search', filter, destination: 'exile', faceDown: true, exilePlay: true, tapped: false, amount: 1, library: 'targetOpponent', raw: wholeText }];
@@ -14331,6 +14338,10 @@ export const parseEffectAtoms = (right) => {
     return [{kind:'targetAnimation',target:'noncreature artifact',targetMin:0,powerFromTargetMv:true,subtypes:[],keywords:[],untilNextTurn:true,raw:wholeText}];
   const typeGrant=wholeText.match(/^target (nonland permanent|permanent|creature) becomes an artifact in addition to its other types until end of turn\.?$/i);
   if(typeGrant)return [{kind:'targetTypeGrant',target:typeGrant[1].toLowerCase(),addTypes:['Artifact'],raw:wholeText}];
+  if (/^each other creature has base power and toughness (\d+)\/(\d+) until end of turn\.?$/i.test(wholeText)) {
+    const [, p, t] = wholeText.match(/^each other creature has base power and toughness (\d+)\/(\d+) until end of turn\.?$/i);
+    return [{ kind: 'massCharacteristics', audience: 'all', excludeSelf: true, power: Number(p), toughness: Number(t), raw: wholeText }];
+  }
   const massCharacteristics=wholeText.match(/^until end of turn, creatures you control have base power and toughness (X|\d+)\/\1 and gain all creature types\.?$/i);
   if(massCharacteristics)return [{kind:'massCharacteristics',power:/^X$/i.test(massCharacteristics[1])?'X':Number(massCharacteristics[1]),
     xFrom:{kind:'activationX'},allCreatureTypes:true,raw:wholeText}];
@@ -16580,6 +16591,11 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   if(foretellLine(clause))return {...base,kind:'property',keyword:'foretell',effects:[],confidence:'exact'};
   // EDHREC cluster 213 — "Plot {3}{G}": the special action and the free later cast (engine/plot.js).
   if(plotLine(clause))return {...base,kind:'property',keyword:'plot',effects:[],confidence:'exact'};
+  // EDHREC cluster 561 — Haunt, Recover, Epic properties (resolution/events owned by haunt.js, recover.js, epic.js).
+  if (/^haunt\.?$/i.test(clause)) return { ...base, kind: 'property', keyword: 'haunt', effects: [], confidence: 'exact' };
+  if (/^recover(?:\s*[—–-]\s*|\s+)(?:pay half your life,\s*rounded up|(?:\{(?:\d+|[WUBRGC]|(?:[WUBRG2]\/[WUBRG])|(?:[WUBRG]\/P))\})+)\.?$/i.test(clause))
+    return { ...base, kind: 'property', keyword: 'recover', effects: [], confidence: 'exact' };
+  if (/^epic\.?$/i.test(clause)) return { ...base, kind: 'property', keyword: 'epic', effects: [], confidence: 'exact' };
   // EDHREC cluster 214 — "Buyback {3}": an additional cost and the return to hand (engine/buyback.js).
   if(buybackLine(clause))return {...base,kind:'property',keyword:'buyback',effects:[],confidence:'exact'};
   // EDHREC cluster 520 — "Buyback—Sacrifice a land." (Constant Mists): the
@@ -19224,6 +19240,8 @@ const isCastingModifier = (a) =>
   // permanently if this rung skipped the return. Anchored on the keyword's own
   // event, so only the companion is skipped.
   (a.kind === 'triggered' && /^when(?:ever)? you cycle this card\b/i.test(a.trigger || '')) ||
+  // EDHREC cluster 561 — Haunt's exile trigger fires when the haunted creature dies, not on spell resolution (engine/haunt.js).
+  (a.kind === 'triggered' && /^when the creature this card haunts dies$/i.test(String(a.trigger || '').trim())) ||
   // 0.3.3 U2b: an additional cast cost is charged on the way to the stack, so
   // it is not part of what the spell DOES. The cast flow reads it separately
   // via additionalCastCosts(); ignoring it here is what lets Tormenting Voice
@@ -20141,7 +20159,7 @@ export const holdTargetBound = (e, state, controller, found) => {
   return true;
 };
 const specFor = (e) => ({
-  legal: (card, statics, state) => legalForFilter(e.target)(card, statics) &&
+  legal: (card, statics, state) => legalForFilter(e.target)(card, statics, state) &&
     (!e.controllerGraveyardCap || withinControllerGraveyard(state, card)) &&
     // EDHREC cluster 299 — "that entered the battlefield this turn" (Octomancer).
     (!e.enteredThisTurn || !state || card?.enteredTurn === turnOrdinal(state)) &&
@@ -20450,6 +20468,8 @@ const TARGETING_KINDS = {
 const legalForFilter = (filter) => {
   const want = String(filter || '').toLowerCase();
   const color = want.match(/^(non)?(white|blue|black|red|green|colorless|multicolored|monocolored)\b/);
+  const excludedColors = [...want.matchAll(/\bnon-?(white|blue|black|red|green)\b/g)].map(m => m[1]);
+  const dealtDamageThisTurn = /\bthat was dealt damage this turn\b/.test(want);
   // Negative types must not become positive requirements: "nonartifact
   // creature" excludes artifacts and requires a creature. This also keeps
   // "nonland permanent" from requiring the very type it excludes.
@@ -20525,7 +20545,11 @@ const legalForFilter = (filter) => {
   const lone = !typeList && String(filter || '').match(/^(?:target |another )?([A-Z][a-z]+)$/);
   const loneType = lone && !['Legendary', 'Creature', 'Creatures', 'Artifact', 'Enchantment', 'Planeswalker', 'Land', 'Battle', 'Permanent', 'Target', 'Another', 'Other', 'Each',
     'Nontoken', 'Token', 'Attacking', 'Blocking', 'Tapped', 'Untapped', 'Player', 'Opponent', 'Spell', 'Card', 'Any'].includes(lone[1]) ? lone[1].toLowerCase() : null;
-  return (c, staticsMap = null) => {
+  return (c, staticsMap = null, state = null) => {
+    if (dealtDamageThisTurn && !(
+      (state?.creatureDamageThisTurn || []).some(r => r.targetId === c?.instanceId && (r.targetEnteredAt ?? null) === (c?.enteredAt ?? null)) ||
+      (Number(c?.damageMarked) || 0) > 0
+    )) return false;
     if (listedTypes && !(/\bcreature\b/i.test(effectiveTypeLine(c, staticsMap)) && creatureTypeNames(c, staticsMap).some(t => listedTypes.includes(String(t).toLowerCase())))) return false;
     if (loneType) {
       const line = effectiveTypeLine(c, staticsMap);
@@ -20538,6 +20562,10 @@ const legalForFilter = (filter) => {
       const colors=cardColors(c,staticsMap),quality=color[2];
       const matches=quality==='colorless'?colors.size===0:quality==='multicolored'?colors.size>1:quality==='monocolored'?colors.size===1:colors.has(quality);
       if(color[1]?matches:!matches)return false;
+    }
+    if (excludedColors.length) {
+      const colors = cardColors(c, staticsMap);
+      if (excludedColors.some(col => colors.has(col))) return false;
     }
     // EDHREC — "attacking or blocking" is either combat role; a bare
     // "blocking" is the blocker's flag, as "attacking" has always been.
@@ -23053,11 +23081,13 @@ export const chosenManaPlayerSpec = ability => {
 // Praetor's Grasp) aims at that opponent; "target player searches"
 // (Fertilid, Varragoth's boast) at a player, its controller first.
 export const searchPlayerSpec = ability => {
-  const e = (ability?.effects || []).find(x => x.kind === 'search' && (x.library === 'targetOpponent' || x.who === 'targetPlayer'));
+  const e = (ability?.effects || []).find(x => x.kind === 'search' && (x.library === 'targetOpponent' || x.library === 'targetPlayer' || x.who === 'targetPlayer'));
   if (!e) return null;
   return e.library === 'targetOpponent'
     ? { zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false }
-    : { zone: 'players', hint: 'player', beneficialTarget: true, legal: () => false };
+    : e.library === 'targetPlayer'
+      ? { zone: 'players', hint: 'player', legal: () => false }
+      : { zone: 'players', hint: 'player', beneficialTarget: true, legal: () => false };
 };
 
 // EDHREC cluster 536 — "Prevent the next N damage that would be dealt to any
@@ -23112,6 +23142,13 @@ export const triggerTargetSpec = (ability, source = null) => {
   const sacrificeDamage=sacrificeOrDamageTargetSpec(ability);if(sacrificeDamage)return sacrificeDamage;
   const player=playerMillTargetSpec(ability)||graveyardBottomTargetSpec(ability);if(player)return player;
   const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
+  // EDHREC cluster 561 — trigger effects that target a player via scope: 'target' (Cry of Contrition, Blind Hunter).
+  const targetPlayerEffect = ability?.hauntedDies && (ability?.effects || []).find(e => e.scope === 'target' && (e.kind === 'discard' || (e.kind === 'life' && Number(e.amount) < 0)));
+  if (targetPlayerEffect) {
+    const oppOnly = /\btarget opponent\b/i.test(targetPlayerEffect.raw || '');
+    return { zone: 'players', hint: oppOnly ? 'opponent' : 'player', ...(oppOnly ? { opponentOnly: true } : {}),
+      ...(targetPlayerEffect.kind === 'discard' ? { preferHandSize: true } : {}), legal: () => false };
+  }
   // EDHREC cluster 182 — a follow-up that names the SAME object ("Put a +1/+1
   // counter on it", Tyrite Sanctum) is no second target.
   // EDHREC cluster 296 — counters of several kinds put on ONE target by one
@@ -23134,7 +23171,9 @@ export const triggerTargetSpec = (ability, source = null) => {
     // EDHREC cluster 546 — Stensian Sanguinist's deathtouch is for a creature
     // whose combat damage prepares it: an engine seat looks at its own.
     ...((ability.effects || []).some(e => e.kind === 'prepareOnCombatHit') ? { prefersOwn: true } : {}),
-    ...(another && source ? { legal: (card, statics) => card?.instanceId !== source.instanceId && spec.legal(card, statics) } : {}),
+    // EDHREC cluster 561 — discard triggers aim at a player holding cards when available.
+    ...(targeted[0].kind === 'discard' ? { preferHandSize: true } : {}),
+    ...(another && source ? { legal: (card, statics, state) => card?.instanceId !== source.instanceId && spec.legal(card, statics, state) } : {}),
     // EDHREC cluster 517 — the attacking creature the source blocks: the live
     // source as the target is chosen, before its sacrifice is paid (CR 601.2c,
     // 602.2b); the stack item's record of it, as it last existed, when the
@@ -23199,6 +23238,7 @@ const spellTargetSpecOf = (card) => {
     if(ability.effects?.[0]?.kind==='counterUnlessPay'){
       const counter=counterTargetSpec(ability);if(counter)return counter;
     }
+    if(ability.effects?.length===1&&ability.effects[0].kind==='undyingFlamesDamage')return {zone:'damageTargets',hint:'any target',sourceCard:card,spellDamageTarget:true};
     const damage=soleAnyTargetDamage(ability);
     // EDHREC cluster 140 — and damage sized by what the additional cost took
     // (Fling's sacrificed power): the target is chosen as the spell is cast
@@ -26031,12 +26071,15 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 352 — read the board as the instruction applies.
         if(e.recount){out.push({type:'EMIT_ATOMS_LIVE',effects:[{...e,recount:false}],controller,sourceCard:sourceCard?{instanceId:sourceCard.instanceId,name:sourceCard.name}:null});break;}
         const power=e.power==='X'?resolveXAmount(e.xFrom,xctx):e.power;
+        const toughness=e.toughness!=null?e.toughness:power;
         if(power===null||!state||(e.xMin&&power<e.xMin))break;
         const statics=computeStatics(state);
+        const seats=e.audience==='all'?liveSeats(state):[asSeat(controller,'ai')];
         // EDHREC cluster 344 — one creature type only (Allosaurus Shepherd's Elves).
-        const cardIds=(state[zoneKey(controller,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics))&&
-          (!e.subtype||creatureTypeNames(c,statics).some(t=>t.toLowerCase()===e.subtype.toLowerCase()))).map(c=>c.instanceId);
-        out.push({type:'SET_TEMP_CHARACTERISTICS',cardIds,power,toughness:power,allCreatureTypes:e.allCreatureTypes,
+        const cardIds=seats.flatMap(seat=>(state[zoneKey(seat,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics))&&
+          (!e.excludeSelf||c.instanceId!==sourceCard?.instanceId)&&
+          (!e.subtype||creatureTypeNames(c,statics).some(t=>t.toLowerCase()===e.subtype.toLowerCase()))).map(c=>c.instanceId));
+        out.push({type:'SET_TEMP_CHARACTERISTICS',cardIds,power,toughness,allCreatureTypes:e.allCreatureTypes,
           ...(e.addCreatureSubtypes?{addCreatureSubtypes:e.addCreatureSubtypes}:{})});
         break;
       }

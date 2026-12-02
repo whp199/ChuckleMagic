@@ -231,6 +231,9 @@ import { endBestow } from './bestow';
 import { resolveSacrificeGain } from './sacrificeGain';
 import { reboundsOnResolution, reboundCard } from './rebound';
 import { paradigmCard } from './paradigm';
+import { resolveHauntExile } from './haunt';
+import { resolveRecover } from './recover';
+import { resolveEpicTrigger, resolveUndyingFlames } from './epic';
 import {suspendedCard,suspended} from './suspend';
 import {resolveSuspendRemoval} from './suspendResolution';
 import {observeGraveyardArrivals} from './graveyardArrivals';
@@ -387,11 +390,12 @@ const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, pr
   // EDHREC cluster 315 — another player's library (Bribery), and a find
   // exiled face down that its searcher may play (Praetor's Grasp).
   ...(libraryOwner && libraryOwner !== seat ? { libraryOwner } : {}),
-  ...(spec.destination === 'exile' ? { faceDownExile: !!spec.faceDown, hideawayOf: sourceId,
+  ...(spec.destination === 'exile' ? { faceDownExile: !!spec.faceDown, ...(spec.faceDown ? { hideawayOf: sourceId } : {}),
     ...(spec.agent ? { grantPermission: agentPermission(spec.agent), searchedBy: libraryOwner || seat }
       : spec.exilePlay ? { grantPermission: searchExilePermission(state, spec, seat, sourceName) } : {}) } : {}),
   afterSearchEffects,
   spellController:controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
+  targetCardId:ctx.targetCardId,targetEnteredAt:ctx.targetEnteredAt,
   // 0.4.2 Y3 — a tutor's life rider ("You lose 2 life") rides the
   // same field fetch lands already use, so no second mechanism.
   lifeCost: spec.lifeCost || 0,
@@ -431,6 +435,8 @@ const triggerAbilitiesFor = (card, item, ctxForMatch) => {
   if (card.ability?.grantedKeyword) return [card.ability];
   // EDHREC cluster 555 — nor is a dungeon's room ability (engine/venture.js): no event names it.
   if (card.dungeonRoom && card.ability) return [card.ability];
+  // EDHREC cluster 561 — linked haunt dies trigger carries its own compiled ability.
+  if (card.ability?.hauntedDies && card.ability) return [card.ability];
   const matched = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, ctxForMatch);
   // EDHREC cluster 179 — a wrapper stamped with ONE of several abilities the
   // event matched resolves that one: Uro's "sacrifice it unless it escaped"
@@ -1715,6 +1721,7 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai', owner = s
       newLibrary: shuffle(library.filter(card => !pickedIds.has(card.instanceId))),
       request: {card, newStack: popped.stack, reveal: spec.reveal, afterSearchEffects:spec.afterSearchEffects, libraryOwner: owner,
         spellController:item.controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
+        targetCardId:ctx.targetCardId,targetEnteredAt:ctx.targetEnteredAt,
         ...(graveyardPicks.length ? {alsoGraveyard: true} : {}),
         slotConfig: [{id: 'battlefield', tapped: !!spec.tapped}]}
     }, ctx);
@@ -2305,7 +2312,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // carries it without each one having to remember, and the disposal fallback
   // in mutations.js is the single place that reads it.
   const ctx = { ...rawCtx, ...(item.exileOnResolve ? { exileOnResolve: true } : {}), ...(item.exileScope ? { exileScope: item.exileScope } : {}),
-    ...(reboundsOnResolution(item) ? { rebound: true } : {}) };
+    ...(reboundsOnResolution(item) ? { rebound: true } : {}),
+    ...(item.targetCardId !== undefined ? { targetCardId: item.targetCardId } : {}),
+    ...(item.targetEnteredAt !== undefined ? { targetEnteredAt: item.targetEnteredAt } : {}) };
 
   // 0.6.3 H5 — an ability on the stack is not a CARD. Its stack item wraps a
   // synthetic "<source> Ability" with typeLine 'Activated Ability', and putting
@@ -2884,6 +2893,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const popped=popStack(state);
     return {handled:true,state:applyMutations({...popped,logHistory:[...popped.logHistory,`[${card.isTrigger?'Trigger':'Ability'}] "${source.name}": ${zoneAbility.effectText||zoneAbility.raw}`]},
       toMutations(zoneAbility,{controller,sourceCard:source,targetId:item.targetCardId,state,costPaid:item.costPaid||null}),controller,{...ctx,resolvingCard:card})};
+  }
+  // EDHREC cluster 561 — Undying Flames (exile top until nonland, deal MV damage to any target):
+  if (!card.isAbility && !card.isTrigger && compiledSpellEffects(card).some(a => a.effects?.length === 1 && a.effects[0].kind === 'undyingFlamesDamage')) {
+    return resolveUndyingFlames(state, item, ctx);
   }
   if(card.isAbility&&item.announcedDamageTarget||card.isTrigger&&item.zoneTargetAnnounced&&triggeredFlatDamageTargetSpec(zoneAbility)||
     !card.isAbility&&!card.isTrigger&&item.targetCardId&&compiledSpellTargetSpec(card)?.spellDamageTarget){
@@ -3939,6 +3952,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return { handled: true, state: seatIsAi(opened, controller) ? resolveAutomaticCastChoice(opened, ctx) : opened };
   }
 
+  // EDHREC cluster 561 — haunt exile trigger (CR 702.55):
+  if (card.hauntTrigger) {
+    return resolveHauntExile(state, item, ctx);
+  }
+
+  // EDHREC cluster 561 — recover triggered ability (CR 702.59):
+  if (card.recover) {
+    return resolveRecover(state, item, ctx);
+  }
+
+  // EDHREC cluster 561 — epic upkeep copy trigger (CR 702.50):
+  if (card.epicTrigger) {
+    return resolveEpicTrigger(state, item, ctx);
+  }
+
   // EDHREC cluster 555 — the initiative's inherent triggers (engine/initiative.js):
   // the dealer takes it, or the holder ventures into Undercity.
   if (card.isTrigger && card.initiativeAction) {
@@ -4589,7 +4617,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // EDHREC cluster 141 — and the event's facts ("that much damage to
         // target planeswalker that player controls").
         const muts = toMutations(targetedAbility,
-          { controller, sourceCard: original, targetId, state, costPaid: item.costPaid || null,
+          { controller, sourceCard: original, targetId, ...(isSeatId(targetId) ? { chosenSeat: targetId } : {}), state, costPaid: item.costPaid || null,
             subject: item.triggerContext.subject || null, subjectController: item.triggerContext.subjectController || null,
             ...eventFactsOf(item.triggerContext, targetedAbility) });
         const popped = popStack(state);
@@ -8345,6 +8373,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (n <= 0) return declineWith(`"${card.name}": the greatest power among ${labelFor(controller)}'s creatures is 0 — nothing is found.`);
       spec = { ...spec, amount: n };
     }
+    if (spec?.xFrom?.kind === 'handSize') {
+      const handSize = (state[zoneKey(controller, 'Hand')] || []).length;
+      spec = { ...spec, amount: handSize };
+    }
     // EDHREC cluster 107 — a mass pump is exempt from the emit-something
     // guard: Finale of Devastation's pump reaches the creature the search is
     // about to fetch, and an empty board before the search is not a refusal.
@@ -8395,12 +8427,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // Grasp), or the target player's own (Fertilid, Varragoth's boast).
       // A target that is gone or no longer targetable fizzles the search.
       let libraryOwner = null;
-      if (spec.library === 'targetOpponent' || spec.who === 'targetPlayer') {
+      if (spec.library === 'targetOpponent' || spec.library === 'targetPlayer' || spec.who === 'targetPlayer') {
         const source = card.originalCard || card;
         const legalSeat = targetId && liveSeats(state).includes(targetId) && legalPlayerTargets(state, controller, source).includes(targetId) &&
           (spec.library !== 'targetOpponent' || opponentsOf(state, controller).includes(targetId));
         if (!legalSeat) return declineWith(`[Fizzle] "${source.name}": its target player can no longer be targeted — nothing is searched.`);
-        if (spec.library === 'targetOpponent') libraryOwner = targetId;
+        if (spec.library === 'targetOpponent' || spec.library === 'targetPlayer') libraryOwner = targetId;
       }
 
       // 0.4.3 Z1 — WHO searches. Resolved BEFORE any rider is applied, while
@@ -8453,6 +8485,29 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         if (chosen.seat) afterSearchEffects = afterSearchEffects.map(e => e.kind === 'passControlToOpponent' ? { ...e, to: chosen.seat } : e);
       }
       spec = { ...spec, afterSearchEffects };
+
+      // EDHREC cluster 561 — search for X = 0 cards (Neverending Torment with empty hand):
+      // still fires LIBRARY_SEARCHED + shuffles target library + finishes spell (recording Epic),
+      // without prompting or exiling a card.
+      if (spec.amount === 0) {
+        const owner = libraryOwner || searcher;
+        const popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
+        const muts = [
+          ...riderMutations,
+          { type: 'LIBRARY_SEARCHED', controller: searcher },
+          { type: 'SHUFFLE_LIBRARY', controller: owner },
+          { type: 'LOG_MESSAGE', message: `"${sourceName}": ${labelFor(searcher)} searches ${labelFor(owner)}'s library for 0 cards.` }
+        ];
+        const searchedZero = applyMutations(popped, muts, controller, { ...ctx });
+        return {
+          handled: true,
+          state: finishSearchSpell(searchedZero, card, controller, afterSearchEffects, {
+            ...ctx,
+            ...(targetId !== undefined ? { targetCardId: targetId } : {}),
+            ...(item.targetEnteredAt !== undefined ? { targetEnteredAt: item.targetEnteredAt } : {})
+          })
+        };
+      }
 
       const humanRequest = (seat, preMutations) => humanSearchRequest({ spec, seat, controller, sourceName, ctx, state, preMutations, afterSearchEffects,
         libraryOwner, sourceId: (card.originalCard || card).instanceId });
@@ -8833,12 +8888,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 135 — a collapsed modal mode is already on the stack as
   // the ability it names (card.ability?.modeSlice), so it resolves here too.
   if (card.isTrigger && card.originalCard && (card.deferredByResolution || card.originalCard.copyAddedAbilities?.length || EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability) || card.ability?.modeSlice ||
+      // EDHREC cluster 561 — linked haunt dies triggers (Graven Dominator, Belfry Spirit, Benediction of Moons).
+      card.ability?.hauntedDies ||
       // EDHREC cluster 354 — a granted prowess or mobilize.
       card.ability?.grantedKeyword)) {
     const trigger = item.triggerContext;
     const mutations = compiledTriggerMutations(card.originalCard, trigger.eventType, {
       stackedAbility:card.ability,
       controller, subjectController: trigger.subjectController,
+      targetId: item.targetCardIds?.[0] || item.targetCardId || null,
+      targetIds: item.targetCardIds || null,
+      ...(isSeatId(item.targetCardId) && card.ability?.hauntedDies ? { chosenSeat: item.targetCardId } : {}),
       subject: trigger.subject, ...trigger.payload, attachmentMemory: trigger.attachmentMemory,
       sourceLastKnown: trigger.sourceLastKnown, subjectLastKnown: trigger.subjectLastKnown, state
     });

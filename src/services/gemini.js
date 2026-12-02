@@ -489,6 +489,7 @@ const castLimitNote = (gameState) => {
     if (r.kind === 'evenMv') return `\n- ${who}: you can't cast spells with an even mana value (0, 2, 4, …; X counts toward it).`;
     // EDHREC cluster 522 — Lavinia, Azorius Renegade.
     if (r.kind === 'landMv') return `\n- ${who}: you can't cast noncreature spells with mana value greater than the number of lands you control (you control ${r.lands}; X counts toward it).`;
+    if (r.kind === 'epic') return `\n- ${who}: you resolved an Epic spell and can't cast spells for the rest of the game.`;
     return `\n- ${who}: your creatures with an even mana value can't block.`;
   }).join('');
 };

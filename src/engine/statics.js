@@ -1267,6 +1267,7 @@ export const castRestrictionsFor = (state, seat) => {
       if (other !== seat && landCountCastLockOf(line)) out.push({ kind: 'landMv', name: source.name, controller: other, lands: landsControlledBy(state, seat, statics) });
     }
   }
+  if ((state?.epicSpells || []).some(r => r.controller === seat)) out.push({ kind: 'epic' });
   return out;
 };
 

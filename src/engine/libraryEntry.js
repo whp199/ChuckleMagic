@@ -3,6 +3,7 @@ import {applyMutations, enterBattlefieldBatch, prepareBattlefieldBatch} from './
 import {auraEntryHostRefs} from './auraEntry';
 import {registerEntryTransaction, parkEntryTransaction, parkEntryCloneTransaction, entryTransactionContext} from './entryTransactions';
 import {asSeat, zoneKey, labelFor} from './seats';
+import {ownerOf} from './ownership';
 import {shuffle} from '../services/gameEngine';
 import {isAura} from './auras';
 import {cloneShapeOf,toMutations} from './abilities';
@@ -21,7 +22,9 @@ const requestFields = ['card', 'newStack', 'mode', 'lookedIds', 'slotConfig', 's
   // EDHREC cluster 319 — the player whose search an Opposition Agent controlled.
   'searchedBy',
   // EDHREC cluster 532 — where the looked-at cards not taken go (Thief of Sanity's graveyard).
-  'restTo'];
+  'restTo',
+  // EDHREC cluster 561 — targeted search spell target tracking (Neverending Torment).
+  'targetCardId', 'targetEnteredAt'];
 
 /** Complete an already selected library search/look without lifting its cards
  * out of the source library until every mandatory entry choice is answered.
@@ -109,15 +112,18 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   }
   for (const card of assignments.exile || []) {
     // EDHREC cluster 543 — a search of the searcher's own library names no other owner.
-    const key = zoneKey(request.grantPermission ? request.libraryOwner || controller : controller, 'Exile');
+    const key = zoneKey(request.grantPermission ? request.libraryOwner || controller : ownerOf(card, request.libraryOwner || controller), 'Exile');
     // EDHREC cluster 315 — face down and playable by its searcher (Praetor's
     // Grasp): hidden as hideaway hides, and never named in the log.
     // EDHREC cluster 532 — or face down for its taker alone, by the stamp
     // itself (Thief of Sanity: `grantPermission.faceDown`).
+    // EDHREC cluster 561 — face-up exile searches (Neverending Torment) carry `faceDownExile: false`.
+    const exileFaceDown = request.faceDownExile || (!Object.hasOwn(request, 'faceDownExile') && !!request.hideawayOf);
     next[key] = [...(next[key] || []), request.grantPermission
       ? {...(request.faceDownExile ? hiddenAwayCard(card, request.hideawayOf || null, controller) : card), ...(request.grantPermission.faceDown ? {faceDown: true} : {}), castPermission: request.grantPermission}
-      : hiddenAwayCard(card, request.hideawayOf || null, controller)];
+      : exileFaceDown ? hiddenAwayCard(card, request.hideawayOf || null, controller) : card];
     if (request.faceDownExile) next.logHistory.push(`${label} exiles a card face down${request.sourceCardName ? ` ("${request.sourceCardName}")` : ''}.`);
+    else if (!request.grantPermission && !exileFaceDown) next.logHistory.push(`${label} exiles "${card.name}"${request.sourceCardName ? ` ("${request.sourceCardName}")` : ''}.`);
   }
   const revealed = assignments.reveal || [];
   if (revealed.length === 2) {
@@ -138,7 +144,9 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   const afterSearch = (request.afterSearchEffects || []).filter(e => !(e?.onlyIfSearched && request.declined));
   return finishSearchSpell(next, request.card, request.spellController || controller, afterSearch,
     {...ctx,...(request.exileOnResolve !== undefined ? {exileOnResolve:request.exileOnResolve} : {}),
-      ...(request.rebound !== undefined ? {rebound:request.rebound} : {})});
+      ...(request.rebound !== undefined ? {rebound:request.rebound} : {}),
+      ...(request.targetCardId !== undefined ? {targetCardId:request.targetCardId} : {}),
+      ...(request.targetEnteredAt !== undefined ? {targetEnteredAt:request.targetEnteredAt} : {})});
 };
 
 registerEntryTransaction('libraryEntry', completeLibraryEntry);

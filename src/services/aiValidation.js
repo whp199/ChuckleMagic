@@ -1150,7 +1150,7 @@ export const validateAiAction = (state, action) => {
         const tid = action.targetCardId || null;
         const hit = tid ? findOnBattlefield(state, tid) : null;
         const statics = computeStatics(state);
-        if (!hit || !cycleSpec.legal(hit.card, statics)) {
+        if (!hit || !cycleSpec.legal(hit.card, statics, state)) {
           return { ok: false, reason: `CYCLE_CARD: "${card.name}"'s ability targets ${cycleSpec.hint}, and ${tid ? `"${hit?.card?.name || tid}" is not one` : 'no target was named'}.`, action };
         }
         if ((cycleSpec.ownSideOnly && hit.side !== 'ai') || (cycleSpec.opponentOnly && hit.side === 'ai')) {

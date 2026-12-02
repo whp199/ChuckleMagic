@@ -9,6 +9,7 @@ import {isUnearthAbility} from './unearthShape';
 import {borrowedArtifactSpec} from './borrowedAbilities';
 import {targetRedirectionSpec} from './targetRedirectionSpec';
 import { liveSeats, opponentsOf, seatIsHuman, zoneKey, labelFor, findPermanent } from './seats';
+import { hauntExileTargetSpec } from './haunt';
 import { counterTargetSpec, matchesCounterFilter } from './counterTargets';
 import { legalPlayerTargets } from './playerProtection';
 import { effectiveStats, computeStatics } from './statics';
@@ -393,6 +394,8 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='returnSelfTransformedAttached'&&triggerTargetSpec(ability)
     ?{...triggerTargetSpec(ability),...(ability.effects[0].player?{}:{zone:'battlefield'}),sourceCard}:null) ||
   conditionalRemovalTarget(ability,sourceCard) ||
+  // EDHREC cluster 561 — targeted haunted-creature-dies triggers (Blind Hunter, Cry of Contrition, Seize the Soul, etc.).
+  (ability?.hauntedDies && triggerTargetSpec(ability, sourceCard) ? (() => { const s = triggerTargetSpec(ability, sourceCard); return { ...s, zone: s.zone || 'battlefield', sourceCard }; })() : null) ||
   // EDHREC cluster 400 — Star Athlete's target permanent, aimed as the trigger goes on the stack.
   // EDHREC cluster 402 — and a target player (Rakdos, Patron of Chaos; Indulgent Tormentor).
   (ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='punisher'&&['targetPermanentController','target'].includes(ability.effects[0].who)&&triggerTargetSpec(ability)
@@ -468,6 +471,8 @@ export const announcedTriggerSpec = item => {
       'Exile two cards and choose one to play through your next turn'
     ]
   };
+  // EDHREC cluster 561 — Haunt exile trigger ("exile it haunting target creature").
+  if (item?.card?.hauntTrigger) return hauntExileTargetSpec(item.card.originalCard || item.card);
   // EDHREC cluster 540 — an attach with two targets (Halvar, Blacksmith's
   // Talent): the Aura or Equipment, then the creature (engine/attachMoveShape.js).
   const attachPair=attachPairSpec(item);

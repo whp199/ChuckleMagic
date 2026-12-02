@@ -525,6 +525,9 @@ export const triggerEventsOf = (condition) => {
   // EDHREC cluster 125 — Giggling Skitterspike: "Whenever this creature
   // attacks, blocks, or becomes the target of a spell".
   if (/^whenever (?:this creature|.+?) attacks, blocks, or becomes the target of a spell$/i.test(text)) return ['attack', 'block', 'becameTarget'];
+  // EDHREC cluster 561 — Haunt's linked-creature-dies triggers (engine/haunt.js).
+  if (/^when this creature enters or the creature it haunts dies$/i.test(text)) return ['etb', 'hauntedDies'];
+  if (/^when the creature this card haunts dies$/i.test(text)) return ['hauntedDies'];
   if (/\benters(?: the battlefield)? or (?:dies|is put into a graveyard from the battlefield)\b/i.test(text)) return ['etb', 'dies'];
   // EDHREC cluster 350 — the God-Eternals: a death, or leaving to exile.
   if (/\bdies or is put into exile from the battlefield\b/i.test(text)) return ['dies', 'leavesBattlefield'];
@@ -1619,6 +1622,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 383 — valiant: a spell or ability its controller controls.
   if (eventType === 'becameTarget' && /\bbecomes the target of a spell or ability you control\b/i.test(ability.trigger || '') &&
       ctx.sourceSide != null && ctx.sourceSide !== controller) return false;
+  if (eventType === 'hauntedDies') {
+    return !!subject && card?.haunting?.targetId === subject.instanceId &&
+      (card.haunting.targetEnteredAt ?? null) === (subject.enteredAt ?? null);
+  }
   if (scope === 'self') {
     return !!subject && subject.instanceId === card.instanceId;
   }
@@ -1898,7 +1905,9 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
     const muts = toMutations(ability, {
       controller: ctx.controller,
       sourceCard: card,
-      targetId: null,
+      targetId: ctx.targetId ?? null,
+      ...(ctx.targetIds ? { targetIds: ctx.targetIds } : {}),
+      ...(ctx.chosenSeat ? { chosenSeat: ctx.chosenSeat } : {}),
       // 0.3.3 U4: conditionals need the board to evaluate against. events.js
       // passes it in ctx; without it a conditional emits nothing, which is the
       // safe answer rather than a guess.

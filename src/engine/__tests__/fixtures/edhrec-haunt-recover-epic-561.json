@@ -1,0 +1,932 @@
+{
+  "Blind Hunter": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Blind Hunter",
+    "typeLine": "Creature — Bat",
+    "rulesText": "Flying\nHaunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, target player loses 2 life and you gain 2 life.",
+    "manaCost": "{2}{W}{B}",
+    "cmc": 4,
+    "power": "2",
+    "toughness": "2",
+    "loyalty": null,
+    "keywords": [
+      "Flying",
+      "Haunt"
+    ],
+    "colors": [
+      "B",
+      "W"
+    ],
+    "colorIdentity": [
+      "B",
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Belfry Spirit": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Belfry Spirit",
+    "typeLine": "Creature — Spirit",
+    "rulesText": "Flying\nHaunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, create two 1/1 black Bat creature tokens with flying.",
+    "manaCost": "{3}{W}{W}",
+    "cmc": 5,
+    "power": "1",
+    "toughness": "1",
+    "loyalty": null,
+    "keywords": [
+      "Flying",
+      "Haunt"
+    ],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Orzhov Pontiff": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Orzhov Pontiff",
+    "typeLine": "Creature — Human Cleric",
+    "rulesText": "Haunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, choose one —\n• Creatures you control get +1/+1 until end of turn.\n• Creatures you don't control get -1/-1 until end of turn.",
+    "manaCost": "{1}{W}{B}",
+    "cmc": 3,
+    "power": "1",
+    "toughness": "1",
+    "loyalty": null,
+    "keywords": [
+      "Haunt"
+    ],
+    "colors": [
+      "B",
+      "W"
+    ],
+    "colorIdentity": [
+      "B",
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Absolver Thrull": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Absolver Thrull",
+    "typeLine": "Creature — Thrull Cleric",
+    "rulesText": "Haunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, destroy target enchantment.",
+    "manaCost": "{3}{W}",
+    "cmc": 4,
+    "power": "2",
+    "toughness": "3",
+    "loyalty": null,
+    "keywords": [
+      "Haunt"
+    ],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Orzhov Euthanist": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Orzhov Euthanist",
+    "typeLine": "Creature — Human Assassin",
+    "rulesText": "Haunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, destroy target creature that was dealt damage this turn.",
+    "manaCost": "{2}{B}",
+    "cmc": 3,
+    "power": "2",
+    "toughness": "2",
+    "loyalty": null,
+    "keywords": [
+      "Haunt"
+    ],
+    "colors": [
+      "B"
+    ],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "Exhumer Thrull": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Exhumer Thrull",
+    "typeLine": "Creature — Thrull",
+    "rulesText": "Haunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, return target creature card from your graveyard to your hand.",
+    "manaCost": "{5}{B}",
+    "cmc": 6,
+    "power": "3",
+    "toughness": "3",
+    "loyalty": null,
+    "keywords": [
+      "Haunt"
+    ],
+    "colors": [
+      "B"
+    ],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "Graven Dominator": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Graven Dominator",
+    "typeLine": "Creature — Gargoyle",
+    "rulesText": "Flying\nHaunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, each other creature has base power and toughness 1/1 until end of turn.",
+    "manaCost": "{4}{W}{W}",
+    "cmc": 6,
+    "power": "4",
+    "toughness": "4",
+    "loyalty": null,
+    "keywords": [
+      "Flying",
+      "Haunt"
+    ],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Cry of Contrition": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Cry of Contrition",
+    "typeLine": "Sorcery",
+    "rulesText": "Target player discards a card.\nHaunt (When this spell card is put into a graveyard after resolving, exile it haunting target creature.)\nWhen the creature this card haunts dies, target player discards a card.",
+    "manaCost": "{B}",
+    "cmc": 1,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Haunt"
+    ],
+    "colors": [
+      "B"
+    ],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "Benediction of Moons": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Benediction of Moons",
+    "typeLine": "Sorcery",
+    "rulesText": "You gain 1 life for each player.\nHaunt (When this spell card is put into a graveyard after resolving, exile it haunting target creature.)\nWhen the creature this card haunts dies, you gain 1 life for each player.",
+    "manaCost": "{W}",
+    "cmc": 1,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Haunt"
+    ],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Seize the Soul": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Seize the Soul",
+    "typeLine": "Instant",
+    "rulesText": "Destroy target nonwhite, nonblack creature. Create a 1/1 white Spirit creature token with flying.\nHaunt (When this spell card is put into a graveyard after resolving, exile it haunting target creature.)\nWhen the creature this card haunts dies, destroy target nonwhite, nonblack creature. Create a 1/1 white Spirit creature token with flying.",
+    "manaCost": "{2}{B}{B}",
+    "cmc": 4,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Haunt"
+    ],
+    "colors": [
+      "B"
+    ],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "The Haunt of Hightower": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "The Haunt of Hightower",
+    "typeLine": "Legendary Creature — Vampire",
+    "rulesText": "Flying, lifelink\nWhenever The Haunt of Hightower attacks, defending player discards a card.\nWhenever a card is put into an opponent's graveyard from anywhere, put a +1/+1 counter on The Haunt of Hightower.",
+    "manaCost": "{4}{B}{B}",
+    "cmc": 6,
+    "power": "3",
+    "toughness": "3",
+    "loyalty": null,
+    "keywords": [
+      "Flying",
+      "Lifelink"
+    ],
+    "colors": [
+      "B"
+    ],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "Garza's Assassin": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Garza's Assassin",
+    "typeLine": "Creature — Human Assassin",
+    "rulesText": "Sacrifice this creature: Destroy target nonblack creature.\nRecover—Pay half your life, rounded up. (When another creature is put into your graveyard from the battlefield, you may pay half your life, rounded up. If you do, return this card from your graveyard to your hand. Otherwise, exile this card.)",
+    "manaCost": "{B}{B}{B}",
+    "cmc": 3,
+    "power": "2",
+    "toughness": "2",
+    "loyalty": null,
+    "keywords": [
+      "Recover"
+    ],
+    "colors": [
+      "B"
+    ],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "Grim Harvest": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Grim Harvest",
+    "typeLine": "Instant",
+    "rulesText": "Return target creature card from your graveyard to your hand.\nRecover {2}{B} (When a creature is put into your graveyard from the battlefield, you may pay {2}{B}. If you do, return this card from your graveyard to your hand. Otherwise, exile this card.)",
+    "manaCost": "{1}{B}",
+    "cmc": 2,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Recover"
+    ],
+    "colors": [
+      "B"
+    ],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "Icefall": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Icefall",
+    "typeLine": "Sorcery",
+    "rulesText": "Destroy target artifact or land.\nRecover {R}{R} (When a creature is put into your graveyard from the battlefield, you may pay {R}{R}. If you do, return this card from your graveyard to your hand. Otherwise, exile this card.)",
+    "manaCost": "{2}{R}{R}",
+    "cmc": 4,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Recover"
+    ],
+    "colors": [
+      "R"
+    ],
+    "colorIdentity": [
+      "R"
+    ],
+    "layout": "normal"
+  },
+  "Controvert": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Controvert",
+    "typeLine": "Instant",
+    "rulesText": "Counter target spell.\nRecover {2}{U}{U} (When a creature is put into your graveyard from the battlefield, you may pay {2}{U}{U}. If you do, return this card from your graveyard to your hand. Otherwise, exile this card.)",
+    "manaCost": "{2}{U}{U}",
+    "cmc": 4,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Recover"
+    ],
+    "colors": [
+      "U"
+    ],
+    "colorIdentity": [
+      "U"
+    ],
+    "layout": "normal"
+  },
+  "Resize": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Resize",
+    "typeLine": "Instant",
+    "rulesText": "Target creature gets +3/+3 until end of turn.\nRecover {1}{G} (When a creature is put into your graveyard from the battlefield, you may pay {1}{G}. If you do, return this card from your graveyard to your hand. Otherwise, exile this card.)",
+    "manaCost": "{1}{G}",
+    "cmc": 2,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Recover"
+    ],
+    "colors": [
+      "G"
+    ],
+    "colorIdentity": [
+      "G"
+    ],
+    "layout": "normal"
+  },
+  "Sun's Bounty": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Sun's Bounty",
+    "typeLine": "Instant",
+    "rulesText": "You gain 4 life.\nRecover {1}{W} (When a creature is put into your graveyard from the battlefield, you may pay {1}{W}. If you do, return this card from your graveyard to your hand. Otherwise, exile this card.)",
+    "manaCost": "{1}{W}",
+    "cmc": 2,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Recover"
+    ],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Krovikan Rot": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Krovikan Rot",
+    "typeLine": "Instant",
+    "rulesText": "Destroy target creature with power 2 or less.\nRecover {1}{B}{B} (When a creature is put into your graveyard from the battlefield, you may pay {1}{B}{B}. If you do, return this card from your graveyard to your hand. Otherwise, exile this card.)",
+    "manaCost": "{2}{B}",
+    "cmc": 3,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Recover"
+    ],
+    "colors": [
+      "B"
+    ],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "Eternal Dominion": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Eternal Dominion",
+    "typeLine": "Sorcery",
+    "rulesText": "Search target opponent's library for an artifact, creature, enchantment, or land card. Put that card onto the battlefield under your control. Then that player shuffles.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability. You may choose a new target for the copy.)",
+    "manaCost": "{7}{U}{U}{U}",
+    "cmc": 10,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Epic"
+    ],
+    "colors": [
+      "U"
+    ],
+    "colorIdentity": [
+      "U"
+    ],
+    "layout": "normal"
+  },
+  "Enduring Ideal": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Enduring Ideal",
+    "typeLine": "Sorcery",
+    "rulesText": "Search your library for an enchantment card, put it onto the battlefield, then shuffle.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability.)",
+    "manaCost": "{5}{W}{W}",
+    "cmc": 7,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Epic"
+    ],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Endless Swarm": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Endless Swarm",
+    "typeLine": "Sorcery",
+    "rulesText": "Create a 1/1 green Snake creature token for each card in your hand.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability.)",
+    "manaCost": "{5}{G}{G}{G}",
+    "cmc": 8,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Epic"
+    ],
+    "colors": [
+      "G"
+    ],
+    "colorIdentity": [
+      "G"
+    ],
+    "layout": "normal"
+  },
+  "Neverending Torment": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Neverending Torment",
+    "typeLine": "Sorcery",
+    "rulesText": "Search target player's library for X cards, where X is the number of cards in your hand, and exile them. Then that player shuffles.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability. You may choose a new target for the copy.)",
+    "manaCost": "{4}{B}{B}",
+    "cmc": 6,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Epic"
+    ],
+    "colors": [
+      "B"
+    ],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "Undying Flames": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Undying Flames",
+    "typeLine": "Sorcery",
+    "rulesText": "Exile cards from the top of your library until you exile a nonland card. Undying Flames deals damage to any target equal to that card's mana value.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability. You may choose a new target for the copy.)",
+    "manaCost": "{4}{R}{R}",
+    "cmc": 6,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Epic"
+    ],
+    "colors": [
+      "R"
+    ],
+    "colorIdentity": [
+      "R"
+    ],
+    "layout": "normal"
+  },
+  "Plains": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Plains",
+    "typeLine": "Basic Land — Plains",
+    "rulesText": "({T}: Add {W}.)",
+    "manaCost": "",
+    "cmc": 0,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Island": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Island",
+    "typeLine": "Basic Land — Island",
+    "rulesText": "({T}: Add {U}.)",
+    "manaCost": "",
+    "cmc": 0,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [],
+    "colorIdentity": [
+      "U"
+    ],
+    "layout": "normal"
+  },
+  "Swamp": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Swamp",
+    "typeLine": "Basic Land — Swamp",
+    "rulesText": "({T}: Add {B}.)",
+    "manaCost": "",
+    "cmc": 0,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "Mountain": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Mountain",
+    "typeLine": "Basic Land — Mountain",
+    "rulesText": "({T}: Add {R}.)",
+    "manaCost": "",
+    "cmc": 0,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [],
+    "colorIdentity": [
+      "R"
+    ],
+    "layout": "normal"
+  },
+  "Forest": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Forest",
+    "typeLine": "Basic Land — Forest",
+    "rulesText": "({T}: Add {G}.)",
+    "manaCost": "",
+    "cmc": 0,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [],
+    "colorIdentity": [
+      "G"
+    ],
+    "layout": "normal"
+  },
+  "Grizzly Bears": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Grizzly Bears",
+    "typeLine": "Creature — Bear",
+    "rulesText": "",
+    "manaCost": "{1}{G}",
+    "cmc": 2,
+    "power": "2",
+    "toughness": "2",
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "G"
+    ],
+    "colorIdentity": [
+      "G"
+    ],
+    "layout": "normal"
+  },
+  "Craw Wurm": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Craw Wurm",
+    "typeLine": "Creature — Wurm",
+    "rulesText": "",
+    "manaCost": "{4}{G}{G}",
+    "cmc": 6,
+    "power": "6",
+    "toughness": "4",
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "G"
+    ],
+    "colorIdentity": [
+      "G"
+    ],
+    "layout": "normal"
+  },
+  "Llanowar Elves": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Llanowar Elves",
+    "typeLine": "Creature — Elf Druid",
+    "rulesText": "{T}: Add {G}.",
+    "manaCost": "{G}",
+    "cmc": 1,
+    "power": "1",
+    "toughness": "1",
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "G"
+    ],
+    "colorIdentity": [
+      "G"
+    ],
+    "layout": "normal"
+  },
+  "Hill Giant": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Hill Giant",
+    "typeLine": "Creature — Giant",
+    "rulesText": "",
+    "manaCost": "{3}{R}",
+    "cmc": 4,
+    "power": "3",
+    "toughness": "3",
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "R"
+    ],
+    "colorIdentity": [
+      "R"
+    ],
+    "layout": "normal"
+  },
+  "Savannah Lions": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Savannah Lions",
+    "typeLine": "Creature — Cat",
+    "rulesText": "",
+    "manaCost": "{W}",
+    "cmc": 1,
+    "power": "2",
+    "toughness": "1",
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Lightning Bolt": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Lightning Bolt",
+    "typeLine": "Instant",
+    "rulesText": "Lightning Bolt deals 3 damage to any target.",
+    "manaCost": "{R}",
+    "cmc": 1,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "R"
+    ],
+    "colorIdentity": [
+      "R"
+    ],
+    "layout": "normal"
+  },
+  "Counterspell": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Counterspell",
+    "typeLine": "Instant",
+    "rulesText": "Counter target spell.",
+    "manaCost": "{U}{U}",
+    "cmc": 2,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "U"
+    ],
+    "colorIdentity": [
+      "U"
+    ],
+    "layout": "normal"
+  },
+  "Murder": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Murder",
+    "typeLine": "Instant",
+    "rulesText": "Destroy target creature.",
+    "manaCost": "{1}{B}{B}",
+    "cmc": 3,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "B"
+    ],
+    "colorIdentity": [
+      "B"
+    ],
+    "layout": "normal"
+  },
+  "Disenchant": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Disenchant",
+    "typeLine": "Instant",
+    "rulesText": "Destroy target artifact or enchantment.",
+    "manaCost": "{1}{W}",
+    "cmc": 2,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Shock": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Shock",
+    "typeLine": "Instant",
+    "rulesText": "Shock deals 2 damage to any target.",
+    "manaCost": "{R}",
+    "cmc": 1,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "R"
+    ],
+    "colorIdentity": [
+      "R"
+    ],
+    "layout": "normal"
+  },
+  "Pacifism": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Pacifism",
+    "typeLine": "Enchantment — Aura",
+    "rulesText": "Enchant creature\nEnchanted creature can't attack or block.",
+    "manaCost": "{1}{W}",
+    "cmc": 2,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Enchant"
+    ],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Glorious Anthem": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Glorious Anthem",
+    "typeLine": "Enchantment",
+    "rulesText": "Creatures you control get +1/+1.",
+    "manaCost": "{1}{W}{W}",
+    "cmc": 3,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Wrath of God": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Wrath of God",
+    "typeLine": "Sorcery",
+    "rulesText": "Destroy all creatures. They can't be regenerated.",
+    "manaCost": "{2}{W}{W}",
+    "cmc": 4,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Unsummon": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Unsummon",
+    "typeLine": "Instant",
+    "rulesText": "Return target creature to its owner's hand.",
+    "manaCost": "{U}",
+    "cmc": 1,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [],
+    "colors": [
+      "U"
+    ],
+    "colorIdentity": [
+      "U"
+    ],
+    "layout": "normal"
+  },
+  "Ephemerate": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Ephemerate",
+    "typeLine": "Instant",
+    "rulesText": "Exile target creature you control, then return it to the battlefield under its owner's control.\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)",
+    "manaCost": "{W}",
+    "cmc": 1,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Rebound"
+    ],
+    "colors": [
+      "W"
+    ],
+    "colorIdentity": [
+      "W"
+    ],
+    "layout": "normal"
+  },
+  "Opt": {
+    "instanceId": "probe_undefined",
+    "owner": "player",
+    "name": "Opt",
+    "typeLine": "Instant",
+    "rulesText": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+    "manaCost": "{U}",
+    "cmc": 1,
+    "power": null,
+    "toughness": null,
+    "loyalty": null,
+    "keywords": [
+      "Scry"
+    ],
+    "colors": [
+      "U"
+    ],
+    "colorIdentity": [
+      "U"
+    ],
+    "layout": "normal"
+  }
+}

@@ -142,6 +142,7 @@ const namesIn = (spec, sides) => {
     add(s.background);
   });
   (spec.stack || []).forEach(item => add(item?.card));
+  (spec.epicSpells || []).forEach(record => add(record?.card));
   return [...names];
 };
 
@@ -721,6 +722,16 @@ export const loadScenario = async (spec) => {
       if (!source || source.name !== link.name || !state[key][index]) continue;
       state[key][index] = { ...state[key][index], imprintedBy: link.kind === 'hand' ? imprintHandKey(source) : imprintKey(source), imprintOrdinal: link.ordinal };
     }
+    for (const [index, entry] of (spec[side]?.exile || []).entries()) {
+      // EDHREC cluster 561 — a card haunting a creature on the battlefield (CR 702.55).
+      const haunted = entryMods(entry).hauntingTarget;
+      if (haunted && sides.includes(haunted.seat) && state[key][index]) {
+        const target = (state[zoneKey(haunted.seat, 'Battlefield')] || [])[haunted.index];
+        if (target && target.name === haunted.name) {
+          state[key][index] = { ...state[key][index], haunting: { targetId: target.instanceId, targetEnteredAt: target.enteredAt, targetName: target.name, controller: sides.includes(haunted.controller) ? haunted.controller : side } };
+        }
+      }
+    }
   }
 
   // Pending rebound cards are linked to freshly minted exile instances.
@@ -743,6 +754,13 @@ export const loadScenario = async (spec) => {
     const candidate = (state[zoneKey(record.owner, 'Exile')] || [])[record.exileIndex];
     if (!candidate || candidate.name !== record.card || candidate.isCopy) continue;
     state.paradigms = [...(state.paradigms || []), { controller: record.controller, name: candidate.name, cardId: candidate.instanceId }];
+  }
+
+  // EDHREC cluster 561 — epic records on seats (engine/epic.js).
+  for (const record of spec.epicSpells || []) {
+    if (!sides.includes(record.controller) || !record.card || !resolved[record.card]) continue;
+    const owner = sides.includes(record.owner) ? record.owner : record.controller;
+    state.epicSpells = [...(state.epicSpells || []), { controller: record.controller, owner, card: { ...resolved[record.card], owner } }];
   }
 
   // 0.4.3 Z2 — declared blocks, by NAME, for the same reason. A block is the
@@ -1078,6 +1096,16 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.cantAttackSeats?.length) mods.cantAttackSeats = [...card.cantAttackSeats];
     if (card.counterAttackLocks?.length) mods.counterAttackLocks = card.counterAttackLocks.map(l => ({ ...l }));
     if (card.faceDown && card.faceDownFront) { mods.faceDown = card.faceDownBy; return { name: card.faceDownFront.name, ...mods }; }
+    // EDHREC cluster 561 — the creature haunted by an exiled card (CR 702.55).
+    if (card.haunting?.targetId) {
+      for (const seat of seatsOf(state)) {
+        const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(t => t.instanceId === card.haunting.targetId && (card.haunting.targetEnteredAt === undefined || t.enteredAt === card.haunting.targetEnteredAt));
+        if (index >= 0) {
+          mods.hauntingTarget = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ...(card.haunting.controller ? { controller: card.haunting.controller } : {}) };
+          break;
+        }
+      }
+    }
     // EDHREC cluster 239 — the hideaway link, by the hiding permanent's seat and index.
     if (card.hideawayOf) {
       mods.hideawaySource = { name: null, expired: true, hiddenBy: card.hiddenBy };
@@ -1234,6 +1262,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       }
       return [];
     }) } : {}),
+    // EDHREC cluster 561 — epic records (engine/epic.js).
+    ...(state.epicSpells?.length ? { epicSpells: state.epicSpells.map(r => ({ controller: r.controller, owner: r.owner || r.controller, card: r.card?.name || r.name })) } : {}),
     ...(state.delayedRebound?.length ? { delayedRebound: state.delayedRebound.flatMap(r => {
       for (const owner of seatIds) {
         const pile = state[zoneKey(owner, 'Exile')] || [];
