@@ -114,9 +114,10 @@ import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExil
 import { parseCraft, craftedWith } from './craft';
 import { isModified } from './modified';
 import { TIME_WIPE_RE, soleTimeWipe } from './timeWipeShape';
+import { soleEachOpponentTapGoad } from './spliceShape';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
 // the abilities module it already loads.
-export { changeTargetSpec, soleChangeTarget, soleBeseech, soleTimeWipe };
+export { changeTargetSpec, soleChangeTarget, soleBeseech, soleTimeWipe, soleEachOpponentTapGoad };
 import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, graveyardExileRiderShape, playerMillTargetSpec, graveyardBottomTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal, linkedExileKey, playerTokenTarget } from './zoneTargets';
 export { graveyardExileRiderShape };
 import {namedActivationProhibitionServed, activationProhibitionOf} from './namedActivations';
@@ -6810,6 +6811,11 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'massPump', audience: 'opponents', filter: null, power: parseInt(m[1], 10), toughness: parseInt(m[2], 10) })
   },
   {
+    // EDHREC cluster 559 — Roar of Jukai ("each blocked creature gets +2/+2 until end of turn").
+    re: /^(?:each )?blocked creatures? gets? ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
+    build: (m) => ({ kind: 'massPump', audience: 'all', filter: 'blocked', power: parseInt(m[1], 10), toughness: parseInt(m[2], 10) })
+  },
+  {
     // EDHREC cluster 558 — Phyresis Outbreak: "Then each creature your
     // opponents control gets -1/-1 until end of turn for each poison counter
     // its controller has." Sized seat by seat, counted after the poison the
@@ -7060,6 +7066,20 @@ const EFFECT_TEMPLATES = [
     // EDHREC cluster 172 — and "you control" (Thassa, God of the Sea).
     re: /^target creature( with power \d+ or less| you control)? can't be blocked this turn\.?$/i,
     build: m => ({ kind: 'targetGrant', target: 'creature'+(m[1]||''), keywords: ['unblockable'], protection: [] })
+  },
+  // EDHREC cluster 559 — Veil of Secrecy ("Target creature gains shroud until
+  // end of turn and can't be blocked this turn.") and Into the Fray
+  // ("Target creature attacks this turn if able.").
+  {
+    re: /^target creature gains ([a-z ,]+?) until end of turn and can['’]t be blocked this turn\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[1]);
+      return parsed ? { kind: 'targetGrant', target: 'creature', keywords: [...new Set([...parsed.keywords, 'unblockable'])], protection: parsed.protection } : { kind: 'unparsed' };
+    }
+  },
+  {
+    re: /^target creature attacks this turn if able\.?$/i,
+    build: () => ({ kind: 'targetGrant', target: 'creature', keywords: [], protection: [], mustAttack: true })
   },
   // EDHREC cluster 330 — a narrower target: "target legendary creature" (K-9,
   // Mark I), "target Merfolk creature" (Merfolk Sovereign), "target creature
@@ -12823,6 +12843,11 @@ export const parseEffectAtoms = (right) => {
   { const tapMany = wholeText.match(/^tap ((?:up to )?(?:one or two|two|three|four|five|six|\d+)) target ([a-z ,/]+?)(\.\s*put a stun counter on each of them)?(\.\s*they don['’]t untap during their controllers?['’]?s? next untap step)?\.?$/i);
     const types = tapMany && multiTargetTypes(tapMany[2]);
     if (types) return [{ kind: 'fixedTargets', action: 'tap', ...multiTargetRange(tapMany[1]), types, ...(tapMany[3] ? { stun: 1 } : {}), ...(tapMany[4] ? { skipNextUntap: true } : {}), raw: wholeText }]; }
+  // EDHREC cluster 559 — Shifting Borders & Fell Beast's Shriek.
+  if (/^exchange control of two target lands\.?$/i.test(wholeText))
+    return [{ kind: 'fixedTargets', action: 'exchangeControl', types: ['land'], min: 2, max: 2, hint: 'two target lands', raw: wholeText }];
+  if (/^each opponent chooses a creature they control\. tap and goad the chosen creatures\.?$/i.test(wholeText))
+    return [{ kind: 'eachOpponentTapGoad', raw: wholeText }];
   // EDHREC cluster 543 — Tezzeret, Betrayer of Flesh's −2: "Target artifact
   // becomes an artifact creature. If it isn't a Vehicle, it has base power
   // and toughness 4/4." A becoming with no duration (engine/earthbend.js
@@ -13434,6 +13459,9 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 270 — Delay: the counter files the spell suspended.
   if(/^counter target spell\. if the spell is countered this way, exile it with three time counters on it instead of putting it into its owner['’]s graveyard\. if it doesn['’]t have suspend, it gains suspend\.?$/i.test(wholeText))
     return [{kind:'counterSpell',filter:{any:true},filterText:'spell',suspendInstead:3,raw:wholeText}];
+  // EDHREC cluster 559 — Minamo's Meddling: counter target spell, controller discards cards with spliced names.
+  if(/^counter target spell\.\s*that spell['’]s controller reveals their hand, then discards each card with the same name as a card spliced onto that spell\.?$/i.test(wholeText))
+    return [{kind:'counterSpell',filter:{any:true},filterText:'spell',discardSpliced:true,raw:wholeText}];
   // EDHREC cluster 265 — Tibalt's Trickery: one counter atom; the rest is
   // its rung's (engine/trickery.js). Beseech the Mirror: its rung's whole
   // (engine/beseech.js).
@@ -19581,6 +19609,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
 const RUNG_ONLY_EFFECT_KINDS = [
   // EDHREC cluster 539 — a poll of the players (engine/polls.js).
   'poll',
+  // EDHREC cluster 559 — Fell Beast's Shriek each-opponent tap/goad (engine/splice.js).
+  'eachOpponentTapGoad',
   // EDHREC cluster 556 — energy paid by an amount as it resolves (engine/energyPayment.js).
   'energyPayment',
   // EDHREC cluster 529 — the rows only the d20 table rung runs (engine/rollTable.js).
@@ -19943,6 +19973,8 @@ export const compiledSpellEffects = (card) => {
   if (soleTemptingOfferEffects(abilities)) return abilities;
   // EDHREC cluster 539 — a poll of the players escapes for its rung (engine/polls.js).
   if (abilities.length === 1 && solePoll(abilities[0])) return abilities;
+  // EDHREC cluster 559 — Fell Beast's Shriek escapes for its rung (engine/splice.js).
+  if (abilities.length === 1 && soleEachOpponentTapGoad(abilities[0])) return abilities;
   // EDHREC cluster 279 — Deflecting Palm's chosen source (engine/chosenSourceShield.js).
   if (soleChosenSourceShield(abilities)) return abilities;
   // EDHREC cluster 346 — several target players (Singularity Rupture,
@@ -25476,6 +25508,7 @@ export const toMutations = (ability, ctx = {}) => {
           // attacking one of your opponents", other than the enchanted attacker.
           if (e.filter === 'attackingOthers') return !!c.attacking && c.instanceId !== ctx.subject?.instanceId && !c.attackingWalkerId;
           if (e.filter === 'attacking') return !!c.attacking;
+          if (e.filter === 'blocked') return !!c.attacking && (c.blockedBy || []).length > 0;
           // EDHREC cluster 254 — "other creatures you control" (Reckless Bushwhacker's surge).
           if (e.filter === 'other' || e.filter === 'each other') return c.instanceId !== sourceCard?.instanceId;
           // "Non-Human creatures you control" and friends. EDHREC cluster 137 —
@@ -25740,7 +25773,7 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         if (targetId) {
-          out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection, ...(e.colors ? { colors: e.colors } : {}), ...firebendingGrant(e, sourceCard) });
+          out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection, ...(e.colors ? { colors: e.colors } : {}), ...(e.mustAttack ? { mustAttackThisTurn: true } : {}), ...firebendingGrant(e, sourceCard) });
           // EDHREC cluster 398 — Sorin's "If it's a Vampire, put a +1/+1 counter on it.", read as it resolves.
           if (e.subtypeCounter && state) {
             const hit = findPermanent(state, targetId);
@@ -26152,6 +26185,7 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 311 — Memory Lapse, Remand, Render Silent.
           ...(e.libraryTopInstead ? { libraryTopInstead: true } : {}),
           ...(e.handInstead ? { handInstead: true } : {}),
+          ...(e.discardSpliced ? { discardSpliced: true } : {}),
           ...(e.castLockThisTurn ? { castLockThisTurn: true, sourceName: sourceCard?.name || 'Counterspell' } : {})
         });
         // EDHREC cluster 311 — Reject Imperfection: "If that spell's mana value

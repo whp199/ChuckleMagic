@@ -26,6 +26,7 @@ import { sneakCostOf, sneakAvailable, sneakCandidates } from '../engine/sneak';
 import { teamworkOf, teamworkCandidates } from '../engine/teamwork';
 import { webSlingingCostOf, webSlingingAvailable, webSlingingCandidates } from '../engine/webSlinging';
 import { awakenOf, awakenLandCandidates } from '../engine/awaken';
+import { geminiSpliceRows } from '../engine/splice';
 import { mutateCostOf, mutateHosts } from '../engine/mutate';
 import { mtmteCostOf } from '../engine/convert';
 import { graveyardLandPermission } from '../engine/graveyardPermissions';
@@ -443,6 +444,7 @@ const additionalCastPrompt = state => {
       }
     }
   }
+  handAltRows.push(...geminiSpliceRows(state, 'ai'));
   const plainSacrifices = plainRows.length ? `\n\n-- SACRIFICES THE SPELL READS (AI) --
 These spells sacrifice a creature as they are cast and read what it was. Put the chosen creature's id in CAST_SPELL's sacrificeIds (a cost, not a target).
 ${plainRows.join('\n')}` : '';

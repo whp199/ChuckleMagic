@@ -242,6 +242,7 @@ export const candidatesFor = (state, side, atom, source) => {
     case 'tapOther':
       return field.filter(c => !c.tapped && matchesFilter(c, atom.filter, source, statics) &&
         c.instanceId !== source?.instanceId &&
+        (!atom.color || cardColors(c, statics).has(atom.color)) &&
         (!atom.sharesColorWith || [...cardColors(c, statics)].some(color => cardColors(source, statics).has(color))));
     // EDHREC cluster 361 — a permanent of the filter with a counter on it.
     case 'removeCounterFrom':

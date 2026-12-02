@@ -847,6 +847,7 @@ export const loadScenario = async (spec) => {
       controller,
       targetCardId,
       countered: !!item.countered,
+      ...(Array.isArray(item.spliced) && item.spliced.length ? { spliced: item.spliced.map(sp => ({ ...sp })) } : {}),
       ...(item.isAbility ? { isAbility: true } : {}),
       ...(item.isTrigger ? { isTrigger: true } : {})
     };
@@ -1267,7 +1268,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       // EDHREC cluster 119 — and one cast for its warp cost.
       ...(i.card?.warped ? { warped: true } : {}),
       ...(i.card?.pitched ? { pitched: true } : {}),
-      ...(i.card?.evoked ? { evoked: true } : {})
+      ...(i.card?.evoked ? { evoked: true } : {}),
+      ...(Array.isArray(i.spliced) && i.spliced.length ? { spliced: i.spliced.map(sp => ({ ...sp })) } : {})
     }))
   };
 };

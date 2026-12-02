@@ -32,7 +32,10 @@ import { foretellActionError } from '../engine/foretell';
 import { plotActionError } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
 import { kickedWithFor, kickedStamps, withoutKick } from '../engine/kicker';
-import { compiledSpellTargetSpec, dashCostOf, blitzCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf } from '../engine/abilities';
+import { compiledSpellTargetSpec, dashCostOf, blitzCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf, canCastFree } from '../engine/abilities';
+import { onceFreeCastSource } from '../engine/onceFreeCast';
+import { hasUnpayableManaCost } from '../engine/spliceShape';
+import { validateAndPlanSplices } from '../engine/splice';
 import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
@@ -613,6 +616,16 @@ export const validateAiAction = (state, action) => {
       const castPayment = validateAdditionalCastPayment(card, state, 'ai', action, { checkTarget: true });
       if (!castPayment.ok) {
         return { ok: false, reason: `CAST_SPELL: "${card.name}": ${castPayment.reason}`, action };
+      }
+      {
+        const hasAltCost = !!(action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.bestow || action.faceDown || action.castConverted || action.awakened || action.mutated || action.emerged || action.prowled || action.freerunning || action.surged || action.spectacled || action.sneaked || action.webSlinging || action.graveyardMode != null || card.castPermission?.free || card.castPermission?.cost || resolutionCastAllowed(state, card, 'ai') || canCastFree(card, state, 'ai') || onceFreeCastSource(state, 'ai', card, fromHand ? 'hand' : 'exile'));
+        if (hasUnpayableManaCost(card) && !hasAltCost) {
+          return { ok: false, reason: `CAST_SPELL: "${card.name}" has no mana cost and cannot be cast normally.`, action };
+        }
+      }
+      if (action.splices !== undefined || action.spliceIds !== undefined) {
+        const sp = validateAndPlanSplices(card, state, 'ai', action);
+        if (!sp.ok) return { ok: false, reason: `CAST_SPELL: ${sp.reason}`, action };
       }
       if (!castExileSelection(card, state, 'ai', action.exileIds, action.additionalCostChoices).ok) {
         return { ok: false, reason: `CAST_SPELL: "${card.name}" requires other graveyard cards to exile as an additional cost.`, action };

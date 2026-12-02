@@ -1,4 +1,6 @@
 import { turnOrdinal } from './phases';
+import { hasUnpayableManaCost } from './spliceShape';
+import { validateAndPlanSplices, spliceManaCost, spliceCostMutations, stackSplicedRecords } from './splice';
 import {canCastFromTop} from './libraryCasting';
 import {delvePaymentMutations} from './delve';
 import {hasLandFace,landFaceForPlay} from './modalFaces';
@@ -639,6 +641,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Validator] Blocked AI casting "${card.name}": ${castPayment.reason}`);
           break;
         }
+        const splicePlan = validateAndPlanSplices(card, updated, 'ai', action);
+        if (!splicePlan.ok) {
+          logs.push(`[Validator] Blocked AI casting "${card.name}": ${splicePlan.reason}`);
+          break;
+        }
+        let finalSplice = null;
         const addlCosts = castPayment.costs;
         const discardChoice = castDiscardSelection(card, updated, 'ai', castPayment.discardIds, action.additionalCostChoices);
         const exileChoice = castExileSelection(card, updated, 'ai', action.exileIds, action.additionalCostChoices);
@@ -701,6 +709,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
             : `[Alt cost] AI casts "${card.name}" without paying its mana cost.`);
         }
 
+        if (hasUnpayableManaCost(card) && !castsFree && !graveOption?.cost && !resolutionCastAllowed(updated, card, 'ai') &&
+            !permissionCastCost(card) && !card.castFaceDown && !card.bestowed && !card.dashed && !card.blitzed &&
+            !card.warped && !card.emerged && !card.cleaved && !card.prowled && !card.freerun && !card.surged &&
+            !card.spectacled && !card.sneaked && !card.webSlung && !card.awakened && !card.mutating &&
+            !card.castConverted && !card.pitched && !card.evoked) {
+          logs.push(`[Validator] Blocked AI casting "${card.name}": nonexistent mana cost cannot be paid without a free/alternative permission.`);
+          break;
+        }
         // EDHREC — the same stamp the player's path writes (Boromir's "if
         // no mana was spent"): unknown until a payment is solved below.
         let manaSpent = castsFree ? false : null;
@@ -723,7 +739,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
             const withBuyback = card.buyback ? addCosts(base, parseManaCost(buybackCostOf(card))) : base;
             // EDHREC cluster 516 — and the kicker.
             const withKicker = card.isKicked && getKickerCost(card) ? addCosts(withBuyback, getKickerCost(card)) : withBuyback;
-            return extra ? addCosts(withKicker, extra) : withKicker; };
+            const spMana = spliceManaCost(splicePlan.entries);
+            const withSplice = spMana ? addCosts(withKicker, spMana) : withKicker;
+            return extra ? addCosts(withSplice, extra) : withSplice; };
           // EDHREC cluster 531 — a commander cast from the command zone for
           // free still pays its tax, an additional cost (CR 903.8; Geode Golem).
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? (isCmd ? getCommanderCost({ ...card, manaCost: '' }, commandEntry.taxCount) : parseManaCost('')) : isCmd
@@ -735,14 +753,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
             battlefield: updated.aiBattlefield,
             // EDHREC cluster 283 — where the spell is cast from (exile convoke grants).
             castFrom: castZoneWord(fromZone),
-            graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,
+            graveyard:updated.aiGraveyard,reservedExileIds:[...exileChoice.ids,...splicePlan.reservedExileIds],
             ...(action.delveIds!==undefined?{delveIds:action.delveIds}:{}),
             opponentBattlefields: opponentBoards(updated),
             // 0.8.2 S14 — so a Phyrexian pip may be paid with life, and never
             // with the last of it.
-            life: updated.aiLife - castPayment.lifeCost,
-            reservedSacrificeIds: castPayment.sacrificeIds,
-            reservedTapIds: castPayment.tapIds,
+            life: updated.aiLife - castPayment.lifeCost - splicePlan.lifeCost,
+            reservedSacrificeIds: [...castPayment.sacrificeIds, ...splicePlan.reservedSacrificeIds, ...splicePlan.reservedReturnIds],
+            reservedTapIds: [...castPayment.tapIds, ...splicePlan.reservedTapIds],
             // 0.8.4 S18 — and never while the AI's life total can't change.
             lifeLocked: isLifeLocked(updated, 'ai'),
             commanderIdentity: commanderIdentity(updated.aiCommandZone),
@@ -869,6 +887,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalCosts.reason}`);
             break;
           }
+          finalSplice = validateAndPlanSplices(card, updated, 'ai', action, { payment });
+          if (!finalSplice.ok) {
+            logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalSplice.reason}`);
+            break;
+          }
           pendingDiscards.push(...delvePaymentMutations(payment));
           card={...card};delete card.convokedBy;
           if(payment.convoke?.length)card={...card,convokedBy:payment.convoke};
@@ -960,6 +983,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
             pendingDiscards.push(...castPayment.pitchIds.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile' })));
             logs.push(`[Cost] AI exiles ${castPayment.pitchIds.map(id => `"${(updated.aiHand || []).find(c => c.instanceId === id)?.name || id}"`).join(', ')} from hand to cast "${card.name}".`);
           }
+        }
+        const paidSplices = finalSplice || splicePlan;
+        if (paidSplices.entries.length) {
+          pendingDiscards.push(...spliceCostMutations(updated, 'ai', paidSplices.entries, card));
         }
 
         // 0.5.2 — a validated modal cast carries chosenModes + targetCardIds
@@ -1061,6 +1088,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           ...((graveOption?.exileOnResolve || card.castPermission?.exileOnResolve) ? { exileOnResolve: true } : {}),
           ...(!graveOption?.exileOnResolve && card.castPermission?.exileOnResolve && card.castPermission.exileScope ? { exileScope: card.castPermission.exileScope } : {}),
           ...(castPayment?.sacrificeIds?.length ? { costSacrificedIds: [...castPayment.sacrificeIds] } : {}),
+          ...(paidSplices.entries.length ? { spliced: stackSplicedRecords(updated, card, 'ai', paidSplices.entries) } : {}),
           // EDHREC cluster 109 — Conduit of Worlds' window locks the seat's casts.
           ...(card.castPermission?.lockAfter ? { castLockAfter: card.castPermission.sourceName || true } : {}),
           isCommander: fromZone === 'aiCommandZone'

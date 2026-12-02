@@ -46,7 +46,9 @@ export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'modeSt
   // EDHREC cluster 554 — and the card a human discards to learn.
   key === 'learn' ||
   // EDHREC cluster 555 — and the dungeon or room a human ventures into, and the creature they untap.
-  key === 'venture' || key === 'untapChosen';
+  key === 'venture' || key === 'untapChosen' ||
+  // EDHREC cluster 559 — Fell Beast's Shriek and spliced color choice.
+  key === 'eachOpponentTapGoad' || key === 'spliceChoice';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`
@@ -68,3 +70,8 @@ export const resumerFor = (key) => (typeof key === 'string' && RESUMERS.get(key)
 
 /** Forget one key (tests). True when something was removed. */
 export const unregisterResumer = (key) => RESUMERS.delete(key);
+
+let _spliceAdvancer = null;
+export const registerSpliceAdvancer = (fn) => { _spliceAdvancer = fn; };
+export const advanceSpliceIfIdle = (state, ctx = {}) =>
+  (_spliceAdvancer && state?.pendingSplice ? _spliceAdvancer(state, ctx) : state);

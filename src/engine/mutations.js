@@ -7855,6 +7855,23 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               [{ type: 'CHANGE_LIFE', target: target.controller, amount: -amount }], controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true });
             logs.push(...updated.logHistory); updated.logHistory = [];
           };
+          const applySplicedDiscard = () => {
+            if (!mut.discardSpliced || target.countered || isEliminated(updated, target.controller)) return;
+            const splicedNames = new Set((target.spliced || []).map(s => String(s.name || '').toLowerCase()).filter(Boolean));
+            const oppSeat = target.controller;
+            const hand = updated[zoneKey(oppSeat, 'Hand')] || [];
+            logs.push(`[Reveal] ${labelFor(oppSeat)} reveals their hand (${hand.length ? hand.map(c => `"${c.name}"`).join(', ') : 'empty'}).`);
+            const matching = splicedNames.size ? hand.filter(c => splicedNames.has(String(c.name || '').toLowerCase())) : [];
+            if (!matching.length) {
+              logs.push(`${labelFor(oppSeat)} discards no cards (no spliced card name matches).`);
+              return;
+            }
+            updated = applyMutations({ ...updated, logHistory: [] },
+              [{ type: 'DISCARD_SELECTED', subjects: [{ controller: oppSeat, cardIds: matching.map(c => c.instanceId) }] }],
+              controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true });
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          };
           // EDHREC — the shield is read by engine/uncounterable.js: the printed
           // property, Mistrise Village's one-shot stamp, or a static its
           // controller controls (Rhythm of the Wild, Chimil, Destiny Spinner).
@@ -7866,6 +7883,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (shield) {
               logs.push(`"${target.card?.name}" can't be countered${shield.source ? ` ("${shield.source}")` : ''}!`);
               applyLifeRider();
+              applySplicedDiscard();
               break;
             }
           }
@@ -7905,6 +7923,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             logs.push(`${labelFor(target.controller)} can't cast spells this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           }
           applyLifeRider();
+          applySplicedDiscard();
           // EDHREC cluster 178 — "Whenever a spell or ability you control
           // counters a spell" (Baral): a spell, not an ability, was countered.
           if (!target.isAbility && !target.isTrigger && !card?.isAbility && !card?.isTrigger) {
@@ -7988,6 +8007,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             delete copyCard.castPermission;
             delete copyCard.suspendHaste;
             const singleTarget = !src.chosenModes && !src.targetGroups &&
+              !(src.spliced?.some(sp => sp.targetCardId || sp.targetCardIds?.length || sp.modeTargets?.length)) &&
               (!Array.isArray(src.targetCardIds) || src.targetCardIds.length <= 1);
             let newTarget = mut.newTargetId && singleTarget
               ? everywhere.find(c => c.instanceId === mut.newTargetId) || null : null;
@@ -8009,6 +8029,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               countered: false,
               isCopy: true,
               targetCardId: newTarget ? newTarget.instanceId : graveyardTarget ? graveyardTarget.instanceId : (src.targetCardId ?? null),
+              ...(src.spliced?.length ? { spliced: src.spliced.map(sp => ({ ...sp })) } : {}),
               ...(newTarget && Array.isArray(src.targetCardIds) ? { targetCardIds: [newTarget.instanceId] } : {}),
               ...(graveyardTarget ? { targetGraveyardObjectId: mut.newTargetGraveyardObjectId ?? graveyardTarget.graveyardObjectId ?? null } : {})
             };
@@ -9215,7 +9236,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
     } else {
       logs.push(`The copy of "${resolvingCard.name}" resolves and ceases to exist.`);
     }
-  } else if (resolvingCard && !movedCardIds.has(resolvingCard.instanceId)) {
+  } else if (resolvingCard && !movedCardIds.has(resolvingCard.instanceId) && !ctx.deferSpellDisposal) {
     // EDHREC cluster 258 — awaken: "also put N +1/+1 counters on target land
     // you control and it becomes a 0/0 Elemental creature with haste", after
     // the spell's own instructions, while the land is still a legal target.

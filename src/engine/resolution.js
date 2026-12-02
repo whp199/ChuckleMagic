@@ -218,7 +218,12 @@ import { fixedTargetLegal } from './fixedTargets';
 import { exiledByStamp, exilingObjectPresent, cardsExiledBy } from './linkedExile';
 import { resolvePerOpponentGraveyard } from './perOpponentGraveyard';
 import { resolveChosenSourceShield } from './chosenSourceShield';
-import { soleChosenSourceShield, anyTargetShieldSpec } from './abilities';
+import { soleChosenSourceShield, anyTargetShieldSpec, soleEachOpponentTapGoad } from './abilities';
+import {
+  resolveSpliceItem, resumePendingSplice, registerSpliceRuntime,
+  spliceColorChoiceRequest, resolveEachOpponentTapGoad
+} from './splice';
+import { registerSpliceAdvancer } from './resumers';
 import { exileHandMutations } from './emerge';
 import { modalRecordLegal } from './modalTargets';
 import { fixedSpellTargetSpec, compileAbilities, sharedTypeGrantSpec } from './abilities';
@@ -2368,6 +2373,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     };
   }
 
+  // EDHREC cluster 559 — Splice (CR 702.47): resolve host effects then each
+  // spliced card's effects in order, with combined CR 608.2b fizzle checks and
+  // single disposal of the host spell.
+  if (item.spliced?.length) {
+    return resolveSpliceItem(state, item, rawCtx, spliceOps);
+  }
+
   // EDHREC cluster 146 — "If this is the second time this ability has
   // resolved this turn, …" (engine/nthResolution.js): count this resolution,
   // then resolve the ability as it is this time through the rungs below. A
@@ -2834,7 +2846,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // a spell's poll, or a trigger's (Master of Ceremonies, Tivit).
   { const spells = !card.isTrigger && !card.isAbility ? compiledSpellEffects(card) : [];
     const poll = solePoll(card.isTrigger ? card.ability : spells.length === 1 ? spells[0] : null);
-    if (poll) return { handled: true, state: resolvePoll(state, item, poll, ctx) }; }
+    if (poll) return { handled: true, state: resolvePoll(state, item, poll, ctx) };
+    if (!card.isTrigger && !card.isAbility && spells.length === 1 && soleEachOpponentTapGoad(spells[0])) {
+      return resolveEachOpponentTapGoad(state, item, ctx, { applyMutations, popStack });
+    } }
   // EDHREC cluster 431 — Patriarch's Bidding: every player's type, then the returns.
   if (!card.isTrigger && !card.isAbility && compiledSpellEffects(card).length === 1 && compiledSpellEffects(card)[0].effects?.[0]?.kind === 'typeBidding')
     return resolveTypeBidding(state, item, ctx);
@@ -3703,12 +3718,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         ? { type: 'CHANGE_LIFE', target: id, amount: -amount, isDamage: true, sourceCard: { ...source }, sourceSide: controller }
         : { type: 'DAMAGE_CREATURE', cardId: id, amount, sourceName: source.name, sourceCard: { ...source }, sourceSide: controller }));
     }
-    if (['exileUntilLeaves', 'tuck', 'gainControl'].includes(fixedTargets.action)) {
+    if (['exileUntilLeaves', 'tuck', 'gainControl', 'exchangeControl'].includes(fixedTargets.action)) {
       // EDHREC cluster 521 — a target may be a spell on the stack (Commit).
       const spellOf = id => (state.stack || []).find(i => i.instanceId === id);
       const source = card.originalCard || card, named = ids.map(id => `"${findPermanent(state, id)?.card.name ?? spellOf(id)?.card?.name}"`).join(', ');
       const done = mutations => ({ handled: true, state: applyGifted(popStack(state), [...mutations, ...rest], controller, { ...ctx, resolvingCard: card }) });
       if (!ids.length) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets.` }]);
+      if (fixedTargets.action === 'exchangeControl') {
+        return done(ids.length === 2
+          ? [{ type: 'EXCHANGE_CONTROL', cardIds: [ids[0], ids[1]], sourceName: source.name }]
+          : [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves without two legal targets — no exchange.` }]);
+      }
       if (fixedTargets.action === 'exileUntilLeaves') {
         if (!exilingObjectPresent(state, exiledByStamp(source))) return done([{ type: 'LOG_MESSAGE', message: `"${source.name}" has already left the battlefield — nothing is exiled.` }]);
         const stamp = exiledByStamp(findPermanent(state, source.instanceId).card, { untilLeaves: true });
@@ -8528,9 +8548,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return { handled: true, state: { ...popStack(state), logHistory: [...state.logHistory, `"${name}" fizzles — its target is gone.`] } };
       }
       const options = protectionColorOptions(state, controller, found.card, shape, { resolvingId: item.instanceId });
-      if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player',
-        sourceCardName: name, choiceKind: 'color', labels: options.map(o => o.label),
-        min: 1, max: 1, optionMutations: options.map(o => [...o.mutations, ...riderMutations]) }] };
+      if (seatIsHuman(state, controller)) {
+        if (ctx.deferSpellDisposal) return { handled: true, state: { ...popStack(state), pendingResolutionChoice: spliceColorChoiceRequest(state, item, card, options, riderMutations, controller) } };
+        return { handled: true, requests: [{ type: 'chooseOne', who: 'player',
+          sourceCardName: name, choiceKind: 'color', labels: options.map(o => o.label),
+          min: 1, max: 1, optionMutations: options.map(o => [...o.mutations, ...riderMutations]) }] };
+      }
       return { handled: true, state: applyMutations({ ...popStack(state),
         logHistory: [...state.logHistory, `${labelFor(controller)} chooses ${options[0].label} for "${name}".`] },
       [...options[0].mutations, ...riderMutations], controller, { ...ctx, resolvingCard: card }) };
@@ -8984,6 +9007,31 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // standard cleanup)
   return { handled: false };
 };
+
+const disposeSpliceHost = (popped, item, rawCtx) => {
+  if (rawCtx?.fizzled) {
+    return applyMutations(popped, [], item.controller, { ...rawCtx, resolvingCard: item.card, fizzled: true });
+  }
+  return applyMutations(popped, [], item.controller, {
+    ...rawCtx,
+    resolvingCard: item.card,
+    ...(item.exileOnResolve ? { exileOnResolve: true } : {})
+  });
+};
+
+const spliceOps = {
+  resolvePart: (st, sub, ctx) => resolveScriptedItem(st, sub, ctx),
+  allPartTargetsInvalid: (st, sub) => allTargetsInvalid(st, sub),
+  disposeHost: disposeSpliceHost
+};
+
+export const advancePendingSplice = (state, ctx = {}) => resumePendingSplice(state, ctx, spliceOps);
+
+registerSpliceRuntime({
+  applyMutations,
+  resumePendingSplice: advancePendingSplice
+});
+registerSpliceAdvancer(advancePendingSplice);
 
 /**
  * Standard cleanup used when the enactor is unavailable or fails:

@@ -5,6 +5,7 @@ import {expectedCounterStorageRequest} from '../engine/counterStorageResolution'
 import {expectedCounterMovementRequest} from '../engine/counterMovement';
 import {expectedChangeTargetRequest} from '../engine/changeTarget';
 import {expectedSpellExchangeRequest} from '../engine/spellExchange';
+import { expectedEachOpponentTapGoadRequest, expectedSpliceColorChoiceRequest } from '../engine/splice';
 import {expectedKinshipRequest} from '../engine/kinship';
 import {expectedCumulativeUpkeepRequest} from '../engine/upkeepPayments';
 import {cumulativeActionMode} from '../engine/cumulativeUpkeep';
@@ -580,6 +581,35 @@ const knownRequest = (state, key, request) => {
       return human(request.controller)&&item?.controller===request.controller&&!!expected&&
         Object.keys(request).length===Object.keys(expected).length&&
         Object.keys(expected).every(key=>JSON.stringify(request[key])===JSON.stringify(expected[key]));
+    }
+    // EDHREC cluster 559 — Fell Beast's Shriek and Blessed Breath inside Splice.
+    if (request.resumeKey === 'eachOpponentTapGoad') {
+      const pending = record(state.pendingSplice) ? state.pendingSplice : null;
+      const stackMatch = stackItem(request.payload?.itemId);
+      const splicePart = pending && request.payload?.itemId === pending.item?.instanceId
+        ? (pending.item.spliced || []).find(sp => sp.name === request.sourceCardName)
+        : null;
+      const item = stackMatch || (splicePart ? { ...pending.item, card: { ...pending.item.card, name: splicePart.name } } : null);
+      const expected = expectedEachOpponentTapGoadRequest(state, item, request.who);
+      return human(request.who) && atTable(request.controller) && request.audience === request.who &&
+        item?.controller === request.controller && !!expected &&
+        request.type === expected.type && request.kind === expected.kind &&
+        request.min === expected.min && request.max === expected.max &&
+        request.sourceCardName === expected.sourceCardName &&
+        request.choiceLabel === expected.choiceLabel && request.prompt === expected.prompt &&
+        JSON.stringify(request.cards) === JSON.stringify(expected.cards) &&
+        record(request.payload) && request.payload.controller === request.controller &&
+        Array.isArray(request.remainingSeats) && request.remainingSeats.every(atTable) &&
+        Array.isArray(request.answers) &&
+        (!pending || (atTable(pending.controller) && Number.isSafeInteger(pending.nextIndex) && pending.nextIndex >= 0));
+    }
+    if (request.resumeKey === 'spliceChoice') {
+      const pending = record(state.pendingSplice) ? state.pendingSplice : null;
+      const expected = expectedSpliceColorChoiceRequest(state, request);
+      return human(request.controller) && !!pending && atTable(pending.controller) &&
+        Number.isSafeInteger(pending.nextIndex) && pending.nextIndex >= 1 && record(pending.item) &&
+        !!expected && Object.keys(request).length === Object.keys(expected).length &&
+        Object.keys(expected).every(k => JSON.stringify(request[k]) === JSON.stringify(expected[k]));
     }
     if(request.resumeKey==='wardPayment'){
       const saved=request.payload?.item,item=stackItem(saved?.instanceId),ward=item?.ward;

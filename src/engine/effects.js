@@ -1439,8 +1439,14 @@ export const EFFECT_REGISTRY = [
       const entryCounter = (text.match(/onto the battlefield under your control with an? ([a-z+/-]+) counter on it/) || [])[1] || null;
       const takesInitiative = /(?:^|[.\n]\s*)you take the initiative\b/.test(text);
       const leavesToExile = /\bif that creature would leave the battlefield, exile it instead of putting it anywhere else\b/.test(text);
+      const grantHaste = /\bthat creature gains haste\b/i.test(text);
+      const exileAtEndStep = /\bexile it at the beginning of the next end step\b/i.test(text);
+      const putRiders = (grantHaste || exileAtEndStep)
+        ? { ...(grantHaste ? { haste: true } : {}), ...(exileAtEndStep ? { departure: 'exile', sourceName: source.name } : {}), sourceName: source.name }
+        : null;
+      const named = item.targetCardId ? creatures.find(c => c.instanceId === item.targetCardId) : null;
 
-      if (seatIsHuman(state, controller)) {
+      if (seatIsHuman(state, controller) && !named) {
         return {
           requests: [{
             type: 'graveyardPick',
@@ -1450,6 +1456,7 @@ export const EFFECT_REGISTRY = [
             gainPerMv,
             attachSource,
             suspectIt,
+            ...(putRiders ? { riders: putRiders } : {}),
             ...(entryCounter ? { entryCounter } : {}), ...(takesInitiative ? { takesInitiative } : {}), ...(leavesToExile ? { leavesToExile } : {}),
             candidates: creatures.map(c => ({
               instanceId: c.instanceId, name: c.name, manaCost: c.manaCost,
@@ -1460,19 +1467,15 @@ export const EFFECT_REGISTRY = [
         };
       }
 
-      // AI: reanimate the highest-MV creature, from either pile when the card
-      // allows it — the AI reads the same pool the player is offered, so the
-      // two sides cannot disagree about what the card can reach.
-      // Play report 2026-09-22 — unless the seat NAMED its target when it
-      // cast the spell (a model seat does: "Zombify targeting Archon of
-      // Cruelty"); the fizzle gate has already held that card to this pool.
-      const named = item.targetCardId ? creatures.find(c => c.instanceId === item.targetCardId) : null;
+      // AI (or pre-targeted human cast/splice): return the named target, else
+      // highest-MV creature from the eligible piles.
       const best = named || [...creatures].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
       const fromSeat = piles.find(seat => pileOf(seat).some(c => c.instanceId === best.instanceId));
       const fromFoe = fromSeat !== own;
       const mutations = [
         { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(controller)} returns "${best.name}" from ${fromFoe ? `${labelFor(fromSeat)}'s` : 'its'} graveyard to the battlefield.` },
         { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller,
+          ...(putRiders ? { putRiders } : {}),
           ...(entryCounter ? { entryCounters: { [entryCounter]: 1 } } : {}), ...(leavesToExile ? { leavesToExile: { sourceName: source.name } } : {}) }
       ];
       // EDHREC — the AI's Necromancy attaches itself too (0.7.7 W3 gave the
@@ -1791,7 +1794,8 @@ export const EFFECT_REGISTRY = [
         }] };
       }
 
-      if (seatIsHuman(state, controller)) {
+      const named = item.targetCardId ? matches.find(c => c.instanceId === item.targetCardId) : null;
+      if (seatIsHuman(state, controller) && !named) {
         return {
           mutations: notes,
           requests: [{
@@ -1808,8 +1812,8 @@ export const EFFECT_REGISTRY = [
         };
       }
 
-      // AI: take back the most expensive matching card
-      const best = [...matches].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      // Pre-targeted (splice/cast) or AI: take back the named or most expensive matching card.
+      const best = named || [...matches].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
       return { mutations: [...notes,
         { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(controller)} returns "${best.name}" from its graveyard to ${destination === 'hand' ? 'its hand' : 'the battlefield'}.` },
         { type: 'MOVE_CARD', cardId: best.instanceId, to: destination, controller }
@@ -1895,9 +1899,14 @@ export const reanimatePiles = (state, card, controller) => {
 };
 
 /** The creature cards those piles hold — the pool the rung picks from. */
-export const reanimateCandidates = (state, card, controller) =>
-  reanimatePiles(state, card, controller).flatMap(seat => (state[zoneKey(seat, 'Graveyard')] || [])
-    .filter(c => (c.typeLine || '').toLowerCase().includes('creature')));
+export const reanimateCandidates = (state, card, controller) => {
+  const legendaryOnly = /\btarget\s+legendary\s+creature\s+card\b/i.test(String(card?.rulesText || ''));
+  return reanimatePiles(state, card, controller).flatMap(seat => (state[zoneKey(seat, 'Graveyard')] || [])
+    .filter(c => {
+      const tl = (c.typeLine || '').toLowerCase();
+      return tl.includes('creature') && (!legendaryOnly || /\blegendary\b/.test(tl));
+    }));
+};
 
 /**
  * An instant or sorcery the `reanimate` rung resolves whose clause TARGETS

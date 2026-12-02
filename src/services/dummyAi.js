@@ -52,6 +52,9 @@ import { faceDownCastOf, faceDownObject, isFaceDownObject, FACE_DOWN_CAST_COST }
 import { turnFaceUpError, payableFaceUpOptions } from '../engine/faceDownAction';
 import { unlockOptions } from '../engine/roomAction';
 import { onceFreeCastSource } from '../engine/onceFreeCast';
+import { canCastFree } from '../engine/abilities';
+import { hasUnpayableManaCost } from '../engine/spliceShape';
+import { chooseAiSplices } from '../engine/splice';
 import { foretellActionError, foretellPayment } from '../engine/foretell';
 import { plotActionError, plotPayment } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
@@ -1692,11 +1695,20 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
     if (castRestrictionsFor(gameState, 'ai').some(r => r.kind === 'limit')) candidates.sort((a, b) =>
       Number(!!(a.card.warped || a.card.blitzed || a.card.pitched)) - Number(!!(b.card.warped || b.card.blitzed || b.card.pitched)) || spellManaValue(b.card) - spellManaValue(a.card));
 
+    let chosenHostPlan = null;
     for (const candidate of candidates) {
       const cost = candidate.cost;
       // EDHREC cluster 57 — a gift spell carries the practice seat's promise
       // from here on, so every spec and target below reads the promised form.
       const card = withAiGiftPromise(gameState, candidate.card);
+      if (hasUnpayableManaCost(card) && card.instanceId !== resolutionCardId &&
+          !canCastFree(card, castState, 'ai') && !onceFreeCastSource(castState, 'ai', card, 'hand') &&
+          !card.castPermission?.free && !card.castPermission?.cost &&
+          !card.dashed && !card.warped && !card.emerged && !card.cleaved && !card.prototyped &&
+          !card.awakened && !card.mutating && !card.sneaked && !card.webSlung && !card.castConverted) {
+        thoughts.push(`Holding ${card.name} — nonexistent mana cost can only be spliced or cast free.`);
+        continue;
+      }
       if(printedCastTimingProblem(card,castState,'ai'))continue;
       // EDHREC cluster 139 — a sweep (an untargeted spell's wipe, or a
       // permanent's entry wipe) only when it takes more from the table than
@@ -1833,7 +1845,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
           if (bb) {
             const withBuyback = solveManaPayment(addCosts(planCost, parseManaCost(bb)), aiManaPool, availableSources, proposedX, solveCtx);
             if (withBuyback.ok && validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: withBuyback }).ok)
-              return { payment: withBuyback, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), buyback: true, ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
+              return { payment: withBuyback, hostCost: addCosts(planCost, parseManaCost(bb)), solveCtx, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), buyback: true, ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
           }
           // EDHREC cluster 516 — and the kick, whenever it pays, for a spell
           // whose kicked form takes a whole board (Galadriel's Dismissal).
@@ -1843,11 +1855,11 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
             const kick = getKickerCost({ ...card, kickedWith: kickedWithFor(card, kicked) });
             const withKick = solveManaPayment(addCosts(planCost, kick), aiManaPool, availableSources, proposedX, solveCtx);
             if (withKick.ok && validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: withKick }).ok)
-              return { payment: withKick, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), kicked, ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
+              return { payment: withKick, hostCost: addCosts(planCost, kick), solveCtx, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), kicked, ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
           }
           const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
           if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
-          return { payment: proposedPayment, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
+          return { payment: proposedPayment, hostCost: planCost, solveCtx, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
         }
         return { payment: null, xValue: 0, castChoices: { ...giftChoiceOf(card), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
       };
@@ -1860,8 +1872,9 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
       const spreeCosts = spreeModalOf(card)?.modeCosts?.map(c => totalManaCost(parseManaCost(c))) || [];
       const cheapestMode = spreeCosts.length ? spreeCosts.indexOf(Math.min(...spreeCosts)) : 0;
       // (A Season's budget of modes is named with the cast too, and costs nothing more.)
-      let { payment, xValue, castChoices } = planPayment(escalating || escalateManaCost(card) || escalateDiscardCost(card) || spreeModalOf(card) || (entwineManaCost(card) && soleModalClause(card)) || soleModalClause(card)?.budget ? { chosenModes: [cheapestMode] } : {});
+      let { payment, xValue, castChoices, hostCost, solveCtx: hostSolveCtx } = planPayment(escalating || escalateManaCost(card) || escalateDiscardCost(card) || spreeModalOf(card) || (entwineManaCost(card) && soleModalClause(card)) || soleModalClause(card)?.budget ? { chosenModes: [cheapestMode] } : {});
       if (payment?.ok) {
+        chosenHostPlan = { card, hostCost: hostCost || cost, solveCtx: hostSolveCtx || { battlefield: virtualBattlefield, graveyard: castState.aiGraveyard, life: castState.aiLife || 0, lifeLocked: isLifeLocked(castState, 'ai') } };
         if (groupedSpellTargets(card)) {
           const targetGroups=chooseGroupedTargets(gameState,card,'ai');
           if (!targetGroups.length) continue;
@@ -1905,6 +1918,15 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         }
         if (fixedTargets) {
           const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));
+          if (fixedTargets.action === 'exchangeControl') {
+            const cands = fixedTargetCandidates(gameState, card, 'ai');
+            const ownLand = cands.find(c => ownIds.has(c.instanceId));
+            const oppLand = cands.filter(c => !ownIds.has(c.instanceId)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+            if (!ownLand || !oppLand) continue;
+            actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardIds: [ownLand.instanceId, oppLand.instanceId], ...castChoices });
+            thoughts.push(`Casting ${card.name} to exchange "${ownLand.name}" and "${oppLand.name}".`);
+            break;
+          }
           const friendly = ['grantAttackToken','counter'].includes(fixedTargets.action)||(fixedTargets.action==='grantKeywords'&&!fixedTargets.keywords.includes('cantBlock'));
           // EDHREC cluster 521 — a spell among the candidates (Commit's) is judged by its controller.
           const ranked = fixedTargetCandidates(gameState,card,'ai').filter(c=>fixedTargets.zone==='stack'||c.onStack ? c.owner!=='ai' : friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
@@ -2323,6 +2345,24 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana).`);
         // Spells pause the queue on the stack; only plan one per decision cycle
         break;
+      }
+    }
+
+    const castAction = actions.find(a => a.type === 'CAST_SPELL');
+    if (castAction && chosenHostPlan && !castAction.faceDown && !castAction.bestow && !castAction.mutated && !castAction.spliced) {
+      const splices = chooseAiSplices(
+        castState,
+        chosenHostPlan.card,
+        'ai',
+        chosenHostPlan.hostCost,
+        aiManaPool,
+        availableSources,
+        chosenHostPlan.solveCtx,
+        castAction
+      );
+      if (splices.length) {
+        castAction.splices = splices;
+        thoughts.push(`Splicing ${splices.length} card(s) onto ${chosenHostPlan.card.name}.`);
       }
     }
 

@@ -1,5 +1,6 @@
 import {validCardNameAnswer} from './cardNames';
 import { resumeRequest } from './requests';
+import { advanceSpliceIfIdle } from './resumers';
 import {validDamageAssignments} from './combatDistribution';
 
 // A serializable resolution choice may lead to another choice for a different
@@ -16,5 +17,8 @@ export const answerResolutionChoice = (state,answer,ctx={}) => {
     : Number.isInteger(answer) && answer>=0 && answer<req.labels.length;
   if (!valid) return state;
   const resumed=resumeRequest(state,req,answer,ctx);
-  return resumed.request?{...resumed.state,pendingResolutionChoice:resumed.request}:resumed.state;
+  if (resumed.request) return {...resumed.state,pendingResolutionChoice:resumed.request};
+  return !resumed.state.pendingResolutionChoice && resumed.state.pendingSplice
+    ? advanceSpliceIfIdle(resumed.state, ctx)
+    : resumed.state;
 };

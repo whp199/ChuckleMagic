@@ -153,6 +153,12 @@ import { meetsDiscardUnless, discardUnlessLabel, discardUnlessAnswerOk } from '.
 import { tokenCopySpec } from '../engine/tokens';
 import { nextAsEntersChoice } from '../engine/asEnters';
 import { giftOf, giftRecipients, giftDescription, isPermanentGiftCard } from '../engine/gift';
+import { hasUnpayableManaCost, parseSpliceSpec } from '../engine/spliceShape';
+import {
+  spliceCandidates, spliceTargetSpec, spliceTargetCandidates,
+  spliceManaCost, validateAndPlanSplices, spliceCostMutations, stackSplicedRecords
+} from '../engine/splice';
+import { advancePendingSplice } from '../engine/resolution';
 import { pruneUnspentTaps } from '../engine/tapPlan';
 import { attackWantsCombat } from '../engine/attackTiming';
 import AttackTargetModal from './AttackTargetModal';
@@ -5865,7 +5871,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       // 3. Move the search spell card to the player's graveyard if it's not a virtual ability/trigger
       // 0.8.4 S16 — nor a COPY of a spell, which ceases to exist (CR 707.10a).
-      if (card && !card.isTrigger && !card.isAbility && !card.isCopy && card.typeLine !== "Triggered Ability" && card.typeLine !== "Activated Ability") {
+      if (!librarySearch.deferSpellDisposal && card && !card.isTrigger && !card.isAbility && !card.isCopy && card.typeLine !== "Triggered Ability" && card.typeLine !== "Activated Ability") {
         // EDHREC cluster 129 — an Adventure (Fertile Footsteps) goes on an adventure.
         const filed = resolvedSpellFiling(card, 'player', { exileOnResolve: !!librarySearch.exileOnResolve });
         const fileKey = filed.zone === 'Exile' ? 'playerExile' : filed.zone === 'Hand' ? 'playerHand' : 'playerGraveyard';
@@ -5899,12 +5905,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // seat-tagged resume is about — could strand a parked queue with
       // `isAiExecuting` stuck true and end nobody's turn. The gate also adds
       // the two checks this copy never had: a modal and `isBrainstorming`.
+      const arrived = observeGraveyardArrivals(prev, { ...updated, logHistory: logs });
+      if (arrived.pendingSplice && !hasOpenRequest(arrived)) {
+        const advanced = advancePendingSplice(arrived, { tokensData });
+        resumeAiQueueIfIdle(advanced);
+        return advanced;
+      }
       resumeAiQueueIfIdle(updated);
-
-      return observeGraveyardArrivals(prev,{
-        ...updated,
-        logHistory: logs
-      });
+      return arrived;
     });
 
     // Reset library search modal state
@@ -5929,11 +5937,142 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // same shape as landEntry.js's karoo bounce request.
   const pendingDiscard = gameState?.pendingDiscardRequest || null;
 
+  const advanceHumanSpliceDraft = (hostCard, draft, idx, castMeta) => {
+    const live = gameStateRef.current || gameState;
+    const hand = live.playerHand || [];
+    if (idx >= draft.length) {
+      executeCastSpell({ ...hostCard, spliced: draft }, castMeta.isKicked, castMeta.explicitTargetId, castMeta.addlChoice);
+      return;
+    }
+    const entry = draft[idx];
+    const spCard = hand.find(c => c.instanceId === entry.cardId);
+    if (!spCard) {
+      advanceHumanSpliceDraft(hostCard, draft, idx + 1, castMeta);
+      return;
+    }
+    const spec = parseSpliceSpec(spCard);
+    const tSpec = spliceTargetSpec(spCard, live, 'player', hostCard);
+    if (tSpec && !entry._targetChosen) {
+      const pool = spliceTargetCandidates(spCard, live, 'player', hostCard);
+      const min = tSpec.min ?? 1, max = tSpec.max ?? 1;
+      if (pool.length < min) {
+        notifyRule(`"${spCard.name}" needs ${min} legal target(s) when spliced onto "${hostCard.name}".`);
+        return;
+      }
+      setCastCostChoice({
+        mode: 'spliceCost',
+        card: hostCard,
+        isKicked: castMeta.isKicked,
+        explicitTargetId: castMeta.explicitTargetId,
+        addlChoice: castMeta.addlChoice,
+        spliceState: { draft, idx, step: 'target', tSpec },
+        candidates: pool,
+        need: {
+          atom: { kind: 'target' },
+          min,
+          count: Math.min(max, pool.length),
+          prompt: `${spCard.name} (Splice) — choose ${min === max ? min : `${min}–${max}`} target${max > 1 ? 's' : ''}`
+        }
+      });
+      return;
+    }
+    const usedSac = new Set([...(castMeta.addlChoice?.sacrificeIds || []), ...draft.flatMap((d, k) => k < idx ? (d.sacrificeIds || []) : [])]);
+    const usedRet = new Set(draft.flatMap((d, k) => k < idx ? (d.returnIds || []) : []));
+    const usedTap = new Set([...(castMeta.addlChoice?.tapIds || []), ...draft.flatMap((d, k) => k < idx ? (d.tapIds || []) : [])]);
+    const usedExile = new Set([...(castMeta.addlChoice?.exileIds || []), ...draft.flatMap((d, k) => k < idx ? (d.exileIds || []) : [])]);
+    const usedDiscard = new Set([...(castMeta.addlChoice?.discardIds || []), ...draft.flatMap((d, k) => k < idx ? (d.discardIds || []) : [])]);
+    const splicedIds = new Set(draft.map(d => d.cardId));
+
+    for (const atom of spec?.extraCosts || []) {
+      if (atom.kind === 'sacrifice' && atom.returnToHand && !entry.returnIds) {
+        const count = atom.count ?? 1;
+        const pool = candidatesFor(live, 'player', atom, spCard).filter(c => c.instanceId !== hostCard.instanceId && !usedRet.has(c.instanceId) && !usedSac.has(c.instanceId));
+        if (pool.length < count) { notifyRule(`"${spCard.name}" splice cost requires ${count} ${atom.filter} to return to hand.`); return; }
+        setCastCostChoice({ mode: 'spliceCost', card: hostCard, ...castMeta, spliceState: { draft, idx, step: 'returnToHand' }, candidates: pool,
+          need: { atom, count, prompt: `${spCard.name} (Splice) — return ${count} ${atom.filter} to hand` } });
+        return;
+      }
+      if (atom.kind === 'sacrifice' && !atom.returnToHand && !entry.sacrificeIds) {
+        const count = atom.count ?? 1;
+        const pool = candidatesFor(live, 'player', atom, spCard).filter(c => c.instanceId !== hostCard.instanceId && !usedSac.has(c.instanceId) && !usedRet.has(c.instanceId));
+        if (pool.length < count) { notifyRule(`"${spCard.name}" splice cost requires ${count} ${atom.filter} to sacrifice.`); return; }
+        setCastCostChoice({ mode: 'spliceCost', card: hostCard, ...castMeta, spliceState: { draft, idx, step: 'sacrifice' }, candidates: pool,
+          need: { atom, count, prompt: `${spCard.name} (Splice) — sacrifice ${count} ${atom.filter}` } });
+        return;
+      }
+      if (atom.kind === 'tapOther' && !entry.tapIds) {
+        const count = atom.count ?? 1;
+        const pool = candidatesFor(live, 'player', atom, spCard).filter(c => c.instanceId !== hostCard.instanceId && !usedTap.has(c.instanceId) && !usedSac.has(c.instanceId) && !usedRet.has(c.instanceId));
+        if (pool.length < count) { notifyRule(`"${spCard.name}" splice cost requires ${count} untapped ${atom.filter} to tap.`); return; }
+        setCastCostChoice({ mode: 'spliceCost', card: hostCard, ...castMeta, spliceState: { draft, idx, step: 'tap' }, candidates: pool,
+          need: { atom, count, prompt: `${spCard.name} (Splice) — tap ${count} ${atom.filter}` } });
+        return;
+      }
+      if (atom.kind === 'exile' && !entry.exileIds) {
+        const count = atom.count ?? 1;
+        const pool = (live.playerGraveyard || []).filter(c => c.instanceId !== hostCard.instanceId && !usedExile.has(c.instanceId));
+        if (pool.length < count) { notifyRule(`"${spCard.name}" splice cost requires ${count} graveyard card(s) to exile.`); return; }
+        setCastCostChoice({ mode: 'spliceCost', card: hostCard, ...castMeta, spliceState: { draft, idx, step: 'exile' }, candidates: pool,
+          need: { atom, count, prompt: `${spCard.name} (Splice) — exile ${count} card(s) from graveyard` } });
+        return;
+      }
+      if (atom.kind === 'discard' && !entry.discardIds) {
+        const count = atom.amount ?? 1;
+        const pool = hand.filter(c => c.instanceId !== hostCard.instanceId && !splicedIds.has(c.instanceId) && !usedDiscard.has(c.instanceId) && (!atom.filter || (atom.filter === 'land' && /\bland\b/i.test(c.typeLine || ''))));
+        if (pool.length < count) { notifyRule(`"${spCard.name}" splice cost requires ${count} card(s) to discard.`); return; }
+        setCastCostChoice({ mode: 'spliceCost', card: hostCard, ...castMeta, spliceState: { draft, idx, step: 'discard' }, candidates: pool,
+          need: { atom, count, prompt: `${spCard.name} (Splice) — discard ${count} card(s)` } });
+        return;
+      }
+      if (atom.kind === 'opponentLife' && !entry.chosenPlayer) {
+        const liveOpps = opponentsOf(live, 'player').filter(s => !isEliminated(live, s));
+        if (!liveOpps.length) { notifyRule(`"${spCard.name}" splice cost requires a live opponent.`); return; }
+        if (liveOpps.length === 1) {
+          const nextDraft = draft.map((d, k) => k === idx ? { ...d, chosenPlayer: liveOpps[0] } : d);
+          advanceHumanSpliceDraft(hostCard, nextDraft, idx + 1, castMeta);
+          return;
+        }
+        setCastCostChoice({
+          mode: 'spliceCost', card: hostCard, ...castMeta, spliceState: { draft, idx, step: 'chosenPlayer' },
+          candidates: liveOpps.map(s => ({ instanceId: s, name: labelFor(s), isPlayerTarget: true })),
+          need: { atom: { kind: 'choice' }, count: 1, prompt: `${spCard.name} (Splice) — choose opponent to gain ${atom.amount} life` }
+        });
+        return;
+      }
+    }
+    advanceHumanSpliceDraft(hostCard, draft, idx + 1, castMeta);
+  };
+
   const handleCompleteCastCost = ({ selectedInstanceIds }) => {
     const choice = castCostChoice;
     setCastCostChoice(null);
     if (!choice) return;
     const picked = selectedInstanceIds || [];
+    if (choice.mode === 'splice') {
+      if (!picked.length) {
+        executeCastSpell({ ...choice.card, spliced: [] }, choice.isKicked, choice.explicitTargetId, choice.addlChoice);
+        return;
+      }
+      advanceHumanSpliceDraft(choice.card, picked.map(cardId => ({ cardId })), 0, {
+        isKicked: choice.isKicked, explicitTargetId: choice.explicitTargetId, addlChoice: choice.addlChoice
+      });
+      return;
+    }
+    if (choice.mode === 'spliceCost' && choice.spliceState) {
+      const { draft, idx, step } = choice.spliceState;
+      const patch = step === 'target' ? { _targetChosen: true, ...(picked.length > 1 || choice.spliceState.tSpec?.kind === 'fixedTargets' ? { targetCardIds: picked, targetCardId: picked[0] ?? null } : { targetCardId: picked[0] ?? null }) }
+        : step === 'returnToHand' ? { returnIds: picked }
+        : step === 'sacrifice' ? { sacrificeIds: picked }
+        : step === 'tap' ? { tapIds: picked }
+        : step === 'exile' ? { exileIds: picked }
+        : step === 'discard' ? { discardIds: picked }
+        : { chosenPlayer: picked[0] };
+      const nextDraft = draft.map((d, k) => k === idx ? { ...d, ...patch } : d);
+      advanceHumanSpliceDraft(choice.card, nextDraft, step === 'target' ? idx : idx, {
+        isKicked: choice.isKicked, explicitTargetId: choice.explicitTargetId, addlChoice: choice.addlChoice
+      });
+      return;
+    }
     // EDHREC cluster 258 — awaken's land rides the cast card.
     if (choice.mode === 'awaken') { if (picked[0]) executeCastSpell({ ...choice.card, awakenTargetId: picked[0] }, choice.isKicked, choice.explicitTargetId, choice.addlChoice); return; }
     // EDHREC cluster 551 — and mutate's creature.
@@ -7124,6 +7263,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // EDHREC cluster 109 — a cast through Conduit of Worlds' window locks
       // the seat out of further casts this turn (the funnel stamps the lock).
       ...(card.castPermission?.lockAfter ? { castLockAfter: card.castPermission.sourceName || true } : {}),
+      // 0.8.4 S16 — copy's id was handled at stack entry.
       castFrom,
       ...(isCommander ? { isCommander: true } : {})
     };
@@ -7132,6 +7272,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       let updated = { ...prev };
       const logs = [...prev.logHistory];
       let sacrificeMutations = [];
+
+      const spPlan = card.spliced?.length ? validateAndPlanSplices(card, prev, 'player', { splices: card.spliced }, { payment, autoFill: false }) : null;
+      if (spPlan && !spPlan.ok) return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${card.name}: ${spPlan.reason}`] };
+      if (spPlan?.entries?.length) {
+        stackItem.spliced = stackSplicedRecords(prev, card, 'player', spPlan.entries);
+        sacrificeMutations.push(...spliceCostMutations(prev, 'player', spPlan.entries, card));
+      }
 
       if (compiledSpellTargetSpec(card)?.zone === 'players' && !zoneTargetLegal(prev,compiledSpellTargetSpec(card),'player',stackItem.targetCardId)) return prev;
       if (!fixedTargetSelection(prev, stackItem.card, 'player', stackItem.targetCardIds)) return prev;
@@ -7419,6 +7566,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     if (card.onceFree && card.onceFree !== onceSource?.instanceId) card = { ...card, onceFree: false };
     const freeOption = freeOtherwise || !!card.onceFree;
+    if (!sandboxMode && hasUnpayableManaCost(card) && !freeOption && !resolutionCastCost(castState, card, 'player') &&
+        !graveAlternative && !permissionCastCost(card) && !card.castFaceDown && !card.bestowed &&
+        !card.dashed && !card.blitzed && !card.warped && !card.pitched && !card.emerged && !card.cleaved &&
+        !card.prowled && !card.freerun && !card.surged && !card.spectacled && !card.sneaked &&
+        !card.webSlung && !card.awakened && !card.mutating && !card.castConverted && !card.evoked) {
+      notifyRule(`"${card.name}" has no mana cost and cannot be cast normally (only spliced onto another spell or cast via a free/alternative effect).`);
+      return;
+    }
     // 0.4.2 Y7 — Overload is asked FIRST, ahead of targeting: an overloaded
     // spell has no targets at all ("each" replaced every instance of
     // "target"), so prompting for one before offering the choice asks the
@@ -7664,11 +7819,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
-    // EDHREC cluster 552 — teamwork (engine/teamwork.js): an additional cost
-    // announced before the modes and targets it may change, asked while the
-    // player's untapped creatures can reach its total power; the creatures
-    // are picked with the other cast costs below.
     {
+      const spCand = !graveAlternative && card.spliced === undefined && !isOverloaded && !card.castFaceDown
+        ? spliceCandidates(card, gameStateRef.current || gameState, 'player') : [];
+      if (spCand.length > 0) {
+        setCastCostChoice({
+          mode: 'splice', card, isKicked, explicitTargetId, addlChoice, candidates: spCand,
+          need: {
+            atom: { kind: 'choice' }, min: 0, count: spCand.length,
+            prompt: `Splice onto ${card.name} — choose any number of cards`,
+            description: spCand.map(c => `${c.name}: ${parseSpliceSpec(c)?.rawCost || ''}`).join(' · ')
+          }
+        });
+        return;
+      }
+      // EDHREC cluster 552 — teamwork (engine/teamwork.js): an additional cost
+      // announced before the modes and targets it may change, asked while the
+      // player's untapped creatures can reach its total power; the creatures
+      // are picked with the other cast costs below.
       const n = teamworkOf(card);
       if (n && card.teamworked === undefined && !card.castFaceDown && bestTeamworkTaps({ ...card, teamworked: true }, gameStateRef.current || gameState, 'player')) {
         setEvokeChoice({ keyword: 'teamwork', card, isKicked, explicitTargetId, addlChoice, count: n });
@@ -8241,6 +8409,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // mana, not an additional cost.
     const addlMana = additionalCastManaCost(card, state, 'player', addlChoice?.additionalCostChoices, { ...addlChoice, chosenModes: card.chosenModes });
     if (addlMana) cost = addCosts(cost, addlMana);
+    if (card.spliced?.length) {
+      const spPlan = validateAndPlanSplices(card, state, 'player', { splices: card.spliced }, { autoFill: false });
+      if (!spPlan.ok) { notifyRule(`${card.name}: ${spPlan.reason}`); return; }
+      const spMana = spliceManaCost(spPlan.entries);
+      if (spMana) cost = addCosts(cost, spMana);
+    }
     // Cost reducers / taxers on either board (0.3.1 S4). Applied after the
     // kicker so "cost {1} less" discounts the whole cost, as printed.
     cost = addStriveCost(card, cost, card.multiTargets);
@@ -8305,8 +8479,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     life: state?.playerLife - (spell ? additionalCastCosts(spell, state, 'player', additionalChoice?.additionalCostChoices, { ...additionalChoice, chosenModes: spell.chosenModes })
       .filter(atom => atom.kind === 'life').reduce((sum, atom) => sum + (Number.isFinite(atom.amount) ? atom.amount : Number(additionalChoice?.xLife) || 0), 0) : 0),
     ...(ability ? activationLifePaymentContext(state,'player',ability) : {}),
-    reservedSacrificeIds: additionalChoice?.sacrificeIds || [],
-    reservedTapIds: additionalChoice?.tapIds || [],
+    reservedSacrificeIds: [...(additionalChoice?.sacrificeIds || []), ...(spell?.spliced?.flatMap(s => [...(s.sacrificeIds || []), ...(s.returnIds || [])]) || [])],
+    reservedTapIds: [...(additionalChoice?.tapIds || []), ...(spell?.spliced?.flatMap(s => s.tapIds || []) || [])],
     // 0.8.4 S18 — and never while the life total can't change.
     lifeLocked: isLifeLocked(state, 'player'),
     commanderIdentity: commanderIdentity(state?.playerCommandZone),
@@ -9693,11 +9867,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               ...(request.faceDownExile ? { faceDownExile: true, hideawayOf: request.hideawayOf || null } : {}),
               slotConfig: request.slotConfig,
               resolveItem: itemToResolve,
-              newStack
+              newStack,
+              deferSpellDisposal: !!probe.splicePending
             });
             return {
               ...base,
               stack: newStack,
+              ...(probe.splicePending ? { pendingSplice: probe.splicePending } : {}),
               isSearchingLibrary: true,
               logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches ${request.libraryOwner ? `${labelFor(request.libraryOwner)}'s library` : 'their library'}${request.alsoGraveyard ? ' and graveyard' : ''}...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`,
                 ...(limit ? [searchLimitLine(limit, 'PLAYER')] : [])]
@@ -9720,6 +9896,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               gainPerMv: !!request.gainPerMv,   // 0.7.4 T2
               attachSource: !!request.attachSource,   // 0.7.7 W3
               suspectIt: !!request.suspectIt,   // EDHREC cluster 237
+              riders: request.riders || null,
               // EDHREC cluster 555 — From the Catacombs' corpse counter, exile replacement and initiative.
               entryCounter: request.entryCounter || null, takesInitiative: !!request.takesInitiative, leavesToExile: !!request.leavesToExile,
               // 0.7.9 X3 — the rung's own candidate list rides through. It is
@@ -9741,11 +9918,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // wrapper is: it ceases to exist (CR 707.10a).
             const wrapper = card.isTrigger || card.isAbility;
             // EDHREC cluster 129 — an Adventure goes on an adventure instead.
-            const filed = wrapper || card.isCopy ? null : resolvedSpellFiling(card, itemToResolve.controller, { exileOnResolve: !!itemToResolve.exileOnResolve });
+            const filed = wrapper || card.isCopy || probe.splicePending ? null : resolvedSpellFiling(card, itemToResolve.controller, { exileOnResolve: !!itemToResolve.exileOnResolve });
             const fileKey = filed?.zone === 'Exile' ? graveKey.replace(/Graveyard$/, 'Exile') : filed?.zone === 'Hand' ? graveKey.replace(/Graveyard$/, 'Hand') : graveKey;
             return {
               ...prev,
               stack: newStack,
+              ...(probe.splicePending ? { pendingSplice: probe.splicePending } : {}),
               [graveKey]: prev[graveKey] || [],
               ...(filed ? { [fileKey]: [...(prev[fileKey] || []), filed.card] } : {}),
               logHistory: [...prev.logHistory,
@@ -10586,6 +10764,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         { type: 'LOG_MESSAGE', message: `"${sourceCardName}": PLAYER returns "${pickedCard.name}" from their graveyard to ${destination === 'hand' ? 'their hand' : 'the battlefield'}.` },
         // EDHREC cluster 327 — "… to the battlefield tapped" (Blossoming Tortoise).
         { type: 'MOVE_CARD', cardId: pickedCard.instanceId, to: destination, controller: 'player', ...(tapped && destination === 'battlefield' ? { tapped: true } : {}),
+          ...(reanimatePick.riders && destination === 'battlefield' ? { putRiders: reanimatePick.riders } : {}),
           // EDHREC cluster 555 — From the Catacombs' corpse counter and exile replacement.
           ...(entryCounter && destination === 'battlefield' ? { entryCounters: { [entryCounter]: 1 } } : {}),
           ...(leavesToExile && destination === 'battlefield' ? { leavesToExile: { sourceName: sourceCardName } } : {}) }
@@ -10622,7 +10801,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           `[Aura] "${sourceCardName}" attaches to "${host.name}".`]
       };
     };
-    setGameState(prev => resumeAiQueueIfIdle(pickResult(prev)));
+    setGameState(prev => {
+      const done = pickResult(prev);
+      return resumeAiQueueIfIdle(done.pendingSplice && !hasOpenRequest(done) ? advancePendingSplice(done, { tokensData }) : done);
+    });
   };
   // Closing the picker without a pick finishes the resolution with nothing
   // returned — and wakes a parked queue the same way.
@@ -10630,8 +10812,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!reanimatePick) return;
     const { sourceCardName } = reanimatePick;
     setReanimatePick(null);
-    setGameState(prev => resumeAiQueueIfIdle({ ...prev,
-      logHistory: [...prev.logHistory, `"${sourceCardName}": PLAYER returns nothing.`] }));
+    setGameState(prev => {
+      const done = { ...prev, logHistory: [...prev.logHistory, `"${sourceCardName}": PLAYER returns nothing.`] };
+      return resumeAiQueueIfIdle(done.pendingSplice && !hasOpenRequest(done) ? advancePendingSplice(done, { tokensData }) : done);
+    });
   };
 
   // --- PREMIUM MTG COMBAT CORE HANDLERS ---
@@ -15155,7 +15339,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <AdditionalCastCostModal sourceName={castCostChoice.card.name} options={castCostChoice.options} graveyard={castCostChoice.mode==='graveyard'}
           onChoose={handleChooseAdditionalCost} onCancel={() => setCastCostChoice(null)} />
       )}
-      {castCostChoice && ['sacrifice', 'tap', 'evidence', 'awaken', 'mutate'].includes(castCostChoice.mode) && (
+      {castCostChoice && ['sacrifice', 'tap', 'evidence', 'awaken', 'mutate', 'splice', 'spliceCost'].includes(castCostChoice.mode) && (
         <CostChoiceModal
           need={castCostChoice.need}
           candidates={castCostChoice.candidates}

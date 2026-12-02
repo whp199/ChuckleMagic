@@ -885,6 +885,8 @@ const classifyAs = (card, engine) => {
     if (compiled.length === 1 && compiled[0].effects?.length === 1 && compiled[0].effects[0].kind === 'typeBidding') return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 539 — a poll of the players: a vote, a choice each makes, join forces (engine/polls.js).
     if (compiled.length === 1 && engine.abilities.solePoll?.(compiled[0])) return { bucket: 'spellExecutes', executable: true };
+    // EDHREC cluster 559 — Fell Beast's Shriek each-opponent tap/goad (engine/splice.js).
+    if (compiled.length === 1 && engine.abilities.soleEachOpponentTapGoad?.(compiled[0])) return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 420 — Ad Nauseam's repeated reveal (engine/adNauseam.js).
     if (compiled.length === 1 && compiled[0].effects?.length === 1 && compiled[0].effects[0].kind === 'adNauseam') return { bucket: 'spellExecutes', executable: true };
     if (compiled.length === 1 && engine.abilities.solePayGateShape?.(compiled[0])) {
@@ -1692,6 +1694,8 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     if (a.kind === 'spell' && (a.effects || []).length === 1 && a.effects[0].kind === 'typeBidding' && A.compiledSpellEffects(card).length === 1) return {text,served:true,by:'decision'};
     // EDHREC cluster 539 — each listed player's vote or choice, asked in turn order (engine/polls.js).
     if (a.kind === 'spell' && A.solePoll?.(a) && A.compiledSpellEffects(card).length === 1) return { text, served: true, by: 'decision' };
+    // EDHREC cluster 559 — each opponent chooses a creature they control, tap and goad (engine/splice.js).
+    if (a.kind === 'spell' && A.soleEachOpponentTapGoad?.(a) && A.compiledSpellEffects(card).length === 1) return { text, served: true, by: 'decision' };
     // EDHREC cluster 420 — Ad Nauseam's repeat, asked a round at a time (engine/adNauseam.js).
     if (a.kind === 'spell' && (a.effects || []).length === 1 && a.effects[0].kind === 'adNauseam' && A.compiledSpellEffects(card).length === 1) return {text,served:true,by:'decision'};
     if (a.kind === 'spell' && A.soleSacrificeGain?.(A.compiledSpellEffects(card))) {
