@@ -579,6 +579,7 @@ const classifyAs = (card, engine) => {
   // --- special lands, owned by landEntry.js --------------------------------
   const landOwned = LE.isLand(card) && (
     LE.isShockLand(card) || LE.isCheckLand(card) || LE.isRevealLand(card) ||
+    LE.isBeholdLand?.(card) ||
     LE.isKarooLand(card) || LE.isScryLand(card) || LE.isSurveilLand(card) ||
     LE.isFetchLand(card) || LE.entersTappedAlways(card));
   if (landOwned) return { bucket: 'landEntry', executable: true };
@@ -1293,7 +1294,7 @@ const classifyFaceAbilitiesAs = (card, engine) => {
     // landEntry.js owns a land's ENTRY clause. isLand reads the TYPE line, so
     // it is asked of the real card; every entry shape is asked of the clause.
     if (LE.isLand(card) && (LE.isShockLand(probe) || LE.isCheckLand(probe) || LE.isRevealLand(probe) ||
-      LE.isFetchLand(probe) || LE.entersTappedAlways(probe))) return 'landEntry';
+      LE.isBeholdLand?.(probe) || LE.isFetchLand(probe) || LE.entersTappedAlways(probe))) return 'landEntry';
     if (engine.replacements?.hasReplacementEffect?.(probe)) return 'replacement';
     return null;
   };

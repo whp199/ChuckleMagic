@@ -107,6 +107,9 @@ export const isRevealLand = (card) => {
   return !!clause && clause.includes('reveal');
 };
 
+// Behold land: "As this land enters, you may behold a <subtype>. If you don't, this land enters tapped."
+export const isBeholdLand = (card) => isLand(card) && !!beholdLandClause(card);
+
 // Karoo / bounce land: "when ~ enters, return a land you control to its owner's hand"
 export const isKarooLand = (card) =>
   isLand(card) && /return a land you control to its owner'?s hand/.test(text(card));
