@@ -5,6 +5,60 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.99.1: cluster 563 — Detain, time travel and
+behold (2026-12-02).**
+[The milestone](milestones/edhrec-detain-timetravel-behold-563.md): Thirty-six
+cards (plus partial `Champion of the Weird`) now detain permanents until the
+detainer's next turn (blocking attacks, blocks, and all activated abilities
+including mana and loyalty abilities), time travel across suspended cards and
+permanents with time counters, and behold subtypes from battlefield or hand as
+cast costs, flash conditions, entry checks, or resolution gates (`Sarkhan,
+Dragon Ascendant`), with unimplemented clauses honestly refused. Across the
+integrated 559–563 batch: top 1,000 unchanged (`995/1,000` executable,
+`1,822/1,822` served rows); presets unchanged (`547/553` cards, `988/993`
+abilities); top 5,000 `4,659 → 4,661` executable cards and `9,474/10,066 →
+9,476/10,063` served rows (`+2` card gains: `Thrumming Stone`, `Blast-Furnace
+Hellkite`; `+2` ability gains: `Champions of the Perfect` #1, `Blast-Furnace
+Hellkite` #1; zero regressions). `22,533` passing tests plus one expected
+failure across `1,159` files; lint has `0` errors (`1` existing hook warning)
+and Vite build passes cleanly. Next: cluster 564.
+
+**Development checkpoint after 0.99.1: cluster 562 — Ripple, offering,
+gravestorm, transfigure, aura swap and fortify (2026-12-02).**
+[The milestone](milestones/edhrec-ripple-offering-562.md): Nineteen cards now
+chain ripple reveals and bottom-of-library ordering, cast with CR 702.48a
+offering cost reductions and flash timing, copy spells by gravestorm turn
+counts, transfigure into same-mana-value creatures, aura swap from hand, and
+fortify lands (`Darksteel Garrison`, `C.A.M.P.`). Next: cluster 563.
+
+**Development checkpoint after 0.99.1: cluster 561 — Haunt, recover and epic
+(2026-12-02).**
+[The milestone](milestones/edhrec-haunt-recover-epic-561.md): Twenty-two cards
+now link exiled haunt triggers (`Blind Hunter`, `Cry of Contrition`, `Orzhov
+Pontiff`, `Seize the Soul`, and six more), recover cards from the graveyard on
+other creature deaths, and enforce epic's enduring cast lock with upkeep copies
+(`Eternal Dominion`, `Enduring Ideal`, `Endless Swarm`, `Neverending Torment`,
+`Undying Flames`). Next: cluster 562.
+
+**Development checkpoint after 0.99.1: cluster 560 — Provoke, amplify,
+rampage, poisonous and absorb (2026-12-02).**
+[The milestone](milestones/edhrec-combat-keywords-560.md): Thirty-four combat
+and creature-entry cards now provoke defending creatures into blocking for this
+combat only (`Hunter Sliver`), amplify with revealed matching-subtype cards in
+hand, pump via rampage on multi-blocks (`Rapid Fire`, `Gabriel Angelfire`),
+stack poisonous combat-damage poison triggers (`Virulent Sliver`, `Snake Cult
+Initiation`), and absorb damage per source (`Lymph Sliver`), with `Ghastly
+Remains`'s graveyard upkeep trigger honestly refused. Next: cluster 561.
+
+**Development checkpoint after 0.99.1: cluster 559 — Splice onto Arcane and
+instant or sorcery (2026-12-02).**
+[The milestone](milestones/edhrec-splice-559.md): Twenty-six of thirty splice
+cards plus `Minamo's Meddling` now reveal from hand, pay combined mana and
+non-mana splice costs, resolve host then spliced effects in order while staying
+in hand, and enforce CR 608.2b partial and full fizzles, with four uncompiled
+splice spells (`Overblaze`, `Reweave`, `Candles' Glow`, `Strange Inversion`)
+honestly refused. Next: cluster 560.
+
 **Release 0.99.1 — Brew to Go (2026-12-01).** [The release
 notes](milestones/brew-to-go-0991.md): a point release asked for by the owner
 — a Brew Night deck can leave the app as text for Moxfield or Archidekt, or

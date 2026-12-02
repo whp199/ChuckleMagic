@@ -10,12 +10,16 @@ forms; and poison, toxic and corrupted. The [0.98.0
 audit](milestones/archmages-and-partners-0980.md) covered clusters 549 and
 550, and the [0.95.0 audit](milestones/ballots-and-battles-0950.md) clusters
 539–548. The fixed top 1,000 still serves every row: 1,822/1,822 served rows
-and 995/1,000 executable buckets. The historical inventory below is the
-cluster 148 checkpoint; use a fresh coverage report to select the next batch,
-559–568. Of the whole-pool keyword survey, splice, haunt, ripple, recover,
-epic, provoke and amplify remain; the other batches come from the top-5,000
-dead rows grouped by mechanism and from sentences printed on many cards across
-the whole Commander pool.
+and 995/1,000 executable buckets. After clusters
+[559](milestones/edhrec-splice-559.md)–[563](milestones/edhrec-detain-timetravel-behold-563.md)
+(splice, provoke, amplify, rampage, poisonous, absorb, haunt, recover, epic,
+ripple, offering, gravestorm, transfigure, aura swap, fortify, detain, time
+travel, and behold), the top 5,000 stands at 4,661/5,000 executable cards and
+9,476/10,063 served rows (presets 547/553 and 988/993). The historical
+inventory below is the cluster 148 checkpoint; use a fresh coverage report to
+select the next batch, 564–568, from the top-5,000 dead rows grouped by
+mechanism and from sentences printed on many cards across the whole Commander
+pool.
 
 ## Historical inventory after cluster 148
 
