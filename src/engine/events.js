@@ -100,6 +100,9 @@ import {spendOnceFreeCast} from './onceFreeCast';
 import {selfNamesOf} from './cardNames';
 import {grantedAnnihilatorTriggersFor} from './annihilatorGrants';
 import {grantedProwessTriggersFor, grantedExaltedTriggersFor,grantedMobilizeTriggersFor,grantedAfflictTriggersFor} from './grantedKeywordTriggers';
+import {grantedProvokeTriggersFor} from './provoke';
+import {grantedRampageTriggersFor} from './rampage';
+import {grantedPoisonousTriggersFor} from './poisonous';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
 import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveManaPayment, parseManaCost } from '../services/rules';
@@ -2416,7 +2419,7 @@ export const EVENT_CATALOG = {
     selfMatches: (card,event,state) => !gatedAttackTriggerOff(card,event,state) && (hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
       (compileAbilities(card).some(a=>a.keyword==='exalted')&&event?.payload?.attackingAlone) ||
       // EDHREC cluster 233 — training (its greater-power partner is checked by triggerMatches).
-      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor','mobilize','firebending','training','enlist'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
+      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor','mobilize','firebending','training','enlist','provoke'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
       hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card })),
     observes: observesAttack,
@@ -3118,7 +3121,14 @@ const emitEventCore = (state, event, ctx = {}) => {
     buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Exalted` }, card, side, ev, ability));
   const grantedAfflict = grantedAfflictTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.becomesBlocked, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
-  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...myriad,...deathReturnGrants,...deathLosses,...combatHitPrepares,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...paradigm.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  // EDHREC cluster 560 — granted provoke, rampage, and poisonous.
+  const grantedProvoke = grantedProvokeTriggersFor(observerState, event, (card, side, ev, ability) =>
+    buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Provoke` }, card, side, ev, ability));
+  const grantedRampage = grantedRampageTriggersFor(observerState, event, (card, side, ev, ability) =>
+    buildStackItem({ ...EVENT_CATALOG.becomesBlocked, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
+  const grantedPoisonous = grantedPoisonousTriggersFor(observerState, event, (card, side, ev, ability) =>
+    buildStackItem({ ...EVENT_CATALOG.combatDamageToPlayer, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
+  const extra = [...annihilator,...grantedProwess,...grantedMobilize,...grantedExalted,...grantedAfflict,...grantedProvoke,...grantedRampage,...grantedPoisonous,...myriad,...deathReturnGrants,...deathLosses,...combatHitPrepares,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...paradigm.items,...suspend.items,...madness.items,...earthbend.items,...blitz.items,...cipher.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

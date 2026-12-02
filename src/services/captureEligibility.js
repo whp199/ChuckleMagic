@@ -10,8 +10,11 @@ import {expectedCumulativeUpkeepRequest} from '../engine/upkeepPayments';
 import {cumulativeActionMode} from '../engine/cumulativeUpkeep';
 import {entryChoiceOptions} from '../engine/riot';
 import {devourOf} from '../engine/devour';
+import {amplifyOf,amplifyCandidates} from '../engine/amplify';
+import {expectedProvokeRequest} from '../engine/provoke';
+import {computeStatics} from '../engine/statics';
 import {chosenTypeEntryCounterOf} from '../engine/counterAnthemShape';
-import {CREATURE_TYPES} from '../engine/creatureTypeEffects';
+import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
 import {validMillSelectionRequest} from '../engine/millSelectionResolution';
 import {validLibraryDigRequest} from '../engine/libraryDig';
 import {cloneCandidates} from '../engine/mutations';
@@ -341,6 +344,28 @@ const knownRequest = (state, key, request) => {
         !!entry&&!request.deferredMutation&&!request.deferredBatch&&!request.deferredTransaction&&!request.rest?.length&&
         card(entry.card)&&entry.controller===request.controller&&record(entry.overrides)&&(entry.context===undefined||record(entry.context));
     }
+    // EDHREC cluster 560 — amplify's as-enters hand reveal: offered cards must
+    // match the hand cards sharing a creature type with the entering card.
+    if(request.kind==='amplify'){
+      const amp=card(request.choiceCard)?amplifyOf(request.choiceCard):null;
+      if(!human(request.controller)||!amp||request.amplifyAmount!==amp.amount||!text(request.cardId)||
+        request.cardName!==request.choiceCard.name||request.chosen!==null||request.rest?.length||
+        request.continuations!==undefined&&(!Array.isArray(request.continuations)||!request.continuations.every(mutationStep)))return false;
+      const ampStatics=computeStatics(state);
+      const expected=amplifyCandidates(state[request.controller+'Hand']||[],request.choiceCard,
+        c=>creatureTypeNames(c,ampStatics),c=>creatureTypeNames(c,ampStatics));
+      if(!expected.length||JSON.stringify(request.options)!==JSON.stringify(expected.map(c=>c.instanceId))||
+        JSON.stringify(request.optionLabels)!==JSON.stringify(expected.map(c=>c.name)))return false;
+      if([request.deferredEntry,request.deferredMutation,request.deferredBatch,request.deferredTransaction].filter(Boolean).length!==1)return false;
+      const entry=request.deferredEntry,mutation=request.deferredMutation,batch=request.deferredBatch;
+      if(entry)return card(entry.card)&&entry.controller===request.controller&&record(entry.overrides)&&(entry.context===undefined||record(entry.context));
+      if(mutation)return mutation.controller===request.controller&&mutation.mutation?.type==='MOVE_CARD'&&
+        mutation.mutation.to==='battlefield'&&text(mutation.answerKey)&&mutation.mutation.cardId===mutation.answerKey&&
+        mutation.origin?.cardId===mutation.answerKey&&seats.some(side=>['Hand','Library','Graveyard','Exile'].some(zone=>mutation.origin.zoneKey===side+zone));
+      if(batch)return Array.isArray(batch.cards)&&batch.cards.every(card)&&batch.cards.some(c=>c.instanceId===batch.answerKey)&&
+        batch.controller===request.controller&&record(batch.overrides)&&(batch.context===undefined||record(batch.context));
+      return false;
+    }
     if(request.kind==='riot'||request.kind==='chapter'||request.kind==='creatureType'&&chosenTypeEntryCounterOf(request.choiceCard)){
       const choice=request.kind==='riot'?{kind:'riot',options:entryChoiceOptions(state,request.choiceCard,request.controller)}:asEntersChoice(request.choiceCard);
       const validOptions=['riot','chapter'].includes(request.kind)?JSON.stringify(choice?.options)===JSON.stringify(request.options):
@@ -529,9 +554,11 @@ const knownRequest = (state, key, request) => {
     // EDHREC cluster 554 — kinship's look, and cumulative upkeep's action
     // payments (the cards, or the pick per age counter so far), rebuilt from
     // the stack item and the board.
-    if(['kinship','cumulativeUpkeepCards','cumulativeUpkeepPick'].includes(request.resumeKey)){
+    if(['kinship','cumulativeUpkeepCards','cumulativeUpkeepPick','provoke'].includes(request.resumeKey)){
       const item=stackItem(request.payload?.itemId);
-      const expected=request.resumeKey==='kinship'?expectedKinshipRequest(state,item):expectedCumulativeUpkeepRequest(state,item,request.resumeKey,request.payload?.picks);
+      const expected=request.resumeKey==='kinship'?expectedKinshipRequest(state,item)
+        :request.resumeKey==='provoke'?expectedProvokeRequest(state,item)
+        :expectedCumulativeUpkeepRequest(state,item,request.resumeKey,request.payload?.picks);
       return human(request.controller)&&item?.controller===request.controller&&!!expected&&
         Object.keys(request).length===Object.keys(expected).length&&
         Object.keys(expected).every(key=>JSON.stringify(request[key])===JSON.stringify(expected[key]));

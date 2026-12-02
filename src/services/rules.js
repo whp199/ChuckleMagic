@@ -205,6 +205,11 @@ export const hasKeywordWithStatics = (card, keyword, staticsMap) => {
     // Archetype of Imagination) beats any grant.
     if (rec?.lostKeywords?.includes(kw)) return false;
     if (rec && (rec.grantedKeywords || []).some(k => String(k).toLowerCase() === kw)) return true;
+    const hasGrantedNum = (name) => [...(card.tempKeywordGrants || []), ...(card.nextTurnGrants || [])]
+      .some(g => g.keyword === name && Number(g.amount) > 0 && (rec?.abilityLossAt == null || g.timestamp > rec.abilityLossAt));
+    if (kw === 'rampage' && (rec?.rampageValues?.length > 0 || hasGrantedNum('rampage'))) return true;
+    if (kw === 'poisonous' && (rec?.poisonousValues?.length > 0 || hasGrantedNum('poisonous'))) return true;
+    if (kw === 'absorb' && (rec?.absorbValues?.length > 0 || hasGrantedNum('absorb'))) return true;
     if (card.tempLostKeywords?.includes(kw)) return false;
     // 0.7.21 ZH — a permanent that has LOST all its abilities has no printed
     // keywords left; only what an attachment grants (Darksteel Mutation's
@@ -224,9 +229,23 @@ export const grantedKeywordsNow = (card, staticsMap) => {
   const rec = staticsMap?.get?.(card?.instanceId);
   const keywords = [...new Set((rec?.grantedKeywords || []).map(k => String(k).toLowerCase()))]
     .filter(kw => !hasKeyword(card, kw) && hasKeywordWithStatics(card, kw, staticsMap));
-  // Numeric annihilator grants are independent abilities, even when their
-  // amounts match a printed instance or another grant.
-  return [...keywords, ...(rec?.annihilatorValues || []).map(n => `annihilator ${n}`)];
+  // Numeric annihilator/rampage/poisonous/absorb grants are independent
+  // abilities, even when their amounts match a printed instance or another grant.
+  const grantedNumVals = (kw) => [
+    ...(card?.tempKeywordGrants || []),
+    ...(card?.nextTurnGrants || [])
+  ].filter(g => g.keyword === kw && Number(g.amount) > 0 && (rec?.abilityLossAt == null || g.timestamp > rec.abilityLossAt))
+   .map(g => `${kw} ${Number(g.amount)}`);
+  return [
+    ...keywords,
+    ...(rec?.annihilatorValues || []).map(n => `annihilator ${n}`),
+    ...(rec?.rampageValues || []).map(n => `rampage ${n}`),
+    ...grantedNumVals('rampage'),
+    ...(rec?.poisonousValues || []).map(n => `poisonous ${n}`),
+    ...grantedNumVals('poisonous'),
+    ...(rec?.absorbValues || []).map(n => `absorb ${n}`),
+    ...grantedNumVals('absorb')
+  ];
 };
 
 export const activationSummoningSick = (card, staticsMap) => !!card?.summoningSickness &&

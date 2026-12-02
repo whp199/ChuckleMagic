@@ -475,8 +475,9 @@ const KEYWORDS = new Set([
   'toxic',
   // EDHREC cluster 220 — modular N: the entry counters and the death trigger
   // (abilities.js keyword trigger); cluster 221 — devour N, typed devour too
-  // (the as-enters sacrifice, mutations.js enterBattlefield, engine/devour.js).
-  'modular', 'devour',
+  // (the as-enters sacrifice, mutations.js enterBattlefield, engine/devour.js);
+  // cluster 560 — amplify N (the as-enters reveal from hand, engine/amplify.js).
+  'modular', 'devour', 'amplify',
   // EDHREC cluster 247 — "Modular—Sunburst" (Arcbound Wanderer): modular's
   // trigger, its entry counters sunburst's (mutations.js seedEnterCounters).
   'modular—sunburst',

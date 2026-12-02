@@ -542,9 +542,11 @@ const CLOSED_KICKER = Object.freeze({ isOpen: false, card: null, onConfirm: null
 // battles beside the players. Anything else is words, not cards.
 const asEntersModeCards = (req, state) => req?.kind === 'devour'
   ? (req.options || []).map(id => findPermanent(state, id)?.card || null)
-  : req?.kind === 'attackingDefender'
-    ? (req.defenderOptions || []).map(d => (d.cardId ? findPermanent(state, d.cardId)?.card || null : null))
-    : null;
+  : req?.kind === 'amplify'
+    ? (req.options || []).map(id => (state?.[`${req.controller}Hand`] || []).find(c => c.instanceId === id) || null)
+    : req?.kind === 'attackingDefender'
+      ? (req.defenderOptions || []).map(d => (d.cardId ? findPermanent(state, d.cardId)?.card || null : null))
+      : null;
 const COMPONENT_PROMPTS = Object.freeze([
   { state: 'castCostChoice', closed: null, answerable: true },
   { state: 'abilityCostChoice', closed: null, answerable: true },
@@ -14694,7 +14696,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             /* EDHREC cluster 253 — a request may name itself (unleash rides riot's). */
             gameState.pendingAsEntersChoice.heading || ({ creatureType: 'choose a creature type', cardType: 'choose a card type',
               discardEntry:'discard a land or decline entry', riot:'choose riot counters or haste',
-              devour:`devour: sacrifice any number (${gameState.pendingAsEntersChoice.devourAmount} +1/+1 counters each)`, chapter: 'choose a starting chapter', player: 'choose a player', number: 'choose a number', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
+              devour:`devour: sacrifice any number (${gameState.pendingAsEntersChoice.devourAmount} +1/+1 counters each)`,
+              amplify:`amplify: reveal any number (${gameState.pendingAsEntersChoice.amplifyAmount} +1/+1 counters each)`, chapter: 'choose a starting chapter', player: 'choose a player', number: 'choose a number', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
             /* Only when there IS a remainder — one choice reads exactly as it
                always has. */
             (gameState.pendingAsEntersChoice.rest || []).length > 0
@@ -14705,13 +14708,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             gameState.pendingAsEntersChoice.kind==='player'||gameState.pendingAsEntersChoice.tributeOpponents?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options)}
           modeCards={asEntersModeCards(gameState.pendingAsEntersChoice, gameState)}
           searchable={gameState.pendingAsEntersChoice.kind === 'creatureType'}
-          choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : gameState.pendingAsEntersChoice.kind === 'devour' ? 'permanent' : 'option'}
-          // EDHREC cluster 221 — devour picks any number, none included.
-          min={gameState.pendingAsEntersChoice.kind === 'devour' ? 0 : 1}
-          confirmLabel={gameState.pendingAsEntersChoice.kind === 'devour' ? 'Devour' : undefined}
-          max={gameState.pendingAsEntersChoice.kind === 'devour' ? gameState.pendingAsEntersChoice.options.length : 1}
+          choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : gameState.pendingAsEntersChoice.kind === 'devour' ? 'permanent' : gameState.pendingAsEntersChoice.kind === 'amplify' ? 'card' : 'option'}
+          // EDHREC cluster 221 — devour picks any number, none included; amplify too.
+          min={['devour', 'amplify'].includes(gameState.pendingAsEntersChoice.kind) ? 0 : 1}
+          confirmLabel={gameState.pendingAsEntersChoice.kind === 'devour' ? 'Devour' : gameState.pendingAsEntersChoice.kind === 'amplify' ? 'Reveal' : undefined}
+          max={['devour', 'amplify'].includes(gameState.pendingAsEntersChoice.kind) ? gameState.pendingAsEntersChoice.options.length : 1}
           onComplete={({ selectedIndices }) =>
-            handleAsEntersChoice(gameState.pendingAsEntersChoice.kind==='devour'?(selectedIndices||[]).map(i=>gameState.pendingAsEntersChoice.options[i]):
+            handleAsEntersChoice(['devour', 'amplify'].includes(gameState.pendingAsEntersChoice.kind)?(selectedIndices||[]).map(i=>gameState.pendingAsEntersChoice.options[i]):
               gameState.pendingAsEntersChoice.kind==='attackingDefender'?selectedIndices?.[0]:
               (gameState.pendingAsEntersChoice.playerOptions||gameState.pendingAsEntersChoice.options)[selectedIndices?.[0]])}
         />

@@ -21,6 +21,7 @@ import {scopedTriggerDoublers,hasScopedTriggerDoubler} from './triggerDoublerSha
 import {canTellStory} from './storied';
 import {getStats,hasKeywordWithStatics} from '../services/rules';
 import { staticShieldOf, shieldNames } from './shieldShape';
+import { absorbReplacementsFor } from './absorb';
 import { zoneKey, asSeat, seatsOf, liveSeats, findPermanent, seatOfPermanent } from './seats';
 import { selfNamesOf } from './cardNames';
 // Replacement effects (CR 614). 0.5.0 B1.
@@ -426,7 +427,12 @@ export const collectReplacements = (state) => {
   const statics = computeStatics(state);
   seatsOf(state).forEach(side => {
     (state?.[zoneKey(side, 'Battlefield')] || []).forEach(source => {
-      if(source.phasedOut||statics.get(source.instanceId)?.losesAbilities)return;
+      if (source.phasedOut) return;
+      // EDHREC cluster 560 — absorb N (CR 702.64): prevent N damage from each
+      // source; collected before the losesAbilities skip so a grant applied
+      // after an ability loss still protects the creature.
+      for (const r of absorbReplacementsFor(source, side, statics)) out.push(r);
+      if (statics.get(source.instanceId)?.losesAbilities) return;
       // EDHREC cluster 119 — a Station permanent's reached bands only.
       const text = liveStationText(source);
       if(!source.phasedOut&&!statics.get(source.instanceId)?.losesAbilities&&/(?:^|\n)damage can['’]?t be prevented\.?$/im.test(text))
@@ -972,6 +978,7 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventAll'),
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventHalf'),
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventAllBut'),
+    ...applicable.filter(r => !cannotPrevent && r.mode === 'preventAmount'),
     // EDHREC cluster 525 — a shield of the next N damage after the other
     // preventions: what they leave is what it spends itself on.
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventNext'),
@@ -991,7 +998,7 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
   const chosen=choiceContext.choices?.find(c=>JSON.stringify(c.eventKey)===JSON.stringify(eventKey))?.order||[];
   const ask=reward&&choiceContext.humanSeats?.includes(event.targetSide);
   if(reward&&!ask)ordered=[...ordered.filter(r=>r.mode==='add'),...ordered.filter(r=>r.mode==='multiply'),
-    ...ordered.filter(r=>r.rewardToken),...ordered.filter(r=>!r.rewardToken&&['preventAll','preventHalf','preventNext'].includes(r.mode))];
+    ...ordered.filter(r=>r.rewardToken),...ordered.filter(r=>!r.rewardToken&&['preventAll','preventHalf','preventNext','preventAmount'].includes(r.mode))];
   let amount = before, prevented = 0;
   const notes = [],preventionRewards=[],applied=[];
   // EDHREC cluster 279 — what a payoff reads of the damage it prevented.
@@ -1006,12 +1013,13 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
       sourceName:event.sourceCard?.name||'Combat damage',amount,
       effects:ordered.map(effect=>({id:effect.id,label:`${effect.source} — ${effect.mode==='preventAll'?
         `prevent ${amount} damage${effect.rewardToken?` and create ${amount} token${amount===1?'':'s'}`:''}`:
-        effect.mode==='preventHalf'?`prevent ${Math.ceil(amount/2)} damage`:effect.mode==='preventNext'?`prevent ${Math.min(amount,effect.shield.left)} damage`:effect.mode==='add'?`add ${effect.amount} damage`:`multiply damage by ${effect.factor||2}`}`}))}};
+        effect.mode==='preventHalf'?`prevent ${Math.ceil(amount/2)} damage`:effect.mode==='preventNext'?`prevent ${Math.min(amount,effect.shield.left)} damage`:effect.mode==='preventAmount'?`prevent ${Math.min(amount,effect.amount||0)} damage`:effect.mode==='add'?`add ${effect.amount} damage`:`multiply damage by ${effect.factor||2}`}`}))}};
     r||=ordered[0];ordered=ordered.filter(effect=>effect!==r);applied.push(r.id);
     const was = amount;
     if (r.mode === 'preventAll') amount = 0;
     else if (r.mode === 'preventHalf') amount = Math.floor(amount / 2);
     else if (r.mode === 'preventAllBut') amount = Math.min(amount, r.keep ?? 1);
+    else if (r.mode === 'preventAmount') amount = Math.max(0, amount - (r.amount || 0));
     // EDHREC cluster 525 — the shield spends what it prevents from its ledger
     // (the next event of the same batch sees the rest), and reports the use.
     else if (r.mode === 'preventNext') { amount = Math.max(0, amount - r.shield.left); r.shield.left -= was - amount; }
@@ -1023,13 +1031,13 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
     if (amount !== was) {
       if(r.rewardToken&&amount<was)preventionRewards.push({controller:r.side,source:r.source,token:r.rewardToken,amount:was-amount});
       if(r.reward&&amount<was)preventionRewards.push({controller:r.side,source:r.source,sourceInstanceId:r.sourceInstanceId,reward:r.reward,effectId:r.id,amount:was-amount,event:rewardEvent});
-      if(['preventAll','preventHalf','preventAllBut','preventNext'].includes(r.mode)&&amount<was)prevented+=was-amount;
+      if(['preventAll','preventHalf','preventAllBut','preventNext','preventAmount'].includes(r.mode)&&amount<was)prevented+=was-amount;
       // EDHREC cluster 536 — what a redirection shield took is spent from it.
       if(r.mode==='redirectNext'&&amount<was)preventionRewards.push({controller:r.side,source:r.source,reward:{kind:'spendShield'},effectId:r.id,amount:was-amount});
       notes.push(r.mode === 'redirectNext' ? `[Replacement] "${r.source}": ${was - amount} of ${was} damage is dealt to ${r.reward.cardId ? `"${r.reward.name}"` : r.reward.name} instead.`
         : r.mode === 'redirect' ? `[Replacement] "${r.source}": ${was} damage is dealt to ${r.reward?.cardId === r.sourceInstanceId ? `"${r.source}"` : 'its creature'} instead.`
         : `[Replacement] "${r.source}": ${was} damage becomes ${amount}${
-        r.mode === 'preventHalf' || r.mode === 'preventAllBut' || r.mode === 'preventNext' ? ` (${was - amount} prevented)` :
+        r.mode === 'preventHalf' || r.mode === 'preventAllBut' || r.mode === 'preventNext' || r.mode === 'preventAmount' ? ` (${was - amount} prevented)` :
         r.mode === 'preventAll' ? ' (all prevented)' : ''}.`);
     }
   }

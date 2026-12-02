@@ -92,7 +92,7 @@ import {hasConvoke} from './convoke';
 import {hasImprovise} from './improvise';
 import {hasDelve} from './delve';
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
-import {FRENZY_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,DECLARE_BLOCKERS_CAST_TIMING,DECLARE_ATTACKERS_CAST_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
+import {FRENZY_TIMING,BEFORE_BLOCKERS_CAST_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,DECLARE_BLOCKERS_CAST_TIMING,DECLARE_ATTACKERS_CAST_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
 import {sharedExilePlayable} from './sharedExile';
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE,replicateManaLine,replicateManaCost} from './replicate';
 import {championTypesOf} from './championShape';
@@ -246,6 +246,8 @@ import { chooseOpponent } from './threat';
 import { replaceMutation, effectiveTypeLine } from './replacements';
 import { equipHostAllowed } from './equipFilter';
 import { preventAllAtom, preventNextAtom, redirectNextAtom, shieldNames } from './shieldShape';
+import { isAmplifyLine } from './amplify';
+import { provokeAbility } from './provokeShape';
 
 // EDHREC cluster 248 — a cleave card's square brackets are print, not words:
 // read as printed, its bracketed words stay and the brackets go (a cleaved
@@ -2426,9 +2428,9 @@ const EFFECT_TEMPLATES = [
   {re:/^double its power until end of turn\.?$/i,build:()=>({kind:'doublePower',who:'subject'})},
   {re:/^[Dd]ouble ([A-Z][\w' ,-]*?)'s power until end of turn\.?$/,build:m=>({kind:'doublePower',who:'self',on:m[1].trim()})},
   {re:/^double the power of each ([\w-]+) you control until end of turn\.?$/i,build:m=>({kind:'doublePower',who:'each',filter:m[1]})},
-  {re:/^target creature gets -1\/-1 until end of turn for each (.+?) you control\.?$/i,
-    build:m=>{const xFrom=parseXDescriptor(`the number of ${m[1]} you control`);return xFrom?
-      {kind:'pumpX',target:'creature',sign:-1,xFrom}:{kind:'unparsed'};}},
+  {re:/^target creature gets ([+-])1\/([+-])1 until end of turn for each (.+?)\.?$/i,
+    build:m=>{const xFrom=m[1]===m[2]?(parseXDescriptor(m[3])||parseXDescriptor(`the number of ${m[3]}`)):null;return xFrom?
+      {kind:'pumpX',target:'creature',sign:m[1]==='-'?-1:1,xFrom}:{kind:'unparsed'};}},
   {
     re: /^draw a card, then you lose life equal to the number of cards in your hand\.?$/i,
     build:()=>({kind:'drawAfter',draw:1,handSizeLifeLoss:true})
@@ -6633,8 +6635,8 @@ const EFFECT_TEMPLATES = [
   // charge counters on it to any target" — the source as it was activated
   // (sacrificed as the cost), its counters with it.
   {
-    re: /^(?:it|this (?:artifact|creature)) deals damage equal to the number of ([\w+/-]+) counters on (?:it|this (?:artifact|creature)) to any target\.?$/i,
-    build: (m) => ({ kind: 'damage', amount: 'X', target: 'any target', xFrom: { kind: 'selfCounters', counterType: m[1].toLowerCase() } })
+    re: /^(?:it|this (?:artifact|creature)) deals damage equal to the number of ([\w+/-]+) counters on (?:it|this (?:artifact|creature)) to (any target|target (?:attacking or blocking creature|attacking creature|blocking creature))\.?$/i,
+    build: (m) => ({ kind: 'damage', amount: 'X', target: m[2].toLowerCase(), xFrom: { kind: 'selfCounters', counterType: m[1].toLowerCase() } })
   },
   // EDHREC cluster 286 — a board count "to any target" (Smaug: "he deals
   // damage equal to the number of Treasures you control to any target"),
@@ -10615,6 +10617,10 @@ const parseSentence = (sentence, depth = 0) => {
   // equip effect, at the ability's own timing.
   { const attach = sentence.match(/^[Aa]ttach this [Ee]quipment to (target creature(?: you control| an opponent controls)?)\.?$/);
     if (attach) return [{ kind: 'equip', target: attach[1], raw: sentence }]; }
+  // EDHREC cluster 560 — Swooping Talon: "This creature loses flying until end of turn."
+  { const loseKw = sentence.match(/^(?:this creature|it) loses ([a-z ]+) until end of turn\.?$/i);
+    if (loseKw && GRANTABLE_KEYWORDS.has(loseKw[1].trim().toLowerCase()))
+      return [{ kind: 'loseKeyword', keyword: loseKw[1].trim().toLowerCase(), raw: sentence }]; }
   // EDHREC cluster 186 — Endbringer: "Target creature can't attack or block this turn".
   if (/^target creature can['’]t attack or block this turn\.?$/i.test(sentence)) return [{ kind: 'targetGrant', target: 'creature', keywords: ['cantAttack', 'cantBlock'], protection: [], raw: sentence }];
   // EDHREC cluster 186 — Assault Formation: "Target creature with defender can
@@ -12982,6 +12988,19 @@ export const parseEffectAtoms = (right) => {
   { const mass = wholeText.match(/^choose ([a-z ]+?), ([a-z ]+?),? or ([a-z ]+?)\. Creatures you control gain that ability until end of turn\.?$/i);
     const opts = mass && [mass[1], mass[2], mass[3]].map(k => k.trim().toLowerCase());
     if (opts && opts.every(k => (parseKeywordList(k)?.keywords || []).length === 1)) return [{ kind: 'keywordChoice', mass: true, options: opts, raw: wholeText }]; }
+  // EDHREC cluster 560 — Gabriel Angelfire: "choose flying, first strike,
+  // trample, or rampage 3. Gabriel Angelfire gains that ability until your next upkeep."
+  { const selfChoice = wholeText.match(/^choose ([a-z0-9 ]+), ([a-z0-9 ]+), ([a-z0-9 ]+),? or ([a-z0-9 ]+)\. (?:[A-Z][\w', -]*?|this creature) gains that ability until your next upkeep\.?$/i);
+    const opts = selfChoice && [selfChoice[1], selfChoice[2], selfChoice[3], selfChoice[4]].map(k => k.trim().toLowerCase());
+    if (opts && opts.every(k => (parseKeywordList(k)?.keywords || []).length === 1 || /^rampage \d+$/.test(k)))
+      return [{ kind: 'keywordChoice', self: true, untilNextUpkeep: true, options: opts, raw: wholeText }]; }
+  // EDHREC cluster 560 — Rapid Fire: "Target creature gains first strike until
+  // end of turn. If it doesn't have rampage, that creature gains rampage 2 until end of turn."
+  { const rapid = wholeText.match(/^target creature gains ([a-z ]+?) until end of turn\. if it doesn['’]t have rampage, that creature gains rampage (\d+) until end of turn\.?$/i);
+    const parsed = rapid && parseKeywordList(rapid[1]);
+    if (parsed && parsed.keywords.length)
+      return [{ kind: 'targetGrant', target: 'creature', keywords: parsed.keywords, protection: parsed.protection, raw: `Target creature gains ${rapid[1]} until end of turn.` },
+        { kind: 'grantRampageIfAbsent', amount: Number(rapid[2]), raw: `If it doesn't have rampage, that creature gains rampage ${rapid[2]} until end of turn.` }]; }
   // EDHREC cluster 432 — Eerie Ultimatum (engine/distinctReturn.js).
   if (/^return any number of permanent cards with different names from your graveyard to the battlefield\.?$/i.test(wholeText))
     return [{ kind: 'distinctReturn', raw: wholeText }];
@@ -16057,6 +16076,13 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   if(bushido)return {...base,kind:'triggered',keyword:'bushido',trigger:'Whenever this creature blocks or becomes blocked',
     effectText:`This creature gets +${bushido[1]}/+${bushido[1]} until end of turn.`,costs:[],
     effects:[{kind:'selfPump',power:Number(bushido[1]),toughness:Number(bushido[1])}],confidence:'exact'};
+  // EDHREC cluster 560 — Provoke (CR 702.39, engine/provoke.js).
+  if (/^provoke\.?$/i.test(clause)) return { ...base, ...provokeAbility(card), id: base.id, source: base.source, raw: clause };
+  // EDHREC cluster 560 — Poisonous N (CR 702.70, engine/poisonous.js).
+  const poisonous = /^poisonous (\d+)\.?$/i.exec(clause);
+  if (poisonous) return { ...base, kind: 'triggered', keyword: 'poisonous', trigger: 'Whenever this creature deals combat damage to a player',
+    effectText: `That player gets ${poisonous[1]} poison counter${poisonous[1] === '1' ? '' : 's'}.`, costs: [],
+    effects: [{ kind: 'poison', amount: Number(poisonous[1]), who: 'opponent', scope: 'damaged', raw: `that player gets ${poisonous[1]} poison counter${poisonous[1] === '1' ? '' : 's'}` }], confidence: 'exact' };
   // EDHREC cluster 538 — Rampage N (CR 702.23): "Whenever this creature
   // becomes blocked, it gets +N/+N until end of turn for each creature
   // blocking it beyond the first." Counted once, as the trigger resolves.
@@ -16147,6 +16173,9 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   if(/^unleash\.?$/i.test(clause))return {...base,kind:'property',property:'unleash',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 257 — "Tribute N": the same entry choice, answered by an
   // opponent (engine/tribute.js).
+  // EDHREC cluster 560 — Amplify N (CR 702.38, engine/amplify.js) & Absorb N (CR 702.64, engine/absorb.js).
+  if (isAmplifyLine(clause)) return { ...base, kind: 'property', property: 'amplify', costs: [], effects: [], confidence: 'exact' };
+  if (/^absorb (\d+)\.?$/i.test(clause)) return { ...base, kind: 'static', keyword: 'absorb', costs: [], effects: [], confidence: 'exact' };
   if(isTributeLine(clause))return {...base,kind:'property',property:'tribute',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 250 — "Bloodthirst N" / "Bloodthirst X": an entry
   // replacement too (mutations.js seedBloodthirst, off the turn's damage).
@@ -16310,7 +16339,7 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   // to that face (engine/transform.js transformEmblemOf).
   if(isTransformEmblemLine(clause))return {...base,kind:'static',property:'transformEmblem',costs:[],effects:[],confidence:'exact'};
   if(selfCostClauseServed(clause))return {...base,kind:'property',property:'selfCostReduction',costs:[],effects:[],confidence:'exact'};
-  if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause)||BEFORE_COMBAT_DAMAGE_TIMING.test(clause)||OPPONENT_LOST_LIFE_CAST.test(clause)||DECLARE_BLOCKERS_CAST_TIMING.test(clause)||DECLARE_ATTACKERS_CAST_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
+  if(FRENZY_TIMING.test(clause)||BEFORE_BLOCKERS_CAST_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause)||BEFORE_COMBAT_DAMAGE_TIMING.test(clause)||OPPONENT_LOST_LIFE_CAST.test(clause)||DECLARE_BLOCKERS_CAST_TIMING.test(clause)||DECLARE_ATTACKERS_CAST_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
   const shared=sharedExileAbility({rulesText:clause})||sharedPlayAbility({rulesText:clause});if(shared)return {...base,...shared};
   const archive=sacrificeArchiveAbility({rulesText:clause});if(archive)return {...base,...archive};
@@ -18462,9 +18491,10 @@ const compilePrintedAbilities = (card) => {
     if(/(?:^|,\s*)(?:annihilator \d+|myriad|firebending \d+)(?:,|\.?$)/i.test(clause)&&
       clause.split(/,\s*/).every(part=>/^(?:annihilator \d+|myriad|firebending \d+|flying|trample|haste|vigilance|reach|menace|deathtouch|lifelink|first strike|double strike|indestructible|protection from [\w ]+)\.?$/i.test(part)))
       return clause.split(/,\s*/);
-    // EDHREC cluster 546 — "Double strike; bushido 2" (Kenzo the Hardhearted):
-    // a keyword and bushido joined by a semicolon, each its own ability.
-    if(/^(?:first strike|double strike|flying|trample|haste|vigilance|reach|menace|deathtouch|lifelink); bushido \d+\.?$/i.test(clause.trim()))return clause.trim().split(/;\s*/);
+    // EDHREC cluster 546 — "Double strike; bushido 2" (Kenzo the Hardhearted)
+    // & cluster 560 — "Flying; trample; rampage 4" (Teeka's Dragon):
+    // bare keyword(s) and bushido/rampage joined by semicolons, each its own ability.
+    if(/^(?:(?:first strike|double strike|flying|trample|haste|vigilance|reach|menace|deathtouch|lifelink);\s*)+(?:bushido|rampage) \d+\.?$/i.test(clause.trim()))return clause.trim().split(/;\s*/);
     // EDHREC — a reanimation Aura's paragraph carries TWO triggers (Animate
     // Dead, Necromancy): the entry that returns the card, then "When this
     // Aura leaves the battlefield, that creature's controller sacrifices it."
@@ -22632,7 +22662,7 @@ export const decisionServedTrigger = (ability) => {
   if (ability?.kind === 'triggered' && solePoll(ability)) return true;
   // EDHREC cluster 538 — champion's exile or sacrifice (engine/champion.js) and enlist's tap (engine/enlist.js).
   // …and rampage's count (resolution.js).
-  if (ability?.kind === 'triggered' && ['champion', 'enlist', 'rampagePump'].includes(ability.effects?.[0]?.kind)) return true;
+  if (ability?.kind === 'triggered' && ['champion', 'enlist', 'rampagePump', 'provoke'].includes(ability.effects?.[0]?.kind)) return true;
   // EDHREC cluster 531 — the free casts off a search (engine/freeCastResolution.js).
   if (findCastShape(ability)) return true;
   // EDHREC cluster 540 — an attach instruction with choices (engine/attachMoves.js).
@@ -25743,6 +25773,21 @@ export const toMutations = (ability, ctx = {}) => {
       case 'grantKeywordsIt': {
         const id = targetId || ctx.subject?.instanceId;
         if (id) out.push({ type: 'GRANT_TEMP', cardIds: [id], flags: e.keywords, protection: e.protection });
+        break;
+      }
+      case 'grantRampageIfAbsent': {
+        if (targetId && e.amount > 0) {
+          const found = state ? findPermanent(state, targetId)?.card : null;
+          if (!found || !hasKeywordWithStatics(found, 'rampage', computeStatics(state))) {
+            out.push({ type: 'GRANT_TEMP', cardIds: [targetId], rampage: e.amount });
+          }
+        }
+        break;
+      }
+      case 'loseKeyword': {
+        if (sourceCard?.instanceId && e.keyword) {
+          out.push({ type: 'REMOVE_KEYWORDS_TEMP', cardIds: [sourceCard.instanceId], keywords: [e.keyword] });
+        }
         break;
       }
 

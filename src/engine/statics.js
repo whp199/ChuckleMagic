@@ -259,7 +259,7 @@ const GRANT_RE = /^(other\s+)?((?:face-down|[\w']+)(?:\s+[\w']+)?\s+)?(creatures
 // Keyword words we recognize in a grant clause
 // The granted keywords whose every instance triggers (grantedKeywordTriggers.js).
 // EDHREC cluster 466 — and exalted (Sublime Archangel's "Other creatures you control have exalted").
-const INSTANCED_KEYWORDS = ['prowess', 'melee', 'dethrone', 'exalted'];
+const INSTANCED_KEYWORDS = ['prowess', 'melee', 'dethrone', 'exalted', 'provoke'];
 const KEYWORD_WORDS = [
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
   'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
@@ -276,7 +276,9 @@ const KEYWORD_WORDS = [
   // engine/grantedKeywordTriggers.js; combat.js enforces skulk.
   'melee', 'dethrone', 'skulk',
   // EDHREC cluster 466 — a granted exalted is stacked by engine/grantedKeywordTriggers.js.
-  'exalted'
+  'exalted',
+  // EDHREC cluster 560 — a granted provoke is stacked by engine/provoke.js.
+  'provoke'
 ];
 
 // Combat reads these grants against the actual defending battlefield, including
@@ -558,7 +560,8 @@ export const qualifiedGrantOf = (sentence) => {
   if ((m = s.match(ALL_CREATURES_GRANT_RE))) return { everyone: true, tail: m[1] };
   // EDHREC cluster 335 — "All Slivers have shroud" (Crystalline Sliver): every
   // player's permanents of that creature type.
-  if ((m = s.match(/^[Aa]ll ([A-Z][a-z]+)s have (.+?)\.?$/)) && m[1] !== 'Creature') return { everyone: true, subtype: m[1].toLowerCase(), tail: m[2] };
+  // EDHREC cluster 560 — and "All Sliver creatures have …" (Hunter/Virulent/Lymph Sliver).
+  if ((m = s.match(/^[Aa]ll ([A-Z][a-z]+)(?:s| creatures) have (.+?)\.?$/)) && m[1] !== 'Creature') return { everyone: true, subtype: m[1].toLowerCase(), tail: m[2] };
   // EDHREC cluster 176 — "Other Zombie creatures have swampwalk" (Zombie
   // Master, every player's) and "Creatures you control that are enchanted or
   // equipped have double strike" (Halvar).
@@ -573,8 +576,8 @@ export const qualifiedGrantOf = (sentence) => {
   if ((m = s.match(/^creatures of the chosen type have (.+?)\.?$/i))) return { everyone: true, chosenType: true, tail: m[1] };
   return null;
 };
-const qualifiedTargetOk = (q, target, permanents = []) => {
-  if (q.subtype && !creatureTypeNames(target).some(t => String(t).toLowerCase() === q.subtype)) return false;
+const qualifiedTargetOk = (q, target, permanents = [], statics = null) => {
+  if (q.subtype && !creatureTypeNames(target, statics).some(t => String(t).toLowerCase() === q.subtype)) return false;
   if (q.qualifier === 'attached') return permanents.some(a => a.attachedTo === target.instanceId && !a.phasedOut);
   if (q.qualifier === 'equipped') return permanents.some(a => a.attachedTo === target.instanceId && !a.phasedOut && /\bequipment\b/i.test(a.typeLine || ''));
   if (q.qualifier === 'plusCounter') return (normalizeCounters(target)['+1/+1'] || 0) > 0;
@@ -723,6 +726,13 @@ const keywordParamsFrom = (tail) => {
   // total (CR 702.180b), read by engine/toxic.js.
   const toxic = [...readable.matchAll(/\btoxic (\d+)\b/gi)].map(m => Number(m[1]));
   if (toxic.length) out.toxic = toxic;
+  // EDHREC cluster 560 — granted rampage, poisonous, and absorb.
+  const rampage = [...readable.matchAll(/\brampage (\d+)\b/gi)].map(m => Number(m[1]));
+  if (rampage.length) out.rampage = rampage;
+  const poisonous = [...readable.matchAll(/\bpoisonous (\d+)\b/gi)].map(m => Number(m[1]));
+  if (poisonous.length) out.poisonous = poisonous;
+  const absorb = [...readable.matchAll(/\babsorb (\d+)\b/gi)].map(m => Number(m[1]));
+  if (absorb.length) out.absorb = absorb;
   // 0.8.2 S13 — "protection from black and from green" (the Swords): the
   // colours are carried as a parameter; targeting.js's `protectionFrom`
   // reads them off the statics map beside the printed keyword.
@@ -777,6 +787,9 @@ const mergeKeywordParams = (rec, params) => {
     if (kw === 'mobilize') { rec.mobilizeValues = [...(rec.mobilizeValues || []), ...n]; return; }
     if (kw === 'afflict') { rec.afflictValues = [...(rec.afflictValues || []), ...n]; return; }
     if (kw === 'toxic') { rec.toxicValues = [...(rec.toxicValues || []), ...n]; return; }
+    if (kw === 'rampage') { rec.rampageValues = [...(rec.rampageValues || []), ...n]; return; }
+    if (kw === 'poisonous') { rec.poisonousValues = [...(rec.poisonousValues || []), ...n]; return; }
+    if (kw === 'absorb') { rec.absorbValues = [...(rec.absorbValues || []), ...n]; return; }
     if(kw==='lifeWard'){rec.lifeWardCosts=[...(rec.lifeWardCosts||[]),n];return;}
     if (kw === 'ward' && Number.isFinite(n)) rec.wardCosts = [...(rec.wardCosts || []), n];
     // 0.8.2 S13 — a colour LIST (protection) unions; a number (ward) maxes.
@@ -2696,7 +2709,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
             if (target.phasedOut || !isCreature(target)) return;
             if (chosenPred && !chosenPred(target)) return;
             if (qualified.other && target.instanceId === source.instanceId) return;
-            if (!qualifiedTargetOk(qualified, target, allPermanents)) return;
+            if (!qualifiedTargetOk(qualified, target, allPermanents, out)) return;
             const rec = ensure(target.instanceId);
             grantParams(rec, gives.params, source);
             grantKeywords(rec, gives.kws, source);
@@ -3179,6 +3192,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     if (rec.mobilizeValues) rec.mobilizeValues = [];
     if (rec.afflictValues) rec.afflictValues = [];
     if (rec.toxicValues) rec.toxicValues = [];
+    if (rec.rampageValues) rec.rampageValues = [];
+    if (rec.poisonousValues) rec.poisonousValues = [];
+    if (rec.absorbValues) rec.absorbValues = [];
     if (rec.keywordInstances) rec.keywordInstances = Object.fromEntries(Object.keys(rec.keywordInstances).map(kw => [kw, surviving.filter(g => g.keywords.includes(kw)).length]));
     for(const g of surviving)if(g.params)mergeKeywordParams(rec,g.params);
   }
@@ -4218,6 +4234,7 @@ export const attachSentenceRest = (sentence) => {
     .replace(/\bmobilize (?:\d+|X, where X is its power)\b/gi, ' ')
     .replace(/\bafflict \d+\b/gi, ' ')
     .replace(/\btoxic \d+\b/gi, ' ')
+    .replace(/\b(?:rampage|poisonous|absorb) \d+\b/gi, ' ')
     .replace(attachSetOf(whole) ? /\bis an? (?:(?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))? )?[A-Z][a-z]+$/ : /^\b$/, ' ')
     .replace(/\b(?:is )?goaded\b/gi, ' ')
     .replace(/\b(?:is )?an? [\w' -]+? in addition to its other types\b/gi, ' ')
@@ -5724,7 +5741,9 @@ const grantsAnything = (rec) => !!rec && (
   // EDHREC cluster 354 — a granted mobilize, a set colour, a host prevention.
   !!rec.mobilizeValues?.length || !!rec.colorOverride || !!rec.preventAllDamage || !!rec.afflictValues?.length ||
   // EDHREC cluster 558 — a granted toxic.
-  !!rec.toxicValues?.length
+  !!rec.toxicValues?.length ||
+  // EDHREC cluster 560 — granted rampage, poisonous, and absorb.
+  !!rec.rampageValues?.length || !!rec.poisonousValues?.length || !!rec.absorbValues?.length
 );
 
 // 0.8.2 S13 — the mana-bonus Aura sentence. The COLOUR may be printed or

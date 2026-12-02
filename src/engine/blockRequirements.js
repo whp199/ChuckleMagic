@@ -9,6 +9,7 @@ import {blockRoomFor,blockRoomError} from './combatLimits';
 import {mustBeBlockedOf,aloneRestrictionsOf} from './combatLimitShape';
 import {seatsOf} from './seats';
 import {mustBlockEachCombat} from '../services/triggers';
+import {turnOrdinal} from './phases';
 
 export const blockingContext=(state,defender)=>{
  const map=computeStatics(state),field=state[zoneKey(defender,'Battlefield')]||[];
@@ -46,8 +47,9 @@ export const lureCount=(state,attacker,map)=>{
 // able." (Torchling, Tangle Angler): a requirement on that one creature,
 // obeyed only by blocking the creature it was bound to (CR 509.1c) — once
 // for each time it was bound.
-const boundTo=(blocker,attacker)=>(blocker?.mustBlockIdsThisTurn||[]).filter(id=>id===attacker?.instanceId).length;
-const pairScore=(state,map,blocker,attacker)=>weight(blocker,map)+(attacker?lureCount(state,attacker,map)+boundTo(blocker,attacker):0);
+const boundTo=(blocker,attacker,state)=>(blocker?.mustBlockIdsThisTurn||[]).filter(id=>id===attacker?.instanceId).length+
+  (blocker?.mustBlockCombatBindings||[]).filter(b=>b.attackerId===attacker?.instanceId&&(!state||(b.turn===turnOrdinal(state)&&b.combat===(state.combatOrdinal||1)))).length;
+const pairScore=(state,map,blocker,attacker)=>weight(blocker,map)+(attacker?lureCount(state,attacker,map)+boundTo(blocker,attacker,state):0);
 // EDHREC cluster 333 — "must be blocked if able" (CR 509.1c): one requirement
 // on the defending player, obeyed by blocking that attacker with any creature.
 // Anzrag's activation marks the attacker for the turn; The
@@ -95,7 +97,7 @@ export const requiredBlockPlan=(state,defender)=>{
  const lures=new Map(attackers.map(a=>[a.instanceId,lureCount(state,a,map)]));
  const lure=a=>lures.get(a.instanceId)||0;
  // What blocking `a` with `card` obeys beyond the creature's own "must block": the attacker's lures and the turn's bind.
- const pull=(card,a)=>lure(a)+boundTo(card,a);
+ const pull=(card,a)=>lure(a)+boundTo(card,a,state);
  const eligible=blockers.map(card=>({card,targets:attackers.filter(a=>legal(card,a))}));
  const required=eligible.filter(e=>e.targets.length&&(weight(e.card,map)||e.targets.some(a=>pull(e.card,a)))).sort((a,b)=>a.targets.length-b.targets.length||weight(b.card,map)-weight(a.card,map));
  const musts=new Map(attackers.map(a=>[a.instanceId,mustBeBlockedCount(state,a)]));

@@ -33,6 +33,7 @@ import { spellManaValue } from './delayedMana';
 import { putIntoGraveyardThisTurn } from './graveyardArrivalLedger';
 import { protectionAim } from './shieldAim';
 import { returnAttachedAim, attachMoveTargetSpec, attachPairSpec, attachPairSpecs, attachPairPolicy } from './attachMoveShape';
+import { provokeTargetSpec, rankProvokeTargets } from './provoke';
 
 // EDHREC cluster 63 — mentor (Legion Warboss): "put a +1/+1 counter on target
 // attacking creature with lesser power", the power compared as it stands.
@@ -361,6 +362,8 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   sameNameTargetSpec(ability,sourceCard) ||
   triggeredFlatDamageTargetSpec(ability,sourceCard) ||
   damageScryTargetSpec(ability,sourceCard) ||
+  // EDHREC cluster 560 — provoke: target creature defending player controls.
+  provokeTargetSpec(ability, sourceCard, triggerContext) ||
   // EDHREC cluster 63 — mentor: an attacking creature with lesser power than the source, now.
   (ability?.mentor ? mentorTargetSpec(ability, sourceCard) : null) ||
   millDamageTargetSpec(ability) ||
@@ -667,7 +670,9 @@ export const announceZoneTargets = state => {
       // EDHREC cluster 538 — a second soulshift of one death (Forked-Branch Garami) aims past the card its first took.
       const siblingAimed=item.card?.ability?.keyword==='soulshift'?new Set(stack.filter(i=>i.card?.ability?.keyword==='soulshift'&&
         i.card.originalCard?.instanceId===item.card.originalCard?.instanceId).map(i=>i.targetCardId)):null;
-      const ranked=[...candidates].sort((a,b)=>(siblingAimed?Number(siblingAimed.has(a.instanceId))-Number(siblingAimed.has(b.instanceId)):0)||(counted!==null?returnsToField(b)-returnsToField(a):0)||(spec.preferAffordable?fits(b)-fits(a):0)||(spec.action==='tap'?Number(!!a.tapped)-Number(!!b.tapped):0)||
+      const ranked = spec.provoke
+        ? rankProvokeTargets(state, item, candidates)
+        : [...candidates].sort((a,b)=>(siblingAimed?Number(siblingAimed.has(a.instanceId))-Number(siblingAimed.has(b.instanceId)):0)||(counted!==null?returnsToField(b)-returnsToField(a):0)||(spec.preferAffordable?fits(b)-fits(a):0)||(spec.action==='tap'?Number(!!a.tapped)-Number(!!b.tapped):0)||
         (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||
         // EDHREC cluster 302 — the opponent with the most creatures (Geode Rager's goad).
         (spec.preferCreatures?creatureCount(state,b.owner)-creatureCount(state,a.owner):0)||

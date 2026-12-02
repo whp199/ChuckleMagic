@@ -164,6 +164,7 @@ import { soleEvidenceGate } from './evidence';
 import { resolveSurvivorWipe } from './survivorWipe';
 import { resolveConnive } from './connive';
 import { counterTargetSpec } from './counterTargets';
+import { isProvokeAbility, resolveProvoke } from './provoke';
 // Stack resolution engine (pure part). The component layer calls
 // resolveScriptedItem for the top stack item:
 //
@@ -2486,12 +2487,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:applyMutations(popStack(state),live&&amount?[{type:'GRANT_TEMP',cardIds:[live.instanceId],tempPower:amount,tempToughness:amount}]:[
       {type:'LOG_MESSAGE',message:`[${melee?'Melee':'Exalted'}] "${card.originalCard?.name}": ${live?'no opponents were attacked':'the original attacker is gone'}.`}],controller,{...ctx,resolvingCard:null})};
   }
+  // EDHREC cluster 560 — provoke's optional untap and forced block.
+  if (card.isTrigger && isProvokeAbility(card.ability)) return resolveProvoke(state, item, ctx);
   // EDHREC cluster 538 — rampage N (CR 702.23b): +N/+N for each creature
   // blocking it beyond the first, counted once as the trigger resolves.
   if(card.isTrigger&&card.ability?.effects?.length===1&&card.ability.effects[0].kind==='rampagePump'){
     const source=card.originalCard,found=findPermanent(state,source?.instanceId)?.card;
     const live=found&&!found.phasedOut&&(found.enteredAt??null)===(source?.enteredAt??null)?found:null;
-    const blockers=live?(live.blockedBy||[]).filter(id=>findPermanent(state,id)).length:0,bonus=card.ability.effects[0].amount*Math.max(0,blockers-1);
+    const blockers=live?(live.blockedBy||[]).filter(id=>{const b=findPermanent(state,id)?.card;return b&&!b.phasedOut&&b.blocking===live.instanceId;}).length:0,bonus=card.ability.effects[0].amount*Math.max(0,blockers-1);
     return {handled:true,state:applyMutations(popStack(state),bonus>0?[{type:'GRANT_TEMP',cardIds:[live.instanceId],tempPower:bonus,tempToughness:bonus},
       {type:'LOG_MESSAGE',message:`[Rampage] "${source?.name}" is blocked by ${blockers} creatures and gets +${bonus}/+${bonus} until end of turn.`}]:[
       {type:'LOG_MESSAGE',message:`[Rampage] "${source?.name}": ${live?'no creature blocks it beyond the first':'it is no longer on the battlefield'}.`}],controller,{...ctx,resolvingCard:null})};
@@ -8506,7 +8509,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const ids = keywordChoiceRecipients(state, item, shape.choice);
       if (!ids) return { handled: true, state: { ...popStack(state), logHistory: [...state.logHistory, `"${name}" fizzles — its target is gone.`] } };
       const riders = shape.riders.length ? toMutations({ effects: shape.riders }, { controller, sourceCard: card.originalCard || card, state }) : [];
-      const options = shape.choice.options.map(keyword => ({ keyword, mutations: [...keywordGrantMutations(ids, keyword), ...riders] }));
+      const options = shape.choice.options.map(keyword => ({ keyword, mutations: [...keywordGrantMutations(ids, keyword, shape.choice, name), ...riders] }));
       if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player', sourceCardName: name, choiceKind: 'keyword',
         labels: options.map(o => o.keyword[0].toUpperCase() + o.keyword.slice(1)), min: 1, max: 1, optionMutations: options.map(o => o.mutations) }] };
       const keyword = policyKeyword(state, item, shape.choice, ids);

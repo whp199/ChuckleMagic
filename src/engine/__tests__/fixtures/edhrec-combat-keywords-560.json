@@ -1,0 +1,1098 @@
+{
+ "cards": [
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Hunter Sliver",
+   "typeLine": "Creature — Sliver",
+   "rulesText": "All Sliver creatures have provoke. (Whenever a Sliver attacks, its controller may have target creature defending player controls untap and block it if able.)",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Goblin Grappler",
+   "typeLine": "Creature — Goblin",
+   "rulesText": "Provoke (Whenever this creature attacks, you may have target creature defending player controls untap and block it if able.)",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Provoke"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Deftblade Elite",
+   "typeLine": "Creature — Human Soldier",
+   "rulesText": "Provoke (Whenever this creature attacks, you may have target creature defending player controls untap and block it if able.)\n{1}{W}: Prevent all combat damage that would be dealt to and dealt by this creature this turn.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Provoke"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Krosan Vorine",
+   "typeLine": "Creature — Cat Beast",
+   "rulesText": "Provoke (Whenever this creature attacks, you may have target creature defending player controls untap and block it if able.)\nThis creature can't be blocked by more than one creature.",
+   "manaCost": "{3}{G}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Provoke"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Feral Throwback",
+   "typeLine": "Creature — Beast",
+   "rulesText": "Amplify 2 (As this creature enters, put two +1/+1 counters on it for each Beast card you reveal in your hand.)\nProvoke (Whenever this creature attacks, you may have target creature defending player controls untap and block it if able.)",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Amplify",
+    "Provoke"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Brontotherium",
+   "typeLine": "Creature — Beast",
+   "rulesText": "Trample\nProvoke (Whenever this creature attacks, you may have target creature defending player controls untap and block it if able.)",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Trample",
+    "Provoke"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Crested Craghorn",
+   "typeLine": "Creature — Goat Beast",
+   "rulesText": "Haste\nProvoke (Whenever this creature attacks, you may have target creature defending player controls untap and block it if able.)",
+   "manaCost": "{4}{R}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Haste",
+    "Provoke"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Swooping Talon",
+   "typeLine": "Creature — Bird Soldier",
+   "rulesText": "Flying\n{1}: This creature loses flying until end of turn.\nProvoke (Whenever this creature attacks, you may have target creature defending player controls untap and block it if able.)",
+   "manaCost": "{4}{W}{W}",
+   "cmc": 6,
+   "power": "2",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Provoke"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Lowland Tracker",
+   "typeLine": "Creature — Human Soldier",
+   "rulesText": "First strike\nProvoke (Whenever this creature attacks, you may have target creature defending player controls untap and block it if able.)",
+   "manaCost": "{4}{W}",
+   "cmc": 5,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "First strike",
+    "Provoke"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Kilnmouth Dragon",
+   "typeLine": "Creature — Dragon",
+   "rulesText": "Amplify 3 (As this creature enters, put three +1/+1 counters on it for each Dragon card you reveal in your hand.)\nFlying\n{T}: This creature deals damage equal to the number of +1/+1 counters on it to any target.",
+   "manaCost": "{5}{R}{R}",
+   "cmc": 7,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Amplify"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Aven Warhawk",
+   "typeLine": "Creature — Bird Soldier",
+   "rulesText": "Amplify 1 (As this creature enters, put a +1/+1 counter on it for each Bird and/or Soldier card you reveal in your hand.)\nFlying",
+   "manaCost": "{4}{W}",
+   "cmc": 5,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Amplify"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Ghastly Remains",
+   "typeLine": "Creature — Zombie",
+   "rulesText": "Amplify 1 (As this creature enters, put a +1/+1 counter on it for each Zombie card you reveal in your hand.)\nAt the beginning of your upkeep, if this card is in your graveyard, you may pay {B}{B}{B}. If you do, return it to your hand.",
+   "manaCost": "{B}{B}{B}",
+   "cmc": 3,
+   "power": "0",
+   "toughness": "0",
+   "loyalty": null,
+   "keywords": [
+    "Amplify"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Canopy Crawler",
+   "typeLine": "Creature — Beast",
+   "rulesText": "Amplify 1 (As this creature enters, put a +1/+1 counter on it for each Beast card you reveal in your hand.)\n{T}: Target creature gets +1/+1 until end of turn for each +1/+1 counter on this creature.",
+   "manaCost": "{3}{G}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Amplify"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Zombie Brute",
+   "typeLine": "Creature — Zombie",
+   "rulesText": "Amplify 1 (As this creature enters, put a +1/+1 counter on it for each Zombie card you reveal in your hand.)\nTrample",
+   "manaCost": "{6}{B}",
+   "cmc": 7,
+   "power": "5",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Amplify",
+    "Trample"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Daru Stinger",
+   "typeLine": "Creature — Soldier",
+   "rulesText": "Amplify 1 (As this creature enters, put a +1/+1 counter on it for each Soldier card you reveal in your hand.)\n{T}: This creature deals damage equal to the number of +1/+1 counters on it to target attacking or blocking creature.",
+   "manaCost": "{3}{W}",
+   "cmc": 4,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Amplify"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Embalmed Brawler",
+   "typeLine": "Creature — Zombie",
+   "rulesText": "Amplify 1 (As this creature enters, put a +1/+1 counter on it for each Zombie card you reveal in your hand.)\nWhenever this creature attacks or blocks, you lose 1 life for each +1/+1 counter on it.",
+   "manaCost": "{2}{B}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Amplify"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Glowering Rogon",
+   "typeLine": "Creature — Beast",
+   "rulesText": "Amplify 1 (As this creature enters, put a +1/+1 counter on it for each Beast card you reveal in your hand.)",
+   "manaCost": "{5}{G}",
+   "cmc": 6,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Amplify"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Varchild's War-Riders",
+   "typeLine": "Creature — Human Warrior",
+   "rulesText": "Cumulative upkeep—Have an opponent create a 1/1 red Survivor creature token. (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nTrample; rampage 1 (Whenever this creature becomes blocked, it gets +1/+1 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": "3",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Trample",
+    "Rampage",
+    "Cumulative upkeep"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Gorilla Berserkers",
+   "typeLine": "Creature — Ape Berserker",
+   "rulesText": "Trample; rampage 2 (Whenever this creature becomes blocked, it gets +2/+2 until end of turn for each creature blocking it beyond the first.)\nThis creature can't be blocked except by three or more creatures.",
+   "manaCost": "{3}{G}{G}",
+   "cmc": 5,
+   "power": "2",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Trample",
+    "Rampage"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Teeka's Dragon",
+   "typeLine": "Artifact Creature — Dragon",
+   "rulesText": "Flying; trample; rampage 4 (Whenever this creature becomes blocked, it gets +4/+4 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{9}",
+   "cmc": 9,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Trample",
+    "Rampage"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Chromium",
+   "typeLine": "Legendary Creature — Elder Dragon",
+   "rulesText": "Flying\nRampage 2 (Whenever this creature becomes blocked, it gets +2/+2 until end of turn for each creature blocking it beyond the first.)\nAt the beginning of your upkeep, sacrifice Chromium unless you pay {W}{U}{B}.",
+   "manaCost": "{2}{W}{W}{U}{U}{B}{B}",
+   "cmc": 8,
+   "power": "7",
+   "toughness": "7",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Rampage"
+   ],
+   "colors": [
+    "B",
+    "U",
+    "W"
+   ],
+   "colorIdentity": [
+    "B",
+    "U",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Gabriel Angelfire",
+   "typeLine": "Legendary Creature — Angel",
+   "rulesText": "At the beginning of your upkeep, choose flying, first strike, trample, or rampage 3. Gabriel Angelfire gains that ability until your next upkeep. (Whenever a creature with rampage 3 becomes blocked, it gets +3/+3 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{3}{G}{G}{W}{W}",
+   "cmc": 7,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G",
+    "W"
+   ],
+   "colorIdentity": [
+    "G",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Craw Giant",
+   "typeLine": "Creature — Giant",
+   "rulesText": "Trample\nRampage 2 (Whenever this creature becomes blocked, it gets +2/+2 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{3}{G}{G}{G}{G}",
+   "cmc": 7,
+   "power": "6",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Trample",
+    "Rampage"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Wolverine Pack",
+   "typeLine": "Creature — Wolverine",
+   "rulesText": "Rampage 2 (Whenever this creature becomes blocked, it gets +2/+2 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{2}{G}{G}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Rampage"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Marhault Elsdragon",
+   "typeLine": "Legendary Creature — Elf Warrior",
+   "rulesText": "Rampage 1 (Whenever this creature becomes blocked, it gets +1/+1 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{3}{R}{R}{G}",
+   "cmc": 6,
+   "power": "4",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Rampage"
+   ],
+   "colors": [
+    "G",
+    "R"
+   ],
+   "colorIdentity": [
+    "G",
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Aerathi Berserker",
+   "typeLine": "Creature — Human Berserker",
+   "rulesText": "Rampage 3 (Whenever this creature becomes blocked, it gets +3/+3 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{2}{R}{R}{R}",
+   "cmc": 5,
+   "power": "2",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Rampage"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Horrible Hordes",
+   "typeLine": "Artifact Creature — Spirit",
+   "rulesText": "Rampage 1 (Whenever this creature becomes blocked, it gets +1/+1 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Rampage"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Balduvian War-Makers",
+   "typeLine": "Creature — Human Barbarian",
+   "rulesText": "Haste\nRampage 1 (Whenever this creature becomes blocked, it gets +1/+1 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{4}{R}",
+   "cmc": 5,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Haste",
+    "Rampage"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Hunding Gjornersen",
+   "typeLine": "Legendary Creature — Human Warrior",
+   "rulesText": "Rampage 1 (Whenever this creature becomes blocked, it gets +1/+1 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{3}{W}{U}{U}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Rampage"
+   ],
+   "colors": [
+    "U",
+    "W"
+   ],
+   "colorIdentity": [
+    "U",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Frost Giant",
+   "typeLine": "Creature — Giant",
+   "rulesText": "Rampage 2 (Whenever this creature becomes blocked, it gets +2/+2 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{3}{R}{R}{R}",
+   "cmc": 6,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Rampage"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Rapid Fire",
+   "typeLine": "Instant",
+   "rulesText": "Cast this spell only before blockers are declared.\nTarget creature gains first strike until end of turn. If it doesn't have rampage, that creature gains rampage 2 until end of turn. (Whenever the creature becomes blocked, it gets +2/+2 until end of turn for each creature blocking it beyond the first.)",
+   "manaCost": "{3}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Virulent Sliver",
+   "typeLine": "Creature — Sliver",
+   "rulesText": "All Sliver creatures have poisonous 1. (Whenever a Sliver deals combat damage to a player, that player gets a poison counter. A player with ten or more poison counters loses the game.)",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Snake Cult Initiation",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature has poisonous 3. (Whenever it deals combat damage to a player, that player gets three poison counters. A player with ten or more poison counters loses the game.)",
+   "manaCost": "{3}{B}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Lymph Sliver",
+   "typeLine": "Creature — Sliver",
+   "rulesText": "All Sliver creatures have absorb 1. (If a source would deal damage to a Sliver, prevent 1 of that damage.)",
+   "manaCost": "{4}{W}",
+   "cmc": 5,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Hill Giant",
+   "typeLine": "Creature — Giant",
+   "rulesText": "",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Craw Wurm",
+   "typeLine": "Creature — Wurm",
+   "rulesText": "",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Llanowar Elves",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Metallic Sliver",
+   "typeLine": "Artifact Creature — Sliver",
+   "rulesText": "",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Taurean Mauler",
+   "typeLine": "Creature — Shapeshifter",
+   "rulesText": "Changeling (This card is every creature type.)\nWhenever an opponent casts a spell, you may put a +1/+1 counter on this creature.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Changeling"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Crib Swap",
+   "typeLine": "Kindred Instant — Shapeshifter",
+   "rulesText": "Changeling (This card is every creature type.)\nExile target creature. Its controller creates a 1/1 colorless Shapeshifter creature token with changeling.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Changeling"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Doubling Season",
+   "typeLine": "Enchantment",
+   "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+   "manaCost": "{4}{G}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Everlasting Torment",
+   "typeLine": "Enchantment",
+   "rulesText": "Players can't gain life.\nDamage can't be prevented.\nAll damage is dealt as though its source had wither. (A source with wither deals damage to creatures in the form of -1/-1 counters.)",
+   "manaCost": "{2}{B/R}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B",
+    "R"
+   ],
+   "colorIdentity": [
+    "B",
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Dress Down",
+   "typeLine": "Enchantment",
+   "rulesText": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment.",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flash"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Isshin, Two Heavens as One",
+   "typeLine": "Legendary Creature — Human Samurai",
+   "rulesText": "If a creature attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+   "manaCost": "{R}{W}{B}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B",
+    "R",
+    "W"
+   ],
+   "colorIdentity": [
+    "B",
+    "R",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_player",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "G"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

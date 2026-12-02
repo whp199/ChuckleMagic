@@ -676,6 +676,7 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       // EDHREC cluster 215 — monstrosity does nothing more once it is monstrous.
       if (c.monstrous) desc += ' (MONSTROUS)';
       if(c.mustBlockThisTurn)desc+=' (MUST BLOCK THIS TURN IF ABLE)';
+      if(c.mustBlockIdsThisTurn?.length||c.mustBlockCombatBindings?.length)desc+=' (MUST BLOCK BOUND ATTACKER IF ABLE)';
       desc += counterNote(c);
       // EDHREC cluster 209 — a face-down permanent: a 2/2 with no name or text
       // to every seat; only its controller knows what it is (CR 708.5).

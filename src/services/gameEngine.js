@@ -1071,15 +1071,15 @@ export const progressPhase = (state) => {
     // carries them: a two-seat card, which never does, keeps exactly the key
     // set this reset always gave it.
     const withoutDefender = (card) => {
-      if (!('attackingPlayer' in card) && !('proposedDefender' in card) && !('attackingWalkerId' in card) && !('cantAttackSeats' in card)) return card;
+      if (!('attackingPlayer' in card) && !('proposedDefender' in card) && !('attackingWalkerId' in card) && !('cantAttackSeats' in card) && !('mustBlockCombatBindings' in card)) return card;
       // eslint-disable-next-line no-unused-vars
-      const { attackingPlayer, proposedDefender, attackingWalkerId, cantAttackSeats, ...rest } = card;
+      const { attackingPlayer, proposedDefender, attackingWalkerId, cantAttackSeats, mustBlockCombatBindings, ...rest } = card;
       return rest;
     };
     seats.forEach(seat => {
       const key = zoneKey(seat, 'Battlefield');
       if (nextPhaseName === 'main2' && !(updatedState[key] || []).some(c =>
-        c.attacking || c.blocking || c.blockedBy?.length || c.attackingPlayer || c.attackingWalkerId || c.proposedAttack || c.proposedDefender || c.proposedWalkerId || c.cantAttackSeats?.length || c.bandId || c.proposedBandId)) return;
+        c.attacking || c.blocking || c.blockedBy?.length || c.attackingPlayer || c.attackingWalkerId || c.proposedAttack || c.proposedDefender || c.proposedWalkerId || c.cantAttackSeats?.length || c.mustBlockCombatBindings?.length || c.bandId || c.proposedBandId)) return;
       updatedState[key] = (updatedState[key] || []).map(card => {
         const out = {
           ...withoutDefender(card),

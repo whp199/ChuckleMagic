@@ -72,6 +72,8 @@ export const UNTIL_EOT_FLAGS = [
   // this turn (Torchling, Kozilek's Pathfinder), and a lure for the turn
   // (Roar of Challenge).
   'mustBlockIdsThisTurn', 'cantBlockIdsThisTurn', 'lureThisTurn',
+  // EDHREC cluster 560 — provoke's "blocks this creature this combat if able".
+  'mustBlockCombatBindings',
   // EDHREC cluster 360 — Walking Bulwark's grants.
   'attacksDespiteDefender', 'assignsByToughness',
   // EDHREC cluster 546 — a watch for "this combat" (Stensian Sanguinist).

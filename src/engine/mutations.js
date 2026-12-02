@@ -145,6 +145,7 @@ import { applyVanillaCreature, applyBecomeTreasure, restorePrinted } from './van
 import { applyEarthbend, restoreEarthbent } from './earthbend';
 import { restoreReconfigured } from './reconfigure';
 import { devourOf, devourCandidates, aiDevourPick } from './devour';
+import { amplifyOf, amplifyCandidates, aiAmplifyPick } from './amplify';
 import { AIRBEND_COST } from './castPermissionCost';
 import { distinctCardTypes } from './cardTypes';
 // 0.7.10 Y4 — a leaf like temporary.js, so the applier's AI half and the
@@ -444,7 +445,7 @@ export const seedEnterCounters = (card) => {
   if(chosenTypeEntryCounterOf(card))return card;
   const graft=graftCount(card);
   if(graft!==null)return {...card,counters:{...normalizeCounters(card),'+1/+1':(normalizeCounters(card)['+1/+1']||0)+graft}};
-  const text = card.rulesText || '';
+  const text = (card.rulesText || '').replace(/\bamplify \d+\s*\([^)]*\)/gi, '');
   const name = card.name || 'This permanent';
   // 0.7.12 Z7 — a CLOSED set of adverbs between "enters" and "with". Arixmethes,
   // Slumbering Isle prints "Arixmethes enters TAPPED with five slumber counters
@@ -1512,7 +1513,8 @@ const entryContext = ctx => Object.fromEntries(['castEntry','entryCastFrom','aur
 const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||req?.deferredMutation||req?.deferredTransaction);
 const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName||answer?.value;};
 const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>a.cardId!==key),
-  {...(answers||[]).find(a=>a.cardId===key),cardId:key,[kind==='discardEntry'?'chosenDiscard':kind==='riot'?'chosenRiot':kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
+  {...(answers||[]).find(a=>a.cardId===key),cardId:key,[kind==='discardEntry'?'chosenDiscard':kind==='amplify'?'chosenAmplify':kind==='riot'?'chosenRiot':kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
+const amplifyAnswerFor = (answers, key) => answers?.find(a => a.cardId === key)?.chosenAmplify;
 const riotAnswerFor=(answers,key)=>answers?.find(a=>a.cardId===key)?.chosenRiot;
 const riotRequest=(state,card,controller,payload,choiceCard=card)=>{
  // EDHREC cluster 253 — unleash rides the same request, with its own heading.
@@ -1613,6 +1615,20 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
         }, card, reserved)]), pending: true, ready, blocked
       };
       own = { ...own, discardEntryAnswer: answer ?? lands[0]?.instanceId ?? 'decline' };
+    }
+    const mutAmplify = amplifyOf(card);
+    if (mutAmplify && own.amplifyAnswer === undefined) {
+      const ampStatics = computeStatics(ctx.entryReplacementState || state);
+      const candidates = amplifyCandidates(state[zoneKey(side, 'Hand')] || [], card, c => creatureTypeNames(c, ampStatics), c => creatureTypeNames(c, ampStatics));
+      const answer = amplifyAnswerFor(preparedMutation.asEntersAnswers, key);
+      if (answer === undefined && candidates.length && seatIsHuman(state, side)) return {
+        state: queueAsEntersChoices(state, [{ kind: 'amplify', cardId: generateInstanceId('amplify_choice'), cardName: card.name,
+          choiceCard: card, controller: side, chosen: null, options: candidates.map(c => c.instanceId), optionLabels: candidates.map(c => c.name),
+          amplifyAmount: mutAmplify.amount,
+          deferredMutation: { mutation: preparedMutation, controller: effectController, context: entryContext(ctx), answerKey: key, origin } }]),
+        pending: true, ready, blocked
+      };
+      if (answer !== undefined) own = { ...own, amplifyAnswer: answer };
     }
     if(mustChooseBeforeEntry(card,state,side)&&seatIsHuman(state,side)&&!entryAnswer(preparedMutation.asEntersAnswers,key)){
       return {state:queueAsEntersChoices(state,[deferredEntryRequest(state,entry.card,side,{
@@ -1793,19 +1809,21 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
   }else if(req.kind==='player'){
     if(!req.playerOptions.includes(answer)||!liveSeats(state).includes(answer))return state;
   // EDHREC cluster 221 — devour: any subset of the offered permanents.
-  }else if(req.kind==='devour'){
+  // EDHREC cluster 560 — amplify: any subset of the matching cards in hand.
+  }else if(req.kind==='devour'||req.kind==='amplify'){
     if(!Array.isArray(answer)||new Set(answer).size!==answer.length||answer.some(id=>!req.options?.includes(id)))return state;
   }else if(!req.options?.includes(answer))return state;
   let next={...state,pendingAsEntersChoice:nextAsEntersChoice(req),logHistory:[...state.logHistory,
     defender?`[Combat] "${req.cardName}" will enter attacking ${defender.cardId?`"${defender.name}"`:labelFor(defender.controller)}.`:
       req.kind==='auraAttachment'?`[Aura] "${req.cardName}": ${originMissing?'the original card is no longer in its source zone':answer?'attachment chosen':'no legal attachment remains'}.`:
         `[As enters] "${req.cardName}": ${req.kind==='player'?labelFor(answer):req.kind==='discardEntry'?req.optionLabels[req.options.indexOf(answer)]:
-          req.kind==='devour'?(answer.length?`devours ${answer.map(id=>`"${req.optionLabels[req.options.indexOf(id)]}"`).join(', ')}`:'devours nothing'):answer}.`]};
+          req.kind==='devour'?(answer.length?`devours ${answer.map(id=>`"${req.optionLabels[req.options.indexOf(id)]}"`).join(', ')}`:'devours nothing'):
+          req.kind==='amplify'?(answer.length?`reveals ${answer.map(id=>`"${req.optionLabels[req.options.indexOf(id)]}"`).join(', ')}`:'reveals nothing'):answer}.`]};
   if(req.deferredEntry){
     const {card,controller,context,overrides}=req.deferredEntry;
     next=enterBattlefield(next,card,controller,{...ctx,...context},{...overrides,
       ...(req.kind==='discardEntry'?{discardEntryAnswer:answer}:req.kind==='auraAttachment'?{auraAttachment:answer}:req.kind==='riot'?{riotAnswer:answer}:
-        req.kind==='devour'?{devourAnswer:answer}:{asEntersAnswer:answer})});
+        req.kind==='devour'?{devourAnswer:answer}:req.kind==='amplify'?{amplifyAnswer:answer}:{asEntersAnswer:answer})});
   }else if(req.deferredBatch){
     const {cards,controller,context,overrides,answerKey}=req.deferredBatch;
     next=enterBattlefieldBatch(next,cards,controller,{...ctx,...context},{...overrides,
@@ -1967,6 +1985,27 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       state = { ...state, logHistory: [...(state.logHistory || []), `[Devour] "${prepared.name}" devours ${devouredCount} ${devour.filter === 'creature' ? 'creature' : devour.filter}${devouredCount === 1 ? '' : 's'}.`] };
     }
   }
+  // EDHREC cluster 560 — amplify N (engine/amplify.js): "As this object
+  // enters, you may reveal any number of cards from your hand that share a
+  // creature type with it." Human is asked; AI reveals matching cards.
+  const amplify = amplifyOf(prepared);
+  let amplifiedCount = 0;
+  if (amplify) {
+    const ampStatics = computeStatics(ctx.entryReplacementState || state);
+    const candidates = amplifyCandidates(state[zoneKey(seat, 'Hand')] || [], prepared, c => creatureTypeNames(c, ampStatics), c => creatureTypeNames(c, ampStatics));
+    let answer = overrides.amplifyAnswer;
+    if (answer === undefined && candidates.length) {
+      if (seatIsHuman(state, seat)) return queueAsEntersChoices(state, [{ kind: 'amplify', cardId: generateInstanceId('amplify_choice'), cardName: prepared.name,
+        choiceCard: prepared, controller: seat, chosen: null, options: candidates.map(c => c.instanceId), optionLabels: candidates.map(c => c.name),
+        amplifyAmount: amplify.amount, deferredEntry: { card, controller, context: entryContext(ctx), overrides } }]);
+      answer = aiAmplifyPick(state, seat, prepared, candidates, amplify);
+    }
+    const revealed = [...new Set(Array.isArray(answer) ? answer : [])].map(id => candidates.find(c => c.instanceId === id)).filter(Boolean);
+    amplifiedCount = revealed.length;
+    if (amplifiedCount > 0) {
+      state = { ...state, logHistory: [...(state.logHistory || []), `[Amplify] "${prepared.name}" reveals ${revealed.map(c => `"${c.name}"`).join(', ')} from hand and enters with ${amplify.amount * amplifiedCount} +1/+1 counter${amplify.amount * amplifiedCount === 1 ? '' : 's'}.`] };
+    }
+  }
   // A planeswalker arrives with its printed loyalty (0.3.0 R5); loyalty is
   // just another entry in the typed counters map.
   // 0.6.5 K4 — CR 714.3a: a Saga arrives with its first lore counter already on
@@ -2054,6 +2093,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     (overrides.extraCopyCounterX?(ctx.castEntry?Math.max(0,Number(card.xValue)||0):0):1);
   // EDHREC cluster 221 — devour's counters, before the CR 614.1c pass.
   if (devouredCount > 0) entryCounters['+1/+1'] = (entryCounters['+1/+1'] || 0) + devour.amount * devouredCount;
+  // EDHREC cluster 560 — amplify's counters, before the CR 614.1c pass.
+  if (amplifiedCount > 0) entryCounters['+1/+1'] = (entryCounters['+1/+1'] || 0) + amplify.amount * amplifiedCount;
   const stamped = stampEntering(ctx.entryReplacementState || state, {
     ...arriving,
     ...(devour ? { devoured: devouredCount } : {}),
@@ -2311,6 +2352,7 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
   const entries=[],blockedIds=[];
   for(const original of cards){
     let card=original,own={...savedOverrides,asEntersAnswer:entryAnswer(overrides.asEntersAnswers,original.instanceId),riotAnswer:riotAnswerFor(overrides.asEntersAnswers,original.instanceId),
+      amplifyAnswer:overrides.amplifyAnswer??amplifyAnswerFor(overrides.asEntersAnswers,original.instanceId),
       auraSpellEntry:ctx.auraSpellEntry??(!!ctx.castEntry&&isAura(original)),
       ...(ctx.castEntry?{entryCastCard:ctx.entryCastCard||original}:{})};
     const shape=!overrides.copyResolved&&cloneShapeOf(original);
@@ -2345,6 +2387,18 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
         entries, blockedIds, choice: discardEntryRequest(state, original, controller, { deferredBatch }, prepared, reserved)
       };
       own = { ...own, discardEntryAnswer: answer ?? lands[0]?.instanceId ?? 'decline' };
+    }
+    const batchAmplify = amplifyOf(prepared);
+    if (batchAmplify && own.amplifyAnswer === undefined) {
+      const ampStatics = computeStatics(ctx.entryReplacementState || state);
+      const candidates = amplifyCandidates(state[zoneKey(controller, 'Hand')] || [], prepared, c => creatureTypeNames(c, ampStatics), c => creatureTypeNames(c, ampStatics));
+      if (candidates.length && seatIsHuman(state, controller)) return {
+        entries, blockedIds, choice: {
+          kind: 'amplify', cardId: generateInstanceId('amplify_choice'), cardName: prepared.name,
+          choiceCard: prepared, controller, chosen: null, options: candidates.map(c => c.instanceId), optionLabels: candidates.map(c => c.name),
+          amplifyAmount: batchAmplify.amount, deferredBatch
+        }
+      };
     }
     if((mustChooseBeforeEntry(prepared,state,controller)||overrides.allAsEntersChoices&&asEntersChoice(prepared)&&!asEntersChoice(prepared).protector)&&seatIsHuman(state,controller)&&!own.asEntersAnswer)return {
       entries,blockedIds,choice:deferredEntryRequest(state,original,controller,{deferredBatch},prepared)
@@ -3500,24 +3554,25 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // the copies the same spell just made are among them (For the Common Good).
           const ids = new Set(mut.tokensOfSeat ? (updated[zoneKey(seat, 'Battlefield')] || []).filter(c => c.isToken && !c.phasedOut).map(c => c.instanceId) : (mut.cardIds || []));
           const flags = (mut.flags || []).map(k => String(k).toLowerCase());
+          const rampage = Number(mut.rampage) > 0 ? Number(mut.rampage) : 0;
           // EDHREC cluster 379 — or a quoted ability (Song of Freyalise's mana):
           // a permanent grant that carries its expiry, dropped as that turn begins.
           const acts = Array.isArray(mut.activatedAbilities) ? mut.activatedAbilities : [];
-          if (!ids.size || (!flags.length && !acts.length)) break;
+          if (!ids.size || (!flags.length && !acts.length && !rampage)) break;
           const expiresAtTurn = windowExpiry(updated, seat, 'endOfNextTurn');
-          const timestamp = acts.length ? nextEffectTimestamp(updated) : null, grantStatics = acts.length ? computeStatics(updated) : null;
-          if (acts.length) updated = { ...updated, entryOrdinal: timestamp };
+          const timestamp = (acts.length || rampage) ? nextEffectTimestamp(updated) : null, grantStatics = acts.length ? computeStatics(updated) : null;
+          if (acts.length || rampage) updated = { ...updated, entryOrdinal: timestamp };
           const granted = [];
           for (const key of battlefieldKeys(updated)) {
             updated[key] = (updated[key] || []).map(c => {
               if (!ids.has(c.instanceId) || c.phasedOut) return c;
               granted.push(c.name);
-              return { ...c, ...(flags.length ? { nextTurnGrants: [...(c.nextTurnGrants || []), ...flags.map(keyword => ({ keyword, seat, expiresAtTurn }))] } : {}),
+              return { ...c, ...((flags.length || rampage) ? { nextTurnGrants: [...(c.nextTurnGrants || []), ...flags.map(keyword => ({ keyword, seat, expiresAtTurn })), ...(rampage ? [{ keyword: 'rampage', amount: rampage, seat, expiresAtTurn, timestamp }] : [])] } : {}),
                 ...(acts.length ? { permanentActivatedAbilities: [...(c.permanentActivatedAbilities || []), ...acts.map((grant, index) => ({ ...grant, index, timestamp,
                   seat, expiresAtTurn, afterAbilityLossIds: grantStatics.get(c.instanceId)?.abilityLossSources || [] }))] } : {}) };
             });
           }
-          const what = [...flags, ...acts.map(g => `"${String(g.ability?.raw || '').replace(/\.$/, '')}"`)].join(', ');
+          const what = [...flags, ...(rampage ? [`rampage ${rampage}`] : []), ...acts.map(g => `"${String(g.ability?.raw || '').replace(/\.$/, '')}"`)].join(', ');
           // EDHREC cluster 555 — an attack ban reads as one (Twisted Caverns).
           if (granted.length && flags.length === 1 && flags[0] === 'cantattack' && !acts.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} can't attack until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           else if (granted.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} gain${granted.length === 1 ? 's' : ''} ${what} until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
@@ -8599,6 +8654,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // EDHREC cluster 558 — "gains toxic 1 until end of turn" (Skrelv,
               // Defector Mite; Aspirant's Ascent): engine/toxic.js adds it.
               if(mut.toxic>0)next.tempKeywordGrants=[...(next.tempKeywordGrants||[]),{keyword:'toxic',amount:mut.toxic,timestamp}];
+              if(mut.rampage>0)next.tempKeywordGrants=[...(next.tempKeywordGrants||[]),{keyword:'rampage',amount:mut.rampage,timestamp}];
               flags.forEach(flag => { next[flag] = true; });
               // EDHREC cluster 533 — "attack this turn if able" (Gogo, Mysterious Mime): the turn's stamp.
               if (mut.mustAttackThisTurn) next.mustAttackThisTurn = true;
@@ -8828,9 +8884,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             logs.push(`"${mut.attackerName || 'The source'}" has left the battlefield — "${target.card.name}" is not bound.`);
             break;
           }
-          const field = mut.must ? 'mustBlockIdsThisTurn' : 'cantBlockIdsThisTurn', key = zoneKey(target.seat, 'Battlefield');
-          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, [field]: [...(c[field] || []), mut.attackerId] } : c);
-          logs.push(mut.must ? `"${target.card.name}" blocks "${source.card.name}" this turn if able.` : `"${target.card.name}" can't block "${source.card.name}" this turn.`);
+          const key = zoneKey(target.seat, 'Battlefield');
+          if (mut.must && mut.combatOnly) {
+            const binding = { attackerId: mut.attackerId, turn: turnOrdinal(updated), combat: updated.combatOrdinal || 1 };
+            updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, mustBlockCombatBindings: [...(c.mustBlockCombatBindings || []), binding] } : c);
+            logs.push(`"${target.card.name}" blocks "${source.card.name}" this combat if able.`);
+          } else {
+            const field = mut.must ? 'mustBlockIdsThisTurn' : 'cantBlockIdsThisTurn';
+            updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, [field]: [...(c[field] || []), mut.attackerId] } : c);
+            logs.push(mut.must ? `"${target.card.name}" blocks "${source.card.name}" this turn if able.` : `"${target.card.name}" can't block "${source.card.name}" this turn.`);
+          }
           break;
         }
 

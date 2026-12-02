@@ -20,8 +20,14 @@ export const keywordChoiceShape = (abilities) => {
   return riders.every(e => RIDERS.has(e.kind) && !e.target) ? { choice: effects[0], riders } : null;
 };
 
-/** Who gets the keyword: the target (still there), or each creature its controller controls. */
+/** Who gets the keyword: the source itself, the target (still there), or each creature its controller controls. */
 export const keywordChoiceRecipients = (state, item, choice) => {
+  if (choice.self) {
+    const orig = item.card?.originalCard;
+    const found = orig?.instanceId ? findPermanent(state, orig.instanceId) : null;
+    return found && !found.card.phasedOut && (found.card.enteredAt ?? null) === (orig?.enteredAt ?? null)
+      ? [found.card.instanceId] : null;
+  }
   if (choice.mass) {
     const statics = computeStatics(state);
     return (state[zoneKey(item.controller, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).map(c => c.instanceId);
@@ -37,4 +43,16 @@ export const policyKeyword = (state, item, choice, ids) => {
   return threatened && choice.options.includes('indestructible') ? 'indestructible' : choice.options[0];
 };
 
-export const keywordGrantMutations = (ids, keyword) => ids.length ? [{ type: 'GRANT_TEMP', cardIds: ids, flags: [keyword] }] : [];
+export const keywordGrantMutations = (ids, keyword, choice = null, sourceName = null) => {
+  if (!ids.length) return [];
+  const rampage = String(keyword || '').match(/^rampage (\d+)$/i);
+  if (choice?.untilNextUpkeep) {
+    return [{
+      type: 'GRANT_UNTIL_NEXT_TURN',
+      cardIds: ids,
+      ...(rampage ? { rampage: Number(rampage[1]) } : { flags: [keyword] }),
+      ...(sourceName ? { sourceName } : {})
+    }];
+  }
+  return [{ type: 'GRANT_TEMP', cardIds: ids, ...(rampage ? { rampage: Number(rampage[1]) } : { flags: [keyword] }) }];
+};

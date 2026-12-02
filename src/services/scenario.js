@@ -765,6 +765,14 @@ export const loadScenario = async (spec) => {
         else warnings.push(`"${attacker?.name}" is blocked by "${n}", which is not on either battlefield.`);
       });
       if (attacker) attacker.blockedBy = ids.length?ids:entryMods(entry).wasBlocked?['departed_blocker']:[];
+      const bindings = entryMods(entry).mustBlockCombatBindings;
+      if (Array.isArray(bindings) && bindings.length && attacker) {
+        attacker.mustBlockCombatBindings = bindings.flatMap(b => {
+          const bField = b && typeof b === 'object' ? (state[zoneKey(b.seat, 'Battlefield')] || []) : null;
+          const hit = bField ? (bField[b.index]?.name === b.name ? bField[b.index] : bField.find(c => c.name === b.name)) : null;
+          return hit ? [{ attackerId: hit.instanceId, turn: b.turn, combat: b.combat }] : [];
+        });
+      }
     });
   });
 
@@ -963,6 +971,11 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       mods.wasBlocked=true;
       mods.blockedBy=card.blockedBy.flatMap(id=>{const hit=findPermanent(state,id);return hit?
         [{seat:hit.seat,index:(state[zoneKey(hit.seat,'Battlefield')]||[]).findIndex(c=>c.instanceId===id),name:hit.card.name}]:[];});
+    }
+    if(card.mustBlockCombatBindings?.length){
+      const refs=card.mustBlockCombatBindings.flatMap(b=>{const hit=findPermanent(state,b.attackerId);return hit?
+        [{seat:hit.seat,index:(state[zoneKey(hit.seat,'Battlefield')]||[]).findIndex(c=>c.instanceId===b.attackerId),name:hit.card.name,turn:b.turn,combat:b.combat}]:[];});
+      if(refs.length)mods.mustBlockCombatBindings=refs;
     }
     if (card.summoningSickness) mods.summoningSickness = true;
     if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;

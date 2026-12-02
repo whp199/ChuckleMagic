@@ -1,6 +1,8 @@
 // EDHREC cluster 130 — Savage Beating's "Cast this spell only during combat on your turn."
 export const COMBAT_CAST_TIMING=/^Cast this spell only during combat on (your|an opponent's) turn\.?$/i;
 export const FRENZY_TIMING=/^Cast this spell only before combat or during combat before blockers are declared\.?$/i;
+// EDHREC cluster 560 — Rapid Fire: "Cast this spell only before blockers are declared."
+export const BEFORE_BLOCKERS_CAST_TIMING=/^Cast this spell only before blockers are declared\.?$/i;
 // EDHREC cluster 382 — Berserk: "Cast this spell only before the combat damage step."
 export const BEFORE_COMBAT_DAMAGE_TIMING=/^Cast this spell only before the combat damage step\.?$/i;
 // EDHREC cluster 542 — Illusionist's Gambit: "Cast this spell only during the declare blockers step on an opponent's turn."
