@@ -1,5 +1,26 @@
 # ChuckleMagic — Project State
 
+**Release 0.100.0 — Splices, Haunts and Ripples (2026-12-02).** [The release
+notes](milestones/splices-and-haunts-01000.md): clusters 559 (splice onto
+Arcane and instant or sorcery), 560 (provoke, amplify, rampage, poisonous and
+absorb), 561 (haunt, recover and epic), 562 (ripple, offering, gravestorm,
+transfigure, aura swap and fortify), and 563 (detain, time travel and behold),
+each adversarially reviewed and verified before landing on `main`, plus a
+follow-up crediting behold lands in `coverage-report.mjs`'s `landEntry` rung.
+Validation: 22,533 passing tests plus one expected failure across 1,159 files.
+Lint has no errors and one existing hook warning; build and included-precon
+checks pass (zero gaps across 353 unique cards). Coverage comparisons with
+0.99.1 have zero card or ability regressions. Top 5,000 goes from 4,659 to
+4,661 executable buckets and from 9,474 of 10,066 to 9,476 of 10,063 served
+rows; top 3,000 goes from 2,905 to 2,906 executable buckets (5,748/5,886
+served rows); fixed top 1,000 stays at 995/1,000 and 1,822/1,822; presets stay
+at 547/553 and 988/993; supplied corpus stays at 306/310 and 570/583. Over
+every Commander-legal card (32,642, the pool of 2026-11-11) executable cards
+go from 22,608 to 22,719 and served rows from 43,070 of 58,467 to 43,203 of
+58,410 (156 cards gained; 0 lost); `src/data/engine-support.json` is rebuilt
+from `output/release01000/pool-563.json`. Publication status is in
+release/STATUS-0.100.0.md. Cluster work is paused at 563.
+
 **Development checkpoint after 0.99.1: cluster 563 — Detain, time travel and
 behold (2026-12-02).**
 [The milestone](milestones/edhrec-detain-timetravel-behold-563.md): Thirty-six

@@ -10,7 +10,19 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.99.1 — Brew to Go** lets a Brew Night deck leave the app as
+Version **0.100.0 — Splices, Haunts and Ripples** clears every remaining
+keyword from the whole-pool survey alongside ten more mechanics across
+clusters 559–563: **Splice** onto Arcane and instant/sorcery (`Desperate
+Ritual`, `Through the Breach`), **Provoke**, **Amplify**, **Rampage**,
+**Poisonous** and **Absorb** (`Hunter Sliver`, `Kilnmouth Dragon`), **Haunt**,
+**Recover** and **Epic** (`Orzhov Pontiff`, `Enduring Ideal`), **Ripple**,
+**Offering**, **Gravestorm**, **Transfigure**, **Aura Swap** and **Fortify**
+(`Thrumming Stone`, `Blast-Furnace Hellkite`, `Bitter Ordeal`), and
+**Detain**, **Time Travel** and **Behold** (`Lavinia of the Tenth`, `The
+Tenth Doctor`, `Champions of the Perfect`) ([release
+notes](docs/milestones/splices-and-haunts-01000.md)).
+
+Version 0.99.1 — Brew to Go lets a Brew Night deck leave the app as
 text: **Finish…** now copies the list, or saves it as a .txt, laid out for a
 deck site (Moxfield, Archidekt — the commander under its own heading) or for
 a shop's paste box (Card Kingdom, TCGplayer — a quantity and a name a line,

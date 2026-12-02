@@ -1,25 +1,23 @@
 # EDHREC gap audit
 
-The latest [0.99.0 audit](milestones/mutations-and-dungeons-0990.md) covers
-clusters 551–558, each a family of cards sharing one mechanism, measured over
-every Commander-legal card: mutate; sneak, web-slinging, beam me up and
-teamwork; empower, increment, storied and paradigm; cumulative upkeep's other
-costs, learn, storage lands, jump-start, kinship and forecast; the dungeons
-and the initiative; energy got and paid by an amount; bending in its other
-forms; and poison, toxic and corrupted. The [0.98.0
-audit](milestones/archmages-and-partners-0980.md) covered clusters 549 and
-550, and the [0.95.0 audit](milestones/ballots-and-battles-0950.md) clusters
-539–548. The fixed top 1,000 still serves every row: 1,822/1,822 served rows
-and 995/1,000 executable buckets. After clusters
-[559](milestones/edhrec-splice-559.md)–[563](milestones/edhrec-detain-timetravel-behold-563.md)
-(splice, provoke, amplify, rampage, poisonous, absorb, haunt, recover, epic,
-ripple, offering, gravestorm, transfigure, aura swap, fortify, detain, time
-travel, and behold), the top 5,000 stands at 4,661/5,000 executable cards and
-9,476/10,063 served rows (presets 547/553 and 988/993). The historical
-inventory below is the cluster 148 checkpoint; use a fresh coverage report to
-select the next batch, 564–568, from the top-5,000 dead rows grouped by
-mechanism and from sentences printed on many cards across the whole Commander
-pool.
+The latest [0.100.0 audit](milestones/splices-and-haunts-01000.md) covers
+clusters 559–563, clearing all seven remaining keywords from the whole-pool
+keyword survey (`splice`, `provoke`, `amplify`, `haunt`, `recover`, `epic`,
+`ripple`) alongside `rampage`, `poisonous`, `absorb`, `offering`,
+`gravestorm`, `transfigure`, `aura swap`, `fortify`, `detain`, `time travel`,
+and `behold`. The [0.99.0 audit](milestones/mutations-and-dungeons-0990.md)
+covered clusters 551–558, the [0.98.0
+audit](milestones/archmages-and-partners-0980.md) clusters 549 and 550, and
+the [0.95.0 audit](milestones/ballots-and-battles-0950.md) clusters 539–548.
+The fixed top 1,000 still serves every row: 1,822/1,822 served rows and
+995/1,000 executable buckets. After clusters
+[559](milestones/edhrec-splice-559.md)–[563](milestones/edhrec-detain-timetravel-behold-563.md),
+the top 5,000 stands at 4,661/5,000 executable cards and 9,476/10,063 served
+rows (presets 547/553 and 988/993; whole pool 22,719/32,642 executable and
+43,203/58,410 served rows). The historical inventory below is the cluster 148
+checkpoint; use a fresh coverage report to select the next batch, 564–573,
+from the top-5,000 dead rows grouped by mechanism and from sentences printed on
+many cards across the whole Commander pool.
 
 ## Historical inventory after cluster 148
 
