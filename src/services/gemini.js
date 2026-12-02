@@ -72,7 +72,7 @@ import { loyaltyXAtom } from '../engine/loyaltyX';
 import { speedOf } from '../engine/speed';
 import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
   escalateManaCost, escalateDiscardCost, spreeModalOf,
-  additionalCastCostOptions, castableFromExile, graveyardCastOptions, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause, entwineManaCost, modalChoiceRange } from '../engine/abilities';
+  additionalCastCostOptions, additionalCastCosts, castBeholdCandidates, castableFromExile, graveyardCastOptions, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause, entwineManaCost, modalChoiceRange } from '../engine/abilities';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { sacrificePreference, paidStats } from '../engine/sacrificePreference';
@@ -436,14 +436,20 @@ const additionalCastPrompt = state => {
           : stats.length > 1 ? `its ${stats.join(' and ')}` : `its ${stats[0]} (X = that ${stats[0]})`;
         plainRows.push(`[ID: ${card.instanceId}] "${card.name}": sacrificeIds: choose 1 from ${JSON.stringify(ids)}; the spell reads ${reads}.`);
       }
+      const beholdAtoms = additionalCastCosts(card, state, 'ai').filter(c => c.kind === 'behold');
+      if (beholdAtoms.length) {
+        const ids = castBeholdCandidates(card, state, 'ai').map(c => c.instanceId);
+        plainRows.push(`[ID: ${card.instanceId}] "${card.name}": beholdIds: choose ${beholdAtoms.reduce((n, a) => n + (a.count ?? 1), 0)} from ${JSON.stringify(ids)}${beholdAtoms.some(a => a.exile) ? ' (exiled until this leaves)' : ''}; omit to use default.`);
+      }
       continue;
     }
     rows.push(`[ID: ${card.instanceId}] "${card.name}"`);
     for (const group of groups) {
       rows.push(`  Additional cost ${group.choiceIndex}:`);
       for (const option of group.options) {
-        const atom = option.costs.find(c => c.kind === 'sacrifice' || c.kind === 'discard');
-        const selection = atom ? `; ${atom.kind === 'sacrifice' ? 'sacrificeIds' : 'discardIds'}: choose ${atom.count ?? atom.amount ?? 1} from ${JSON.stringify(option.candidates.map(c => c.instanceId))}` : '';
+        const atom = option.costs.find(c => c.kind === 'sacrifice' || c.kind === 'discard' || c.kind === 'behold');
+        const selectionField = atom?.kind === 'sacrifice' ? 'sacrificeIds' : atom?.kind === 'behold' ? 'beholdIds' : 'discardIds';
+        const selection = atom ? `; ${selectionField}: choose ${atom.count ?? atom.amount ?? 1} from ${JSON.stringify(option.candidates.map(c => c.instanceId))}` : '';
         const mana = option.manaCost ? `; adds ${option.manaCost} to the spell's mana cost` : '';
         rows.push(`    Option ${option.optionIndex}: ${option.label} — ${option.available ? 'available' : `unavailable: ${option.reason}`}${selection}${mana}`);
       }
@@ -454,7 +460,7 @@ const additionalCastPrompt = state => {
 These spells sacrifice a creature as they are cast and read what it was. Put the chosen creature's id in CAST_SPELL's sacrificeIds (a cost, not a target).
 ${plainRows.join('\n')}` : '';
   const alternatives = rows.length ? `\n\n-- ADDITIONAL CAST COST CHOICES (AI) --
-For these cards, CAST_SPELL must include additionalCostChoices as an array of option indexes, one per additional cost in printed order. Choose only available options. Also provide sacrificeIds or discardIds when the chosen option lists them; these are cost payments, not targets. For example, additionalCostChoices: [2] selects option 2 of the first additional cost.
+For these cards, CAST_SPELL must include additionalCostChoices as an array of option indexes, one per additional cost in printed order. Choose only available options. Also provide sacrificeIds, discardIds, or beholdIds when the chosen option lists them; these are cost payments, not targets. For example, additionalCostChoices: [2] selects option 2 of the first additional cost.
 These costs are paid even when the spell's mana cost is waived. Do not discard the spell itself or a land you already plan to play, and do not sacrifice one permanent twice to pay both mana and an additional cost. Preserve enough life after all mana and life payments.
 ${rows.join('\n')}` : '';
   const escalation = escalateRows.length ? `\n\n-- ESCALATE CAST COSTS (AI) --
@@ -680,6 +686,7 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       // EDHREC cluster 132 — Void Winnower's even-mana-value creatures.
       if (boardStatics?.get?.(c.instanceId)?.evenBlockLockBy) desc += ` | CAN'T BLOCK ("${boardStatics.get(c.instanceId).evenBlockLockBy}")`;
       if (boardStatics?.get?.(c.instanceId)?.cantAttackBy) desc += ` | CAN'T ATTACK ("${boardStatics.get(c.instanceId).cantAttackBy}")`;
+      if (boardStatics?.get?.(c.instanceId)?.detained) desc += ` | DETAINED (can't attack, block, or activate abilities including mana abilities)`;
       if (c.tapped) desc += ' (TAPPED)';
       // EDHREC cluster 215 — monstrosity does nothing more once it is monstrous.
       if (c.monstrous) desc += ' (MONSTROUS)';

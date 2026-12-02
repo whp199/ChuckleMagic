@@ -1,0 +1,1688 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Champions of the Perfect",
+      "typeLine": "Creature — Elf Warrior",
+      "rulesText": "As an additional cost to cast this spell, behold an Elf and exile it. (Exile an Elf you control or an Elf card from your hand.)\nWhenever you cast a creature spell, draw a card.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+      "manaCost": "{3}{G}",
+      "cmc": 4,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Champion of the Path",
+      "typeLine": "Creature — Elemental Sorcerer",
+      "rulesText": "As an additional cost to cast this spell, behold an Elemental and exile it. (Exile an Elemental you control or an Elemental card from your hand.)\nWhenever another Elemental you control enters, it deals damage equal to its power to each opponent.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "7",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "The Tenth Doctor",
+      "typeLine": "Legendary Creature — Time Lord Doctor",
+      "rulesText": "Allons-y! — Whenever you attack, exile cards from the top of your library until you exile a nonland card. Put three time counters on it. If it doesn't have suspend, it gains suspend.\nTimey-Wimey — {7}: Time travel three times. Activate only as a sorcery. (For each suspended card you own and each permanent you control with a time counter on it, you may add or remove a time counter. Then do it two more times.)",
+      "manaCost": "{3}{U}{R}",
+      "cmc": 5,
+      "power": "3",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Allons-y!",
+        "Time Travel",
+        "Timey-Wimey"
+      ],
+      "colors": [
+        "R",
+        "U"
+      ],
+      "colorIdentity": [
+        "R",
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Sarkhan, Dragon Ascendant",
+      "typeLine": "Legendary Creature — Human Druid",
+      "rulesText": "When Sarkhan enters, you may behold a Dragon. If you do, create a Treasure token. (To behold a Dragon, choose a Dragon you control or reveal a Dragon card from your hand.)\nWhenever a Dragon you control enters, put a +1/+1 counter on Sarkhan. Until end of turn, Sarkhan becomes a Dragon in addition to his other types and gains flying.",
+      "manaCost": "{1}{R}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Behold",
+        "Treasure"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Elven Passage",
+      "typeLine": "Land",
+      "rulesText": "{T}, Pay 1 life, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle. You may behold an Elf. If you do, untap that land. (To behold an Elf, choose an Elf you control or reveal an Elf card from your hand.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Time Beetle",
+      "typeLine": "Creature — Alien Insect",
+      "rulesText": "Skulk (This creature can't be blocked by creatures with greater power.)\nParallel Universe — Whenever this creature deals combat damage to a player, time travel. (For each suspended card you own and each permanent you control with a time counter on it, you may add or remove a time counter.)",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Skulk",
+        "Parallel Universe",
+        "Time Travel"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Wibbly-wobbly, Timey-wimey",
+      "typeLine": "Sorcery",
+      "rulesText": "Time travel. (For each suspended card you own and each permanent you control with a time counter on it, you may add or remove a time counter.)\nDraw a card.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Time Travel"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Tax Collector",
+      "typeLine": "Creature — Human Advisor",
+      "rulesText": "When this creature enters, choose one —\n• Tax — Until your next turn, spells your opponents cast cost {1} more to cast.\n• Arrest — Detain target creature an opponent controls. (Until your next turn, that creature can't attack or block and its activated abilities can't be activated.)",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Detain",
+        "Tax",
+        "Arrest"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Rotating Fireplace",
+      "typeLine": "Artifact",
+      "rulesText": "This artifact enters tapped with a time counter on it.\n{T}: Add an amount of {C} equal to the number of time counters on this artifact.\n{4}, {T}: Time travel. Activate only as a sorcery. (For each suspended card you own and each permanent you control with a time counter on it, you may add or remove a time counter.)",
+      "manaCost": "{3}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Time Travel"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Celestial Reunion",
+      "typeLine": "Sorcery",
+      "rulesText": "As an additional cost to cast this spell, you may choose a creature type and behold two creatures of that type.\nSearch your library for a creature card with mana value X or less, reveal it, put it into your hand, then shuffle. If this spell's additional cost was paid and the revealed card is the chosen type, put that card onto the battlefield instead of putting it into your hand.",
+      "manaCost": "{X}{G}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Dispelling Exhale",
+      "typeLine": "Instant",
+      "rulesText": "As an additional cost to cast this spell, you may behold a Dragon. (You may choose a Dragon you control or reveal a Dragon card from your hand.)\nCounter target spell unless its controller pays {2}. If a Dragon was beheld, counter that spell unless its controller pays {4} instead.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "All of History, All at Once",
+      "typeLine": "Sorcery",
+      "rulesText": "Time travel. (For each suspended card you own and each permanent you control with a time counter on it, you may add or remove a time counter.)\nStorm (When you cast this spell, copy it for each spell cast before it this turn.)",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Storm",
+        "Time Travel"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "The Parting of the Ways",
+      "typeLine": "Enchantment — Saga",
+      "rulesText": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — Exile the top five cards of your library. For each nonland card exiled this way, put a number of time counters on that card equal to its mana value. If it doesn't have suspend, it gains suspend.\nII — Time travel, then time travel.\nIII — For each opponent, destroy up to one target artifact that player controls.",
+      "manaCost": "{4}{R}{R}",
+      "cmc": 6,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Time Travel"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "saga"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Lavinia of the Tenth",
+      "typeLine": "Legendary Creature — Human Soldier",
+      "rulesText": "Protection from red\nWhen Lavinia enters, detain each nonland permanent your opponents control with mana value 4 or less. (Until your next turn, those permanents can't attack or block and their activated abilities can't be activated.)",
+      "manaCost": "{3}{W}{U}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Protection",
+        "Detain"
+      ],
+      "colors": [
+        "U",
+        "W"
+      ],
+      "colorIdentity": [
+        "U",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Theorist's Sanctum",
+      "typeLine": "Land — Island",
+      "rulesText": "({T}: Add {U}.)\nAs this land enters, you may behold a Jace. If you don't, this land enters tapped. (To behold a Jace, choose a Jace you control or reveal a Jace card from your hand.)\n{2}{U}, {T}: Empower Jace 2.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Empower Jace",
+        "Behold"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "The Wedding of River Song",
+      "typeLine": "Sorcery",
+      "rulesText": "Draw two cards, then you may exile a nonland card from your hand with a number of time counters on it equal to its mana value. Then target opponent does the same. Cards exiled this way that don't have suspend gain suspend.\nTime travel. (For each suspended card you own and each permanent you control with a time counter on it, you may add or remove a time counter.)",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Time Travel"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Lys Alana Dignitary",
+      "typeLine": "Creature — Elf Advisor",
+      "rulesText": "As an additional cost to cast this spell, behold an Elf or pay {2}. (To behold an Elf, choose an Elf you control or reveal an Elf card from your hand.)\n{T}: Add {G}{G}. Activate only if there is an Elf card in your graveyard.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Countersculpt",
+      "typeLine": "Instant",
+      "rulesText": "As an additional cost to cast this spell, behold a Jace or pay {1}. (To behold a Jace, choose a Jace you control or reveal a Jace card from your hand.)\nCounter target spell. Empower Jace 1. (Put a loyalty counter on a Jace token you control. If you don't control one, first create a blue Jace planeswalker token with \"[−1]: Surveil 1\" and \"[−3]: Draw a card.\")",
+      "manaCost": "{U}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Surveil",
+        "Empower Jace",
+        "Behold"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Kindle the Inner Flame",
+      "typeLine": "Kindred Sorcery — Elemental",
+      "rulesText": "Create a token that's a copy of target creature you control, except it has haste and \"At the beginning of the end step, sacrifice this token.\"\nFlashback—{1}{R}, Behold three Elementals. (You may cast this card from your graveyard for its flashback cost. Then exile it. To behold an Elemental, choose an Elemental you control or reveal an Elemental card from your hand.)",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Behold",
+        "Flashback"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Molten Exhale",
+      "typeLine": "Sorcery",
+      "rulesText": "You may cast this spell as though it had flash if you behold a Dragon as an additional cost to cast it. (To behold a Dragon, choose a Dragon you control or reveal a Dragon card from your hand.)\nMolten Exhale deals 4 damage to target creature or planeswalker.",
+      "manaCost": "{1}{R}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Champion of the Weird",
+      "typeLine": "Creature — Goblin Berserker",
+      "rulesText": "As an additional cost to cast this spell, behold a Goblin and exile it. (Exile a Goblin you control or a Goblin card from your hand.)\nPay 1 life, Blight 2: Target opponent blights 2. Activate only as a sorcery.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+      "manaCost": "{3}{B}",
+      "cmc": 4,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Blight",
+        "Behold"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Piercing Exhale",
+      "typeLine": "Instant",
+      "rulesText": "As an additional cost to cast this spell, you may behold a Dragon. (You may choose a Dragon you control or reveal a Dragon card from your hand.)\nTarget creature you control deals damage equal to its power to target creature or planeswalker. If a Dragon was beheld, surveil 2.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Surveil",
+        "Behold"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "The Girl in the Fireplace",
+      "typeLine": "Enchantment — Saga",
+      "rulesText": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — Create a 1/1 white Human Noble creature token with vanishing 3 and \"Prevent all damage that would be dealt to this token.\"\nII — Create a 2/2 white Horse creature token with \"Doctors you control have horsemanship.\" (They can't be blocked except by creatures with horsemanship.)\nIII — Whenever a creature you control deals combat damage to a player this turn, time travel.",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Time Travel"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "saga"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Champions of the Shoal",
+      "typeLine": "Creature — Merfolk Soldier",
+      "rulesText": "As an additional cost to cast this spell, behold a Merfolk and exile it. (Exile a Merfolk you control or a Merfolk card from your hand.)\nWhenever this creature enters or becomes tapped, tap up to one target creature and put a stun counter on it.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+      "manaCost": "{3}{U}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Coward // Killer",
+      "typeLine": "Sorcery",
+      "rulesText": "Target creature can't block this turn and becomes a Coward in addition to its other types until end of turn.\nTime travel.",
+      "manaCost": "{1}{R} // {2}{R}{R}",
+      "cmc": 6,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Time Travel"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "split",
+      "backRulesText": "Killer deals 3 damage to target creature and each other creature that shares a creature type with it.",
+      "cardFaces": [
+        {
+          "name": "Coward",
+          "keywords": [
+            "Time Travel"
+          ],
+          "typeLine": "Sorcery",
+          "rulesText": "Target creature can't block this turn and becomes a Coward in addition to its other types until end of turn.\nTime travel.",
+          "manaCost": "{1}{R}"
+        },
+        {
+          "name": "Killer",
+          "keywords": [],
+          "typeLine": "Sorcery",
+          "rulesText": "Killer deals 3 damage to target creature and each other creature that shares a creature type with it.",
+          "manaCost": "{2}{R}{R}"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Silvergill Mentor",
+      "typeLine": "Creature — Merfolk Wizard",
+      "rulesText": "As an additional cost to cast this spell, behold a Merfolk or pay {2}. (To behold a Merfolk, choose a Merfolk you control or reveal a Merfolk card from your hand.)\nWhen this creature enters, create a 1/1 white and blue Merfolk creature token.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Caustic Exhale",
+      "typeLine": "Instant",
+      "rulesText": "As an additional cost to cast this spell, behold a Dragon or pay {1}. (To behold a Dragon, choose a Dragon you control or reveal a Dragon card from your hand.)\nTarget creature gets -3/-3 until end of turn.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Soulbright Seeker",
+      "typeLine": "Creature — Elemental Sorcerer",
+      "rulesText": "As an additional cost to cast this spell, behold an Elemental or pay {2}. (To behold an Elemental, choose an Elemental you control or reveal an Elemental card from your hand.)\n{R}: Target creature you control gains trample until end of turn. If this is the third time this ability has resolved this turn, add {R}{R}{R}{R}.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Osseous Exhale",
+      "typeLine": "Instant",
+      "rulesText": "As an additional cost to cast this spell, you may behold a Dragon. (You may choose a Dragon you control or reveal a Dragon card from your hand.)\nOsseous Exhale deals 5 damage to target attacking or blocking creature. If a Dragon was beheld, you gain 2 life.",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Mudbutton Cursetosser",
+      "typeLine": "Creature — Goblin Warlock",
+      "rulesText": "As an additional cost to cast this spell, behold a Goblin or pay {2}. (To behold a Goblin, choose a Goblin you control or reveal a Goblin card from your hand.)\nThis creature can't block.\nWhen this creature dies, destroy target creature an opponent controls with power 2 or less.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Champion of the Clachan",
+      "typeLine": "Creature — Kithkin Knight",
+      "rulesText": "Flash\nAs an additional cost to cast this spell, behold a Kithkin and exile it. (Exile a Kithkin you control or a Kithkin card from your hand.)\nOther Kithkin you control get +1/+1.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+      "manaCost": "{3}{W}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Behold",
+        "Flash"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Hulk's Thunderclap",
+      "typeLine": "Sorcery",
+      "rulesText": "As an additional cost to cast this spell, you may behold a Gamma creature. (You may choose a Gamma creature you control or reveal a Gamma creature card from your hand.)\nTarget creature you control deals damage equal to its power to another target creature. If this spell's additional cost was paid, destroy target noncreature artifact or noncreature enchantment.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Martial Law",
+      "typeLine": "Enchantment",
+      "rulesText": "At the beginning of your upkeep, detain target creature an opponent controls. (Until your next turn, that creature can't attack or block and its activated abilities can't be activated.)",
+      "manaCost": "{2}{W}{W}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Detain"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Kinsbaile Aspirant",
+      "typeLine": "Creature — Kithkin Citizen",
+      "rulesText": "As an additional cost to cast this spell, behold a Kithkin or pay {2}. (To behold a Kithkin, choose a Kithkin you control or reveal a Kithkin card from your hand.)\nWhenever another creature you control enters, this creature gets +1/+1 until end of turn.",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Behold"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Azorius Arrester",
+      "typeLine": "Creature — Human Soldier",
+      "rulesText": "When this creature enters, detain target creature an opponent controls. (Until your next turn, that creature can't attack or block and its activated abilities can't be activated.)",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Detain"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Lyev Skyknight",
+      "typeLine": "Creature — Human Knight",
+      "rulesText": "Flying\nWhen this creature enters, detain target nonland permanent an opponent controls. (Until your next turn, that permanent can't attack or block and its activated abilities can't be activated.)",
+      "manaCost": "{1}{W}{U}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Detain"
+      ],
+      "colors": [
+        "U",
+        "W"
+      ],
+      "colorIdentity": [
+        "U",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Inaction Injunction",
+      "typeLine": "Sorcery",
+      "rulesText": "Detain target creature an opponent controls. (Until your next turn, that creature can't attack or block and its activated abilities can't be activated.)\nDraw a card.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Detain"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Azorius Justiciar",
+      "typeLine": "Creature — Human Wizard",
+      "rulesText": "When this creature enters, detain up to two target creatures your opponents control. (Until your next turn, those creatures can't attack or block and their activated abilities can't be activated.)",
+      "manaCost": "{2}{W}{W}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Detain"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Archon of the Triumvirate",
+      "typeLine": "Creature — Archon",
+      "rulesText": "Flying\nWhenever this creature attacks, detain up to two target nonland permanents your opponents control. (Until your next turn, those permanents can't attack or block and their activated abilities can't be activated.)",
+      "manaCost": "{5}{W}{U}",
+      "cmc": 7,
+      "power": "4",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Detain"
+      ],
+      "colors": [
+        "U",
+        "W"
+      ],
+      "colorIdentity": [
+        "U",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "New Prahv Guildmage",
+      "typeLine": "Creature — Human Wizard",
+      "rulesText": "{W}{U}: Target creature gains flying until end of turn.\n{3}{W}{U}: Detain target nonland permanent an opponent controls. (Until your next turn, that permanent can't attack or block and its activated abilities can't be activated.)",
+      "manaCost": "{W}{U}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Detain"
+      ],
+      "colors": [
+        "U",
+        "W"
+      ],
+      "colorIdentity": [
+        "U",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Lyev Decree",
+      "typeLine": "Sorcery",
+      "rulesText": "Detain up to two target creatures your opponents control. (Until your next turn, those creatures can't attack or block and their activated abilities can't be activated.)",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Detain"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Soulsworn Spirit",
+      "typeLine": "Creature — Spirit",
+      "rulesText": "This creature can't be blocked.\nWhen this creature enters, detain target creature an opponent controls. (Until your next turn, that creature can't attack or block and its activated abilities can't be activated.)",
+      "manaCost": "{3}{U}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Detain"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Isperia's Skywatch",
+      "typeLine": "Creature — Vedalken Knight",
+      "rulesText": "Flying\nWhen this creature enters, detain target creature an opponent controls. (Until your next turn, that creature can't attack or block and its activated abilities can't be activated.)",
+      "manaCost": "{5}{U}",
+      "cmc": 6,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Detain"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Hyperion's Atomic Vision",
+      "typeLine": "Instant",
+      "rulesText": "As an additional cost to cast this spell, you may behold a Hero. (You may choose a Hero you control or reveal a Hero card from your hand.)\nDestroy target tapped creature. If a Hero was beheld, scry 2. (Look at the top two cards of your library, then put any number of them on the bottom and the rest on top in any order.)",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Behold",
+        "Scry"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Craw Wurm",
+      "typeLine": "Creature — Wurm",
+      "rulesText": "",
+      "manaCost": "{4}{G}{G}",
+      "cmc": 6,
+      "power": "6",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Hill Giant",
+      "typeLine": "Creature — Giant",
+      "rulesText": "",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Llanowar Elves",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Icy Manipulator",
+      "typeLine": "Artifact",
+      "rulesText": "{1}, {T}: Tap target artifact, creature, or land.",
+      "manaCost": "{4}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Prodigal Sorcerer",
+      "typeLine": "Creature — Human Wizard Sorcerer",
+      "rulesText": "{T}: This creature deals 1 damage to any target.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Serra Angel",
+      "typeLine": "Creature — Angel",
+      "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Ajani Goldmane",
+      "typeLine": "Legendary Planeswalker — Ajani",
+      "rulesText": "+1: You gain 2 life.\n−1: Put a +1/+1 counter on each creature you control. Those creatures gain vigilance until end of turn.\n−6: Create a white Avatar creature token. It has \"This token's power and toughness are each equal to your life total.\"",
+      "manaCost": "{2}{W}{W}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": "4",
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Divination",
+      "typeLine": "Sorcery",
+      "rulesText": "Draw two cards.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Rift Bolt",
+      "typeLine": "Sorcery",
+      "rulesText": "Rift Bolt deals 3 damage to any target.\nSuspend 1—{R} (Rather than cast this card from your hand, you may pay {R} and exile it with a time counter on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Suspend"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Ancestral Vision",
+      "typeLine": "Sorcery",
+      "rulesText": "Suspend 4—{U} (Rather than cast this card from your hand, pay {U} and exile it with four time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)\nTarget player draws three cards.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Suspend"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Counterspell",
+      "typeLine": "Instant",
+      "rulesText": "Counter target spell.",
+      "manaCost": "{U}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Jace Beleren",
+      "typeLine": "Legendary Planeswalker — Jace",
+      "rulesText": "+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": "3",
+      "keywords": [
+        "Mill"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Shivan Dragon",
+      "typeLine": "Creature — Dragon",
+      "rulesText": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+      "manaCost": "{4}{R}{R}",
+      "cmc": 6,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Changeling Outcast",
+      "typeLine": "Creature — Shapeshifter",
+      "rulesText": "Changeling (This card is every creature type.)\nThis creature can't block and can't be blocked.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Changeling"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Elvish Visionary",
+      "typeLine": "Creature — Elf Shaman",
+      "rulesText": "When this creature enters, draw a card.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Flamekin Harbinger",
+      "typeLine": "Creature — Elemental Shaman",
+      "rulesText": "When this creature enters, you may search your library for an Elemental card, reveal it, then shuffle and put that card on top.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Boggart Harbinger",
+      "typeLine": "Creature — Goblin Shaman",
+      "rulesText": "When this creature enters, you may search your library for a Goblin card, reveal it, then shuffle and put that card on top.",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Merfolk Looter",
+      "typeLine": "Creature — Merfolk Rogue",
+      "rulesText": "{T}: Draw a card, then discard a card.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Goldmeadow Harrier",
+      "typeLine": "Creature — Kithkin Soldier",
+      "rulesText": "{W}, {T}: Tap target creature.",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Opt",
+      "typeLine": "Instant",
+      "rulesText": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Scry"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Krenko, Mob Boss",
+      "typeLine": "Legendary Creature — Goblin Warrior",
+      "rulesText": "{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.",
+      "manaCost": "{2}{R}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Hero of Bladehold",
+      "typeLine": "Creature — Human Knight",
+      "rulesText": "Battle cry (Whenever this creature attacks, each other attacking creature gets +1/+0 until end of turn.)\nWhenever this creature attacks, create two 1/1 white Soldier creature tokens that are tapped and attacking.",
+      "manaCost": "{2}{W}{W}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Battle Cry"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_player",
+      "owner": "player",
+      "name": "Ornithopter",
+      "typeLine": "Artifact Creature — Thopter",
+      "rulesText": "Flying",
+      "manaCost": "{0}",
+      "cmc": 0,
+      "power": "0",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_undefined",
+      "owner": "player",
+      "name": "Maskwood Nexus",
+      "typeLine": "Artifact",
+      "rulesText": "Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield.\n{3}, {T}: Create a 2/2 blue Shapeshifter creature token with changeling. (It is every creature type.)",
+      "manaCost": "{4}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_undefined",
+      "owner": "player",
+      "name": "Dress Down",
+      "typeLine": "Enchantment",
+      "rulesText": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Flash"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_undefined",
+      "owner": "player",
+      "name": "Sudden Spoiling",
+      "typeLine": "Instant",
+      "rulesText": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nUntil end of turn, creatures target player controls lose all abilities and have base power and toughness 0/2.",
+      "manaCost": "{1}{B}{B}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Split second"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

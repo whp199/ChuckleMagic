@@ -894,6 +894,8 @@ export const progressPhase = (state) => {
       seats.forEach(seat => { updatedState[zoneKey(seat, 'Battlefield')] = mapKeepingIdentity(updatedState[zoneKey(seat, 'Battlefield')], card => {
         const grants = Array.isArray(card.nextTurnGrants) && card.nextTurnGrants.length ? card.nextTurnGrants : null;
         const goads = extraForSeat && Array.isArray(card.goads) && card.goads.some(g => g.controller === extraForSeat) ? card.goads : null;
+        // EDHREC cluster 563 — detain ends at the start of the detainer's next turn (normal or extra).
+        const detains = Array.isArray(card.detains) && card.detains.some(d => Number(d.expiresAtTurn) <= nextOrdinal || (extraForSeat && d.controller === extraForSeat)) ? card.detains : null;
         // EDHREC cluster 338 — an animation until a player's next turn ends as that turn begins.
         const chars = Array.isArray(card.tempCharacteristics) && card.tempCharacteristics.some(e => Number.isFinite(e?.expiresAtTurn)) ? card.tempCharacteristics : null;
         // EDHREC cluster 379 — and a quoted ability granted until then (Song of Freyalise).
@@ -905,19 +907,23 @@ export const progressPhase = (state) => {
             if (kept.length) card.permanentActivatedAbilities = kept; else delete card.permanentActivatedAbilities;
           }
         }
-        if (!grants && !goads && !chars) return card;
+        if (!grants && !goads && !detains && !chars) return card;
         const next = { ...card };
         if (chars) {
           const kept = chars.filter(e => !Number.isFinite(e?.expiresAtTurn) || (Number(e.expiresAtTurn) > nextOrdinal && (!extraForSeat || e.seat !== extraForSeat)));
           if (kept.length) next.tempCharacteristics = kept; else delete next.tempCharacteristics;
-          if (kept.length === chars.length && !grants && !goads) return card;
+          if (kept.length === chars.length && !grants && !goads && !detains) return card;
         }
         if (grants) {
           const kept = grants.filter(g => Number(g.expiresAtTurn) > nextOrdinal && (!extraForSeat || g.seat !== extraForSeat));
           if (kept.length) next.nextTurnGrants = kept; else delete next.nextTurnGrants;
         }
         if (goads) next.goads = goads.filter(g => g.controller !== extraForSeat);
-        return (grants && next.nextTurnGrants === card.nextTurnGrants && !goads && (!chars || next.tempCharacteristics === chars)) ? card : next;
+        if (detains) {
+          const kept = detains.filter(d => Number(d.expiresAtTurn) > nextOrdinal && (!extraForSeat || d.controller !== extraForSeat));
+          if (kept.length) next.detains = kept; else delete next.detains;
+        }
+        return (grants && next.nextTurnGrants === card.nextTurnGrants && !goads && !detains && (!chars || next.tempCharacteristics === chars)) ? card : next;
       }); });
     }
     // EDHREC cluster 534 — the spells each seat cast during the turn that is
@@ -1479,7 +1485,7 @@ export const moveCardBetweenZones = (state, cardId, fromZoneName, toZoneName, co
   // Clean card properties when entering specific zones
   let preparedCard = { ...card };
   if(fromZoneName==='graveyard')preparedCard=leaveGraveyard(preparedCard);
-  if(fromZoneName==='exile'){delete preparedCard.suspendId;delete preparedCard.counters;delete preparedCard.sacrificeArchive;delete preparedCard.replacementCounters;delete preparedCard.exiledWith;delete preparedCard.exiledWithName;}
+  if(fromZoneName==='exile'){delete preparedCard.suspendId;delete preparedCard.gainedSuspend;delete preparedCard.counters;delete preparedCard.sacrificeArchive;delete preparedCard.replacementCounters;delete preparedCard.exiledWith;delete preparedCard.exiledWithName;}
   if(fromZoneName!==toZoneName){delete preparedCard.suspendHaste;delete preparedCard.ringBearer;}
   if (toZoneName === 'graveyard' || toZoneName === 'hand' || toZoneName === 'library') {
     preparedCard.tapped = false;

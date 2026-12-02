@@ -48,7 +48,9 @@ export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'modeSt
   // EDHREC cluster 555 — and the dungeon or room a human ventures into, and the creature they untap.
   key === 'venture' || key === 'untapChosen' ||
   // EDHREC cluster 559 — Fell Beast's Shriek and spliced color choice.
-  key === 'eachOpponentTapGoad' || key === 'spliceChoice';
+  key === 'eachOpponentTapGoad' || key === 'spliceChoice' ||
+  // EDHREC cluster 563 — time travel's counter choice per object, and beholdGate.
+  key === 'timeTravel' || key === 'beholdGate';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

@@ -1327,6 +1327,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // Rotpriest): the attacker has toxic, printed or granted.
     if (eventType === 'combatDamageToPlayer' && /^whenever a creature you control with toxic deals combat damage to a player$/i.test(t) && !(subject && hasToxic(subject, statics)))
       return false;
+    const subtypeEtb = /^whenever (?:a|an|another) (?:nontoken )?([A-Z][\w-]*)(?: you control)? enters(?: the battlefield)?$/i.exec(t);
+    if (eventType === 'etb' && subtypeEtb && !['creature', 'permanent', 'artifact', 'enchantment', 'land', 'planeswalker', 'token', 'battle', 'commander'].includes(subtypeEtb[1].toLowerCase())) {
+      const sub = subtypeEtb[1].toLowerCase();
+      if (/^whenever (?:a|an|another) nontoken /i.test(t) && subject?.isToken) return false;
+      if (!(subject && (creatureTypeNames(subject, statics).some(n => n.toLowerCase() === sub) || new RegExp(`\\b${sub}\\b`, 'i').test(effectiveTypeLine(subject, statics)))))
+        return false;
+    }
     const subtypeHit = /^whenever (?:a|an|another) ([a-z][\w-]*) you control deals combat damage to a player$/i.exec(t);
     if (eventType === 'combatDamageToPlayer' && subtypeHit && !['creature', 'permanent', 'artifact', 'token'].includes(subtypeHit[1].toLowerCase()) &&
         !(subject && creatureTypeNames(subject, statics).some(n => n.toLowerCase() === subtypeHit[1].toLowerCase())))

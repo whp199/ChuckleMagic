@@ -283,6 +283,7 @@ const mintCard = (data, owner, mods = {}) => {
   // freedom, not a leak.
   if (mods.castPermission) card.castPermission = { ...mods.castPermission };
   if (Array.isArray(mods.goads)) card.goads = mods.goads.map(g => ({ ...g }));
+  if (Array.isArray(mods.detains)) card.detains = mods.detains.map(d => ({ ...d }));
   if (Array.isArray(mods.cantAttackSeats)) card.cantAttackSeats = [...mods.cantAttackSeats];
   // EDHREC cluster 111 — Promise of Loyalty's counter-tied attack lock.
   if (Array.isArray(mods.counterAttackLocks)) card.counterAttackLocks = mods.counterAttackLocks.map(l => ({ ...l }));
@@ -293,6 +294,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.faceDown === true) card.faceDown = true;
   // EDHREC cluster 215 — the monstrous designation.
   if (mods.monstrous) card.monstrous = true;
+  if (mods.gainedSuspend) card.gainedSuspend = true;
   // EDHREC cluster 216 — an earthbent land, with how many returns it carries.
   if (mods.earthbent) { const bent = applyEarthbend(card, 0); return { ...bent, earthbentOf: { ...bent.earthbentOf, returns: Number(mods.earthbent) || 1 } }; }
   // EDHREC cluster 258 — an awakened land (no return; its Elemental subtype).
@@ -1094,6 +1096,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       }
     }else if (card.castPermission) mods.castPermission = { ...card.castPermission };
     if (card.goads?.length) mods.goads = card.goads.map(g => ({ ...g }));
+    if (card.detains?.length) mods.detains = card.detains.map(d => ({ ...d }));
     if (card.cantAttackSeats?.length) mods.cantAttackSeats = [...card.cantAttackSeats];
     if (card.counterAttackLocks?.length) mods.counterAttackLocks = card.counterAttackLocks.map(l => ({ ...l }));
     if (card.faceDown && card.faceDownFront) { mods.faceDown = card.faceDownBy; return { name: card.faceDownFront.name, ...mods }; }
@@ -1117,6 +1120,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     }
     if (card.faceDown && !card.hideawayOf) mods.faceDown = true;
     if (card.monstrous) mods.monstrous = true;
+    if (card.gainedSuspend) mods.gainedSuspend = true;
     if (card.earthbentOf) {
       if ((card.earthbentOf.returns ?? 1) > 0) mods.earthbent = card.earthbentOf.returns || 1;
       else if (card.earthbentOf.animated) mods.animated = card.earthbentOf.animated;

@@ -111,7 +111,7 @@ export const nthResolutionLine = (m) =>
 /** A trigger with branches resolved outside the rungs (the enactor, "Resolve
  * It Myself") is counted all the same. */
 export const countedOutsideRungs = (state, item) => {
-  if (!item?.card?.isTrigger || !item.card.ability?.nthResolution?.length) return state;
+  if ((!item?.card?.isTrigger && !item?.card?.isAbility) || !item.card.ability?.nthResolution?.length) return state;
   const { mutation } = nthResolutionStamp(state, item);
   const next = applyNthResolutionStamp(state, mutation);
   return { ...next, logHistory: [...(next.logHistory || []), nthResolutionLine(mutation)] };
@@ -119,7 +119,7 @@ export const countedOutsideRungs = (state, item) => {
 
 /** The ordinal this resolution would be, for a prompt. */
 export const nthResolutionOrdinal = (state, item) =>
-  item?.card?.isTrigger && item.card.ability?.nthResolution?.length ? nthResolutionStamp(state, item).ordinal : null;
+  (item?.card?.isTrigger || item?.card?.isAbility) && item.card.ability?.nthResolution?.length ? nthResolutionStamp(state, item).ordinal : null;
 
 /** A question asked before the count could land carries it with its answers. */
 export const carryNthResolutionStamp = (request, m) => Array.isArray(request?.optionMutations)

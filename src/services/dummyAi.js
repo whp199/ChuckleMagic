@@ -73,7 +73,7 @@ import { survivorWipeForecast } from '../engine/survivorWipe';
 import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
 import { effectiveStats, staticClauses } from '../engine/statics';
 import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost, modeAdapterShape, modalBudgetLegal, sequencedModeMutations } from '../engine/abilities';
-import { additionalCastCostOptions, additionalCastCosts, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
+import { additionalCastCostOptions, additionalCastCosts, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection, castBeholdSelection } from '../engine/abilities';
 import { loyaltyXAtom, aiLoyaltyX } from '../engine/loyaltyX';
 import { playerCountersOf, energyXAtom } from '../engine/playerCounters';
 import { isLifeLocked } from '../engine/playerProtection';
@@ -213,7 +213,14 @@ const additionalCastPlans = (card, state) => {
     return [{ selection: pick ? { sacrificeIds: [pick.instanceId] } : {}, score: 0 }];
   }
   const landCount = (state.aiBattlefield || []).filter(c => /\bland\b/i.test(c.typeLine || '')).length;
-  const valueOf = (candidate, kind) => {
+  const valueOf = (candidate, kind, atom = null) => {
+    if (kind === 'behold') {
+      if (atom?.exile) {
+        const onField = (state.aiBattlefield || []).some(c => c.instanceId === candidate.instanceId);
+        return (candidate.isToken ? 30 : onField ? 12 : 0) + (candidate.cmc || 0) + (candidate.isCommander ? 20 : 0);
+      }
+      return (state.aiBattlefield || []).some(c => c.instanceId === candidate.instanceId) ? 0 : 1;
+    }
     if (kind === 'discard') {
       if (/\bland\b/i.test(candidate.typeLine || '') && landCount >= 6) return 1;
       return (candidate.isCommander ? 20 : 0) + (candidate.cmc > landCount + 2 ? 5 : 8);
@@ -233,7 +240,7 @@ const additionalCastPlans = (card, state) => {
       // first (no more mana from it this turn), a basic before the rest.
       if (group.buyback && option.optionIndex === 0 && landCount <= 7) continue;
       const basic = c => /\bbasic\b/i.test(c.typeLine || '');
-      const atom = option.costs.find(c => c.kind === 'sacrifice' || c.kind === 'discard');
+      const atom = option.costs.find(c => c.kind === 'sacrifice' || c.kind === 'discard' || c.kind === 'behold');
       // EDHREC cluster 537 — a "Kicker—<cost>" is paid only for a kick the
       // engine reads (kickRead), worth about a card: a token or a small
       // permanent given up, lands only past this seat's seventh after it,
@@ -249,13 +256,13 @@ const additionalCastPlans = (card, state) => {
       const candidates = [...(option.candidates || [])]
         .filter(c => c.instanceId !== card.instanceId)
         // EDHREC cluster 537 — a kicker's return to hand takes a tapped permanent first too.
-        .sort(group.buyback || atom?.returnToHand ? (a, b) => Number(!!b.tapped) - Number(!!a.tapped) || Number(basic(b)) - Number(basic(a)) || valueOf(a, atom?.kind) - valueOf(b, atom?.kind)
-          : (a, b) => valueOf(a, atom?.kind) - valueOf(b, atom?.kind) || (b.cmc || 0) - (a.cmc || 0));
+        .sort(group.buyback || atom?.returnToHand ? (a, b) => Number(!!b.tapped) - Number(!!a.tapped) || Number(basic(b)) - Number(basic(a)) || valueOf(a, atom?.kind, atom) - valueOf(b, atom?.kind, atom)
+          : (a, b) => valueOf(a, atom?.kind, atom) - valueOf(b, atom?.kind, atom) || (b.cmc || 0) - (a.cmc || 0));
       const count = atom ? atom.count ?? atom.amount ?? 1 : 0;
       const picks = atom ? (count === 1 ? candidates.map(c => [c]) : [candidates.slice(0, count)]) : [[]];
       for (const picked of picks) {
         if (picked.length !== count) continue;
-        const field = atom?.kind === 'sacrifice' ? 'sacrificeIds' : 'discardIds';
+        const field = atom?.kind === 'sacrifice' ? 'sacrificeIds' : atom?.kind === 'behold' ? 'beholdIds' : 'discardIds';
         const selection = { ...plan.selection,
           additionalCostChoices: [...plan.selection.additionalCostChoices, option.optionIndex],
           ...(tapIds ? { tapIds: [...(plan.selection.tapIds || []), ...tapIds] } : {}),
@@ -267,7 +274,8 @@ const additionalCastPlans = (card, state) => {
         const copyBonus = group.copies && option.optionIndex === 0 ? (group.copies === 'conspire' && beforeCombat ? -2 : 6) : 0;
         // EDHREC cluster 520 — and the card back is worth about a card too.
         const buybackBonus = group.buyback && option.optionIndex === 0 ? 6 : 0;
-        const score = plan.score + picked.reduce((n, c) => n + valueOf(c, atom.kind), 0) - copyBonus - buybackBonus - (kicking ? 5 : 0) +
+        const beholdBonus = (group.behold || group.beholdOrPay) && option.optionIndex === 0 ? 5 : 0;
+        const score = plan.score + picked.reduce((n, c) => n + valueOf(c, atom.kind, atom), 0) - copyBonus - buybackBonus - beholdBonus - (kicking ? 5 : 0) +
           (lifeCost ? lifeCost + ((state.aiLife || 0) - lifeCost < 12 ? 16 : 0) : 0);
         next.push({ selection, score });
       }
@@ -307,6 +315,7 @@ import { awakenCostOf, awakenAvailable } from '../engine/awaken';
 import { mutateCostOf, mutateAvailable } from '../engine/mutate';
 import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from '../engine/convert';
 import { attackersAimedAt, attackOptionsFor, defenderOf, cantAttackAlone } from '../engine/attackers';
+import { timeTravelCandidates } from '../engine/timeTravel';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
 import { castableFaces, faceForCast } from '../engine/castFaces';
 // EDHREC cluster 557 — an optional waterbend's paying branch.
@@ -642,7 +651,9 @@ const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage
   // EDHREC cluster 250 — bolster (Echoes of the Kin Tree).
   'bolster',
   // EDHREC cluster 291 — populate (Trostani, Selesnya's Voice).
-  'populate']);
+  'populate',
+  // EDHREC cluster 563 — detain (New Prahv Guildmage).
+  'detain']);
 
 // EDHREC cluster 136 — what transforming is worth: a creature face that hits
 // harder than this one (a land counts as power 0). Never a Saga face, whose
@@ -999,6 +1010,9 @@ const abilityValue = (ability,state,source) => {
       if (kinds[0] === 'putLandFromHand') return (state.aiHand || []).some(c => /\bland\b/i.test(c.typeLine || '')) ? 4 : 0;
       if (kinds[0] === 'discard') return opponentsOf(state, 'ai').some(seat => (state[zoneKey(seat, 'Hand')] || []).length > 0) ? 3 : 0;
     } }
+  // EDHREC cluster 563 — time travel is worth activating only while the seat has
+  // a suspended card in exile or a permanent with a time counter on it.
+  if (kinds.includes('timeTravel')) return state && timeTravelCandidates(state, 'ai').length > 0 ? 4 : 0;
   if (!kinds.some(k => WANTED.has(k))) return 0;
   // Prefer cheap, repeatable value; deprioritise anything that costs cards.
   const cost = (ability.costs || []);
@@ -2686,7 +2700,10 @@ const responseCastChoices = (state, card) => {
     const offered = responseCastChoices(state, { ...card, offered: true });
     if (offered) return { ...offered, offered: true };
   }
-  if (!additionalCastCostOptions(card, state, 'ai').length && !card.teamworked && !card.webSlung && !card.offered) return {};
+  if (!additionalCastCostOptions(card, state, 'ai').length && !card.teamworked && !card.webSlung && !card.offered) {
+    const behold = castBeholdSelection(card, state, 'ai', null);
+    return behold.count > 0 && behold.ok ? { beholdIds: behold.ids } : {};
+  }
   const sources = state.aiBattlefield || [];
   for (const { selection } of additionalCastPlans(card, state)) {
     const additional = validateAdditionalCastPayment(card, state, 'ai', selection);

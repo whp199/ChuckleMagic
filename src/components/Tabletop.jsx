@@ -41,7 +41,7 @@ import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COS
 import {permissionCastCost} from '../engine/castPermissionCost';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
 import {buybackCostOf} from '../engine/buyback';
-import { castBargained, castLandBuyback, castKickerPaid, castWaterbendPaid } from '../engine/bargain';
+import { castBargained, castLandBuyback, castKickerPaid, castWaterbendPaid, castBeheld } from '../engine/bargain';
 import { kickerCostTexts, kickedWithFor, kickedStamps, withoutKick } from '../engine/kicker';
 import { stampCastCopies } from '../engine/castCopies';
 import { hiddenAwayCard } from '../engine/hideaway';
@@ -133,7 +133,8 @@ import { graveyardVariableCandidates, graveyardVariableSelection } from '../engi
 import { sequencedSpellSelection } from '../engine/fight';
 // EDHREC — the reanimation Aura's graveyard target (engine/reanimationAura.js).
 import { graveyardAuraTargetSpec } from '../engine/reanimationAura';
-import { castDiscardCandidates, castDiscardSelection, castExileCandidates, castExileSelection, castPitchCandidates, castPitchSelection } from '../engine/abilities';
+import { castDiscardCandidates, castDiscardSelection, castExileCandidates, castExileSelection, castPitchCandidates, castPitchSelection, castBeholdCandidates, castBeholdSelection } from '../engine/abilities';
+import { beholdCandidateZone } from '../engine/behold';
 import { parseZoneKey } from '../engine/seats';
 import { resolutionCastCandidates, stagedCastFrom } from '../engine/resolutionCastPermission';
 import { legalSequencedTargets } from '../engine/sequencedTargets';
@@ -6084,7 +6085,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
     executeCastSpell(choice.card, choice.isKicked, choice.explicitTargetId,
-      { ...choice.addlChoice, ...(choice.mode === 'sacrifice' ? { sacrificeIds: [...(choice.addlChoice?.sacrificeIds || []), ...picked] } : choice.mode === 'evidence' ? { evidenceIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : choice.mode === 'pitch' ? { pitchIds: picked } : choice.mode === 'tap' ? { tapIds: picked } : { discardIds: picked }) });
+      { ...choice.addlChoice, ...(choice.mode === 'sacrifice' ? { sacrificeIds: [...(choice.addlChoice?.sacrificeIds || []), ...picked] } : choice.mode === 'evidence' ? { evidenceIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : choice.mode === 'pitch' ? { pitchIds: picked } : choice.mode === 'tap' ? { tapIds: picked } : choice.mode === 'behold' ? { beholdIds: picked } : { discardIds: picked }) });
   };
 
   const handleChooseAdditionalCost = (optionIndex) => {
@@ -7188,6 +7189,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (castKickerPaid(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.isKicked = true;
     // EDHREC cluster 557 — and the optional waterbend it paid ("if this spell's additional cost was paid").
     delete castCard.additionalCostPaid; if (castWaterbendPaid(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.additionalCostPaid = true;
+    // EDHREC cluster 563 — behold stamp ("If a Dragon was beheld" / "If this spell's additional cost was paid").
+    delete castCard.beheld; delete castCard.beheldSubtype;
+    const beheldInfo = castBeheld(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices, addlChoice);
+    if (beheldInfo) { castCard.beheld = true; if (beheldInfo.subtype) castCard.beheldSubtype = beheldInfo.subtype; castCard.additionalCostPaid = true; }
     // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.
     stampCastCopies(castCard, card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices);
     // EDHREC cluster 538 — the replicate count is the cast's (the stack item's), never the card's.
@@ -7315,11 +7320,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if(!sandboxMode&&printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player')){const why=printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player');return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${why}`] };}
       const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || [], addlChoice?.additionalCostChoices);
       const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || [], addlChoice?.additionalCostChoices);
-      const exileCostLink=exileChoice.linked && exileChoice.ids.length ? stackItem.instanceId : null;
+      const beholdChoice = castBeholdSelection(card, prev, 'player', addlChoice?.beholdIds || null, addlChoice?.additionalCostChoices, addlChoice);
+      const exileCostLink=((exileChoice.linked && exileChoice.ids.length) || (beholdChoice.linkedToSource && beholdChoice.exileIds.length)) ? stackItem.instanceId : null;
       stackItem.card={...stackItem.card};delete stackItem.card.castCostExile;delete stackItem.card.exileCostLink;
       if(exileCostLink)stackItem.card.exileCostLink=exileCostLink;
       if (!exileChoice.ok) return { ...prev, logHistory: [...prev.logHistory,
         `[Rules] "${card.name}" needs ${exileChoice.count} other graveyard cards exiled as its cost.`] };
+      if (!beholdChoice.ok) return { ...prev, logHistory: [...prev.logHistory,
+        `[Rules] "${card.name}" needs ${beholdChoice.count} eligible card(s) beheld as its cost.`] };
       if (!discardChoice.ok) {
         return { ...prev, logHistory: [...prev.logHistory,
           `[Rules] "${card.name}" needs ${discardChoice.count} eligible card(s) discarded as its additional cost.`] };
@@ -7494,6 +7502,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           logs.push(`[Cost] PLAYER exiles ${pitchIds.map(id => `"${prev.playerHand.find(c => c.instanceId === id)?.name || id}"`).join(', ')} from hand to cast "${card.name}".`);
         }
         sacrificeMutations.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile',...(exileCostLink?{castCostExile:exileCostLink}:{}) })));
+        if (beholdChoice.exileIds.length) {
+          sacrificeMutations.push(...beholdChoice.exileIds.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile', ...(exileCostLink ? { castCostExile: exileCostLink } : {}) })));
+        }
+        beholdChoice.ids.filter(id => !beholdChoice.exileIds.includes(id)).forEach(id => {
+          const zone = beholdCandidateZone(prev, 'player', id);
+          const picked = (zone === 'hand' ? prev.playerHand : prev.playerBattlefield).find(c => c.instanceId === id);
+          if (picked) logs.push(`[Cost] PLAYER beholds "${picked.name}" (${zone === 'hand' ? 'revealed from hand' : 'chosen on battlefield'}) to cast "${card.name}".`);
+        });
         // EDHREC cluster 238 — collected evidence (engine/evidence.js).
         if ((additionalPayment.evidenceIds || []).length) {
           const amount = additionalPayment.costs.filter(atom => atom.kind === 'collectEvidence').reduce((n, atom) => n + atom.amount, 0);
@@ -8242,6 +8258,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return;
         }
         setCastCostChoice({ mode: 'pitch', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts, need: pitchSel.count, candidates: pitchCandidates });
+        return;
+      }
+      // EDHREC cluster 563 — behold cost (from battlefield or hand).
+      const beholdAtoms = addlCosts.filter(c => c.kind === 'behold');
+      if (beholdAtoms.length && !addlChoice?.beholdIds) {
+        const beholdSel = castBeholdSelection(card, live, 'player', null, addlChoice?.additionalCostChoices, addlChoice);
+        const beholdCandidates = castBeholdCandidates(card, live, 'player', addlChoice?.additionalCostChoices, addlChoice);
+        if (!beholdSel.ok) {
+          notifyRule(`You can't cast ${card.name} — no eligible ${beholdAtoms[0]?.label || 'card'} on your battlefield or in your hand to behold.`);
+          return;
+        }
+        setCastCostChoice({ mode: 'behold', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts,
+          need: { atom: { kind: 'behold' }, count: beholdSel.count, prompt: `Choose ${beholdAtoms[0]?.label || 'card'} to behold${beholdSel.exile ? ' and exile' : ''} (from battlefield or hand)`, emptyText: 'No eligible cards.' },
+          candidates: beholdCandidates });
         return;
       }
       const discardNeed = addlCosts
@@ -15378,7 +15408,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <AdditionalCastCostModal sourceName={castCostChoice.card.name} options={castCostChoice.options} graveyard={castCostChoice.mode==='graveyard'}
           onChoose={handleChooseAdditionalCost} onCancel={() => setCastCostChoice(null)} />
       )}
-      {castCostChoice && ['sacrifice', 'tap', 'evidence', 'awaken', 'mutate', 'splice', 'spliceCost'].includes(castCostChoice.mode) && (
+      {castCostChoice && ['sacrifice', 'tap', 'evidence', 'awaken', 'mutate', 'splice', 'spliceCost', 'behold'].includes(castCostChoice.mode) && (
         <CostChoiceModal
           need={castCostChoice.need}
           candidates={castCostChoice.candidates}

@@ -128,6 +128,7 @@ import {hasHauntedOneGrant} from './grantedTriggers';
 import { commanderGrantQuotes, isTriggerQuote, ownCommanderCreatures } from './commanderGrants';
 import { entersPreparedLine, isPrepareCard, preparedSourceLive } from './prepare';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
+import { detainTargetIdsFor } from './detain';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
 // cost -> effect IR so the game can execute card text instead of card names.
 //
@@ -234,6 +235,8 @@ import { pollAtomsOf } from './pollShape';
 import { conditionBranchClause, conditionBranchAbility } from './conditionBranches';
 import { kickedInsteadTexts, kickedEntriesOf, kickCountOf } from './kicker';
 import { waterbendAdditionalCost } from './waterbend';
+import { parseBeholdQuality, beholdPick, beholdCandidates, qualityArticleLabel } from './behold';
+import { requiredFlashBehold } from './castingTiming';
 import { cascadeGrantOf, STORM_GRANT_RE } from './resolutionCast';
 import { findCastAtomOf, discardCastOf, findCastShape } from './freeCastShape';
 import { attachMoveAtomOf, attachMoveShape } from './attachMoveShape';
@@ -2612,8 +2615,10 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 328 — "Noncreature spells your opponents cast cost {2}
   // more to cast until your next turn." (Elspeth Conquers Death II): the
   // static clause, held on the state until its controller's next turn.
-  { re: /^((?:.+? )?spells your opponents cast cost \{\d+\} more to cast) until your next turn\.?$/i,
-    build: m => { const clause = spellCostClauseOf(m[1]); return clause ? { kind: 'tempSpellTax', clause, text: m[1].replace(/^\w/, c => c.toLowerCase()) } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 563 — "Until your next turn, spells your opponents cast
+  // cost {1} more to cast." (Tax Collector).
+  { re: /^(?:((?:.+? )?spells your opponents cast cost \{\d+\} more to cast) until your next turn|until your next turn, ((?:.+? )?spells your opponents cast cost \{\d+\} more to cast))\.?$/i,
+    build: m => { const rawClause = m[1] || m[2]; const clause = spellCostClauseOf(rawClause); return clause ? { kind: 'tempSpellTax', clause, text: rawClause.replace(/^\w/, c => c.toLowerCase()) } : { kind: 'unparsed' }; } },
   // EDHREC cluster 337 — and its controller's own discount, the duration said
   // first: "Until your next turn, instant and sorcery spells you cast cost {1}
   // less to cast." (Ral, Monsoon Mage's +1).
@@ -6148,7 +6153,20 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 237 — Nelly Borca: "Then goad all suspected creatures."
   { re: /^(?:then )?goad all suspected creatures\.?$/i,
     build: () => ({ kind: 'goad', suspected: true }) },
+  // EDHREC cluster 563 — detain (CR 701.29).
+  { re: /^detain target (creature an opponent controls|nonland permanent an opponent controls)\.?$/i,
+    build: m => ({ kind: 'detain', target: m[1].toLowerCase() }) },
+  { re: /^detain up to (one|two|three) target (creatures|nonland permanents) your opponents control\.?$/i,
+    build: m => ({ kind: 'fixedTargets', action: 'detain', types: [m[2].toLowerCase().replace(/s$/, '')], min: 0, max: toCount(m[1]), opponentOnly: true }) },
+  { re: /^detain each nonland permanent your opponents control with mana value (\d+) or less\.?$/i,
+    build: m => ({ kind: 'detainAll', nonland: true, opponentsOnly: true, mvMax: Number(m[1]) }) },
   { re: /^you become the monarch\.?$/i, build: () => ({ kind: 'becomeMonarch' }) },
+  // EDHREC cluster 563 — time travel (CR 701.54): sequential counter adjustment
+  // over suspended cards owned and permanents controlled with time counters.
+  { re: /^time travel\.?$/i, build: () => ({ kind: 'timeTravel', times: 1 }) },
+  { re: /^time travel, then time travel\.?$/i, build: () => ({ kind: 'timeTravel', times: 2 }) },
+  { re: /^time travel (two|three|four|five|\d+) times\.?$/i,
+    build: m => ({ kind: 'timeTravel', times: toCount(m[1]) }) },
   // EDHREC cluster 555 — the initiative (CR 725) and venture into the dungeon
   // (CR 701.49; engine/initiative.js, engine/venture.js): read only while
   // every dungeon the act can enter reads room by room (`dungeonsRead`), so
@@ -9664,7 +9682,7 @@ export const canCastFree = (card, state, controller) => {
 // ability, gating the card's own exile-and-return (Jace, Vryn's Prodigy).
 const graveyardCountAfterDiscard = (e, effects, idx) => idx > 0 && e.condition?.kind === 'graveyardCount' && effects.slice(0, idx).some(a => a.kind === 'discard') &&
   (e.then || []).length > 0 && e.then.every(x => x.kind === 'exileReturnSelf') && !e.otherwise;
-const CAST_STAMP_READS = new Set(['altKeywordPaid', 'emergePaid', 'altCostPaid', 'kicked', 'castFromExile', 'foretold', 'bargained', 'evidenceCollected', 'additionalCostPaid']);
+const CAST_STAMP_READS = new Set(['altKeywordPaid', 'emergePaid', 'altCostPaid', 'kicked', 'castFromExile', 'foretold', 'bargained', 'evidenceCollected', 'additionalCostPaid', 'beheld']);
 
 const BOARD_CONDITION_WORDS = {
   lifeOverStarting: p => `you have at least ${p.over} life more than your starting life total`,
@@ -9689,6 +9707,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'bargained') return 'this spell was bargained';
   if (condition.kind === 'evidenceCollected') return 'evidence was collected';
   if (condition.kind === 'additionalCostPaid') return "this spell's additional cost was paid";
+  if (condition.kind === 'beheld') return `${qualityArticleLabel(condition)} was beheld`;
   if (condition.kind === 'notEscaped') return 'it did not escape';
   if (condition.kind === 'anyOf') return (condition.of || []).map(c => conditionDescription(c)).join(' or ');
   if (condition.kind === 'selfCountersTotal') return `it has ${condition.min} or more counters`;
@@ -9871,6 +9890,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'evidenceCollected') return !!sourceCard?.evidenceCollected;
   // EDHREC cluster 557 — the optional waterbend, stamped on the cast card (and its permanent).
   if (condition.kind === 'additionalCostPaid') return !!sourceCard?.additionalCostPaid;
+  // EDHREC cluster 563 — behold stamped on the cast spell.
+  if (condition.kind === 'beheld') return !!sourceCard?.beheld && (!condition.subtype || !sourceCard?.beheldSubtype || String(sourceCard.beheldSubtype).toLowerCase() === String(condition.subtype).toLowerCase());
   // EDHREC cluster 179 — Uro's escape, the Toad's two ways to win.
   if (condition.kind === 'notEscaped') {
     const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
@@ -10139,6 +10160,11 @@ const counterRiderOf = (sentence) => {
   if (proliferate) return { kind: 'counterRider', fields: { proliferateIfMvAtMost: Number(proliferate[1]) }, raw: s };
   const tax = s.match(/^if you control an? ([a-z]+), counter that spell unless its controller pays ((?:\{[^}]+\})+) instead\.?$/i);
   if (tax) return { kind: 'counterRider', fields: { altTax: { subtype: tax[1][0].toUpperCase() + tax[1].slice(1).toLowerCase(), manaCost: tax[2] } }, raw: s };
+  const beheldTax = s.match(/^if an? ([A-Za-z][A-Za-z' -]*?) was beheld, counter that spell unless its controller pays ((?:\{[^}]+\})+) instead\.?$/i);
+  if (beheldTax) {
+    const q = parseBeholdQuality(beheldTax[1]);
+    if (q) return { kind: 'counterRider', fields: { altTax: { beheld: true, subtype: q.subtype, manaCost: beheldTax[2] } }, raw: s };
+  }
   return null;
 };
 
@@ -10914,6 +10940,15 @@ const parseSentence = (sentence, depth = 0) => {
       const kind = /^kicked$/i.test(kicked[1]) ? 'kicked' : /^foretold$/i.test(kicked[1]) ? 'foretold' : /^bargained$/i.test(kicked[1]) ? 'bargained'
         : /^evidence$/i.test(kicked[1]) ? 'evidenceCollected' : /teamwork/i.test(kicked[1]) ? 'teamwork' : /^additional cost$/i.test(kicked[1]) ? 'additionalCostPaid' : 'castFromExile';
       if (rider.length && !rider.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: kind === 'teamwork' ? { kind: 'altKeywordPaid', keyword: 'teamwork' } : { kind }, then: rider, raw: sentence }];
+    } }
+  // EDHREC cluster 563 — "If a <subtype> was beheld, <effect>" (Piercing Exhale,
+  // Osseous Exhale, Hyperion's Atomic Vision; non-targeted riders).
+  { const beheld = sentence.match(/^if an? ([A-Za-z][A-Za-z' -]*?) was beheld, (.+)$/i);
+    if (beheld && !/\binstead\b/i.test(beheld[2])) {
+      const q = parseBeholdQuality(beheld[1]);
+      const rider = q ? parseSentence(beheld[2].charAt(0).toUpperCase() + beheld[2].slice(1), depth + 1) : null;
+      if (rider?.length && !rider.some(a => a.kind === 'unparsed' || (TARGETING_KINDS[a.kind] && /\btarget\b/i.test(String(a.raw || '')))))
+        return [{ kind: 'conditional', condition: { kind: 'beheld', subtype: q.subtype, label: q.label }, then: rider, raw: sentence }];
     } }
   // EDHREC cluster 177 — Temur Battle Rage's Ferocious rider: "That creature
   // also gains trample until end of turn if you control a creature with power
@@ -11865,6 +11900,15 @@ const parseSentence = (sentence, depth = 0) => {
     if ((typed || based) && annihilator.length <= 1 && keywords.every(k => new RegExp(`^${GRANT_KEYWORD}$`, 'i').test(k)) && (!typed || CREATURE_TYPES.includes(typed[2])))
       return [{ kind: 'stolenTempGrant', keywords, ...(annihilator.length ? { annihilator: annihilator[0] } : {}),
         ...(typed ? { addCreatureSubtypes: [typed[2]] } : { power: Number(based[1]), toughness: Number(based[2]) }), raw: sentence }];
+  }
+  // EDHREC cluster 563 — Sarkhan, Dragon Ascendant: "Until end of turn,
+  // Sarkhan becomes a Dragon in addition to his other types and gains flying."
+  {
+    const selfBecomes = sentence.match(/^[Uu]ntil end of turn, ([A-Z][\w' ,-]*?|this creature) becomes? an? ([A-Z][a-z]+) in addition to (?:his|her|its) other types and gains? ([a-z ,]+?)\.?$/);
+    const parsedKw = selfBecomes ? parseKeywordList(selfBecomes[3]) : null;
+    if (selfBecomes && parsedKw && !parsedKw.protection?.length && CREATURE_TYPES.includes(selfBecomes[2])) {
+      return [{ kind: 'selfTempGrant', selfName: selfBecomes[1], addCreatureSubtypes: [selfBecomes[2]], keywords: parsedKw.keywords, raw: sentence }];
+    }
   }
   // EDHREC cluster 393 — Blue Sun's Twilight: "If X is 5 or more, create a
   // token that's a copy of that creature." — the spell's X, the creature its
@@ -14231,7 +14275,7 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 537 — and "twice its power" (Chocobo Kick kicked: "deals
   // twice that much damage instead"), the bite doubled (`twice`, fight.js).
   const twiceBite=/^target creature you control deals damage equal to twice its power to /i.test(wholeText);
-  const bite=wholeText.replace(/^(target creature you control deals damage equal to) twice (its power to )/i,'$1 $2').match(/^target creature you control deals damage equal to its power to (up to one )?target (creature or planeswalker|creature|planeswalker) (you don'?t control|an opponent controls)(?:\.\s+(.+?))?\.?$/i);
+  const bite=wholeText.replace(/^(target creature you control deals damage equal to) twice (its power to )/i,'$1 $2').match(/^target creature you control deals damage equal to its power to (up to one )?target (creature or planeswalker|creature|planeswalker)(?: (you don'?t control|an opponent controls))?(?:\.\s+(.+?))?\.?$/i);
   if(bite){
     const tail=(bite[4]||'').trim();
     const trampleExcess=/^if the creature you control has trample, excess damage is dealt to that creature'?s controller instead$/i.test(tail);
@@ -14240,7 +14284,7 @@ export const parseEffectAtoms = (right) => {
     const excessTokens=excess?parseTokenSpec(`create a ${excess[1]} creature token`):null;
     const after=tail&&!trampleExcess&&!excessTokens?parseEffectAtoms(tail):[];
     if(!after.some(a=>a.kind==='unparsed'))return [{kind:'fightPump',oneSided:true,
-      targets:['creature you control',`${bite[2].toLowerCase()} ${bite[3].toLowerCase().replace(/’/g,"'")}`],
+      targets:['creature you control', bite[3] ? `${bite[2].toLowerCase()} ${bite[3].toLowerCase().replace(/’/g,"'")}` : bite[2].toLowerCase()],
       power:0,toughness:0,secondOptional:!!bite[1],...(twiceBite?{twice:true}:{}),...(trampleExcess?{trampleExcess:true}:{}),...(excessTokens?{excessTokens}:{}),...(after.length?{after}:{}),raw:wholeText}];
   }
   // EDHREC cluster 511 — and to "any target" (Soul's Fire): the second target
@@ -14567,6 +14611,14 @@ export const parseEffectAtoms = (right) => {
     if (kin) { const then = parseEffectAtoms(kin[1]);
       return then.length && then.every(e => ['token', 'life', 'selfPump', 'selfPumpGrant', 'millPlayers', 'massGrant', 'discard', 'counter', 'massDamage'].includes(e.kind))
         ? [{ kind: 'kinship', then, raw: wholeText }] : [{ kind: 'unparsed', raw: wholeText }]; } }
+  // EDHREC cluster 563 — behold gate ("You may behold a Dragon. If you do, create a Treasure token.")
+  { const beholdGate = wholeText.match(/^you may behold (an? [A-Za-z][A-Za-z' -]*?)\.\s*if you do, (.+)$/i);
+    if (beholdGate) {
+      const q = parseBeholdQuality(beholdGate[1]);
+      const then = q ? parseEffectAtoms(beholdGate[2]) : null;
+      if (then?.length && !then.some(e => e.kind === 'unparsed' || (TARGETING_KINDS[e.kind] && /\btarget\b/i.test(String(e.raw || '')))))
+        return [{ kind: 'beholdGate', quality: q, then, effectText: beholdGate[2].trim(), raw: wholeText }];
+    } }
   // EDHREC cluster 313 — Tataru Taru: "you draw a card and target opponent
   // may draw a card": the opponent decides (engine/mutations.js OFFER_DRAW).
   { const offered = wholeText.match(/^you draw (a|one|two|three) cards? and target opponent may draw (a|one|two|three) cards?\.?$/i);
@@ -14591,12 +14643,18 @@ export const parseEffectAtoms = (right) => {
   // this way." The counters it has as it resolves; each mana any colour.
   { const removed = wholeText.match(/^remove all ([\w+/-]+) counters from this (?:artifact|permanent|creature|land|enchantment)\. add one mana of any colou?r for each \1 counter removed this way\.?$/i);
     if (removed) return [{ kind: 'removeCountersForMana', counterType: removed[1].toLowerCase(), raw: wholeText }]; }
-  const counterMana = wholeText.match(/^add (\{[WUBRGC]\}) for each ([\w+-]+) counter on this (?:enchantment|artifact|permanent)\.?$/i);
+  const counterMana = wholeText.match(/^add (\{[WUBRGC]\}) for each ([\w+-]+) counter on this (?:enchantment|artifact|permanent)\.?$/i) ||
+    wholeText.match(/^add an amount of (\{[WUBRGC]\}) equal to the number of ([\w+-]+) counters on this (?:enchantment|artifact|creature|land|permanent)\.?$/i);
   if (counterMana) return [{ kind: 'mana', produces: counterMana[1], counterType: counterMana[2].toLowerCase(), variable: `${counterMana[2]} counter on this permanent`, raw: wholeText }];
   // EDHREC cluster 562 — C.A.M.P.'s fortified land mana-tap trigger.
   if (/^put a \+1\/\+1 counter on target creature you control\.\s+if that creature shares a color with the mana that land produced, create a junk token\.?$/i.test(wholeText)) {
     return [{ kind: 'counter', amount: 1, counterType: '+1/+1', target: 'target creature you control', ifSharesManaColorToken: 'junk', raw: wholeText }];
   }
+  // EDHREC cluster 563 — The Tenth Doctor ("Allons-y!") and The Parting of the Ways I.
+  { const allons = wholeText.match(/^exile cards from the top of your library until you exile a nonland card\. Put (a|an|one|two|three|four|five|\d+) time counters? on it\. If it doesn['’]t have suspend, it gains suspend\.?$/i);
+    if (allons) return [{ kind: 'exileUntilNonlandSuspend', count: toCount(allons[1]) ?? 1, raw: wholeText }]; }
+  { const parting = wholeText.match(/^exile the top (one|two|three|four|five|six|seven|eight|nine|ten|\d+) cards? of your library\. For each nonland card exiled this way, put a number of time counters on that card equal to its mana value\. If it doesn['’]t have suspend, it gains suspend\.?$/i);
+    if (parting) return [{ kind: 'exileTopMvSuspend', count: toCount(parting[1]) ?? 1, raw: wholeText }]; }
   if (/^if that creature was a Horror, return this card to its owner's hand\.?$/i.test(wholeText)) {
     return [{ kind: 'returnAuraAfterHostDies', subtype: 'Horror', raw: wholeText }];
   }
@@ -15812,6 +15870,9 @@ const activationConditionBody = (text) => {
     // EDHREC cluster 553 — Jace, Reality Sculptor's 0: "there are twenty-five or more loyalty counters among Jaces you control".
     ?? (() => { const jaces = t.match(/^there are (\d+|twenty-five) or more loyalty counters among jaces you control$/i);
       return jaces ? { kind: 'loyaltyAmongJacesAtLeast', min: /^\d+$/.test(jaces[1]) ? Number(jaces[1]) : 25 } : undefined; })()
+    // EDHREC cluster 563 — Lys Alana Dignitary: "there is an Elf card in your graveyard".
+    ?? (() => { const gySub = t.match(/^there is an? ([A-Z][a-z-]+) card in your graveyard$/);
+      return gySub && CREATURE_TYPES.includes(gySub[1]) ? { kind: 'graveyardSubtypeAtLeast', subtype: gySub[1], min: 1 } : undefined; })()
     ?? null;
 };
 
@@ -15881,7 +15942,7 @@ const splitTriggerClause = (clause, card) => {
 // without them. A branch's "that creature" is the ability's own target
 // (Scythecat Cub). Any branch not read leaves the whole ability unread.
 const withNthResolution = (ability, nth, clause) => {
-  if (ability?.kind !== 'triggered' || (ability.effects || []).some(e => e.kind === 'unparsed'))
+  if (!['triggered', 'activated'].includes(ability?.kind) || (ability.effects || []).some(e => e.kind === 'unparsed'))
     return { ...ability, raw: clause, effects: [{ kind: 'unparsed', raw: clause }], confidence: 'unparsed' };
   const aimed = (ability.effects || []).find(e => /\btarget\b/i.test(String(e.target || '')));
   const branches = nth.branches.map(b => ({ ...b, effects: parseEffectAtoms(b.text).map(e =>
@@ -16722,6 +16783,38 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       return { ...base, kind: 'additionalCost', keyword: 'waterbend',
         costs: [bend.optional ? { kind: 'choice', waterbend: true, declined: 1, options: [[atom], []], labels: [`Waterbend {${bend.amount}}`, "Don't waterbend"] } : atom],
         effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+    }
+    // EDHREC cluster 563 — behold additional costs:
+    // (1) "behold a <subtype> and exile it" (Champions)
+    // (2) "behold a <subtype> or pay {N}" (Lys Alana Dignitary, Caustic Exhale, …)
+    // (3) "you may behold a <subtype>" (Dispelling Exhale, Piercing Exhale, …)
+    {
+      const exileM = text.match(/^behold (an? [A-Za-z][A-Za-z' -]*?) and exile it$/i);
+      const qExile = exileM && parseBeholdQuality(exileM[1]);
+      if (qExile) {
+        return { ...base, kind: 'additionalCost', keyword: 'behold',
+          costs: [{ kind: 'behold', ...qExile, count: 1, exile: true, linkedToSource: true }],
+          effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+      }
+      const orPayM = text.match(/^behold (an? [A-Za-z][A-Za-z' -]*?) or pay ((?:\{[^}]+\}\s*)+)$/i);
+      const qOrPay = orPayM && parseBeholdQuality(orPayM[1]);
+      if (qOrPay) {
+        const payCostStr = orPayM[2].replace(/\s+/g, '');
+        return { ...base, kind: 'additionalCost', keyword: 'behold',
+          costs: [{ kind: 'choice', beholdOrPay: true,
+            options: [[{ kind: 'behold', ...qOrPay, count: 1 }], [{ kind: 'mana', cost: parseManaCost(payCostStr) }]],
+            labels: [`Behold ${qualityArticleLabel(qOrPay)}`, `Pay ${payCostStr}`] }],
+          effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+      }
+      const optM = text.match(/^you may behold (an? [A-Za-z][A-Za-z' -]*?)$/i);
+      const qOpt = optM && parseBeholdQuality(optM[1]);
+      if (qOpt) {
+        return { ...base, kind: 'additionalCost', keyword: 'behold',
+          costs: [{ kind: 'choice', behold: true, declined: 1,
+            options: [[{ kind: 'behold', ...qOpt, count: 1 }], []],
+            labels: [`Behold ${qualityArticleLabel(qOpt)}`, "Don't behold"] }],
+          effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+      }
     }
     // Alternative additional costs choose one complete branch. An "or"
     // within a type filter ("artifact or creature") is not a cost choice.
@@ -18771,11 +18864,17 @@ const withOwnBoundName = (a, card) => {
 // EDHREC cluster 535 — and a bestow creature's "this creature or enchanted creature" (Noble Quarry).
 export const LURE_CLAUSE = /^all creatures able to block (?:this creature|~|enchanted creature|equipped creature|this creature or enchanted creature) do so\.?$/i;
 // EDHREC cluster 406 — "the exiled card" is an imprint's only on a card that
-// imprints (Ugin's Labyrinth); Champions of the Perfect's beheld card is not,
-// so its return stays unread rather than finding nothing.
-const withImprintReaders = abilities => abilities.some(a => (a.effects || []).some(e => e.kind === 'imprintFromHand')) ? abilities
-  : abilities.map(a => (a.effects || []).some(e => e.kind === 'returnImprinted')
-    ? { ...a, effects: a.effects.map(e => e.kind === 'returnImprinted' ? { kind: 'unparsed', raw: e.raw } : e), confidence: 'unparsed' } : a);
+// imprints (Ugin's Labyrinth); Champions with "behold <subtype> and exile it"
+// link their exiled card through `castCostExile` (engine/behold.js).
+const withImprintReaders = abilities => {
+  if (abilities.some(a => (a.effects || []).some(e => e.kind === 'imprintFromHand'))) return abilities;
+  const linkedBeholdExile = abilities.some(a => a.kind === 'additionalCost' && (a.costs || []).some(c => c.kind === 'behold' && c.exile && c.linkedToSource));
+  return abilities.map(a => (a.effects || []).some(e => e.kind === 'returnImprinted')
+    ? { ...a, effects: a.effects.map(e => e.kind === 'returnImprinted'
+      ? (linkedBeholdExile ? { kind: 'returnLinkedCastExile', to: 'hand', raw: e.raw } : { kind: 'unparsed', raw: e.raw })
+      : e), ...(linkedBeholdExile ? {} : { confidence: 'unparsed' }) }
+    : a);
+};
 // EDHREC cluster 551 — a merged permanent has every component's abilities
 // (CR 725.2a), each component compiled as the permanent under its own name
 // (engine/mutate.js). The card it began as keeps its abilities' ids; every
@@ -19371,8 +19470,10 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   // its mana cost" (Nashi, Moon Sage's Scion): the life a permission charges
   // in place of the mana it waives, while the card is cast under it.
   const stolenLife = permissionLifeCost(card, state, controller);
+  // EDHREC cluster 563 — Molten Exhale's flash behold outside sorcery timing.
+  const flashBehold = state ? requiredFlashBehold(card, state, controller) : null;
   let choiceIndex = 0;
-  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...offered, ...sneaked, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(madLife ? [{ kind: 'life', amount: madLife }] : []), ...(stolenLife ? [{ kind: 'life', amount: stolenLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
+  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...offered, ...sneaked, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(madLife ? [{ kind: 'life', amount: madLife }] : []), ...(stolenLife ? [{ kind: 'life', amount: stolenLife }] : []), ...(flashBehold ? [flashBehold] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
     if (atom.kind !== 'choice') return [atom];
     const selected = choices?.[choiceIndex++];
     return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];
@@ -19483,6 +19584,14 @@ export const castPitchCandidates = (card, state, controller) =>
   pitchCandidatesFor(card, state, controller, additionalCastCosts(card, state, controller).filter(a => a.kind === 'pitchExile'));
 export const castPitchSelection = (card, state, controller, selectedIds = null) =>
   pitchPick(card, state, controller, additionalCastCosts(card, state, controller).filter(a => a.kind === 'pitchExile'), selectedIds);
+export const castBeholdCandidates = (card, state, controller, choices = null, selection = {}) => {
+  const atoms = additionalCastCosts(card, state, controller, choices, selection).filter(a => a.kind === 'behold');
+  return beholdPick(card, state, controller, atoms, null, { statics: state ? computeStatics(state) : null }).candidates;
+};
+export const castBeholdSelection = (card, state, controller, selectedIds = null, choices = null, selection = {}) => {
+  const atoms = additionalCastCosts(card, state, controller, choices, selection).filter(a => a.kind === 'behold');
+  return beholdPick(card, state, controller, atoms, selectedIds, { statics: state ? computeStatics(state) : null });
+};
 
 /**
  * EDHREC cluster 120 — may `controller` cast `card` for its pitch cost right
@@ -19497,8 +19606,10 @@ export const pitchAvailable = (card, state, controller) => {
 
 /** Validate non-mana casting costs before any resource is spent. */
 const validateCastCostAtoms = (card, state, controller, costs, selection = {}, payment = null) => {
-  const fail = reason => ({ ok: false, reason, costs, discardIds: [], sacrificeIds: [], tapIds: [], pitchIds: [], evidenceIds: [], lifeCost: 0 });
+  const fail = reason => ({ ok: false, reason, costs, discardIds: [], sacrificeIds: [], tapIds: [], pitchIds: [], evidenceIds: [], beholdIds: [], beholdExileIds: [], lifeCost: 0 });
   if (costs.some(atom => atom.kind === 'choice')) return fail('Choose one additional cost before casting.');
+  const behold = beholdPick(card, state, controller, costs.filter(atom => atom.kind === 'behold'), selection.beholdIds, { statics: state ? computeStatics(state) : null });
+  if (!behold.ok) return fail(`Choose ${behold.count} eligible ${behold.atoms[0]?.label || 'card'} on your battlefield or in your hand${behold.exile ? ' to exile' : ''}.`);
   // EDHREC cluster 238 — collect evidence (engine/evidence.js): the graveyard
   // cards exiled, by total mana value, never the spell itself; a seat that
   // names none pays with the fewest that reach it.
@@ -19583,7 +19694,9 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
     return fail('A creature cannot be tapped both for mana and for the additional cost.');
   // A card pitched cannot also be discarded for the same cast.
   if (pitch.ids.some(id => discardIds.includes(id))) return fail('A card cannot be both exiled and discarded to pay for one cast.');
-  return { ok: true, reason: null, costs, discardIds, sacrificeIds, returnIds, tapIds, pitchIds: pitch.ids, evidenceIds, lifeCost,
+  if (behold.exileIds.some(id => pitch.ids.includes(id) || discardIds.includes(id) || sacrificeIds.includes(id) || returnIds.includes(id) || tapIds.includes(id)))
+    return fail('A card exiled to behold cannot also be used to pay another part of the same cast.');
+  return { ok: true, reason: null, costs, discardIds, sacrificeIds, returnIds, tapIds, pitchIds: pitch.ids, evidenceIds, beholdIds: behold.ids, beholdExileIds: behold.exileIds, lifeCost,
     remainingLife: (Number(state?.[zoneKey(controller, 'Life')]) || 0) - lifeCost - manaLife - manaPain };
 };
 
@@ -19598,6 +19711,8 @@ export const additionalCastCostOptions = (card, state, controller) => {
     ...(choice.buyback ? { buyback: true } : {}),
     // EDHREC cluster 537 — a branch that kicks the spell ("Kicker—Sacrifice a creature").
     ...(choice.kicker ? { kicker: true } : {}),
+    ...(choice.behold ? { behold: true } : {}),
+    ...(choice.beholdOrPay ? { beholdOrPay: true } : {}),
     options: choice.options.map((costs, optionIndex) => {
       // EDHREC cluster 537 — a branch that taps permanents ("Kicker—Tap an
       // untapped Vampire you control") is available while enough of them are
@@ -19607,6 +19722,7 @@ export const additionalCastCostOptions = (card, state, controller) => {
       const candidates = costs.flatMap(atom => atom.kind === 'discard'
         ? (state?.[zoneKey(controller, 'Hand')] || []).filter(c => c.instanceId !== card.instanceId &&
           (!atom.filter || (atom.filter === 'land' && /\bland\b/i.test(c.typeLine || ''))))
+        : atom.kind === 'behold' ? beholdCandidates(state, controller, atom, { excludeCardId: card?.instanceId, statics: state ? computeStatics(state) : null, exile: !!atom.exile }).all
         : atom.kind === 'sacrifice' || (atom.kind === 'tapOther' && atom.sharesColorWith) ? costCandidatesFor(state, controller, atom, card).filter(c => c.instanceId !== card.instanceId) : []);
       const mana = costs.filter(atom => atom.kind === 'mana' && atom.cost).reduce((sum, atom) => addCosts(sum, atom.cost), parseManaCost(''));
       return { optionIndex, label: choice.labels[optionIndex], costs, available: result.ok,
@@ -19693,6 +19809,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'enchantedAttackReward',
   // EDHREC cluster 238 — the collect-evidence gate (engine/evidenceGate.js).
   'evidenceGate',
+  // EDHREC cluster 563 — the behold gate (engine/behold.js).
+  'beholdGate',
   // EDHREC cluster 223 — soulbond's pairing (engine/soulbond.js).
   'soulbondPair',
   // EDHREC cluster 210 — manifest dread's look-and-choose (engine/manifest.js).
@@ -20321,6 +20439,7 @@ const TARGETING_KINDS = {
   keepSacrifice: e => e.targetPlayer ? { zone: 'players', hint: e.opponentOnly ? 'opponent' : 'player', ...(e.opponentOnly ? { opponentOnly: true } : {}), legal: () => false, edict: true } : null,
   // EDHREC cluster 302 — a player whose creatures are goaded (Geode Rager).
   goad: e => e.targetPlayer ? { zone: 'players', hint: e.opponentOnly ? 'opponent' : 'player', ...(e.opponentOnly ? { opponentOnly: true } : {}), preferCreatures: true, legal: () => false } : specFor(e),
+  detain: specFor,
   gainControl: specFor,
   // EDHREC cluster 535 — the creature bound to (or barred from) blocking the source.
   blockBind: specFor,
@@ -21086,7 +21205,7 @@ export const soleKeepSacrifice = (ability) => {
 // Confession: "If evidence was collected, instead each opponent sacrifices a
 // creature with the greatest power"): the edict the spell's own stamp picks,
 // or null. With no card, the printed (otherwise) arm.
-const CAST_STAMP_CONDITIONS = { kicked: 'isKicked', bargained: 'bargained', foretold: 'foretold', castFromExile: 'castFromExile', evidenceCollected: 'evidenceCollected', additionalCostPaid: 'additionalCostPaid' };
+const CAST_STAMP_CONDITIONS = { kicked: 'isKicked', bargained: 'bargained', foretold: 'foretold', castFromExile: 'castFromExile', evidenceCollected: 'evidenceCollected', additionalCostPaid: 'additionalCostPaid', beheld: 'beheld' };
 export const castBranchEdict = (ability, card = null) => {
   const effects = ability?.effects || [];
   const branch = effects.length === 1 && effects[0].kind === 'conditional' ? effects[0] : null;
@@ -22513,15 +22632,20 @@ export const soleFightPumpAbility = (ability) =>
 // proliferate before it, The Last Agni Kai's kept red mana): `before` and
 // `after` resolve around it in printed order.
 const FIGHT_SPELL_RIDERS = new Set(['token', 'proliferate', 'manaRetentionUntilEOT', 'draw']);
-const fightSpellRider = e => FIGHT_SPELL_RIDERS.has(e?.kind) && (e.kind !== 'draw' || !e.who || e.who === 'you') &&
-  !/\btarget\b/i.test(JSON.stringify({ ...e, raw: undefined, rulesText: undefined }));
+const fightSpellRider = e => (FIGHT_SPELL_RIDERS.has(e?.kind) && (e.kind !== 'draw' || !e.who || e.who === 'you') &&
+  !/\btarget\b/i.test(JSON.stringify({ ...e, raw: undefined, rulesText: undefined }))) ||
+  (e?.kind === 'conditional' && e.condition?.kind === 'beheld' && Array.isArray(e.then) && e.then.length > 0 &&
+    e.then.every(t => ['token', 'proliferate', 'manaRetentionUntilEOT', 'draw', 'scry', 'surveil', 'life'].includes(t.kind)) &&
+    !/\btarget\b/i.test(JSON.stringify({ ...e, raw: undefined, rulesText: undefined })));
 export const fightSpellShape = (abilities) => {
   if (!abilities?.length || abilities.some(a => a.kind !== 'spell')) return null;
-  const at = abilities.findIndex(a => a.effects?.length === 1 && a.effects[0].kind === 'fightPump');
+  const at = abilities.findIndex(a => a.effects?.[0]?.kind === 'fightPump' && a.effects.slice(1).every(fightSpellRider));
   if (at < 0) return null;
   const shape = abilities[at].effects[0];
-  if (abilities.length === 1) return shape;
-  const before = abilities.slice(0, at).flatMap(a => a.effects || []), after = abilities.slice(at + 1).flatMap(a => a.effects || []);
+  const inlineAfter = abilities[at].effects.slice(1);
+  if (abilities.length === 1 && !inlineAfter.length) return shape;
+  const before = abilities.slice(0, at).flatMap(a => a.effects || []);
+  const after = [...inlineAfter, ...abilities.slice(at + 1).flatMap(a => a.effects || [])];
   if (![...before, ...after].every(fightSpellRider)) return null;
   return { ...shape, ...(before.length ? { before } : {}), ...(after.length || shape.after?.length ? { after: [...(shape.after || []), ...after] } : {}) };
 };
@@ -22623,7 +22747,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // card (a champion sacrificed as it entered) resolves and does nothing.
 // EDHREC cluster 547 — and 'subjectGainsRebound' (Ojer Pakpatiq): it finds the
 // spell on the stack beneath it.
-export const stackedEffectRequired = ability => ability?.effects?.[0]?.kind === 'subjectGainsRebound' || !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','flipSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone','returnLinkedExiles','takeInitiative','venture'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) || !!attachMoveShape(ability) ||
+export const stackedEffectRequired = ability => ability?.effects?.[0]?.kind === 'subjectGainsRebound' || !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','flipSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw','offeredDrawEach','offeredLifeDraw','routeOtherBottom','counterKindAgain','commanderFromCommandZone','returnLinkedExiles','returnLinkedCastExile','beholdGate','selfTempGrant','takeInitiative','venture'].includes(e.kind)||e.attachOptional) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) || !!zonePutShape(ability) || !!attachMoveShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -22634,7 +22758,7 @@ export const stackedEffectRequired = ability => ability?.effects?.[0]?.kind === 
   !!soleAnyTargetDamage(ability)?.riders?.length || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','manifestDread','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || !!playerTokenTarget(ability) || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted || ability?.exertGate ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
-  (['opponentSequence','dividedDamage','dividedCounters','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'returnAuraNextEndStep', 'returnHostThenSelfTransformed', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
+  (['opponentSequence','dividedDamage','dividedCounters','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'returnAuraNextEndStep', 'returnHostThenSelfTransformed', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent', 'detain', 'detainAll', 'timeTravel', 'exileUntilNonlandSuspend', 'exileTopMvSuspend'].includes(ability.effects[0].kind) ||
     (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
     (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT))) ||
@@ -23339,7 +23463,7 @@ const spellTargetSpecOf = (card) => {
     // EDHREC cluster 227 — a cast-origin branch ("If this spell was bargained,
     // … instead") aims where its printed arm aims (Candy Grapple): the other
     // arm names "that creature".
-    const arms = (ability.effects || []).flatMap(atom => atom.kind === 'conditional' && ['bargained', 'castFromExile', 'foretold', 'evidenceCollected', 'additionalCostPaid'].includes(atom.condition?.kind)
+    const arms = (ability.effects || []).flatMap(atom => atom.kind === 'conditional' && ['bargained', 'castFromExile', 'foretold', 'evidenceCollected', 'additionalCostPaid', 'beheld'].includes(atom.condition?.kind)
       && Array.isArray(atom.otherwise) ? atom.otherwise : [atom]);
     for (const atom of arms) {
       // EDHREC cluster 516 — kicked, Galadriel's Dismissal aims at a player
@@ -25073,6 +25197,19 @@ export const toMutations = (ability, ctx = {}) => {
       case 'selfPumpGrant':
         if (sourceCard?.instanceId) out.push({ type: 'GRANT_TEMP', cardIds: [sourceCard.instanceId], tempPower: e.power, tempToughness: e.toughness, flags: e.keywords, protection: e.protection });
         break;
+      // EDHREC cluster 563 — Sarkhan, Dragon Ascendant: temporary type + keyword grant.
+      case 'selfTempGrant': {
+        const home = sourceCard?.originalCard || sourceCard;
+        if (home?.instanceId && (!e.selfName || /^this creature$/i.test(e.selfName) || namesCard(e.selfName, home))) {
+          if (e.addCreatureSubtypes?.length) {
+            out.push({ type: 'SET_TEMP_CHARACTERISTICS', cardIds: [home.instanceId], controller, addCreatureSubtypes: e.addCreatureSubtypes });
+          }
+          if (e.keywords?.length) {
+            out.push({ type: 'GRANT_TEMP', cardIds: [home.instanceId], flags: e.keywords });
+          }
+        }
+        break;
+      }
       // EDHREC cluster 172 — Dark Depths' ice counter, off the source.
       case 'removeOwnCounter':
         if (sourceCard?.instanceId && (/^this /i.test(e.on) || namesCard(e.on, sourceCard)))
@@ -28266,6 +28403,28 @@ export const toMutations = (ability, ctx = {}) => {
         if (ids.length) out.push({ type: 'GOAD', cardIds: ids, controller });
         break;
       }
+      case 'detain':
+        if (targetId) out.push({ type: 'DETAIN', cardIds: [targetId], controller, sourceId: sourceCard?.instanceId || null, sourceName: sourceCard?.name || null });
+        break;
+      case 'detainAll': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        const ids = detainTargetIdsFor(state, controller, { nonland: e.nonland, opponentsOnly: e.opponentsOnly, mvMax: e.mvMax, typeOf: c => effectiveTypeLine(c, statics) });
+        if (ids.length) out.push({ type: 'DETAIN', cardIds: ids, controller, sourceId: sourceCard?.instanceId || null, sourceName: sourceCard?.name || null });
+        else out.push({ type: 'LOG_MESSAGE', message: `[Detain] "${sourceCard?.name || 'It'}": no matching permanents to detain.` });
+        break;
+      }
+      case 'timeTravel': {
+        const times = Math.max(1, Number(e.count ?? e.times) || 1);
+        for (let t = 0; t < times; t++) out.push({ type: 'TIME_TRAVEL', controller, sourceName: sourceCard?.name || null });
+        break;
+      }
+      case 'exileUntilNonlandSuspend':
+        out.push({ type: 'EXILE_UNTIL_NONLAND_SUSPEND', controller, count: e.count, sourceName: sourceCard?.name || null });
+        break;
+      case 'exileTopMvSuspend':
+        out.push({ type: 'EXILE_TOP_MV_SUSPEND', controller, count: e.count, sourceName: sourceCard?.name || null });
+        break;
       case 'attackRequirement':
         out.push({type:'REQUIRE_ATTACKS',controller,duration:e.duration,otherPlayer:e.otherPlayer,sourceName:sourceCard?.name});
         break;
@@ -28488,6 +28647,16 @@ export const toMutations = (ability, ctx = {}) => {
         const key = imprintHandKey(findPermanent(state, sourceCard.instanceId)?.card || sourceCard);
         const linked = seatsOf(state).flatMap(s => state[zoneKey(s, 'Exile')] || []).filter(c => c.imprintedBy === key);
         if (!linked.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard.name}": no card is exiled with it.` }); break; }
+        linked.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'hand' }));
+        break;
+      }
+      // EDHREC cluster 563 — Champions' "behold <subtype> and exile it" LTB return.
+      case 'returnLinkedCastExile': {
+        if (!state || !sourceCard?.instanceId) break;
+        const live = findPermanent(state, sourceCard.instanceId)?.card || sourceCard;
+        const linkId = live.exileCostLink || sourceCard.exileCostLink;
+        const linked = linkId ? allOf(state, 'Exile').filter(c => c.castCostExile === linkId) : [];
+        if (!linked.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard.name}": no beheld card is exiled with it.` }); break; }
         linked.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'hand' }));
         break;
       }

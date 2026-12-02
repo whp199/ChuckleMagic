@@ -18,7 +18,7 @@ import { onceFreeCastSource } from './onceFreeCast';
 import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
-import { castBargained, castLandBuyback, castKickerPaid, castWaterbendPaid } from './bargain';
+import { castBargained, castLandBuyback, castKickerPaid, castWaterbendPaid, castBeheld } from './bargain';
 import { kickedWithFor, kickedStamps, withoutKick } from './kicker';
 import { stampCastCopies } from './castCopies';
 import { prototypeOf, prototypeCard } from './prototype';
@@ -121,7 +121,8 @@ import {permissionCastCost} from './castPermissionCost';
 import { fixedSpellTargetSpec, graveyardVariableSpec } from './abilities';
 import { graveyardVariableSelection } from './graveyardVariable';
 import { bestowCard } from './bestow';
-import { bestowCostOf, castExileSelection } from './abilities';
+import { bestowCostOf, castExileSelection, castBeholdSelection } from './abilities';
+import { beholdCandidateZone } from './behold';
 import { activationLifePaymentContext, payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices, discardBoundX, bindDiscardX } from './abilityCosts';
 import { spellManaValue } from './delayedMana';
 import {activationRestrictionError} from './namedActivations';
@@ -663,7 +664,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const addlCosts = castPayment.costs;
         const discardChoice = castDiscardSelection(card, updated, 'ai', castPayment.discardIds, action.additionalCostChoices);
         const exileChoice = castExileSelection(card, updated, 'ai', action.exileIds, action.additionalCostChoices);
-        const exileCostLink=exileChoice.linked && exileChoice.ids.length ? generateInstanceId('cast_exile') : null;
+        const beholdChoice = castBeholdSelection(card, updated, 'ai', castPayment.beholdIds, action.additionalCostChoices, action);
+        const exileCostLink=((exileChoice.linked && exileChoice.ids.length) || (beholdChoice.linkedToSource && beholdChoice.exileIds.length)) ? generateInstanceId('cast_exile') : null;
         if (!exileChoice.ok) {
           logs.push(`[Validator] Blocked AI casting "${card.name}": exile ${exileChoice.count} other cards from its graveyard as a cost.`);
           break;
@@ -985,6 +987,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
             pendingDiscards.push({ type: 'DISCARD', controller: 'ai', amount: discardChoice.count, cardIds: discardChoice.ids });
           }
           pendingDiscards.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile',...(exileCostLink?{castCostExile:exileCostLink}:{}) })));
+          if (beholdChoice.exileIds.length) {
+            pendingDiscards.push(...beholdChoice.exileIds.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile', ...(exileCostLink ? { castCostExile: exileCostLink } : {}) })));
+          }
+          beholdChoice.ids.filter(id => !beholdChoice.exileIds.includes(id)).forEach(id => {
+            const zone = beholdCandidateZone(updated, 'ai', id);
+            const picked = (zone === 'hand' ? updated.aiHand : updated.aiBattlefield).find(c => c.instanceId === id);
+            if (picked) logs.push(`[Cost] AI beholds "${picked.name}" (${zone === 'hand' ? 'revealed from hand' : 'chosen on battlefield'}) to cast "${card.name}".`);
+          });
           // EDHREC cluster 238 — collected evidence (engine/evidence.js).
           if ((castPayment.evidenceIds || []).length) {
             const amount = castPayment.costs.filter(atom => atom.kind === 'collectEvidence').reduce((n, atom) => n + atom.amount, 0);
@@ -1052,6 +1062,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
     if (castKickerPaid(card, updated, 'ai', action.additionalCostChoices)) castCard.isKicked = true;
     // EDHREC cluster 557 — and the optional waterbend it paid ("if this spell's additional cost was paid").
     delete castCard.additionalCostPaid; if (castWaterbendPaid(card, updated, 'ai', action.additionalCostChoices)) castCard.additionalCostPaid = true;
+    // EDHREC cluster 563 — behold stamp ("If a Dragon was beheld" / "If this spell's additional cost was paid").
+    delete castCard.beheld; delete castCard.beheldSubtype;
+    const beheldInfo = castBeheld(card, updated, 'ai', action.additionalCostChoices, action);
+    if (beheldInfo) { castCard.beheld = true; if (beheldInfo.subtype) castCard.beheldSubtype = beheldInfo.subtype; castCard.additionalCostPaid = true; }
     // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.
     stampCastCopies(castCard, card, updated, 'ai', action.additionalCostChoices);
     // EDHREC cluster 238 — "if evidence was collected" reads this cast's stamp.

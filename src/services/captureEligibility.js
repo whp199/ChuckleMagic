@@ -31,6 +31,8 @@ import {validConsultationRequest} from '../engine/consultationResolution';
 import {validVillainousRepeatRequest} from '../engine/villainousRepeat';
 import {validTargetedCopyRequest} from '../engine/copyTriggerResolution';
 import {proliferateCandidates} from '../engine/proliferate';
+import {expectedTimeTravelRequest} from '../engine/timeTravel';
+import { expectedBeholdGateRequest, soleBeholdGate } from '../engine/behold';
 import {UPKEEP_PAYMENT_COST,upkeepPaymentLabels,echoCost,cumulativeUpkeepCost,cumulativeUpkeepDue} from '../engine/upkeepPaymentShape';
 import {wardPaymentLabels} from '../engine/wardShape';
 import {validLibrarySelectionRequest,validLibrarySelectionEntry} from '../engine/librarySelectionResolution';
@@ -68,7 +70,7 @@ import {blockChooserFor} from '../engine/blockingControl';
 import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
 import {madnessCard} from '../engine/madness';
-import {compiledSpellEffects,soleTemptingOfferEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast,isTransformRider,LIVE_COUNT_KINDS} from '../engine/abilities';
+import {compileAbilities,compiledSpellEffects,toMutations,soleTemptingOfferEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast,isTransformRider,LIVE_COUNT_KINDS} from '../engine/abilities';
 import {imprintCandidates} from '../engine/imprintHand';
 import {matchTriggeredAbilities} from '../engine/abilityTriggers';
 import {tapAttackCandidates} from '../engine/tapAttackResolution';
@@ -718,6 +720,77 @@ const knownRequest = (state, key, request) => {
         choiceCards(request) && request.cards.length === pool.length &&
         request.cards.every(c=>pool.some(live=>live.instanceId===c.instanceId&&live.name===c.name)) &&
         Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
+    }
+    if (request.resumeKey === 'timeTravel') {
+      const data = request.payload, expected = expectedTimeTravelRequest(state, data);
+      return human(request.controller) && !!expected &&
+        Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep) &&
+        Object.keys(request).length === Object.keys(expected).length &&
+        Object.keys(expected).every(key => JSON.stringify(request[key]) === JSON.stringify(expected[key]));
+    }
+    if (request.resumeKey === 'beholdGate') {
+      const data = request.payload;
+      if (!record(data) || !human(request.controller) || data.controller !== request.controller ||
+          !Array.isArray(data.previousStack) || !Array.isArray(data.continuations) ||
+          !data.continuations.every(mutationStep)) {
+        return false;
+      }
+      const statics = computeStatics(state);
+      let source = null;
+      let gate;
+      if (data.resolvingCard != null) {
+        if (!card(data.resolvingCard) || data.abilityId !== null ||
+            data.sourceId !== data.resolvingCard.instanceId ||
+            data.excludeCardId !== data.resolvingCard.instanceId) {
+          return false;
+        }
+        source = data.resolvingCard;
+        gate = soleBeholdGate(compiledSpellEffects(source)[0]);
+      } else {
+        if (data.resolvingCard !== null || !text(data.sourceId) || !text(data.abilityId) ||
+            data.excludeCardId !== null) {
+          return false;
+        }
+        const perm = findPermanent(state, data.sourceId);
+        if (perm) {
+          if (perm.card.phasedOut || (perm.card.enteredAt ?? null) !== (data.sourceEnteredAt ?? null)) return false;
+          source = perm.card;
+        } else {
+          for (const s of seatsOf(state)) {
+            const publicCards = [
+              ...(state[zoneKey(s, 'Graveyard')] || []),
+              ...(state[zoneKey(s, 'Exile')] || []),
+              ...(state[zoneKey(s, 'CommandZone')] || []).map(e => e?.commander || e),
+            ];
+            const found = publicCards.find(c => c?.instanceId === data.sourceId);
+            if (found) {
+              source = found;
+              break;
+            }
+          }
+        }
+        if (!source) return false;
+        const compiled = compileAbilities(source, statics).find(a => a.id === data.abilityId) ||
+          (statics.get(source.instanceId)?.losesAbilities
+            ? compileAbilities(source).find(a => a.id === data.abilityId)
+            : null);
+        gate = soleBeholdGate(compiled);
+      }
+      if (!gate) return false;
+      const expectedThenMutations = toMutations({ effects: gate.then }, {
+        controller: data.controller,
+        sourceCard: source,
+        state,
+      });
+      if (JSON.stringify(data.quality) !== JSON.stringify(gate.quality) ||
+          (data.effectText ?? null) !== (gate.effectText ?? null) ||
+          data.sourceName !== source.name ||
+          JSON.stringify(data.thenMutations) !== JSON.stringify(expectedThenMutations)) {
+        return false;
+      }
+      const expected = expectedBeholdGateRequest(state, data, { statics });
+      return !!expected && Object.keys(request).length === Object.keys(expected).length &&
+        Object.keys(expected).every(key => JSON.stringify(request[key]) === JSON.stringify(expected[key]));
     }
     // EDHREC cluster 131 — the human's Ring-bearer: one of its own creatures
     // still on its battlefield, the continuations well-formed.

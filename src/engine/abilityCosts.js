@@ -614,6 +614,11 @@ export const activationConditionHolds = (condition, state, side, source = null) 
   }
   if(condition.kind==='graveyardCount')return (state?.[zoneKey(side,'Graveyard')]||[]).length>=condition.min?{ok:true,reason:null}:
     {ok:false,reason:`Activate only with ${condition.min} or more cards in your graveyard.`};
+  if (condition.kind === 'graveyardSubtypeAtLeast') {
+    const n = (state?.[zoneKey(asSeat(side, 'ai'), 'Graveyard')] || [])
+      .filter(c => new RegExp(`\\b${condition.subtype}\\b`, 'i').test(c.typeLine || '') || /(?:^|\n)changeling\b/i.test(c.rulesText || '')).length;
+    return n >= condition.min ? ok : no(`Activate only if there is ${/^[AEIOU]/i.test(condition.subtype) ? 'an' : 'a'} ${condition.subtype} card in your graveyard.`);
+  }
   if (condition.kind === 'graveyardCardTypes') {
     const grave = state?.[zoneKey(asSeat(side, 'ai'), 'Graveyard')] || [];
     // EDHREC cluster 136 — "permanent types" (Matzalantli): kindred is a card

@@ -56,3 +56,12 @@ export const castWaterbendPaid = (card, state, controller, choices) => {
   const chosen = choices ?? unnamedCostChoices(card, state, controller);
   return chosen?.[index] === 0;
 };
+
+// EDHREC cluster 563 — behold ("If a Dragon was beheld" / "If this spell's
+// additional cost was paid"): any resolved `behold` cost atom on this cast
+// stamps `beheld` (plus the subtype beheld) and `additionalCostPaid`.
+export const castBeheld = (card, state, controller, choices, selection = {}) => {
+  const chosen = choices ?? unnamedCostChoices(card, state, controller);
+  const atom = additionalCastCosts(card, state, controller, chosen, selection).find(a => a.kind === 'behold');
+  return atom ? { beheld: true, subtype: atom.subtype || null } : null;
+};

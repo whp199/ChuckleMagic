@@ -19,6 +19,7 @@ import { applyMutations } from './mutations';
 import { isLifeLocked } from './playerProtection';
 import {computeStatics} from './statics';
 import {effectiveTypeLine} from './replacements';
+import { beholdLandClause, beholdLandSatisfied } from './behold';
 
 // ---------- detectors ----------
 // An unknown controller reads the AI's keys, the bias this file always had.
@@ -75,6 +76,7 @@ export const entersTappedAlways = (card) =>
   // "unless", and the new templating puts "enters tapped" at the END of an
   // if-you-don't sentence where nothing follows it.
   !tappedUnlessClause(card) &&
+  !beholdLandClause(card) &&
   !text(card).match(/may pay \d+ life/); // shocks handle their own untap
 
 // Shock land: "as ~ enters, you may pay 2 life. if you don't, it enters tapped"
@@ -283,6 +285,17 @@ export const evaluateLandEntry = (state, card, controller, forcedTapped = false)
       log: satisfied
         ? `${card.name} enters untapped (condition met).`
         : `${card.name} enters tapped (condition not met).`
+    };
+  }
+
+  // EDHREC cluster 563 — behold land ("As this land enters, you may behold a Jace. If you don't, this land enters tapped.")
+  const beholdLand = beholdLandSatisfied(card, state, controller, { statics: computeStatics(state) });
+  if (beholdLand) {
+    return {
+      tapped: !beholdLand.satisfied,
+      log: beholdLand.satisfied
+        ? `${card.name} enters untapped (beheld ${beholdLand.chosen.name}).`
+        : `${card.name} enters tapped (nothing to behold).`
     };
   }
 

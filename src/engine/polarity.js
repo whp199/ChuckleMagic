@@ -56,7 +56,7 @@ export const atomPolarity = (e) => {
     // loses everything it printed.
     // EDHREC cluster 474 — and a creature made a Treasure (Vraska's −2).
     case 'destroy': case 'destroyAndLoseStats': case 'destroyOrExileType': case 'exileTarget': case 'bounce': case 'tuckTarget':
-    case 'gainControl': case 'wipe': case 'becomeVanillaCreature': case 'becomeTreasure': case 'cantBlockWhileControlled':
+    case 'gainControl': case 'wipe': case 'becomeVanillaCreature': case 'becomeTreasure': case 'cantBlockWhileControlled': case 'detain':
       return POLARITY.HARM;
     // The compiler writes `untap` as a BOOLEAN on the same atom kind, and
     // reading the kind alone gets Thousand-Year Elixir ("Untap target
@@ -70,7 +70,8 @@ export const atomPolarity = (e) => {
     // belongs on `pump`, below, where the corpus actually puts it.
     case 'fixedTargets':
       // EDHREC cluster 245 — tapping (and stunning) them is aimed at an opponent's.
-      return e.action==='grantKeywords'?(e.keywords.includes('cantBlock')?POLARITY.HARM:POLARITY.GIFT):e.action==='tap'?POLARITY.HARM:POLARITY.UNKNOWN;
+      // EDHREC cluster 563 — detaining them is aimed at an opponent's.
+      return e.action==='grantKeywords'?(e.keywords.includes('cantBlock')?POLARITY.HARM:POLARITY.GIFT):['tap','detain'].includes(e.action)?POLARITY.HARM:POLARITY.UNKNOWN;
     // EDHREC cluster 535 — a creature bound to block, or barred from
     // blocking, the ability's source (Torchling, Kozilek's Pathfinder).
     case 'blockBind':

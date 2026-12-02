@@ -1825,6 +1825,14 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      printing, and a model naming it would be turning
       //   ATTACH_FORTIFICATION  EDHREC cluster 562: Fortify attachments move
       //                      through ACTIVATE_ABILITY with target land validation.
+      //   TIME_TRAVEL        EDHREC cluster 563: Time Travel counter adjustments
+      //                      are resolved by compiled spells/abilities and choices.
+      //   EXILE_UNTIL_NONLAND_SUSPEND  EDHREC cluster 563: The Tenth Doctor's
+      //                      Allons-y! exile-and-suspend is owned by the trigger.
+      //   EXILE_TOP_MV_SUSPEND  EDHREC cluster 563: The Parting of the Ways's
+      //                      Chapter I exile-and-suspend is owned by the Saga.
+      //   DETAIN             EDHREC cluster 563: Detain stamps until the
+      //                      detainer's next turn are emitted by compiled abilities.
       //                      any permanent into a 3/3 with no abilities.
       //   BECOME_TREASURE    added by EDHREC cluster 474 for Vraska, Betrayal's
       //                      Sting's −2: the same permanent stamp, a creature

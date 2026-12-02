@@ -10,6 +10,8 @@ import {riotChoices,riotAnswerCount,printedUnleash,UNLEASH_CHOICES} from './riot
 import {chosenTypeEntryCounterOf} from './counterAnthemShape';
 export {chosenTypeEntryCounterOf} from './counterAnthemShape';
 import {proliferateCandidates} from './proliferate';
+import {timeTravelCandidates, aiTimeTravelDecisions, timeTravelDecisionPlan, expectedTimeTravelRequest, makeSuspendedExileCard} from './timeTravel';
+import {expectedBeholdGateRequest, qualityArticleLabel, beholdCandidateZone} from './behold';
 import {addPlayerCounter,playerCountersOf,playerCounterChoices,spendEnergy,clearPlayerCounters} from './playerCounters';
 import {energyGainedFor} from './energyBonus';
 import {transformPermanent,transformFace,canTransform,flipPermanent,flipFace,transformEmblemOf} from './transform';
@@ -175,6 +177,7 @@ import { hasDiscardEntry, discardEntryCards, discardEntryAnswer, discardEntryReq
 export { discardEntryShape } from './discardEntry';
 import { cardNameChoicesForCard, normalizeCardName } from './cardNames';
 import { goadStamp } from './goad';
+import { detainStamp } from './detain';
 import {nextEffectTimestamp} from './effectTimestamps';
 import {entersPrepared,isPrepareCard} from './prepare';
 import { becomeMonarch } from './monarch';
@@ -799,6 +802,8 @@ const freshOnEntry = (card) => {
   ['attacksThisTurn', 'attackedSeatsThisTurn', 'attackedPlayersThisTurn', 'discoveredTurn', 'nthResolutions', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'mustAttackSeat', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
     // EDHREC cluster 110 — a grant that lasts until its controller's next turn ends with the zone change too (CR 400.7).
     'nextTurnGrants',
+    // EDHREC cluster 563 — detain lasts until the detainer's next turn on this battlefield object.
+    'detains',
     // EDHREC cluster 476 — and a block lock tied to a source (There and Back Again).
     'cantBlockWhile',
     // EDHREC cluster 380 — a new object is not prepared (engine/prepare.js).
@@ -940,7 +945,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'castFromZone', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','leavesToExile','sacrificeReturn','departureReturn','ringBearer',
+    'wasCast', 'castFromZone', 'riotHaste', 'goads', 'detains', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','leavesToExile','sacrificeReturn','departureReturn','ringBearer',
     // EDHREC cluster 149 — facts about ONE visit: the life Soulgorger Orgg's
     // entry took, and a combat this creature assigns no damage in.
     'entryLifeLost', 'noCombatDamage',
@@ -955,6 +960,8 @@ const freshOnEntry = (card) => {
     'isKicked', 'kickedWith', 'kickCount',
     // EDHREC cluster 238 — and so is collected evidence.
     'evidenceCollected',
+    // EDHREC cluster 563 — and behold cast stamps.
+    'beheld', 'beheldSubtype',
     // EDHREC cluster 557 — and the optional waterbend paid (Katara, Seeking
     // Revenge), and the mana its cast spent (Toph, Greatest Earthbender).
     'additionalCostPaid', 'entryManaSpent',
@@ -3144,7 +3151,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (imprintHandKey(c) !== departingImprint) return c;
             const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; delete stripped.imprintedTypes; return stripped;
           });
-          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};if(!foundCard.faceDownFront)delete foundCard.faceDown;delete foundCard.hideawayOf;delete foundCard.hiddenBy;delete foundCard.exileReturnId;delete foundCard.exiledBy;delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
+          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};if(!foundCard.faceDownFront)delete foundCard.faceDown;delete foundCard.hideawayOf;delete foundCard.hiddenBy;delete foundCard.exileReturnId;delete foundCard.exiledBy;delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.gainedSuspend;delete foundCard.counters;}
           if (foundZone?.endsWith('Graveyard')) foundCard=leaveGraveyard(foundCard);
           // EDHREC cluster 133 — read the stack card's exile mark before the filing strips it.
           const stackCastExile = (foundZone === 'stack' || foundZone === 'resolving') && !foundCard.isCopy ? foundCard.castExile : undefined;
@@ -5533,6 +5540,82 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 563 — time travel (CR 701.54): sequential choice per object.
+        case 'TIME_TRAVEL': {
+          const who = asSeat(mut.controller || controller, 'ai');
+          const name = mut.sourceName || 'Time Travel';
+          const candidates = timeTravelCandidates(updated, who);
+          if (!candidates.length) {
+            logs.push(`[Time Travel] "${name}": ${labelFor(who)} has no suspended cards or permanents with time counters.`);
+            break;
+          }
+          if (seatIsAi(updated, who) || updated.pendingCardPick) {
+            const decisions = aiTimeTravelDecisions(updated, who);
+            const plan = timeTravelDecisionPlan(updated, who, decisions, name);
+            if (plan.mutations.length) {
+              updated = applyMutations({ ...updated, logHistory: logs.splice(0) }, plan.mutations, who,
+                { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true });
+              logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+            }
+            logs.push(plan.summary);
+            break;
+          }
+          const candidateIds = candidates.map(c => c.instanceId);
+          updated.pendingResolutionChoice = expectedTimeTravelRequest(updated, {
+            controller: who,
+            index: generateInstanceId('timeTravel'),
+            sourceName: name,
+            candidateIds,
+            remainingIds: candidateIds,
+            decisions: [],
+            continuations: [],
+            previousStack: state.stack || []
+          });
+          logs.push(`[Time Travel] "${name}": ${labelFor(who)} chooses how to adjust time counters.`);
+          break;
+        }
+
+        case 'EXILE_UNTIL_NONLAND_SUSPEND': {
+          const who = asSeat(mut.controller || controller, 'ai');
+          const libKey = zoneKey(who, 'Library'), exKey = zoneKey(who, 'Exile');
+          const lib = updated[libKey] || [];
+          const hitIndex = lib.findIndex(c => !/\bland\b/i.test(String(c.typeLine || '')));
+          const taken = hitIndex >= 0 ? lib.slice(0, hitIndex + 1) : [...lib];
+          if (!taken.length) {
+            logs.push(`"${mut.sourceName || 'Effect'}": ${labelFor(who)}'s library is empty — nothing is exiled.`);
+            break;
+          }
+          updated[libKey] = lib.slice(taken.length);
+          const exiled = taken.map((c, i) => i === hitIndex ? makeSuspendedExileCard(c, mut.count, generateInstanceId) : c);
+          updated[exKey] = [...(updated[exKey] || []), ...exiled];
+          if (hitIndex >= 0) {
+            logs.push(`"${mut.sourceName || 'Effect'}": ${labelFor(who)} exiles ${taken.length} card(s) and suspends "${exiled[hitIndex].name}" with ${mut.count} time counters.`);
+          } else {
+            logs.push(`"${mut.sourceName || 'Effect'}": ${labelFor(who)} exiles ${taken.length} land card(s) — no nonland card found.`);
+          }
+          exiledFromZones.push(who);
+          break;
+        }
+
+        case 'EXILE_TOP_MV_SUSPEND': {
+          const who = asSeat(mut.controller || controller, 'ai');
+          const libKey = zoneKey(who, 'Library'), exKey = zoneKey(who, 'Exile');
+          const lib = updated[libKey] || [];
+          const taken = lib.slice(0, Math.max(0, Number(mut.count) || 0));
+          if (!taken.length) {
+            logs.push(`"${mut.sourceName || 'Effect'}": ${labelFor(who)}'s library is empty — nothing is exiled.`);
+            break;
+          }
+          updated[libKey] = lib.slice(taken.length);
+          const exiled = taken.map(c => !/\bland\b/i.test(String(c.typeLine || ''))
+            ? makeSuspendedExileCard(c, spellManaValue({ ...c, xValue: 0 }), generateInstanceId) : c);
+          updated[exKey] = [...(updated[exKey] || []), ...exiled];
+          const suspendedNames = exiled.filter(c => (normalizeCounters(c).time || 0) > 0).map(c => `"${c.name}" (${normalizeCounters(c).time})`);
+          logs.push(`"${mut.sourceName || 'Effect'}": ${labelFor(who)} exiles top ${taken.length} card(s)${suspendedNames.length ? `, suspending ${suspendedNames.join(', ')}` : ''}.`);
+          exiledFromZones.push(who);
+          break;
+        }
+
         // 0.8.3 S15 — the clone's answer (the player's pick, or Cancel).
         case 'ENTER_AS_COPY': {
           if(mut.entryTransaction){
@@ -7556,6 +7639,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (!ids.has(c.instanceId) || c.phasedOut || !/\bcreature\b/i.test(c.typeLine || '')) return c;
             logs.push(`[Goad] "${c.name}" is goaded by ${labelFor(goader)} until that player's next turn.`);
             return { ...c, goads: [...(c.goads || []).filter(g => g.controller !== goader), stamp] };
+          });
+          break;
+        }
+        // EDHREC cluster 563 — detain (CR 701.29): until detainer's next turn.
+        case 'DETAIN': {
+          const ids = new Set(mut.cardIds || (mut.cardId ? [mut.cardId] : []));
+          const detainer = asSeat(mut.controller || controller, 'ai');
+          const stamp = detainStamp(updated, detainer, mut.sourceId || mut.sourceName ? { instanceId: mut.sourceId, name: mut.sourceName } : null);
+          for (const key of battlefieldKeys(updated)) updated[key] = (updated[key] || []).map(c => {
+            if (!ids.has(c.instanceId) || c.phasedOut) return c;
+            logs.push(`[Detain] "${c.name}" is detained by ${labelFor(detainer)} until ${labelFor(detainer)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+            return { ...c, detains: [...(c.detains || []).filter(d => d.controller !== detainer), stamp] };
           });
           break;
         }
@@ -10031,5 +10126,45 @@ registerResumer('phaseOutProliferated', (request, ctx) => ({decide:()=>[], settl
   const next = ids.length > 0
     ? applyMutations(state,[{type:'PHASE_OUT',cardIds:ids,sourceName:request.sourceCardName}],who,deferred)
     : {...state, logHistory:[...state.logHistory, `"${request.sourceCardName}": ${labelFor(who)} phases nothing out.`]};
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 563 — time travel (CR 701.54): one object choice at a time,
+// then apply all time-counter changes for this step and resume continuations.
+registerResumer('timeTravel', (request, ctx) => ({decide:()=>2, settle:(state, answers)=>{
+  const answer = answers.at(-1)?.answer, data = request.payload;
+  const expected = expectedTimeTravelRequest(state, data);
+  if (!expected || ![0, 1, 2].includes(answer)) return expected ? {...state, pendingResolutionChoice:expected} : state;
+  const delta = answer === 0 ? 1 : answer === 1 ? -1 : 0;
+  const nextDecisions = [...data.decisions, { cardId: data.remainingIds[0], delta }];
+  const nextRemaining = data.remainingIds.slice(1);
+  if (nextRemaining.length > 0) {
+    const nextReq = expectedTimeTravelRequest(state, { ...data, remainingIds: nextRemaining, decisions: nextDecisions });
+    if (nextReq) return { ...state, pendingResolutionChoice: nextReq };
+  }
+  const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
+  const plan = timeTravelDecisionPlan(state, data.controller, nextDecisions, data.sourceName);
+  let next = plan.mutations.length ? applyMutations(state, plan.mutations, data.controller, deferred) : state;
+  next = { ...next, logHistory: [...(next.logHistory || []), plan.summary] };
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 563 — behold gate ("You may behold a <subtype>. If you do, ...").
+registerResumer('beholdGate', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  const expected = expectedBeholdGateRequest(state, data, { statics: computeStatics(state) });
+  const declined = Array.isArray(ids) && ids.length === 0;
+  if (!expected || (!declined && (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0])))) {
+    return expected ? {...state, pendingResolutionChoice: expected} : state;
+  }
+  const cleared = { ...state, pendingResolutionChoice: null };
+  if (declined) {
+    const next = applyMutations({ ...cleared, logHistory: [...(cleared.logHistory || []), `[Ability] "${data.sourceName}": ${labelFor(seat)} declines to behold.`] },
+      [], seat, { ...ctx, resolvingCard: data.resolvingCard || null, deferStateBasedActions: true, forceStackTriggers: true, deferTriggerAnnouncement: true });
+    return finishProliferateChoice(next, request, data, ctx);
+  }
+  const pickedCard = (expected.cards || []).find(c => c.instanceId === ids[0]);
+  const zone = beholdCandidateZone(cleared, seat, ids[0]);
+  const verb = zone === 'hand' ? `reveals "${pickedCard?.name || ids[0]}" from hand` : `chooses "${pickedCard?.name || ids[0]}"`;
+  const next = applyMutations({ ...cleared, logHistory: [...(cleared.logHistory || []), `[Ability] "${data.sourceName}": ${labelFor(seat)} beholds ${qualityArticleLabel(data.quality)} (${verb}).`] },
+    data.thenMutations || [], seat, { ...ctx, resolvingCard: data.resolvingCard || null, deferStateBasedActions: true, forceStackTriggers: true, deferTriggerAnnouncement: true });
   return finishProliferateChoice(next, request, data, ctx);
 }}));

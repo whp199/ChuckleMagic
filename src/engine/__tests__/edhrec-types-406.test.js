@@ -69,10 +69,11 @@ describe('types (EDHREC cluster 406)', () => {
     expect(produces(done, mountain)).toEqual(['C1']);
   });
 
-  // Cluster 405's "return the exiled card" is an imprint's only on a card that imprints.
-  it("reads Champions of the Perfect's leave return as unread, and Ugin's Labyrinth's as the imprint's", () => {
+  // Cluster 405's "return the exiled card" is an imprint's only on a card that imprints;
+  // Cluster 563 serves Champions of the Perfect's behold-exile leave return separately.
+  it("reads Champions of the Perfect's leave return as linked cast exile (not imprint), and Ugin's Labyrinth's as the imprint's", () => {
     const leave = compileAbilities(card('Champions of the Perfect', 'ai')).find(a => /leaves the battlefield/.test(a.trigger || ''));
-    expect(leave.effects.map(e => e.kind)).toEqual(['unparsed']);
+    expect(leave.effects.map(e => e.kind)).toEqual(['returnLinkedCastExile']);
     expect(compileAbilities(card("Ugin's Labyrinth", 'ai')).some(a => a.effects?.[0]?.kind === 'returnImprinted')).toBe(true);
   });
 });

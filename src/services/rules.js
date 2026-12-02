@@ -563,7 +563,7 @@ const REFLECTS_LANDS_ANYWHERE = /add one mana of any type that a land you contro
 // The board-only activation restrictions a mana ability may carry, read with
 // the compiler's own vocabulary and checked by the activation gate's own
 // predicate over a table built from the battlefields the caller passed.
-const STATE_GATES = ['sourceEnteredThisTurn', 'opponentPoisonAtLeast'];
+const STATE_GATES = ['sourceEnteredThisTurn', 'opponentPoisonAtLeast', 'graveyardSubtypeAtLeast'];
 const BOARD_RESTRICTIONS = ['controlsType', 'controlsAnyType', 'controlsCount', 'creaturePowerAtLeast', 'controlsLegendaryCreature',
   'controlsColorCount', 'landsSameNameAtLeast', 'opponentMoreLands'];
 // The compiler and the activation gate are handed in by abilities.js through
@@ -577,7 +577,10 @@ const manaRestrictionHolds = (tail, card, ctx) => {
   // EDHREC cluster 308 — a restriction that reads the game (Mirrex's entry
   // this turn, Glistening Sphere's poison) is open when the statics scan
   // stamped it so; a reader handed no statics refuses it.
-  if (condition && STATE_GATES.includes(condition.kind)) return !!ctx.staticsMap?.get?.(card.instanceId)?.manaGates?.includes(condition.kind);
+  if (condition && STATE_GATES.includes(condition.kind)) {
+    const gate = condition.kind === 'graveyardSubtypeAtLeast' ? `graveyardSubtypeAtLeast:${condition.subtype}` : condition.kind;
+    return !!ctx.staticsMap?.get?.(card.instanceId)?.manaGates?.includes(gate);
+  }
   if (!condition || !BOARD_RESTRICTIONS.includes(condition.kind)) return false;
   const others = (ctx.opponentBattlefields || []).slice(0, 3);
   const seats = ['player', 'ai', 'ai2', 'ai3'].slice(0, Math.max(2, 1 + others.length));
@@ -1003,7 +1006,8 @@ export const getManaProduction = (card, ctx = {}) => {
     // (Everflowing Chalice). Counted off the permanent's own counters, ahead
     // of the permanent-counting form below, which would have counted
     // permanents whose name contains "charge" — zero, silently.
-    const counterMatch = clauseLower.match(/\{([wubrgc])\}\s+for each ([\w+/-]+) counter on (?:this|it)\b/);
+    const counterMatch = clauseLower.match(/\{([wubrgc])\}\s+for each ([\w+/-]+) counter on (?:this|it)\b/) ||
+      clauseLower.match(/^an amount of \{([wubrgc])\} equal to the number of ([\w+/-]+) counters on (?:this|it)\b/);
     if (counterMatch) {
       const n = normalizeCounters(card)[counterMatch[2]] || 0;
       pushOption({ ...emptyBundle(), [counterMatch[1].toUpperCase()]: n }, cost, restriction);

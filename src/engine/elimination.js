@@ -440,6 +440,20 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
     });
   });
 
+  // EDHREC cluster 563 — detentions by the departed seat end when it leaves the game.
+  seats.forEach(fieldSeat => {
+    const fKey = zoneKey(fieldSeat, 'Battlefield');
+    const field = updated[fKey];
+    if (!Array.isArray(field) || !field.some(c => Array.isArray(c.detains) && c.detains.some(d => d.controller === seat))) return;
+    updated[fKey] = field.map(c => {
+      if (!Array.isArray(c.detains) || !c.detains.some(d => d.controller === seat)) return c;
+      const kept = c.detains.filter(d => d.controller !== seat);
+      const next = { ...c };
+      if (kept.length) next.detains = kept; else delete next.detains;
+      return next;
+    });
+  });
+
   // Clause 2 — every control effect in its favour ends.
   updated=settleLinkedControl(updated,{departedSeat:seat});
   const control = revertControlWhere(updated, (card, side) =>

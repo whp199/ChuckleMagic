@@ -88,6 +88,7 @@ import {combatAssignmentShape} from './combatAssignmentShape';
 import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf} from './namedActivations';
 import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated, seatOfPermanent } from './seats';
+import { activeDetains } from './detain';
 import { PLAYER_HEXPROOF_STATIC_RE, PLAYER_SHROUD_STATIC_RE, LIFE_LOCK_STATIC_RE, OPPONENTS_PROTECTION_STATIC_RE } from './playerProtection';
 import { counterLockLine } from './counterLocks';
 import { manaRetentionOf } from './manaRetention';
@@ -2848,6 +2849,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       const need = poison ? ({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 })[poison[1].toLowerCase()] ?? Number(poison[1]) : null;
       if (Number.isFinite(need) && opponentsOf(state, side).some(seat => (playerCountersOf(state, seat).poison || 0) >= need))
         (ensure(c.instanceId).manaGates ||= []).push('opponentPoisonAtLeast');
+      const gySub = text.match(/activate only if there is an? ([A-Z][a-z-]+) card in your graveyard/i);
+      if (gySub && (state?.[zoneKey(side, 'Graveyard')] || []).some(g => new RegExp(`\\b${gySub[1]}\\b`, 'i').test(g.typeLine || '') || /(?:^|\n)changeling\b/i.test(g.rulesText || '')))
+        (ensure(c.instanceId).manaGates ||= []).push(`graveyardSubtypeAtLeast:${gySub[1]}`);
     });
 
     // ---- 0.8.5 S19 — mana multipliers and land echoes on this side ----
@@ -3777,6 +3781,18 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if(mv%2===0)ensure(c.instanceId).evenBlockLockBy=source.name;
       }
     }
+  }
+  // EDHREC cluster 563 — detain (CR 701.29): until detaining player's next turn,
+  // detained permanent can't attack or block and ALL its activated abilities
+  // (mana and loyalty included) can't be activated.
+  for(const side of seatsOf(state))for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
+    const detains=activeDetains(state,c);
+    if(!detains.length)continue;
+    const rec=ensure(c.instanceId),by=detains[0].sourceName||'Detained';
+    rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||by;
+    rec.cantBlock=true;rec.detained=true;
+    rec.activationProhibitedBy=[...(rec.activationProhibitedBy||[]),{instanceId:detains[0].sourceId||detains[0].controller,
+      name:by,controller:detains[0].controller,scope:'all',text:"Detained permanent's activated abilities can't be activated."}];
   }
   // Myriad is not redundant: each surviving grant adds its own trigger.
   for (const rec of out.values()) if (rec.grantedKeywords.includes('myriad')) {

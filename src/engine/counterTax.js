@@ -54,7 +54,7 @@ export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, po
   // Spell Stutter's "{2} plus an additional {1} for each Faerie you control".
   const typed = subtype => (state[zoneKey(controller, 'Battlefield')] || []).filter(c => !c.phasedOut &&
     (new RegExp(`\\b${subtype}\\b`, 'i').test(c.typeLine || '') || /(?:^|\n)changeling\b/i.test(c.rulesText || ''))).length;
-  const base = tax.altTax && typed(tax.altTax.subtype) > 0 ? tax.altTax.manaCost : tax.manaCost;
+  const base = tax.altTax && (tax.altTax.beheld ? !!card?.beheld : typed(tax.altTax.subtype) > 0) ? tax.altTax.manaCost : tax.manaCost;
   const extra = tax.perSubtype ? typed(tax.perSubtype) : 0;
   const manaCost = extra ? formatManaCost(addCosts(parseManaCost(base), parseManaCost(`{${extra}}`))) : base;
   tax = { ...tax, manaCost };

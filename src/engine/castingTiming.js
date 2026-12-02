@@ -7,6 +7,7 @@ import { zoneKey, liveSeats, opponentsOf } from './seats';
 import {FRENZY_TIMING,BEFORE_BLOCKERS_CAST_TIMING,COMBAT_CAST_TIMING,BEFORE_COMBAT_DAMAGE_TIMING,OPPONENT_LOST_LIFE_CAST,DECLARE_BLOCKERS_CAST_TIMING,DECLARE_ATTACKERS_CAST_TIMING} from './frenzyShape';
 import {normalizeStep,isCombatStep,turnOrdinal} from './phases';
 import {printedFlashCost} from './flashCost';
+import { printedFlashBehold, beholdCandidates } from './behold';
 import {resolutionCastAllowed} from './resolutionCastPermission';
 import { cardColors } from './colors';
 import { sneakWindowOpen } from './sneak';
@@ -180,7 +181,7 @@ export const hasInstantTimingPermission = (card, state, side) => {
 // EDHREC cluster 562 — and a cast by offering (CR 702.48a: "as though it had flash").
 export const canCastAtInstantSpeed=(card,state,side)=>hasInstantTimingPermission(card,state,side)||(!!card?.sneaked&&sneakWindowOpen(state,side))||
  (!!card?.offered&&offeringAvailable(card,state,side))||
- !!printedFlashCost(card)&&!/\bland\b/i.test(card?.typeLine||'');
+ (!!printedFlashCost(card)||!!(printedFlashBehold(card)&&beholdCandidates(state,side,printedFlashBehold(card),{excludeCardId:card?.instanceId,statics:state?computeStatics(state):null}).all.length))&&!/\bland\b/i.test(card?.typeLine||'');
 
 // Choose the ordinary cost whenever a separate timing permission suffices.
 // A cast offered during resolution supplies its own timing permission.
@@ -189,4 +190,11 @@ export const requiredFlashCost=(card,state,side)=>{
  if(!extra||!state?.currentPhase||hasInstantTimingPermission(card,state,side)||resolutionCastAllowed(state,card,side))return null;
  const sorceryWindow=state.activePlayer===side&&['main1','main2'].includes(normalizeStep(state.currentPhase))&&!(state.stack||[]).length;
  return sorceryWindow?null:extra;
+};
+
+export const requiredFlashBehold=(card,state,side)=>{
+ const flash=printedFlashBehold(card);
+ if(!flash||!state?.currentPhase||hasInstantTimingPermission(card,state,side)||resolutionCastAllowed(state,card,side))return null;
+ const sorceryWindow=state.activePlayer===side&&['main1','main2'].includes(normalizeStep(state.currentPhase))&&!(state.stack||[]).length;
+ return sorceryWindow?null:flash;
 };

@@ -45,6 +45,7 @@ import { resolveAttachMove, attachMoveShape } from './attachMoves';
 import { resolveFindCast } from './freeCastResolution';
 import {counterGrowthAbility} from './counterGrowthShape';
 import {resolveCounterGrowth} from './counterGrowthResolution';
+import { soleBeholdGate, beholdGateRequest, aiBeholdGatePick, qualityArticleLabel, beholdCandidateZone, beholdCandidates } from './behold';
 import {resolveGraveyardPile} from './graveyardPileResolution';
 import { protectionColorOptions } from './protectionColor';
 import { cardColors } from './colors';
@@ -2457,7 +2458,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, line] }, [...pre, ...per, ...tokens, ...after], controller, { ...ctx, resolvingCard: resolving }) };
     } }
-  if (card.isTrigger && card.ability?.nthResolution?.length) {
+  if ((card.isTrigger || card.isAbility) && card.ability?.nthResolution?.length) {
     const { ordinal, mutation } = nthResolutionStamp(state, item);
     const chosenItem = { ...item, card: { ...card, ability: nthResolutionAbility(card.ability, ordinal),
       ...(card.originalCard ? { originalCard: { ...card.originalCard, nthOrdinal: ordinal } } : {}) } };
@@ -2492,6 +2493,65 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isAbility&&commanderHandShape(card.ability))return resolveCommanderToHand(state,item);
   if(card.isTrigger&&upkeepSacrificeShape(card.ability))return resolveUpkeepSacrifice(state,item,ctx);
   if(card.isTrigger&&graveyardArrivalEffect(card.ability))return resolveGraveyardTrigger(state,item,ctx);
+  // EDHREC cluster 563 — behold gate ("You may behold a Dragon. If you do, ...")
+  {
+    const beholdGate = soleBeholdGate(card.ability) || (!card.isAbility && !card.isTrigger && soleBeholdGate(compiledSpellEffects(card)[0]));
+    if (beholdGate) {
+      const source = card.originalCard || card;
+      const statics = computeStatics(state);
+      const resolvingCard = isRealCard && !card.isAbility && !card.isTrigger ? card : null;
+      const excludeCardId = !card.isAbility && !card.isTrigger ? source.instanceId : null;
+      const cands = beholdCandidates(state, controller, beholdGate.quality, { excludeCardId, statics }).all;
+      if (!cands.length) {
+        return {
+          handled: true,
+          state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, `[Ability] "${source.name}": no ${qualityArticleLabel(beholdGate.quality)} to behold.`] },
+            [], controller, { ...ctx, resolvingCard })
+        };
+      }
+      const thenMutations = toMutations({ effects: beholdGate.then }, { controller, sourceCard: source, state });
+      if (seatIsHuman(state, controller)) {
+        const popped = popStack(state);
+        const req = beholdGateRequest(popped, {
+          controller,
+          sourceId: source.instanceId ?? null,
+          sourceEnteredAt: source.enteredAt ?? null,
+          abilityId: card.ability?.id ?? null,
+          sourceName: source.name,
+          quality: beholdGate.quality,
+          thenMutations,
+          effectText: beholdGate.effectText,
+          excludeCardId,
+          resolvingCard,
+          continuations: [],
+          previousStack: popped.stack || [],
+        }, { statics });
+        return {
+          handled: true,
+          state: {
+            ...popped,
+            pendingResolutionChoice: req,
+            logHistory: [...popped.logHistory, `[Ability] "${source.name}": choose ${qualityArticleLabel(beholdGate.quality)} to behold (or decline).`],
+          },
+        };
+      }
+      const pick = aiBeholdGatePick(state, controller, beholdGate.quality, { excludeCardId, statics });
+      if (!pick) {
+        return {
+          handled: true,
+          state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, `[Ability] "${source.name}": ${labelFor(controller)} declines to behold.`] },
+            [], controller, { ...ctx, resolvingCard })
+        };
+      }
+      const zone = beholdCandidateZone(state, controller, pick.instanceId);
+      const verb = zone === 'hand' ? `reveals "${pick.name}" from hand` : `chooses "${pick.name}"`;
+      return {
+        handled: true,
+        state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory, `[Ability] "${source.name}": ${labelFor(controller)} beholds ${qualityArticleLabel(beholdGate.quality)} (${verb}).`] },
+          thenMutations, controller, { ...ctx, resolvingCard })
+      };
+    }
+  }
   // EDHREC cluster 127 — a card's own "put into a graveyard from anywhere"
   // shuffle (Kozilek, Vigor), and Dauthi Voidwalker's void-counter play.
   if(card.isTrigger&&card.ability?.selfGraveyardArrival)return resolveSelfArrival(state,item,ctx);
@@ -3804,6 +3864,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // EDHREC cluster 454 — and kept tapped through the next untap step (Tamiyo's −2).
       : fixedTargets.action==='tap' ? ids.flatMap(cardId=>[{type:'TAP_UNTAP_CARD',cardId,tapped:true,...(fixedTargets.skipNextUntap?{skipNextUntap:true}:{})},
         ...(fixedTargets.stun?[{type:'ADD_COUNTER',cardId,amount:fixedTargets.stun,counterType:'stun'}]:[])])
+      // EDHREC cluster 563 — detain up to two targets (Azorius Justiciar, Archon of the Triumvirate, Lyev Decree).
+      : fixedTargets.action==='detain' ? [{type:'DETAIN',cardIds:ids,controller,sourceId:(card.originalCard||card).instanceId,sourceName:(card.originalCard||card).name}]
       // EDHREC cluster 331 — Deepglow Skate: each kind of counter on each target, doubled.
       : fixedTargets.action==='doubleCounters' ? ids.flatMap(cardId=>Object.entries(normalizeCounters(findPermanent(state,cardId)?.card||{}))
         .filter(([,n])=>n>0).map(([counterType,n])=>({type:'ADD_COUNTER',cardId,counterType,amount:n})))

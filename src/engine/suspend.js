@@ -10,7 +10,7 @@ export const suspendCost = card => {
  const match=entries.length===1&&SUSPEND_LINE.exec(entries[0]);
  return match&&Number.isSafeInteger(Number(match[1]))?{count:Number(match[1]),manaCost:match[2].trim()}:null;
 };
-export const hasSuspend = card => /(?:^|\n)suspend\b/i.test(card?.rulesText||'')||card?.keywords?.some(k=>String(k).toLowerCase()==='suspend');
+export const hasSuspend = card => /(?:^|\n)suspend\b/i.test(card?.rulesText||'')||card?.keywords?.some(k=>String(k).toLowerCase()==='suspend')||!!card?.gainedSuspend;
 export const suspended = card => hasSuspend(card)&&(normalizeCounters(card).time||0)>0;
 export const SUSPEND_GRAVEYARD_LINE=/^Whenever a card is put into an opponent's graveyard from anywhere, if this card is suspended, you may remove a time counter from this card\.?$/i;
 export const suspendGraveyardObserver=card=>String(card?.rulesText||'').split('\n').some(line=>SUSPEND_GRAVEYARD_LINE.test(line.trim()));
