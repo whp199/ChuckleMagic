@@ -152,6 +152,10 @@ const additionalCastPlans = (card, state) => {
     const pick = bestEmergeSacrifice(card, state, 'ai', { smallerOnly: true });
     return pick ? [{ selection: { sacrificeIds: [pick.instanceId] }, score: 0 }] : [];
   }
+  if (card?.offered) {
+    const pick = bestOfferingSacrifice(card, state, 'ai');
+    return pick ? [{ selection: { sacrificeIds: [pick.instanceId] }, score: 0 }] : [];
+  }
   // EDHREC cluster 552 — and a web-slung one its returned creature, a
   // beamed-up one too (engine/beamMeUp.js), named in printed order beside a
   // sacrifice the card asks for itself (Deadly Dispute under Scotty): that
@@ -290,6 +294,9 @@ import { giftOf, giftRecipients, isPermanentGiftCard } from '../engine/gift';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
 import { cleaveCostOf, cleaveCard } from '../engine/cleave';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice } from '../engine/emerge';
+import { offeringAvailable, bestOfferingSacrifice } from '../engine/offering';
+import { aiTransfigureWorth } from '../engine/transfigure';
+import { bestAuraSwapCard } from '../engine/auraSwap';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { sneakCostOf, sneakAvailable, sneakWindowOpen, bestSneakReturn } from '../engine/sneak';
@@ -366,7 +373,7 @@ export const survivorWipeWorth = (state, atom, seat = 'ai') => {
     }
   return { mine, theirs };
 };
-const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}), ...(card?.surged ? { surged: true } : {}), ...(card?.spectacled ? { spectacled: true } : {}), ...(card?.awakened ? { awakened: true } : {}), ...(card?.mutating ? { mutated: true } : {}), ...(card?.castConverted === true ? { castConverted: true } : {}), ...(card?.cleaved === true ? { cleaved: true } : {}), ...(card?.teamworked ? { teamwork: true } : {}), ...(card?.webSlung ? { webSlinging: true } : {}) });
+const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.offered ? { offered: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}), ...(card?.surged ? { surged: true } : {}), ...(card?.spectacled ? { spectacled: true } : {}), ...(card?.awakened ? { awakened: true } : {}), ...(card?.mutating ? { mutated: true } : {}), ...(card?.castConverted === true ? { castConverted: true } : {}), ...(card?.cleaved === true ? { cleaved: true } : {}), ...(card?.teamworked ? { teamwork: true } : {}), ...(card?.webSlung ? { webSlinging: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -816,6 +823,9 @@ const abilityValue = (ability,state,source) => {
   if(ability.effects?.length===1&&['massCharacteristics','targetAnimation'].includes(ability.effects[0].kind))return state?.activePlayer==='ai'&&['main1','beginCombat'].includes(normalizeStep(state.currentPhase))?4:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='attackRequirement')return state?.activePlayer!=='ai'&&['main1','beginCombat'].includes(normalizeStep(state?.currentPhase))?1:0;
   if (ability.keyword === 'equip') return 3;
+  if (ability.keyword === 'fortify') return source?.attachedTo ? 0 : 3;
+  if (ability.keyword === 'auraSwap') return bestAuraSwapCard(state, source, 'ai') ? 3 : 0;
+  if (ability.keyword === 'transfigure') return aiTransfigureWorth(state, source, 'ai') ? 3 : 0;
   // EDHREC cluster 219 — reconfigure: attach a creature Equipment to another
   // creature before combat when it is not attached; the practice seat never
   // unattaches.
@@ -1599,6 +1609,14 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
         if (mtmteAvailable(entry.card) && (gameState.aiHand || []).some(c => c.instanceId === entry.card.instanceId)) {
           const converted = convertedFaceOf(entry.card);
           extra.push({ card: converted, cost: effectiveCost(converted, parseManaCost(mtmteCostOf(entry.card)), gameState, 'ai') });
+        }
+        // EDHREC cluster 562 — offering: cast sacrificing a matching permanent to reduce cost.
+        if (offeringAvailable(entry.card, gameState, 'ai')) {
+          const sac = bestOfferingSacrifice(entry.card, gameState, 'ai', entry.cost);
+          if (sac) {
+            const offered = { ...entry.card, offered: true };
+            extra.push({ card: offered, cost: effectiveCost(offered, entry.cost, gameState, 'ai', { sacrificeIds: [sac.instanceId] }) });
+          }
         }
         return [entry, ...extra];
       })
@@ -2664,14 +2682,18 @@ const responseCastChoices = (state, card) => {
     const slung = responseCastChoices(state, { ...card, webSlung: true });
     if (slung) return { ...slung, webSlinging: true };
   }
-  if (!additionalCastCostOptions(card, state, 'ai').length && !card.teamworked && !card.webSlung) return {};
+  if (!card.offered && offeringAvailable(card, state, 'ai') && bestOfferingSacrifice(card, state, 'ai')) {
+    const offered = responseCastChoices(state, { ...card, offered: true });
+    if (offered) return { ...offered, offered: true };
+  }
+  if (!additionalCastCostOptions(card, state, 'ai').length && !card.teamworked && !card.webSlung && !card.offered) return {};
   const sources = state.aiBattlefield || [];
   for (const { selection } of additionalCastPlans(card, state)) {
     const additional = validateAdditionalCastPayment(card, state, 'ai', selection);
     if (!additional.ok) continue;
     const extra = additionalCastManaCost(card, state, 'ai', selection.additionalCostChoices, selection);
     const printed = parseManaCost(card.castPermission?.free ? '' : card.webSlung ? webSlingingCostOf(card, state, 'ai') : card.manaCost);
-    const cost = castCostUnderPermission(card, state, 'ai', effectiveCost(card, extra ? addCosts(printed, extra) : printed, state, 'ai'));
+    const cost = castCostUnderPermission(card, state, 'ai', effectiveCost(card, extra ? addCosts(printed, extra) : printed, state, 'ai', selection));
     const payment = solveManaPayment(cost, state.aiManaPool, sources, 0, {
       battlefield: sources, staticsMap: computeStatics(state), allowTokenSelfSac: true, spell: card,
       life: (state.aiLife || 0) - (additional.lifeCost || 0), lifeLocked: isLifeLocked(state, 'ai'),

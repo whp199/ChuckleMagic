@@ -19,6 +19,7 @@ import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from 
 import { mayhemLandPlayable } from '../engine/mayhem';
 import { prototypeOf } from '../engine/prototype';
 import { emergeOf } from '../engine/emerge';
+import { offeringOf, offeringCandidates } from '../engine/offering';
 import { cleaveCostOf, cleavedText } from '../engine/cleave';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
@@ -334,6 +335,10 @@ const additionalCastPrompt = state => {
       if (proto) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": prototype ${proto.cost} — add "prototyped": true to its CAST_SPELL to cast it for ${proto.cost} as a ${proto.power}/${proto.toughness} of that cost's color (it keeps its abilities and types).`);
       // EDHREC cluster 245 — emerge (printed, or Herigast's grant).
       const emerge = emergeOf(card, state, 'ai');
+      // EDHREC cluster 562 — offering (as though it had flash, reducing cost by sacrificed permanent's mana cost).
+      const offering = offeringOf(card);
+      const offeringSacIds = offering ? offeringCandidates(card, state, 'ai').map(c => c.instanceId) : [];
+      if (offering && offeringSacIds.length) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": ${offering.type} offering — add "offered": true and "sacrificeIds": [one of ${JSON.stringify(offeringSacIds)}] to its CAST_SPELL to cast it as though it had flash by sacrificing that permanent and reducing this spell's mana cost by the sacrificed permanent's mana cost.`);
       // EDHREC cluster 248 — cleave.
       if (cleaveCostOf(card)) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": cleave ${cleaveCostOf(card)} — add "cleaved": true to its CAST_SPELL to pay ${cleaveCostOf(card)} instead of ${card.manaCost || 'its mana cost'}; it then reads: ${cleavedText(card.rulesText).split('\n').filter(l => !/^cleave\b/i.test(l)).join(' ')}`);
       // EDHREC cluster 246 — prowl and freerunning, named only while available.

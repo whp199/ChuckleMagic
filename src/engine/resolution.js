@@ -1,4 +1,6 @@
 import { sylvanLibraryShape } from './sylvanLibraryShape';
+import { resolveRipple } from './ripple';
+import { resolveAuraSwap } from './auraSwap';
 import { eventFactsOf, eventAmountOf, readsEventAmount } from './eventAmount';
 import {counterStorageShape} from './counterStorageShape';
 import {resolveCounterStorage} from './counterStorageResolution';
@@ -34,7 +36,7 @@ import {powerTriggerShape} from './powerTriggerShape';
 import {resolvePowerTrigger} from './powerTriggerResolution';
 import {counterChoiceShape} from './counterChoiceShape';
 import {resolveCounterChoice} from './counterChoiceResolution';
-import {selfTapDamage,selfTapAbility,selfManaTapAbility,observedTapType,manaTapWatcher,emblemTapType,attachedTapType} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapAbility,observedTapType,manaTapWatcher,emblemTapType,attachedTapType,attachedManaTapType} from './tappedTriggerShape';
 import {drawAfterShape} from './drawAfterShape';
 import {resolveDrawAfter} from './drawAfterResolution';
 import {resolveDrawThenPut} from './drawThenPut';
@@ -2539,11 +2541,32 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 433 — and "that land" / "that artifact": the tapped permanent, while it is the same object.
   // EDHREC cluster 543 — and an emblem's watcher of its controller's artifacts (Tezzeret, Betrayer of Flesh).
   // EDHREC cluster 558 — and an Aura's watcher of what it enchants (Relic Putrescence).
-  if(card.isTrigger&&item.tappedName&&(observedTapType(card.ability)||manaTapWatcher(card.ability)||emblemTapType(card.ability)||attachedTapType(card.ability))){
+  if(card.isTrigger&&item.tappedName&&(observedTapType(card.ability)||manaTapWatcher(card.ability)||emblemTapType(card.ability)||attachedTapType(card.ability)||attachedManaTapType(card.ability))){
     const tapped=item.tappedSubjectId?findPermanent(state,item.tappedSubjectId)?.card:null;
     const subject=tapped&&(tapped.enteredAt??null)===(item.tappedSubjectEnteredAt??null)?tapped:null;
+    const spec=triggerTargetSpec(card.ability,card.originalCard);
+    let targetId=item.targetCardIds?.[0]||item.targetCardId||null;
+    if(spec){
+      const legal=legalTargetsForSpec(state,spec,card.originalCard||card,controller);
+      if(targetId&&!legal.some(c=>c.instanceId===targetId))return {handled:true,state:applyMutations({...popStack(state),logHistory:[...(state.logHistory||[]),`[Fizzle] "${card.originalCard?.name||card.name}": its chosen target is no longer legal.`]},[],controller,{...ctx,resolvingCard:null})};
+      if(!targetId){
+        if(!legal.length)return {handled:true,state:applyMutations({...popStack(state),logHistory:[...(state.logHistory||[]),`[Trigger] "${card.originalCard?.name||card.name}": no legal target remains.`]},[],controller,{...ctx,resolvingCard:null})};
+        if(seatIsHuman(state,controller)&&!ctx.skipTargeting)return {handled:false};
+        const manaWords=(item.manaProducedColors||[]).map(c=>({W:'white',U:'blue',B:'black',R:'red',G:'green'})[c]).filter(Boolean);
+        const statics=computeStatics(state);
+        const preferred=[...legal].sort((a,b)=>{
+          const aShare=manaWords.some(w=>cardColors(a,statics).has(w))?1:0;
+          const bShare=manaWords.some(w=>cardColors(b,statics).has(w))?1:0;
+          if(bShare!==aShare)return bShare-aShare;
+          const aOwn=seatOfPermanent(state,a.instanceId)===controller?1:0;
+          const bOwn=seatOfPermanent(state,b.instanceId)===controller?1:0;
+          return bOwn-aOwn;
+        })[0];
+        targetId=preferred?.instanceId||null;
+      }
+    }
     return {handled:true,state:applyMutations(popStack(state),
-    toMutations(card.ability,{state,controller,sourceCard:card.originalCard,...(item.tappedSubjectController?{subjectController:item.tappedSubjectController}:{}),...(subject?{subject}:{})}),controller,{...ctx,resolvingCard:null})};}
+    toMutations(card.ability,{state,controller,sourceCard:card.originalCard,targetId,...(item.tappedSubjectController?{subjectController:item.tappedSubjectController}:{}),...(subject?{subject}:{}),...(item.manaProducedColors?.length?{manaProducedColors:item.manaProducedColors}:{})}),controller,{...ctx,resolvingCard:null})};}
   if (card.isTrigger && sharedSacrificeShape(card.ability)) return resolveSharedSacrifice(state, item, ctx);
   if (card.isTrigger && sylvanLibraryShape(card.ability)) return resolveDrawReturn(state, item, ctx);
   if((card.isAbility||card.isTrigger)&&drawAfterShape(card.ability))return resolveDrawAfter(state,item,ctx);
@@ -3997,6 +4020,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (!request || seatIsHuman(next, controller)) return { handled: true, state: next };
     return { handled: true, state: resolveAutomaticCastChoice(next, ctx) };
   }
+  if (card.isTrigger && card.ripple) {
+    const res = resolveRipple(state, item, ctx);
+    const request = res.state?.pendingResolutionCast;
+    return request && seatIsAi(res.state, controller)
+      ? { handled: true, state: resolveAutomaticCastChoice(res.state, ctx) }
+      : res;
+  }
+  if (card.isAbility && card.ability?.keyword === 'auraSwap') return resolveAuraSwap(state, item, ctx);
   // EDHREC cluster 531 — the free casts off a search (engine/freeCastResolution.js):
   // the card found is cast while this trigger resolves, through the same window.
   // EDHREC cluster 540 — and the search of an activated ability (Sunforger).
@@ -6483,7 +6514,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           requests: [{
             type: 'cardPick', zone: handKey,
             filterTypes: ['land'],
-            count: 1, min: 0,
+            count: plShape?.count || 1, min: 0,
             action: plRepeat ? 'putLandRepeat' : 'putToBattlefield',
             tapped: !!tapped,
             preMutations: pre,
@@ -6502,6 +6533,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         { ...cur, logHistory: [...cur.logHistory, `[Resolve] "${sourceCard.name}": ${label} resolves the put-land effect.`] },
         pre, controller, { ...ctx, resolvingCard: card });
       let guard = 0;
+      const maxPuts = plRepeat ? 30 : (plShape?.count || 1);
       for (;;) {
         const handNow = (cur[handKey] || []).filter(isLand);
         if (handNow.length === 0) {
@@ -6523,7 +6555,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         cur = applyMutations(
           { ...cur, logHistory: [...cur.logHistory, `${label} puts "${pick.name}" onto the battlefield${tapped ? ' tapped' : ''}${plRepeat ? ' and draws a card' : ''}.`] },
           muts, controller, { ...ctx });
-        if (!plRepeat || ++guard > 30) break;
+        if (++guard >= maxPuts) break;
       }
       if (after.length) cur = applyMutations(cur, after, controller, { ...ctx });
       return { handled: true, state: cur };
@@ -8900,7 +8932,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       targetIds: item.targetCardIds || null,
       ...(isSeatId(item.targetCardId) && card.ability?.hauntedDies ? { chosenSeat: item.targetCardId } : {}),
       subject: trigger.subject, ...trigger.payload, attachmentMemory: trigger.attachmentMemory,
-      sourceLastKnown: trigger.sourceLastKnown, subjectLastKnown: trigger.subjectLastKnown, state
+      sourceLastKnown: trigger.sourceLastKnown, subjectLastKnown: trigger.subjectLastKnown,
+      manaProducedColors: item.manaProducedColors || [], state
     });
     // A recorded life-loss recipient can leave before its mill trigger
     // resolves. Completing that known no-op must not invoke the enactor.

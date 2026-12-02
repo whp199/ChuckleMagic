@@ -24,6 +24,7 @@ import {effectiveTypeLine} from './replacements';
 import {equipHostAllowed} from './equipFilter';
 import {activationRestrictionError} from './namedActivations';
 import {stampReconfigured,restoreReconfigured} from './reconfigure';
+import {detachFortification,fortifyUnattachReason} from './fortify';
 
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
@@ -182,20 +183,27 @@ export const sweepOrphanedEquipment = (state) => {
   seatsOf(state).forEach(side => {
     const fKey = zoneKey(side, 'Battlefield');
     const detaching = (updated[fKey] || []).filter(c => !c.phasedOut)
-      .map(c => ({ card: c, why: unattachReason(c, hostIds, statics) ||
-        (c.attachedTo && !isAura(c) && /\bequipment\b/i.test(effectiveTypeLine(c,statics)) && !canAttachEquipment(c,hosts.get(c.attachedTo),statics)
-          ? 'it can no longer legally equip that permanent' : null) ||
-        (c.attachedTo && !isAura(c) && hasProtectionFromSource(hosts.get(c.attachedTo), c, statics)
-          ? 'the equipped permanent has protection from it' : null) }))
+      .map(c => {
+        const fortWhy = fortifyUnattachReason(c, hosts.get(c.attachedTo), statics);
+        if (fortWhy) return { card: c, why: fortWhy, isFort: true };
+        const why = unattachReason(c, hostIds, statics) ||
+          (c.attachedTo && !isAura(c) && /\bequipment\b/i.test(effectiveTypeLine(c,statics)) && !canAttachEquipment(c,hosts.get(c.attachedTo),statics)
+            ? 'it can no longer legally equip that permanent' : null) ||
+          (c.attachedTo && !isAura(c) && hasProtectionFromSource(hosts.get(c.attachedTo), c, statics)
+            ? 'the equipped permanent has protection from it' : null);
+        return { card: c, why, isFort: false };
+      })
       .filter(d => d.why);
     if (detaching.length > 0) {
       changed = true;
-      const ids = new Set(detaching.map(d => d.card.instanceId));
-      updated[fKey] = updated[fKey].map(c =>
-        ids.has(c.instanceId) ? detachEquipment(c, hosts.get(c.attachedTo)) : c);
+      const byId = new Map(detaching.map(d => [d.card.instanceId, d]));
+      updated[fKey] = updated[fKey].map(c => {
+        const d = byId.get(c.instanceId);
+        return !d ? c : d.isFort ? detachFortification(c) : detachEquipment(c, hosts.get(c.attachedTo));
+      });
       updated.logHistory = [
         ...updated.logHistory,
-        ...detaching.map(d => `[Equipment] "${d.card.name}" detaches — ${d.why}.`)
+        ...detaching.map(d => `[${d.isFort ? 'Fortification' : 'Equipment'}] "${d.card.name}" detaches — ${d.why}.`)
       ];
     }
   });

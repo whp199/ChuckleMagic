@@ -24,6 +24,8 @@ import { stampCastCopies } from './castCopies';
 import { prototypeOf, prototypeCard } from './prototype';
 import { cleaveCostOf, cleaveCard } from './cleave';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice } from './emerge';
+import { offeringOf, bestOfferingSacrifice } from './offering';
+import { fortifyActivationError } from './fortify';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from './prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from './surge';
 import { sneakCostOf, sneakAvailable, bestSneakReturn } from './sneak';
@@ -103,7 +105,7 @@ import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimulta
 import {orderNewControllerTriggers} from './triggerOrder';
 import {enterPlayedLand} from './landPlay';
 import {printedCastTimingProblem} from './castingTiming';
-import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
+import {collectTappedTriggers,queueTappedTriggers,manaColorsFromBundle} from './tappedTriggers';
 import { pushPaidSpellToStack } from './castPayment';
 import { afterStackPush } from './priority';
 import { observeTargetEvents } from './targetEvents';
@@ -270,7 +272,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             }
             : c
         );
-        updated=queueTappedTriggers(updated,collectTappedTriggers(beforeTap,updated,{forMana:!!bundle}));
+        updated=queueTappedTriggers(updated,collectTappedTriggers(beforeTap,updated,{forMana:!!bundle,manaByCardId:bundle?{[cardId]:manaColorsFromBundle(bundle)}:null}));
 
         if (bundle) {
           updated.aiManaPool = Object.fromEntries(MANA_COLORS.map(color=>[color,(updated.aiManaPool[color]||0)+(bundle[color]||0)]));
@@ -475,6 +477,17 @@ export const applyAiAction = (state, action, ctx = {}) => {
           card = { ...card, emerged: true };
           if (!action.sacrificeIds?.length) {
             const pick = bestEmergeSacrifice(card, updated, 'ai');
+            if (pick) action = { ...action, sacrificeIds: [pick.instanceId] };
+          }
+        }
+        // EDHREC cluster 562 — offering (engine/offering.js): flash timing +
+        // sacrificing a matching permanent to subtract its mana cost.
+        if (action.offered) {
+          const other = action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || action.surged || action.spectacled || action.sneaked || action.webSlinging || action.awakened || action.mutated || action.castConverted || action.cleaved;
+          if (!offeringOf(card) || other) { logs.push(`[Validator] Blocked "${card.name}": it cannot be cast by offering that way.`); break; }
+          card = { ...card, offered: true };
+          if (!action.sacrificeIds?.length) {
+            const pick = bestOfferingSacrifice(card, updated, 'ai');
             if (pick) action = { ...action, sacrificeIds: [pick.instanceId] };
           }
         }
@@ -1122,7 +1135,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             .map(t => `"${everywhere.find(c => c.instanceId === t.targetId)?.name || t.targetId}"`);
           logs.push(`AI casts "${card.name}" onto the Stack (Modes: ${action.chosenModes.map(i => i + 1).join(', ')}${names.length > 0 ? `; Targeting ${names.join(', ')}` : ''}).`);
         } else {
-          logs.push(`AI casts "${card.name}" onto the Stack${castCard.isKicked ? ' [Kicked]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.sneaked ? ' [Sneak]' : ''}${card.webSlung ? ' [Web-slinging]' : ''}${card.teamworked ? ' [Teamwork]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.mutating ? ' [Mutate]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
+          logs.push(`AI casts "${card.name}" onto the Stack${castCard.isKicked ? ' [Kicked]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.offered ? ' [Offering]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.sneaked ? ' [Sneak]' : ''}${card.webSlung ? ' [Web-slinging]' : ''}${card.teamworked ? ' [Teamwork]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.mutating ? ' [Mutate]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
           const flash=requiredFlashCost(card,state,'ai');
           if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
         }
@@ -1302,6 +1315,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const reason=equipActivationError(updated,source,'ai',action.targetCardId,{ignoreTiming:sandboxMode,ability});
         if(reason){logs.push(`[Validator] Blocked AI equip: ${reason}`);break;}
       }
+      if(ability.keyword==='fortify'){
+        const reason=fortifyActivationError(updated,source,'ai',action.targetCardId,{ignoreTiming:sandboxMode,ability});
+        if(reason){logs.push(`[Validator] Blocked AI fortify: ${reason}`);break;}
+      }
       const optionalSpec=triggerTargetSpec(ability, source);
       // EDHREC cluster 108 — several targets of one spec (The Earth Crystal):
       // the list is checked as a whole — its size within the printed range,
@@ -1450,7 +1467,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // to be BOTH: an ability whose amount comes from its cost must work
           // for whichever side activated it, or the rule binds one side only.
           costPaid: abilityPaid.paid,
-          ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(updated,action.targetCardId)?.card.enteredAt??null}:{}),
+          ...(ability.keyword==='equip'||ability.keyword==='fortify'?{equipTargetEnteredAt:findPermanent(updated,action.targetCardId)?.card.enteredAt??null}:{}),
           // EDHREC cluster 512 — and Secret Tunnel's pair, each followed by its entry.
           ...(ability.effects?.some(e=>e.kind==='moveCounter'||e.sharedCreatureType) && Array.isArray(action.targetCardIds)
             ? {fixedTargetRefs:action.targetCardIds.map(cardId=>({cardId,enteredAt:findPermanent(updated,cardId)?.card.enteredAt??null}))}:{}),

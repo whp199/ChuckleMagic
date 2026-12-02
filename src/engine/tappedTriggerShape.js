@@ -59,11 +59,18 @@ export const emblemTapType=ability=>ability?.kind==='triggered'&&!!ability.effec
 // EDHREC cluster 558 — Relic Putrescence: "Whenever enchanted artifact
 // becomes tapped, its controller gets a poison counter." The Aura watches the
 // permanent it is attached to; "its controller" is that permanent's.
+// EDHREC cluster 562 — Darksteel Garrison ("Whenever fortified land becomes
+// tapped, …") and C.A.M.P. ("Whenever fortified land is tapped for mana, …").
 // A pay-or-suffer rider folded into a target ("… to that creature's
 // controller unless that player pays {3}", Seizures) is read by nobody: the
 // trigger keeps refusing rather than resolving to nothing.
 export const attachedTapType=ability=>{
  if(ability?.kind!=='triggered'||!ability.effects?.length||ability.effects.some(e=>e.kind==='unparsed'||/\bunless\b/i.test(String(e.target||''))))return null;
- const m=/^whenever enchanted (artifact|creature|land|permanent) becomes tapped$/i.exec(String(ability.trigger||''));
+ const m=/^whenever (?:enchanted|fortified) (artifact|creature|land|permanent) becomes tapped$/i.exec(String(ability.trigger||''));
+ return m?m[1].toLowerCase():null;
+};
+export const attachedManaTapType=ability=>{
+ if(ability?.kind!=='triggered'||!ability.effects?.length||ability.effects.some(e=>e.kind==='unparsed'||/\bunless\b/i.test(String(e.target||''))))return null;
+ const m=/^whenever (?:enchanted|fortified) (artifact|creature|land|permanent) is tapped for mana$/i.exec(String(ability.trigger||''));
  return m?m[1].toLowerCase():null;
 };

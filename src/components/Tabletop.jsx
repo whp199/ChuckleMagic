@@ -49,6 +49,8 @@ import { mayhemLandPlayable } from '../engine/mayhem';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
 import { cleaveCostOf, cleaveCard } from '../engine/cleave';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice, emergeReductionOf, exileHandMutations } from '../engine/emerge';
+import { offeringOf, offeringAvailable, offeringCandidates, bestOfferingSacrifice } from '../engine/offering';
+import { fortifyActivationError } from '../engine/fortify';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { sneakCostOf, sneakAvailable } from '../engine/sneak';
@@ -106,7 +108,7 @@ import {hasImprovise,improvisePaymentProblem} from '../engine/improvise';
 import { withWaterbend } from '../engine/waterbend';
 import {blockTaxFor} from '../engine/blockCosts';
 import {blockPlanProblem,currentBlockPlan,requiredBlockPlan} from '../engine/blockRequirements';
-import {collectTappedTriggers,queueTappedTriggers} from '../engine/tappedTriggers';
+import {collectTappedTriggers,queueTappedTriggers,manaByCardIdFromPlan,manaColorsFromBundle} from '../engine/tappedTriggers';
 import { computeStatics, effectiveCost, effectiveStats, hasLostAllAbilities, attackTaxFor, equipCostReadsTarget } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
@@ -7328,7 +7330,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (payment) {
         sacrificeMutations.push(...delvePaymentMutations(payment));
         updated.playerBattlefield = applyManaTapPlan(prev.playerBattlefield, payment.tapPlan);
-        updated=queueTappedTriggers(updated,collectTappedTriggers(prev,updated,{forMana:true}));
+        updated=queueTappedTriggers(updated,collectTappedTriggers(prev,updated,{forMana:true,manaByCardId:manaByCardIdFromPlan(payment.tapPlan)}));
         const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         const newTaps = payment.tapPlan.filter(t => !t.preFloated && !t.noTap);
@@ -7457,7 +7459,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const targetName = chosenModes
           ? ((modeTargets || []).map(t => `"${nameOf(t.targetId)}"`).join(', ') || null)
           : (targetCardId ? `"${nameOf(targetCardId)}"` : null);
-        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked || castCard.isKicked === true ? ' [Kicked]' : ''}${card.dashed ? ' [Dash]' : ''}${card.blitzed ? ' [Blitz]' : ''}${card.buyback ? ' [Buyback]' : ''}${card.warped ? ' [Warp]' : ''}${card.pitched ? ' [Alternative cost]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.sneaked ? ' [Sneak]' : ''}${card.webSlung ? ' [Web-slinging]' : ''}${card.teamworked ? ' [Teamwork]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.mutating ? ' [Mutate]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
+        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked || castCard.isKicked === true ? ' [Kicked]' : ''}${card.dashed ? ' [Dash]' : ''}${card.blitzed ? ' [Blitz]' : ''}${card.buyback ? ' [Buyback]' : ''}${card.warped ? ' [Warp]' : ''}${card.pitched ? ' [Alternative cost]' : ''}${card.emerged ? ' [Emerge]' : ''}${card.offered ? ' [Offering]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.surged ? ' [Surge]' : ''}${card.spectacled ? ' [Spectacle]' : ''}${card.sneaked ? ' [Sneak]' : ''}${card.webSlung ? ' [Web-slinging]' : ''}${card.teamworked ? ' [Teamwork]' : ''}${card.awakened ? ' [Awaken]' : ''}${card.mutating ? ' [Mutate]' : ''}${card.castConverted ? ' [Converted]' : ''}${card.cleaved ? ' [Cleave]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
         const flash=requiredFlashCost(card,prev,'player');
         if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
       }
@@ -7705,6 +7707,31 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           live.playerManaPool, live.playerBattlefield, 0, { ...playerSolveCtx(live, card), reservedSacrificeIds: [best.instanceId] });
         if (best && (emergePayment?.ok || sandboxMode)) {
           setEvokeChoice({ keyword: 'emerge', card, isKicked, explicitTargetId, addlChoice, cost: emergeCost, from: emerge.from });
+          return;
+        }
+      }
+    }
+
+    // EDHREC cluster 562 — offering (engine/offering.js): cast as though it
+    // had flash by sacrificing a matching permanent and subtracting its cost.
+    {
+      const live = gameStateRef.current || gameState;
+      const offering = offeringOf(card);
+      if (offering && !graveAlternative && !freeOption && card.offered === undefined && !card.emerged && !card.dashed && !card.blitzed && !card.warped && !card.pitched && !card.evoked && !card.prototyped && !card.bestowed && !isOverloaded && !card.castFaceDown && offeringAvailable(card, live, 'player')) {
+        const baseCost = parseManaCost(card.manaCost);
+        const canOfferPay = sac => solveManaPayment(
+          effectiveCost({ ...card, offered: true }, baseCost, live, 'player', { sacrificeIds: [sac.instanceId] }),
+          live.playerManaPool, live.playerBattlefield, 0,
+          { ...playerSolveCtx(live, card), reservedSacrificeIds: [sac.instanceId] }
+        ).ok;
+        if (offeringCandidates(card, live, 'player').some(canOfferPay) || sandboxMode) {
+          if (!canCastNow({ ...card, offered: false }, live, 'player').ok) {
+            executeCastSpell({ ...card, offered: true }, isKicked, explicitTargetId, addlChoice);
+            return;
+          }
+          const best = bestOfferingSacrifice(card, live, 'player', baseCost) || offeringCandidates(card, live, 'player')[0];
+          const previewCost = best ? effectiveCost({ ...card, offered: true }, baseCost, live, 'player', { sacrificeIds: [best.instanceId] }) : baseCost;
+          setEvokeChoice({ keyword: 'offering', card, isKicked, explicitTargetId, addlChoice, cost: previewCost, from: offering.type });
           return;
         }
       }
@@ -8284,7 +8311,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             ...(sacAtom.sneak ? { prompt: 'Sneak — return an unblocked attacker you control to hand',
               description: `Pay ${formatManaCost(parseManaCost(sneakCostOf(card) || ''))} and return the attacker you choose to its owner's hand.${/\bcreature\b/i.test(card.typeLine || '') ? ` ${card.name} enters tapped and attacking whom it attacked.` : ''}` } : {}),
             ...(sacAtom.emerge ? { prompt: `Emerge — sacrifice ${sacAtom.filter === 'artifact' ? 'an artifact' : 'a creature'}`,
-            description: `The emerge cost ${formatManaCost(emergeCostOf(card, live, 'player') || parseManaCost(''))} is reduced by the sacrificed ${sacAtom.filter}'s mana value.` } : {}) },
+            description: `The emerge cost ${formatManaCost(emergeCostOf(card, live, 'player') || parseManaCost(''))} is reduced by the sacrificed ${sacAtom.filter}'s mana value.` } : {}),
+            ...(sacAtom.offering ? { prompt: `Offering — sacrifice ${/^[aeiou]/i.test(sacAtom.filter) ? 'an' : 'a'} ${sacAtom.filter}`,
+            description: 'Sacrifice it as you cast this spell; its mana cost is subtracted from this spell\'s mana cost.' } : {}) },
           candidates: sacCandidates
         });
         return;
@@ -8314,6 +8343,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // EDHREC cluster 552 — a step that allows only a cast by sneak, with the sneak cost out of reach.
     if (timing.sneakOnly) {
       notifyRule(`${card.name} can be cast now only for its sneak cost ${sneakCostOf(card)}, which you can't pay.`);
+      return;
+    }
+    if (timing.offeringOnly) {
+      notifyRule(`${card.name} can be cast at instant speed only by offering.`);
       return;
     }
 
@@ -8420,7 +8453,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     cost = addStriveCost(card, cost, card.multiTargets);
     // EDHREC cluster 518 — with the targets chosen above, so a discount for
     // targeting a creature (Killian, Ink Duelist) is taken (CR 601.2f).
-    cost = effectiveCost(card, cost, state, 'player', { targetCardId: explicitTargetId, isOverloaded });
+    cost = effectiveCost(card, cost, state, 'player', { targetCardId: explicitTargetId, isOverloaded, ...(addlChoice?.sacrificeIds ? { sacrificeIds: addlChoice.sacrificeIds } : {}) });
     // 0.7.19 — "mana of any type can be spent to cast that spell" (Gonti),
     // "you may spend mana as though it were mana of any color" (Brainstealer
     // Dragon). LAST, so the discounts above are applied to the printed pips
@@ -9236,6 +9269,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const reason=equipActivationError(gameStateRef.current,card,'player',targetCardId,{ignoreTiming:sandboxMode,ability});
       if(reason){notifyRule(reason);return;}
     }
+    if(ability.keyword==='fortify'){
+      const reason=fortifyActivationError(gameStateRef.current,card,'player',targetCardId,{ignoreTiming:sandboxMode,ability});
+      if(reason){notifyRule(reason);return;}
+    }
     const playerSpecs=sequencedTargetSpecs(ability);
     if(playerSpecs?.every(spec=>spec.zone==='players') && (!Array.isArray(targetCardIds) || targetCardIds.length!==playerSpecs.length ||
       new Set(targetCardIds).size!==targetCardIds.length || !targetCardIds.every((id,i)=>zoneTargetLegal(gameStateRef.current,playerSpecs[i],'player',id)))){
@@ -9348,7 +9385,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // only moment it is knowable; by resolution the artifact is a graveyard
         // card and no scan can find it.
         costPaid: paid.paid,
-        ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null}:{}),
+        ...(ability.keyword==='equip'||ability.keyword==='fortify'?{equipTargetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null}:{}),
           // EDHREC cluster 512 — and Secret Tunnel's pair, each followed by its entry.
           ...(ability.effects?.some(e=>e.kind==='moveCounter'||e.sharedCreatureType) && Array.isArray(targetCardIds)
             ? {fixedTargetRefs:targetCardIds.map(cardId=>({cardId,enteredAt:findPermanent(prev,cardId)?.card.enteredAt??null}))}:{}),
@@ -10399,7 +10436,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         [`${side}ManaPool`]: newManaPool,
         logHistory: [...prev.logHistory, `${side.toUpperCase()} ${isNowTapped ? 'taps' : 'untaps'} "${card.name}"${manaNote}`]
       };
-      next=queueTappedTriggers(next,collectTappedTriggers(prev,next,{forMana:!!newFloatingFrom&&isNowTapped}));
+      next=queueTappedTriggers(next,collectTappedTriggers(prev,next,{forMana:!!newFloatingFrom&&isNowTapped,manaByCardId:newFloatingFrom&&isNowTapped?{[cardId]:manaColorsFromBundle(newFloatingFrom)}:null}));
       // 0.8.1 — a floated colour only a painful option produces (a Talisman's
       // {G}, Yavimaya Coast's {U}) costs the damage at the tap.
       const floated = newFloatingFrom && isNowTapped
@@ -12736,6 +12773,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             : c.keyword === 'prototype' ? (chosen ? prototypeCard(c.card) : { ...c.card, prototyped: false })
             // EDHREC cluster 245 — emerge: the sacrifice is picked next.
             : c.keyword === 'emerge' ? { ...c.card, emerged: chosen }
+            : c.keyword === 'offering' ? { ...c.card, offered: chosen }
             // EDHREC cluster 246 — prowl and freerunning.
             : c.keyword === 'cleave' ? (chosen ? cleaveCard(c.card) : { ...c.card, cleaved: false })
             : c.keyword === 'prowl' ? { ...c.card, prowled: chosen }
@@ -15221,7 +15259,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               Cast it normally for {formatManaCost(parseManaCost(evokeChoice.card.manaCost))},
-              or <strong style={{ color: '#38bdf8' }}>{evokeChoice.keyword === 'bestow' ? 'bestow' : evokeChoice.keyword === 'impending' ? 'cast it for impending' : evokeChoice.keyword === 'dash' ? 'dash' : evokeChoice.keyword === 'blitz' ? 'blitz' : evokeChoice.keyword === 'warp' ? 'warp' : evokeChoice.keyword === 'prototype' ? 'cast it prototyped' : evokeChoice.keyword === 'emerge' ? 'emerge' : evokeChoice.keyword === 'prowl' ? 'prowl' : evokeChoice.keyword === 'surge' ? 'surge' : evokeChoice.keyword === 'spectacle' ? 'spectacle' : evokeChoice.keyword === 'sneak' ? 'sneak' : evokeChoice.keyword === 'webSlinging' ? 'web-sling' : evokeChoice.keyword === 'awaken' ? 'awaken' : evokeChoice.keyword === 'mutate' ? 'mutate' : evokeChoice.keyword === 'moreThanMeetsTheEye' ? 'cast' : evokeChoice.keyword === 'freerunning' ? 'freerun' : evokeChoice.keyword === 'cleave' ? 'cleave' : evokeChoice.keyword === 'pitch' ? 'pay its alternative cost' : 'evoke'}</strong>{evokeChoice.pitchText ? `: ${evokeChoice.pitchText}` : <> {evokeChoice.keyword === 'impending' ? 'at' : evokeChoice.keyword === 'moreThanMeetsTheEye' ? 'it converted for' : 'it for'} {formatManaCost(evokeChoice.cost)}</>}.
+              or <strong style={{ color: '#38bdf8' }}>{evokeChoice.keyword === 'bestow' ? 'bestow' : evokeChoice.keyword === 'impending' ? 'cast it for impending' : evokeChoice.keyword === 'dash' ? 'dash' : evokeChoice.keyword === 'blitz' ? 'blitz' : evokeChoice.keyword === 'warp' ? 'warp' : evokeChoice.keyword === 'prototype' ? 'cast it prototyped' : evokeChoice.keyword === 'emerge' ? 'emerge' : evokeChoice.keyword === 'offering' ? 'cast via offering' : evokeChoice.keyword === 'prowl' ? 'prowl' : evokeChoice.keyword === 'surge' ? 'surge' : evokeChoice.keyword === 'spectacle' ? 'spectacle' : evokeChoice.keyword === 'sneak' ? 'sneak' : evokeChoice.keyword === 'webSlinging' ? 'web-sling' : evokeChoice.keyword === 'awaken' ? 'awaken' : evokeChoice.keyword === 'mutate' ? 'mutate' : evokeChoice.keyword === 'moreThanMeetsTheEye' ? 'cast' : evokeChoice.keyword === 'freerunning' ? 'freerun' : evokeChoice.keyword === 'cleave' ? 'cleave' : evokeChoice.keyword === 'pitch' ? 'pay its alternative cost' : 'evoke'}</strong>{evokeChoice.pitchText ? `: ${evokeChoice.pitchText}` : <> {evokeChoice.keyword === 'impending' ? 'at' : evokeChoice.keyword === 'moreThanMeetsTheEye' ? 'it converted for' : 'it for'} {formatManaCost(evokeChoice.cost)}</>}.
               {evokeChoice.keyword === 'bestow' ? ' It enchants a creature, then becomes a creature itself when it is no longer attached.'
                 : evokeChoice.keyword === 'impending' ? ` It enters with ${evokeChoice.count} time counters and is not a creature until the last one is removed at your end steps; its other abilities work meanwhile.`
                 : evokeChoice.keyword === 'dash' ? ' It gains haste and returns to your hand at the beginning of the next end step.'
@@ -15229,6 +15267,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 : evokeChoice.keyword === 'warp' ? ' It is exiled at the beginning of the next end step; from your next turn on you may cast it from exile for its mana cost.'
                 : evokeChoice.keyword === 'prototype' ? ` It is a ${evokeChoice.size} of that cost's color, and keeps its abilities and types.`
                 : evokeChoice.keyword === 'emerge' ? ` Sacrifice ${evokeChoice.from === 'artifact' ? 'an artifact' : 'a creature'} as you cast it; the cost is reduced by its mana value.`
+                : evokeChoice.keyword === 'offering' ? ` Sacrifice ${/^[aeiou]/i.test(evokeChoice.from || '') ? 'an' : 'a'} ${evokeChoice.from} as you cast it; its mana cost is subtracted from this spell's mana cost.`
                 : evokeChoice.keyword === 'cleave' ? ' The words in square brackets are removed from it.'
                 : evokeChoice.keyword === 'prowl' ? ' You dealt combat damage to a player this turn with a creature of one of its types.'
                 : evokeChoice.keyword === 'freerunning' ? ' You dealt combat damage to a player this turn with an Assassin or a commander.'
@@ -15250,10 +15289,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   const c = evokeChoice;
                   setEvokeChoice(null);
                   if (c.commanderCast) { handlePlayerCastCommander(c.commanderCast.id, c.commanderCast.face, { mutating: true }); return; }
-                  executeCastSpell(c.keyword === 'bestow' ? bestowCard({ ...c.card, bestowChosen: true }) : c.keyword === 'impending' ? { ...c.card, impended: true } : c.keyword === 'dash' ? { ...c.card, dashed: true } : c.keyword === 'blitz' ? { ...c.card, blitzed: true } : c.keyword === 'warp' ? { ...c.card, warped: true } : c.keyword === 'prototype' ? prototypeCard(c.card) : c.keyword === 'emerge' ? { ...c.card, emerged: true } : c.keyword === 'prowl' ? { ...c.card, prowled: true } : c.keyword === 'surge' ? { ...c.card, surged: true } : c.keyword === 'spectacle' ? { ...c.card, spectacled: true } : c.keyword === 'sneak' ? { ...c.card, sneaked: true } : c.keyword === 'webSlinging' ? { ...c.card, webSlung: true } : c.keyword === 'awaken' ? { ...c.card, awakened: true } : c.keyword === 'mutate' ? { ...c.card, mutating: true } : c.keyword === 'moreThanMeetsTheEye' ? convertedFaceOf(c.card) : c.keyword === 'freerunning' ? { ...c.card, freerun: true } : c.keyword === 'cleave' ? cleaveCard(c.card) : c.keyword === 'pitch' ? { ...c.card, pitched: true } : { ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  executeCastSpell(c.keyword === 'bestow' ? bestowCard({ ...c.card, bestowChosen: true }) : c.keyword === 'impending' ? { ...c.card, impended: true } : c.keyword === 'dash' ? { ...c.card, dashed: true } : c.keyword === 'blitz' ? { ...c.card, blitzed: true } : c.keyword === 'warp' ? { ...c.card, warped: true } : c.keyword === 'prototype' ? prototypeCard(c.card) : c.keyword === 'emerge' ? { ...c.card, emerged: true } : c.keyword === 'offering' ? { ...c.card, offered: true } : c.keyword === 'prowl' ? { ...c.card, prowled: true } : c.keyword === 'surge' ? { ...c.card, surged: true } : c.keyword === 'spectacle' ? { ...c.card, spectacled: true } : c.keyword === 'sneak' ? { ...c.card, sneaked: true } : c.keyword === 'webSlinging' ? { ...c.card, webSlung: true } : c.keyword === 'awaken' ? { ...c.card, awakened: true } : c.keyword === 'mutate' ? { ...c.card, mutating: true } : c.keyword === 'moreThanMeetsTheEye' ? convertedFaceOf(c.card) : c.keyword === 'freerunning' ? { ...c.card, freerun: true } : c.keyword === 'cleave' ? cleaveCard(c.card) : c.keyword === 'pitch' ? { ...c.card, pitched: true } : { ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
-                {evokeChoice.keyword === 'pitch' ? 'Pay alternative cost' : <>{evokeChoice.keyword === 'bestow' ? 'Bestow' : evokeChoice.keyword === 'impending' ? 'Impending' : evokeChoice.keyword === 'dash' ? 'Dash' : evokeChoice.keyword === 'blitz' ? 'Blitz' : evokeChoice.keyword === 'warp' ? 'Warp' : evokeChoice.keyword === 'prototype' ? 'Prototype' : evokeChoice.keyword === 'emerge' ? 'Emerge' : evokeChoice.keyword === 'prowl' ? 'Prowl' : evokeChoice.keyword === 'surge' ? 'Surge' : evokeChoice.keyword === 'spectacle' ? 'Spectacle' : evokeChoice.keyword === 'sneak' ? 'Sneak' : evokeChoice.keyword === 'webSlinging' ? 'Web-slinging' : evokeChoice.keyword === 'awaken' ? `Awaken ${awakenOf(evokeChoice.card)?.count ?? ''}` : evokeChoice.keyword === 'mutate' ? 'Mutate' : evokeChoice.keyword === 'moreThanMeetsTheEye' ? 'More Than Meets the Eye' : evokeChoice.keyword === 'freerunning' ? 'Freerunning' : evokeChoice.keyword === 'cleave' ? 'Cleave' : 'Evoke'} {evokeChoice.pitchText ? '(exile a card)' : formatManaCost(evokeChoice.cost)}</>}
+                {evokeChoice.keyword === 'pitch' ? 'Pay alternative cost' : <>{evokeChoice.keyword === 'bestow' ? 'Bestow' : evokeChoice.keyword === 'impending' ? 'Impending' : evokeChoice.keyword === 'dash' ? 'Dash' : evokeChoice.keyword === 'blitz' ? 'Blitz' : evokeChoice.keyword === 'warp' ? 'Warp' : evokeChoice.keyword === 'prototype' ? 'Prototype' : evokeChoice.keyword === 'emerge' ? 'Emerge' : evokeChoice.keyword === 'offering' ? 'Offering' : evokeChoice.keyword === 'prowl' ? 'Prowl' : evokeChoice.keyword === 'surge' ? 'Surge' : evokeChoice.keyword === 'spectacle' ? 'Spectacle' : evokeChoice.keyword === 'sneak' ? 'Sneak' : evokeChoice.keyword === 'webSlinging' ? 'Web-slinging' : evokeChoice.keyword === 'awaken' ? `Awaken ${awakenOf(evokeChoice.card)?.count ?? ''}` : evokeChoice.keyword === 'mutate' ? 'Mutate' : evokeChoice.keyword === 'moreThanMeetsTheEye' ? 'More Than Meets the Eye' : evokeChoice.keyword === 'freerunning' ? 'Freerunning' : evokeChoice.keyword === 'cleave' ? 'Cleave' : 'Evoke'} {evokeChoice.pitchText ? '(exile a card)' : formatManaCost(evokeChoice.cost)}</>}
               </button>
               <button
                 className="btn-secondary"
@@ -15262,7 +15301,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   const c = evokeChoice;
                   setEvokeChoice(null);
                   if (c.commanderCast) { handlePlayerCastCommander(c.commanderCast.id, c.commanderCast.face, { mutating: false }); return; }
-                  executeCastSpell({ ...c.card, ...(c.keyword === 'bestow' ? { bestowChosen: false } : c.keyword === 'impending' ? { impended: false } : c.keyword === 'dash' ? { dashed: false } : c.keyword === 'blitz' ? { blitzed: false } : c.keyword === 'warp' ? { warped: false } : c.keyword === 'prototype' ? { prototyped: false } : c.keyword === 'emerge' ? { emerged: false } : c.keyword === 'prowl' ? { prowled: false } : c.keyword === 'freerunning' ? { freerun: false } : c.keyword === 'surge' ? { surged: false } : c.keyword === 'spectacle' ? { spectacled: false } : c.keyword === 'sneak' ? { sneaked: false } : c.keyword === 'webSlinging' ? { webSlung: false } : c.keyword === 'awaken' ? { awakened: false } : c.keyword === 'mutate' ? { mutating: false } : c.keyword === 'moreThanMeetsTheEye' ? { castConverted: false } : c.keyword === 'cleave' ? { cleaved: false } : c.keyword === 'pitch' ? { pitched: false } : { evoked: false }) }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  executeCastSpell({ ...c.card, ...(c.keyword === 'bestow' ? { bestowChosen: false } : c.keyword === 'impending' ? { impended: false } : c.keyword === 'dash' ? { dashed: false } : c.keyword === 'blitz' ? { blitzed: false } : c.keyword === 'warp' ? { warped: false } : c.keyword === 'prototype' ? { prototyped: false } : c.keyword === 'emerge' ? { emerged: false } : c.keyword === 'offering' ? { offered: false } : c.keyword === 'prowl' ? { prowled: false } : c.keyword === 'freerunning' ? { freerun: false } : c.keyword === 'surge' ? { surged: false } : c.keyword === 'spectacle' ? { spectacled: false } : c.keyword === 'sneak' ? { sneaked: false } : c.keyword === 'webSlinging' ? { webSlung: false } : c.keyword === 'awaken' ? { awakened: false } : c.keyword === 'mutate' ? { mutating: false } : c.keyword === 'moreThanMeetsTheEye' ? { castConverted: false } : c.keyword === 'cleave' ? { cleaved: false } : c.keyword === 'pitch' ? { pitched: false } : { evoked: false }) }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
                 Cast normally

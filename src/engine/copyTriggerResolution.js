@@ -33,7 +33,7 @@ const ask=(state,data,labels)=>{
  const assigned=original.damageAssignments?.find(a=>a.targetId===copyTargetSlots(original)[data.index]?.id)?.amount;
  return {...state,pendingResolutionChoice:{type:'resolutionChoice',kind:'options',
  controller:data.item.controller,who:data.controller,audience:data.controller,sourceCardName:data.item.card.name,
- choiceNote:`${data.remainingCopies?`${({storm:'Storm',casualty:'Casualty',conspire:'Conspire',nextCast:'Copy'})[data.item.card.copyInstruction.kind]||'Replicate'}: ${data.remainingCopies} cop${data.remainingCopies===1?'y':'ies'} remaining. `:''}${original.card.originalCard?.name||original.card.name}: ${effect||'Copy the original ability.'}${assigned!=null?` This target keeps ${assigned} damage.`:''}`,
+ choiceNote:`${data.remainingCopies?`${({storm:'Storm',gravestorm:'Gravestorm',casualty:'Casualty',conspire:'Conspire',nextCast:'Copy'})[data.item.card.copyInstruction.kind]||'Replicate'}: ${data.remainingCopies} cop${data.remainingCopies===1?'y':'ies'} remaining. `:''}${original.card.originalCard?.name||original.card.name}: ${effect||'Copy the original ability.'}${assigned!=null?` This target keeps ${assigned} damage.`:''}`,
  labels,min:1,max:1,resumeKey:'stackCopyChoice',remainingSeats:[],answers:[],payload:data}};
 };
 
@@ -132,7 +132,7 @@ export const resolveCopyInstruction=(state,item,ctx={})=>{
  const data={item,original,previousStackIds:state.stack.map(i=>i.instanceId),controller:item.controller,stage:'accept',canCopy:!instruction.cost||paymentFor(state,item.controller,instruction.cost).ok};
  if(isEliminated(state,item.controller))return {handled:true,state:finish(state,data,ctx)};
  // EDHREC cluster 243 — casualty's and conspire's copy, the replicate shape (count 1).
- if(['replicate','storm','casualty','conspire','nextCast'].includes(instruction.kind))return {handled:true,state:Number.isSafeInteger(instruction.count)&&instruction.count>0
+ if(['replicate','storm','gravestorm','casualty','conspire','nextCast'].includes(instruction.kind))return {handled:true,state:Number.isSafeInteger(instruction.count)&&instruction.count>0
   ?chooseTargets(state,{...data,remainingCopies:instruction.count,index:0,targetCardIds:[]},ctx):finish(state,data,ctx)};
  // Illusionist's Bracers — the copy is not a "may": only its targets are asked.
  if(instruction.mandatory&&!instruction.cost)return {handled:true,state:acceptCopy(state,data,ctx)};

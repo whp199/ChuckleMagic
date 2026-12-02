@@ -6,9 +6,12 @@ import {expectedCounterMovementRequest} from '../engine/counterMovement';
 import {expectedChangeTargetRequest} from '../engine/changeTarget';
 import {expectedSpellExchangeRequest} from '../engine/spellExchange';
 import { expectedEachOpponentTapGoadRequest, expectedSpliceColorChoiceRequest } from '../engine/splice';
-import {expectedKinshipRequest} from '../engine/kinship';
-import {expectedRecoverRequest} from '../engine/recover';
-import {expectedEpicTargetRequest} from '../engine/epic';
+import { expectedKinshipRequest } from '../engine/kinship';
+import { expectedRecoverRequest } from '../engine/recover';
+import { expectedEpicTargetRequest } from '../engine/epic';
+import { expectedRippleMayRequest, expectedRippleBottomRequest } from '../engine/ripple';
+import { expectedAuraSwapRequest } from '../engine/auraSwap';
+import { gravestormInstances } from '../engine/gravestorm';
 import {expectedCumulativeUpkeepRequest} from '../engine/upkeepPayments';
 import {cumulativeActionMode} from '../engine/cumulativeUpkeep';
 import {entryChoiceOptions} from '../engine/riot';
@@ -545,6 +548,23 @@ const knownRequest = (state, key, request) => {
         c.castPermission?.resolutionOnly === item.instanceId));
   }
 
+  if (key === 'pendingResolutionCast' && request.ripple) {
+    const item = stackItem(request.sourceItemId);
+    const spellName = item?.card?.ripple?.spellName;
+    if (!human(request.controller) || item?.controller !== request.controller || !item.card?.isTrigger || !spellName ||
+        request.libraryOwner !== request.controller || request.multiple !== true || request.cleanup !== 'bottom' ||
+        request.sourceZone !== undefined || request.finishCard !== undefined || !text(request.sourceCardName) ||
+        request.ripple?.spellName !== spellName || !count(request.ripple?.count) ||
+        !distinct(request.cardIds) || !distinct(request.exiledIds) || !request.cardIds.length ||
+        !request.cardIds.every(id => request.exiledIds.includes(id))) return false;
+    const exiled = state[zoneKey(request.controller, 'Exile')] || [];
+    return request.cardIds.every(id => exiled.some(c => c.instanceId === id && c.name === spellName &&
+      !/\bland\b/i.test(c.typeLine || '') && c.castPermission?.by === request.controller &&
+      c.castPermission?.free === true && c.castPermission?.resolutionOnly === item.instanceId)) &&
+      request.exiledIds.every(id => exiled.some(c => c.instanceId === id) ||
+        (state.stack || []).some(i => i.card?.instanceId === id && i.controller === request.controller));
+  }
+
   if (key === 'pendingResolutionChoice') {
     if (request.resumeKey === 'sharedSacrifice') return validSharedSacrificeRequest(state, request);
     if (request.resumeKey === 'drawAndReturn') return validDrawReturnRequest(state, request);
@@ -552,6 +572,24 @@ const knownRequest = (state, key, request) => {
     if (request.resumeKey === 'myriad') {
       const item = stackItem(request.payload?.itemId), expected = expectedMyriadRequest(state, item);
       return human(request.controller) && !!expected && Object.keys(request).length === Object.keys(expected).length &&
+        Object.keys(expected).every(key => JSON.stringify(request[key]) === JSON.stringify(expected[key]));
+    }
+    if (request.resumeKey === 'rippleMay') {
+      const item = stackItem(request.payload?.itemId), expected = expectedRippleMayRequest(state, item);
+      return human(request.controller) && item?.controller === request.controller && !!expected &&
+        Object.keys(request).length === Object.keys(expected).length &&
+        Object.keys(expected).every(key => JSON.stringify(request[key]) === JSON.stringify(expected[key]));
+    }
+    if (request.resumeKey === 'rippleBottomOrder') {
+      const expected = expectedRippleBottomRequest(state, request.controller, request.payload?.itemId, request.payload?.sourceCardName);
+      return human(request.controller) && !!expected &&
+        Object.keys(request).length === Object.keys(expected).length &&
+        Object.keys(expected).every(key => JSON.stringify(request[key]) === JSON.stringify(expected[key]));
+    }
+    if (request.resumeKey === 'auraSwap') {
+      const item = stackItem(request.payload?.itemId), expected = expectedAuraSwapRequest(state, item);
+      return human(request.controller) && item?.controller === request.controller && !!expected &&
+        Object.keys(request).length === Object.keys(expected).length &&
         Object.keys(expected).every(key => JSON.stringify(request[key]) === JSON.stringify(expected[key]));
     }
     // EDHREC cluster 554 — kinship's look, and cumulative upkeep's action
@@ -905,7 +943,7 @@ const knownRequest = (state, key, request) => {
       const item=data?.item,current=stackItem(item?.instanceId),instruction=item?.card?.copyInstruction,original=data?.original;
       // EDHREC cluster 243 — and casualty's and conspire's one copy.
       // EDHREC cluster 270 — and the "when you next cast" copies.
-      if(['replicate','storm','casualty','conspire','nextCast'].includes(instruction?.kind)){
+      if(['replicate','storm','gravestorm','casualty','conspire','nextCast'].includes(instruction?.kind)){
         const slots=original&&copyTargetSlots(original);
         return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
           request.audience===request.controller&&request.min===1&&request.max===1&&strings(request.labels)&&
@@ -913,7 +951,7 @@ const knownRequest = (state, key, request) => {
           current?.controller===request.controller&&item.controller===request.controller&&data.controller===request.controller&&
           current.card.copyInstruction?.kind===instruction.kind&&count(instruction.count)&&instruction.count>0&&
           instruction.count===current.card.copyInstruction.count&&count(data.remainingCopies)&&data.remainingCopies>0&&data.remainingCopies<=instruction.count&&
-          record(original)&&card(original.card)&&(instruction.kind==='storm'?stormInstances(original.card)>0:instruction.kind==='casualty'?original.card.casualtyPaid===true:
+          record(original)&&card(original.card)&&(instruction.kind==='storm'?stormInstances(original.card)>0:instruction.kind==='gravestorm'?gravestormInstances(original.card)>0:instruction.kind==='casualty'?original.card.casualtyPaid===true:
             instruction.kind==='conspire'?original.card.conspired===true:instruction.kind==='nextCast'?true:!!(replicateTapCost(original.card)||replicateManaCost(original.card)))&&
           original.instanceId===instruction.original?.instanceId&&original.instanceId===current.card.copyInstruction.original?.instanceId&&
           data.canCopy===true&&!data.opponentCopy&&!instruction.cost&&data.stage==='target'&&count(data.index)&&data.index<slots.length&&

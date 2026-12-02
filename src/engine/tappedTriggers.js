@@ -1,5 +1,5 @@
 import {compileAbilities} from './abilities';
-import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcherShape,emblemTapType,attachedTapType} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcherShape,emblemTapType,attachedTapType,attachedManaTapType} from './tappedTriggerShape';
 import {quotedEmblemsOf,quotedEmblemCard} from './quotedEmblem';
 import {allOf,findPermanent,isEliminated,seatsOf,zoneKey} from './seats';
 import {computeStatics,hasLostAllAbilities} from './statics';
@@ -12,16 +12,28 @@ export {hasHauntedOneGrant} from './grantedTriggers';
 
 const sameObject = (a,b) => a?.instanceId===b?.instanceId&&(a?.enteredAt??null)===(b?.enteredAt??null);
 
+const MANA_COLOR_KEYS = ['W', 'U', 'B', 'R', 'G'];
+export const manaColorsFromBundle = bundle => MANA_COLOR_KEYS.filter(c => (bundle?.[c] || 0) > 0);
+export const manaByCardIdFromPlan = tapPlan => {
+ const map = {};
+ for (const t of (tapPlan || [])) {
+  if (t.preFloated || t.noTap) continue;
+  const cols = manaColorsFromBundle(t.produces);
+  if (cols.length) map[t.instanceId] = [...new Set([...(map[t.instanceId] || []), ...cols])];
+ }
+ return map;
+};
+
 // Record the ability when the tap happens. Costs can remove its source or
 // its Background before the ability is put on the stack (CR 603.3).
-export const tappedTriggerRecords = (state,ids,{forMana=false}={}) => {
+export const tappedTriggerRecords = (state,ids,{forMana=false,manaByCardId=null}={}) => {
  const wanted=new Set(ids),statics=computeStatics(state);
  return seatsOf(state).flatMap(controller => (state[zoneKey(controller,'Battlefield')]||[]).flatMap(subject => {
   if(!wanted.has(subject.instanceId)||subject.phasedOut||isEliminated(state,controller))return [];
   const copies=1+extraTriggerTimes(state,subject,controller,{type:'tapped',controller,subject});
   const printed=[...(hasLostAllAbilities(statics,subject)?[]:compileAbilities(subject).filter(ability=>selfTapDamage(ability)||selfTapAbility(ability,subject)||forMana&&(selfManaTapToken(ability)||selfManaTapAbility(ability))).flatMap(ability=>
     Array.from({length:copies},()=>({controller,subject:{...subject},ability})))),...observedTapRecords(state,statics,controller,subject),
-    ...emblemTapRecords(state,statics,controller,subject),...attachedTapRecords(state,statics,controller,subject),
+    ...emblemTapRecords(state,statics,controller,subject),...attachedTapRecords(state,statics,controller,subject,{forMana,manaColors:manaByCardId?.[subject.instanceId]||null}),
     ...(forMana?manaTapWatcherRecords(state,statics,controller,subject):[])];
   if(!subject.isCommander||!/\bcreature\b/i.test(effectiveTypeLine(subject,statics)))return printed;
   const loss=statics.get(subject.instanceId),owner=subject.owner||controller;
@@ -62,15 +74,16 @@ const emblemTapRecords = (state,statics,controller,subject) => {
 
 // EDHREC cluster 558 — the Auras attached to the tapped permanent (Relic
 // Putrescence), on any seat: the permanent must be of the type it enchants.
-const attachedTapRecords = (state,statics,subjectSeat,subject) => {
+// EDHREC cluster 562 — and Fortifications on a fortified land (Darksteel Garrison, C.A.M.P.).
+const attachedTapRecords = (state,statics,subjectSeat,subject,{forMana=false,manaColors=null}={}) => {
  const typeLine=effectiveTypeLine(subject,statics);
  return seatsOf(state).filter(seat=>!isEliminated(state,seat)).flatMap(seat=>(state[zoneKey(seat,'Battlefield')]||[])
   .filter(source=>source.attachedTo===subject.instanceId&&!source.phasedOut&&!hasLostAllAbilities(statics,source)).flatMap(source=>compileAbilities(source).filter(ability=>{
-   const type=attachedTapType(ability);
+   const type=attachedTapType(ability)||(forMana?attachedManaTapType(ability):null);
    return !!type&&(type==='permanent'||new RegExp(`\\b${type}\\b`,'i').test(typeLine));
   }).flatMap(ability=>{
    const copies=1+extraTriggerTimes(state,source,seat,{type:'tapped',controller:subjectSeat,subject});
-   return Array.from({length:copies},()=>({controller:seat,subject:{...subject},source:{...source},ability,subjectController:subjectSeat}));
+   return Array.from({length:copies},()=>({controller:seat,subject:{...subject},source:{...source},ability,subjectController:subjectSeat,...(manaColors?.length?{manaColors}:{})}));
   })));
 };
 

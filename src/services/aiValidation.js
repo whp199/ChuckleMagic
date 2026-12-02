@@ -52,6 +52,8 @@ import { mayhemLandPlayable } from '../engine/mayhem';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
 import { cleaveCostOf, cleaveCard } from '../engine/cleave';
 import { emergeOf, emergeCandidates } from '../engine/emerge';
+import { offeringOf, offeringAvailable } from '../engine/offering';
+import { fortifyActivationError } from '../engine/fortify';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { sneakCostOf, sneakAvailable } from '../engine/sneak';
@@ -546,6 +548,15 @@ export const validateAiAction = (state, action) => {
           return { ok: false, reason: `CAST_SPELL: "${card.name}"'s web-slinging cost is available only from your hand, returning a tapped creature you control.`, action };
         card = { ...card, webSlung: true };
       }
+      if (action.offered) {
+        const offering = offeringOf(card);
+        if (!offering) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no offering.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || action.surged || action.spectacled || action.sneaked || action.webSlinging || action.awakened || action.mutated || action.castConverted || action.cleaved)
+          return { ok: false, reason: 'CAST_SPELL: offering cannot be combined with alternative casting costs.', action };
+        if (!offeringAvailable(card, state, 'ai'))
+          return { ok: false, reason: `CAST_SPELL: "${card.name}" needs a ${offering.type} you control to sacrifice for offering, and you control none.`, action };
+        card = { ...card, offered: true };
+      }
       // EDHREC cluster 260 — More Than Meets the Eye: the converted face, from the hand.
       if (action.castConverted) {
         if (!mtmteAvailable(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" can't be cast converted.`, action };
@@ -1029,6 +1040,10 @@ export const validateAiAction = (state, action) => {
             action
           };
         }
+      }
+      if (ability.keyword === 'fortify') {
+        const reason = fortifyActivationError(state, found.card, 'ai', action.targetCardId, { ability });
+        if (reason) return { ok: false, reason: `ACTIVATE_ABILITY: ${reason}`, action };
       }
 
       return { ok: true, action: { ...action, abilityId: ability.id } };
@@ -1808,6 +1823,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      colour, base P/T and abilities in place, for good
       //                      (engine/vanilla.js); the compiled rung serves the
       //                      printing, and a model naming it would be turning
+      //   ATTACH_FORTIFICATION  EDHREC cluster 562: Fortify attachments move
+      //                      through ACTIVATE_ABILITY with target land validation.
       //                      any permanent into a 3/3 with no abilities.
       //   BECOME_TREASURE    added by EDHREC cluster 474 for Vraska, Betrayal's
       //                      Sting's −2: the same permanent stamp, a creature

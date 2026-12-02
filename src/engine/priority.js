@@ -22,6 +22,7 @@ import {plotActionError,plotPayment} from './plot';
 import { stepGrantsPriority } from './phases';
 import { canCastAtInstantSpeed, printedCastTimingProblem } from './castingTiming';
 import { sneakCostOf, sneakAvailable } from './sneak';
+import { offeringAvailable, offeringCandidates } from './offering';
 import { webSlingingCostOf, webSlingingAvailable } from './webSlinging';
 // 0.6.6 L1 — the pure grant primitives live in a leaf so this module can import
 // sba.js without the cycle priority → sba → events → priority. Re-exported below
@@ -412,6 +413,14 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     if (!anySpeed && sneakAvailable(card, state, side) && (state[z.hand] || []).some(c => c.instanceId === card.instanceId) && !printedCastTimingProblem({ ...card, sneaked: true }, state, side, 'hand') &&
         !ruledOutByTargeting(card, state, side) && canPay(state, side, effectiveCost(card, parseManaCost(sneakCostOf(card)), state, side), untapped, card)) {
       found.spells.push({ card, free: false, sneaked: true });
+      if (firstOnly) return found;
+      continue;
+    }
+    if (!anySpeed && offeringAvailable(card, state, side) && !printedCastTimingProblem({ ...card, offered: true }, state, side, 'hand') &&
+        !ruledOutByTargeting(card, state, side) &&
+        offeringCandidates(card, state, side).some(sac =>
+          canPay(state, side, effectiveCost({ ...card, offered: true }, parseManaCost(permissionCastCost(card) || card.manaCost), state, side, { sacrificeIds: [sac.instanceId] }), untapped, card))) {
+      found.spells.push({ card, free: false, offered: true });
       if (firstOnly) return found;
       continue;
     }

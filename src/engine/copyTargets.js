@@ -74,7 +74,7 @@ export const copyTargetPatch = (original,ids,state = null) => ({
  ...(copyTargetSlots(original)[0]?.spec?.graveyardIdentity?{targetGraveyardObjectId:ids[0]===original.targetCardId
   ?original.targetGraveyardObjectId:(state?liveSeats(state).flatMap(side=>state[zoneKey(side,'Graveyard')]||[]):[])
    .find(card=>card.instanceId===ids[0])?.graveyardObjectId??null}:{}),
- ...(original.card?.ability?.keyword==='equip'?{equipTargetEnteredAt:ids[0]===original.targetCardId
+ ...( ['equip', 'fortify'].includes(original.card?.ability?.keyword)?{equipTargetEnteredAt:ids[0]===original.targetCardId
   ? original.equipTargetEnteredAt : (state&&findPermanent(state,ids[0])?.card.enteredAt)??null}:{}),
  ...(original.targetCardIds?{targetCardIds:ids}:{}),
  ...(original.damageTargets?{

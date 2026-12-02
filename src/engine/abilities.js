@@ -70,7 +70,7 @@ import {powerBlockRestrictionOf,powerTriggerDoublerOf,typedCountAnthemOf,typedWa
 import {counterChoiceShape} from './counterChoiceShape';
 import {boardTriggerCondition,boardTriggerConditionHolds} from './boardTriggerConditions';
 import {playerHasMost} from './playerMetrics';
-import {selfTapDamage,selfManaTapToken,manaTapWatcher} from './tappedTriggerShape';
+import {selfTapDamage,selfManaTapToken,manaTapWatcher,attachedTapType,attachedManaTapType} from './tappedTriggerShape';
 import {drawAfterShape,drawAfterTargetSpec} from './drawAfterShape';
 import {counterGrowthAbility} from './counterGrowthShape';
 import {isUnearthAbility} from './unearthShape';
@@ -187,6 +187,11 @@ import { mayhemCostOf, isMayhemLine, discardedThisTurn, mayhemLandPlayable } fro
 import { harmonizeCostOf } from './harmonize';
 import { isPrototypeLine } from './prototype';
 import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
+import { isRippleLine, isRippleGrantLine } from './ripple';
+import { isOfferingLine, offeringCastAtoms } from './offering';
+import { isGravestormLine } from './gravestorm';
+import { transfigureAbility } from './transfigure';
+import { auraSwapAbility } from './auraSwap';
 import { isProwlLine, isFreerunningLine } from './prowl';
 import { isSneakLine, sneakCastAtoms } from './sneak';
 import { isBeamMeUpLine, isBeamMeUpGrantLine, beamMeUpOption, grantedBeamMeUpOption } from './beamMeUp';
@@ -1231,7 +1236,7 @@ export const stripReminder = (line) => {
 // these on their own line, but the local card database and pasted decklists
 // often collapse them, so we peel them off rather than lose the ability.
 const TRAILING_KEYWORD_COST_RE =
-  /\.\s+((?:equip|cycling|transmute|flashback|reconfigure|fortify|unearth|embalm|eternalize)\s*[—-]?\s*(?:\{[^}]+\}\s*)+|crew \d+)\.?\s*$/i;
+  /\.\s+((?:equip|cycling|transmute|flashback|reconfigure|fortify|unearth|embalm|eternalize|transfigure|aura swap)\s*[—-]?\s*(?:\{[^}]+\}\s*)+|crew \d+)\.?\s*$/i;
 
 /**
  * Split oracle text into one clause per ability. Newlines are the oracle's
@@ -1551,6 +1556,12 @@ export const PREDEFINED_TOKENS = {
     subtype: 'Mutagen', typeLine: 'Token Artifact — Mutagen', color: null,
     power: null, toughness: null,
     rulesText: '{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.'
+  },
+  // EDHREC cluster 562 — the Junk token (C.A.M.P.).
+  junk: {
+    name: 'Junk', subtype: 'Junk', typeLine: 'Token Artifact — Junk', color: null,
+    power: null, toughness: null,
+    rulesText: '{T}, Sacrifice this token: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.'
   },
   // EDHREC cluster 230 — the seven Role tokens (engine/roleShape.js).
   ...ROLE_TOKENS
@@ -2882,8 +2893,8 @@ const EFFECT_TEMPLATES = [
   // the atom emits nothing; the put-land rung serves it (the player's
   // pendingCardPick over the hand's lands, the AI's fresh-name policy).
   {
-    re: /^put a land card from your hand onto the battlefield( tapped)?\.?$/i,
-    build: (m) => ({ kind: 'putLandFromHand', tapped: !!m[1] })
+    re: /^put (?:a|(up to two)) land cards? from your hand onto the battlefield( tapped)?\.?$/i,
+    build: (m) => ({ kind: 'putLandFromHand', tapped: !!m[2], ...(m[1] ? { count: 2, optional: true } : {}) })
   },
   // EDHREC cluster 150 — Kodama of the East Tree: a permanent card no costlier
   // than the permanent that entered, stamped as put by this ability.
@@ -6454,6 +6465,8 @@ const EFFECT_TEMPLATES = [
   { re: /^(?:you )?untap all attacking creatures\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacking' }) },
   // EDHREC cluster 167 — every player's (Intruder Alarm: "untap all creatures").
   { re: /^untap all (creatures|permanents|artifacts|lands)\.?$/i, build: (m) => ({ kind: 'untapAll', filter: m[1].toLowerCase(), everyone: true }) },
+  // EDHREC cluster 562 — Patron of the Orochi: "Untap all Forests and all green creatures."
+  { re: /^untap all Forests and all green creatures\.?$/i, build: () => ({ kind: 'untapAll', filter: 'forestsAndGreenCreatures', everyone: true }) },
   // EDHREC cluster 246 — "… creatures you control that attacked this turn" (Overpowering Attack).
   { re: /^(?:you )?untap all creatures (?:you control )?that attacked this turn\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacked' }) },
   { re: /^(?:you )?untap all other creatures you control\.?$/i, build: () => ({ kind: 'untapAll', filter: 'creatures', excludeSelf: true }) },
@@ -13696,6 +13709,9 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'search', filter: { any: true }, destination: 'exile', tapped: false, amount: 'X', xFrom: { kind: 'handSize' }, library: 'targetPlayer', raw: wholeText }];
     if (/^exile cards from the top of your library until you exile a nonland card\.\s*.+? deals damage to any target equal to that card's mana value\.?$/i.test(s))
       return [{ kind: 'undyingFlamesDamage', target: 'any target', raw: wholeText }];
+    m = /^search target (player|opponent)'s library for (.+?) cards? and exile it\. then that player shuffles\.?$/i.exec(s);
+    filter = m ? parseSearchFilter(m[2]) : null;
+    if (filter) return [{ kind: 'search', filter, destination: 'exile', faceDown: false, tapped: false, amount: 1, library: m[1].toLowerCase() === 'opponent' ? 'targetOpponent' : 'targetPlayer', raw: wholeText }];
     m = /^search target opponent's library for (.+?) cards? and exile it face down\. then that player shuffles\. you may play that card for as long as it remains exiled\.?$/i.exec(s);
     filter = m ? parseSearchFilter(m[1]) : null;
     if (filter) return [{ kind: 'search', filter, destination: 'exile', faceDown: true, exilePlay: true, tapped: false, amount: 1, library: 'targetOpponent', raw: wholeText }];
@@ -14577,6 +14593,10 @@ export const parseEffectAtoms = (right) => {
     if (removed) return [{ kind: 'removeCountersForMana', counterType: removed[1].toLowerCase(), raw: wholeText }]; }
   const counterMana = wholeText.match(/^add (\{[WUBRGC]\}) for each ([\w+-]+) counter on this (?:enchantment|artifact|permanent)\.?$/i);
   if (counterMana) return [{ kind: 'mana', produces: counterMana[1], counterType: counterMana[2].toLowerCase(), variable: `${counterMana[2]} counter on this permanent`, raw: wholeText }];
+  // EDHREC cluster 562 — C.A.M.P.'s fortified land mana-tap trigger.
+  if (/^put a \+1\/\+1 counter on target creature you control\.\s+if that creature shares a color with the mana that land produced, create a junk token\.?$/i.test(wholeText)) {
+    return [{ kind: 'counter', amount: 1, counterType: '+1/+1', target: 'target creature you control', ifSharesManaColorToken: 'junk', raw: wholeText }];
+  }
   if (/^if that creature was a Horror, return this card to its owner's hand\.?$/i.test(wholeText)) {
     return [{ kind: 'returnAuraAfterHostDies', subtype: 'Horror', raw: wholeText }];
   }
@@ -16328,6 +16348,13 @@ const classifyClause = (clause, card, index, kickRead = true) => {
   // cast paths, not an ability of the card.
   if(isEmergeLine(clause))return {...base,kind:'property',property:'emerge',costs:[],effects:[],confidence:'exact'};
   if(isEmergeGrantLine(clause))return {...base,kind:'property',property:'emergeGrant',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 562 — Ripple N (and Thrumming Stone's grant), Offering, Gravestorm, Transfigure, Aura swap.
+  if(isRippleLine(clause))return {...base,kind:'property',property:'ripple',costs:[],effects:[],confidence:'exact'};
+  if(isRippleGrantLine(clause))return {...base,kind:'property',property:'rippleGrant',costs:[],effects:[],confidence:'exact'};
+  if(isOfferingLine(clause))return {...base,kind:'additionalCost',keyword:'offering',costs:[],effects:[],timing:null,targetSpec:null,confidence:'exact'};
+  if(isGravestormLine(clause))return {...base,kind:'triggered',keyword:'gravestorm',trigger:'When you cast this spell',costs:[],effects:[{kind:'gravestorm'}],confidence:'exact'};
+  { const tf = transfigureAbility(clause, base); if (tf) return tf; }
+  { const sw = auraSwapAbility(clause, base); if (sw) return sw; }
   // EDHREC cluster 246 — "Prowl {cost}" and "Freerunning {cost}"
   // (engine/prowl.js): ways to cast, offered while their combat condition holds.
   if(isProwlLine(clause))return {...base,kind:'property',property:'prowl',costs:[],effects:[],confidence:'exact'};
@@ -17249,6 +17276,8 @@ const classifyClause = (clause, card, index, kickRead = true) => {
     // target non-Salamander creature … That creature's controller") keeps it.
     if (triggeredEffects.some(subjectsController) && !/\btarget\b/i.test(effectText) && !triggeredEffects.some(e => /\btarget\b/i.test(String(e.target || ''))))
       triggeredEffects = toSubject(triggeredEffects);
+    if (/\binto an opponent['’]s graveyard\b/i.test(split?.trigger || triggerText || ''))
+      triggeredEffects = triggeredEffects.map(e => e.kind === 'subjectControllerLifeLoss' ? { ...e, subjectOwner: true } : e);
     return {
       ...base, kind: 'triggered', costs: [], timing: 'triggered',
       trigger: split ? split.trigger : triggerText,
@@ -17551,11 +17580,12 @@ const classifyClause = (clause, card, index, kickRead = true) => {
       costs: [{ kind: 'mana', cost: parseManaCost(keyword[2].replace(/\s+/g, '')) },
         ...(['embalm','eternalize','encore'].includes(kw)?[{kind:'exileSelf',zone:'graveyard'}]:[])],
       effects: [{ kind: keyword[1].toLowerCase(), raw: clause, ...(kw === 'equip' ? {target:'target creature you control'} : {}),
+        ...(kw === 'fortify' ? {target:'target land you control'} : {}),
         // EDHREC cluster 219 — reconfigure attaches to ANOTHER creature you control.
         ...(kw === 'reconfigure' ? {target:'another target creature you control'} : {}) }],
       ...(kw === 'reconfigure' ? { effectText: 'Attach this permanent to another target creature you control.' } : {}),
       timing: /^(?:equip|fortify|reconfigure|unearth|embalm|eternalize|encore)$/i.test(keyword[1]) ? 'sorcery' : 'instant',
-      targetSpec: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? { scope: 'ownCreature' } : null,
+      targetSpec: /^fortify$/i.test(keyword[1]) ? { scope: 'ownLand' } : /^equip|reconfigure$/i.test(keyword[1]) ? { scope: 'ownCreature' } : null,
       confidence: 'exact'
     };
   }
@@ -19205,7 +19235,7 @@ const isCastingModifier = (a) =>
   ((a.effects || []).length === 1 && a.effects[0].kind === 'gift') ||
   /^this creature escapes with \w+ \+1\/\+1 counters? on it\.?$/i.test(String(a.raw || '').trim()) ||
   /^cascade(?:\s*,\s*cascade)*\.?$/i.test(String(a.raw || '').trim()) ||
-  ['demonstrate','storm','splitSecond'].includes(a.keyword) ||
+  ['demonstrate','storm','gravestorm','splitSecond'].includes(a.keyword) ||
   /^(?:retrace|delve|jump-start)\.?$/i.test(String(a.raw || '').trim()) ||
   /^rebound\.?$/i.test(String(a.raw || '').trim()) ||
   // EDHREC cluster 553 — paradigm: the disposal and a trigger, never a resolution effect (engine/paradigm.js).
@@ -19327,6 +19357,8 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   // EDHREC cluster 245 — an emerged cast's sacrifice, and the generic mana
   // its mana value takes off once it is named (engine/emerge.js).
   const emerged = emergeCastAtoms(card, state, controller, selection);
+  // EDHREC cluster 562 — an offered cast's sacrifice (engine/offering.js).
+  const offered = offeringCastAtoms(card, state, controller);
   // EDHREC cluster 552 — a sneaked cast's returned attacker (engine/sneak.js),
   // and a teamworked cast's tapped creatures (engine/teamwork.js).
   const sneaked = [...sneakCastAtoms(card), ...webSlingingCastAtoms(card), ...teamworkCastAtoms(card, state, controller, selection)];
@@ -19340,7 +19372,7 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   // in place of the mana it waives, while the card is cast under it.
   const stolenLife = permissionLifeCost(card, state, controller);
   let choiceIndex = 0;
-  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...sneaked, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(madLife ? [{ kind: 'life', amount: madLife }] : []), ...(stolenLife ? [{ kind: 'life', amount: stolenLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
+  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...offered, ...sneaked, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(madLife ? [{ kind: 'life', amount: madLife }] : []), ...(stolenLife ? [{ kind: 'life', amount: stolenLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
     if (atom.kind !== 'choice') return [atom];
     const selected = choices?.[choiceIndex++];
     return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];
@@ -20264,6 +20296,7 @@ const TARGETING_KINDS = {
   regenerateTarget: e => e.subtypes ? { ...specFor(e), hint: e.subtypes.join(', '),
     legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) && creatureTypeNames(card, statics).some(t => e.subtypes.includes(t)) } : specFor(e),
   equip: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && (e.planeswalker ? /\bplaneswalker\b/i : /\bcreature\b/i).test(effectiveTypeLine(card, statics)) && equipHostAllowed(e, card, statics)}),
+  fortify: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && /\bland\b/i.test(effectiveTypeLine(card, statics))}),
   destroyOrExileType: specFor,
   destroyAndLoseStats:e=>({...specFor(e),battlefieldIdentity:true}),
   damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
@@ -22073,6 +22106,7 @@ export const decisionServedActivated = (ability) => {
   // targets decide the split; the rung places the counters.
   if (ability?.kind === 'activated' && distributeCountersShape(ability)) return true;
   if (['activated','loyalty'].includes(ability?.kind) && targetedCopyShape(ability)) return true;
+  if (ability?.kind === 'activated' && ['fortify', 'auraSwap', 'transfigure'].includes(ability.keyword) && ability.confidence === 'exact') return true;
   if(['activated','loyalty'].includes(ability?.kind)&&librarySelectionShape(ability))return true;
   // EDHREC cluster 134 — Wrenn and Realmbreaker's −2 (the mill-pick rung serves loyalty items).
   if(['activated','loyalty'].includes(ability?.kind)&&millSelectionShape(ability))return true;
@@ -22261,7 +22295,7 @@ export const solePutLandShape = (ability) => {
     // pairs one with a put-land today; refuse whole if one ever does.
     !!(TARGETING_KINDS[e.kind] && e.target);
   if (pre.some(undeliverable)) return null;
-  return { pre, tapped: !!last.tapped, optional: !!last.optional, ...(rider ? { after: [rider] } : {}) };
+  return { pre, tapped: !!last.tapped, optional: !!last.optional, ...(last.count ? { count: last.count } : {}), ...(rider ? { after: [rider] } : {}) };
 };
 
 /**
@@ -22803,7 +22837,7 @@ export const decisionServedTrigger = (ability) => {
   // EDHREC cluster 119 — the draw-then-put (Anticausal Vestige's leave trigger).
   if (ability?.kind === 'triggered' && (drawThenPutOneShape(ability) || sylvanLibraryShape(ability) || sharedSacrificeShape(ability))) return true;
   if(ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(ability.effects[0].kind))return true;
-  if(selfTapDamage(ability)||selfManaTapToken(ability))return true;
+  if(selfTapDamage(ability)||selfManaTapToken(ability)||attachedTapType(ability)||attachedManaTapType(ability))return true;
   if(ability?.sacrificeReturn)return true;
   if(annihilatorCount(ability)!==null)return true;
   if(revealedHandShape(ability))return true;
@@ -24605,16 +24639,18 @@ export const toMutations = (ability, ctx = {}) => {
         if (aura && canTransform(aura)) out.push({ type: 'MOVE_CARD', cardId: aura.instanceId, to: 'battlefield', controller, transformed: true });
         break;
       }
-      case 'subjectControllerLifeLoss':
-        if (ctx.subjectController && !isEliminated(state, ctx.subjectController)) {
+      case 'subjectControllerLifeLoss': {
+        const who = e.subjectOwner ? ownerOf(ctx.subject, ctx.subjectController) : ctx.subjectController;
+        if (who && !isEliminated(state, who)) {
           // EDHREC cluster 352 — Rug of Smothering: per spell that player has cast this turn.
           // EDHREC cluster 546 — Stabwhisker: per card that player's hand is short of a number.
-          const amount = e.perSpellCast ? e.amount * (Number(state?.spellsCastThisTurn?.[ctx.subjectController]?.all) || 0)
-            : e.perCardBelow ? e.amount * Math.max(0, e.perCardBelow - (state?.[zoneKey(ctx.subjectController, 'Hand')] || []).length) : e.amount;
-          if (amount > 0) out.push({ type: 'CHANGE_LIFE', target: ctx.subjectController, amount: -amount });
-          else if (e.perCardBelow) out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The ability'}: ${labelFor(ctx.subjectController)} has ${e.perCardBelow} or more cards in hand — no life is lost.` });
+          const amount = e.perSpellCast ? e.amount * (Number(state?.spellsCastThisTurn?.[who]?.all) || 0)
+            : e.perCardBelow ? e.amount * Math.max(0, e.perCardBelow - (state?.[zoneKey(who, 'Hand')] || []).length) : e.amount;
+          if (amount > 0) out.push({ type: 'CHANGE_LIFE', target: who, amount: -amount });
+          else if (e.perCardBelow) out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The ability'}: ${labelFor(who)} has ${e.perCardBelow} or more cards in hand — no life is lost.` });
         }
         break;
+      }
       // EDHREC cluster 353 — Hellkite Courser: which commander (or none) is the applier's to ask.
       case 'commanderFromCommandZone':
         out.push({ type: 'PUT_COMMANDER_ONTO_BATTLEFIELD', controller, haste: !!e.haste, returnAtEndStep: !!e.returnAtEndStep, sourceName: sourceCard?.name || null });
@@ -25683,6 +25719,9 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({type:'ATTACH_EQUIPMENT',sourceCard, targetId, targetEnteredAt:ctx.equipTargetEnteredAt,
           ...(/an opponent controls/i.test(e.target || '') ? { opponentsCreature: true } : {})});
         break;
+      case 'fortify':
+        out.push({ type: 'ATTACH_FORTIFICATION', sourceCard, targetId, targetEnteredAt: ctx.equipTargetEnteredAt });
+        break;
 
       // EDHREC — Talon Gates of Madara: the source moves from the hand it was
       // activated in onto the battlefield. Without a source nobody can say
@@ -26733,6 +26772,15 @@ export const toMutations = (ability, ctx = {}) => {
           const kindOf = e.insteadIfSubtype && recipient && state ? findPermanent(state, recipient)?.card || ctx.subject : null;
           const insteadAmount = kindOf && creatureTypeNames(kindOf, computeStatics(state)).includes(e.insteadIfSubtype.subtype) ? e.insteadIfSubtype.amount : amount;
           if (recipient) out.push({ type: 'ADD_COUNTER', cardId: recipient, counterType: e.counterType, amount: insteadAmount });
+          if (e.ifSharesManaColorToken && recipient && state && Array.isArray(ctx.manaProducedColors) && ctx.manaProducedColors.length) {
+            const targetPerm = findPermanent(state, recipient)?.card;
+            const targetColors = targetPerm ? cardColors(targetPerm, computeStatics(state)) : new Set();
+            const letterToWord = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+            if (ctx.manaProducedColors.some(c => targetColors.has(letterToWord[c] || c))) {
+              const token = PREDEFINED_TOKENS[e.ifSharesManaColorToken];
+              if (token) out.push({ type: 'CREATE_TOKEN', controller, amount: 1, ...token });
+            }
+          }
         }
         break;
       // EDHREC cluster 119 — Station: charge counters equal to the tapped
@@ -28954,6 +29002,7 @@ export const toMutations = (ability, ctx = {}) => {
           if (e.filter === 'subtype') return creatureTypeNames(c, staticsMap).includes(e.subtype);
           // EDHREC cluster 301 — "modified" (CR 700.9): a creature with a counter on it, equipped, or enchanted by an Aura its controller controls.
           if (e.filter === 'modified') return /\bcreature\b/i.test(tl) && isModified(state, c, asSeat(controller, 'ai'));
+          if (e.filter === 'forestsAndGreenCreatures') return /\bforest\b/i.test(tl) || (/\bcreature\b/i.test(tl) && cardColors(c, staticsMap).has('green'));
           return new RegExp(`\\b${e.filter.slice(0, -1)}\\b`, 'i').test(tl);
         };
         const chosen = field.filter(c => c.tapped && !c.phasedOut && admits(c));

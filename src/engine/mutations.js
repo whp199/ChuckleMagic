@@ -47,6 +47,7 @@ import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digReq
 import {consumeDrawEvents} from './events';
 import {updateCommander, commanderEntry, commandersInZone} from './commandZone';
 import {resolveEquipAttachment, attachEquipment, detachEquipment, canAttachEquipment} from './equipment';
+import {resolveFortifyAttachment} from './fortify';
 import {beginTokenCreation} from './tokenEntry';
 import {resumeEntryTransaction} from './entryTransactions';
 import { updateCityBlessing } from './ascend';
@@ -55,7 +56,7 @@ import {validAttackingDefender} from './attackingTokens';
 import {attemptUntap,collectUntapTriggers} from './untap';
 import {addControlEffect,withPostControlGrants} from './linkedControl';
 import {stackPendingUntapTriggers,stackPendingTappedTriggers} from './events';
-import {collectTappedTriggers,tappedTriggerRecords,queueTappedTriggers,rememberTappedSource} from './tappedTriggers';
+import {collectTappedTriggers,tappedTriggerRecords,queueTappedTriggers,rememberTappedSource,manaByCardIdFromPlan} from './tappedTriggers';
 import {rememberCopiedStackItem} from './stackCopies';
 import {classLevelOf,isClass,migrateClassLevels} from './classLevels';
 import { putTypeMatches } from './handPuts';
@@ -837,7 +838,7 @@ const freshOnEntry = (card) => {
     // EDHREC cluster 240 — a gift promise is the cast's; enterBattlefield re-stamps it for a cast entry.
     'giftPromised',
     // EDHREC cluster 245 — and so is emerge, with its sacrifice's record.
-    'emerged', 'emergeSacrificed',
+    'emerged', 'emergeSacrificed', 'offered',
     // EDHREC cluster 246 — and so are prowl and freerunning.
     'prowled', 'freerun',
     // EDHREC cluster 269 — harnessed is a designation of this object.
@@ -2064,7 +2065,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const tappedBy = opponentEntersTappedSource(ctx.entryReplacementState || state, seat, scrubbed);
   // EDHREC cluster 167 — and from which zone (Chainer's "if you didn't cast it from your hand").
   // EDHREC cluster 179 — and whether that cast was an escape (Uro's "unless it escaped").
-  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.isKicked ? { isKicked: true, ...(Array.isArray(card.kickedWith) ? { kickedWith: [...card.kickedWith] } : {}) } : {}), ...(ctx.castEntry && kickCountOf(card) > 0 ? { kickCount: kickCountOf(card) } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.sneaked ? { sneaked: true } : {}), ...(ctx.castEntry && card.webSlung ? { webSlung: true, ...(card.webSlingReturned ? { webSlingReturned: card.webSlingReturned } : {}) } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(ctx.castEntry && card.additionalCostPaid ? { additionalCostPaid: true } : {}), ...(ctx.castEntry && !card.isCopy && Number(card.castManaSpent) > 0 ? { entryManaSpent: Number(card.castManaSpent) } : {}), ...(tappedBy ? { tapped: true } : {}),
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.isKicked ? { isKicked: true, ...(Array.isArray(card.kickedWith) ? { kickedWith: [...card.kickedWith] } : {}) } : {}), ...(ctx.castEntry && kickCountOf(card) > 0 ? { kickCount: kickCountOf(card) } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.offered ? { offered: true } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.sneaked ? { sneaked: true } : {}), ...(ctx.castEntry && card.webSlung ? { webSlung: true, ...(card.webSlingReturned ? { webSlingReturned: card.webSlingReturned } : {}) } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(ctx.castEntry && card.additionalCostPaid ? { additionalCostPaid: true } : {}), ...(ctx.castEntry && !card.isCopy && Number(card.castManaSpent) > 0 ? { entryManaSpent: Number(card.castManaSpent) } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     // EDHREC cluster 555 — "If that creature would leave the battlefield, exile
@@ -2916,6 +2917,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'ATTACH_EQUIPMENT': {
           const result=resolveEquipAttachment(updated,mut.sourceCard,mut.targetId,controller,mut.targetEnteredAt,{opponentsCreature:!!mut.opponentsCreature});
           updated=result.state;logs.push(`[Equip] ${result.message}`);break;
+        }
+        case 'ATTACH_FORTIFICATION': {
+          const result=resolveFortifyAttachment(updated,mut.sourceCard,mut.targetId,controller,mut.targetEnteredAt);
+          updated=result.state;logs.push(`[Fortify] ${result.message}`);break;
         }
         case 'ADD_REGENERATION_SHIELD': {
           const source=findPermanent(updated,mut.cardId)?.card;
@@ -9464,7 +9469,7 @@ const returnUntilLeaves = (state, controller, ctx) => {
  * call this unconditionally after its tap-marking.
  */
 export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
-  state=queueTappedTriggers(state,tappedTriggerRecords(state,(tapPlan||[]).filter(t=>!t.preFloated&&!t.noTap).map(t=>t.instanceId),{forMana:true}));
+  state=queueTappedTriggers(state,tappedTriggerRecords(state,(tapPlan||[]).filter(t=>!t.preFloated&&!t.noTap).map(t=>t.instanceId),{forMana:true,manaByCardId:manaByCardIdFromPlan(tapPlan)}));
   const sacs = (tapPlan || []).filter(t => t.sacrifice);
   // 0.8.1 — and the PAIN riders (Talismans, pain lands): one damage per
   // tapped source whose chosen option carries it, through CHANGE_LIFE so the

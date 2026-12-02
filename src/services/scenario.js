@@ -448,6 +448,7 @@ export const loadScenario = async (spec) => {
     ...(spec.lifeGainedThisTurn && typeof spec.lifeGainedThisTurn === 'object' ? { lifeGainedThisTurn: {} } : {}),
     ...(spec.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     ...(Number(spec.creaturesDiedThisTurn)>0?{creaturesDiedThisTurn:Number(spec.creaturesDiedThisTurn)}:{}),
+    ...(spec.permanentsToGraveyardThisTurn&&typeof spec.permanentsToGraveyardThisTurn==='object'?{permanentsToGraveyardThisTurn:{...spec.permanentsToGraveyardThisTurn}}:{}),
     damageToPlayersThisTurn: {},
     spellsCastThisTurn: {},
     // EDHREC cluster 65 — the seats' casts by name this game (Approach of the Second Sun).
@@ -1187,6 +1188,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.blocksDeclaredBy?{blocksDeclaredBy:{...state.blocksDeclaredBy}}:{}),
     ...(state.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     ...(Number(state.creaturesDiedThisTurn)>0?{creaturesDiedThisTurn:Number(state.creaturesDiedThisTurn)}:{}),
+    ...(state.permanentsToGraveyardThisTurn&&typeof state.permanentsToGraveyardThisTurn==='object'?{permanentsToGraveyardThisTurn:{...state.permanentsToGraveyardThisTurn}}:{}),
     ...(Object.values(state.lifeLostThisTurn||{}).some(n=>n>0)?{lifeLostThisTurn:{...state.lifeLostThisTurn}}:{}),
     // EDHREC cluster 144 — the turn's tallies the intervening conditions read.
     ...(Object.values(state.lifeGainedThisTurn||{}).some(n=>n>0)?{lifeGainedThisTurn:{...state.lifeGainedThisTurn}}:{}),

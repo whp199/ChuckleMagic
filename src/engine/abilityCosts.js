@@ -43,6 +43,7 @@ import { activeOpponentTargetOf } from './opponentReanimationShape';
 import { spellManaValue } from './delayedMana';
 import { shedOrder } from './shedOrder';
 import { detachEquipment } from './equipment';
+import { matchesOfferingType } from './offering';
 import { craftCandidates, craftMaterialsPay, craftMaterialsMax, autoCraftMaterials, canCraft, craftStamp, craftKey } from './craft';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
@@ -234,7 +235,7 @@ export const candidatesFor = (state, side, atom, source) => {
     // is no sacrifice; sneak's is of an unblocked attacker, web-slinging's of
     // a tapped creature.
     case 'sacrifice':
-      return field.filter(c => matchesFilter(c, atom.filter, source, statics) && (atom.returnToHand || !cantBeSacrificed(c)) &&
+      return field.filter(c => (atom.offering ? matchesOfferingType(c, atom.filter, statics) : matchesFilter(c, atom.filter, source, statics)) && (atom.returnToHand || !cantBeSacrificed(c)) &&
         (!atom.unblockedAttacker || (c.attacking && !(c.blockedBy || []).length)) && (!atom.tappedOnly || !!c.tapped) && !(atom.exceptIds || []).includes(c.instanceId) &&
         (!atom.nontoken || !c.isToken) && (!atom.color || cardColors(c, statics).has(atom.color)) &&
         (!Number.isFinite(atom.minPower) || effectiveStats(state, c).power >= atom.minPower));

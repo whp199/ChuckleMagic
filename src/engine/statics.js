@@ -57,6 +57,7 @@ import {hostLockOf} from './hostLocks';
 import { holdSource, optionalUntapLine } from './tappedHolds';
 import {printedUnleash} from './riotShape';
 import {requiredFlashCost} from './castingTiming';
+import {offeringReducedCost} from './offeringReduction';
 import { effectiveTypeLine } from './replacements';
 import { cardColors } from './colors';
 import { lifeForManaCost, lifeForManaLine } from './lifeForMana';
@@ -548,7 +549,7 @@ export const wideLordOf = (sentence) => {
     return { other: !!m[1], scope: 'all', types: [type], p: toNumber(m[3]), t: toNumber(m[4]), tail: tailOf(m[5]) };
   return null;
 };
-const FOE_ATTACKER_GRANT_RE = /^each creature that['’]s attacking one of your opponents has ([a-z ,]+?)\.?$/i;
+const FOE_ATTACKER_GRANT_RE = /^(?:each creature that['’]s|creatures) attacking (?:one of )?your opponents (?:has|have) ([a-z ,]+?)\.?$/i;
 const ALL_COLORS_STATIC_RE = /^each nonland permanent you control is all colou?rs\.?$/i;
 const QUALIFIED_GRANT_RE = /^(other )?(?:each creature|creatures) you control with (a \+1\/\+1 counter on it|\+1\/\+1 counters on them|flying|power or toughness (\d+) or less) (?:(?:has|have) (.+?)|can['’]?t be blocked)\.?$/i;
 const ALL_CREATURES_GRANT_RE = /^all creatures have (.+?)\.?$/i;
@@ -2902,6 +2903,14 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if (lock.untap) rec.doesntUntap = true;
         if (lock.activations) rec.activationProhibitedBy = [...(rec.activationProhibitedBy || []),
           { instanceId: source.instanceId, name: source.name, controller: side, scope: lock.activations, text: `${sentence.replace(/\.$/, '')}.` }];
+      }
+      if (host && !host.phasedOut && /\bfortification\b/i.test(effectiveTypeLine(source, out)) && /\bland\b/i.test(effectiveTypeLine(host, out))) {
+        for (const sentence of attachClauses(source)) {
+          const fm = sentence.match(/^fortified land (?:has|have|gains?)\s+(.+?)\.?$/i);
+          if (!fm) continue;
+          const kws = expressibleKeywords(fm[1], parseKeywords(fm[1]));
+          if (kws.length) grantKeywords(ensure(host.instanceId), kws, source);
+        }
       }
       // EDHREC cluster 359 — or made one by an attachment (Luxior's planeswalker).
       if (!host || host.phasedOut || !isCreature(host) && !/\bcreature\b/i.test(effectiveTypeLine(host, out))) return;
@@ -5392,8 +5401,10 @@ export const effectiveCost = (spell, cost, state, side, selection = null) => {
   const flash=requiredFlashCost(spell,state,side);
   const adjusted=adjustCost(flash?addCosts(cost,parseManaCost(flash)):cost,
     costAdjustmentFor(spell, state, side, selection) + selfCostReductionFor(spell, state, side, selection));
+  // EDHREC cluster 562 — Offering (CR 702.48a): subtract the sacrificed permanent's mana cost.
+  const offered=offeringReducedCost(adjusted, spell, state, selection);
   // EDHREC cluster 410 — K'rrik's and a Defiler's pips, paid with life or mana.
-  const paid=state&&side?lifeForManaCost(adjusted,state,side,computeStatics(state),spell):adjusted;
+  const paid=state&&side?lifeForManaCost(offered,state,side,computeStatics(state),spell):offered;
   return state?.nextSpellImprovise?.[side]?{...paid,improvise:true}:paid;
 };
 
@@ -5557,6 +5568,8 @@ export const ownsStaticGrant = (card) => {
   if (attachClauses(card).some(s => combatTypeGrantOf(s) && attachClauseServed(s))) return true;
   // EDHREC cluster 247 — MIRRORS the scan's own-counter attach pump (Opaline Bracers).
   if (attachClauses(card).some(s => attachOwnCounterPumpOf(s))) return true;
+  // EDHREC cluster 562 — Fortified land keyword grant (Darksteel Garrison).
+  if (attachClauses(card).some(s => { const m = s.match(/^fortified land (?:has|have|gains?)\s+(.+?)\.?$/i); return m && expressibleKeywords(m[1], parseKeywords(m[1])).length > 0; })) return true;
 
   // Anthem / lord / keyword grants read a SENTENCE, and match any creature,
   // so ask the patterns directly rather than probing with one bystander whose

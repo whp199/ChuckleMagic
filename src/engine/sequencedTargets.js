@@ -1,6 +1,7 @@
 import {counterMovementShape,counterUtility} from './counterMovementShape';
 import {normalizeCounters} from '../services/rules';
 import {canAttachEquipment} from './equipment';
+import {canAttachFortification} from './fortify';
 import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from './zoneTargets';
 import { creatureTypeNames } from './creatureTypeEffects';
 // 0.8.5 S19 — an ability whose targets have DIFFERENT specs, in printed
@@ -550,6 +551,7 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
   const pool = legalSequencedTargets(state, spec, source, seat, statics)
     .filter(({card}) => !animation || animationPower>0&&!card.tapped&&!/\bcreature\b/i.test(effectiveTypeLine(card,statics)))
     .filter(({card}) => !['equip','reconfigure'].includes(ability.keyword) || canAttachEquipment(source,card,statics))
+    .filter(({card}) => ability.keyword !== 'fortify' || canAttachFortification(source,card,statics))
     .filter(({ card, seat: at }) => eligible.includes(at) && aiMayAim(card, at, seat, statics));
   if (pool.length === 0) return null;
   // EDHREC cluster 536 — protection (a regeneration, a shield on damage dealt

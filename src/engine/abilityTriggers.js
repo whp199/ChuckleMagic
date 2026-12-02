@@ -359,7 +359,8 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 310 — "Whenever a permanent you control is put into a
   // graveyard" (Aetherworks Marvel): a permanent goes there only from the
   // battlefield, so it is the same leaving.
-  [/\bwhenever (?:a|another) (?:nontoken )?permanent you control is put into a graveyard\b/i, 'dies'],
+  // EDHREC cluster 562 — "Whenever a permanent is put into an opponent's graveyard" (Patron of the Nezumi).
+  [/\bwhenever (?:a|another) (?:nontoken )?permanent(?: you control)? is put into (?:a|your|an opponent['’]s) graveyard\b/i, 'dies'],
   // EDHREC — a subtype LIST between the verb and "spell" (Sram: "casts an
   // Aura, Equipment, or Vehicle spell") carries commas the generic rule
   // below stops at.
@@ -1647,7 +1648,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return false;
   }
   if (scope === 'ownSide' && subjectController !== controller) return false;
-  if (scope === 'opponent' && subjectController === controller) return false;
+  if (scope === 'opponent' && (/\binto an opponent['’]s graveyard\b/i.test(ability.trigger || '') ? ownerOf(subject, subjectController) === controller : subjectController === controller)) return false;
 
   if (excludesSelf(ability.trigger, card) && subject?.instanceId === card.instanceId) return false;
 
@@ -1962,7 +1963,10 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       ...(Array.isArray(ctx.entered) ? { entered: ctx.entered } : {}),
       // EDHREC cluster 523 — the permanent an Equipment became unattached
       // from, for Grafted Exoskeleton's "sacrifice that permanent".
-      ...(ctx.unattachedFrom ? { unattachedFrom: ctx.unattachedFrom } : {})
+      ...(ctx.unattachedFrom ? { unattachedFrom: ctx.unattachedFrom } : {}),
+      // EDHREC cluster 562 — the colors of mana produced when tapping a land
+      // for mana, for C.A.M.P.'s Junk token check.
+      ...(Array.isArray(ctx.manaProducedColors) ? { manaProducedColors: ctx.manaProducedColors } : {})
     });
     if (muts.length > 0) {
       out.push(

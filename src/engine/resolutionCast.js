@@ -1,4 +1,5 @@
-import { seatsOf, zoneKey, labelFor, apnapOrder, findPermanent, opponentsOf } from './seats';
+import { seatsOf, zoneKey, labelFor, apnapOrder, findPermanent, opponentsOf, seatIsHuman } from './seats';
+import { parkRippleBottomOrder } from './ripple';
 import { generateInstanceId, shuffle } from '../services/gameEngine';
 import { spellManaValue } from './delayedMana';
 import { reboundsOnResolution } from './rebound';
@@ -116,28 +117,36 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
     // Triggers that arose during this resolution wait above every spell cast
     // by it, even when the controller chose another spell after they arose.
     stack: [...(state.stack || []).filter(i => i.instanceId !== request.sourceItemId && !waitingIds.has(i.instanceId)), ...waiting] };
+  const rippleExileCount = request.ripple
+    ? seatsOf(state).reduce((n, seat) => n + (state[zoneKey(seat, 'Exile')] || []).filter(c => remaining.has(c.instanceId)).length, 0)
+    : 0;
+  const deferRippleOrder = !!request.ripple && seatIsHuman(next, request.controller) && rippleExileCount >= 2;
   for (const seat of seatsOf(state)) {
     const key = zoneKey(seat, 'Exile');
     next[key] = (state[key] || []).map(c => {
       if (!remaining.has(c.instanceId)) return c;
-      const clean = { ...c }; delete clean.castPermission; return clean;
+      const clean = { ...c }; delete clean.castPermission;
+      if (deferRippleOrder) clean.rippleOrderOf = request.sourceItemId;
+      else delete clean.rippleOrderOf;
+      return clean;
     }).filter(c => {
       if (toHand && c.instanceId === toHand) { const clean = { ...c }; delete clean.castPermission; delete clean.hideawayOf; delete clean.faceDown; delete clean.hiddenBy; handed.push(clean); return false; }
       if (request.cleanup==='removeCopies'&&remaining.has(c.instanceId))return false;
       // EDHREC cluster 531 — a card only shown goes back where it was: the
       // top of its library (Powerbalance), its holder's hand (Silent-Blade Oni).
       if (request.backTo && remaining.has(c.instanceId)) { const clean = { ...c }; delete clean.castPermission; delete clean.faceDown; delete clean.hideawayOf; delete clean.hiddenBy; back.push(clean); return false; }
+      if (deferRippleOrder && remaining.has(c.instanceId)) return true;
       if (request.cleanup && request.cleanup !== 'bottom') return true;
       if (!remaining.has(c.instanceId)) return true;
-      const clean = { ...c }; delete clean.castPermission;
+      const clean = { ...c }; delete clean.castPermission; delete clean.rippleOrderOf;
       // EDHREC cluster 310 — a card only looked at goes back as it was.
       if (request.lookCast) { delete clean.faceDown; delete clean.hideawayOf; delete clean.hiddenBy; }
       bottom.push(clean); return false;
     });
   }
-  if (!request.cleanup || request.cleanup === 'bottom') {
+  if (!deferRippleOrder && (!request.cleanup || request.cleanup === 'bottom')) {
     const library = zoneKey(request.libraryOwner, 'Library');
-    next[library] = [...(next[library] || []), ...shuffle(bottom)];
+    next[library] = [...(next[library] || []), ...(request.ripple ? bottom : shuffle(bottom))];
   }
   for (const card of handed) {
     const hand = zoneKey(ownerOf(card, request.controller), 'Hand');
@@ -159,6 +168,7 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
     : request.handIfUncast ? `"${request.sourceCardName}": ${labelFor(request.controller)} ${castCardId ? 'casts the exiled card' : 'puts the exiled card into their hand'}.`
     // EDHREC cluster 310 — the cards looked at stay unnamed.
     : request.lookCast ? `[Look] "${request.sourceCardName}": ${labelFor(request.controller)} ${castCardId ? 'casts one of them' : 'casts none of them'}; ${bottom.length} card(s) go to the bottom in a random order.`
+    : request.ripple ? `[Ripple] "${request.sourceCardName}": ${deferRippleOrder ? `${labelFor(request.controller)} chooses the bottom order for ${rippleExileCount} uncast card(s).` : `${bottom.length} uncast card(s) go on the bottom of ${labelFor(request.controller)}'s library.`}`
     : request.cleanup && request.cleanup !== 'bottom'
       ? `[Cast choice] ${labelFor(request.controller)} finishes casting for "${request.sourceCardName}".`
       : `[${request.trickery ? 'Trickery' : 'Cascade'}] ${castCardId ? `${labelFor(request.controller)} casts the exiled card` : `${labelFor(request.controller)} declines to cast`}; ${bottom.length} uncast card(s) go to the bottom in a random order.`];
@@ -190,6 +200,7 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
   // EDHREC cluster 541 — the rest of the resolving ability (The Great
   // Synthesis: "Exile this Saga, then return it to the battlefield.").
   if (request.after?.length) next = applyMutations(next, request.after, request.controller, { ...ctx, forceStackTriggers: true });
+  if (deferRippleOrder) next = parkRippleBottomOrder(next, request.controller, request.sourceItemId, request.sourceCardName);
   return next;
 };
 

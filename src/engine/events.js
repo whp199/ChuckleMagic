@@ -5,7 +5,9 @@ import {departureReturnShape,HOST_DEPARTURE_RETURN,observesDeathReturn} from './
 import {splitSecondSpell} from './splitSecond';
 import {restoreModalZoneFaces} from './modalFaces';
 import {entryAttachmentShape} from './entryAttachmentShape';
-import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher,attachedTapType} from './tappedTriggerShape';
+import {selfTapDamage,selfTapAbility,selfManaTapToken,selfManaTapAbility,observedTapType,manaTapWatcher,attachedTapType,attachedManaTapType} from './tappedTriggerShape';
+import { rippleTriggersFor } from './ripple';
+import { notePermanentToGraveyard, gravestormTriggersFor } from './gravestorm';
 import {chapterReached} from './sagaShape';
 import {stackGraveyardPile} from './graveyardPile';
 import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from './grantedTriggers';
@@ -509,6 +511,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     }
   }
   if (toGraveyard && !leftGame) {
+    updated = notePermanentToGraveyard(updated);
     const owner=ownerOf(card,controller),key=zoneKey(owner,'Graveyard');
     const before={...updated};
     for(const side of seatsOf(updated))before[zoneKey(side,'Battlefield')]=ctx.beforeBattlefieldState?.[zoneKey(side,'Battlefield')]||state[zoneKey(side,'Battlefield')];
@@ -650,7 +653,9 @@ const observesDies = (listener, listenerController, event, state) => {
     .replace(/\b(is|are) put into your graveyard from the battlefield\b/gi, 'you own $1 put into a graveyard from the battlefield')
     // EDHREC cluster 442 — "… into an opponent's graveyard from the
     // battlefield" (Viridian Revel): a card an opponent of the listener owns.
-    .replace(/\b(is|are) put into an opponent['’]s graveyard from the battlefield\b/gi, 'an opponent owns $1 put into a graveyard from the battlefield');
+    // EDHREC cluster 562 — also Patron of the Nezumi's "permanent is put into an opponent's graveyard".
+    .replace(/\b(is|are) put into an opponent['’]s graveyard from the battlefield\b/gi, 'an opponent owns $1 put into a graveyard from the battlefield')
+    .replace(/\b(permanents?\s+)(is|are) put into an opponent['’]s graveyard(?! from)\b/gi, '$1an opponent owns $2 put into a graveyard from the battlefield');
   // 0.7.4 T4 — "is put into a graveyard from the battlefield" IS the dies
   // event in its long templating (the trigger classifier has said so at
   // abilityTriggers.js since 0.6.x; this gate never did). Marionette
@@ -2653,7 +2658,7 @@ export const triggerReachable = (card, ability) => {
   // instruction is never asked. Unreachable until something reads it.
   if (/\.\s*when you do$/i.test(String(ability?.trigger || '').trim())) return false;
   // Tap records capture this compiled ability through every payment and tap path.
-  if(selfTapDamage(ability)||selfTapAbility(ability,card)||selfManaTapToken(ability)||selfManaTapAbility(ability)||observedTapType(ability)||manaTapWatcher(ability)||attachedTapType(ability))return true;
+  if(selfTapDamage(ability)||selfTapAbility(ability,card)||selfManaTapToken(ability)||selfManaTapAbility(ability)||observedTapType(ability)||manaTapWatcher(ability)||attachedTapType(ability)||attachedManaTapType(ability))return true;
   if(ability.sacrificeReturn)return true;
   if(ability.graveyardPile)return true;
   if(ability.firstDrawReveal)return true;
@@ -2830,6 +2835,7 @@ export const stackPendingTappedTriggers = (state,ctx={},previousStack=state.stac
   if(!state.pendingTappedTriggers?.length||ctx.deferTappedTriggers)return state;
   const items=state.pendingTappedTriggers.filter(r=>!isEliminated(state,r.controller)).map(r=>({
     instanceId:generateInstanceId('trigger'),controller:r.controller,isTrigger:true,...(r.source?{tappedName:r.subject.name,tappedSubjectId:r.subject.instanceId,tappedSubjectEnteredAt:r.subject.enteredAt??null}:{}),...(r.subjectController?{tappedSubjectController:r.subjectController}:{}),
+    ...(r.manaColors?.length?{manaProducedColors:r.manaColors}:{}),
     card:r.ability?{instanceId:generateInstanceId('trigger_card'),name:`${(r.source||r.subject).name} — tapped`,
       typeLine:'Triggered Ability',isTrigger:true,originalCard:r.source||r.subject,ability:r.ability,rulesText:r.ability.effectText}:
     {instanceId:generateInstanceId('trigger_card'),name:`${r.subject.name} — ${r.grantedTap.sourceName}`,
@@ -3839,6 +3845,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   // EDHREC cluster 145 — and the mana-value grants (Imoti, Zhulodok).
   const cascades = cascadeTriggersFor(stackItem, granted + cascadeGrantsFor(state, stackItem));
   if (cascades.length) withSpell = { ...withSpell, stack: [...withSpell.stack, ...cascades] };
+  const ripples = rippleTriggersFor(state, stackItem);
+  if (ripples.length) withSpell = { ...withSpell, stack: [...withSpell.stack, ...ripples] };
   // EDHREC cluster 143 — and Ral's emblem: "Instant and sorcery spells you cast have storm."
   // EDHREC cluster 392 — and a permanent's (Prismari, the Inspiration).
   const storms=stormInstances(stackItem.card)+emblemStormCount(state,stackItem.controller,stackItem.card)+stormGrantsFor(state,stackItem);
@@ -3851,6 +3859,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
         rulesText:`Copy this spell ${count} time(s). You may choose new targets for each copy.`}
     }))]};
   }
+  const gravestorms = gravestormTriggersFor(state, stackItem);
+  if (gravestorms.length) withSpell = { ...withSpell, stack: [...withSpell.stack, ...gravestorms] };
   // EDHREC cluster 396 — Bonus Round: this turn, the caster copies each
   // instant or sorcery spell they cast (one copy per Bonus Round resolved).
   { const rounds=(state.turnSpellCopies||[]).filter(g=>g.turn===turnOrdinal(state));

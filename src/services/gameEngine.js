@@ -940,6 +940,7 @@ export const progressPhase = (state) => {
     updatedState.lifeLostThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     delete updatedState.creatureDiedThisTurn;
     delete updatedState.creaturesDiedThisTurn;
+    delete updatedState.permanentsToGraveyardThisTurn;
     // EDHREC cluster 284 — the turn's ledgers: nontoken deaths, discards,
     // entries and loyalty activations.
     delete updatedState.nontokenCreaturesDiedThisTurn;

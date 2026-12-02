@@ -24,6 +24,7 @@ import { canCastAtInstantSpeed,printedCastTimingProblem } from '../engine/castin
 import { sneakAvailable } from '../engine/sneak';
 import { hasUnpayableManaCost } from '../engine/spliceShape';
 import { onceFreeCastSource } from '../engine/onceFreeCast';
+import { offeringAvailable } from '../engine/offering';
 // engine/replacements.js imports nothing, so this cannot cycle. It owns the one
 // answer to "what types does this permanent actually have" (0.7.0 P6's added
 // types, 0.7.12 Z7's removed ones).
@@ -1782,6 +1783,8 @@ export const canCastNow = (card, state, side) => {
   // EDHREC cluster 552 — sneak is the timing permission of its own cast: in
   // the declare blockers step a card is cast that way or not at all.
   if (card?.sneaked === undefined && sneakAvailable(card, state, side)) return { ok: true, reason: null, sneakOnly: true };
+  // EDHREC cluster 562 — offering grants flash timing when cast via offering.
+  if (card?.offered === undefined && offeringAvailable(card, state, side)) return { ok: true, reason: null, offeringOnly: true };
   if (state.activePlayer !== side) {
     return { ok: false, reason: `"${card.name}" can only be cast during your own turn.` };
   }

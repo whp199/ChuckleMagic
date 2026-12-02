@@ -11,6 +11,7 @@ import {resolutionCastAllowed} from './resolutionCastPermission';
 import { cardColors } from './colors';
 import { sneakWindowOpen } from './sneak';
 import { epicLockReason } from './epic';
+import { offeringAvailable } from './offering';
 
 // EDHREC — the three refusals castForbiddenBySource can name, as the rules
 // line every cast site logs.
@@ -176,7 +177,9 @@ export const hasInstantTimingPermission = (card, state, side) => {
 };
 
 // EDHREC cluster 552 — and a cast by sneak, in its window, whatever its type.
+// EDHREC cluster 562 — and a cast by offering (CR 702.48a: "as though it had flash").
 export const canCastAtInstantSpeed=(card,state,side)=>hasInstantTimingPermission(card,state,side)||(!!card?.sneaked&&sneakWindowOpen(state,side))||
+ (!!card?.offered&&offeringAvailable(card,state,side))||
  !!printedFlashCost(card)&&!/\bland\b/i.test(card?.typeLine||'');
 
 // Choose the ordinary cost whenever a separate timing permission suffices.

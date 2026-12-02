@@ -614,6 +614,8 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
       permanentLeftThisTurn: { player: true, ai: true },
       // EDHREC cluster 541 — and that a permanent card reached each seat's graveyard (descend).
       descendedThisTurn: { player: true, ai: true },
+      // EDHREC cluster 562 — and how many permanents went to a graveyard from the battlefield (gravestorm).
+      permanentsToGraveyardThisTurn: { count: 2, turn: turnOrdinal(state) },
       logHistory: [
         '"Grizzly Bears" is destroyed and moves to PLAYER\'s Graveyard.',
         '"Grave Titan" is destroyed and moves to AI\'s Graveyard.'
