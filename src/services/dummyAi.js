@@ -1629,7 +1629,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
           const sac = bestOfferingSacrifice(entry.card, gameState, 'ai', entry.cost);
           if (sac) {
             const offered = { ...entry.card, offered: true };
-            extra.push({ card: offered, cost: effectiveCost(offered, entry.cost, gameState, 'ai', { sacrificeIds: [sac.instanceId] }) });
+            extra.push({ card: offered, cost: effectiveCost(offered, parseManaCost(entry.card.manaCost), gameState, 'ai', { sacrificeIds: [sac.instanceId] }) });
           }
         }
         return [entry, ...extra];

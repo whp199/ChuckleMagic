@@ -5,12 +5,20 @@ import fixture from './fixtures/edhrec-detain-timetravel-behold-563.json';
 import { fourSeatState, SEATS, human } from './deckd.fixture';
 import {
   compileAbilities, compiledSpellEffects, decisionServedTrigger,
-  additionalCastCostOptions,
+  additionalCastCostOptions, additionalCastCosts, castBeholdSelection,
+  castBeholdCandidates, validateAdditionalCastPayment,
 } from '../abilities';
+import { castBeheld } from '../bargain';
+import { castTargetIdsOf } from '../statics';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { resolveScriptedItem } from '../resolution';
 import { emitEvent } from '../events';
 import { answerResolutionChoice } from '../resolutionChoices';
-import { applyMutations } from '../mutations';
+import { applyMutations, enterBattlefield } from '../mutations';
+import { restoreCastFace, withoutReturnCastStamps } from '../castFaces';
+import { addStriveCost } from '../strive';
+import { parseManaCost } from '../../services/rules';
 import { applyAiAction } from '../aiExecutor';
 import { viewFor, fromView, swapAction } from '../mirror';
 import { normalizeCounters, getManaProduction, hasKeywordWithStatics } from '../../services/rules';
@@ -23,7 +31,7 @@ import { eliminateSeat } from '../elimination';
 import { hasSuspend } from '../suspend';
 import { activeDetains, isDetained } from '../detain';
 import { timeTravelCandidates } from '../timeTravel';
-import { parseBeholdQuality, matchesBeholdQuality } from '../behold';
+import { parseBeholdQuality, matchesBeholdQuality, beholdCandidates } from '../behold';
 import { canRestorePendingRequests } from '../../services/captureEligibility';
 import { toScenario, loadScenario } from '../../services/scenario';
 import { advancePhaseWithDraws } from '../drawResolution';
@@ -682,5 +690,122 @@ describe('Behold (CR 701.62, EDHREC cluster 563)', () => {
       cardId: champs.instanceId,
       beholdIds: [handChangeling.instanceId],
     }).ok).toBe(true);
+  });
+
+  it('handles null selection cleanly for untargeted human casts (Wayfarer\'s Bauble / commander regression)', () => {
+    const bauble = {
+      instanceId: 'p_bauble',
+      name: "Wayfarer's Bauble",
+      manaCost: '{1}',
+      cmc: 1,
+      typeLine: 'Artifact',
+      rulesText: '{2}, {T}, Sacrifice this artifact: Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.',
+      keywords: [],
+      owner: 'player',
+    };
+    const state = humanBoard('player', {
+      playerHand: [bauble],
+      playerBattlefield: [card('Island', 'player')],
+    });
+    expect(additionalCastCosts(bauble, state, 'player', undefined, null)).toEqual([]);
+    expect(castBeheld(bauble, state, 'player', undefined, null)).toBeNull();
+    expect(castBeholdSelection(bauble, state, 'player', null, undefined, null)).toMatchObject({ ok: true, count: 0, ids: [], exileIds: [] });
+    expect(castBeholdCandidates(bauble, state, 'player', undefined, null)).toEqual([]);
+    expect(validateAdditionalCastPayment(bauble, state, 'player', null)).toMatchObject({ ok: true, costs: [] });
+    expect(castTargetIdsOf(bauble, null).size).toBe(0);
+
+    const tabletop = readFileSync(fileURLToPath(new URL('../../components/Tabletop.jsx', import.meta.url)), 'utf8');
+    expect(tabletop).not.toMatch(/castBeheld\([^)\n]+,\s*addlChoice\s*\)/);
+    expect(tabletop).not.toMatch(/castBehold(?:Selection|Candidates)\([^)\n]+,\s*addlChoice\s*\)/);
+  });
+
+  it('0.100.1 regressions: addStriveCost handles null targetCardIds, Behold ignores non-type-granting chosenType, and castFaces/enterBattlefield handle beheld stamps', () => {
+    // 1) addStriveCost with null ids does not crash (and applyAiAction with targetCardIds: null survives).
+    const launch = {
+      instanceId: 'ai_launch',
+      owner: 'ai',
+      name: 'Launch the Fleet',
+      manaCost: '{W}',
+      cmc: 1,
+      typeLine: 'Sorcery',
+      rulesText: 'Strive — This spell costs {1} more to cast for each target beyond the first.\nUntil end of turn, any number of target creatures each gain "Whenever this creature attacks, create a 1/1 white Soldier creature token that\'s tapped and attacking."',
+      keywords: ['Strive'],
+      tapped: false,
+      counters: {}
+    };
+    const baseCost = parseManaCost('{W}');
+    expect(addStriveCost(launch, baseCost, null)).toEqual(baseCost);
+    const striveState = board('ai', {
+      aiHand: [launch],
+      aiBattlefield: lands('ai', 'Plains', 2),
+    });
+    expect(() => applyAiAction(striveState, { type: 'CAST_SPELL', cardId: launch.instanceId, targetCardIds: null }, ctx)).not.toThrow();
+
+    // 2) Behold rejects Cavern of Souls / Herald's Horn naming Dragon, while accepting Roaming Throne naming Dragon.
+    const dragonQuality = parseBeholdQuality('a Dragon');
+    const cavern = {
+      instanceId: 'p_cavern',
+      owner: 'player',
+      name: 'Cavern of Souls',
+      manaCost: '',
+      cmc: 0,
+      typeLine: 'Land',
+      rulesText: 'As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type, and that spell can\'t be countered.',
+      keywords: [],
+      chosenType: 'Dragon',
+      tapped: false,
+      counters: {}
+    };
+    const horn = {
+      instanceId: 'p_horn',
+      owner: 'player',
+      name: "Herald's Horn",
+      manaCost: '{3}',
+      cmc: 3,
+      typeLine: 'Artifact',
+      rulesText: 'As this artifact enters, choose a creature type.\nCreature spells you cast of the chosen type cost {1} less to cast.\nAt the beginning of your upkeep, look at the top card of your library. If it\'s a creature card of the chosen type, you may reveal it and put it into your hand.',
+      keywords: [],
+      chosenType: 'Dragon',
+      tapped: false,
+      counters: {}
+    };
+    const throne = {
+      instanceId: 'p_throne',
+      owner: 'player',
+      name: 'Roaming Throne',
+      manaCost: '{4}',
+      cmc: 4,
+      typeLine: 'Artifact Creature — Golem',
+      rulesText: 'Ward {2}\nAs this creature enters, choose a creature type.\nThis creature is the chosen type in addition to its other types.\nIf a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time.',
+      keywords: ['Ward'],
+      chosenType: 'Dragon',
+      power: '4',
+      toughness: '4',
+      tapped: false,
+      counters: {}
+    };
+    const beholdBoard = board('player', { playerBattlefield: [cavern, horn, throne] });
+    const statics = computeStatics(beholdBoard);
+    expect(matchesBeholdQuality(cavern, dragonQuality, { statics, onBattlefield: true })).toBe(false);
+    expect(matchesBeholdQuality(horn, dragonQuality, { statics, onBattlefield: true })).toBe(false);
+    expect(matchesBeholdQuality(throne, dragonQuality, { statics, onBattlefield: true })).toBe(true);
+    expect(beholdCandidates(beholdBoard, 'player', dragonQuality).all.map(c => c.name)).toEqual(['Roaming Throne']);
+
+    // 3) restoreCastFace / withoutReturnCastStamps strip beheld & beheldSubtype; enterBattlefield preserves them ONLY on castEntry.
+    const beheldPerm = { ...card('Shivan Dragon', 'player'), beheld: true, beheldSubtype: 'Dragon' };
+    expect(restoreCastFace(beheldPerm).beheld).toBeUndefined();
+    expect(restoreCastFace(beheldPerm).beheldSubtype).toBeUndefined();
+    expect(withoutReturnCastStamps(beheldPerm).beheld).toBeUndefined();
+    expect(withoutReturnCastStamps(beheldPerm).beheldSubtype).toBeUndefined();
+
+    const castEntered = enterBattlefield(board('player'), beheldPerm, 'player', { castEntry: true });
+    const enteredFromCast = castEntered.playerBattlefield.find(c => c.instanceId === beheldPerm.instanceId);
+    expect(enteredFromCast.beheld).toBe(true);
+    expect(enteredFromCast.beheldSubtype).toBe('Dragon');
+
+    const reanimated = enterBattlefield(board('player'), beheldPerm, 'player', { castEntry: false });
+    const enteredReanimated = reanimated.playerBattlefield.find(c => c.instanceId === beheldPerm.instanceId);
+    expect(enteredReanimated.beheld).toBeUndefined();
+    expect(enteredReanimated.beheldSubtype).toBeUndefined();
   });
 });

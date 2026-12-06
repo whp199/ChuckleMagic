@@ -3,7 +3,7 @@
 const handlers = new Map();
 
 export const entryTransactionContext = ctx => Object.fromEntries([
-  'forceStackTriggers', 'deferTriggerAnnouncement', 'deferStateBasedActions', 'exileOnResolve', 'rebound', 'tokenEtbDepth'
+  'forceStackTriggers', 'deferTriggerAnnouncement', 'deferStateBasedActions', 'deferSpellDisposal', 'exileOnResolve', 'rebound', 'tokenEtbDepth'
 ].filter(key => ctx[key] !== undefined).map(key => [key, ctx[key]]));
 
 export const parkEntryTransaction = (state, choice, transaction) => {

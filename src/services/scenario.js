@@ -100,6 +100,7 @@ import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueO
 import { withStartingDefense, protectorOf } from '../engine/battles';
 import { withStartingLoyalty } from '../engine/planeswalkers';
 import { compileAbilities } from '../engine/abilities';
+import { stripEpicFromCard } from '../engine/epic';
 import { triggerEventsOf } from '../engine/abilityTriggers';
 import {captureState,isStateCapture,loadStateCapture} from './stateCapture';
 import {
@@ -763,7 +764,16 @@ export const loadScenario = async (spec) => {
   for (const record of spec.epicSpells || []) {
     if (!sides.includes(record.controller) || !record.card || !resolved[record.card]) continue;
     const owner = sides.includes(record.owner) ? record.owner : record.controller;
-    state.epicSpells = [...(state.epicSpells || []), { controller: record.controller, owner, card: { ...resolved[record.card], owner } }];
+    const baseCard = { ...resolved[record.card], owner };
+    const targetCardId = record.targetSeat && sides.includes(record.targetSeat) ? record.targetSeat : undefined;
+    state.epicSpells = [...(state.epicSpells || []), {
+      controller: record.controller,
+      owner,
+      epicId: generateInstanceId('epic'),
+      sourceName: baseCard.name,
+      card: stripEpicFromCard(baseCard),
+      ...(targetCardId ? { targetCardId } : {})
+    }];
   }
 
   // 0.4.3 Z2 — declared blocks, by NAME, for the same reason. A block is the
@@ -1269,7 +1279,14 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       return [];
     }) } : {}),
     // EDHREC cluster 561 — epic records (engine/epic.js).
-    ...(state.epicSpells?.length ? { epicSpells: state.epicSpells.map(r => ({ controller: r.controller, owner: r.owner || r.controller, card: r.card?.name || r.name })) } : {}),
+    ...(state.epicSpells?.length ? {
+      epicSpells: state.epicSpells.map(r => ({
+        controller: r.controller,
+        owner: r.owner || r.controller,
+        card: r.sourceName || r.card?.name || r.name,
+        ...(r.targetCardId && isSeatId(r.targetCardId) ? { targetSeat: r.targetCardId } : {})
+      }))
+    } : {}),
     ...(state.delayedRebound?.length ? { delayedRebound: state.delayedRebound.flatMap(r => {
       for (const owner of seatIds) {
         const pile = state[zoneKey(owner, 'Exile')] || [];

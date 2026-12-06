@@ -195,7 +195,10 @@ export const SIDE_VALUE_KEYS = new Set([
   // EDHREC cluster 544 — the player protecting a battle (engine/battles.js).
   'protector',
   // EDHREC cluster 555 — the player who has the initiative (engine/initiative.js).
-  'initiative'
+  'initiative',
+  // EDHREC cluster 561 — candidateIds may hold bare seat IDs (e.g. epicCopyTarget)
+  // as well as card instance IDs (swapString checks P.values first, then swapId).
+  'candidateIds'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

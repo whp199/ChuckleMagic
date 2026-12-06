@@ -184,7 +184,7 @@ import { isProvokeAbility, resolveProvoke } from './provoke';
 
 import { restoreCastFace, isAdventureSpell } from './castFaces';
 import { flagSpellDamage } from './dieExile';
-import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
+import { applyMutations, applyTapPlanSacrifices, continueEntryInstructions, enterBattlefield, isPermanentCard } from './mutations';
 import { resolveDrawReturn } from './sylvanLibrary';
 import { resolveSharedSacrifice } from './sharedSacrifice';
 import { sharedSacrificeShape } from './sharedSacrificeShape';
@@ -9170,7 +9170,8 @@ const disposeSpliceHost = (popped, item, rawCtx) => {
   return applyMutations(popped, [], item.controller, {
     ...rawCtx,
     resolvingCard: item.card,
-    ...(item.exileOnResolve ? { exileOnResolve: true } : {})
+    ...(item.exileOnResolve ? { exileOnResolve: true } : {}),
+    ...(item.rebound ? { rebound: true } : {})
   });
 };
 
@@ -9184,6 +9185,7 @@ export const advancePendingSplice = (state, ctx = {}) => resumePendingSplice(sta
 
 registerSpliceRuntime({
   applyMutations,
+  continueEntryInstructions,
   resumePendingSplice: advancePendingSplice
 });
 registerSpliceAdvancer(advancePendingSplice);

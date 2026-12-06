@@ -197,7 +197,7 @@ export const faceChoicesOf = (card, zone) => castableFaces(card, zone).map(index
 // returned creature's record) and a cast using teamwork leave on a card: a
 // new cast from any zone carries none of them unless it asks again (a
 // sneaked permanent bounced to hand is a new object, CR 400.7).
-const RETURN_CAST_STAMPS = ['sneaked', 'sneakDefender', 'webSlung', 'webSlingReturned', 'teamworked', 'offered'];
+const RETURN_CAST_STAMPS = ['sneaked', 'sneakDefender', 'webSlung', 'webSlingReturned', 'teamworked', 'offered', 'spliced', 'beheld', 'beheldSubtype'];
 /** The card without those stamps, or the card itself when it has none. */
 export const withoutReturnCastStamps = (card, keep = []) => {
   if (!card || !RETURN_CAST_STAMPS.some(k => !keep.includes(k) && card[k] !== undefined)) return card;
@@ -213,7 +213,7 @@ export const restoreCastFace = card => {
   const out = restored === card ? withoutChoice(card) : restored;
   // EDHREC cluster 133 — the stack-only exile mark never leaves the stack.
   // EDHREC cluster 212 — nor the cast's origin stamps.
-  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.castTransformed === undefined && out?.bargained === undefined && out?.evidenceCollected === undefined && out?.giftPromised === undefined && out?.discardedTurn === undefined && out?.casualtyPaid === undefined && out?.conspired === undefined && out?.emerged === undefined && out?.emergeSacrificed === undefined && out?.offered === undefined && out?.prowled === undefined && out?.freerun === undefined && out?.surged === undefined && out?.spectacled === undefined && out?.sneaked === undefined && out?.sneakDefender === undefined && out?.teamworked === undefined && out?.webSlung === undefined && out?.webSlingReturned === undefined && out?.awakened === undefined && out?.awakenTargetId === undefined && out?.mutating === undefined && out?.mutateTargetId === undefined && out?.onceFree === undefined && out?.isKicked === undefined && out?.kickedWith === undefined && out?.timesKicked === undefined && out?.additionalCostPaid === undefined) return out;
+  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.castTransformed === undefined && out?.bargained === undefined && out?.evidenceCollected === undefined && out?.giftPromised === undefined && out?.discardedTurn === undefined && out?.casualtyPaid === undefined && out?.conspired === undefined && out?.emerged === undefined && out?.emergeSacrificed === undefined && out?.offered === undefined && out?.spliced === undefined && out?.beheld === undefined && out?.beheldSubtype === undefined && out?.prowled === undefined && out?.freerun === undefined && out?.surged === undefined && out?.spectacled === undefined && out?.sneaked === undefined && out?.sneakDefender === undefined && out?.teamworked === undefined && out?.webSlung === undefined && out?.webSlingReturned === undefined && out?.awakened === undefined && out?.awakenTargetId === undefined && out?.mutating === undefined && out?.mutateTargetId === undefined && out?.onceFree === undefined && out?.isKicked === undefined && out?.kickedWith === undefined && out?.timesKicked === undefined && out?.additionalCostPaid === undefined) return out;
   const clean = { ...out };
   delete clean.castExile; delete clean.castFromExile; delete clean.foretold; delete clean.castBuyback;
   // EDHREC cluster 222 — the disturb stamp is the spell's.
@@ -235,6 +235,10 @@ export const restoreCastFace = card => {
   delete clean.emerged; delete clean.emergeSacrificed;
   // EDHREC cluster 562 — and offering's cast stamp.
   delete clean.offered;
+  // EDHREC cluster 559 — and splice's cast stamp.
+  delete clean.spliced;
+  // EDHREC cluster 563 — and behold's cast stamps.
+  delete clean.beheld; delete clean.beheldSubtype;
   // EDHREC cluster 246 — and prowl's and freerunning's.
   delete clean.prowled; delete clean.freerun;
   // EDHREC cluster 254 — and surge's and spectacle's.

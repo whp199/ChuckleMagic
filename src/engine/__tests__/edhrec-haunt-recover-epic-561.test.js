@@ -652,4 +652,67 @@ describe('Epic (CR 702.50)', () => {
     expect(epicLockReason(back, 'ai2')).toBeTruthy();
     expect(back.ai2Exile[0].haunting?.targetId).toBe(bear.instanceId);
   });
+
+  it('0.100.1 regressions: scenario round-trip preserves Epic sourceName/epicId/withoutEpic and mirror transposes bare seat IDs in epicCopyTarget candidateIds', async () => {
+    // 1) Resolve a real Endless Swarm cast, export via toScenario, reload via loadScenario, and run upkeep trigger.
+    let s = board('ai', {
+      aiHand: [card('Endless Swarm', 'ai')],
+      aiBattlefield: lands('ai', 'Forest', 8),
+    });
+    s = play(s, 'ai');
+    expect(s.epicSpells).toHaveLength(1);
+    expect(s.epicSpells[0].sourceName).toBe('Endless Swarm');
+
+    const reloaded = (await loadScenario(toScenario(s))).state;
+    expect(reloaded.epicSpells).toHaveLength(1);
+    expect(reloaded.epicSpells[0].sourceName).toBe('Endless Swarm');
+    expect(reloaded.epicSpells[0].epicId).toBeTruthy();
+    expect(reloaded.epicSpells[0].card.withoutEpic).toBe(true);
+    expect(reloaded.epicSpells[0].card.isCopy).toBe(true);
+    expect(hasEpic(reloaded.epicSpells[0].card)).toBe(false);
+
+    // Triggering upkeep on reloaded state must NOT produce "undefined — Epic" or add a second Epic record.
+    const afterUpkeep = upkeep(reloaded, 'ai');
+    expect(afterUpkeep.epicSpells).toHaveLength(1);
+    expect(lines(afterUpkeep)).not.toContain('undefined — Epic');
+    expect(lines(afterUpkeep)).toContain('copies "Endless Swarm"');
+
+    // 2) mirror.js viewFor/fromView swaps bare seat IDs inside payload.candidateIds (epicCopyTarget) as well as card IDs.
+    const bear = card('Grizzly Bears', 'ai');
+    const podState = board('ai2', {
+      aiBattlefield: [bear],
+      pendingResolutionChoice: {
+        type: 'resolutionChoice',
+        kind: 'options',
+        controller: 'ai2',
+        who: 'ai2',
+        audience: 'ai2',
+        sourceCardName: 'Undying Flames',
+        resumeKey: 'epicCopyTarget',
+        remainingSeats: [],
+        answers: [],
+        labels: ['AI', 'AI 3', 'Player', 'Grizzly Bears (AI)'],
+        min: 1,
+        max: 1,
+        payload: {
+          itemId: 'ai2_epic_item',
+          candidateIds: ['ai', 'ai3', 'player', bear.instanceId]
+        }
+      }
+    });
+    const viewed = viewFor(podState, 'ai2');
+    expect(viewed.pendingResolutionChoice.controller).toBe('ai');
+    expect(viewed.pendingResolutionChoice.payload.candidateIds).toEqual([
+      'ai2',
+      'ai3',
+      'player',
+      bear.instanceId.replace(/^ai_/, 'ai2_')
+    ]);
+    expect(fromView(viewed, 'ai2').pendingResolutionChoice.payload.candidateIds).toEqual([
+      'ai',
+      'ai3',
+      'player',
+      bear.instanceId
+    ]);
+  });
 });

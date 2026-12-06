@@ -823,6 +823,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const [targeting, setTargeting] = useState(null); // { card, isKicked } | { resolveItem }
   // Ref mirror so timers/key handlers always call the freshest closure
   const resolveTopStackItemRef = useRef(null);
+  const openResolutionRequestRef = useRef(null);
   // E9a review follow-on — double-apply guard for the chooseOne prompt.
   const answeredChoiceRef = useRef(null);
   // 0.4.0 W4 — guards against a second response query for the same window.
@@ -993,7 +994,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setGameState(prev => {
       const req = prev.pendingAsEntersChoice;
       if (!req) return prev;
-      if(req.deferredEntry||req.deferredBatch||req.deferredMutation||req.deferredTransaction)return resumeAiQueueIfIdle(completeAsEntersChoice(prev,answer,{tokensData,cardNameCard}));
+      if(req.deferredEntry||req.deferredBatch||req.deferredMutation||req.deferredTransaction)return resumeAiQueueIfIdle(finishSpliceIfIdle(completeAsEntersChoice(prev,answer,{tokensData,cardNameCard})));
       // 0.7.9 — a two-way ternary for a THREE-domain choice. `asEntersChoice`
       // has returned kind 'mode' since 0.6.5 K2 (Outpost Siege, Hollowmurk
       // Siege: "As this enchantment enters, choose Khans or Dragons"), and a
@@ -1021,14 +1022,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // the modal reopens for the second token instead of the question being
       // dropped. `null` when there is no remainder — the shape this line has
       // always written.
-      return {
+      return finishSpliceIfIdle({
         ...prev,
         [fieldKey]: (prev[fieldKey] || []).map(c =>
           c.instanceId === req.cardId ? { ...c, [key]: answer || req.chosen } : c),
         pendingAsEntersChoice: nextAsEntersChoice(req),
         logHistory: [...prev.logHistory,
           `[As enters] "${req.cardName}": ${answer || req.chosen}${changed ? '' : ' (kept)'}.`]
-      };
+      });
     });
   };
 
@@ -1087,10 +1088,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const req = prev.pendingLookRequest;
       if (!req) return prev;
       // 3A (§9.4) — a look parked by a walk resumes through the one channel.
-      if (req.resumeKey) return resumeAiQueueIfIdle(resumeRequest(prev, req, answer, { tokensData }).state);
+      if (req.resumeKey) return resumeAiQueueIfIdle(finishSpliceIfIdle(resumeRequest(prev, req, answer, { tokensData }).state));
       const lib = [...(prev.playerLibrary || [])];
       const top = lib.shift();
-      if (!top) return { ...prev, pendingLookRequest: null };
+      if (!top) return resumeAiQueueIfIdle(finishSpliceIfIdle({ ...prev, pendingLookRequest: null }));
       const next = { ...prev, playerLibrary: lib };
       if (answer === 'bottom') {
         next.playerLibrary = [...lib, top];
@@ -1107,7 +1108,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       next.pendingLookRequest = remaining > 0 && next.playerLibrary.length > 0
         ? { ...req, remaining }
         : null;
-      return observeGraveyardArrivals(prev,next);
+      return resumeAiQueueIfIdle(finishSpliceIfIdle(observeGraveyardArrivals(prev,next)));
     });
   };
 
@@ -1433,6 +1434,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // 4A (§0.4 M20) — through `COMPONENT_PROMPTS`' `gates` flag rather than
     // by name: the same two prompts, said once instead of three times.
     || anyComponentPrompt(spec => spec.gates);
+
+  // Resume parked splice continuations once no state-carried request or modal
+  // is blocking resolution; leaves `pendingSplice.request` alone for the
+  // effect that opens the resumed part's UI modal.
+  const finishSpliceIfIdle = (st) =>
+    st?.pendingSplice && !st.pendingSplice.request && !hasOpenRequest(st) && !st.isSearchingLibrary && !st.isBrainstorming
+      ? advancePendingSplice(st, { tokensData })
+      : st;
 
   // 0.6.0 E9a — one answer for "what can this cardPick choose": a rung may
   // freeze candidateIds (Junker's canTarget pass) or declare a live type
@@ -2856,7 +2865,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }, delayFor('autoAnswer', transitionInvolvesHuman(gameState)));
     return () => clearTimeout(timer);
-  }, [gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingTaxRequests, gameState?.pendingWardRequests, gameState?.pendingPlayerChoice, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.seats, gameState?.pendingResolutionChoice, castCostChoice, abilityCostChoice, targeting, manaPayment, modalChoice, castModalChoice, payGatePrompt, mayGatePrompt, choicePrompt, manaColorChoice, xLifeChoice, abilityPicker, commanderChoice, reorderTop, brainstormState, librarySearch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingTaxRequests, gameState?.pendingWardRequests, gameState?.pendingPlayerChoice, gameState?.pendingSplice?.request, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.seats, gameState?.pendingResolutionChoice, castCostChoice, abilityCostChoice, targeting, manaPayment, modalChoice, castModalChoice, payGatePrompt, mayGatePrompt, choicePrompt, manaColorChoice, xLifeChoice, abilityPicker, commanderChoice, reorderTop, brainstormState, librarySearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Event taunts (0.2.2 Q6): watch for big moments — a board wipe (total
   // creature count drops sharply), the AI commander entering, or the
@@ -3024,6 +3033,26 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [gameState?.pendingPlayerChoice, gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // EDHREC cluster 559 — when a resumed splice part returns a UI request,
+  // `advancePendingSplice` parks it on `pendingSplice.request`. Dispatch it
+  // through the shared request opener with host disposal deferred.
+  useEffect(() => {
+    const ps = gameState?.pendingSplice;
+    if (!ps?.request) return;
+    const req = ps.request;
+    const splicePending = { item: ps.item, nextIndex: ps.nextIndex, controller: ps.controller };
+    const item = ps.item;
+    const card = item?.card || { name: req.sourceCardName || 'Spell' };
+    openResolutionRequestRef.current?.(req, {
+      itemToResolve: item,
+      card,
+      splicePending,
+      probeState: null,
+      fromPendingSplice: true,
+      skipTargeting: false
+    });
+  }, [gameState?.pendingSplice?.request]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 0.4.0 W3 — THE PRIORITY LOOP. This replaces the old auto-resolve effect,
   // which resolved the top of the stack on a timer whenever it belonged to
@@ -3202,7 +3231,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     const timer = setTimeout(() => passPriorityFor(holder), delay);
     return () => clearTimeout(timer);
-  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, gameState?.attackersDeclared, gameState?.blocksDeclared, gameState?.blocksDeclaredBy, gameState?.blockTriggersFired, gameState?.seats, stopSettings, passUntilEmpty, sandboxMode, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingPlayerChoice, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, gameState?.attackersDeclared, gameState?.blocksDeclared, gameState?.blocksDeclaredBy, gameState?.blockTriggersFired, gameState?.seats, stopSettings, passUntilEmpty, sandboxMode, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingPlayerChoice, gameState?.pendingSplice?.request, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 3A (§0.4 M11) — `spellStopsThisTurn`: how many times this turn the human
   // stopped on an OPPONENT's stack object. Counted once per object (the loop
@@ -3637,8 +3666,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       advanceMultiTargeting(t, targetCard);
       return;
     }
-    const { card, isKicked } = t;
-    executeCastSpell(card, isKicked, targetCard.instanceId);
+    const { card, isKicked, addlChoice = null, isOverloaded = false, skipOverload = false } = t;
+    executeCastSpell(card, isKicked, targetCard.instanceId, addlChoice, { isOverloaded, skipOverload });
   };
 
   // 0.5.2 — one accepted target in a multi-target modal session (Casualties
@@ -3885,9 +3914,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
 
-    const { card, isKicked } = targeting;
+    const { card, isKicked, addlChoice = null, isOverloaded = false, skipOverload = false } = targeting;
     setTargeting(null);
-    executeCastSpell(card, isKicked, targetCard.instanceId);
+    executeCastSpell(card, isKicked, targetCard.instanceId, addlChoice, { isOverloaded, skipOverload });
   };
 
   // Commander recovery: a commander that died/was exiled can return to the command zone
@@ -5695,11 +5724,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (librarySearch.afterSearchEffects || (assignments?.battlefield || []).some(shouldDeferLibraryEntry) || librarySearch.libraryOwner || librarySearch.faceDownExile || librarySearch.grantPermission) {
       // EDHREC cluster 532 — and where the cards not taken go (`restTo`, Thief of Sanity).
       const request = Object.fromEntries(['card','newStack','mode','lookedIds','lookLibraryOwner','libraryOwner','faceDownExile','searchedBy','slotConfig',
-        'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound','alsoGraveyard','restTo','targetCardId','targetEnteredAt'].filter(key => librarySearch[key] !== undefined)
+        'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound','alsoGraveyard','restTo','targetCardId','targetEnteredAt','deferSpellDisposal'].filter(key => librarySearch[key] !== undefined)
         .map(key => [key, librarySearch[key]]));
       setLibrarySearch(CLOSED_LIBRARY_SEARCH);
-      setGameState(prev => resumeAiQueueIfIdle(completeLibraryEntry(prev,
-        { assignments, newLibrary, request: { ...request, declined }, controller: 'player' }, { tokensData })));
+      setGameState(prev => {
+        const done = completeLibraryEntry(prev,
+          { assignments, newLibrary, request: { ...request, declined }, controller: 'player' },
+          { tokensData, ...(librarySearch.deferSpellDisposal ? { deferSpellDisposal: true } : {}) });
+        return resumeAiQueueIfIdle(finishSpliceIfIdle(done));
+      });
       return;
     }
     // 0.7.9 — landfall toast computed BEFORE the updater, from the existing
@@ -5908,14 +5941,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // seat-tagged resume is about — could strand a parked queue with
       // `isAiExecuting` stuck true and end nobody's turn. The gate also adds
       // the two checks this copy never had: a modal and `isBrainstorming`.
-      const arrived = observeGraveyardArrivals(prev, { ...updated, logHistory: logs });
-      if (arrived.pendingSplice && !hasOpenRequest(arrived)) {
-        const advanced = advancePendingSplice(arrived, { tokensData });
-        resumeAiQueueIfIdle(advanced);
-        return advanced;
-      }
+      updated = finishSpliceIfIdle(observeGraveyardArrivals(prev, { ...updated, logHistory: logs }));
       resumeAiQueueIfIdle(updated);
-      return arrived;
+      return updated;
     });
 
     // Reset library search modal state
@@ -5944,7 +5972,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const live = gameStateRef.current || gameState;
     const hand = live.playerHand || [];
     if (idx >= draft.length) {
-      executeCastSpell({ ...hostCard, spliced: draft }, castMeta.isKicked, castMeta.explicitTargetId, castMeta.addlChoice);
+      executeCastSpell({ ...hostCard, spliced: draft }, castMeta.isKicked, castMeta.explicitTargetId, castMeta.addlChoice,
+        { isOverloaded: !!castMeta.isOverloaded, skipOverload: !!castMeta.skipOverload });
       return;
     }
     const entry = draft[idx];
@@ -5965,9 +5994,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setCastCostChoice({
         mode: 'spliceCost',
         card: hostCard,
-        isKicked: castMeta.isKicked,
-        explicitTargetId: castMeta.explicitTargetId,
-        addlChoice: castMeta.addlChoice,
+        ...castMeta,
         spliceState: { draft, idx, step: 'target', tSpec },
         candidates: pool,
         need: {
@@ -6052,12 +6079,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!choice) return;
     const picked = selectedInstanceIds || [];
     if (choice.mode === 'splice') {
+      const castOpts = { isOverloaded: !!choice.isOverloaded, skipOverload: !!choice.skipOverload };
       if (!picked.length) {
-        executeCastSpell({ ...choice.card, spliced: [] }, choice.isKicked, choice.explicitTargetId, choice.addlChoice);
+        executeCastSpell({ ...choice.card, spliced: [] }, choice.isKicked, choice.explicitTargetId, choice.addlChoice, castOpts);
         return;
       }
       advanceHumanSpliceDraft(choice.card, picked.map(cardId => ({ cardId })), 0, {
-        isKicked: choice.isKicked, explicitTargetId: choice.explicitTargetId, addlChoice: choice.addlChoice
+        isKicked: choice.isKicked, explicitTargetId: choice.explicitTargetId, addlChoice: choice.addlChoice, ...castOpts
       });
       return;
     }
@@ -6072,20 +6100,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         : { chosenPlayer: picked[0] };
       const nextDraft = draft.map((d, k) => k === idx ? { ...d, ...patch } : d);
       advanceHumanSpliceDraft(choice.card, nextDraft, step === 'target' ? idx : idx, {
-        isKicked: choice.isKicked, explicitTargetId: choice.explicitTargetId, addlChoice: choice.addlChoice
+        isKicked: choice.isKicked, explicitTargetId: choice.explicitTargetId, addlChoice: choice.addlChoice,
+        isOverloaded: !!choice.isOverloaded, skipOverload: !!choice.skipOverload
       });
       return;
     }
     // EDHREC cluster 258 — awaken's land rides the cast card.
-    if (choice.mode === 'awaken') { if (picked[0]) executeCastSpell({ ...choice.card, awakenTargetId: picked[0] }, choice.isKicked, choice.explicitTargetId, choice.addlChoice); return; }
+    if (choice.mode === 'awaken') { if (picked[0]) executeCastSpell({ ...choice.card, awakenTargetId: picked[0] }, choice.isKicked, choice.explicitTargetId, choice.addlChoice, { isOverloaded: !!choice.isOverloaded, skipOverload: !!choice.skipOverload }); return; }
     // EDHREC cluster 551 — and mutate's creature.
     if (choice.mode === 'mutate') {
       if (picked[0] && choice.commanderCast) handlePlayerCastCommander(choice.commanderCast.id, choice.commanderCast.face, { mutating: true, mutateTargetId: picked[0] });
-      else if (picked[0]) executeCastSpell({ ...choice.card, mutateTargetId: picked[0] }, choice.isKicked, choice.explicitTargetId, choice.addlChoice);
+      else if (picked[0]) executeCastSpell({ ...choice.card, mutateTargetId: picked[0] }, choice.isKicked, choice.explicitTargetId, choice.addlChoice, { isOverloaded: !!choice.isOverloaded, skipOverload: !!choice.skipOverload });
+      return;
+    }
+    // EDHREC cluster 562 — commander offering sacrifice returns to the command-zone cast path.
+    if (choice.mode === 'sacrifice' && choice.commanderCast) {
+      if (picked.length) handlePlayerCastCommander(choice.commanderCast.id, choice.commanderCast.face,
+        { ...(choice.card?.offered ? { offered: true } : {}) },
+        { ...(choice.addlChoice || {}), sacrificeIds: [...(choice.addlChoice?.sacrificeIds || []), ...picked] });
       return;
     }
     executeCastSpell(choice.card, choice.isKicked, choice.explicitTargetId,
-      { ...choice.addlChoice, ...(choice.mode === 'sacrifice' ? { sacrificeIds: [...(choice.addlChoice?.sacrificeIds || []), ...picked] } : choice.mode === 'evidence' ? { evidenceIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : choice.mode === 'pitch' ? { pitchIds: picked } : choice.mode === 'tap' ? { tapIds: picked } : choice.mode === 'behold' ? { beholdIds: picked } : { discardIds: picked }) });
+      { ...choice.addlChoice, ...(choice.mode === 'sacrifice' ? { sacrificeIds: [...(choice.addlChoice?.sacrificeIds || []), ...picked] } : choice.mode === 'evidence' ? { evidenceIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : choice.mode === 'pitch' ? { pitchIds: picked } : choice.mode === 'tap' ? { tapIds: picked } : choice.mode === 'behold' ? { beholdIds: picked } : { discardIds: picked }) },
+      { isOverloaded: !!choice.isOverloaded, skipOverload: !!choice.skipOverload });
   };
 
   const handleChooseAdditionalCost = (optionIndex) => {
@@ -6111,7 +6148,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 3A (§9.4) — a request parked by a multi-audience walk carries
       // `resumeKey`: the answer goes back through `resumeRequest` and the
       // engine's settle applies it (with every other seat's) once.
-      if (req?.resumeKey) return resumeAiQueueIfIdle(resumeRequest(prev, req, [...chosen], { tokensData }).state);
+      if (req?.resumeKey) return resumeAiQueueIfIdle(finishSpliceIfIdle(resumeRequest(prev, req, [...chosen], { tokensData }).state));
       const hand = prev.playerHand || [];
       const discarded = hand.filter(c => chosen.has(c.instanceId));
       // EDHREC cluster 278 — N cards, or one card of the type instead.
@@ -6183,7 +6220,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           : m);
         updated = applyMutations(updated, resumed, 'player', { tokensData });
       }
-      return updated;
+      return resumeAiQueueIfIdle(finishSpliceIfIdle(updated));
     });
   };
 
@@ -6243,8 +6280,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // at either destination, its cap and "milled this way" (engine/millPicks.js).
       const candidates = pickerPool({ playerGraveyard }, 'player', req.pickerAtom, req.sourceCard, req.milledIds || []);
       if (candidates.length === 0) {
-        setGameState(prev => resumeAiQueueIfIdle({ ...prev, logHistory: [...prev.logHistory,
-          `[May] "${req.sourceCardName}": PLAYER takes it — nothing in PLAYER's graveyard matches the clause; nothing to return.`] }));
+        setGameState(prev => resumeAiQueueIfIdle(finishSpliceIfIdle({ ...prev, logHistory: [...prev.logHistory,
+          `[May] "${req.sourceCardName}": PLAYER takes it — nothing in PLAYER's graveyard matches the clause; nothing to return.`] })));
         return;
       }
       setReanimatePick({
@@ -6287,7 +6324,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return applyMutations(afterHead,
         toMutations({ effects: tail }, ctxFor(afterHead)), 'player', { tokensData });
     };
-    setGameState(prev => resumeAiQueueIfIdle(answered(prev)));
+    setGameState(prev => resumeAiQueueIfIdle(finishSpliceIfIdle(answered(prev))));
   };
 
   // 0.6.0 E8 — the player answered a pay-gate. Option 0 = pay. The mana
@@ -6408,7 +6445,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           ...(req.payoffMutations || []).map(m => ({ ...m, afterDiscardOf: 'player' }))],
         'player', { tokensData });
     };
-    setGameState(prev => resumeAiQueueIfIdle(paid(prev)));
+    setGameState(prev => resumeAiQueueIfIdle(finishSpliceIfIdle(paid(prev))));
   };
 
   // 0.6.0 E8b — the player chose which creatures to KEEP; the rest are
@@ -6421,10 +6458,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!req) return prev;
       // 3A (§9.4) — a walk's request (4B): the picks go back through
       // `resumeRequest`; the settle sacrifices for every seat at once.
-      if (req.resumeKey) return resumeAiQueueIfIdle(resumeRequest(prev, req, [...picked], { tokensData }).state);
+      if (req.resumeKey) return resumeAiQueueIfIdle(finishSpliceIfIdle(resumeRequest(prev, req, [...picked], { tokensData }).state));
       // EDHREC cluster 136 — the two-seat completion is the engine's, which
       // also applies what rides the request (Kefka's transform).
-      return completeTwoSeatKeepSacrifice(prev, req, [...picked], { tokensData });
+      return resumeAiQueueIfIdle(finishSpliceIfIdle(completeTwoSeatKeepSacrifice(prev, req, [...picked], { tokensData })));
     });
   };
 
@@ -6466,12 +6503,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // settle (Chaos Defiler's one-pick-per-opponent chain rides
       // `pendingCardPick` this way); the answer is the id, or null.
       if (req.action === 'keepLegend' || typeof req.resumeKey === 'string') {
-        return resumeAiQueueIfIdle(resumeRequest(prev, req, picked[0]?.instanceId ?? null, { tokensData }).state);
+        return resumeAiQueueIfIdle(finishSpliceIfIdle(resumeRequest(prev, req, picked[0]?.instanceId ?? null, { tokensData }).state));
       }
       // 3A (§9.4) — any other pick parked by a walk resumes the same way,
       // with the picked ids as the answer.
       if (req.resumeKey) {
-        return resumeAiQueueIfIdle(resumeRequest(prev, req, picked.map(c => c.instanceId), { tokensData }).state);
+        return resumeAiQueueIfIdle(finishSpliceIfIdle(resumeRequest(prev, req, picked.map(c => c.instanceId), { tokensData }).state));
       }
       if (picked.length === 0) {
         // 0.7.23 ZO — declining Esix's copy keeps the printed tokens: the
@@ -6480,25 +6517,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           const printed = applyMutations(
             { ...prev, pendingCardPick: null, logHistory: [...prev.logHistory, `[Replacement] "${req.sourceCardName}": PLAYER keeps the printed tokens.`] },
             [req.rider.original], 'player', { tokensData });
-          return resumeAiQueueIfIdle(printed);
+          return resumeAiQueueIfIdle(finishSpliceIfIdle(printed));
         }
         // 0.8.3 S15 — declining a clone's copy: it enters as itself.
         if (req.action === 'enterAsCopy' && req.rider?.card) {
           const asItself = applyMutations({ ...prev, pendingCardPick: null },
             [{ type: 'ENTER_AS_COPY', ...req.rider, copyOfId: null }], req.rider.controller || 'player', { tokensData });
-          return resumeAiQueueIfIdle(asItself);
+          return resumeAiQueueIfIdle(finishSpliceIfIdle(asItself));
         }
         // EDHREC cluster 546 — what follows a put that was declined still
         // happens (Budoka Gardener's flip at ten lands).
         if (req.action === 'putToBattlefield' && req.afterMutations?.length) {
-          return resumeAiQueueIfIdle(applyMutations({ ...prev, pendingCardPick: afterReq,
+          return resumeAiQueueIfIdle(finishSpliceIfIdle(applyMutations({ ...prev, pendingCardPick: afterReq,
             logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER declines to choose a card.`] },
-            req.afterMutations, 'player', { tokensData }));
+            req.afterMutations, 'player', { tokensData })));
         }
-        return resumeAiQueueIfIdle({
+        return resumeAiQueueIfIdle(finishSpliceIfIdle({
           ...prev, pendingCardPick: req.thenRequiresPick ? null : afterReq,
           logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER declines to choose a card.`]
-        });
+        }));
       }
       const muts = [];
       const notes = [];
@@ -6660,7 +6697,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           };
         }
       }
-      return resumeAiQueueIfIdle(next);
+      return resumeAiQueueIfIdle(finishSpliceIfIdle(next));
     });
   };
 
@@ -6705,8 +6742,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       let next = applyMutations(
         { ...prev, stack: pending.newStack, logHistory: [...prev.logHistory,
           `[Modal] "${pending.card.name}": ${chosenText.join(' · ')}`] },
-        mutations, 'player', { tokensData, resolvingCard: pending.card });
-      return next;
+        mutations, 'player', { tokensData, resolvingCard: pending.card, ...(pending.deferSpellDisposal ? { deferSpellDisposal: true } : {}) });
+      return resumeAiQueueIfIdle(finishSpliceIfIdle(next));
     });
   };
 
@@ -6741,8 +6778,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // prompt): the chosen index goes back through `resumeRequest`; the
     // engine's resumer applies it and pops the item.
     if (req.resumeKey && req.request) {
-      setGameState(prev => resumeAiQueueIfIdle(
-        resumeRequest({ ...prev, isBrainstorming: false }, req.request, picked[0] ?? null, { tokensData }).state));
+      setGameState(prev => resumeAiQueueIfIdle(finishSpliceIfIdle(
+        resumeRequest({ ...prev, isBrainstorming: false }, req.request, picked[0] ?? null, { tokensData }).state)));
       return;
     }
     setGameState(prev => {
@@ -6753,7 +6790,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         { ...prev, isBrainstorming: false,
           logHistory: [...prev.logHistory, `${req.isSpell ? '[Spell]' : '[Trigger]'} "${req.sourceCardName}": PLAYER chooses ${label === 'nothing' ? 'nothing' : `“${label}”`}.`] },
         mutations, 'player', { tokensData, resolvingCard: null });
-      return resumeAiQueueIfIdle(next);
+      return resumeAiQueueIfIdle(finishSpliceIfIdle(next));
     });
   };
 
@@ -6809,9 +6846,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       };
       // The riders, and then the spell itself to the graveyard — applyMutations
       // with `resolvingCard` handles that placement, which is what it means.
-      updated = applyMutations(updated, req.thenMutations || [], 'player', {
-        tokensData, resolvingCard: req.card
-      });
+      updated = finishSpliceIfIdle(applyMutations(updated, req.thenMutations || [], 'player', {
+        tokensData, resolvingCard: req.card, ...(req.deferSpellDisposal ? { deferSpellDisposal: true } : {})
+      }));
       return resumeAiQueueIfIdle(updated);
     });
   };
@@ -6838,14 +6875,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (cardsToPutBack.length) logs.push(`PLAYER puts ${cardsToPutBack.length} card${cardsToPutBack.length === 1 ? '' : 's'} from hand on top of their library.`);
 
       // Move Brainstorm to graveyard — 0.8.4 S16: unless it is a COPY, which
-      // ceases to exist (CR 707.10a).
-      if (card.isCopy) {
-        logs.push(`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`);
-      } else {
-        const filed = resolvedSpellFiling(card, 'player', { exileOnResolve: !!brainstormState?.resolveItem?.exileOnResolve });
-        const fileKey = filed.zone === 'Exile' ? 'playerExile' : filed.zone === 'Hand' ? 'playerHand' : 'playerGraveyard';
-        updated[fileKey] = [...(updated[fileKey] || []), filed.card];
-        logs.push(filed.line);
+      // ceases to exist (CR 707.10a), or disposal is deferred for pending splice.
+      if (!brainstormState.deferSpellDisposal) {
+        if (card.isCopy) {
+          logs.push(`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`);
+        } else {
+          const filed = resolvedSpellFiling(card, 'player', { exileOnResolve: !!brainstormState?.resolveItem?.exileOnResolve });
+          const fileKey = filed.zone === 'Exile' ? 'playerExile' : filed.zone === 'Hand' ? 'playerHand' : 'playerGraveyard';
+          updated[fileKey] = [...(updated[fileKey] || []), filed.card];
+          logs.push(filed.line);
+        }
       }
 
       // Update stack
@@ -6854,17 +6893,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // Reset brainstorming flag
       updated.isBrainstorming = false;
 
+      // EDHREC cluster 127 — the resolved Brainstorm's arrival (Rest in Peace exiles it).
+      updated = finishSpliceIfIdle(observeGraveyardArrivals(prev, {
+        ...updated,
+        logHistory: logs
+      }));
       // Resume AI execution if queue exists and stack is empty — wave-4 fix
       // pass (problem 6), through the one gate for the same reason as the
       // library search above: this closure's `isAiExecuting` is an older
       // render's and a Brainstorm parked mid-queue could strand it.
       resumeAiQueueIfIdle(updated);
-
-      // EDHREC cluster 127 — the resolved Brainstorm's arrival (Rest in Peace exiles it).
-      return observeGraveyardArrivals(prev, {
-        ...updated,
-        logHistory: logs
-      });
+      return updated;
     });
 
     // Reset brainstorm state
@@ -7109,7 +7148,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // EDHREC cluster 145 (review) — a declined window (discover's "put it
     // into your hand") ends a resolution: a paused AI queue resumes, as it
     // does after every other request.
-    else setGameState(prev => resumeAiQueueIfIdle(finishResolutionCast(prev, null, { tokensData })));
+    else setGameState(prev => resumeAiQueueIfIdle(finishSpliceIfIdle(finishResolutionCast(prev, null, { tokensData }))));
   };
 
   /**
@@ -7191,12 +7230,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     delete castCard.additionalCostPaid; if (castWaterbendPaid(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.additionalCostPaid = true;
     // EDHREC cluster 563 — behold stamp ("If a Dragon was beheld" / "If this spell's additional cost was paid").
     delete castCard.beheld; delete castCard.beheldSubtype;
-    const beheldInfo = castBeheld(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices, addlChoice);
+    const beheldInfo = castBeheld(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices, addlChoice || {});
     if (beheldInfo) { castCard.beheld = true; if (beheldInfo.subtype) castCard.beheldSubtype = beheldInfo.subtype; castCard.additionalCostPaid = true; }
     // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.
     stampCastCopies(castCard, card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices);
     // EDHREC cluster 538 — the replicate count is the cast's (the stack item's), never the card's.
     delete castCard.replicateTimes;
+    // EDHREC cluster 559 — splice choices belong to THIS cast, never the card.
+    delete castCard.spliced;
     // EDHREC cluster 238 — "if evidence was collected": the cards the picker exiled.
     delete castCard.evidenceCollected; if ((addlChoice?.evidenceIds || []).length) castCard.evidenceCollected = true;
     // EDHREC cluster 531 — a card a resolution window only holds in exile is cast from where it was found.
@@ -7235,7 +7276,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       instanceId: generateInstanceId('stack'),
       // `isOverloaded` rides on the card the way `isKicked` does, so
       // resolution reads the mode off the stack item rather than guessing.
-      card: isCommander ? castCard : { ...castCard, isKicked: isKicked || castCard.isKicked === true, xValue, ...(isOverloaded ? { isOverloaded: true } : {}) },
+      card: isCommander ? { ...castCard, xValue } : { ...castCard, isKicked: isKicked || castCard.isKicked === true, xValue, ...(isOverloaded ? { isOverloaded: true } : {}) },
       controller: 'player',
       ...(replicateTapCost(card)?{replicateCount:addlChoice?.tapIds?.length||0}:replicateManaCost(card)?{replicateCount:card.replicateTimes||0}:{}),
       targetCardId: chosenModes ? (modeTargets[0]?.targetId ?? null) : (multiTargets ? (multiTargets[0] ?? null) : targetCardId),
@@ -7280,13 +7321,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const logs = [...prev.logHistory];
       let sacrificeMutations = [];
 
-      const spPlan = card.spliced?.length ? validateAndPlanSplices(card, prev, 'player', { splices: card.spliced }, { payment, autoFill: false }) : null;
-      if (spPlan && !spPlan.ok) return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${card.name}: ${spPlan.reason}`] };
-      if (spPlan?.entries?.length) {
-        stackItem.spliced = stackSplicedRecords(prev, card, 'player', spPlan.entries);
-        sacrificeMutations.push(...spliceCostMutations(prev, 'player', spPlan.entries, card));
-      }
-
       if (compiledSpellTargetSpec(card)?.zone === 'players' && !zoneTargetLegal(prev,compiledSpellTargetSpec(card),'player',stackItem.targetCardId)) return prev;
       if (!fixedTargetSelection(prev, stackItem.card, 'player', stackItem.targetCardIds)) return prev;
       if (!sequencedSpellSelection(prev, card, 'player', stackItem.targetCardIds)) return prev;
@@ -7320,7 +7354,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if(!sandboxMode&&printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player')){const why=printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player');return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${why}`] };}
       const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || [], addlChoice?.additionalCostChoices);
       const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || [], addlChoice?.additionalCostChoices);
-      const beholdChoice = castBeholdSelection(card, prev, 'player', addlChoice?.beholdIds || null, addlChoice?.additionalCostChoices, addlChoice);
+      const beholdChoice = castBeholdSelection(card, prev, 'player', addlChoice?.beholdIds || null, addlChoice?.additionalCostChoices, addlChoice || {});
       const exileCostLink=((exileChoice.linked && exileChoice.ids.length) || (beholdChoice.linkedToSource && beholdChoice.exileIds.length)) ? stackItem.instanceId : null;
       stackItem.card={...stackItem.card};delete stackItem.card.castCostExile;delete stackItem.card.exileCostLink;
       if(exileCostLink)stackItem.card.exileCostLink=exileCostLink;
@@ -7332,8 +7366,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return { ...prev, logHistory: [...prev.logHistory,
           `[Rules] "${card.name}" needs ${discardChoice.count} eligible card(s) discarded as its additional cost.`] };
       }
+      const hostLifeCost = (additionalPayment.costs || [])
+        .filter(atom => atom.kind === 'life')
+        .reduce((sum, atom) => sum + (Number.isFinite(atom.amount) ? atom.amount : Number(addlChoice?.xLife) || 0), 0);
+      const spReserved = {
+        sacrificeIds: additionalPayment.sacrificeIds || [],
+        returnIds: additionalPayment.returnIds || [],
+        tapIds: additionalPayment.tapIds || [],
+        exileIds: [...(exileChoice.ids || []), ...(beholdChoice.exileIds || []), ...(additionalPayment.evidenceIds || []), ...(additionalPayment.pitchIds || [])],
+        discardIds: discardChoice.ids || [],
+        lifeCost: hostLifeCost
+      };
+      const spPlan = card.spliced?.length ? validateAndPlanSplices(card, prev, 'player', { splices: card.spliced }, { payment, autoFill: false, reserved: spReserved }) : null;
+      if (spPlan && !spPlan.ok) return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${card.name}: ${spPlan.reason}`] };
+      if (spPlan?.entries?.length) {
+        stackItem.spliced = stackSplicedRecords(prev, card, 'player', spPlan.entries);
+        sacrificeMutations.push(...spliceCostMutations(prev, 'player', spPlan.entries, card));
+      }
 
-      const delveProblem=delvePaymentProblem(card,payment,{graveyard:prev.playerGraveyard,reservedExileIds:exileChoice.ids});
+      const delveProblem=delvePaymentProblem(card,payment,{graveyard:prev.playerGraveyard,reservedExileIds:[...exileChoice.ids,...(spPlan?.reservedExileIds||[])]});
       if(delveProblem)return {...prev,logHistory:[...prev.logHistory,`[Rules] ${card.name}: ${delveProblem}`]};
       if (payment) {
         sacrificeMutations.push(...delvePaymentMutations(payment));
@@ -7867,7 +7918,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         ? spliceCandidates(card, gameStateRef.current || gameState, 'player') : [];
       if (spCand.length > 0) {
         setCastCostChoice({
-          mode: 'splice', card, isKicked, explicitTargetId, addlChoice, candidates: spCand,
+          mode: 'splice', card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, candidates: spCand,
           need: {
             atom: { kind: 'choice' }, min: 0, count: spCand.length,
             prompt: `Splice onto ${card.name} — choose any number of cards`,
@@ -8151,7 +8202,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     // Targeted removal without a chosen target: enter click-to-target mode.
     if (castSpec) {
-      setTargeting({ card, isKicked });
+      setTargeting({ card, isKicked, addlChoice, isOverloaded, skipOverload });
       toast(`Choose a target for ${card.name} — click a permanent (Esc to cancel).`, 'info', { tag: 'targeting' });
       return;
     }
@@ -8159,7 +8210,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Auras pick their host at cast time (Curses auto-attach to the opponent
     // on resolution, so they skip targeting)
     if (!explicitTargetId && isAura(card) && enchantScope(card) !== 'player' && enchantScope(card) !== 'graveyard') {
-      setTargeting({ card, isKicked });
+      setTargeting({ card, isKicked, addlChoice, isOverloaded, skipOverload });
       toast(`${card.name}: choose what to enchant — click a ${enchantScope(card)} (Esc to cancel).`, 'info', { tag: 'targeting' });
       return;
     }
@@ -8208,10 +8259,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const addlCosts = additionalCastCosts(card, castState, 'player', addlChoice?.additionalCostChoices, { ...addlChoice, chosenModes: card.chosenModes, targetCardId: explicitTargetId });
     if (addlCosts.length > 0) {
       const live = gameStateRef.current || gameState;
+      const splicedEntries = Array.isArray(card.spliced) ? card.spliced : [];
+      const spUsedPerm = new Set(splicedEntries.flatMap(e => [...(e.sacrificeIds || []), ...(e.returnIds || [])]));
+      const spUsedTap = new Set([...spUsedPerm, ...splicedEntries.flatMap(e => e.tapIds || [])]);
+      const spUsedExile = new Set(splicedEntries.flatMap(e => e.exileIds || []));
+      const spUsedDiscard = new Set([...splicedEntries.flatMap(e => e.discardIds || []), ...splicedEntries.map(e => e.cardId)]);
       // EDHREC cluster 552 — teamwork's creatures, any number, by total power.
       if (card.teamworked && !addlChoice?.tapIds) {
         const n = teamworkOf(card);
-        setCastCostChoice({ mode: 'tap', card, isKicked, explicitTargetId, addlChoice, candidates: teamworkCandidates(card, live, 'player'),
+        setCastCostChoice({ mode: 'tap', card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, candidates: teamworkCandidates(card, live, 'player').filter(c => !spUsedTap.has(c.instanceId)),
           need: { atom: { kind: 'tapOther' }, metric: 'power', threshold: n, prompt: `Teamwork ${n} — tap creatures with total power ${n} or more`,
             description: 'Tap any number of untapped creatures you control with total power ' + n + ' or more. Creatures that entered this turn can pay this cost.' } });
         return;
@@ -8221,55 +8277,57 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (tap.count > 0 && !addlChoice?.tapIds) {
         // EDHREC cluster 537 — and a kicker's tap ("Kicker—Tap an untapped Vampire you control").
         const kickerTap = castKickerPaid(card, live, 'player', addlChoice?.additionalCostChoices);
-        if (!tap.ok) { notifyRule(`${card.name}: tap ${tap.count} untapped ${kickerTap ? 'permanent(s) you control to pay its kicker' : 'creature(s) you control to pay Escalate'}.`); return; }
-        setCastCostChoice({ mode: 'tap', card, isKicked, explicitTargetId, addlChoice,
+        const tapCands = (tap.candidates || []).filter(c => !spUsedTap.has(c.instanceId));
+        if (!tap.ok || tapCands.length < tap.count) { notifyRule(`${card.name}: tap ${tap.count} untapped ${kickerTap ? 'permanent(s) you control to pay its kicker' : 'creature(s) you control to pay Escalate'}.`); return; }
+        setCastCostChoice({ mode: 'tap', card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload,
           need: { atom: { kind: 'tapOther' }, count: tap.count,
             prompt: kickerTap ? `Tap ${tap.count} for the kicker` : `Tap ${tap.count} creature${tap.count === 1 ? '' : 's'} for Escalate`,
             description: kickerTap ? 'Tap the untapped permanent the kicker cost names. One that entered this turn can pay this cost.'
               : 'Tap one untapped creature you control for each mode beyond the first. Creatures that entered this turn can pay this cost.' },
-          candidates: tap.candidates });
+          candidates: tapCands });
         return;
       }
       // EDHREC cluster 238 — the collect-evidence branch: the graveyard cards,
       // picked by total mana value (engine/evidence.js).
       const evidenceAmount = addlCosts.filter(atom => atom.kind === 'collectEvidence').reduce((n, atom) => n + atom.amount, 0);
       if (evidenceAmount > 0 && !addlChoice?.evidenceIds) {
-        setCastCostChoice({ mode: 'evidence', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts,
+        setCastCostChoice({ mode: 'evidence', card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, costs: addlCosts,
           need: { atom: { kind: 'collectEvidence', amount: evidenceAmount }, metric: 'manaValue', threshold: evidenceAmount },
-          candidates: evidenceCandidates(live, 'player', card.instanceId) });
+          candidates: evidenceCandidates(live, 'player', card.instanceId).filter(c => !spUsedExile.has(c.instanceId)) });
         return;
       }
       const exile = castExileSelection(card, live, 'player', null, addlChoice?.additionalCostChoices);
-      if (!addlChoice?.exileIds && exile.count > 0 && (!exile.optional || castExileCandidates(card,live,'player').length>0)) {
-        if (!exile.ok) {
+      const exileCands = castExileCandidates(card, live, 'player').filter(c => !spUsedExile.has(c.instanceId));
+      if (!addlChoice?.exileIds && exile.count > 0 && (!exile.optional || exileCands.length > 0)) {
+        if (!exile.ok || (!exile.optional && exileCands.length < exile.count)) {
           notifyRule(`You can't cast ${card.name} — exile ${exile.count} other cards from your graveyard to pay its cost.`);
           return;
         }
-        setCastCostChoice({ mode: 'exile', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts,
-          need: exile.count, optional:exile.optional, candidates: castExileCandidates(card, live, 'player') });
+        setCastCostChoice({ mode: 'exile', card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, costs: addlCosts,
+          need: exile.count, optional:exile.optional, candidates: exileCands });
         return;
       }
       // EDHREC cluster 120 — the card(s) a pitch exiles from the hand.
       const pitchSel = castPitchSelection(card, live, 'player', null);
       if (pitchSel.count > 0 && !addlChoice?.pitchIds) {
-        const pitchCandidates = castPitchCandidates(card, live, 'player');
+        const pitchCandidates = castPitchCandidates(card, live, 'player').filter(c => !spUsedDiscard.has(c.instanceId));
         if (pitchCandidates.length < pitchSel.count) {
           notifyRule(`You can't cast ${card.name} that way — exile ${pitchSel.count} card(s) of its colour from your hand, other than itself.`);
           return;
         }
-        setCastCostChoice({ mode: 'pitch', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts, need: pitchSel.count, candidates: pitchCandidates });
+        setCastCostChoice({ mode: 'pitch', card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, costs: addlCosts, need: pitchSel.count, candidates: pitchCandidates });
         return;
       }
       // EDHREC cluster 563 — behold cost (from battlefield or hand).
       const beholdAtoms = addlCosts.filter(c => c.kind === 'behold');
       if (beholdAtoms.length && !addlChoice?.beholdIds) {
-        const beholdSel = castBeholdSelection(card, live, 'player', null, addlChoice?.additionalCostChoices, addlChoice);
-        const beholdCandidates = castBeholdCandidates(card, live, 'player', addlChoice?.additionalCostChoices, addlChoice);
+        const beholdSel = castBeholdSelection(card, live, 'player', null, addlChoice?.additionalCostChoices, addlChoice || {});
+        const beholdCandidates = castBeholdCandidates(card, live, 'player', addlChoice?.additionalCostChoices, addlChoice || {});
         if (!beholdSel.ok) {
           notifyRule(`You can't cast ${card.name} — no eligible ${beholdAtoms[0]?.label || 'card'} on your battlefield or in your hand to behold.`);
           return;
         }
-        setCastCostChoice({ mode: 'behold', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts,
+        setCastCostChoice({ mode: 'behold', card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, costs: addlCosts,
           need: { atom: { kind: 'behold' }, count: beholdSel.count, prompt: `Choose ${beholdAtoms[0]?.label || 'card'} to behold${beholdSel.exile ? ' and exile' : ''} (from battlefield or hand)`, emptyText: 'No eligible cards.' },
           candidates: beholdCandidates });
         return;
@@ -8278,7 +8336,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         .filter(c => c.kind === 'discard')
         .reduce((n, c) => n + (c.amount === 'hand' ? 0 : c.amount), 0);
       // The spell itself is still in hand and cannot pay for its own cast.
-      const candidates = castDiscardCandidates(card, live, 'player', addlChoice?.additionalCostChoices);
+      const candidates = castDiscardCandidates(card, live, 'player', addlChoice?.additionalCostChoices).filter(c => !spUsedDiscard.has(c.instanceId));
       if (candidates.length < discardNeed) {
         notifyRule(`You can't cast ${card.name} — its additional cost is to discard ${discardNeed} card(s) and you have ${candidates.length}.`);
         return;
@@ -8300,7 +8358,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
 
       if (discardNeed > 0 && !addlChoice?.discardIds) {
-        setCastCostChoice({ mode: 'discard', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts, need: discardNeed, candidates });
+        setCastCostChoice({ mode: 'discard', card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, costs: addlCosts, need: discardNeed, candidates });
         return;
       }
 
@@ -8319,13 +8377,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
       if (sacAtom) {
         const live = gameStateRef.current || gameState;
-        const sacCandidates = candidatesFor(live, 'player', sacAtom, card).filter(c => !picked.includes(c.instanceId));
+        const sacCandidates = candidatesFor(live, 'player', sacAtom, card).filter(c => !picked.includes(c.instanceId) && !spUsedPerm.has(c.instanceId));
         if (sacCandidates.length < sacNeed) {
           notifyRule(`You can't cast ${card.name} — its additional cost is to ${sacAtom.returnToHand ? 'return' : 'sacrifice'} ${sacNeed} ${sacAtom.filter || 'permanent'} and you control ${sacCandidates.length}.`);
           return;
         }
         setCastCostChoice({
-          mode: 'sacrifice', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts,
+          mode: 'sacrifice', card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, costs: addlCosts,
           // EDHREC cluster 245 — emerge's sacrifice says what it takes off.
           need: { atom: sacAtom, count: sacNeed, source: card,
             // EDHREC cluster 537 — a kicker's return says so: nothing is sacrificed.
@@ -8473,7 +8531,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const addlMana = additionalCastManaCost(card, state, 'player', addlChoice?.additionalCostChoices, { ...addlChoice, chosenModes: card.chosenModes });
     if (addlMana) cost = addCosts(cost, addlMana);
     if (card.spliced?.length) {
-      const spPlan = validateAndPlanSplices(card, state, 'player', { splices: card.spliced }, { autoFill: false });
+      const hostLifeCost = addlCosts
+        .filter(atom => atom.kind === 'life')
+        .reduce((sum, atom) => sum + (Number.isFinite(atom.amount) ? atom.amount : Number(addlChoice?.xLife) || 0), 0);
+      const hostExileIds = [
+        ...(castExileSelection(card, state, 'player', addlChoice?.exileIds || [], addlChoice?.additionalCostChoices).ids || []),
+        ...(castBeholdSelection(card, state, 'player', addlChoice?.beholdIds || null, addlChoice?.additionalCostChoices, addlChoice || {}).exileIds || []),
+        ...(addlChoice?.evidenceIds || []),
+        ...(addlChoice?.pitchIds || [])
+      ];
+      const hostReserved = {
+        sacrificeIds: addlChoice?.sacrificeIds || [],
+        returnIds: addlChoice?.returnIds || [],
+        tapIds: addlChoice?.tapIds || [],
+        exileIds: hostExileIds,
+        discardIds: addlChoice?.discardIds || [],
+        lifeCost: hostLifeCost
+      };
+      const spPlan = validateAndPlanSplices(card, state, 'player', { splices: card.spliced }, { autoFill: false, reserved: hostReserved });
       if (!spPlan.ok) { notifyRule(`${card.name}: ${spPlan.reason}`); return; }
       const spMana = spliceManaCost(spPlan.entries);
       if (spMana) cost = addCosts(cost, spMana);
@@ -8494,7 +8569,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // X and Phyrexian symbols require the player's payment choice.
     if (cost.x > 0 || cost.phyrexian?.length || hasConvoke(card,playerSolveCtx(state,card,null,addlChoice)) || hasDelve(card) || hasImprovise(card,{...playerSolveCtx(state,card,null,addlChoice),improviseGranted:cost.improvise})) {
       setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: null, explicitTargetId,
-        addlCosts, addlChoice, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
+        addlCosts, addlChoice, isOverloaded, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
       return;
     }
 
@@ -8512,7 +8587,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // cast that opens the payment modal loses it and the card would go to
       // the graveyard instead of exile — castable again, forever.
       setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: payment.reason, explicitTargetId,
-        addlCosts, addlChoice, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
+        addlCosts, addlChoice, isOverloaded, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
       return;
     }
     // A life-X cost feeds the spell's own effect too (Toxic Deluge's -X/-X),
@@ -8534,7 +8609,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     battlefield: state?.playerBattlefield || [],
     // EDHREC cluster 283 — where the spell is cast from (Hoarding Broodlord's exile convoke).
     castFrom: spell && state ? castZoneOf(state, spell) : null,
-    graveyard:state?.playerGraveyard||[],reservedExileIds:spell?castExileSelection(spell,state,'player',additionalChoice?.exileIds,additionalChoice?.additionalCostChoices).ids:[],
+    graveyard:state?.playerGraveyard||[],reservedExileIds:[...(spell?castExileSelection(spell,state,'player',additionalChoice?.exileIds,additionalChoice?.additionalCostChoices).ids:[]),...(spell?.spliced?.flatMap(s=>s.exileIds||[])||[])],
     opponentBattlefield: state?.aiBattlefield || [],
     // EDHREC cluster 262 — every opponent's board (Mycosynth Lattice binds them all).
     opponentBattlefields: state ? opponentsOf(state, 'player').map(seat => state[zoneKey(seat, 'Battlefield')] || []) : [],
@@ -8560,7 +8635,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     ...(ability && abilitySource && (ability.costs || []).some(c => c.kind === 'tap' || c.kind === 'untap') ? { abilityTapsSource: true } : {})
   });
 
-  const handlePlayerCastCommander = (cardId, face = null, stamp = null) => {
+  const handlePlayerCastCommander = (cardId, face = null, stamp = null, addlChoice = null) => {
     if (gameState?.isSearchingLibrary) return;
     const state = gameStateRef.current || gameState;
     const entry = cardId ? commanderEntry(state.playerCommandZone,cardId) : commandersInZone(state.playerCommandZone)[0];
@@ -8593,10 +8668,62 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule(timing.reason);
       return;
     }
+    if (timing.sneakOnly) {
+      notifyRule(`${cmd.name} can be cast now only for its sneak cost ${sneakCostOf(cmd)} from hand.`);
+      return;
+    }
+    // EDHREC cluster 531 — cast without paying its mana cost while an ability
+    // resolves (Geode Golem), a commander still pays its tax (CR 903.8).
+    const baseCmdCost = getCommanderCost(resolutionCastAllowed(state, cmd, 'player') && canCastFree(cmd, state, 'player') ? { ...cmd, manaCost: '' }
+      : cmd.mutating ? { ...cmd, manaCost: mutateCostOf(cmd) || cmd.manaCost } : cmd, entry.taxCount);
+    const commanderCast = { id: entry.commander.instanceId, face };
+    // EDHREC cluster 562 — offering commanders (Kamigawa Patrons) may be cast
+    // from the command zone via offering, including at instant speed; the
+    // sacrificed creature's cost subtracts from the taxed total cost (CR 702.48a).
+    const offering = offeringOf(cmd);
+    if (offering && cmd.offered === undefined && !cmd.mutating && offeringAvailable(cmd, state, 'player')) {
+      const offerCands = offeringCandidates(cmd, state, 'player');
+      const canOfferPay = sac => solveManaPayment(
+        effectiveCost({ ...cmd, offered: true }, baseCmdCost, state, 'player', { sacrificeIds: [sac.instanceId] }),
+        state.playerManaPool, state.playerBattlefield, 0,
+        { ...playerSolveCtx(state, cmd), reservedSacrificeIds: [sac.instanceId] }
+      ).ok;
+      if (offerCands.some(canOfferPay)) {
+        if (timing.offeringOnly || !canCastNow({ ...cmd, offered: false }, state, 'player').ok) {
+          handlePlayerCastCommander(entry.commander.instanceId, face, { ...(stamp || {}), offered: true }, addlChoice);
+          return;
+        }
+        const best = bestOfferingSacrifice(cmd, state, 'player', baseCmdCost) || offerCands[0];
+        const previewCost = best ? effectiveCost({ ...cmd, offered: true }, baseCmdCost, state, 'player', { sacrificeIds: [best.instanceId] }) : baseCmdCost;
+        setEvokeChoice({ keyword: 'offering', card: cmd, cost: previewCost, from: offering.type, commanderCast });
+        return;
+      }
+    }
+    if (timing.offeringOnly) {
+      notifyRule(`${cmd.name} can be cast at instant speed only by offering.`);
+      return;
+    }
+    if (cmd.offered && !(addlChoice?.sacrificeIds?.length)) {
+      const sacAtom = { kind: 'sacrifice', filter: offering?.type || 'creature', count: 1, offering: true };
+      const sacCandidates = offeringCandidates(cmd, state, 'player');
+      if (!sacCandidates.length) {
+        notifyRule(`${cmd.name}: offering requires a ${sacAtom.filter} you control to sacrifice.`);
+        return;
+      }
+      setCastCostChoice({
+        mode: 'sacrifice', card: cmd, commanderCast, addlChoice,
+        candidates: sacCandidates,
+        need: {
+          atom: sacAtom, count: 1, source: cmd,
+          prompt: `Offering — sacrifice ${/^[aeiou]/i.test(sacAtom.filter) ? 'an' : 'a'} ${sacAtom.filter}`,
+          description: "Sacrifice it as you cast this spell; its mana cost is subtracted from this spell's mana cost."
+        }
+      });
+      return;
+    }
     // EDHREC cluster 551 — a mutate commander is offered mutate as a card in
     // hand is (engine/mutate.js); its creature is picked next, and the tax
     // is added to the mutate cost.
-    const commanderCast = { id: entry.commander.instanceId, face };
     if (!stamp && mutateAvailable(cmd, state, 'player')) {
       setEvokeChoice({ keyword: 'mutate', card: cmd, cost: parseManaCost(mutateCostOf(cmd)), commanderCast });
       return;
@@ -8610,21 +8737,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
 
-    // EDHREC cluster 531 — cast without paying its mana cost while an ability
-    // resolves (Geode Golem), a commander still pays its tax (CR 903.8).
-    const cost = effectiveCost(cmd, getCommanderCost(resolutionCastAllowed(state, cmd, 'player') && canCastFree(cmd, state, 'player') ? { ...cmd, manaCost: '' }
-      : cmd.mutating ? { ...cmd, manaCost: mutateCostOf(cmd) || cmd.manaCost } : cmd, entry.taxCount), state, 'player');
+    const cost = effectiveCost(cmd, baseCmdCost, state, 'player', addlChoice?.sacrificeIds ? { sacrificeIds: addlChoice.sacrificeIds } : null);
+    const solveCtx = playerSolveCtx(state, cmd, null, addlChoice);
     const untapped = state.playerBattlefield || [];
-    const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, cmd));
-    if (!payment.ok || cost.phyrexian?.length || hasConvoke(cmd,playerSolveCtx(state,cmd)) || hasDelve(cmd) || hasImprovise(cmd,{...playerSolveCtx(state,cmd),improviseGranted:cost.improvise})) {
-      setManaPayment({ card: cmd, cost, isKicked: false, isCommander: true, reasonHint: payment.reason });
+    const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, solveCtx);
+    if (cost.x > 0 || !payment.ok || cost.phyrexian?.length || hasConvoke(cmd, solveCtx) || hasDelve(cmd) || hasImprovise(cmd, { ...solveCtx, improviseGranted: cost.improvise })) {
+      setManaPayment({ card: cmd, cost, isKicked: false, isCommander: true, addlChoice, reasonHint: cost.x > 0 ? null : payment.reason });
       return;
     }
-    castWithPayment(cmd, { isCommander: true, payment, cost });
+    castWithPayment(cmd, { isCommander: true, payment, cost, addlChoice });
   };
 
   const handleManaPaymentConfirm = (paymentSolution, xValue) => {
-    const { card, cost, isKicked, isCommander, explicitTargetId, ability, chosen } = manaPayment;
+    const { card, cost, isKicked, isCommander, explicitTargetId, ability, chosen, isOverloaded = false } = manaPayment;
     setManaPayment(null);
     if(manaPayment.suspend){handlePlayerSuspend(card,paymentSolution);return;}
     if(manaPayment.faceUp){handlePlayerTurnFaceUp(card,paymentSolution,manaPayment.faceUp);return;}
@@ -8636,20 +8761,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (ability) {
       // Resume the cost-choice walk with the mana already settled.
       beginAbilityActivation(card, ability, chosen || {}, manaPayment.needIndex || 0,
-        {...paymentSolution,xValue:manaPayment.boundXValue ?? xValue}, manaPayment.targetCardId);
+        {...paymentSolution,xValue:manaPayment.boundXValue ?? (cost?.x > 0 ? Math.max(0, Number(xValue) || 0) : 0)}, manaPayment.targetCardId);
       return;
     }
+    // Only {X} mana costs take X from ManaPaymentModal; life-X spells (Toxic
+    // Deluge) keep their chosen xLife and non-X spells stay at 0.
+    const resolvedX = cost?.x > 0
+      ? Math.max(0, Number(xValue) || 0)
+      : (Number.isFinite(Number(manaPayment.addlChoice?.xLife)) ? Number(manaPayment.addlChoice.xLife) : 0);
     // 0.8.1 — "Exile X target creatures" (Curse of the Swine): X is known
     // only now, so the targets are collected here, X of them, and the cast
     // completes with the payment still unapplied (Esc cancels cleanly).
     const modalSpecs = !isCommander && card.chosenModes ? modalTargetSpecs(card) : null;
     if (card.chosenModes?.some(i => modalSpecs?.[i]?.max === 'X')) {
-      const pendingCast = {isKicked,isCommander,payment:paymentSolution,cost,xValue,explicitTargetId,
+      const pendingCast = {isKicked,isCommander,payment:paymentSolution,cost,xValue:resolvedX,explicitTargetId,isOverloaded,
         addlCosts:manaPayment.addlCosts,addlChoice:manaPayment.addlChoice,
         freeCast:!!manaPayment.freeCast,exileOnResolve:!!manaPayment.exileOnResolve};
       // EDHREC cluster 277 — and exactly X (Heliod's Intervention).
-      const specs = modalSpecs.map(spec => spec?.max === 'X' ? {...spec,max:xValue,...(spec.min === 'X' ? {min:xValue} : {}),
-        hint:`${spec.min === 'X' ? '' : 'up to '}${xValue} artifacts and/or enchantments`,sourceCard:card} : spec);
+      const specs = modalSpecs.map(spec => spec?.max === 'X' ? {...spec,max:resolvedX,...(spec.min === 'X' ? {min:resolvedX} : {}),
+        hint:`${spec.min === 'X' ? '' : 'up to '}${resolvedX} artifacts and/or enchantments`,sourceCard:card} : spec);
       const queue = modalTargetQueue(specs, card.chosenModes).filter(i => specs[i].max !== 0);
       if (!queue.length) {castWithPayment({...card,modeTargets:[]},pendingCast);return;}
       setZoneTargetChoice({card,spec:{...modalQueueSpec(specs, queue, 0),sourceCard:card},modalSession:{card,isKicked,
@@ -8661,8 +8791,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // caster's graveyard through the zone-target choice, none included.
     const graveVar = !isCommander ? graveyardVariableSpec(card) : null;
     if (graveVar) {
-      const x = Math.max(0, Number(xValue) || 0);
-      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue,
+      const x = resolvedX;
+      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue: resolvedX, isOverloaded,
         addlCosts: manaPayment.addlCosts, addlChoice: manaPayment.addlChoice,
         freeCast: !!manaPayment.freeCast, exileOnResolve: !!manaPayment.exileOnResolve };
       const candidates = graveyardVariableCandidates(gameStateRef.current || gameState, card, 'player', x);
@@ -8677,19 +8807,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // known now. Board clicks collect them, or the picker when a player may
     // be one (Crackle with Power's "each of up to X targets").
     const fixedX = !isCommander && !card.chosenModes && !Array.isArray(card.multiTargets)
-      ? fixedSpellTargetSpec({ ...card, xValue }, gameStateRef.current || gameState, 'player') : null;
+      ? fixedSpellTargetSpec({ ...card, xValue: resolvedX }, gameStateRef.current || gameState, 'player') : null;
     if (fixedX?.xCount) {
-      const live = gameStateRef.current || gameState, xCard = { ...card, xValue };
-      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue,
+      const live = gameStateRef.current || gameState, xCard = { ...card, xValue: resolvedX };
+      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue: resolvedX, isOverloaded,
         addlCosts: manaPayment.addlCosts, addlChoice: manaPayment.addlChoice,
         freeCast: !!manaPayment.freeCast, exileOnResolve: !!manaPayment.exileOnResolve };
       const available = fixedTargetCandidates(live, xCard, 'player');
-      if (available.length < fixedX.min) { notifyRule(`${card.name} needs ${fixedX.min} distinct legal targets for X=${xValue}.`); return; }
+      if (available.length < fixedX.min) { notifyRule(`${card.name} needs ${fixedX.min} distinct legal targets for X=${resolvedX}.`); return; }
       const count = Math.min(fixedX.max, available.length);
       if (count === 0) { castWithPayment({ ...card, multiTargets: [] }, pendingCast); return; }
       if (fixedX.anyTarget) {
         setZoneTargetChoice({ card, spec: { zone: 'damageTargets', min: fixedX.min, max: count, hint: `up to ${count} targets`, sourceCard: card,
-          legal: () => false }, fixedXSession: { pendingCast, xValue } });
+          legal: () => false }, fixedXSession: { pendingCast, xValue: resolvedX } });
         return;
       }
       const spec = { hint: fixedX.types.join(' or '), legal: c => fixedTargetLegal(gameStateRef.current, xCard, 'player', c.instanceId) };
@@ -8699,8 +8829,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     const multi = !isCommander ? variableTargetSpec(card) : null;
     if (multi) {
-      const count = Math.max(0, Number(xValue) || 0);
-      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue,
+      const count = resolvedX;
+      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue: resolvedX, isOverloaded,
         addlCosts: manaPayment.addlCosts, addlChoice: manaPayment.addlChoice,
         freeCast: !!manaPayment.freeCast, exileOnResolve: !!manaPayment.exileOnResolve };
       if (count === 0) {
@@ -8712,7 +8842,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       toast(`${card.name}: choose ${count} ${spec.hint}${count === 1 ? '' : 's'} — click them one at a time (1/${count}).`, 'info');
       return;
     }
-    castWithPayment(card, { isKicked, isCommander, payment: paymentSolution, cost, xValue, explicitTargetId,
+    castWithPayment(card, { isKicked, isCommander, payment: paymentSolution, cost, xValue: resolvedX, explicitTargetId, isOverloaded,
       addlCosts: manaPayment.addlCosts, addlChoice: manaPayment.addlChoice,
       freeCast: !!manaPayment.freeCast, exileOnResolve: !!manaPayment.exileOnResolve });
   };
@@ -9521,6 +9651,662 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     return nextState;
   };
 
+  const openResolutionRequest = (initialRequest, {
+    itemToResolve, card, splicePending = null, probeState = null,
+    fromPendingSplice = false, skipTargeting = false
+  }) => {
+    const resolvedItem = itemToResolve || {};
+    itemToResolve = resolvedItem;
+    const stillValid = (st) => fromPendingSplice
+      ? st?.pendingSplice?.request === initialRequest
+      : (st?.stack || []).some(s => s.instanceId === itemToResolve.instanceId);
+    const prepareState = (prev) => {
+      if (fromPendingSplice) {
+        return { start: { ...prev, pendingSplice: splicePending }, activeReq: initialRequest, activeSplicePending: splicePending };
+      }
+      const liveProbe = probeState
+        ? resolveScriptedItem(prev, (prev.stack || []).find(i => i.instanceId === itemToResolve.instanceId), { tokensData, skipTargeting })
+        : null;
+      return {
+        start: liveProbe?.state || probeState || prev,
+        activeReq: liveProbe?.requests?.[0] || initialRequest,
+        activeSplicePending: liveProbe?.splicePending || splicePending
+      };
+    };
+
+    if (initialRequest.type === 'modal') {
+      // EDHREC cluster 135 — the choice is opened here rather than inside
+      // the state updater below: a state updater must stay free of side
+      // effects (React may run one more than once).
+      const live = gameStateRef.current;
+      if (!stillValid(live)) return;
+      const liveStack = ((probeState?.stack || live?.stack) || []).filter(s => s.instanceId !== itemToResolve.instanceId);
+      setModalChoice({
+        card, item: itemToResolve, newStack: liveStack,
+        modes: initialRequest.modes, min: initialRequest.min, max: initialRequest.max,
+        // EDHREC cluster 530 — a budget of modes, asked as it resolves
+        // only when the spell reached the stack without them.
+        ...(initialRequest.budget ? { budget: initialRequest.budget } : {}),
+        // 0.6.2 G4 — a modal ABILITY answers back onto the STACK ITEM and
+        // re-resolves, because a chosen mode may still need a target and
+        // the ask-flow owns that question. A modal SPELL applies straight
+        // away, as it always has: its targets were chosen at cast time.
+        forAbility: !!initialRequest.forAbility,
+        sourceCardName: initialRequest.sourceCardName || card.name,
+        deferSpellDisposal: !!splicePending
+      });
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        // 0.7.19 — a rung that has already produced a RANDOM result stamps
+        // it on the retained item and logs it here, before the question is
+        // asked. Reckless Endeavor rolls two dice and then asks which one
+        // to use: re-deriving on re-entry would show the player one pair of
+        // numbers and resolve a different pair, and a result they never saw
+        // logged is indistinguishable from the engine choosing for them.
+        // Both fields are absent on every request written before this
+        // release, so every existing modal takes the untouched path.
+        if (activeReq.forAbility && (activeReq.stampOnItem || (activeReq.logs || []).length > 0)) {
+          return {
+            ...start,
+            ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+            stack: (start.stack || []).map(s => s.instanceId === itemToResolve?.instanceId
+              ? { ...s, ...(activeReq.stampOnItem || {}) } : s),
+            logHistory: [...start.logHistory, ...(activeReq.logs || [])]
+          };
+        }
+        return activeSplicePending || fromPendingSplice || probeState
+          ? { ...start, ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}) }
+          : prev;
+      });
+      return;
+    }
+    // 0.6.0 E8b — the opponent's keep-sacrifice choice aimed at the
+    // PLAYER. Pops the stack and leaves the request on GAME state, so
+    // the step funnel holds the turn and a save resumes into it.
+    if (initialRequest.type === 'keepSacrifice') {
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        const deferDisposal = !!activeSplicePending;
+        const popped = { ...start, stack: (start.stack || []).filter(s => s.instanceId !== itemToResolve?.instanceId) };
+        // 0.6.7 M2 — the shared pool answer, and the filter travels: it is
+        // not always `creature`.
+        const ksFilter = activeReq.filter || 'creature';
+        const pool = sacrificePool(popped.playerBattlefield, ksFilter, { nontoken: !!activeReq.nontoken, exceptId: activeReq.exceptId || null, staticsMap:computeStatics(popped), greatest: activeReq.greatest, state: popped });
+        const keepResolvingCard = !deferDisposal ? activeReq.payload?.resolvingCard : null;
+        return {
+          ...popped,
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+          pendingKeepSacrifice: {
+            sourceCardName: activeReq.sourceCardName,
+            filter: ksFilter,
+            // EDHREC — the nontoken pool (Accursed Marauder) and the parked
+            // SPELL to file (Blasphemous Edict) travel with the request.
+            ...(activeReq.nontoken ? { nontoken: true } : {}),
+            // EDHREC cluster 316 — the riders the asked seat receives (Vraska's Fall, Ob Nixilis).
+            ...(activeReq.poison > 0 ? { poison: activeReq.poison } : {}),
+            ...(activeReq.lifeLoss > 0 ? { lifeLoss: activeReq.lifeLoss } : {}),
+            ...((keepResolvingCard || activeReq.payload?.after?.length) ? { payload: {
+              ...(keepResolvingCard ? { resolvingCard: keepResolvingCard } : {}),
+              // EDHREC cluster 136 — Kefka's transform after the sacrifice.
+              ...(activeReq.payload.after?.length ? { after: activeReq.payload.after } : {}) } } : {}),
+            keep: Number.isFinite(activeReq.keep) ? Math.min(activeReq.keep, pool.length) : null,
+            sacrifice: Number.isFinite(activeReq.sacrifice) ? Math.min(activeReq.sacrifice, pool.length) : null
+          },
+          logHistory: [...popped.logHistory,
+            Number.isFinite(activeReq.sacrifice)
+              ? `[Ability/Trigger] "${itemToResolve?.card?.name || card.name}" resolves — choose ${Math.min(activeReq.sacrifice, pool.length)} ${ksFilter}(s) to SACRIFICE.`
+              : `[Ability/Trigger] "${itemToResolve?.card?.name || card.name}" resolves — choose ${Math.min(activeReq.keep, pool.length)} ${ksFilter}(s) to KEEP; the rest are sacrificed.`]
+        };
+      });
+      return;
+    }
+    // 0.6.0 E8c — a pick from a revealed zone (Oildeep Gearhulk: the
+    // AI's hand). Pops the stack and leaves the request on GAME state —
+    // the twice-learned rule: a decision the step funnel cannot see is
+    // a decision the game walks over.
+    if (initialRequest.type === 'cardPick') {
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        const deferDisposal = !!activeSplicePending;
+        const popped = { ...start, stack: (start.stack || []).filter(s => s.instanceId !== itemToResolve?.instanceId) };
+        // 0.6.0 E9a — pre-atoms land BEFORE the question opens (the
+        // pay-gate pattern): Growth Spiral's draw happens and the spell
+        // reaches its graveyard, then the land pick asks.
+        const base = (activeReq.preMutations && activeReq.preMutations.length > 0) || (!deferDisposal && !itemToResolve?.card?.isTrigger)
+          ? applyMutations(popped, activeReq.preMutations || [], 'player',
+              { tokensData, ...(!deferDisposal ? { resolvingCard: itemToResolve?.card } : {}) })
+          : popped;
+        // pickId is the modal's React key: each request in a chain must
+        // REMOUNT CostChoiceModal, or its internal `picked` state leaks
+        // from request A into request B — B becomes unselectable and
+        // Confirm submits A's stale id, logged as a decline (found by
+        // the E8c-2 review, reproduced clicking the real modal).
+        const strip = (r, depth = 0) => r && {
+          zone: r.zone, count: r.count, min: r.min ?? r.count,
+          action: r.action, draw: r.draw || 0,
+          tapped: !!r.tapped,
+          candidateIds: r.candidateIds || null,
+          filterTypes: r.filterTypes || null,
+          rider: r.rider || null,
+          // EDHREC cluster 59 — the put riders (haste, the end-step departure).
+          riders: r.riders || null,
+          // EDHREC cluster 546 — what follows a put, taken or declined (Budoka Gardener's flip).
+          afterMutations: r.afterMutations || null,
+          label: r.label || null,
+          autoPick: r.autoPick || null,
+          thenRequiresPick: !!r.thenRequiresPick,
+          sourceCardName: r.sourceCardName,
+          pickId: `${itemToResolve?.instanceId || 'splice'}:${activeSplicePending?.nextIndex ?? 0}:${depth}`,
+          then: strip(r.then, depth + 1) || null
+        };
+        const req = strip(activeReq);
+        return {
+          ...base,
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+          pendingCardPick: req,
+          logHistory: [...base.logHistory,
+            `[Ability/Trigger] "${itemToResolve?.card?.name || card.name}" resolves — ${req.label || `look at the AI's hand and choose ${req.count} card(s)`}${req.min === 0 ? ' (or decline)' : ''}.`]
+        };
+      });
+      return;
+    }
+    // 0.6.0 E8 — the pay-gate. The stack pops and the pre-atoms apply
+    // NOW (the spell reaches its graveyard, the gain-2 lands), then the
+    // question opens. A mana gate the player cannot afford auto-declines
+    // with a log line — a modal whose only legal answer is "no" is noise.
+    if (initialRequest.type === 'payGate') {
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        const deferDisposal = !!activeSplicePending;
+        const popped = { ...start, stack: (start.stack || []).filter(s => s.instanceId !== itemToResolve?.instanceId) };
+        const base = {
+          ...applyMutations(popped, activeReq.preMutations || [], 'player',
+            { tokensData, ...(!deferDisposal ? { resolvingCard: itemToResolve?.card } : {}) }),
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {})
+        };
+        if (activeReq.manaCost) {
+          // EDHREC cluster 557 — a waterbend gate counts the artifacts and creatures that can help.
+          const cost = withWaterbend(parseManaCost(activeReq.manaCost), activeReq.waterbend);
+          const payment = solveManaPayment(cost, base.playerManaPool, base.playerBattlefield || [], 0, playerSolveCtx(base));
+          if (!payment.ok) {
+            const declined = {
+              ...base,
+              logHistory: [...base.logHistory,
+                `[Pay-gate] "${activeReq.sourceCardName}": PLAYER cannot ${activeReq.costLabel} — declined.`]
+            };
+            // Deck D — a gate with a DECLINE arm (the upkeep ransom's
+            // sacrifice): unaffordable is declined, and declined lands.
+            // EDHREC cluster 557 — the spell already reached its graveyard with the pre-atoms above.
+            const resolved = activeReq.declineMutations?.length
+              ? applyMutations(declined, activeReq.declineMutations, 'player', { tokensData, ...(!deferDisposal && (itemToResolve?.card?.isTrigger || itemToResolve?.card?.isAbility) ? { resolvingCard: itemToResolve.card } : {}) })
+              : declined;
+            return resumeAiQueueIfIdle(finishSpliceIfIdle(resolved));
+          }
+        }
+        // EDHREC cluster 131 — a life gate the life total can't cover.
+        // EDHREC cluster 310 — and an energy gate the counters can't.
+        if ((activeReq.life && (Number(base.playerLife) || 0) < activeReq.life) ||
+            (activeReq.energy && (playerCountersOf(base, 'player').energy || 0) < activeReq.energy)) {
+          return resumeAiQueueIfIdle(finishSpliceIfIdle({ ...base, logHistory: [...base.logHistory,
+            `[Pay-gate] "${activeReq.sourceCardName}": PLAYER cannot ${activeReq.costLabel} — declined.`] }));
+        }
+        setPayGatePrompt({
+          sourceCardName: activeReq.sourceCardName,
+          sourceCard: activeReq.sourceCard || null,   // 0.7.4 review
+          manaCost: activeReq.manaCost, discard: activeReq.discard, life: activeReq.life || null,
+          exileHand: activeReq.exileHand || null, energy: activeReq.energy || null,
+          discardHand: activeReq.discardHand || null, sacrificeSelf: activeReq.sacrificeSelf || null, removeCounters: activeReq.removeCounters || null,
+          costLabel: activeReq.costLabel,
+          thenEffects: activeReq.thenEffects || [],
+          payoffMutations: activeReq.payoffMutations || [],
+          subject: activeReq.subject || null,
+          declineMutations: activeReq.declineMutations || null,
+          declineLabel: activeReq.declineLabel || null,
+          // EDHREC cluster 557 — a waterbend gate's helpers.
+          waterbend: !!activeReq.waterbend
+        });
+        return base;
+      });
+      return;
+    }
+    // 0.7.3 S7 — the may-gate: pre-atoms land, the yes/no opens. No
+    // affordability auto-answer exists here — a may with no cost always
+    // has both answers legal.
+    if (initialRequest.type === 'mayGate') {
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        const deferDisposal = !!activeSplicePending;
+        const popped = { ...start, stack: (start.stack || []).filter(st => st.instanceId !== itemToResolve?.instanceId) };
+        const base = {
+          ...applyMutations(popped, activeReq.preMutations || [], 'player',
+            { tokensData, ...(!deferDisposal ? { resolvingCard: itemToResolve?.card } : {}) }),
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {})
+        };
+        // Deck D — a MANDATORY pick (Incarnation Technique, Tomb Fortress):
+        // no yes/no; the picker opens on the pool the pre-atoms just made,
+        // and an empty pool is a line rather than an empty modal.
+        // EDHREC cluster 327 — the cards this mill put in the graveyard,
+        // for "milled this way" (engine/millPicks.js).
+        const milledIds = activeReq.pickerAtom ? milledIdsBetween(popped, base, 'player', [itemToResolve?.card?.instanceId, activeReq.sourceCard?.instanceId].filter(Boolean)) : [];
+        if (activeReq.mandatory && activeReq.pickerAtom) {
+          const want = activeReq.pickerAtom.filter && activeReq.pickerAtom.filter !== 'card' ? activeReq.pickerAtom.filter : null;
+          const pool = pickerPool(base, 'player', activeReq.pickerAtom, activeReq.sourceCard, milledIds);
+          if (pool.length === 0) {
+            return resumeAiQueueIfIdle(finishSpliceIfIdle({ ...base, logHistory: [...base.logHistory,
+              `"${activeReq.sourceCardName}": nothing in PLAYER's graveyard matches ${want || 'the clause'} — nothing to return.`] }));
+          }
+          setReanimatePick({
+            sourceCardName: activeReq.sourceCardName,
+            destination: activeReq.pickerAtom.kind === 'reanimate' ? 'battlefield' : 'hand',
+            filter: want, candidates: pool, tapped: activeReq.pickerAtom.kind === 'reanimate' && !!activeReq.pickerAtom.tapped,
+            lifePerMv: false, gainPerMv: false, attachSource: false,
+            sourceCardId: activeReq.sourceCard?.instanceId || null, controller: 'player'
+          });
+          return base;
+        }
+        setMayGatePrompt({
+          sourceCardName: activeReq.sourceCardName,
+          sourceCard: activeReq.sourceCard || null,
+          effectText: activeReq.effectText,
+          mayEffects: activeReq.mayEffects || [],
+          // 0.7.7 O3 — a may whose payoff is a graveyard recursion opens
+          // the picker instead of emitting. It rides here because the pool
+          // it picks from must be read AFTER `base` above: Overlord of the
+          // Balemurk mills four first, and those four are legal choices.
+          pickerAtom: activeReq.pickerAtom || null,
+          milledIds,
+          subject: activeReq.subject || null,
+          // EDHREC cluster 141 — the event's facts ("that many": the
+          // counters Terrasymbiosis saw, the damage Cold-Eyed Selkie dealt).
+          ...(activeReq.eventFacts ? { eventFacts: activeReq.eventFacts } : {}),
+          ...(Number.isFinite(activeReq.amount) ? { amount: activeReq.amount } : {})
+        });
+        return base;
+      });
+      return;
+    }
+    // 0.6.2 G2 — look at the top N, take at most one, bottom the rest.
+    // Rides the tutor picker deliberately: the same modal, handed ONLY the
+    // cards that were looked at, so a player cannot be offered the 40 cards
+    // under them. The completion handler puts the leftovers back.
+    if (initialRequest.type === 'lookPick') {
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq: request, activeSplicePending } = prepareState(prev);
+        const deferDisposal = !!activeSplicePending;
+        const newStack = (start.stack || []).filter(s => s.instanceId !== itemToResolve.instanceId);
+        // 0.7.19 — WHOSE library. Absent on every request written before
+        // this release, and absent means the player's own, so Harald,
+        // Elvish Rejuvenator, Belisarius Cawl and hideaway take the exact
+        // path they took at 0.7.18. Gonti, Lord of Luxury is the first
+        // request that looks at the opponent's.
+        // 3A — any seat's library (the rung stamps a seat id; wave-1 1E):
+        // absent still means the player's own.
+        const lookOwner = asSeat(request.libraryOwner, 'player');
+        const lookLibKey = zoneKey(lookOwner, 'Library');
+        const looked = (start[lookLibKey] || []).slice(0, request.amount);
+        if (looked.length === 0) {
+          return resumeAiQueueIfIdle(finishSpliceIfIdle({
+            ...start, stack: newStack,
+            ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+            logHistory: [...start.logHistory,
+              `[Trigger] "${request.sourceCardName}": ${labelFor(lookOwner)}'s library is empty — nothing to look at.`]
+          }));
+        }
+        setLibrarySearch({
+          isOpen: true,
+          card,
+          controller: 'player',
+          mode: 'lookPick',
+          lookedIds: looked.map(c => c.instanceId),
+          lookedCards: looked,
+          sourceCardName: `${request.sourceCardName} — top ${looked.length}`,
+          subtype: '',
+          fetchSubtypes: null,
+          basicOnly: false,
+          cardFilter: request.cardFilter || null,
+          reveal:!!request.reveal,
+          afterSearchEffects:request.afterSearchEffects,spellController:request.spellController,
+          exileOnResolve:request.exileOnResolve,rebound:request.rebound,
+          slotConfig: [{
+            id: request.destination,
+            label: request.destination === 'battlefield'
+              ? `Onto the Battlefield${request.tapped ? ' (Tapped)' : ''}`
+              : request.destination === 'exile'
+                // EDHREC cluster 532 — Thief of Sanity's pick is face down, the rest to that graveyard.
+                ? (request.grantPermission ? (request.restTo === 'graveyard' ? 'Exile face down (you may cast it) — the rest go to their graveyard' : 'Exile (you may cast it)') : 'Hide Away (Exile)')
+                : 'To Hand',
+            count: 1,
+            tapped: request.tapped
+          }],
+          hideawayOf: request.hideawayOf || null,   // 0.7.7 W5
+          // 0.7.19 — Gonti, Lord of Luxury. Both fields absent on every
+          // existing request; the completion handler falls through to the
+          // player's own library and an unstamped exile without them.
+          lookLibraryOwner: lookOwner,
+          grantPermission: request.grantPermission || null,
+          ...(request.restTo ? { restTo: request.restTo } : {}),
+          resolveItem: itemToResolve,
+          newStack,
+          deferSpellDisposal: deferDisposal
+        });
+        return {
+          ...start,
+          stack: newStack,
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+          isSearchingLibrary: true,
+          logHistory: [...start.logHistory,
+            `[Trigger] "${request.sourceCardName}": PLAYER looks at the top ${looked.length} card(s) of ${whoseLibrary(lookOwner)} library...`]
+        };
+      });
+      return;
+    }
+    if (initialRequest.type === 'search' || initialRequest.type === 'fetchSearch') {
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        const deferDisposal = !!activeSplicePending;
+        // 0.4.3 Z1 — riders that must land BEFORE the question is asked.
+        // Path to Exile exiles the creature and only then does its
+        // controller go looking for a land, so the player answers against
+        // a board where the removal has already happened. No
+        // `resolvingCard`: the spell has not finished (0.4.2 Y1b), the
+        // search-completion handler places it.
+        let base = (activeReq.preMutations && activeReq.preMutations.length > 0)
+          ? applyMutations(start, activeReq.preMutations, itemToResolve?.controller || 'player', { tokensData })
+          : start;
+        // 0.7.19 — the surviving stack is derived from the board the riders
+        // MADE, not from the one they were handed. `newStack` is restored
+        // verbatim by handleCompleteLibrarySearch, so a snapshot taken
+        // before the riders ran silently DELETES anything they stacked:
+        // Path to Exile's exile fires `leavesBattlefield`, and Wild
+        // Endeavor's riders announce a die roll, both of which can put a
+        // trigger on the stack. Same list either way when they stack
+        // nothing, which is every request written before this release.
+        // True fetches pay 1 life on activation
+        const lifeCost = activeReq.lifeCost || 0;
+        if (lifeCost > 0) base = applyMutations(base,
+          [{ type: 'CHANGE_LIFE', target: 'player', amount: -lifeCost }], itemToResolve?.controller || 'player', { tokensData });
+        const newStack = (base.stack || []).filter(s => s.instanceId !== itemToResolve?.instanceId);
+        // EDHREC cluster 316 — Aven Mindcensor's top four, Ashiok's lock.
+        const searchOwner = asSeat(activeReq.libraryOwner || 'player', 'player');
+        const searchCauser = asSeat(activeReq.spellController || itemToResolve?.controller || 'player', 'player');
+        // EDHREC cluster 319 — under the player's Opposition Agent the
+        // searching player is the library's owner, whom the limit binds.
+        const searchingSeat = asSeat(activeReq.searchedBy || 'player', 'player');
+        const limit = searchLimitOf(base, searchingSeat, searchOwner, searchCauser);
+        setLibrarySearch({
+          isOpen: true,
+          card,
+          controller: 'player',
+          ...(limit ? { searchableIds: searchableCards(base, searchingSeat, searchOwner, searchCauser).map(c => c.instanceId) } : {}),
+          sourceCardName: activeReq.sourceCardName || card.name,
+          subtype: activeReq.subtype || '',
+          fetchSubtypes: activeReq.fetchSubtypes || null,
+          basicOnly: activeReq.basicOnly || false,
+          optional: !!activeReq.optional,
+          reveal: !!activeReq.reveal,
+          // 0.3.4 V1: explicit filter from the compiled search rung
+          cardFilter: activeReq.cardFilter || null,
+          afterSearchEffects:activeReq.afterSearchEffects,spellController:activeReq.spellController,
+          exileOnResolve:activeReq.exileOnResolve,rebound:activeReq.rebound,
+          // EDHREC cluster 107 — Finale of Devastation offers the player's
+          // graveyard beside the library; the completion lifts a pick out
+          // of whichever zone held it.
+          ...(activeReq.alsoGraveyard ? { alsoGraveyard: true, extraCards: base.playerGraveyard || [] } : {}),
+          // EDHREC cluster 315 — another player's library (Bribery), and a
+          // find exiled face down that the player may play (Praetor's Grasp).
+          ...(activeReq.libraryOwner ? { libraryOwner: activeReq.libraryOwner } : {}),
+          ...(activeReq.grantPermission ? { grantPermission: activeReq.grantPermission } : {}),
+          ...(activeReq.searchedBy ? { searchedBy: activeReq.searchedBy } : {}),
+          ...(activeReq.faceDownExile ? { faceDownExile: true, hideawayOf: activeReq.hideawayOf || null } : {}),
+          slotConfig: activeReq.slotConfig,
+          resolveItem: itemToResolve,
+          newStack,
+          deferSpellDisposal: deferDisposal
+        });
+        return {
+          ...base,
+          stack: newStack,
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+          isSearchingLibrary: true,
+          logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches ${activeReq.libraryOwner ? `${labelFor(activeReq.libraryOwner)}'s library` : 'their library'}${activeReq.alsoGraveyard ? ' and graveyard' : ''}...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`,
+            ...(limit ? [searchLimitLine(limit, 'PLAYER')] : [])]
+        };
+      });
+    } else if (initialRequest.type === 'graveyardPick') {
+      // 0.2.2 Q5, generalised in 0.3.1 S3: the player picks a card from
+      // their graveyard to return, either to the battlefield (reanimation)
+      // or to hand (Regrowth-class). Pop the resolving spell; the pick
+      // completion applies the move (+ optional life cost).
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        const deferDisposal = !!activeSplicePending;
+        const newStack = (start.stack || []).filter(s => s.instanceId !== itemToResolve?.instanceId);
+        const graveKey = 'playerGraveyard';
+        setReanimatePick({
+          sourceCardName: activeReq.sourceCardName,
+          destination: activeReq.destination || 'battlefield',
+          filter: activeReq.filter || null,
+          lifePerMv: !!activeReq.lifePerMv,
+          gainPerMv: !!activeReq.gainPerMv,   // 0.7.4 T2
+          attachSource: !!activeReq.attachSource,   // 0.7.7 W3
+          suspectIt: !!activeReq.suspectIt,   // EDHREC cluster 237
+          riders: activeReq.riders || null,
+          // EDHREC cluster 555 — From the Catacombs' corpse counter, exile replacement and initiative.
+          entryCounter: activeReq.entryCounter || null, takesInitiative: !!activeReq.takesInitiative, leavesToExile: !!activeReq.leavesToExile,
+          // 0.7.9 X3 — the rung's own candidate list rides through. It is
+          // the only thing that knows a card reading "from A graveyard"
+          // may reach the opponent's pile, and the modal used to re-derive
+          // from `playerGraveyard` and lose it.
+          candidates: activeReq.candidates || null,
+          sourceCardId: card?.originalCard?.instanceId || null,
+          resolvingCard: card,
+          controller: itemToResolve?.controller || 'player'
+        });
+        // 0.7.4 T1 — only a real SPELL finishes in the graveyard. This
+        // push predates 0.6.0 E2 opening the registry entries to trigger
+        // WRAPPERS, and a wrapper pushed here is a phantom card in the
+        // pile (reported live: "Sister Hospitaller ETB Trigger" sitting
+        // in the graveyard). Same guard handleCompleteLibrarySearch has
+        // carried since it met the same class.
+        // 0.8.4 S16 — and a COPY of a spell is no more a card than a
+        // wrapper is: it ceases to exist (CR 707.10a).
+        const wrapper = card.isTrigger || card.isAbility;
+        // EDHREC cluster 129 — an Adventure goes on an adventure instead.
+        const filed = wrapper || card.isCopy || deferDisposal ? null : resolvedSpellFiling(card, itemToResolve?.controller || 'player', { exileOnResolve: !!itemToResolve?.exileOnResolve });
+        const fileKey = filed?.zone === 'Exile' ? graveKey.replace(/Graveyard$/, 'Exile') : filed?.zone === 'Hand' ? graveKey.replace(/Graveyard$/, 'Hand') : graveKey;
+        return {
+          ...start,
+          stack: newStack,
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+          [graveKey]: start[graveKey] || [],
+          ...(filed ? { [fileKey]: [...(start[fileKey] || []), filed.card] } : {}),
+          logHistory: [...start.logHistory,
+            ...(wrapper ? [`[Ability/Trigger] "${card.name}" resolves and is removed from the Stack.`] : []),
+            ...(!wrapper && card.isCopy ? [`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`] : []),
+            `[Stack Resolve] "${activeReq.sourceCardName}" resolves. PLAYER chooses a ${activeReq.filter || 'card'} to return to ${activeReq.destination === 'hand' ? 'hand' : 'the battlefield'}...`]
+        };
+      });
+    } else if (initialRequest.type === 'choosePlayer') {
+      // Four-seat series 3A (§9.3) — "choose a player": the rung's request
+      // parks in the ONE slot (`pendingPlayerChoice`, the same shape 3E's
+      // applier parks) and the item stays on the stack; the answer goes
+      // back through `resumeRequest` and the rung's resumer re-enters
+      // with `chosenSeat`. Rendered as a chooseOne over the `among` seats
+      // until 5A's nameplate surface replaces it.
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        return {
+          ...start,
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+          pendingPlayerChoice: { ...activeReq, who: 'player', sourceCardName: activeReq.sourceCardName || card.name },
+          logHistory: [...start.logHistory,
+            `[${card.isTrigger || card.isAbility ? 'Trigger' : 'Spell'}] "${activeReq.sourceCardName || card.name}": PLAYER chooses a player...`]
+        };
+      });
+    } else if (initialRequest.type === 'chooseOne' && initialRequest.resumeKey) {
+      // 3A (§9.4) — a chooseOne parked by a walk (4B's villainous choice):
+      // the item stays on the stack for the resumer to pop; the request
+      // rides on the prompt so the answer can find its way back.
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        // A probe can precede the final priority-pass commit. Reapply any
+        // pre-choice effects to the current state so its old priority and
+        // pass count cannot overwrite the active player's new priority.
+        const { start: pendingState, activeReq: pendingRequest, activeSplicePending } = prepareState(prev);
+        setChoicePrompt({
+          sourceCardName: pendingRequest.sourceCardName || card.name,
+          labels: pendingRequest.labels || [],
+          choiceKind: pendingRequest.choiceKind,
+          optionMutations: [],
+          min: pendingRequest.min ?? 1,
+          max: pendingRequest.max ?? 1,
+          isSpell: !(card.isTrigger || card.isAbility),
+          newStack: pendingState.stack,
+          resumeKey: pendingRequest.resumeKey,
+          request: pendingRequest
+        });
+        return {
+          ...pendingState,
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+          isBrainstorming: true,
+          logHistory: [...pendingState.logHistory,
+            `${card.isTrigger || card.isAbility ? '[Trigger]' : '[Spell]'} "${pendingRequest.sourceCardName || card.name}" resolves. PLAYER chooses...`]
+        };
+      });
+    } else if (initialRequest.type === 'chooseOne') {
+      // 0.4.3 Z5 — a TRIGGER asking a question. The mutations for each
+      // option are computed by the rung and travel on the request, so the
+      // completion applies one of them and never re-derives anything.
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        const deferDisposal = !!activeSplicePending;
+        const newStack = (start.stack || []).filter(s => s.instanceId !== itemToResolve?.instanceId);
+        setChoicePrompt({
+          sourceCardName: activeReq.sourceCardName || card.name,
+          labels: activeReq.labels || [],
+          optionMutations: activeReq.optionMutations || [],
+          choiceKind: activeReq.choiceKind,
+          min: activeReq.min ?? 1,
+          max: activeReq.max ?? 1,
+          // 0.7.20 ZG — a SPELL reaches this channel now (Lightning Bolt);
+          // its completion log line should not call it a trigger.
+          isSpell: !(card.isTrigger || card.isAbility),
+          newStack
+        });
+        // Pop the trigger and raise the "a picker is open" flag in the same
+        // commit. Leaving the item on the stack spins the priority loop —
+        // it re-armed the AI's auto-pass on every tick while the prompt sat
+        // there waiting, which is what the first version of this did.
+        // `isBrainstorming` is the flag the loop, the resolver and the AI
+        // decision already bail on; reusing it beats a seventh one that
+        // would have to be added to all three.
+        // 0.7.19 — a REAL SPELL asking this question finishes in the
+        // graveyard. Until Apex of Power only trigger and ability WRAPPERS
+        // reached this handler, so popping the item was the whole disposal
+        // and a real card would simply have vanished off the stack. Same
+        // rule the neighbouring intakes state (0.7.4 T1) and the same
+        // one-line guard: wrappers are not cards and must not be pushed.
+        // 0.8.4 S16 (verifier) — and a COPY of a spell is no more a card
+        // than a wrapper is: it ceases to exist (CR 707.10a). A copied
+        // Lightning Bolt reaches THIS channel (the 0.7.20 ZG any-target
+        // question) and its completion applies the option with no
+        // resolving card, so this intake was the copy's only disposal —
+        // and it pushed a phantom Bolt into the graveyard. Same guard the
+        // graveyardPick intake carries, missed here.
+        const wrapper = card.isTrigger || card.isAbility;
+        const binned = !wrapper && !card.isCopy && !deferDisposal;
+        // 3A — the controller's own pile, whichever seat (an ai2 item that
+        // falls through to this path used to be binned in `ai`'s).
+        const chooseGraveKey = zoneKey(asSeat(itemToResolve.controller, 'ai'), 'Graveyard');
+        // 0.7.19 — riders that must land BEFORE the question opens, the same
+        // field cardPick / payGate / search already carry and for the same
+        // reason. Ebony Fly's rung has ALREADY ROLLED by the time it asks,
+        // and the number has to be in the log before the player answers —
+        // an outcome they cannot check is the one thing this engine's dice
+        // rules refuse. Absent on every request written before this release.
+        const chooseBase = (activeReq.preMutations && activeReq.preMutations.length > 0)
+          ? applyMutations({ ...start, stack: newStack }, activeReq.preMutations,
+            itemToResolve?.controller || 'player', { tokensData })
+          : { ...start, stack: newStack };
+        // EDHREC cluster 129 — an Adventure goes on an adventure instead.
+        const chooseFiled = binned ? resolvedSpellFiling(card, itemToResolve?.controller || 'player', { exileOnResolve: !!itemToResolve?.exileOnResolve }) : null;
+        const chooseFileKey = chooseFiled?.zone === 'Exile' ? chooseGraveKey.replace(/Graveyard$/, 'Exile') : chooseFiled?.zone === 'Hand' ? chooseGraveKey.replace(/Graveyard$/, 'Hand') : chooseGraveKey;
+        return {
+          ...chooseBase,
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+          isBrainstorming: true,
+          ...(binned ? { [chooseFileKey]: [...(chooseBase[chooseFileKey] || []), chooseFiled.card] } : {}),
+          logHistory: [...chooseBase.logHistory,
+            `${wrapper ? '[Trigger]' : '[Spell]'} "${activeReq.sourceCardName || card.name}" resolves. PLAYER chooses...`,
+            ...(binned ? [chooseFiled.zone === 'Exile' ? chooseFiled.line : `[Stack Resolve] "${card.name}" moves to Graveyard.`]
+              : card.isCopy ? [`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`] : [])]
+        };
+      });
+    } else if (initialRequest.type === 'reorderTop') {
+      // 0.4.3 Z3 — Ponder. The top N come off the library and into the
+      // picker; the chosen order goes back on top, then the riders (the
+      // optional shuffle and the draw) run. Ordering matters: the draw
+      // must happen AFTER, or Ponder draws the card just buried.
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        const deferDisposal = !!activeSplicePending;
+        const newStack = (start.stack || []).filter(s => s.instanceId !== itemToResolve?.instanceId);
+        const library = start.playerLibrary || [];
+        const looked = library.slice(0, Math.min(activeReq.count, library.length));
+        setReorderTop({
+          card,
+          cards: looked,
+          mayShuffle: !!activeReq.mayShuffle,
+          thenMutations: activeReq.thenMutations || [],
+          sourceCardName: activeReq.sourceCardName || card.name,
+          resolveItem: itemToResolve,
+          deferSpellDisposal: deferDisposal
+        });
+        return {
+          ...start,
+          stack: newStack,
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+          playerLibrary: library.slice(looked.length),
+          isBrainstorming: true,   // reuses the "a picker is open" gate
+          logHistory: [...start.logHistory,
+            `[Stack Resolve] "${card.name}" resolves. PLAYER looks at the top ${looked.length} card${looked.length === 1 ? '' : 's'}...`]
+        };
+      });
+    } else if (initialRequest.type === 'brainstorm') {
+      setGameState(prev => {
+        if (!stillValid(prev)) return prev;
+        const { start, activeReq, activeSplicePending } = prepareState(prev);
+        const deferDisposal = !!activeSplicePending;
+        const newStack = (start.stack || []).filter(s => s.instanceId !== itemToResolve?.instanceId);
+        const library = start.playerLibrary || [];
+        // EDHREC cluster 266 — Brainsurge draws four.
+        const drawCount = Math.min(activeReq.draw ?? 3, library.length);
+        setBrainstormState({ isOpen: true, card, controller: 'player', resolveItem: itemToResolve, newStack, deferSpellDisposal: deferDisposal });
+        return {
+          ...start,
+          stack: newStack,
+          ...(activeSplicePending ? { pendingSplice: activeSplicePending } : {}),
+          playerLibrary: library.slice(drawCount),
+          playerHand: [...start.playerHand, ...library.slice(0, drawCount)],
+          isBrainstorming: true,
+          logHistory: [...start.logHistory, `[Stack Resolve] PLAYER's "${card.name}" resolves. Drawing ${drawCount} cards...`]
+        };
+      });
+    }
+  };
+  openResolutionRequestRef.current = openResolutionRequest;
+
   const resolveTopStackItem = async ({ skipTargeting = false } = {}) => {
     if (gameStateRef.current?.isSearchingLibrary || gameStateRef.current?.isBrainstorming ||
         pendingDecisionOf(gameStateRef.current)) return;
@@ -9572,593 +10358,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // finish the resolution (existing librarySearch/brainstorm plumbing)
         const request = probe.requests[0];
         recordHistory();
-        if (request.type === 'modal') {
-          // EDHREC cluster 135 — the choice is opened here rather than inside
-          // the state updater below: a state updater must stay free of side
-          // effects (React may run one more than once).
-          const live = gameStateRef.current;
-          if (!(live?.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return;
-          setModalChoice({
-            card, item: itemToResolve, newStack: live.stack.filter(s => s.instanceId !== itemToResolve.instanceId),
-            modes: request.modes, min: request.min, max: request.max,
-            // EDHREC cluster 530 — a budget of modes, asked as it resolves
-            // only when the spell reached the stack without them.
-            ...(request.budget ? { budget: request.budget } : {}),
-            // 0.6.2 G4 — a modal ABILITY answers back onto the STACK ITEM and
-            // re-resolves, because a chosen mode may still need a target and
-            // the ask-flow owns that question. A modal SPELL applies straight
-            // away, as it always has: its targets were chosen at cast time.
-            forAbility: !!request.forAbility,
-            sourceCardName: request.sourceCardName || card.name
-          });
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            // 0.7.19 — a rung that has already produced a RANDOM result stamps
-            // it on the retained item and logs it here, before the question is
-            // asked. Reckless Endeavor rolls two dice and then asks which one
-            // to use: re-deriving on re-entry would show the player one pair of
-            // numbers and resolve a different pair, and a result they never saw
-            // logged is indistinguishable from the engine choosing for them.
-            // Both fields are absent on every request written before this
-            // release, so every existing modal takes the untouched path.
-            if (request.forAbility && (request.stampOnItem || (request.logs || []).length > 0)) {
-              return {
-                ...prev,
-                stack: (prev.stack || []).map(s => s.instanceId === itemToResolve.instanceId
-                  ? { ...s, ...(request.stampOnItem || {}) } : s),
-                logHistory: [...prev.logHistory, ...(request.logs || [])]
-              };
-            }
-            return prev;
-          });
-          return;
-        }
-        // 0.6.0 E8b — the opponent's keep-sacrifice choice aimed at the
-        // PLAYER. Pops the stack and leaves the request on GAME state, so
-        // the step funnel holds the turn and a save resumes into it.
-        if (request.type === 'keepSacrifice') {
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            const popped = { ...prev, stack: prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId) };
-            // 0.6.7 M2 — the shared pool answer, and the filter travels: it is
-            // not always `creature`.
-            const ksFilter = request.filter || 'creature';
-            const pool = sacrificePool(popped.playerBattlefield, ksFilter, { nontoken: !!request.nontoken, exceptId: request.exceptId || null, staticsMap:computeStatics(popped), greatest: request.greatest, state: popped });
-            return {
-              ...popped,
-              pendingKeepSacrifice: {
-                sourceCardName: request.sourceCardName,
-                filter: ksFilter,
-                // EDHREC — the nontoken pool (Accursed Marauder) and the parked
-                // SPELL to file (Blasphemous Edict) travel with the request.
-                ...(request.nontoken ? { nontoken: true } : {}),
-                // EDHREC cluster 316 — the riders the asked seat receives (Vraska's Fall, Ob Nixilis).
-                ...(request.poison > 0 ? { poison: request.poison } : {}),
-                ...(request.lifeLoss > 0 ? { lifeLoss: request.lifeLoss } : {}),
-                ...((request.payload?.resolvingCard || request.payload?.after?.length) ? { payload: {
-                  ...(request.payload.resolvingCard ? { resolvingCard: request.payload.resolvingCard } : {}),
-                  // EDHREC cluster 136 — Kefka's transform after the sacrifice.
-                  ...(request.payload.after?.length ? { after: request.payload.after } : {}) } } : {}),
-                keep: Number.isFinite(request.keep) ? Math.min(request.keep, pool.length) : null,
-                sacrifice: Number.isFinite(request.sacrifice) ? Math.min(request.sacrifice, pool.length) : null
-              },
-              logHistory: [...popped.logHistory,
-                Number.isFinite(request.sacrifice)
-                  ? `[Ability/Trigger] "${itemToResolve.card.name}" resolves — choose ${Math.min(request.sacrifice, pool.length)} ${ksFilter}(s) to SACRIFICE.`
-                  : `[Ability/Trigger] "${itemToResolve.card.name}" resolves — choose ${Math.min(request.keep, pool.length)} ${ksFilter}(s) to KEEP; the rest are sacrificed.`]
-            };
-          });
-          return;
-        }
-        // 0.6.0 E8c — a pick from a revealed zone (Oildeep Gearhulk: the
-        // AI's hand). Pops the stack and leaves the request on GAME state —
-        // the twice-learned rule: a decision the step funnel cannot see is
-        // a decision the game walks over.
-        if (request.type === 'cardPick') {
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            const popped = { ...prev, stack: prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId) };
-            // 0.6.0 E9a — pre-atoms land BEFORE the question opens (the
-            // pay-gate pattern): Growth Spiral's draw happens and the spell
-            // reaches its graveyard, then the land pick asks.
-            const base = (request.preMutations && request.preMutations.length > 0) || !itemToResolve.card?.isTrigger
-              ? applyMutations(popped, request.preMutations || [], 'player',
-                  { tokensData, resolvingCard: itemToResolve.card })
-              : popped;
-            // pickId is the modal's React key: each request in a chain must
-            // REMOUNT CostChoiceModal, or its internal `picked` state leaks
-            // from request A into request B — B becomes unselectable and
-            // Confirm submits A's stale id, logged as a decline (found by
-            // the E8c-2 review, reproduced clicking the real modal).
-            const strip = (r, depth = 0) => r && {
-              zone: r.zone, count: r.count, min: r.min ?? r.count,
-              action: r.action, draw: r.draw || 0,
-              tapped: !!r.tapped,
-              candidateIds: r.candidateIds || null,
-              filterTypes: r.filterTypes || null,
-              rider: r.rider || null,
-              // EDHREC cluster 59 — the put riders (haste, the end-step departure).
-              riders: r.riders || null,
-              // EDHREC cluster 546 — what follows a put, taken or declined (Budoka Gardener's flip).
-              afterMutations: r.afterMutations || null,
-              label: r.label || null,
-              autoPick: r.autoPick || null,
-              thenRequiresPick: !!r.thenRequiresPick,
-              sourceCardName: r.sourceCardName,
-              pickId: `${itemToResolve.instanceId}:${depth}`,
-              then: strip(r.then, depth + 1) || null
-            };
-            const req = strip(request);
-            return {
-              ...base,
-              pendingCardPick: req,
-              logHistory: [...base.logHistory,
-                `[Ability/Trigger] "${itemToResolve.card.name}" resolves — ${req.label || `look at the AI's hand and choose ${req.count} card(s)`}${req.min === 0 ? ' (or decline)' : ''}.`]
-            };
-          });
-          return;
-        }
-        // 0.6.0 E8 — the pay-gate. The stack pops and the pre-atoms apply
-        // NOW (the spell reaches its graveyard, the gain-2 lands), then the
-        // question opens. A mana gate the player cannot afford auto-declines
-        // with a log line — a modal whose only legal answer is "no" is noise.
-        if (request.type === 'payGate') {
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            const popped = { ...prev, stack: prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId) };
-            const base = applyMutations(popped, request.preMutations || [], 'player',
-              { tokensData, resolvingCard: itemToResolve.card });
-            if (request.manaCost) {
-              // EDHREC cluster 557 — a waterbend gate counts the artifacts and creatures that can help.
-              const cost = withWaterbend(parseManaCost(request.manaCost), request.waterbend);
-              const payment = solveManaPayment(cost, base.playerManaPool, base.playerBattlefield || [], 0, playerSolveCtx(base));
-              if (!payment.ok) {
-                const declined = {
-                  ...base,
-                  logHistory: [...base.logHistory,
-                    `[Pay-gate] "${request.sourceCardName}": PLAYER cannot ${request.costLabel} — declined.`]
-                };
-                // Deck D — a gate with a DECLINE arm (the upkeep ransom's
-                // sacrifice): unaffordable is declined, and declined lands.
-                // EDHREC cluster 557 — the spell already reached its graveyard with the pre-atoms above.
-                return request.declineMutations?.length
-                  ? applyMutations(declined, request.declineMutations, 'player', { tokensData, ...(itemToResolve.card?.isTrigger || itemToResolve.card?.isAbility ? { resolvingCard: itemToResolve.card } : {}) })
-                  : declined;
-              }
-            }
-            // EDHREC cluster 131 — a life gate the life total can't cover.
-            // EDHREC cluster 310 — and an energy gate the counters can't.
-            if ((request.life && (Number(base.playerLife) || 0) < request.life) ||
-                (request.energy && (playerCountersOf(base, 'player').energy || 0) < request.energy)) {
-              return { ...base, logHistory: [...base.logHistory,
-                `[Pay-gate] "${request.sourceCardName}": PLAYER cannot ${request.costLabel} — declined.`] };
-            }
-            setPayGatePrompt({
-              sourceCardName: request.sourceCardName,
-              sourceCard: request.sourceCard || null,   // 0.7.4 review
-              manaCost: request.manaCost, discard: request.discard, life: request.life || null,
-              exileHand: request.exileHand || null, energy: request.energy || null,
-              discardHand: request.discardHand || null, sacrificeSelf: request.sacrificeSelf || null, removeCounters: request.removeCounters || null,
-              costLabel: request.costLabel,
-              thenEffects: request.thenEffects || [],
-              payoffMutations: request.payoffMutations || [],
-              subject: request.subject || null,
-              declineMutations: request.declineMutations || null,
-              declineLabel: request.declineLabel || null,
-              // EDHREC cluster 557 — a waterbend gate's helpers.
-              waterbend: !!request.waterbend
-            });
-            return base;
-          });
-          return;
-        }
-        // 0.7.3 S7 — the may-gate: pre-atoms land, the yes/no opens. No
-        // affordability auto-answer exists here — a may with no cost always
-        // has both answers legal.
-        if (request.type === 'mayGate') {
-          setGameState(prev => {
-            if (!(prev.stack || []).some(st => st.instanceId === itemToResolve.instanceId)) return prev;
-            const popped = { ...prev, stack: prev.stack.filter(st => st.instanceId !== itemToResolve.instanceId) };
-            const base = applyMutations(popped, request.preMutations || [], 'player',
-              { tokensData, resolvingCard: itemToResolve.card });
-            // Deck D — a MANDATORY pick (Incarnation Technique, Tomb Fortress):
-            // no yes/no; the picker opens on the pool the pre-atoms just made,
-            // and an empty pool is a line rather than an empty modal.
-            // EDHREC cluster 327 — the cards this mill put in the graveyard,
-            // for "milled this way" (engine/millPicks.js).
-            const milledIds = request.pickerAtom ? milledIdsBetween(popped, base, 'player', [itemToResolve.card?.instanceId, request.sourceCard?.instanceId].filter(Boolean)) : [];
-            if (request.mandatory && request.pickerAtom) {
-              const want = request.pickerAtom.filter && request.pickerAtom.filter !== 'card' ? request.pickerAtom.filter : null;
-              const pool = pickerPool(base, 'player', request.pickerAtom, request.sourceCard, milledIds);
-              if (pool.length === 0) {
-                return { ...base, logHistory: [...base.logHistory,
-                  `"${request.sourceCardName}": nothing in PLAYER's graveyard matches ${want || 'the clause'} — nothing to return.`] };
-              }
-              setReanimatePick({
-                sourceCardName: request.sourceCardName,
-                destination: request.pickerAtom.kind === 'reanimate' ? 'battlefield' : 'hand',
-                filter: want, candidates: pool, tapped: request.pickerAtom.kind === 'reanimate' && !!request.pickerAtom.tapped,
-                lifePerMv: false, gainPerMv: false, attachSource: false,
-                sourceCardId: request.sourceCard?.instanceId || null, controller: 'player'
-              });
-              return base;
-            }
-            setMayGatePrompt({
-              sourceCardName: request.sourceCardName,
-              sourceCard: request.sourceCard || null,
-              effectText: request.effectText,
-              mayEffects: request.mayEffects || [],
-              // 0.7.7 O3 — a may whose payoff is a graveyard recursion opens
-              // the picker instead of emitting. It rides here because the pool
-              // it picks from must be read AFTER `base` above: Overlord of the
-              // Balemurk mills four first, and those four are legal choices.
-              pickerAtom: request.pickerAtom || null,
-              milledIds,
-              subject: request.subject || null,
-              // EDHREC cluster 141 — the event's facts ("that many": the
-              // counters Terrasymbiosis saw, the damage Cold-Eyed Selkie dealt).
-              ...(request.eventFacts ? { eventFacts: request.eventFacts } : {}),
-              ...(Number.isFinite(request.amount) ? { amount: request.amount } : {})
-            });
-            return base;
-          });
-          return;
-        }
-        // 0.6.2 G2 — look at the top N, take at most one, bottom the rest.
-        // Rides the tutor picker deliberately: the same modal, handed ONLY the
-        // cards that were looked at, so a player cannot be offered the 40 cards
-        // under them. The completion handler puts the leftovers back.
-        if (request.type === 'lookPick') {
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
-            // 0.7.19 — WHOSE library. Absent on every request written before
-            // this release, and absent means the player's own, so Harald,
-            // Elvish Rejuvenator, Belisarius Cawl and hideaway take the exact
-            // path they took at 0.7.18. Gonti, Lord of Luxury is the first
-            // request that looks at the opponent's.
-            // 3A — any seat's library (the rung stamps a seat id; wave-1 1E):
-            // absent still means the player's own.
-            const lookOwner = asSeat(request.libraryOwner, 'player');
-            const lookLibKey = zoneKey(lookOwner, 'Library');
-            const looked = (prev[lookLibKey] || []).slice(0, request.amount);
-            if (looked.length === 0) {
-              return {
-                ...prev, stack: newStack,
-                logHistory: [...prev.logHistory,
-                  `[Trigger] "${request.sourceCardName}": ${labelFor(lookOwner)}'s library is empty — nothing to look at.`]
-              };
-            }
-            setLibrarySearch({
-              isOpen: true,
-              card,
-              controller: 'player',
-              mode: 'lookPick',
-              lookedIds: looked.map(c => c.instanceId),
-              lookedCards: looked,
-              sourceCardName: `${request.sourceCardName} — top ${looked.length}`,
-              subtype: '',
-              fetchSubtypes: null,
-              basicOnly: false,
-              cardFilter: request.cardFilter || null,
-              reveal:!!request.reveal,
-              afterSearchEffects:request.afterSearchEffects,spellController:request.spellController,
-              exileOnResolve:request.exileOnResolve,rebound:request.rebound,
-              slotConfig: [{
-                id: request.destination,
-                label: request.destination === 'battlefield'
-                  ? `Onto the Battlefield${request.tapped ? ' (Tapped)' : ''}`
-                  : request.destination === 'exile'
-                    // EDHREC cluster 532 — Thief of Sanity's pick is face down, the rest to that graveyard.
-                    ? (request.grantPermission ? (request.restTo === 'graveyard' ? 'Exile face down (you may cast it) — the rest go to their graveyard' : 'Exile (you may cast it)') : 'Hide Away (Exile)')
-                    : 'To Hand',
-                count: 1,
-                tapped: request.tapped
-              }],
-              hideawayOf: request.hideawayOf || null,   // 0.7.7 W5
-              // 0.7.19 — Gonti, Lord of Luxury. Both fields absent on every
-              // existing request; the completion handler falls through to the
-              // player's own library and an unstamped exile without them.
-              lookLibraryOwner: lookOwner,
-              grantPermission: request.grantPermission || null,
-              ...(request.restTo ? { restTo: request.restTo } : {}),
-              resolveItem: itemToResolve,
-              newStack
-            });
-            return {
-              ...prev,
-              stack: newStack,
-              isSearchingLibrary: true,
-              logHistory: [...prev.logHistory,
-                `[Trigger] "${request.sourceCardName}": PLAYER looks at the top ${looked.length} card(s) of ${whoseLibrary(lookOwner)} library...`]
-            };
-          });
-          return;
-        }
-        if (request.type === 'search' || request.type === 'fetchSearch') {
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            // 0.4.3 Z1 — riders that must land BEFORE the question is asked.
-            // Path to Exile exiles the creature and only then does its
-            // controller go looking for a land, so the player answers against
-            // a board where the removal has already happened. No
-            // `resolvingCard`: the spell has not finished (0.4.2 Y1b), the
-            // search-completion handler places it.
-            let base = (request.preMutations && request.preMutations.length > 0)
-              ? applyMutations(prev, request.preMutations, itemToResolve.controller, { tokensData })
-              : prev;
-            // 0.7.19 — the surviving stack is derived from the board the riders
-            // MADE, not from the one they were handed. `newStack` is restored
-            // verbatim by handleCompleteLibrarySearch, so a snapshot taken
-            // before the riders ran silently DELETES anything they stacked:
-            // Path to Exile's exile fires `leavesBattlefield`, and Wild
-            // Endeavor's riders announce a die roll, both of which can put a
-            // trigger on the stack. Same list either way when they stack
-            // nothing, which is every request written before this release.
-            // True fetches pay 1 life on activation
-            const lifeCost = request.lifeCost || 0;
-            if (lifeCost > 0) base = applyMutations(base,
-              [{ type: 'CHANGE_LIFE', target: 'player', amount: -lifeCost }], itemToResolve.controller, { tokensData });
-            const newStack = (base.stack || []).filter(s => s.instanceId !== itemToResolve.instanceId);
-            // EDHREC cluster 316 — Aven Mindcensor's top four, Ashiok's lock.
-            const searchOwner = asSeat(request.libraryOwner || 'player', 'player');
-            const searchCauser = asSeat(request.spellController || itemToResolve.controller, 'player');
-            // EDHREC cluster 319 — under the player's Opposition Agent the
-            // searching player is the library's owner, whom the limit binds.
-            const searchingSeat = asSeat(request.searchedBy || 'player', 'player');
-            const limit = searchLimitOf(base, searchingSeat, searchOwner, searchCauser);
-            setLibrarySearch({
-              isOpen: true,
-              card,
-              controller: 'player',
-              ...(limit ? { searchableIds: searchableCards(base, searchingSeat, searchOwner, searchCauser).map(c => c.instanceId) } : {}),
-              sourceCardName: request.sourceCardName || card.name,
-              subtype: request.subtype || '',
-              fetchSubtypes: request.fetchSubtypes || null,
-              basicOnly: request.basicOnly || false,
-              optional: !!request.optional,
-              reveal: !!request.reveal,
-              // 0.3.4 V1: explicit filter from the compiled search rung
-              cardFilter: request.cardFilter || null,
-              afterSearchEffects:request.afterSearchEffects,spellController:request.spellController,
-              exileOnResolve:request.exileOnResolve,rebound:request.rebound,
-              // EDHREC cluster 107 — Finale of Devastation offers the player's
-              // graveyard beside the library; the completion lifts a pick out
-              // of whichever zone held it.
-              ...(request.alsoGraveyard ? { alsoGraveyard: true, extraCards: base.playerGraveyard || [] } : {}),
-              // EDHREC cluster 315 — another player's library (Bribery), and a
-              // find exiled face down that the player may play (Praetor's Grasp).
-              ...(request.libraryOwner ? { libraryOwner: request.libraryOwner } : {}),
-              ...(request.grantPermission ? { grantPermission: request.grantPermission } : {}),
-              ...(request.searchedBy ? { searchedBy: request.searchedBy } : {}),
-              ...(request.faceDownExile ? { faceDownExile: true, hideawayOf: request.hideawayOf || null } : {}),
-              slotConfig: request.slotConfig,
-              resolveItem: itemToResolve,
-              newStack,
-              deferSpellDisposal: !!probe.splicePending
-            });
-            return {
-              ...base,
-              stack: newStack,
-              ...(probe.splicePending ? { pendingSplice: probe.splicePending } : {}),
-              isSearchingLibrary: true,
-              logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches ${request.libraryOwner ? `${labelFor(request.libraryOwner)}'s library` : 'their library'}${request.alsoGraveyard ? ' and graveyard' : ''}...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`,
-                ...(limit ? [searchLimitLine(limit, 'PLAYER')] : [])]
-            };
-          });
-        } else if (request.type === 'graveyardPick') {
-          // 0.2.2 Q5, generalised in 0.3.1 S3: the player picks a card from
-          // their graveyard to return, either to the battlefield (reanimation)
-          // or to hand (Regrowth-class). Pop the resolving spell; the pick
-          // completion applies the move (+ optional life cost).
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
-            const graveKey = 'playerGraveyard';
-            setReanimatePick({
-              sourceCardName: request.sourceCardName,
-              destination: request.destination || 'battlefield',
-              filter: request.filter || null,
-              lifePerMv: !!request.lifePerMv,
-              gainPerMv: !!request.gainPerMv,   // 0.7.4 T2
-              attachSource: !!request.attachSource,   // 0.7.7 W3
-              suspectIt: !!request.suspectIt,   // EDHREC cluster 237
-              riders: request.riders || null,
-              // EDHREC cluster 555 — From the Catacombs' corpse counter, exile replacement and initiative.
-              entryCounter: request.entryCounter || null, takesInitiative: !!request.takesInitiative, leavesToExile: !!request.leavesToExile,
-              // 0.7.9 X3 — the rung's own candidate list rides through. It is
-              // the only thing that knows a card reading "from A graveyard"
-              // may reach the opponent's pile, and the modal used to re-derive
-              // from `playerGraveyard` and lose it.
-              candidates: request.candidates || null,
-              sourceCardId: card?.originalCard?.instanceId || null,
-              resolvingCard: card,
-              controller: itemToResolve.controller
-            });
-            // 0.7.4 T1 — only a real SPELL finishes in the graveyard. This
-            // push predates 0.6.0 E2 opening the registry entries to trigger
-            // WRAPPERS, and a wrapper pushed here is a phantom card in the
-            // pile (reported live: "Sister Hospitaller ETB Trigger" sitting
-            // in the graveyard). Same guard handleCompleteLibrarySearch has
-            // carried since it met the same class.
-            // 0.8.4 S16 — and a COPY of a spell is no more a card than a
-            // wrapper is: it ceases to exist (CR 707.10a).
-            const wrapper = card.isTrigger || card.isAbility;
-            // EDHREC cluster 129 — an Adventure goes on an adventure instead.
-            const filed = wrapper || card.isCopy || probe.splicePending ? null : resolvedSpellFiling(card, itemToResolve.controller, { exileOnResolve: !!itemToResolve.exileOnResolve });
-            const fileKey = filed?.zone === 'Exile' ? graveKey.replace(/Graveyard$/, 'Exile') : filed?.zone === 'Hand' ? graveKey.replace(/Graveyard$/, 'Hand') : graveKey;
-            return {
-              ...prev,
-              stack: newStack,
-              ...(probe.splicePending ? { pendingSplice: probe.splicePending } : {}),
-              [graveKey]: prev[graveKey] || [],
-              ...(filed ? { [fileKey]: [...(prev[fileKey] || []), filed.card] } : {}),
-              logHistory: [...prev.logHistory,
-                ...(wrapper ? [`[Ability/Trigger] "${card.name}" resolves and is removed from the Stack.`] : []),
-                ...(!wrapper && card.isCopy ? [`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`] : []),
-                `[Stack Resolve] "${request.sourceCardName}" resolves. PLAYER chooses a ${request.filter || 'card'} to return to ${request.destination === 'hand' ? 'hand' : 'the battlefield'}...`]
-            };
-          });
-        } else if (request.type === 'choosePlayer') {
-          // Four-seat series 3A (§9.3) — "choose a player": the rung's request
-          // parks in the ONE slot (`pendingPlayerChoice`, the same shape 3E's
-          // applier parks) and the item stays on the stack; the answer goes
-          // back through `resumeRequest` and the rung's resumer re-enters
-          // with `chosenSeat`. Rendered as a chooseOne over the `among` seats
-          // until 5A's nameplate surface replaces it.
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            return {
-              ...prev,
-              pendingPlayerChoice: { ...request, who: 'player', sourceCardName: request.sourceCardName || card.name },
-              logHistory: [...prev.logHistory,
-                `[${card.isTrigger || card.isAbility ? 'Trigger' : 'Spell'}] "${request.sourceCardName || card.name}": PLAYER chooses a player...`]
-            };
-          });
-        } else if (request.type === 'chooseOne' && request.resumeKey) {
-          // 3A (§9.4) — a chooseOne parked by a walk (4B's villainous choice):
-          // the item stays on the stack for the resumer to pop; the request
-          // rides on the prompt so the answer can find its way back.
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            // A probe can precede the final priority-pass commit. Reapply any
-            // pre-choice effects to the current state so its old priority and
-            // pass count cannot overwrite the active player's new priority.
-            const currentResult = probe.state ? resolveScriptedItem(prev,
-              prev.stack.find(i=>i.instanceId===itemToResolve.instanceId),{tokensData,skipTargeting}) : null;
-            const pendingRequest = currentResult?.requests?.[0] || request;
-            const pendingState = currentResult?.state || prev;
-            setChoicePrompt({
-              sourceCardName: pendingRequest.sourceCardName || card.name,
-              labels: pendingRequest.labels || [],
-              choiceKind: pendingRequest.choiceKind,
-              optionMutations: [],
-              min: pendingRequest.min ?? 1,
-              max: pendingRequest.max ?? 1,
-              isSpell: !(card.isTrigger || card.isAbility),
-              newStack: pendingState.stack,
-              resumeKey: pendingRequest.resumeKey,
-              request: pendingRequest
-            });
-            return {
-              ...pendingState,
-              isBrainstorming: true,
-              logHistory: [...pendingState.logHistory,
-                `${card.isTrigger || card.isAbility ? '[Trigger]' : '[Spell]'} "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`]
-            };
-          });
-        } else if (request.type === 'chooseOne') {
-          // 0.4.3 Z5 — a TRIGGER asking a question. The mutations for each
-          // option are computed by the rung and travel on the request, so the
-          // completion applies one of them and never re-derives anything.
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
-            setChoicePrompt({
-              sourceCardName: request.sourceCardName || card.name,
-              labels: request.labels || [],
-              optionMutations: request.optionMutations || [],
-              choiceKind: request.choiceKind,
-              min: request.min ?? 1,
-              max: request.max ?? 1,
-              // 0.7.20 ZG — a SPELL reaches this channel now (Lightning Bolt);
-              // its completion log line should not call it a trigger.
-              isSpell: !(card.isTrigger || card.isAbility),
-              newStack
-            });
-            // Pop the trigger and raise the "a picker is open" flag in the same
-            // commit. Leaving the item on the stack spins the priority loop —
-            // it re-armed the AI's auto-pass on every tick while the prompt sat
-            // there waiting, which is what the first version of this did.
-            // `isBrainstorming` is the flag the loop, the resolver and the AI
-            // decision already bail on; reusing it beats a seventh one that
-            // would have to be added to all three.
-            // 0.7.19 — a REAL SPELL asking this question finishes in the
-            // graveyard. Until Apex of Power only trigger and ability WRAPPERS
-            // reached this handler, so popping the item was the whole disposal
-            // and a real card would simply have vanished off the stack. Same
-            // rule the neighbouring intakes state (0.7.4 T1) and the same
-            // one-line guard: wrappers are not cards and must not be pushed.
-            // 0.8.4 S16 (verifier) — and a COPY of a spell is no more a card
-            // than a wrapper is: it ceases to exist (CR 707.10a). A copied
-            // Lightning Bolt reaches THIS channel (the 0.7.20 ZG any-target
-            // question) and its completion applies the option with no
-            // resolving card, so this intake was the copy's only disposal —
-            // and it pushed a phantom Bolt into the graveyard. Same guard the
-            // graveyardPick intake carries, missed here.
-            const wrapper = card.isTrigger || card.isAbility;
-            const binned = !wrapper && !card.isCopy;
-            // 3A — the controller's own pile, whichever seat (an ai2 item that
-            // falls through to this path used to be binned in `ai`'s).
-            const chooseGraveKey = zoneKey(asSeat(itemToResolve.controller, 'ai'), 'Graveyard');
-            // 0.7.19 — riders that must land BEFORE the question opens, the same
-            // field cardPick / payGate / search already carry and for the same
-            // reason. Ebony Fly's rung has ALREADY ROLLED by the time it asks,
-            // and the number has to be in the log before the player answers —
-            // an outcome they cannot check is the one thing this engine's dice
-            // rules refuse. Absent on every request written before this release.
-            const chooseBase = (request.preMutations && request.preMutations.length > 0)
-              ? applyMutations({ ...prev, stack: newStack }, request.preMutations,
-                itemToResolve.controller, { tokensData })
-              : { ...prev, stack: newStack };
-            // EDHREC cluster 129 — an Adventure goes on an adventure instead.
-            const chooseFiled = binned ? resolvedSpellFiling(card, itemToResolve.controller, { exileOnResolve: !!itemToResolve.exileOnResolve }) : null;
-            const chooseFileKey = chooseFiled?.zone === 'Exile' ? chooseGraveKey.replace(/Graveyard$/, 'Exile') : chooseFiled?.zone === 'Hand' ? chooseGraveKey.replace(/Graveyard$/, 'Hand') : chooseGraveKey;
-            return {
-              ...chooseBase,
-              isBrainstorming: true,
-              ...(binned ? { [chooseFileKey]: [...(chooseBase[chooseFileKey] || []), chooseFiled.card] } : {}),
-              logHistory: [...chooseBase.logHistory,
-                `${wrapper ? '[Trigger]' : '[Spell]'} "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`,
-                ...(binned ? [chooseFiled.zone === 'Exile' ? chooseFiled.line : `[Stack Resolve] "${card.name}" moves to Graveyard.`]
-                  : card.isCopy ? [`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`] : [])]
-            };
-          });
-        } else if (request.type === 'reorderTop') {
-          // 0.4.3 Z3 — Ponder. The top N come off the library and into the
-          // picker; the chosen order goes back on top, then the riders (the
-          // optional shuffle and the draw) run. Ordering matters: the draw
-          // must happen AFTER, or Ponder draws the card just buried.
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
-            const library = prev.playerLibrary || [];
-            const looked = library.slice(0, Math.min(request.count, library.length));
-            setReorderTop({
-              card,
-              cards: looked,
-              mayShuffle: !!request.mayShuffle,
-              thenMutations: request.thenMutations || [],
-              sourceCardName: request.sourceCardName || card.name,
-              resolveItem: itemToResolve
-            });
-            return {
-              ...prev,
-              stack: newStack,
-              playerLibrary: library.slice(looked.length),
-              isBrainstorming: true,   // reuses the "a picker is open" gate
-              logHistory: [...prev.logHistory,
-                `[Stack Resolve] "${card.name}" resolves. PLAYER looks at the top ${looked.length} card${looked.length === 1 ? '' : 's'}...`]
-            };
-          });
-        } else if (request.type === 'brainstorm') {
-          setGameState(prev => {
-            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
-            const library = prev.playerLibrary || [];
-            // EDHREC cluster 266 — Brainsurge draws four.
-            const drawCount = Math.min(request.draw ?? 3, library.length);
-            setBrainstormState({ isOpen: true, card, controller: 'player', resolveItem: itemToResolve, newStack });
-            return {
-              ...prev,
-              stack: newStack,
-              playerLibrary: library.slice(drawCount),
-              playerHand: [...prev.playerHand, ...library.slice(0, drawCount)],
-              isBrainstorming: true,
-              logHistory: [...prev.logHistory, `[Stack Resolve] PLAYER's "${card.name}" resolves. Drawing ${drawCount} cards...`]
-            };
-          });
-        }
+        openResolutionRequest(request, {
+          itemToResolve,
+          card,
+          splicePending: probe.splicePending || null,
+          probeState: probe.state || null,
+          fromPendingSplice: false,
+          skipTargeting
+        });
         return;
       }
 
@@ -10693,7 +10900,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const handleLandChoice = (answer) => {
     if (!activeLandRequest) return;
     recordHistory();
-    setGameState(prev => resolveLandChoice(prev, (prev.pendingLandRequests || [])[0], answer));
+    setGameState(prev => resumeAiQueueIfIdle(finishSpliceIfIdle(resolveLandChoice(prev, (prev.pendingLandRequests || [])[0], answer))));
   };
 
   // Intervention taxes ("unless you pay") aimed at the player — Rhystic-class.
@@ -10870,7 +11077,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     };
     setGameState(prev => {
       const done = pickResult(prev);
-      return resumeAiQueueIfIdle(done.pendingSplice && !hasOpenRequest(done) ? advancePendingSplice(done, { tokensData }) : done);
+      return resumeAiQueueIfIdle(finishSpliceIfIdle(done));
     });
   };
   // Closing the picker without a pick finishes the resolution with nothing
@@ -10881,7 +11088,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setReanimatePick(null);
     setGameState(prev => {
       const done = { ...prev, logHistory: [...prev.logHistory, `"${sourceCardName}": PLAYER returns nothing.`] };
-      return resumeAiQueueIfIdle(done.pendingSplice && !hasOpenRequest(done) ? advancePendingSplice(done, { tokensData }) : done);
+      return resumeAiQueueIfIdle(finishSpliceIfIdle(done));
     });
   };
 
@@ -11547,10 +11754,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!req) return prev;
       const among = Array.isArray(req.among) ? req.among : [];
       const chosen = among.includes(seatId) ? seatId : (among[0] ?? null);
-      return resumeAiQueueIfIdle(resumeRequest({
+      return resumeAiQueueIfIdle(finishSpliceIfIdle(resumeRequest({
         ...prev,
         logHistory: [...prev.logHistory, `"${req.sourceCardName || 'Choose a player'}": PLAYER chooses ${chosen === 'player' ? 'themselves' : labelFor(chosen)}.`]
-      }, req, chosen, { tokensData }).state);
+      }, req, chosen, { tokensData }).state));
     });
   };
 
@@ -12791,8 +12998,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (evokeChoice) {
           const c = evokeChoice; setEvokeChoice(null);
           const chosen = indices[0] === 0;
-          // EDHREC cluster 551 — a commander's mutate, back through the command-zone cast.
-          if (c.commanderCast) return handlePlayerCastCommander(c.commanderCast.id, c.commanderCast.face, { mutating: chosen });
+          // EDHREC cluster 551 / 562 — a commander's mutate or offering, back through the command-zone cast.
+          if (c.commanderCast) return handlePlayerCastCommander(c.commanderCast.id, c.commanderCast.face, c.keyword === 'offering' ? { offered: chosen } : { mutating: chosen });
           return executeCastSpell(c.keyword === 'bestow'
             ? (chosen ? bestowCard({ ...c.card, bestowChosen: true }) : { ...c.card, bestowChosen: false })
             : c.keyword === 'impending' ? { ...c.card, impended: chosen }
@@ -12901,7 +13108,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           live.playerBattlefield || [], req.cost.x > 0 ? x : 0,
           playerSolveCtx(live, req.ability?null:req.card,req.ability?req.card:null,req.addlChoice,req.ability));
         if (!attempt.ok) throw new Error(`Cannot pay ${req.card?.name} with X=${x}.`);
-        handleManaPaymentConfirm(attempt, x);
+        handleManaPaymentConfirm(attempt, req.cost.x > 0 ? x : 0);
       },
       payXLife: (n) => {
         const c = xLifeChoice;
@@ -14866,8 +15073,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           every reused ModalChoiceModal above. */}
       {gameState?.pendingManaAllocation?.controller==='player'&&<ManaAllocationModal
         key={`${tableGenRef.current}:${gameState.turnNumber}:${gameState.pendingManaAllocation.sourceCardName}:${gameState.pendingManaAllocation.amount}`}
-        request={gameState.pendingManaAllocation} onConfirm={mana=>setGameState(prev=>allocateMana(prev,mana,{tokensData}))}
-        onCancel={()=>setGameState(prev=>prev.pendingManaAllocation?.kind==='counterMana'?{...prev,pendingManaAllocation:null}:prev)} />}
+        request={gameState.pendingManaAllocation} onConfirm={mana=>setGameState(prev=>resumeAiQueueIfIdle(finishSpliceIfIdle(allocateMana(prev,mana,{tokensData}))))}
+        onCancel={()=>setGameState(prev=>prev.pendingManaAllocation?.kind==='counterMana'?resumeAiQueueIfIdle(finishSpliceIfIdle({...prev,pendingManaAllocation:null})):prev)} />}
       {gameState?.pendingResolutionCast?.controller === 'player' && !anyComponentPrompt() && (() => {
         const req = gameState.pendingResolutionCast;
         const candidates = resolutionCastCandidates(gameState);
@@ -15318,7 +15525,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 onClick={() => {
                   const c = evokeChoice;
                   setEvokeChoice(null);
-                  if (c.commanderCast) { handlePlayerCastCommander(c.commanderCast.id, c.commanderCast.face, { mutating: true }); return; }
+                  if (c.commanderCast) { handlePlayerCastCommander(c.commanderCast.id, c.commanderCast.face, c.keyword === 'offering' ? { offered: true } : { mutating: true }); return; }
                   executeCastSpell(c.keyword === 'bestow' ? bestowCard({ ...c.card, bestowChosen: true }) : c.keyword === 'impending' ? { ...c.card, impended: true } : c.keyword === 'dash' ? { ...c.card, dashed: true } : c.keyword === 'blitz' ? { ...c.card, blitzed: true } : c.keyword === 'warp' ? { ...c.card, warped: true } : c.keyword === 'prototype' ? prototypeCard(c.card) : c.keyword === 'emerge' ? { ...c.card, emerged: true } : c.keyword === 'offering' ? { ...c.card, offered: true } : c.keyword === 'prowl' ? { ...c.card, prowled: true } : c.keyword === 'surge' ? { ...c.card, surged: true } : c.keyword === 'spectacle' ? { ...c.card, spectacled: true } : c.keyword === 'sneak' ? { ...c.card, sneaked: true } : c.keyword === 'webSlinging' ? { ...c.card, webSlung: true } : c.keyword === 'awaken' ? { ...c.card, awakened: true } : c.keyword === 'mutate' ? { ...c.card, mutating: true } : c.keyword === 'moreThanMeetsTheEye' ? convertedFaceOf(c.card) : c.keyword === 'freerunning' ? { ...c.card, freerun: true } : c.keyword === 'cleave' ? cleaveCard(c.card) : c.keyword === 'pitch' ? { ...c.card, pitched: true } : { ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
@@ -15330,7 +15537,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 onClick={() => {
                   const c = evokeChoice;
                   setEvokeChoice(null);
-                  if (c.commanderCast) { handlePlayerCastCommander(c.commanderCast.id, c.commanderCast.face, { mutating: false }); return; }
+                  if (c.commanderCast) { handlePlayerCastCommander(c.commanderCast.id, c.commanderCast.face, c.keyword === 'offering' ? { offered: false } : { mutating: false }); return; }
                   executeCastSpell({ ...c.card, ...(c.keyword === 'bestow' ? { bestowChosen: false } : c.keyword === 'impending' ? { impended: false } : c.keyword === 'dash' ? { dashed: false } : c.keyword === 'blitz' ? { blitzed: false } : c.keyword === 'warp' ? { warped: false } : c.keyword === 'prototype' ? { prototyped: false } : c.keyword === 'emerge' ? { emerged: false } : c.keyword === 'offering' ? { offered: false } : c.keyword === 'prowl' ? { prowled: false } : c.keyword === 'freerunning' ? { freerun: false } : c.keyword === 'surge' ? { surged: false } : c.keyword === 'spectacle' ? { spectacled: false } : c.keyword === 'sneak' ? { sneaked: false } : c.keyword === 'webSlinging' ? { webSlung: false } : c.keyword === 'awaken' ? { awakened: false } : c.keyword === 'mutate' ? { mutating: false } : c.keyword === 'moreThanMeetsTheEye' ? { castConverted: false } : c.keyword === 'cleave' ? { cleaved: false } : c.keyword === 'pitch' ? { pitched: false } : { evoked: false }) }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
@@ -15410,6 +15617,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       )}
       {castCostChoice && ['sacrifice', 'tap', 'evidence', 'awaken', 'mutate', 'splice', 'spliceCost', 'behold'].includes(castCostChoice.mode) && (
         <CostChoiceModal
+          key={`${tableGenRef.current}:${castCostChoice.mode}:${castCostChoice.card?.instanceId || ''}:${castCostChoice.spliceState?.idx ?? ''}:${castCostChoice.spliceState?.step ?? ''}:${castCostChoice.addlChoice?.sacrificeIds?.length ?? 0}:${castCostChoice.need?.atom?.kind || ''}:${castCostChoice.need?.prompt || ''}`}
           need={castCostChoice.need}
           candidates={castCostChoice.candidates}
           sourceName={castCostChoice.card.name}
@@ -15509,6 +15717,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {/* Choosing the cards that pay a sacrifice/discard/tap cost */}
       {abilityCostChoice && (
         <CostChoiceModal
+          key={`${tableGenRef.current}:${abilityCostChoice.card?.instanceId || ''}:${abilityCostChoice.needIndex ?? 0}:${abilityCostChoice.need?.atom?.kind || ''}`}
           need={abilityCostChoice.need}
           candidates={abilityCostChoice.candidates}
           sourceName={abilityCostChoice.card.name}

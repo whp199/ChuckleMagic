@@ -1783,7 +1783,7 @@ export const continueEntryInstructions = (state,continuations,ctx) => {
     if(hasDeferredEntry(next))return appendEntryContinuations(next,continuations.slice(i));
     if(isInstructionParkKey(next.pendingResolutionChoice?.resumeKey)){
       const req=next.pendingResolutionChoice;
-      return {...next,pendingResolutionChoice:{...req,payload:{...req.payload,continuations:[...req.payload.continuations,...continuations.slice(i)]}}};
+      return {...next,pendingResolutionChoice:{...req,payload:{...req.payload,continuations:[...(req.payload?.continuations||[]),...continuations.slice(i)]}}};
     }
     const step=continuations[i];next=applyMutations(next,step.mutations,step.controller,{...ctx,...step.context});
   }
@@ -2072,7 +2072,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const tappedBy = opponentEntersTappedSource(ctx.entryReplacementState || state, seat, scrubbed);
   // EDHREC cluster 167 — and from which zone (Chainer's "if you didn't cast it from your hand").
   // EDHREC cluster 179 — and whether that cast was an escape (Uro's "unless it escaped").
-  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.isKicked ? { isKicked: true, ...(Array.isArray(card.kickedWith) ? { kickedWith: [...card.kickedWith] } : {}) } : {}), ...(ctx.castEntry && kickCountOf(card) > 0 ? { kickCount: kickCountOf(card) } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.offered ? { offered: true } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.sneaked ? { sneaked: true } : {}), ...(ctx.castEntry && card.webSlung ? { webSlung: true, ...(card.webSlingReturned ? { webSlingReturned: card.webSlingReturned } : {}) } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(ctx.castEntry && card.additionalCostPaid ? { additionalCostPaid: true } : {}), ...(ctx.castEntry && !card.isCopy && Number(card.castManaSpent) > 0 ? { entryManaSpent: Number(card.castManaSpent) } : {}), ...(tappedBy ? { tapped: true } : {}),
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.isKicked ? { isKicked: true, ...(Array.isArray(card.kickedWith) ? { kickedWith: [...card.kickedWith] } : {}) } : {}), ...(ctx.castEntry && kickCountOf(card) > 0 ? { kickCount: kickCountOf(card) } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.offered ? { offered: true } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.sneaked ? { sneaked: true } : {}), ...(ctx.castEntry && card.webSlung ? { webSlung: true, ...(card.webSlingReturned ? { webSlingReturned: card.webSlingReturned } : {}) } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(ctx.castEntry && card.beheld ? { beheld: true, ...(card.beheldSubtype ? { beheldSubtype: card.beheldSubtype } : {}) } : {}), ...(ctx.castEntry && card.additionalCostPaid ? { additionalCostPaid: true } : {}), ...(ctx.castEntry && !card.isCopy && Number(card.castManaSpent) > 0 ? { entryManaSpent: Number(card.castManaSpent) } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     // EDHREC cluster 555 — "If that creature would leave the battlefield, exile
@@ -2646,7 +2646,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   if (isInstructionParkKey(state.pendingResolutionChoice?.resumeKey)) {
     const req = state.pendingResolutionChoice;
     return {...state, pendingResolutionChoice:{...req, payload:{...req.payload,
-      continuations:[...req.payload.continuations, {mutations, controller, context:{...entryContext(ctx), resolvingCard:ctx.resolvingCard || null}}]}}};
+      continuations:[...(req.payload?.continuations||[]), {mutations, controller, context:{...entryContext(ctx), resolvingCard:ctx.resolvingCard || null}}]}}};
   }
   state=migrateClassLevels(state);
   // EDHREC cluster 160 — Tekuthal, Inquiry Dominus: a printed proliferate is
@@ -9276,7 +9276,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
     const req = updated.pendingResolutionChoice;
     const context = {...entryContext(ctx), resolvingCard:movedCardIds.has(resolvingCard?.instanceId) ? null : resolvingCard};
     return emitDamageEvents({...updated, logHistory:logs, pendingResolutionChoice:{...req, payload:{...req.payload,
-      continuations:[...req.payload.continuations, {mutations:drawRest || [], controller, context}]}}}, damageHits, {...ctx, deferTriggerAnnouncement:true, forceStackTriggers:true});
+      continuations:[...(req.payload?.continuations||[]), {mutations:drawRest || [], controller, context}]}}}, damageHits, {...ctx, deferTriggerAnnouncement:true, forceStackTriggers:true});
   }
   if(entryRest!==null){
     const context={...entryContext(ctx),resolvingCard:movedCardIds.has(resolvingCard?.instanceId)?null:resolvingCard};

@@ -106,7 +106,9 @@ export const matchesBeholdQuality = (card, quality, { statics = null, onBattlefi
     (!rec?.typeLineOverride && Array.isArray(card.addedTypes) && card.addedTypes.some(t => /^creature$/i.test(String(t))));
   if (quality.requireCreature && !isCreature) return false;
   if (new RegExp(`\\b${escapeRe(subtype)}\\b`, 'i').test(typeLine)) return true;
-  if (!rec?.typeLineOverride && card.chosenType && new RegExp(`^${escapeRe(subtype)}$`, 'i').test(String(card.chosenType))) return true;
+  if (!rec?.typeLineOverride && card.chosenType &&
+      /is the chosen type in addition to its other types/i.test(String(card.rulesText || '')) &&
+      new RegExp(`^${escapeRe(subtype)}$`, 'i').test(String(card.chosenType))) return true;
   if (!rec?.typeLineOverride) {
     const added = [
       ...(card.tempCharacteristics?.addCreatureSubtypes || []),

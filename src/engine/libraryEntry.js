@@ -8,6 +8,8 @@ import {shuffle} from '../services/gameEngine';
 import {isAura} from './auras';
 import {cloneShapeOf,toMutations} from './abilities';
 import {asEntersChoice} from './asEnters';
+import {hasOpenRequest} from './requests';
+import {advanceSpliceIfIdle} from './resumers';
 
 // A printed non-Aura may copy an Aura as it enters. Keep its library origin
 // and the searching effect intact until that copy and attachment are decided.
@@ -24,7 +26,9 @@ const requestFields = ['card', 'newStack', 'mode', 'lookedIds', 'slotConfig', 's
   // EDHREC cluster 532 — where the looked-at cards not taken go (Thief of Sanity's graveyard).
   'restTo',
   // EDHREC cluster 561 — targeted search spell target tracking (Neverending Torment).
-  'targetCardId', 'targetEnteredAt'];
+  'targetCardId', 'targetEnteredAt',
+  // EDHREC cluster 559 — spliced search/look part defers host disposal until all splice parts finish.
+  'deferSpellDisposal'];
 
 /** Complete an already selected library search/look without lifting its cards
  * out of the source library until every mandatory entry choice is answered.
@@ -142,11 +146,15 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   // land for the caster): a decline drops it, a search that found nothing
   // keeps it.
   const afterSearch = (request.afterSearchEffects || []).filter(e => !(e?.onlyIfSearched && request.declined));
-  return finishSearchSpell(next, request.card, request.spellController || controller, afterSearch,
+  const finished = finishSearchSpell(next, request.card, request.spellController || controller, afterSearch,
     {...ctx,...(request.exileOnResolve !== undefined ? {exileOnResolve:request.exileOnResolve} : {}),
       ...(request.rebound !== undefined ? {rebound:request.rebound} : {}),
       ...(request.targetCardId !== undefined ? {targetCardId:request.targetCardId} : {}),
-      ...(request.targetEnteredAt !== undefined ? {targetEnteredAt:request.targetEnteredAt} : {})});
+      ...(request.targetEnteredAt !== undefined ? {targetEnteredAt:request.targetEnteredAt} : {}),
+      ...(request.deferSpellDisposal ? {deferSpellDisposal:true} : {})});
+  return !hasOpenRequest(finished) && finished.pendingSplice && !finished.pendingSplice.request
+    ? advanceSpliceIfIdle(finished, ctx)
+    : finished;
 };
 
 registerEntryTransaction('libraryEntry', completeLibraryEntry);

@@ -655,12 +655,6 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Validator] Blocked AI casting "${card.name}": ${castPayment.reason}`);
           break;
         }
-        const splicePlan = validateAndPlanSplices(card, updated, 'ai', action);
-        if (!splicePlan.ok) {
-          logs.push(`[Validator] Blocked AI casting "${card.name}": ${splicePlan.reason}`);
-          break;
-        }
-        let finalSplice = null;
         const addlCosts = castPayment.costs;
         const discardChoice = castDiscardSelection(card, updated, 'ai', castPayment.discardIds, action.additionalCostChoices);
         const exileChoice = castExileSelection(card, updated, 'ai', action.exileIds, action.additionalCostChoices);
@@ -674,6 +668,20 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Validator] Blocked AI casting "${card.name}": additional cost is to discard ${discardChoice.count} eligible card(s).`);
           break;
         }
+        const spliceReserved = {
+          sacrificeIds: [...(castPayment.sacrificeIds || []), ...(beholdChoice.exileIds || [])],
+          returnIds: castPayment.returnIds || [],
+          tapIds: castPayment.tapIds || [],
+          discardIds: [...(discardChoice.ids || []), ...(castPayment.pitchIds || []), ...(beholdChoice.exileIds || [])],
+          exileIds: [...(exileChoice.ids || []), ...(castPayment.evidenceIds || []), ...(beholdChoice.exileIds || [])],
+          lifeCost: castPayment.lifeCost || 0
+        };
+        const splicePlan = validateAndPlanSplices(card, updated, 'ai', action, { reserved: spliceReserved });
+        if (!splicePlan.ok) {
+          logs.push(`[Validator] Blocked AI casting "${card.name}": ${splicePlan.reason}`);
+          break;
+        }
+        let finalSplice = null;
         // EDHREC cluster 133 — a resolution cast from the graveyard (Torrential
         // Gearhulk's free cast) is its own permission: no flashback route.
         const graveOption = fromZone === 'aiGraveyard' && !resolutionCastAllowed(updated, card, 'ai') ? graveyardCastOption(card,updated,'ai') : null;
@@ -902,7 +910,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalCosts.reason}`);
             break;
           }
-          finalSplice = validateAndPlanSplices(card, updated, 'ai', action, { payment });
+          finalSplice = validateAndPlanSplices(card, updated, 'ai', action, { payment, reserved: spliceReserved });
           if (!finalSplice.ok) {
             logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalSplice.reason}`);
             break;

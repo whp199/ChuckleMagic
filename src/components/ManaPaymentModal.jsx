@@ -304,7 +304,7 @@ export default function ManaPaymentModal({
             Cancel
           </button>
           <button
-            onClick={() => attempt.ok && onConfirm(attempt, xValue)}
+            onClick={() => attempt.ok && onConfirm(attempt, baseCost.x > 0 ? xValue : 0)}
             className="btn-premium"
             disabled={!attempt.ok}
             style={{

@@ -634,12 +634,21 @@ export const validateAiAction = (state, action) => {
           return { ok: false, reason: `CAST_SPELL: "${card.name}" has no mana cost and cannot be cast normally.`, action };
         }
       }
-      if (action.splices !== undefined || action.spliceIds !== undefined) {
-        const sp = validateAndPlanSplices(card, state, 'ai', action);
-        if (!sp.ok) return { ok: false, reason: `CAST_SPELL: ${sp.reason}`, action };
-      }
-      if (!castExileSelection(card, state, 'ai', action.exileIds, action.additionalCostChoices).ok) {
+      const exileChoice = castExileSelection(card, state, 'ai', action.exileIds, action.additionalCostChoices);
+      if (!exileChoice.ok) {
         return { ok: false, reason: `CAST_SPELL: "${card.name}" requires other graveyard cards to exile as an additional cost.`, action };
+      }
+      if (action.splices !== undefined || action.spliceIds !== undefined) {
+        const spliceReserved = {
+          sacrificeIds: [...(castPayment.sacrificeIds || []), ...(castPayment.beholdExileIds || [])],
+          returnIds: castPayment.returnIds || [],
+          tapIds: castPayment.tapIds || [],
+          discardIds: [...(castPayment.discardIds || []), ...(castPayment.pitchIds || []), ...(castPayment.beholdExileIds || [])],
+          exileIds: [...(exileChoice.ids || []), ...(castPayment.evidenceIds || []), ...(castPayment.beholdExileIds || [])],
+          lifeCost: castPayment.lifeCost || 0
+        };
+        const sp = validateAndPlanSplices(card, state, 'ai', action, { reserved: spliceReserved });
+        if (!sp.ok) return { ok: false, reason: `CAST_SPELL: ${sp.reason}`, action };
       }
       const timing = castTimingProblem(state, card);
       if (timing) {

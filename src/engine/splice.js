@@ -214,12 +214,17 @@ export const validateAndPlanSplices = (hostCard, state, controller, action = {},
   const usedExile = new Set(reserved.exileIds || []);
   const usedDiscard = new Set(reserved.discardIds || []);
   const splicedHandIds = new Set(entries.map(e => e.cardId));
+  const discardConflict = entries.find(e => usedDiscard.has(e.cardId));
+  if (discardConflict) {
+    return { ok: false, reason: `"${discardConflict.card.name}" cannot be both spliced and discarded or exiled from hand as a cost.` };
+  }
 
   // Payment tapPlan conflicts
   const manaTapIds = new Set((payment?.tapPlan || []).filter(t => !t.preFloated || t.sacrifice).map(t => t.instanceId));
   const manaSacIds = new Set((payment?.tapPlan || []).filter(t => t.sacrifice).map(t => t.instanceId));
 
-  let lifeCost = Number(reserved.lifeCost) || 0;
+  const reservedLife = Number(reserved.lifeCost) || 0;
+  let lifeCost = 0;
   const manaLife = Math.max(0, Number(payment?.lifePaid) || 0);
   const availableLife = (Number(state?.[zoneKey(controller, 'Life')]) || 0) - manaLife;
   const planned = [];
@@ -254,8 +259,8 @@ export const validateAndPlanSplices = (hostCard, state, controller, action = {},
         if (isLifeLocked(state, controller)) {
           return { ok: false, reason: `"${spliceCard.name}": your life total cannot change, so you cannot pay ${atom.amount} life.` };
         }
-        if (lifeCost > availableLife) {
-          return { ok: false, reason: `"${spliceCard.name}": you do not have ${lifeCost} life available.` };
+        if (reservedLife + lifeCost > availableLife) {
+          return { ok: false, reason: `"${spliceCard.name}": you do not have ${reservedLife + lifeCost} life available.` };
         }
       } else if (atom.kind === 'opponentLife') {
         const liveOpps = opponentsOf(state, controller).filter(s => !isEliminated(state, s));
@@ -569,8 +574,12 @@ export const advanceSpliceFrom = (state, item, startIndex, rawCtx, ops) => {
     const res = resolvePart(staged, subItem, { ...rawCtx, deferSpellDisposal: true, spliceParentItem: item, spliceIndex: k });
 
     if (res.handled && res.requests?.length) {
+      const nextState = res.state
+        ? { ...res.state, stack: (res.state.stack || []).filter(s => s.instanceId !== subItem.instanceId && s.instanceId !== item.instanceId) }
+        : cur;
       return {
         handled: true,
+        ...(k > 0 || res.state ? { state: nextState } : {}),
         requests: res.requests,
         splicePending: { item, nextIndex: k + 1, controller: item.controller }
       };
@@ -609,10 +618,20 @@ export const advanceSpliceFrom = (state, item, startIndex, rawCtx, ops) => {
 };
 
 export const resumePendingSplice = (state, rawCtx, ops) => {
-  if (!state?.pendingSplice || hasOpenRequest(state)) return state;
+  if (!state?.pendingSplice || state.pendingSplice.request || hasOpenRequest(state)) return state;
   const { item, nextIndex } = state.pendingSplice;
   const cleared = { ...state, pendingSplice: null };
   const res = advanceSpliceFrom(cleared, item, nextIndex, rawCtx, ops);
+  if (res.handled && res.requests?.length) {
+    const nextState = res.state || cleared;
+    return {
+      ...nextState,
+      pendingSplice: {
+        ...res.splicePending,
+        request: res.requests[0]
+      }
+    };
+  }
   return res.handled && res.state ? res.state : cleared;
 };
 
@@ -641,7 +660,8 @@ export const spliceColorChoiceRequest = (state, item, card, options, riderMutati
     itemId: item.instanceId,
     controller,
     sourceCardName: card.name,
-    optionMutations: options.map(o => [...o.mutations, ...riderMutations])
+    optionMutations: options.map(o => [...o.mutations, ...riderMutations]),
+    continuations: []
   }
 });
 
@@ -671,12 +691,15 @@ registerResumer('spliceChoice', (request, ctx) => ({
     const data = request.payload || {};
     const muts = data.optionMutations?.[answer];
     if (!Array.isArray(muts)) return { ...state, pendingResolutionChoice: request };
-    const next = _spliceRuntime.applyMutations(
+    let next = _spliceRuntime.applyMutations(
       { ...state, pendingResolutionChoice: null, logHistory: [...(state.logHistory || []), `${labelFor(data.controller)} chooses ${request.labels[answer]} for "${data.sourceCardName}".`] },
       muts,
       data.controller,
       { ...ctx, resolvingCard: null, deferStateBasedActions: true, forceStackTriggers: true }
     );
+    if (Array.isArray(data.continuations) && data.continuations.length && _spliceRuntime.continueEntryInstructions) {
+      next = _spliceRuntime.continueEntryInstructions(next, data.continuations, ctx);
+    }
     return _spliceRuntime.resumePendingSplice(next, ctx);
   }
 }));
@@ -707,7 +730,7 @@ export const expectedEachOpponentTapGoadRequest = (state, item, seat, ctx = null
     sourceCardName: sourceName,
     choiceLabel: 'choose a creature you control to tap and goad',
     prompt: `"${sourceName}": choose a creature you control to tap and goad.`,
-    payload: { itemId, controller: item.controller, sourceName }
+    payload: { itemId, controller: item.controller, sourceName, continuations: [] }
   };
 };
 
@@ -787,7 +810,7 @@ registerResumer('eachOpponentTapGoad', (request, ctx) => ({
     const parent = (s.stack || []).find(i => i.instanceId === data.itemId) || s.pendingSplice?.item || { instanceId: data.itemId, controller: data.controller, card: { name: data.sourceName } };
     const item = { ...parent, card: { ...parent.card, name: data.sourceName || parent.card?.name } };
     const cleared = { ...s, pendingResolutionChoice: null };
-    const next = settleTapGoad(
+    let next = settleTapGoad(
       cleared,
       answers,
       item,
@@ -796,6 +819,9 @@ registerResumer('eachOpponentTapGoad', (request, ctx) => ({
       _spliceRuntime.applyMutations,
       st => ({ ...st, stack: (st.stack || []).filter(i => i.instanceId !== item.instanceId) })
     );
+    if (Array.isArray(data.continuations) && data.continuations.length && _spliceRuntime.continueEntryInstructions) {
+      next = _spliceRuntime.continueEntryInstructions(next, data.continuations, ctx);
+    }
     return cleared.pendingSplice ? _spliceRuntime.resumePendingSplice(next, ctx) : next;
   }
 }));

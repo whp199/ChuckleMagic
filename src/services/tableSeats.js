@@ -45,7 +45,7 @@ import { commanderEntries } from '../engine/commandZone';
 
 /** Is any state-carried request slot occupied? Read from `PENDING_REQUEST_SLOTS` by the loop's gate and the autosave gate. */
 export const hasPendingSlot = (state) => PENDING_REQUEST_SLOTS.some(slot =>
-  (slot.list ? (state?.[slot.key] || []).length > 0 : !!state?.[slot.key]));
+  (slot.list ? (state?.[slot.key] || []).length > 0 : !!state?.[slot.key])) || !!state?.pendingSplice?.request;
 
 // ─── Undo (play report 2026-10-27) ──────────────────────────────────────────
 

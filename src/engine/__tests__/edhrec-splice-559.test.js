@@ -5,7 +5,10 @@ import { describe, it, expect } from 'vitest';
 import fixture from './fixtures/edhrec-splice-559.json';
 import { fourSeatState, SEATS, human } from './deckd.fixture';
 import { compiledSpellEffects, soleEachOpponentTapGoad } from '../abilities';
-import { resolveScriptedItem } from '../resolution';
+import { resolveScriptedItem, advancePendingSplice } from '../resolution';
+import { completeLibraryEntry } from '../libraryEntry';
+import { entryTransactionContext } from '../entryTransactions';
+import { restoreCastFace, withoutReturnCastStamps } from '../castFaces';
 import { emitEvent } from '../events';
 import { answerResolutionChoice } from '../resolutionChoices';
 import { applyMutations } from '../mutations';
@@ -17,6 +20,7 @@ import { validateAiAction } from '../../services/aiValidation';
 import { generateDummyActions } from '../../services/dummyAi';
 import { compileGameStatePrompt } from '../../services/gemini';
 import { canRestorePendingRequests } from '../../services/captureEligibility';
+import { hasPendingSlot } from '../../services/tableSeats';
 import { toScenario, loadScenario } from '../../services/scenario';
 import {
   parseSpliceSpec, isSpliceLine, hasSplice, canSpliceOntoSpell, hasUnpayableManaCost
@@ -579,5 +583,226 @@ describe('Casting, non-mana costs, ordered resolution, CR 608.2b fizzle, counter
     expect(prompt).toContain('splice onto Arcane {1}{R}');
     expect(prompt).toContain('splice onto instant or sorcery {2}{U}{R}');
     expect(prompt).not.toContain('"Overblaze": splice');
+  });
+
+  it('0.100.1 regressions: splice multi-part UI requests, continuations, libraryEntry deferSpellDisposal, Omniscience+Evermind, host/splice cost reservation, and restoreCastFace', () => {
+    // 1) Part 0 (Reach Through Mists) draws a card before Part 1 (Through the Breach) returns cardPick request.
+    const reach = card('Reach Through Mists', 'player');
+    const breach = card('Through the Breach', 'player');
+    const bear = card('Grizzly Bears', 'player');
+    const topIsland = card('Island', 'player');
+    const p1State = board('player', {
+      seats: humanSeats,
+      playerHand: [bear],
+      playerLibrary: [topIsland],
+      stack: [{
+        instanceId: 'sp_rtm_breach',
+        controller: 'player',
+        castBy: 'player',
+        castFrom: 'hand',
+        card: reach,
+        spliced: [{
+          cardId: breach.instanceId,
+          name: breach.name,
+          manaCost: breach.manaCost,
+          typeLine: breach.typeLine,
+          rulesText: breach.rulesText,
+          keywords: breach.keywords
+        }]
+      }]
+    });
+    const rtmBreach = resolveScriptedItem(p1State, p1State.stack[0], ctx);
+    expect(rtmBreach.handled).toBe(true);
+    expect(rtmBreach.requests?.[0]?.type).toBe('cardPick');
+    expect(rtmBreach.splicePending?.nextIndex).toBe(2);
+    expect(rtmBreach.state).toBeTruthy();
+    expect(names(rtmBreach.state.playerHand)).toContain('Island');
+    expect(rtmBreach.state.playerLibrary).toHaveLength(0);
+    expect(rtmBreach.state.stack).toHaveLength(0);
+
+    // 2) Resuming pendingSplice after Blessed Breath color choice into Through the Breach preserves
+    //    the resumed UI request on pendingSplice.request, avoids dropping host disposal, and disposes once done.
+    const breath = card('Blessed Breath', 'player');
+    const pCre = card('Grizzly Bears', 'player');
+    const p2State = board('player', {
+      seats: humanSeats,
+      playerHand: [bear],
+      playerBattlefield: [pCre],
+      stack: [{
+        instanceId: 'sp_breath_breach',
+        controller: 'player',
+        castBy: 'player',
+        castFrom: 'hand',
+        targetCardId: pCre.instanceId,
+        targetEnteredAt: pCre.enteredAt,
+        card: breath,
+        spliced: [{
+          cardId: breach.instanceId,
+          name: breach.name,
+          manaCost: breach.manaCost,
+          typeLine: breach.typeLine,
+          rulesText: breach.rulesText,
+          keywords: breach.keywords
+        }]
+      }]
+    });
+    const pausedBb = resolveScriptedItem(p2State, p2State.stack[0], ctx);
+    expect(pausedBb.state?.pendingResolutionChoice?.resumeKey).toBe('spliceChoice');
+    expect(Array.isArray(pausedBb.state.pendingResolutionChoice.payload.continuations)).toBe(true);
+
+    // 3) applyMutations while parked on spliceChoice queues onto continuations without throwing and flushes on answer.
+    const withQueued = applyMutations(pausedBb.state, [{ type: 'CHANGE_LIFE', target: 'ai', amount: -3 }], 'player', ctx);
+    expect(withQueued.pendingResolutionChoice?.payload?.continuations).toHaveLength(1);
+    const afterBreath = answerResolutionChoice(withQueued, 0, ctx);
+    expect(afterBreath.aiLife).toBe(37);
+    expect(afterBreath.pendingSplice?.request?.type).toBe('cardPick');
+    expect(afterBreath.pendingSplice?.nextIndex).toBe(2);
+    expect(hasPendingSlot(afterBreath)).toBe(true);
+    expect(canRestorePendingRequests(afterBreath)).toBe(false);
+    // While pendingSplice.request is waiting to be consumed by UI, advancePendingSplice is a no-op.
+    expect(advancePendingSplice(afterBreath, ctx)).toBe(afterBreath);
+    // Once Tabletop consumes `.request` and finishes the cardPick, advancing disposes Blessed Breath cleanly.
+    const consumed = { ...afterBreath, pendingSplice: { item: afterBreath.pendingSplice.item, nextIndex: afterBreath.pendingSplice.nextIndex, controller: 'player' } };
+    const disposed = advancePendingSplice(consumed, ctx);
+    expect(disposed.pendingSplice).toBeNull();
+    expect(names(disposed.playerGraveyard)).toContain('Blessed Breath');
+
+    // Also verify applyMutations while parked on eachOpponentTapGoad queues and flushes cleanly.
+    const shriek = card("Fell Beast's Shriek", 'ai');
+    const opt = card('Opt', 'ai');
+    const pCreA = card('Grizzly Bears', 'player');
+    const pCreB = card('Llanowar Elves', 'player');
+    const shriekCast = act(
+      board('ai', {
+        seats: humanSeats,
+        aiHand: [opt, shriek],
+        aiManaPool: fullPool,
+        playerBattlefield: [pCreA, pCreB],
+        aiLibrary: [card('Island', 'ai')]
+      }),
+      'ai',
+      { type: 'CAST_SPELL', cardId: opt.instanceId, splices: [{ cardId: shriek.instanceId }] }
+    );
+    const pausedTapGoad = resolveScriptedItem(shriekCast, shriekCast.stack[0], ctx);
+    expect(pausedTapGoad.state?.pendingResolutionChoice?.resumeKey).toBe('eachOpponentTapGoad');
+    expect(Array.isArray(pausedTapGoad.state.pendingResolutionChoice.payload.continuations)).toBe(true);
+    const tapGoadQueued = applyMutations(pausedTapGoad.state, [{ type: 'CHANGE_LIFE', target: 'ai2', amount: -2 }], 'ai', ctx);
+    expect(tapGoadQueued.pendingResolutionChoice?.payload?.continuations).toHaveLength(1);
+    const afterTapGoad = answerResolutionChoice(tapGoadQueued, [pCreA.instanceId], ctx);
+    expect(afterTapGoad.ai2Life).toBe(38);
+
+    // 4) entryTransactionContext and completeLibraryEntry respect deferSpellDisposal and advance pendingSplice.
+    expect(entryTransactionContext({ deferSpellDisposal: true, rebound: true })).toEqual({ deferSpellDisposal: true, rebound: true });
+    const kodama = card("Kodama's Reach", 'player');
+    const everdream = card('Everdream', 'player');
+    const libForest = card('Forest', 'player');
+    const libIsland = card('Island', 'player');
+    const spliceItem = {
+      instanceId: 'sp_kodama_ever',
+      controller: 'player',
+      card: kodama,
+      spliced: [{
+        cardId: everdream.instanceId,
+        name: everdream.name,
+        manaCost: everdream.manaCost,
+        typeLine: everdream.typeLine,
+        rulesText: everdream.rulesText,
+        keywords: everdream.keywords
+      }]
+    };
+    const searchDone = completeLibraryEntry(
+      board('player', {
+        seats: humanSeats,
+        playerLibrary: [libForest, libIsland],
+        pendingSplice: { item: spliceItem, nextIndex: 1, controller: 'player' }
+      }),
+      {
+        controller: 'player',
+        assignments: { battlefield: [libForest] },
+        newLibrary: [libIsland],
+        request: {
+          card: kodama,
+          newStack: [],
+          slotConfig: [{ id: 'battlefield', tapped: true }],
+          deferSpellDisposal: true
+        }
+      },
+      ctx
+    );
+    expect(searchDone.pendingSplice).toBeNull();
+    expect(names(searchDone.playerHand)).toContain('Island'); // Everdream spliced part resolved!
+    expect(searchDone.playerGraveyard.filter(c => c.name === "Kodama's Reach")).toHaveLength(1);
+
+    // 5) canCastNow allows Evermind from hand under Omniscience (canCastFree), blocks without.
+    const evermind = card('Evermind', 'player');
+    const omni = {
+      instanceId: 'p_omniscience',
+      owner: 'player',
+      name: 'Omniscience',
+      manaCost: '{7}{U}{U}{U}',
+      cmc: 10,
+      typeLine: 'Enchantment',
+      rulesText: 'You may cast spells from your hand without paying their mana costs.',
+      keywords: [],
+      tapped: false,
+      counters: {}
+    };
+    expect(canCastNow(evermind, board('player', { playerHand: [evermind] }), 'player').ok).toBe(false);
+    expect(canCastNow(evermind, board('player', { playerHand: [evermind], playerBattlefield: [omni] }), 'player').ok).toBe(true);
+
+    // 6) aiValidation and aiExecutor reject double-spending a permanent across host additional cost + splice cost.
+    const sacHost = {
+      ...card('Reach Through Mists', 'ai'),
+      rulesText: 'As an additional cost to cast this spell, sacrifice a creature.\nDraw a card.'
+    };
+    const veil = card('Veil of Secrecy', 'ai');
+    const blueCre1 = {
+      ...card('Grizzly Bears', 'ai'),
+      name: 'Coral Merfolk',
+      manaCost: '{1}{U}',
+      colors: ['U'],
+      color: 'U',
+      typeLine: 'Creature — Merfolk'
+    };
+    const blueCre2 = { ...blueCre1, instanceId: 'ai_merfolk_2' };
+    const oneBlueState = board('ai', {
+      aiHand: [sacHost, veil],
+      aiBattlefield: [blueCre1, ...lands('ai', 'Island', 3)],
+      aiLibrary: [card('Island', 'ai')]
+    });
+    const doubleSpendAction = {
+      type: 'CAST_SPELL',
+      cardId: sacHost.instanceId,
+      sacrificeIds: [blueCre1.instanceId],
+      splices: [{ cardId: veil.instanceId, targetCardId: blueCre1.instanceId, returnIds: [blueCre1.instanceId] }]
+    };
+    expect(validate(oneBlueState, 'ai', doubleSpendAction).ok).toBe(false);
+    const blockedExec = applyAiAction(oneBlueState, doubleSpendAction, ctx);
+    expect(blockedExec.state.stack).toHaveLength(0);
+    expect((blockedExec.notes || []).join('\n')).toMatch(/\[Validator\] Blocked/);
+
+    // With 2 distinct blue creatures, sacrificing one for host and returning the other for Veil of Secrecy succeeds.
+    const twoBlueState = board('ai', {
+      aiHand: [sacHost, veil],
+      aiBattlefield: [blueCre1, blueCre2, ...lands('ai', 'Island', 3)],
+      aiLibrary: [card('Island', 'ai')]
+    });
+    const legalAction = {
+      type: 'CAST_SPELL',
+      cardId: sacHost.instanceId,
+      sacrificeIds: [blueCre1.instanceId],
+      splices: [{ cardId: veil.instanceId, targetCardId: blueCre2.instanceId, returnIds: [blueCre2.instanceId] }]
+    };
+    // Target is distinct from returned creature? Wait: returnIds takes blueCre2, target blueCre2 would still be on battlefield during target step (CR 601.2c before 601.2h)!
+    expect(validate(twoBlueState, 'ai', legalAction).ok).toBe(true);
+    const okExec = applyAiAction(twoBlueState, legalAction, ctx);
+    expect(okExec.state.stack).toHaveLength(1);
+    expect(names(okExec.state.aiGraveyard)).toContain('Coral Merfolk');
+    expect(names(okExec.state.aiHand)).toContain('Coral Merfolk');
+
+    // 7) restoreCastFace and withoutReturnCastStamps strip `spliced`.
+    const stamped = { ...reach, spliced: [{ name: 'Glacial Ray' }] };
+    expect(restoreCastFace(stamped).spliced).toBeUndefined();
+    expect(withoutReturnCastStamps(stamped).spliced).toBeUndefined();
   });
 });

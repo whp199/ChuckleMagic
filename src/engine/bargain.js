@@ -62,6 +62,6 @@ export const castWaterbendPaid = (card, state, controller, choices) => {
 // stamps `beheld` (plus the subtype beheld) and `additionalCostPaid`.
 export const castBeheld = (card, state, controller, choices, selection = {}) => {
   const chosen = choices ?? unnamedCostChoices(card, state, controller);
-  const atom = additionalCastCosts(card, state, controller, chosen, selection).find(a => a.kind === 'behold');
+  const atom = additionalCastCosts(card, state, controller, chosen, selection || {}).find(a => a.kind === 'behold');
   return atom ? { beheld: true, subtype: atom.subtype || null } : null;
 };

@@ -84,20 +84,23 @@ export const epicTriggersFor = (state, event, makeId) => {
   const live = state.epicSpells.filter(r => liveSeats(state).includes(r.controller));
   const due = live.filter(r => r.controller === event.controller);
   const nextState = live.length === state.epicSpells.length ? state : { ...state, epicSpells: live };
-  const items = due.map(r => ({
-    instanceId: makeId('stack'),
-    controller: r.controller,
-    isTrigger: true,
-    card: {
-      instanceId: makeId('trigger'),
-      owner: r.controller,
-      name: `${r.sourceName} — Epic`,
-      typeLine: 'Triggered Ability',
+  const items = due.map(r => {
+    const sourceName = r.sourceName || r.card?.name || 'Epic';
+    return {
+      instanceId: makeId('stack'),
+      controller: r.controller,
       isTrigger: true,
-      epicTrigger: r,
-      rulesText: `Copy ${r.sourceName} except for its epic ability. You may choose a new target for the copy.`
-    }
-  }));
+      card: {
+        instanceId: makeId('trigger'),
+        owner: r.controller,
+        name: `${sourceName} — Epic`,
+        typeLine: 'Triggered Ability',
+        isTrigger: true,
+        epicTrigger: { ...r, sourceName },
+        rulesText: `Copy ${sourceName} except for its epic ability. You may choose a new target for the copy.`
+      }
+    };
+  });
   return { state: nextState, items };
 };
 
@@ -196,15 +199,16 @@ export const expectedEpicTargetRequest = (state, item) => {
     const base = c.isPlayerTarget ? labelFor(c.instanceId) : `${c.name} (${labelFor(c.owner)})`;
     return c.instanceId === originalId ? `${base} (original target)` : base;
   };
+  const sourceName = record.sourceName || record.card?.name || 'Epic';
   return {
     type: 'resolutionChoice',
     kind: 'options',
     controller: item.controller,
     who: item.controller,
     audience: item.controller,
-    sourceCardName: record.sourceName,
+    sourceCardName: sourceName,
     choiceLabel: 'Epic copy target',
-    choiceNote: `Choose a target for the Epic copy of "${record.sourceName}".`,
+    choiceNote: `Choose a target for the Epic copy of "${sourceName}".`,
     labels: ordered.map(labelForCandidate),
     min: 1,
     max: 1,

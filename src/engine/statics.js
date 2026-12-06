@@ -4858,13 +4858,14 @@ export const spellCostClauseOf = (line) => {
  * overloaded spell has none.
  */
 export const castTargetIdsOf = (card, selection = {}) => {
-  if (card?.isOverloaded || selection.isOverloaded || card?.isAbility || card?.isTrigger) return new Set();
+  const sel = selection || {};
+  if (card?.isOverloaded || sel.isOverloaded || card?.isAbility || card?.isTrigger) return new Set();
   // EDHREC cluster 551 — a mutating creature spell targets its creature (CR 702.140a).
   if (card?.mutating && card.mutateTargetId) return new Set([card.mutateTargetId]);
   if (card?.typeLine && !/\b(?:instant|sorcery|aura)\b/i.test(card.typeLine)) return new Set();
   const list = value => Array.isArray(value) ? value : [];
-  return new Set([selection.targetCardId, ...list(selection.targetCardIds), ...list(selection.multiTargets || card?.multiTargets),
-    ...list(selection.modeTargets || card?.modeTargets).map(t => t?.targetId), ...list(selection.targetGroups || card?.targetGroups).map(t => t?.targetId),
+  return new Set([sel.targetCardId, ...list(sel.targetCardIds), ...list(sel.multiTargets || card?.multiTargets),
+    ...list(sel.modeTargets || card?.modeTargets).map(t => t?.targetId), ...list(sel.targetGroups || card?.targetGroups).map(t => t?.targetId),
     card?.awakenTargetId].filter(Boolean));
 };
 // A spell that can't be cast without targeting a creature (CR 601.2c): an

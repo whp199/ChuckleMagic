@@ -30,7 +30,7 @@ import { offeringAvailable } from '../engine/offering';
 // types, 0.7.12 Z7's removed ones).
 import { effectiveTypeLine } from '../engine/replacements';
 import { cardColors, COLOR_LETTERS } from '../engine/colors';
-import { parseCountPhrase, countMatching } from '../engine/statics';
+import { parseCountPhrase, countMatching, staticFreeCastFor } from '../engine/statics';
 import { activationRestrictionError, namedActivationLockError, withoutActivationLocks } from '../engine/namedActivations';
 
 /**
@@ -1778,7 +1778,9 @@ export const canCastNow = (card, state, side) => {
     return { ok: false, reason: 'Lands are played (one per turn), not cast.' };
   }
   if (hasUnpayableManaCost(card) && !card.castPermission?.free && !card.castPermission?.cost &&
-      !onceFreeCastSource(state, side, card, 'hand')) {
+      !staticFreeCastFor(state, side, card) &&
+      !manaRestrictionReaders()?.canCastFree?.(card, state, side) &&
+      !onceFreeCastSource(state, side, card)) {
     return { ok: false, reason: `"${card.name}" has no mana cost and cannot be cast normally (only spliced or cast via a free/alternative effect).` };
   }
   if (canCastAtInstantSpeed(card, state, side)) {

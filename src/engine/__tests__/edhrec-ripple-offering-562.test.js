@@ -677,4 +677,66 @@ describe('Transfigure, Aura Swap, and Fortify (EDHREC cluster 562, CR 702.65 / 7
     const afterCopy = resolveScriptedItem(withCopy, withCopy.stack.at(-1), ctx).state;
     expect(afterCopy.aiBattlefield.find(c => c.instanceId === garrison.instanceId)?.attachedTo).toBe(plainsB.instanceId);
   });
+
+  it('0.100.1 regression: dummyAi offering cost applies discounts and taxes once rather than double-applying effectiveCost', () => {
+    // 1) Discount: Patron of the Moon ({5}{U}{U}) + Grand Arbiter Augustin IV ({1} less for blue) +
+    //    Universal Automaton ({1} Changeling) -> true offered cost is {3}{U}{U} (5 mana), NOT {2}{U}{U} (4 mana).
+    const patronMoon = card('Patron of the Moon', 'ai');
+    const arbiter = {
+      instanceId: 'ai_arbiter',
+      owner: 'ai',
+      name: 'Grand Arbiter Augustin IV',
+      manaCost: '{2}{W}{U}',
+      cmc: 4,
+      typeLine: 'Legendary Creature — Human Advisor',
+      rulesText: 'White spells you cast cost {1} less to cast.\nBlue spells you cast cost {1} less to cast.\nSpells your opponents cast cost {1} more to cast.',
+      keywords: [],
+      power: '2',
+      toughness: '3',
+      tapped: false,
+      summoningSickness: false,
+      counters: {}
+    };
+    const automaton = card('Universal Automaton', 'ai');
+    const fourIslands = board('ai', {
+      aiHand: [patronMoon],
+      aiBattlefield: [arbiter, automaton, ...lands('ai', 'Island', 4)]
+    });
+    expect(plan(fourIslands, 'ai').some(a => a.type === 'CAST_SPELL' && a.cardId === patronMoon.instanceId)).toBe(false);
+
+    const fiveIslands = board('ai', {
+      aiHand: [patronMoon],
+      aiBattlefield: [arbiter, automaton, ...lands('ai', 'Island', 5)]
+    });
+    const castFive = plan(fiveIslands, 'ai').find(a => a.type === 'CAST_SPELL' && a.cardId === patronMoon.instanceId);
+    expect(castFive?.offered).toBe(true);
+    const resolvedFive = drain(act(fiveIslands, 'ai', castFive));
+    expect(names(resolvedFive.aiBattlefield)).toContain('Patron of the Moon');
+
+    // 2) Tax: Patron of the Orochi ({6}{G}{G}) + opponent God-Pharaoh's Statue (+{2}) +
+    //    Sakura-Tribe Elder ({1}{G} Snake) -> true offered cost is {7}{G} (8 mana), NOT {9}{G} (10 mana).
+    const patronOrochi = card('Patron of the Orochi', 'ai');
+    const snake = card('Sakura-Tribe Elder', 'ai');
+    const statue = {
+      instanceId: 'player_statue',
+      owner: 'player',
+      name: "God-Pharaoh's Statue",
+      manaCost: '{6}',
+      cmc: 6,
+      typeLine: 'Legendary Artifact',
+      rulesText: 'Spells your opponents cast cost {2} more to cast.\nAt the beginning of your end step, each opponent loses 1 life.',
+      keywords: [],
+      tapped: false,
+      counters: {}
+    };
+    const eightForests = board('ai', {
+      aiHand: [patronOrochi],
+      aiBattlefield: [snake, ...lands('ai', 'Forest', 8)],
+      playerBattlefield: [statue]
+    });
+    const castTaxed = plan(eightForests, 'ai').find(a => a.type === 'CAST_SPELL' && a.cardId === patronOrochi.instanceId);
+    expect(castTaxed?.offered).toBe(true);
+    const resolvedTaxed = drain(act(eightForests, 'ai', castTaxed));
+    expect(names(resolvedTaxed.aiBattlefield)).toContain('Patron of the Orochi');
+  });
 });

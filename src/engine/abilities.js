@@ -19429,7 +19429,8 @@ export const modalBudgetLegal = (modal, modes) => !modal?.budget ||
 const MODAL_DECISION_KINDS = ['impulseOpponentChoice', 'changeTarget', 'targetedStackCopy', 'counterUnlessPay', 'keepSacrifice', 'sacrificeGate', 'numberThenDraw', 'rummageUpTo', 'putFromZones'];
 
 export const additionalCastCosts = (card, state, controller, choices = null, selection = {}) => {
-  const modes = selection.chosenModes ?? card?.chosenModes;
+  const sel = selection || {};
+  const modes = sel.chosenModes ?? card?.chosenModes;
   const printed = compileAbilities(card)
     .filter(a => a.kind === 'additionalCost')
     .flatMap(a => a.keyword === 'escalate'
@@ -19440,7 +19441,7 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
         : {...atom,count:atom.count*(modes.length-1)}) : [])
       // EDHREC cluster 130 — entwine is paid when every mode is chosen.
       : a.keyword === 'entwine' ? (Array.isArray(modes) && modes.length > 1 && modes.length === (soleModalClause(card)?.modes.length ?? -1) ? a.costs : [])
-      : a.keyword === 'replicate' ? a.costs.map(atom=>({...atom,count:Array.isArray(selection.tapIds)?selection.tapIds.length:0}))
+      : a.keyword === 'replicate' ? a.costs.map(atom=>({...atom,count:Array.isArray(sel.tapIds)?sel.tapIds.length:0}))
       : a.costs || []);
   const buried = state?.[zoneKey(asSeat(controller, 'ai'), 'Graveyard')]
     ?.some(c => c.instanceId === card.instanceId);
@@ -19455,13 +19456,13 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   const evokePitched = card?.evoked ? evokePitchOf(card) || [] : [];
   // EDHREC cluster 245 — an emerged cast's sacrifice, and the generic mana
   // its mana value takes off once it is named (engine/emerge.js).
-  const emerged = emergeCastAtoms(card, state, controller, selection);
+  const emerged = emergeCastAtoms(card, state, controller, sel);
   // EDHREC cluster 562 — an offered cast's sacrifice (engine/offering.js).
   const offered = offeringCastAtoms(card, state, controller);
   // EDHREC cluster 552 — a sneaked cast's returned attacker (engine/sneak.js),
   // and a teamworked cast's tapped creatures (engine/teamwork.js).
-  const sneaked = [...sneakCastAtoms(card), ...webSlingingCastAtoms(card), ...teamworkCastAtoms(card, state, controller, selection)];
-  const targetLife = targetLifeCostFor(card, state, controller, selection);
+  const sneaked = [...sneakCastAtoms(card), ...webSlingingCastAtoms(card), ...teamworkCastAtoms(card, state, controller, sel)];
+  const targetLife = targetLifeCostFor(card, state, controller, sel);
   // EDHREC cluster 481 — a madness cast's life (Shadowgrange Archfiend's 8),
   // when this card is cast from the madness window.
   const madLife = card?.madnessId && state?.pendingResolutionCast?.cleanup === 'madness' && (state.pendingResolutionCast.cardIds || []).includes(card.instanceId)
@@ -19606,24 +19607,25 @@ export const pitchAvailable = (card, state, controller) => {
 
 /** Validate non-mana casting costs before any resource is spent. */
 const validateCastCostAtoms = (card, state, controller, costs, selection = {}, payment = null) => {
+  const sel = selection || {};
   const fail = reason => ({ ok: false, reason, costs, discardIds: [], sacrificeIds: [], tapIds: [], pitchIds: [], evidenceIds: [], beholdIds: [], beholdExileIds: [], lifeCost: 0 });
   if (costs.some(atom => atom.kind === 'choice')) return fail('Choose one additional cost before casting.');
-  const behold = beholdPick(card, state, controller, costs.filter(atom => atom.kind === 'behold'), selection.beholdIds, { statics: state ? computeStatics(state) : null });
+  const behold = beholdPick(card, state, controller, costs.filter(atom => atom.kind === 'behold'), sel.beholdIds, { statics: state ? computeStatics(state) : null });
   if (!behold.ok) return fail(`Choose ${behold.count} eligible ${behold.atoms[0]?.label || 'card'} on your battlefield or in your hand${behold.exile ? ' to exile' : ''}.`);
   // EDHREC cluster 238 — collect evidence (engine/evidence.js): the graveyard
   // cards exiled, by total mana value, never the spell itself; a seat that
   // names none pays with the fewest that reach it.
   const evidenceAmount = costs.filter(atom => atom.kind === 'collectEvidence').reduce((n, atom) => n + atom.amount, 0);
   const evidencePool = evidenceAmount ? evidenceCandidates(state, controller, card?.instanceId) : [];
-  const evidenceIds = evidenceAmount ? selection.evidenceIds ?? autoEvidence(evidencePool, evidenceAmount) ?? [] : [];
+  const evidenceIds = evidenceAmount ? sel.evidenceIds ?? autoEvidence(evidencePool, evidenceAmount) ?? [] : [];
   if (evidenceAmount && !evidencePays(evidencePool, evidenceAmount, evidenceIds))
     return fail(`Collect evidence ${evidenceAmount}: exile cards with total mana value ${evidenceAmount} or more from your graveyard.`);
   // EDHREC cluster 120 — the cards a pitch exiles from the hand.
-  const pitch = pitchPick(card, state, controller, costs.filter(atom => atom.kind === 'pitchExile'), selection.pitchIds);
+  const pitch = pitchPick(card, state, controller, costs.filter(atom => atom.kind === 'pitchExile'), sel.pitchIds);
   if (!pitch.ok) return fail(`Exile ${pitch.count} ${costs.find(atom => atom.kind === 'pitchExile')?.color || ''} card(s) from your hand other than this spell to pay its alternative cost.`);
   let lifeCost = 0;
   for (const atom of costs.filter(atom => atom.kind === 'life')) {
-    const amount = Number.isFinite(atom.amount) ? atom.amount : Number(selection.xLife ?? selection.xValue);
+    const amount = Number.isFinite(atom.amount) ? atom.amount : Number(sel.xLife ?? sel.xValue);
     if (!Number.isInteger(amount) || amount < 0) return fail('Choose a nonnegative whole number for the life cost.');
     lifeCost += amount;
   }
@@ -19643,7 +19645,7 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
   const discards = (state?.[zoneKey(controller, 'Hand')] || []).filter(c => c.instanceId !== card.instanceId &&
     discardAtoms.every(atom => !atom.filter || (atom.filter === 'land' && /\bland\b/i.test(c.typeLine || ''))));
   const discardCount = discardAtoms.reduce((n, atom) => n + (atom.amount === 'hand' ? discards.length : atom.amount), 0);
-  const discardIds = selection.discardIds ?? [...discards].sort((a,b) => (b.cmc || 0) - (a.cmc || 0))
+  const discardIds = sel.discardIds ?? [...discards].sort((a,b) => (b.cmc || 0) - (a.cmc || 0))
     .slice(0, discardCount).map(c => c.instanceId);
   if (!Array.isArray(discardIds) || discardIds.length !== discardCount || new Set(discardIds).size !== discardCount ||
       discardIds.some(id => !discards.some(c => c.instanceId === id)))
@@ -19657,7 +19659,7 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
       .filter(c => c.instanceId !== card.instanceId).sort((a,b) => (Number(a.power) || 0) - (Number(b.power) || 0)));
   });
   if (needs.some(need => !need)) return fail('This sacrifice cost cannot be paid while casting.');
-  const supplied = selection.sacrificeIds;
+  const supplied = sel.sacrificeIds;
   if (supplied != null && (!Array.isArray(supplied) || supplied.length !== needs.length || new Set(supplied).size !== supplied.length))
     return fail(`Choose ${needs.length} distinct permanent(s) to sacrifice.`);
   const choose = (index, picked) => {
@@ -19686,7 +19688,7 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
   // EDHREC cluster 552 — teamwork's taps, sized by the selection (or the
   // policy's), are paid when their total power reaches N.
   const teamwork=tapAtoms.find(atom=>atom.teamwork);
-  const tapIds=selection.tapIds??(tapCount===0?[]:teamwork?bestTeamworkTaps(card,state,controller)||[]:null);
+  const tapIds=sel.tapIds??(tapCount===0?[]:teamwork?bestTeamworkTaps(card,state,controller)||[]:null);
   if(!Array.isArray(tapIds)||tapIds.length!==tapCount||new Set(tapIds).size!==tapCount||
     tapIds.some(id=>!tapCandidates.some(c=>c.instanceId===id)))return fail(`Choose ${tapCount} distinct untapped creature(s) you control for the additional cost.`);
   if(teamwork&&!teamworkPays(state,tapIds,teamwork.teamwork))return fail(`Teamwork ${teamwork.teamwork}: tap untapped creatures you control with total power ${teamwork.teamwork} or more.`);
@@ -19735,11 +19737,12 @@ export const additionalCastCostOptions = (card, state, controller) => {
 };
 
 export const validateAdditionalCastPayment = (card, state, controller, selection = {}, { payment = null, checkTarget = false } = {}) => {
+  const sel = selection || {};
   // EDHREC cluster 115 — the mana escalate and a spree hold the modes to the same standard as the tap escalate.
   // EDHREC cluster 130 — entwine only where its modal is served: a card whose
   // modes are not (Tooth and Nail) is cast as it was, for the enactor.
   if(escalateTapCost(card)||escalateManaCost(card)||escalateDiscardCost(card)||spreeModalOf(card)||(entwineManaCost(card)&&soleModalClause(card))){
-    const modal=soleModalClause(card),modes=selection.chosenModes??card?.chosenModes;
+    const modal=soleModalClause(card),modes=sel.chosenModes??card?.chosenModes;
     const range=modalChoiceRange(modal,state,controller);
     if(!modal||!Array.isArray(modes)||modes.length<range.min||modes.length>range.max||new Set(modes).size!==modes.length||
       modes.some(index=>!Number.isInteger(index)||index<0||index>=modal.modes.length))
@@ -19748,20 +19751,20 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
   // EDHREC cluster 530 — a budget of modes (the Seasons' five {P}) is chosen
   // as the spell is cast (CR 601.2b) and never overspent.
   {
-    const modal=soleModalClause(card),modes=selection.chosenModes??card?.chosenModes;
+    const modal=soleModalClause(card),modes=sel.chosenModes??card?.chosenModes;
     if(modal?.budget&&(!Array.isArray(modes)||!modes.length||new Set(modes).size!==modes.length||
       modes.some(index=>!Number.isInteger(index)||index<0||index>=modal.modes.length)||!modalBudgetLegal(modal,modes)))
       return {ok:false,reason:`Choose modes worth at most ${modal.budget} {P}.`,costs:[],discardIds:[],sacrificeIds:[],tapIds:[],lifeCost:0};
   }
-  const choices = selection.additionalCostChoices ?? unnamedCostChoices(card, state, controller) ?? undefined;
+  const choices = sel.additionalCostChoices ?? unnamedCostChoices(card, state, controller) ?? undefined;
   const groups = additionalCastCosts(card, state, controller, []).filter(atom => atom.kind === 'choice');
   if ((groups.length || choices != null) && (!Array.isArray(choices) || choices.length !== groups.length ||
       choices.some((option, index) => !Number.isInteger(option) || !groups[index]?.options[option])))
     return { ok: false, reason: 'Choose one valid option for each additional cost.', costs: [], discardIds: [], sacrificeIds: [], tapIds: [], lifeCost: 0 };
   const targetSpec = checkTarget && additionalCostSpellTargetSpec(card);
-  if (targetSpec && !zoneTargetLegal(state, targetSpec, controller, selection.targetCardId))
+  if (targetSpec && !zoneTargetLegal(state, targetSpec, controller, sel.targetCardId))
     return { ok: false, reason: `Choose a legal ${targetSpec.hint} target before paying costs.`, costs: [], discardIds: [], sacrificeIds: [], tapIds: [], lifeCost: 0 };
-  return validateCastCostAtoms(card, state, controller, additionalCastCosts(card, state, controller, choices, selection), selection, payment);
+  return validateCastCostAtoms(card, state, controller, additionalCastCosts(card, state, controller, choices, sel), sel, payment);
 };
 
 /**
@@ -30094,5 +30097,8 @@ export const toMutations = (ability, ctx = {}) => {
 // ability's board restriction with this compiler and the activation gate.
 // Closures, so each binding is read when asked, whichever module of the import
 // cycle finished evaluating first.
-setManaRestrictionReaders({ parseEffectAtoms: (...args) => parseEffectAtoms(...args),
-  activationConditionHolds: (...args) => activationConditionHolds(...args) });
+setManaRestrictionReaders({
+  parseEffectAtoms: (...args) => parseEffectAtoms(...args),
+  activationConditionHolds: (...args) => activationConditionHolds(...args),
+  canCastFree: (...args) => canCastFree(...args)
+});
