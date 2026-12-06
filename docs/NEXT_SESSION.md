@@ -5,6 +5,25 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.100.1 — Clean Casts and Splices (2026-12-06).** [The release
+notes](milestones/clean-casts-and-splices-01001.md): hotfix point release
+resolving the 0.100.0 null cast-selection crash on untargeted human casts
+(Turn 1 `Wayfarer's Bauble`) and commander casts plus seventeen pre-release
+audit fixes across splicing (`CostChoiceModal` keying, `spliced`/`beheld`
+stamp cleanup, `pendingSplice` + deferred host disposal across interactive
+resolution modals and `completeLibraryEntry`, host-cost reservation,
+`spliceChoice`/`eachOpponentTapGoad` continuations), `{X}` and Offering
+commanders, `ManaPaymentModal` `xValue` / `Toxic Deluge` life-X and Overload
+flag preservation, interactive human-controlled Auras on opponents'
+permanents, Behold `chosenType` filtering, `dummyAi` Offering cost
+calculation, `canCastNow` free casts for no-mana-cost spells, Epic scenario
+round-trips, and four-seat `candidateIds` transposition. Validation: 22,551
+passing tests plus one expected failure across 1,160 files; lint has 0 errors
+(1 existing hook warning); build, 353-card precon check, coverage comparison
+vs 0.100.0 (0 regressions), and live Electron smokes all pass.
+`src/data/engine-support.json` is rebuilt for `0.100.1`. Publication status
+is in release/STATUS-0.100.1.md. Cluster work stays paused at 563.
+
 **Release 0.100.0 — Splices, Haunts and Ripples (2026-12-02).** [The release
 notes](milestones/splices-and-haunts-01000.md): clusters 559 (splice onto
 Arcane and instant or sorcery), 560 (provoke, amplify, rampage, poisonous and

@@ -10,7 +10,17 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.100.0 — Splices, Haunts and Ripples** clears every remaining
+Version **0.100.1 — Clean Casts and Splices** fixes a 0.100.0 regression
+where untargeted human casts (such as Turn 1 `Wayfarer's Bauble`) and
+commander casts crashed on a `null` additional-cost selection, alongside
+seventeen audit fixes across splicing, `{X}` and Offering commanders,
+`ManaPaymentModal` X/life-X (`Toxic Deluge`) and Overload handling,
+human-controlled Auras on opponents' creatures (`Arcanum Wings`, `Cage of
+Hands`), Behold `chosenType` matching, no-mana-cost free casts (`Evermind`
+under `Omniscience`), Epic round-trips, and four-seat target transposition
+([release notes](docs/milestones/clean-casts-and-splices-01001.md)).
+
+Version 0.100.0 — Splices, Haunts and Ripples cleared every remaining
 keyword from the whole-pool survey alongside ten more mechanics across
 clusters 559–563: **Splice** onto Arcane and instant/sorcery (`Desperate
 Ritual`, `Through the Breach`), **Provoke**, **Amplify**, **Rampage**,
@@ -613,9 +623,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.99.1 includes Brew Night and Rule 0, Commander rules clusters 109–558, the card menu, the
+Version 0.100.1 includes Brew Night and Rule 0, Commander rules clusters 109–563, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/brew-to-go-0991.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/clean-casts-and-splices-01001.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

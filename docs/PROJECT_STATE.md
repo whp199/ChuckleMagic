@@ -1,5 +1,33 @@
 # ChuckleMagic — Project State
 
+**Release 0.100.1 — Clean Casts and Splices (2026-12-06).** [The release
+notes](milestones/clean-casts-and-splices-01001.md): hotfix point release
+resolving the 0.100.0 null cast-selection crash on untargeted human casts
+(Turn 1 `Wayfarer's Bauble`) and commander casts (`abilities.js`, `bargain.js`,
+`statics.js`, `strive.js`, `Tabletop.jsx`) plus seventeen pre-release audit
+fixes across splicing (`CostChoiceModal` keying, `spliced`/`beheld` stamp
+cleanup, `pendingSplice` + deferred host disposal across interactive
+resolution modals and `completeLibraryEntry`, host-cost reservation,
+`spliceChoice`/`eachOpponentTapGoad` continuations), `{X}` and Offering
+commanders, `ManaPaymentModal` `xValue` / `Toxic Deluge` life-X and Overload
+flag preservation, interactive human-controlled Auras on opponents'
+permanents (`SeatLane.jsx`), Behold `chosenType` filtering, `dummyAi`
+Offering double-discounting, `canCastNow` free casts for no-mana-cost spells,
+Epic scenario round-trips, and four-seat `candidateIds` transposition.
+Validation: 22,551 passing tests plus one expected failure across 1,160 files.
+Lint has no errors and one existing hook warning (`Tabletop.jsx:1335`); build
+and included-precon checks pass (zero gaps across 353 unique cards). Coverage
+comparisons with 0.100.0 are card-for-card unchanged with zero regressions
+across fixed top 1,000 (995/1,000; 1,822/1,822), top 3,000 (2,906/3,000;
+5,748/5,886), presets (547/553; 988/993), and supplied corpus (306/310;
+570/583); `src/data/engine-support.json` is rebuilt from
+`output/release01000/pool-563.json` for `0.100.1`. Live Electron smokes cover
+Turn 1 `Island` -> `Wayfarer's Bauble`, targeted spells, `{X}` and Offering
+commanders, targeted and interactive splices, `Toxic Deluge` via
+`ManaPaymentModal`, human Auras on opponent creatures, updater check, save
+resume, and Brew Night with zero console errors. Publication status is in
+release/STATUS-0.100.1.md. Cluster work stays paused at 563.
+
 **Release 0.100.0 — Splices, Haunts and Ripples (2026-12-02).** [The release
 notes](milestones/splices-and-haunts-01000.md): clusters 559 (splice onto
 Arcane and instant or sorcery), 560 (provoke, amplify, rampage, poisonous and
