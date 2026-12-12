@@ -1,6 +1,6 @@
 import { Crown, PenLine, Scale, Scissors } from 'lucide-react';
 import CardHover from '../CardHover';
-import CardFace from './CardFace';
+import CardFace from './CardFace.jsx';
 import GuestDot from './GuestDot';
 import { WAIVABLE_LINE, ruleLabel, takeWord, votesOf } from './couchModel';
 import './Couch.css';

@@ -2,7 +2,7 @@ import { CircleHelp, PackageOpen, Search } from 'lucide-react';
 import { largestGap } from '../../services/deckRules';
 import { describeAsk } from '../../services/hangoutTools';
 import { ROLE_CHIPS } from './cardActions';
-import CardFace from './CardFace';
+import CardFace from './CardFace.jsx';
 import GuestDot from './GuestDot';
 import './Stage.css';
 

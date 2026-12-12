@@ -11,7 +11,7 @@ import { cardMenuModel } from './cardMenuModel';
 import { isRingBearer } from '../engine/theRing';
 import { lockedDoors, doorFace } from '../engine/rooms';
 import { cardsUnder } from '../engine/mutate';
-import KeywordBadges from './KeywordBadges';
+import KeywordBadges from './KeywordBadges.jsx';
 import { useHoverPreview } from './hoverPreview';
 import { hoverSourceProps } from './hoverGuard';
 

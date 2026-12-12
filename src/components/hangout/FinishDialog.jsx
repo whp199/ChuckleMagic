@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, CircleHelp, Copy, Download, Handshake, Save, Swords, X } from 'lucide-react';
 import OpponentPortrait from '../OpponentPortrait';
 import { HoverPreviewContext } from '../hoverPreview';
-import CardFace from './CardFace';
+import CardFace from './CardFace.jsx';
 import GuestDot from './GuestDot';
 import { DECK_SIZE, backgroundOf, commanderOf } from '../../services/hangoutConstraints';
 import { deckNameOf, exportFileName, exportText } from '../../services/deckRules';

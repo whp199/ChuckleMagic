@@ -3,7 +3,7 @@ import CommandZoneView from './CommandZoneView';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Eye, RefreshCw, Shuffle, Pin } from 'lucide-react';
 import CardWidget from './CardWidget';
-import KeywordBadges from './KeywordBadges';
+import KeywordBadges from './KeywordBadges.jsx';
 import AttachmentFan from './AttachmentFan';
 import PlayerNameplate from './PlayerNameplate';
 import { PLAYER_COUNTER_NOTES, otherPlayerCounters } from './playerCounterChips';

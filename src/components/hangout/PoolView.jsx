@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PackageOpen, Search } from 'lucide-react';
 import { POOL_FILTERS, POOL_SORTS, ROLE_CHIPS, TYPE_CHIPS, inRuns, poolCards } from './cardActions';
-import CardFace from './CardFace';
+import CardFace from './CardFace.jsx';
 import { turnedCards } from './packRevealModel';
 import './Stage.css';
 

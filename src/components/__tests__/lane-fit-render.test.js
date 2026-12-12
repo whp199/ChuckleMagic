@@ -9,7 +9,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import AttachmentFan from '../AttachmentFan';
 import CardWidget from '../CardWidget';
-import KeywordBadges from '../KeywordBadges';
+import KeywordBadges from '../KeywordBadges.jsx';
 import { badgesFor, chipScale, CHIP_MIN_PX, CHIP_MAX_K } from '../keywordBadges';
 import { DENSITY, tuckBox } from '../laneDensity';
 

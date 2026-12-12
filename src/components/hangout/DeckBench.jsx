@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import CardHover from '../CardHover';
 import { ManaText } from '../CardActionMenu';
-import CardFace from './CardFace';
+import CardFace from './CardFace.jsx';
 import GuestDot from './GuestDot';
 import { ROLES } from '../../services/hangoutTypes';
 import { backgroundOf, commanderOf, identityOf } from '../../services/hangoutConstraints';

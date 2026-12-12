@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import CardFace, { CardBack } from '../CardFace';
+import CardFace, { CardBack } from '../CardFace.jsx';
 import { rarityOf, faceImage, hasTwoFaces, formatUsd, priceLabel, rankLabel, supportMark, frameTint, cornerStat } from '../cardFace';
 import { fixtureCard } from '../../../services/__tests__/hangout-fixture';
 

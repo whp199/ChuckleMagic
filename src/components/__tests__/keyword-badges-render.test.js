@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import CardWidget from '../CardWidget';
-import KeywordBadges from '../KeywordBadges';
+import KeywordBadges from '../KeywordBadges.jsx';
 import { badgesFor } from '../keywordBadges';
 
 const h = React.createElement;

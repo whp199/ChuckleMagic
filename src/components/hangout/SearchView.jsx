@@ -4,7 +4,7 @@ import { scryfallPauseRemaining } from '../../services/scryfall';
 import {
   RULE0_OFFER, ROLE_CHIPS, TYPE_CHIPS, briefKey, inRuns, pastRankFloor, rankFloorOf, searchFrom, searchWords, splitBarred, startPageOf
 } from './cardActions';
-import CardFace from './CardFace';
+import CardFace from './CardFace.jsx';
 import './Stage.css';
 
 // Brew Night (0.96.0) — "Any card": the player's own way to every card in the

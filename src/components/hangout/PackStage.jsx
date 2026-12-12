@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Crown, FastForward, FlaskConical, Gem, Gift, Library, Search, Sparkles, X } from 'lucide-react';
 import { priceOf } from '../../services/cardCatalogue';
 import { BIG_PULL_USD, pullValue } from '../../services/deckRules';
-import CardFace, { CardBack } from './CardFace';
+import CardFace, { CardBack } from './CardFace.jsx';
 import { faceImage } from './cardFace';
 import GuestDot from './GuestDot';
 import { usePrefersReducedMotion } from './motion';
