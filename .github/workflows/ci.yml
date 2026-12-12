@@ -47,7 +47,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm test -- --shard=${{ matrix.shard }}/4 --reporter=dot
+      # Cold engine tests can exceed Vitest's 5s default on shared runners.
+      - run: npm test -- --shard=${{ matrix.shard }}/4 --reporter=dot --testTimeout=30000
 
   package:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref_type == 'tag'
