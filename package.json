@@ -1,20 +1,20 @@
 {
   "name": "chucklemagic",
   "private": true,
-  "version": "0.100.1",
+  "version": "0.100.2",
   "description": "AI-Powered Playtest Harness — test your decks against an AI opponent",
   "license": "AGPL-3.0-or-later",
-  "homepage": "https://gitgud.io/PunishedChuckle/ChuckleMagic",
+  "homepage": "https://github.com/whp199/ChuckleMagic",
   "repository": {
     "type": "git",
-    "url": "git+https://gitgud.io/PunishedChuckle/ChuckleMagic.git"
+    "url": "git+https://github.com/whp199/ChuckleMagic.git"
   },
   "bugs": {
-    "url": "https://gitgud.io/PunishedChuckle/ChuckleMagic/-/issues"
+    "url": "https://github.com/whp199/ChuckleMagic/issues"
   },
   "author": {
     "name": "ChuckleMagic",
-    "email": "punishedchuckle@users.noreply.gitgud.io"
+    "email": "whp199@users.noreply.github.com"
   },
   "type": "module",
   "main": "electron/main.cjs",
@@ -30,8 +30,8 @@
     "precon-support": "node scripts/precon-support.mjs",
     "debug-report": "node scripts/debug-report.mjs",
     "verify-oracle": "node scripts/verify-oracle.mjs",
-    "dist:linux": "vite build && electron-builder --linux",
-    "dist:win": "vite build && electron-builder --win"
+    "dist:linux": "vite build && electron-builder --linux --publish never",
+    "dist:win": "vite build && electron-builder --win --publish never"
   },
   "build": {
     "appId": "com.chucklemagic.app",
@@ -73,12 +73,13 @@
     },
     "nsis": {
       "oneClick": true,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "publish": {
-      "provider": "gitlab",
-      "host": "gitgud.io",
-      "projectId": 50476
+      "provider": "github",
+      "owner": "whp199",
+      "repo": "ChuckleMagic"
     }
   },
   "dependencies": {
@@ -99,6 +100,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.6.0",
+    "js-yaml": "^4.3.0",
     "vite": "^8.0.12",
     "vitest": "^4.1.10",
     "wait-on": "^9.0.10"

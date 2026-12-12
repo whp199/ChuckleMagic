@@ -10,11 +10,12 @@ import {keywordsForFace} from '../../src/engine/printedFaceKeywords.js';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import pkg from '../../package.json' with { type: 'json' };
 
 // Scryfall asks API clients to identify themselves with a contactable
 // User-Agent. The repository URL satisfies that without carrying a
 // personal email address in a tracked file.
-export const UA = 'ChuckleMagic/0.3.3 (https://gitgud.io/PunishedChuckle/ChuckleMagic)';
+export const UA = `ChuckleMagic/${pkg.version} (${pkg.homepage})`;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,11 @@
 # Next session — Commander support remains in progress
 
+**[0.100.2 — GitHub migration](releases/v0.100.2.md).** Development,
+issues, builds and desktop updates use [GitHub](https://github.com/whp199/ChuckleMagic).
+Follow the [release guide](RELEASING.md). Earlier GitGud instructions below
+describe past releases. Keep the private history and local diagnostics out of
+all pushes. The engine and card coverage are unchanged from 0.100.1.
+
 **Standing direction (2026-10-07).** Continue in batches of ten
 clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
@@ -8044,10 +8050,6 @@ standing warnings, and a fresh four-seat deck-D Practice game completes in
 0.14.0 remains the release. Continue shared-mechanism support below, with played
 interaction regressions even for cards the classifier already calls served.
 
-**Validation and releases run locally.** This project has no GitGud runners.
-Run the local checks, build release artifacts locally, and upload them to
-GitGud when publishing a release. Do not wait for queued GitGud pipelines.
-
 **Release checkpoint 0.14.0 — The Top Thousand (2026-09-11).** See
 [the release milestone](milestones/the-top-thousand-0140.md). It bundles the
 thirteen EDHREC checkpoints below, from the life and draw events through the
@@ -9287,94 +9289,23 @@ release rules follow; they remain operative.
 
 ---
 
-## 0a. THIS PROJECT IS DEVELOPED ANONYMOUSLY. READ THIS BEFORE COMMITTING.
+## 0a. Privacy and repository history
 
-Development is on `gitgud.io/PunishedChuckle/ChuckleMagic`, public, with a
-flattened history. **The following must never appear in any tracked file,
-commit message, or commit identity:** the owner's real name, email or old
-account name; absolute paths under a home directory, and the flattened form
-of one that tool-generated directory names carry; the word for the
-session's untracked working area; an API key, or any line of a debug
-capture that could carry one; anything tying the corpus decks to a real
-person (the four playtest decks are **decks A–D**, the 0.3.2 convention — do
-not re-letter); hardware or local-tooling fingerprints; links back to the
-old repository (pre-flatten SHAs, its tag inventory, agent branch names,
-GitHub Actions references).
+The public development repository is `whp199/ChuckleMagic` on GitHub.
+Use the public project identity and the configured local commit identity.
+Keep personal names and addresses, home-directory paths, API keys, private
+debug captures, and personal deck provenance out of tracked files, commit
+messages and release artifacts. Refer to playtest decks as A–D.
 
-A card NAME is not a fingerprint. "Kefka enters or attacks" is a rules fact and
-stays; "the Kefka deck" was provenance and went.
-
-**Commit identity** is the local `user.name`/`user.email` — check
-`git config --local -l` before the first commit and do not override it.
-
-**Commit in UTC, every commit.** git has no setting for it:
-
-```bash
-D="$(date -u +%Y-%m-%dT%H:%M:%S+0000)"; GIT_COMMITTER_DATE="$D" TZ=UTC git commit --date="$D" -m "…"
-git log --format=%ci | awk '{print $3}' | sort -u     # must print only +0000
-```
-
-**Push explicit refspecs only.** `git push <remote> gitgud-main:main` and
-`git push <remote> refs/tags/vX.Y.Z`. Never `--all`, `--tags` or `--mirror`:
-the pre-flatten branch and its 42 tags are still in the local clone, five tags
-carry the real name in the tagger field, and they have COME BACK after being
-deleted (a detached `gc --auto` rewrites `packed-refs` from a stale snapshot).
-Before any push, and before every commit, over the ARCHIVE of `HEAD` rather
-than the working tree (untracked symlinks and caches must not count):
-
-```bash
-git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
-  git merge-base --is-ancestor "$b" gitgud-main 2>/dev/null || echo "OFF-LINE: $b"; done
-git for-each-ref refs/tags --format='%(refname:short) %(taggername)' | grep -v 'PunishedChuckle$'
-# The widened tripwire (the series plan's §0.4 M24; PROJECT_STATE §6). The
-# pattern is two literals joined at run time so this recipe never matches
-# itself: a home path, its flattened form, and the word for the session's
-# untracked working area.
-P='/home/[a-z]|-home-[a-z]|scratch'; P="$P"'pad'
-git archive HEAD | strings -n 3 | grep -icE "$P"                        # must print 0
-git archive HEAD | strings -n 3 | grep -icE '<name>|<email>|<oldaccount>'  # 0 with the REAL values substituted
-#   (run verbatim it counts the placeholder words themselves — this line, two older
-#    records, three code comments: 6 at 0.10.1 — and that is not a leak)
-git log -1 --format=%B | grep -icE "$P"                                 # must print 0
-K='sk-or'; K="$K"'-v1-'
-git archive HEAD | strings -n 3 | grep -cE "$K[0-9a-f]{8}"              # must print 0
-```
-
-Anything the first two print is pre-flatten history; push only what you just
-created, by name. The last line is the OpenRouter key's real prefix followed
-by eight hex characters — a key is that prefix and 64 hex — because the bare
-prefix IS in the tree on purpose: `SetupWizard.jsx`'s key-field placeholder
-is the prefix and an ellipsis (not hex), which a grep for the prefix alone
-counts as 1 — and this paragraph does not spell it, for the same reason. The 0.7.16 health test's fixture in `zo-ai-health.test.js` and
-the onboarding test's carry the prefix without the `v1`; neither matches.
-6B and the release gate ran all four lines on the archive of `77728ef`: 0, 6 (the placeholder words themselves — 0 once the real values are substituted), 0, 0. **Audit the artifact too**, not only the tree — every
-`.deb` through 0.7.17 carried the old host's URL from the untracked
-`.git/config`: `dpkg-deb -I release/*_amd64.deb | grep -iE
-'Homepage|Maintainer|Vendor'`. Do not "clean" other people's names out of a
-built artifact: six matches on the first name are upstream authors whose
-licences require the attribution.
-
----
+Keep commit timestamps in UTC with `TZ=UTC git commit`. Review the staged diff,
+the archive of the commit, and packaged metadata before publication. Push
+explicit branch and tag refs. Never push all branches, mirror the checkout,
+or push all tags. The clone also contains unrelated private history and tags.
 
 ## 1. The release process
 
-`npm run build` is VITE; nothing electron-builder reads has a local gate. gitgud
-has no working CI runner, so releases are built locally and uploaded:
-
-```bash
-npx electron-builder --linux AppImage deb --win nsis --publish never
-```
-
-Then rename the NSIS installer (and its `.blockmap`) to hyphens and `sed` the
-two `latest.yml` references — the registry rejects filenames with spaces —
-upload each of SIX assets (AppImage, deb, exe, exe.blockmap, `latest-linux.yml`,
-`latest.yml`) to the generic package registry under `chucklemagic/<version>/`
-with `--http1.1`, POST the release with `assets.links`, and verify every link
-anonymously with `curl -r 0-0` and NO token. The registry caps assets at 100
-MiB; 0.7.19's were 90.5–91.7 MiB, so ~9 MiB of headroom remains. Windows builds
-need wine on PATH (`/etc/eselect/wine/bin`).
-
----
+Use the [GitHub release guide](RELEASING.md) for current commands, required
+assets, CI checks and publication.
 
 If NSIS terminates with SIGBUS while adding its archive, check temporary-file
 mapping capacity and per-user filesystem quotas as well as free space. Its

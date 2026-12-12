@@ -46,8 +46,8 @@ __pycache__/
 # GAME OVER, the deterministic scenario logs, DOM dumps. Per run, never committed.
 /tmp/
 
-# Local diagnostics derived from private game captures.
-/output/local-pod-audit/
+# Local diagnostics, private game captures, release logs and staging files.
+/output/
 
 # Throwaway analysis scripts. Six of these reached main in 0.7.7 — one-off
 # readers for a user's saved debug log, hardcoding a path into their

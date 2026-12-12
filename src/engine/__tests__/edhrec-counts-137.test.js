@@ -8,7 +8,6 @@
 // is real Scryfall text.
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 import fixture from './fixtures/edhrec-counts-137.json';
 import { fourSeatState, twoSeatState, human } from './deckd.fixture';
 import { compileAbilities, compiledSpellEffects, parseXDescriptor, parseXCount, toMutations, triggerTargetSpec } from '../abilities';
@@ -99,15 +98,17 @@ describe('137: the evaluator', () => {
     const s = board({ playerBattlefield: [card('Swamp'), card('Swamp', 'player', { phasedOut: true })] });
     expect(evaluateCount(parseCountPhrase('Swamps you control'), s, 'player')).toBe(1);
   });
-  it('the faster creature-type reader gives the old answer, in catalog order, over every cached type line', () => {
+  it('the faster creature-type reader gives the old answer, in catalog order, over the fixture type lines', () => {
     const old = c => {
       const subtype = (c.typeLine || '').split(/\s[—–-]\s|—/)[1] || '';
       return CREATURE_TYPES.filter(type => new RegExp(`(?:^|\\s)${type}(?:$|\\s)`, 'i').test(subtype));
     };
-    const dir = path.resolve('.scryfall-cache'), lines = new Set();
-    for (const f of readdirSync(dir)) {
-      let j; try { j = JSON.parse(readFileSync(path.join(dir, f), 'utf8')); } catch { continue; }
-      for (const c of (j.cards || (j.card ? [j.card] : []))) for (const face of [c, ...(c?.card_faces || [])]) if (face?.type_line) lines.add(face.type_line);
+    // Use the checked-in corpus so a fresh checkout exercises the same cases.
+    const dir = new URL('./fixtures/', import.meta.url), lines = new Set();
+    for (const file of readdirSync(dir).filter(name => name.endsWith('.json'))) {
+      const { cards } = JSON.parse(readFileSync(new URL(file, dir), 'utf8'));
+      if (!Array.isArray(cards)) continue;
+      for (const c of cards) if (c.typeLine) lines.add(c.typeLine);
     }
     lines.add('Creature — Time Lord Doctor');
     expect(lines.size).toBeGreaterThan(500);

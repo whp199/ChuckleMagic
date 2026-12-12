@@ -1331,8 +1331,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Deliberately NO cleanup cancellation: the first patch re-runs this
     // effect, and a cleanup-cancelled loop stranded every LATER name while
     // the attempted-set blocked its retry (review F1). The functional
-    // update is safe whenever it lands.
-  }, [gameState?.playerBattlefield, gameState?.aiBattlefield]);
+    // update is safe whenever it lands. Any seat can mint a token without
+    // either of the first two battlefields changing.
+  }, [gameState]);
 
   // Trigger ETB effects for creatures resolving onto the battlefield.
   // Registry-known cards resolve immediately through the shared mutation

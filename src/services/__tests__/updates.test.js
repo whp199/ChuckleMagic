@@ -50,6 +50,8 @@ describe('the updates service', () => {
   });
 
   it('shows release notes as plain text and sizes in MB', () => {
+    expect(plainNotes('<p>Fixes &amp; changes</p><ul><li><a href="https://example.com">Setup</a></li><li>Use &lt;Enter&gt;</li></ul>'))
+      .toBe('Fixes & changes\n• Setup\n• Use <Enter>');
     expect(plainNotes('# 0.25.0 — Name\n\nSee the [notes](edhrec-x.md). **Fixed** it.')).toBe('0.25.0 — Name\n\nSee the notes. Fixed it.');
     expect(formatBytes(95398187)).toBe('91.0 MB');
     expect(formatBytes(2048)).toBe('2 KB');

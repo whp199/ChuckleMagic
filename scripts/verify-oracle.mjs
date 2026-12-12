@@ -20,11 +20,8 @@
 
 import { createServer } from 'vite';
 import { readFile, writeFile } from 'node:fs/promises';
+import { UA } from './lib/deck-source.mjs';
 
-// Scryfall asks API clients to identify themselves with a contactable
-// User-Agent. The repository URL satisfies that without carrying a
-// personal email address in a tracked file.
-const UA = 'ChuckleMagic/0.3.1 (https://gitgud.io/PunishedChuckle/ChuckleMagic)';
 const DB_PATH = 'src/services/cardDatabase.js';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 

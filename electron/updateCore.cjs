@@ -2,19 +2,10 @@
 // they are pinned by electron/__tests__/update-core.test.js; updater.cjs wires
 // them to electron-updater and to the renderer.
 //
-// Every release on gitgud carries electron-builder's manifests (latest.yml,
-// latest-linux.yml) beside the installers, so electron-updater's GitLab
-// provider reads the newest release anonymously and fetches its file, checking
-// the SHA-512 the manifest records. Two installs update in place: the Windows
-// installer and the AppImage. A .deb copy (and anything else packaged) is told
-// a newer version exists and pointed at its download page — installing a
-// system package needs root, and the app does not ask for it.
-
-const RELEASES_URL = 'https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases';
-
-// The GitLab provider writes the project into the API path as given, so it is
-// the numeric id: the path form reads as two path segments and 404s.
-const FEED = Object.freeze({ provider: 'gitlab', host: 'gitgud.io', projectId: 50476 });
+// electron-builder writes build.publish into the packaged app-update.yml.
+// The .deb opens the corresponding GitHub release for manual installation.
+const { homepage } = require('../package.json');
+const RELEASES_URL = `${homepage}/releases`;
 
 /**
  * How this copy can be updated: 'install' (it can replace itself), 'download'
@@ -40,7 +31,7 @@ const testFeedFrom = (value) => {
   return { provider: 'generic', url: url.href };
 };
 
-const releasePageFor = (version) => (version ? `${RELEASES_URL}/v${version}` : RELEASES_URL);
+const releasePageFor = (version) => (version ? `${RELEASES_URL}/tag/v${encodeURIComponent(version)}` : RELEASES_URL);
 
 /** electron-updater hands release notes over as a string or as a per-version list. */
 const notesText = (notes) => Array.isArray(notes)
@@ -102,4 +93,4 @@ const reduce = (state, event) => {
   }
 };
 
-module.exports = { RELEASES_URL, FEED, installModeFor, targetFor, testFeedFrom, releasePageFor, notesText, initialState, reduce };
+module.exports = { RELEASES_URL, installModeFor, targetFor, testFeedFrom, releasePageFor, notesText, initialState, reduce };

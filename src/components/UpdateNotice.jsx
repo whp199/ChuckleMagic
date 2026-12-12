@@ -24,7 +24,12 @@ export default function UpdateNotice({ checkOnStart = true }) {
   useEffect(() => {
     if (!updatesSupported()) return undefined;
     let live = true;
-    const off = onUpdateState(next => { if (live) setState(next); });
+    const off = onUpdateState(next => {
+      if (!live) return;
+      // An explicit recheck should show even a previously dismissed result.
+      if (lastCheckWasManual()) setDismissed(null);
+      setState(next);
+    });
     getUpdateState().then(next => { if (live && next) setState(next); });
     checkForUpdatesAtStartup(checkOnStart);
     return () => { live = false; off(); };

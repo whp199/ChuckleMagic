@@ -1,5 +1,5 @@
 // The update checker and installer (0.25.0): electron-updater against the
-// releases on gitgud, driven from the renderer over IPC. The rules — which
+// releases on GitHub, driven from the renderer over IPC. The rules — which
 // copies can install, the test feed, the state after each event — are in
 // updateCore.cjs. Nothing downloads until the player asks: the check only
 // reads the newest release's manifest; "Download" fetches the installer or
@@ -29,7 +29,8 @@ const currentMode = () => core.installModeFor(copyFacts());
 const getUpdater = () => {
   if (updater) return updater;
   const { NsisUpdater, AppImageUpdater } = require('electron-updater');
-  const feed = core.testFeedFrom(process.env.CHUCKLEMAGIC_UPDATE_FEED) || core.FEED;
+  // With no loopback override, electron-updater reads the packaged app-update.yml.
+  const feed = core.testFeedFrom(process.env.CHUCKLEMAGIC_UPDATE_FEED);
   updater = process.platform === 'win32' ? new NsisUpdater(feed) : new AppImageUpdater(feed);
   updater.autoDownload = false;
   updater.autoInstallOnAppQuit = true;

@@ -1,5 +1,11 @@
 # ChuckleMagic — Project State
 
+**[0.100.2 — GitHub migration](releases/v0.100.2.md).** Development,
+issues, builds and desktop updates use [GitHub](https://github.com/whp199/ChuckleMagic).
+Follow the [release guide](RELEASING.md). Earlier GitGud instructions below
+describe past releases. Keep the private history and local diagnostics out of
+all pushes. The engine and card coverage are unchanged from 0.100.1.
+
 **Release 0.100.1 — Clean Casts and Splices (2026-12-06).** [The release
 notes](milestones/clean-casts-and-splices-01001.md): hotfix point release
 resolving the 0.100.0 null cast-selection crash on untargeted human casts
@@ -8702,20 +8708,12 @@ its original scope. **Keep it current at each milestone rather than re-deriving 
 
 ---
 
-## 0. Anonymity is a project constraint, not a preference
+## 0. Privacy
 
-This project is developed anonymously at `gitgud.io/PunishedChuckle/ChuckleMagic`.
-Real names, email addresses, the previous GitHub account, home-directory paths,
-personal deck provenance, local-rig fingerprints and links back to the old
-repository must not enter any tracked file, commit message, or commit identity.
-**`docs/NEXT_SESSION.md` §0a is the operative checklist — read it before your
-first commit.**
-
-The rule that keeps the docs usable while satisfying this: a card NAME is
-engineering content and stays; a sentence saying whose DECK it is, is
-provenance and goes.
-
----
+Use the [project privacy checklist](NEXT_SESSION.md#0a-privacy-and-repository-history)
+and the [GitHub release guide](RELEASING.md). The development repository is
+public. Keep personal information, old private history, local paths, private
+deck provenance, and debug logs out of the repository and builds.
 
 ## 1. Health check
 
@@ -12327,11 +12325,9 @@ because the defects here are decided by things with no visual trace. Turning
 capture on mid-game backfills the whole game log from turn one — measured, and
 said in the template.
 
-**Releases are built locally and uploaded.** gitgud.io has no working shared
-runners (sole instance runner `id=1`, stale, last contacted 2016-05-11), so
-every queued job expires `stuck_pending_no_matching_runners`. The
-`.gitlab-ci.yml` package job is correct and stays; it will work the day a runner
-is registered.
+At this release, packaging and uploads ran locally because the former host
+had no active shared runners. See the [release guide](RELEASING.md) for the
+current GitHub workflow.
 
 **0.7.17 "Said in the Log" — SHIPPED 2026-08-31. Record in
 `docs/milestones/said-in-the-log-0717.md`, milestone prefixes ZQ–ZR.** Two

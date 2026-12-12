@@ -108,7 +108,7 @@ export default function PreferencesDialog({ preferences, onSave, onClose }) {
         {updatesSupported() && <fieldset className="updates-preference"><legend>Updates</legend>
           <label><input id="pref-check-updates" type="checkbox" checked={draft.checkForUpdates!==false} onChange={e=>setDraft(d=>({...d,checkForUpdates:e.target.checked}))}/>
             Check for a new version when ChuckleMagic starts</label>
-          <p>Only the release list on gitgud.io is read; nothing is downloaded until you choose to update. Click the version number on the home screen to check now.</p>
+          <p>ChuckleMagic checks GitHub Releases and downloads an installer only when you ask. Click the version number on the home screen to check now.</p>
         </fieldset>}
         {error && <p className="preferences-error" role="alert">{error}</p>}
       </div>

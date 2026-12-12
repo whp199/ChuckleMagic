@@ -58,16 +58,19 @@ export const formatBytes = (n) => {
   return `${v} B`;
 };
 
-/**
- * Release notes arrive as the release's Markdown. Shown as plain text, with
- * the link syntax reduced to its label — nothing from the network is ever
- * rendered as markup.
- */
+// GitHub's Atom feed supplies HTML. Keep the text and list breaks without
+// inserting remote markup into the document or loading embedded images.
+const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'", '#x27': "'" };
 export const plainNotes = (notes) => String(notes || '')
+  .replace(/\r\n/g, '\n')
+  .replace(/<li\b[^>]*>/gi, '• ')
+  .replace(/<\/(?:p|li|h[1-6])>|<br\s*\/?>/gi, '\n')
+  .replace(/<\/?[A-Za-z][^>]*>/g, '')
+  .replace(/&(amp|lt|gt|quot|apos|nbsp|#39|#x27);/g, (_, name) => entities[name])
+  .replace(/\n{3,}/g, '\n\n')
   .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
   .replace(/^#{1,6}\s+/gm, '')
   .replace(/\*\*([^*]+)\*\*/g, '$1')
-  .replace(/\r\n/g, '\n')
   .trim();
 
 /** For tests: forget the session's startup check. */
