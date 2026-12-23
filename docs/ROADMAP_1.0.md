@@ -1,22 +1,27 @@
 # Road to 1.0
 
 Written 2026-12-22 against 0.100.2 (`f12e8f8`). It replaces the
-cluster-by-cluster coverage plan as the route to 1.0.
+cluster-by-cluster coverage plan as the route to 1.0. Changed on 2026-12-23,
+when the Forge trial failed and the 1.0 promise became smaller.
 
 ## What 1.0 means
 
-1.0 is the version after which a new Magic set needs no new rules code from
-this project. Every line below must be measured, not judged.
+1.0 is the version after which a card either plays correctly or is named
+before the match as one this app cannot play. Every line below must be
+measured, not judged.
+
+The first plan promised more: that a new Magic set would need no new rules
+code here. That depended on the Forge trial (step 2), which failed.
 
 | Promise | Test before 1.0 ships |
 |---|---|
-| New sets work | At least 95 of 100 random cards from the newest set play correctly in played scenarios, with no rules code written here |
+| Support marks are honest | At least 95 of 100 random cards marked as supported play correctly in played scenarios |
+| New sets do no harm | Of 100 random cards from the newest set, at most 5 play wrongly without being named before the match |
 | Games finish | 1,000 automated four-seat Commander games with no crash or stall |
 | Nothing is lost | 200 forced kills during saving leave no damaged deck library or match |
 | Players decide | Every choice the rules give a player goes to that seat, human or model |
 | Bluffing survives | No prompt or log line shows a seat something it could not know |
 | The AI claim is real | A published win rate for model seats against a non-model AI, with the method |
-| Support marks are honest | A card shown as supported has passed a played scenario, not a text check |
 
 ## Where 0.100.2 stands
 
@@ -45,42 +50,38 @@ hard test tried. The home screen reaches a first game in five clicks. All
 
 ## The main decision: whose rules engine
 
-**Recommendation: run [Forge](https://github.com/Card-Forge/forge) underneath
-as the rules engine, if it passes the trial in step 2.**
+**Decision: keep this engine.** The plan was to run
+[Forge](https://github.com/Card-Forge/forge) underneath if it passed the trial
+in step 2. It did not, by marks set before the trial began.
 
-Why the current engine cannot carry the 1.0 promise:
+What the trial showed in Forge's favour, and what we give up:
 
-- The last 13 clusters added about 36 fully handled cards each. 13,033 cards
-  remain, which is about 360 clusters at that pace.
-- About 2,500 new Commander cards came out in 2026. With roughly half handled
-  on arrival, standing still takes about 35 clusters a year.
-- The structural fix is large: triggers, continuous effects, replacement
-  effects and costs all have to become data. Forge already works that way.
+- 136 of 137 hard interactions correct, against 102 here.
+- 96 of 100 random cards that this engine does not handle.
+- Card files for almost every card, and 184 merged changes in December 2026
+  by the 22nd.
 
-What Forge offers:
+What it showed against:
 
-- Card files for all 294 Star Trek cards and for 12,991 of the 13,033 cards
-  this engine does not fully handle. A file existing does not prove the card
-  works.
-- 112 separate player decisions behind one interface, including blocks,
-  mulligans and searches.
-- Active upkeep: 184 merged changes so far in December 2026.
-- A browser client, merged on 2026-12-22, that exchanges messages with the
-  engine over a WebSocket. That is a possible connection point, but brand new.
-- A licence (GPL-3.0) that appears compatible with this project's
-  AGPL-3.0-or-later. This is not legal advice.
+- 5 of 300 saved matches could not be resumed to their end.
+- Late matches took 17 to 59 seconds to resume on a fast desktop.
+- On boards of over 500 permanents, a failed play or a small Undo left the
+  table silent for 28 to 45 seconds.
+- App and engine together peaked at 1,442 MB of the 1,536 MB allowed, with
+  graphics acceleration off. On a laptop with integrated graphics, several
+  hundred MB of graphics memory come on top.
+- Moving the table to it, which is most of the work, would still lie ahead.
 
-What it costs:
+What keeping this engine means:
 
-- `Tabletop.jsx` has 148 engine imports and 177 lines that write game state
-  directly. Moving the table over is most of the work.
-- **Undo, Resume and Sandbox mode need new answers.** Forge's state dump is a
-  developer tool, not a saved game. Step 2 tests Undo and Resume.
-- A bundled Java runtime, a bigger download and more memory.
-- About 115,000 lines of engine code would retire. Its tests and the
-  137-interaction suite stay useful for checking the replacement.
-- Other apps use Forge too, so rules stop being a selling point. The AI
-  opponents, the table and Brew Night have to be.
+- 13,033 cards are not fully handled, and about 2,500 new Commander cards came
+  out in 2026. This project cannot catch up card by card, so it has to say
+  plainly which cards it cannot play.
+- The structural fix is still needed: triggers, continuous effects,
+  replacement effects and costs have to become data.
+- **Forge becomes the answer key.** Playing the same scenario in both engines
+  shows where this one is wrong. The trial's test bench already does Forge's
+  half. It stays a developer tool and does not ship with the app.
 
 ## Steps
 
@@ -113,23 +114,23 @@ connections were tested only against stand-in servers.
 
 ### 2. Forge trial
 
-Built apart from the app, and stopped at the first gate that cannot be met.
-Under way, with no result yet.
+Finished on 2026-12-23. **Result: failed.** It was built apart from the app.
+The last build was checked with 300 new games and the same marks as before.
 
-| Gate | Pass |
-|---|---|
-| Our seats can play | 100 four-seat Commander games from our deck lists, every decision answered by our code, at most 1 stall |
-| Rules are better | At least 130 of the 137 hard interactions correct (102 today) |
-| Cards really work | At least 95 of 100 random cards that this engine does not handle |
-| Models fit | Every decision reaches the seat as a list of legal options, with only what that seat may see |
-| It ships | Starts within 15 seconds and uses under 1.5 GB of memory on a normal laptop |
-| Undo and Resume | A working method shown for each |
+| Gate | Pass | Result |
+|---|---|---|
+| Our seats can play | 100 four-seat Commander games from our deck lists, every decision answered by our code, at most 1 stall | **Failed.** Three games ran past 60 turns in the first set of 100, none in the second and one in the third. No crash, and no 60 seconds without progress |
+| Rules are better | At least 130 of the 137 hard interactions correct (102 today) | Passed: 136 |
+| Cards really work | At least 95 of 100 random cards that this engine does not handle | Passed: 96 |
+| Models fit | Every decision reaches the seat as a list of legal options, with only what that seat may see | Passed. No leak found. Two plays that could not be paid for were offered, marked as unsure |
+| It ships | Starts within 15 seconds and uses under 1.5 GB of memory on a normal laptop | Not shown. It starts in about 2 seconds. Memory stays under the mark only with two app changes that are not released, and it was measured on a desktop with graphics acceleration off |
+| Undo and Resume | A working method shown for each | **Failed.** 5 of 300 saves could not be resumed. In one of those games, a far Undo ended the match |
 
-**If it fails,** keep this engine and accept a smaller promise: 1.0 names the
-cards it cannot play before the match starts. The work is then, in order:
-refuse any trigger that is not fully understood, put every trigger on the
-stack, load cards from checked data files, and rebuild continuous and
-replacement effects as data. Forge's card files become an answer key.
+The cause of the Resume fault is known: a shortcut added in the last build.
+Without it all five saves resumed, but that build was never tested as a whole.
+The long games were slow and not stuck. At the measured rate of 1.3 per 100, a
+set of 100 passes or fails partly by luck. The marks were fixed beforehand, so
+neither point changes the result.
 
 ### 3. One way to ask a player
 
@@ -142,17 +143,23 @@ replacement effects as data. Forge's card files become an answer key.
 - [ ] Keep the poker-face rules as tests that block a release.
 - [ ] Build the seat benchmark, and publish results by model.
 
-### 4. Move the table
+### 4. Make the engine honest
 
+In this order:
+
+- [ ] Compare with Forge: play the same scenarios in both engines, and treat
+      every difference as a suspect.
+- [ ] Refuse any trigger that is not fully understood, and name the card.
+- [ ] Put every trigger on the stack, so that players can respond.
+- [ ] Load cards from checked data files instead of reading their text.
+- [ ] Rebuild continuous and replacement effects as data.
 - [ ] The table draws what the engine reports and sends back choices. It no
       longer changes game state itself.
-- [ ] Bring over matches, then Undo and Resume, then Brew Night's playtest,
-      then Rule 0 and the custom commanders.
-- [ ] Keep both engines selectable until the new one passes every test above,
-      then remove the old one.
 
 ### 5. Ready for daily players
 
+- [ ] Lower the app's memory. Two changes are written and checked but not
+      released. They cut the peak of a four-seat match by 246 to 537 MB.
 - [ ] Signed Windows installer and a macOS build.
 - [ ] One-click OpenRouter sign-in, so nobody has to paste a key.
 - [ ] Store keys in the system keychain.
@@ -172,7 +179,8 @@ replacement effects as data. Forge's card files become an answer key.
 
 Three routine jobs remain, each as automatic as possible:
 
-1. Take Forge's update for each set, run the full test suite, and release.
+1. For each set, measure which cards play correctly, name the ones that do
+   not, and release.
 2. Refresh the model list, which should be downloaded and not built in.
 3. Apply Electron and dependency security updates.
 
