@@ -46,6 +46,19 @@ describe('the split searches', () => {
     expect(done.ai2Library).toHaveLength(3);
     expect(done.logHistory.some(l => /\[Search\] "Final Parting": AI2 puts a card into their hand and "Colossal Dreadmaw" into their graveyard\./.test(l))).toBe(true);
   });
+  it.each(['ai2', 'player'])('Final Parting reveals nothing: no line names the card %s put into its hand', side => {
+    let s = cast(fourSeatState({ [side + 'Library']: library(side) }), 'Final Parting', side);
+    if (side === 'player') { s = resolve(human(s, 'player')); s = answer(s, s.playerLibrary.filter(c => ['Teysa Karlov', 'Colossal Dreadmaw'].includes(c.name)).map(c => c.instanceId)); s = answer(s, [s.playerLibrary.find(c => c.name === 'Teysa Karlov').instanceId]); }
+    else s = resolve(s);
+    expect(names(s[side + 'Hand'])).toEqual(['Teysa Karlov']);
+    expect(s.logHistory.join('\n')).toContain('Colossal Dreadmaw');
+    expect(s.logHistory.join('\n')).not.toContain('Teysa Karlov');
+  });
+  it("Jarad's Orders reveals both, so its lines name the card that reaches the hand", () => {
+    const s = resolve(cast(fourSeatState({ ai2Library: library('ai2') }), "Jarad's Orders", 'ai2'));
+    expect(s.ai2Hand).toHaveLength(1);
+    expect(s.logHistory.join('\n')).toContain(s.ai2Hand[0].name);
+  });
   it('Jarad\'s Orders for the human: search up to two creatures, then choose which reaches the hand', () => {
     let s = human(cast(fourSeatState({ activePlayer: 'player', playerLibrary: library('player') }), "Jarad's Orders", 'player'), 'player');
     s = resolve(s);

@@ -63,5 +63,8 @@ describe('combat damage payoffs (EDHREC cluster 399)', () => {
     const exiled = done[foe + 'Exile'].find(c => c.instanceId === top[0].instanceId);
     expect(exiled?.castPermission).toMatchObject({ by: who });
     expect(exiled.castPermission.expiresAfterTurn).toBeUndefined();
+    // 0.101: face down, as printed, and not named in the public log.
+    expect(exiled.faceDown).toBe(true);
+    expect(done.logHistory.join('\n')).not.toContain('Lightning Bolt');
   });
 });

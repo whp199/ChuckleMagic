@@ -137,6 +137,19 @@ describe('3F — the setup contract: one builder for the Start button and the en
     expect(seatAi.seats).toEqual({ player: { kind: 'ai', personaId: 'chandra' }, ai: { kind: 'ai', personaId: 'jace' } });
   });
 
+  it('two seats: the seat the roll chose rides the payload, and the game starts with it', () => {
+    const sides = { player: RESOLVED.player, ai: RESOLVED.ai };
+    const args = { sides, life: { player: 40, ai: 40 }, opponentId: 'jace', seatAi: false, seatPersonaId: 'chandra' };
+    const { firstSeat, ...rest } = startPayload({ ...args, firstSeat: 'ai' });
+    expect(firstSeat).toBe('ai');
+    expect(rest).toEqual(startPayload(args));
+    const start = (lead) => initializeGame(rest.playerDeck, rest.aiDeck, rest.playerCommander, rest.aiCommander, { startingLife: rest.startingLife, opponentId: 'jace', seats: rest.seats, firstSeat: lead });
+    expect([start('ai').activePlayer, seatsOf(start('ai'))]).toEqual(['ai', ['ai', 'player']]);
+    expect([start('player').activePlayer, seatsOf(start('player'))]).toEqual(['player', ['player', 'ai']]);
+    // Left out — an older caller — the player leads, as it always did.
+    expect(start(undefined).activePlayer).toBe('player');
+  });
+
   it('two seats (regression, applied): the legacy fields seat a two-seat game exactly as today', () => {
     const p = startPayload({ sides: { player: RESOLVED.player, ai: RESOLVED.ai }, life: { player: 40, ai: 35 }, opponentId: 'liliana', seatAi: true, seatPersonaId: 'chandra' });
     const s = initializeGame(p.playerDeck, p.aiDeck, p.playerCommander, p.aiCommander, { startingLife: p.startingLife, opponentId: p.opponentId, seats: p.seats });

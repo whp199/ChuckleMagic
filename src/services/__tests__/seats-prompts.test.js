@@ -230,7 +230,7 @@ describe('3C — the enactor and the judge on a four-seat state', () => {
 
   it('a search spell shows the RESOLVING seat\'s library, and an eliminated seat is dropped', () => {
     const search = compileEnactResolutionPrompt(podState(), { instanceId: 'stack_8', controller: 'ai2', card: cultivate('ai2_s8', 'ai2') });
-    expect(search).toContain('-- RESOLVING PLAYER\'S LIBRARY (Available for search effects) --\n[ID: ai2_lib1] "Forest"');
+    expect(search).toContain('-- RESOLVING PLAYER\'S LIBRARY (for the search; listed by name, NOT in its real order) --\n[ID: ai2_lib1] "Forest"');
     const gone = compileEnactResolutionPrompt(podState({}, { eliminated: ['ai3'] }), item());
     expect(gone).toContain('"controller": "player|ai|ai2"');
     expect(gone).toContain('"side": "player|ai|ai2|all"');

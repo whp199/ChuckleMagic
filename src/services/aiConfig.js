@@ -9,22 +9,20 @@ const SEAT_IDS = ['player', 'ai', 'ai2', 'ai3'];
 const LEGACY_KEYS = ['gemini_api_key', 'ai_provider', 'ai_base_url', 'ai_model', 'ai_api_key'];
 
 export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
-// NOTE: the OpenRouter ids are verified against its live model list. This
-// one is Google's own API namespace and could not be verified without a
-// Google key — the endpoint rejects the key before it validates the model.
-// 0.6.0 (user call, 2026-08-21): default the direct-Gemini path to
-// 3.7-flash too — half 3.6's price, same context; the OpenRouter path had
-// already moved in 0.4.2 and the two defaults had silently drifted.
-// gemini.js now imports THIS constant instead of carrying its own copy.
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.7-flash';
+// 0.101 (2026-12-22): 3.7-flash moved to 3.8-flash. Google's deprecations page
+// says 3.7-flash has left AI Studio and that requests for it are answered by
+// 3.8-flash, so the old name bought nothing. 3.8-flash has a free tier and no
+// shutdown date. A saved model is never overridden by a default change; setup
+// says when a saved one is gone (aiModelList.js).
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 // 0.4.2: 3.7-flash is half 3.6's price (0.375/1.875 per M vs 0.75/3.75),
 // same 1M context, and is what this project now tests against. Verified on
 // the live OpenRouter model list.
 // 0.8.5 (user call, 2026-09-02): the OpenRouter default moves to 3.8-flash
 // (0.75/3.75 per M — 3.6's price again, twice 3.7's — same 1M context;
-// verified on the live OpenRouter model list the day it was set). The
-// direct-Gemini default above stays on 3.7 until asked; a saved `ai_model`
-// is never overridden by a default change.
+// verified on the live OpenRouter model list the day it was set, and again
+// for 0.101, with no end date). A saved `ai_model` is never overridden by a
+// default change.
 export const DEFAULT_OPENROUTER_MODEL = 'google/gemini-3.8-flash';
 
 /**
@@ -122,6 +120,15 @@ export const getAiConfig = (seat = null) => {
   return saved;
 };
 
+/**
+ * 0.101 — no AI is connected for the table itself: `queryAiEnactor` refuses in
+ * this mode, so a card the engine cannot read has nobody to work it out. A
+ * seat may still have its own model; only the table's default is asked here.
+ */
+export const isPracticeTable = () => {
+  try { return getAiConfig()?.provider === 'practice'; } catch { return false; }
+};
+
 export const setAiConfig = (config) => {
   localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
   LEGACY_KEYS.forEach(k => localStorage.removeItem(k));
@@ -146,6 +153,22 @@ export const getSeatAiOverrides = () => {
   } catch { return {}; }
 };
 
+/** A typed server address as it is stored. Throws, in words for the player, when a key could leak through it or it cannot work. */
+export const checkedBaseUrl = (value) => {
+  const address = String(value ?? '').trim().replace(/\/+$/, '');
+  let url;
+  try { url = new URL(address); } catch { throw new Error('Enter a valid base URL, including http:// or https://.'); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('Use an HTTP or HTTPS base URL. Put credentials in the API key field.');
+  }
+  return address;
+};
+
+/** The server an address points at, or null while it is not one. A key is for one server. */
+export const serverOf = (address) => {
+  try { const url = new URL(String(address ?? '').trim()); return url.host ? url.origin : null; } catch { return null; }
+};
+
 export const normalizeSeatAiOverride = (override) => {
   if (!override || override.mode === 'default') return null;
   if (override.mode === 'practice') return { mode: 'practice' };
@@ -161,12 +184,7 @@ export const normalizeSeatAiOverride = (override) => {
   if (!config.model) throw new Error('Enter a model ID.');
   if (provider !== 'custom' && !config.apiKey) throw new Error('Enter an API key.');
   if (provider !== 'gemini') {
-    config.baseUrl = provider === 'openrouter' ? OPENROUTER_BASE_URL : String(baseUrl).trim().replace(/\/+$/, '');
-    let url;
-    try { url = new URL(config.baseUrl); } catch { throw new Error('Enter a valid base URL, including http:// or https://.'); }
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-      throw new Error('Use an HTTP or HTTPS base URL. Put credentials in the API key field.');
-    }
+    config.baseUrl = provider === 'openrouter' ? OPENROUTER_BASE_URL : checkedBaseUrl(baseUrl);
   }
   return { mode: 'connection', config };
 };

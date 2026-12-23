@@ -95,7 +95,9 @@ const settleAll = (state, item, p, ctx) => {
   const chosen = new Set(p.chosenIds || []);
   const muts = [{ type: 'LIBRARY_SEARCHED', controller: seat }];
   const dest = c => (atom.chooser && chosen.has(c.instanceId) ? atom.chosenTo : atom.restTo);
-  found.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: dest(c), controller: seat, ...(dest(c) === 'battlefield' && atom.chosenTapped ? { tapped: true } : {}) }));
+  // The table reads the name of a card put into a hand only when the text reveals it.
+  found.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: dest(c), controller: seat, ...(dest(c) === 'battlefield' && atom.chosenTapped ? { tapped: true } : {}),
+    ...(dest(c) === 'hand' && !atom.reveal ? { unrevealed: true } : {}) }));
   // Oriq Loremage's rider, read off the card it found.
   if (atom.foundRider && found.some(c => atom.foundRider.types.some(t => new RegExp(`\\b${t}\\b`, 'i').test(c.typeLine || '')))) {
     const home = (state[zoneKey(seat, 'Battlefield')] || []).find(c => c.instanceId === source.instanceId && (c.enteredAt ?? null) === (source.enteredAt ?? null));

@@ -145,6 +145,7 @@ export const HANGOUT_FAILURE = Object.freeze({
   AUTH: 'auth',
   NOT_FOUND: 'notFound',
   SERVER: 'server',
+  REJECTED: 'rejected',
   UNKNOWN: 'unknown'
 });
 
@@ -1207,7 +1208,12 @@ const FAILURE_OF = Object.freeze({
   [AI_FAILURE.UNREACHABLE]: HANGOUT_FAILURE.UNREACHABLE,
   [AI_FAILURE.AUTH]: HANGOUT_FAILURE.AUTH,
   [AI_FAILURE.NOT_FOUND]: HANGOUT_FAILURE.NOT_FOUND,
-  [AI_FAILURE.SERVER]: HANGOUT_FAILURE.SERVER
+  [AI_FAILURE.SERVER]: HANGOUT_FAILURE.SERVER,
+  // 0.101 — the provider answered and said no: to the settings, the bill or
+  // the length. It is not a problem on its side, which is what this said.
+  [AI_FAILURE.REJECTED]: HANGOUT_FAILURE.REJECTED,
+  [AI_FAILURE.CREDIT]: HANGOUT_FAILURE.REJECTED,
+  [AI_FAILURE.TOO_LONG]: HANGOUT_FAILURE.REJECTED
 });
 
 const failed = (kind) => Object.assign(new Error(`A guest's turn failed (${kind}).`), { hangoutFailure: kind });
@@ -1257,6 +1263,8 @@ export const describeHangoutFailure = (kind, { name } = {}) => {
       return { title: 'The AI provider does not have that model.', detail: `${scripted} AI setup is behind the provider button at the top of the room.` };
     case HANGOUT_FAILURE.SERVER:
       return { title: 'The AI provider had a problem on its side.', detail: scripted };
+    case HANGOUT_FAILURE.REJECTED:
+      return { title: 'The AI provider refused the request.', detail: `${scripted} Test the connection in AI setup, behind the provider button at the top of the room.` };
     default:
       return { title: `${who}'s model did not answer.`, detail: scripted };
   }

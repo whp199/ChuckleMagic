@@ -57,7 +57,7 @@ const settle = (state, data, answer, ctx) => {
   }
   const pay = canPay(state, data.controller) && answer === 0;
   const next = applyMutations(state, pay ? [{ type: 'CHANGE_LIFE', target: data.controller, amount: -4 }] :
-    [{ type: 'MOVE_CARD', cardId: data.ids[0], to: 'library', position: 'top' }], data.controller, deferred(ctx));
+    [{ type: 'MOVE_CARD', cardId: data.ids[0], to: 'library', position: 'top', unrevealed: true }], data.controller, deferred(ctx));
   return walk(next, { ...data, ids: data.ids.slice(1) }, ctx);
 };
 registerResumer('drawAndReturn', (req, ctx) => ({ decide: () => null,

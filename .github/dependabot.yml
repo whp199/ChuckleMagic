@@ -1,0 +1,27 @@
+# Weekly dependency updates. Electron ships inside the app, so its security
+# fixes get a pull request of their own. Build and test tools arrive together.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      tools:
+        dependency-type: development
+        exclude-patterns:
+          - electron
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # Major Electron versions need a packaged smoke test first. Security
+      # updates are not affected by this rule.
+      - dependency-name: electron
+        update-types:
+          - version-update:semver-major
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

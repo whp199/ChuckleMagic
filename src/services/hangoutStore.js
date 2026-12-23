@@ -11,7 +11,6 @@
 // Same two backends as the Deck Box (`deckLibrary.js`): the Electron bridge
 // writes one JSON file under the app's own data folder (the renderer has no
 // filesystem access), and a plain browser falls back to one localStorage key.
-// Same posture, too: a corrupt file reads as empty, never as a crash.
 //
 // Four things are different, and each for a reason:
 //
@@ -24,9 +23,10 @@
 //     another module's data: the save reports `{ ok: false, error }`, the
 //     room that was there before is still there, and no other key is read,
 //     written or removed.
-//   * A READ THAT FAILED IS NOT AN EMPTY FILE. When the bridge cannot read
-//     the file — as against finding none, or finding nonsense — a save does
-//     not go ahead and write over rooms it never saw.
+//   * A READ THAT FAILED IS NOT AN EMPTY FILE. When the file cannot be read,
+//     or holds nonsense — as against there being none — a save does not go
+//     ahead and write over rooms it never saw. (The Deck Box and the persona
+//     library keep the same rule since 0.101.0; `savedData.js` reads all three.)
 //   * WHAT IS WRITTEN IS `serializeRoom`'s ANSWER, and only that: the room
 //     read field by field. Other rooms already in the file are carried over
 //     as they were written, unread, so a room whose guests the roster has not
@@ -39,6 +39,7 @@
 // Never put the AI API key or anything from `aiConfig` in this payload.
 
 import { normalizeRoom, serializeRoom } from './hangoutRoom';
+import { readSaved } from './savedData';
 
 const STORAGE_KEY = 'chucklemagic_hangout_v1';
 
@@ -69,39 +70,21 @@ const isQuota = (err) => err?.name === 'QuotaExceededError' || err?.name === 'NS
 const newestFirst = (a, b) => String(b?.updatedAt || '').localeCompare(String(a?.updatedAt || ''))
   || String(b?.createdAt || '').localeCompare(String(a?.createdAt || ''));
 
-// What is on file, as written: `{ ok, rooms }`. No file, an empty file and a
-// file of nonsense are all "no rooms". Only a backend that could not be read
-// at all is `ok: false` — that is the one case in which nobody knows what is
-// there.
+// What is on file, as written: `{ ok, rooms }`. No file is "no rooms"; one that
+// could not be read, or is not a list of rooms, is `ok: false` — nobody knows
+// what is, or was, there.
 const readRaw = async () => {
   const native = nativeBridge();
-  let text;
-  if (native) {
-    let answer;
-    try {
-      answer = await native.readHangout();
-    } catch (err) {
-      return { ok: false, rooms: [], error: messageOf(err, 'Could not read the saved rooms.') };
-    }
-    if (!answer?.ok) return { ok: false, rooms: [], error: answer?.error || 'Could not read the saved rooms.' };
-    text = answer.contents;
-  } else {
-    try {
-      text = localStorage.getItem(STORAGE_KEY);
-    } catch (err) {
-      return { ok: false, rooms: [], error: messageOf(err, 'This browser\'s storage is not available.') };
-    }
-  }
-  if (!text) return { ok: true, rooms: [] };
-  try {
-    const parsed = JSON.parse(text);
-    // A room on file is at least an object with an id; anything else in the
-    // list is not one, and is not carried forward.
-    const rooms = Array.isArray(parsed?.rooms) ? parsed.rooms.filter(room => isObject(room) && typeof room.id === 'string' && room.id) : [];
-    return { ok: true, rooms };
-  } catch {
-    return { ok: true, rooms: [] }; // a corrupt file is the same as an empty one, not a crash
-  }
+  const read = await readSaved({
+    id: 'rooms',
+    key: STORAGE_KEY,
+    ask: native ? () => native.readHangout() : null,
+    holds: (data) => Array.isArray(data?.rooms)
+  });
+  if (!read.ok) return { ok: false, rooms: [], error: read.error };
+  // A room on file is at least an object with an id; anything else in the
+  // list is not one, and is not carried forward.
+  return { ok: true, rooms: (read.data?.rooms || []).filter(room => isObject(room) && typeof room.id === 'string' && room.id) };
 };
 
 const envelope = (rooms) => JSON.stringify({ app: 'ChuckleMagic', version: currentVersion(), rooms });
@@ -151,8 +134,8 @@ const inTurn = (job, failure) => {
  * The saved rooms, newest first, each read through `normalizeRoom` — so a
  * room whose guests the roster no longer knows (`isKnownGuest(id)`) comes
  * back without them, or not at all when none is left. `{ ok, rooms }`; a
- * missing or corrupt file is `ok` with no rooms, and only a backend that
- * could not be read is `ok: false` (with `error`).
+ * missing file is `ok` with no rooms, and one that could not be read, or
+ * holds nonsense, is `ok: false` (with `error`).
  */
 export const listRooms = async ({ isKnownGuest } = {}) => {
   const read = await readRaw();
@@ -180,12 +163,11 @@ export const saveRoom = (room) => inTurn(async () => {
 
   const bridged = Boolean(nativeBridge());
   const limit = bridged ? HANGOUT_STORE_LIMITS.bridge : HANGOUT_STORE_LIMITS.browser;
-  let others = [];
-  if (limit > 1) {
-    const read = await readRaw();
-    if (!read.ok) return { ok: false, error: read.error };
-    others = read.rooms.filter(other => other.id !== saved.id).sort(newestFirst);
-  }
+  // Read even where only this room is kept: what is there may be unreadable,
+  // and then it is not this save's to replace.
+  const read = await readRaw();
+  if (!read.ok) return { ok: false, error: read.error };
+  const others = read.rooms.filter(other => other.id !== saved.id).sort(newestFirst);
   // The room in hand is always written. The older ones give way first, one
   // at a time, when the file would be more than the bridge will take. The
   // browser has no such number to check against: its quota says no for itself.

@@ -387,10 +387,17 @@ describe('3A — the pod mulligan (CR 103.5, §0.4 R11)', () => {
     // the human's old check: `updated.aiMulliganState === 'kept'` once the player kept
     expect(mulliganComplete({ ...s, playerMulliganState: 'kept' })).toBe(false);
   });
-  it('the first mulligan is free at every table size today (a two-player fix must gate on N=2 — rule 11)', () => {
-    for (const s of [twoSeats(), fourSeats()]) {
-      expect([0, 1, 2, 3].map(n => mulliganBottomCount(s, n))).toEqual([0, 0, 1, 2]);
-    }
+  it('the first mulligan is free in a multiplayer game and costs a card in a two-player one (CR 103.5c)', () => {
+    expect([0, 1, 2, 3].map(n => mulliganBottomCount(fourSeats(), n))).toEqual([0, 0, 1, 2]);
+    expect([0, 1, 2, 3].map(n => mulliganBottomCount(twoSeats({ twoPlayerOpening: true }), n))).toEqual([0, 1, 2, 3]);
+    // A two-seat state that is not a match this version dealt keeps its rule,
+    // and so does a pod with two players left.
+    expect([0, 1, 2, 3].map(n => mulliganBottomCount(twoSeats(), n))).toEqual([0, 0, 1, 2]);
+    expect(mulliganBottomCount(eliminated(eliminated(fourSeats(), 'ai2'), 'ai3'), 2)).toBe(1);
+  });
+  it('never asks for more cards than the seven there are, so a hand can always be confirmed', () => {
+    expect([7, 8, 9, 12].map(n => mulliganBottomCount(fourSeats(), n))).toEqual([6, 7, 7, 7]);
+    expect([7, 8, 12].map(n => mulliganBottomCount(twoSeats({ twoPlayerOpening: true }), n))).toEqual([7, 7, 7]);
   });
 });
 

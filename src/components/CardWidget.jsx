@@ -109,7 +109,7 @@ export default function CardWidget({
   const buildMenu = () => {
     const ctx = menuContext ? menuContext() : null;
     const model = cardMenuModel(ctx?.state || null, {
-      card, zone, seat, sandbox: !!ctx?.sandbox, ghostZone, landPlayOnly, canPlayLand,
+      card, zone, seat, sandbox: !!ctx?.sandbox, byHand: !!ctx?.byHand, ghostZone, landPlayOnly, canPlayLand,
       armedBlockerId: ctx?.armedBlockerId || null, flipped, nameOf: ctx?.nameOf
     });
     const sections = model.sections

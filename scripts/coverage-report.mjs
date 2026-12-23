@@ -245,8 +245,9 @@ const probeTargetIdsFor = (ability, engine) => {
 // reason PROBE_STATE holds turn trackers — the question is "would this emit
 // once the GAME hands it what it needs".
 // EDHREC — "any type that a land you control could produce" (Reflecting
-// Pool) reads the controller's OTHER lands: the probe hands it one Forest, as
-// probeStateFor hands an effect its board.
+// Pool) reads the lands in play: the probe hands it one Forest, as
+// probeStateFor hands an effect its board, and to a card that says "could
+// produce" a Gate and an opponent's Island too (Gond Gate, Exotic Orchard).
 const manaProbeSource = card => {
   const text=String(card.rulesText||''),counter=text.match(/for each ([\w+/-]+) counter on (?:this|it)\b/i);
   return {...card,...(/of the chosen colou?r/i.test(text)?{chosenColor:card.chosenColor||'green'}:{}),
@@ -271,8 +272,10 @@ const manaProbeCtx = (text,source) => ({battlefield:[
   ...(/\bactivate only if you control\b/i.test(`${source?.rulesText||''}\n${text||''}`)?RESTRICTION_BOARD:[]),
   {instanceId:'probe_mana_forest',name:'Forest',typeLine:'Basic Land — Forest',rulesText:'({T}: Add {G}.)'},
   {instanceId:'probe_mana_swamp',name:'Swamp',typeLine:'Basic Land — Swamp',rulesText:'({T}: Add {B}.)'},
-  {instanceId:'probe_mana_elf',name:'Elvish Mystic',typeLine:'Creature — Elf Druid',rulesText:'{T}: Add {G}.',manaCost:'{G}',colors:['G']}
-]});
+  {instanceId:'probe_mana_elf',name:'Elvish Mystic',typeLine:'Creature — Elf Druid',rulesText:'{T}: Add {G}.',manaCost:'{G}',colors:['G']},
+  ...(/\bcould produce\b/i.test(text||'')?[{instanceId:'probe_mana_gate',name:'Probe Gate',typeLine:'Land — Gate',rulesText:'{T}: Add {W}.'}]:[])
+],...(/\bcould produce\b/i.test(text||'')?{opponentBattlefields:[[
+  {instanceId:'probe_mana_foe_island',name:'Island',typeLine:'Basic Land — Island',rulesText:'({T}: Add {U}.)'}]]}:{})});
 
 // EDHREC cluster 161 — and a chosen type, as the mana probe wears one: "for
 // each token you control of the chosen type" (Renewed Solidarity) reads the

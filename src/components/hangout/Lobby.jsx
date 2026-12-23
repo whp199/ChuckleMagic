@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Fence, Handshake, Pencil, Shuffle, Sparkles, Trash2, UserPlus, X } from 'lucide-react';
 import OpponentPortrait from '../OpponentPortrait';
 import PersonaEditor from '../PersonaEditor';
+import SavedDataNotice from '../SavedDataNotice';
 import { toast } from '../Toast';
 import { listDecks } from '../../services/deckLibrary';
 import { deleteRoom, listRooms } from '../../services/hangoutStore';
@@ -9,6 +10,7 @@ import { roomSummary } from '../../services/hangoutRoom';
 import { tasteLine, tasteOf } from '../../services/hangoutTaste';
 import { allOpponents, getOpponent } from '../../services/opponents';
 import { deletePersona, loadPersonaLibrary, savePersona } from '../../services/personas';
+import { storageAdvice } from '../../services/savedData';
 import GuestDot from './GuestDot';
 import {
   LAST_GUESTS_KEY, MAX_GUESTS, couchLine, deckChoices, doorsFor, guestsToStore, knownGuests, listCardCount, listRuleZeroHint, mintRoom, parseGuests,
@@ -109,6 +111,7 @@ export function ListDialog({ onClose, onBring }) {
   const dialog = useRef(null);
   const [text, setText] = useState('');
   const [decks, setDecks] = useState([]);
+  const [shelfProblem, setShelfProblem] = useState('');
   const [rule0, setRule0] = useState(false);
   const cards = listCardCount(text);
   const hint = listRuleZeroHint(text, rule0);
@@ -123,7 +126,8 @@ export function ListDialog({ onClose, onBring }) {
   }, []);
   useEffect(() => {
     let live = true;
-    listDecks().then(found => { if (live) setDecks(deckChoices(found)); }).catch(() => {});
+    listDecks().then(found => { if (live) setDecks(deckChoices(found)); })
+      .catch(err => { if (live) setShelfProblem(`Your Deck Box could not be read. ${storageAdvice(err.message)}`); });
     return () => { live = false; };
   }, []);
 
@@ -147,6 +151,7 @@ export function ListDialog({ onClose, onBring }) {
           One card a line — “1 Sol Ring” or just the name. A card the list marks as its commander (*CMDR*, or under a Commander heading) leads it; otherwise the first card that can lead does.
           Anything the room cannot seat waits in Maybe with the reason, and names it cannot find are listed for you.
         </p>
+        {shelfProblem ? <p className="cm-brew-quiet" role="alert">{shelfProblem}</p> : null}
         {decks.length > 0 ? (
           <label className="cm-brew-listdlg__shelf">
             <span className="cm-brew-quiet">From your Deck Box</span>
@@ -215,10 +220,15 @@ export default function Lobby({ onEnter, shelved = 0 }) {
     // The library first: a saved room's guests, and a remembered couch, may
     // be personas of the player's own, and an id the roster does not know
     // yet would answer as somebody else.
-    loadPersonaLibrary().catch(() => {}).then(() => {
+    loadPersonaLibrary().then(() => true, () => false).then(async libraryRead => {
       if (!live) return null;
       setRoster(allOpponents());
-      return listRooms({ isKnownGuest });
+      if (libraryRead) return listRooms({ isKnownGuest });
+      // The library could not be read (0.101.0), which is not the same as
+      // these guests being gone. A room opened without them would be saved
+      // without them, so the ones they are in wait until it can be.
+      const all = await listRooms();
+      return { ...all, rooms: all.rooms.filter(room => room.guests.every(isKnownGuest)) };
     }).then(found => {
       if (!live || !found) return;
       setSaved({ list: found.rooms.slice(0, 3).map(room => ({ room, summary: roomSummary(room) })), at: Date.now() });
@@ -273,7 +283,7 @@ export default function Lobby({ onEnter, shelved = 0 }) {
     setForgetting(null);
     const done = await deleteRoom(id);
     if (!done.ok) {
-      toast(done.error || 'Could not forget that room.', 'warn');
+      toast(`That room was not forgotten. ${storageAdvice(done.error)}`, 'warn');
       return;
     }
     setSaved(now => (now ? { ...now, list: now.list.filter(one => one.room.id !== id) } : now));
@@ -304,6 +314,8 @@ export default function Lobby({ onEnter, shelved = 0 }) {
             deck together under whatever rules you fancy — from <strong>any card in the game</strong>, not just what you open.
           </p>
         </header>
+
+        <SavedDataNotice only={['rooms', 'personas']} />
 
         <div className="cm-brew-lobby__roster" role="group" aria-label="The roster — invite one to three guests">
           {roster.map((persona, index) => {

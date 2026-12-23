@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Cpu, X } from 'lucide-react';
-import { aiModelLabel, normalizeSeatAiOverride, resolveSeatAiConfig, OPENROUTER_BASE_URL, DEFAULT_GEMINI_MODEL, DEFAULT_OPENROUTER_MODEL } from '../services/aiConfig';
+import { aiModelLabel, normalizeSeatAiOverride, resolveSeatAiConfig, serverOf, OPENROUTER_BASE_URL, DEFAULT_GEMINI_MODEL, DEFAULT_OPENROUTER_MODEL } from '../services/aiConfig';
 import { discoverAiModels, testAiConnection } from '../services/aiConnection';
+import { modelNotice } from '../services/aiModelList';
 import './SeatAiModel.css';
 
 const SEAT_LABELS = { player: 'YOUR SEAT', ai: 'OPPONENT 1', ai2: 'OPPONENT 2', ai3: 'OPPONENT 3' };
@@ -23,6 +24,8 @@ export default function SeatAiModelDialog({ seat, name, defaults, override, onSa
   const [connection, setConnection] = useState(() => override?.config || (defaults?.provider && defaults.provider !== 'practice' ? { ...defaults } : {
     provider: 'custom', baseUrl: 'http://localhost:11434/v1', apiKey: '', model: ''
   }));
+  // The server the key was typed for or has been sent to. A key goes to no other.
+  const keyServerRef = useRef(serverOf(connection.baseUrl));
   const [models, setModels] = useState([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -44,15 +47,30 @@ export default function SeatAiModelDialog({ seat, name, defaults, override, onSa
     callback();
   };
   const field = (key, value) => changed(() => setConnection(prev => ({ ...prev, [key]: value })));
-  const chooseProvider = provider => changed(() => setConnection({
-    provider, apiKey: '',
-    baseUrl: provider === 'openrouter' ? OPENROUTER_BASE_URL : provider === 'custom' ? 'http://localhost:11434/v1' : '',
-    model: provider === 'gemini' ? DEFAULT_GEMINI_MODEL : provider === 'openrouter' ? DEFAULT_OPENROUTER_MODEL : ''
-  }));
+  const changeAddress = baseUrl => changed(() => {
+    const otherServer = keyServerRef.current && serverOf(baseUrl) !== keyServerRef.current;
+    if (otherServer) keyServerRef.current = null;
+    setConnection(prev => ({ ...prev, baseUrl, ...(otherServer ? { apiKey: '' } : {}) }));
+  });
+  const changeKey = apiKey => {
+    keyServerRef.current = apiKey ? serverOf(connection.baseUrl) : null;
+    field('apiKey', apiKey);
+  };
+  const chooseProvider = provider => changed(() => {
+    keyServerRef.current = null;
+    setConnection({
+      provider, apiKey: '',
+      baseUrl: provider === 'openrouter' ? OPENROUTER_BASE_URL : provider === 'custom' ? 'http://localhost:11434/v1' : '',
+      model: provider === 'gemini' ? DEFAULT_GEMINI_MODEL : provider === 'openrouter' ? DEFAULT_OPENROUTER_MODEL : ''
+    });
+  });
   const request = async kind => {
     const controller = new AbortController();
     requestRef.current?.abort(); requestRef.current = controller;
-    const timeout = setTimeout(() => controller.abort(new Error('The connection timed out. Check that the server is running.')), 60_000);
+    // Only the list needs a limit here. The test keeps the game's own, which
+    // gives a local model three minutes: at 60 seconds a slow one failed the
+    // test and then played.
+    const timeout = kind === 'models' ? setTimeout(() => controller.abort(new Error('The connection timed out. Check that the server is running.')), 60_000) : null;
     setBusy(true); setStatus(''); setError('');
     try {
       // Discovery works before a model has been selected.
@@ -61,11 +79,13 @@ export default function SeatAiModelDialog({ seat, name, defaults, override, onSa
         : draft();
       const config = resolveSeatAiConfig(defaults, selection);
       if (!config || config.provider === 'practice') throw new Error('Choose a connected provider first.');
+      if (mode === 'connection' && config.apiKey) keyServerRef.current = serverOf(config.baseUrl);
       if (kind === 'models') {
         const list = await discoverAiModels(config, controller.signal);
         if (controller.signal.aborted) return;
         setModels(list);
-        setStatus(list.length ? `${list.length} models available. Type or choose a model ID below.` : 'No models listed. You can enter a model ID manually.');
+        const notice = modelNotice({ provider: config.provider, model: (mode === 'connection' ? connection.model : model).trim(), models: list.map(id => ({ id, expires: null })) });
+        setStatus(`${list.length ? `${list.length} models available. Type or choose a model ID below.` : 'No models listed. You can enter a model ID manually.'}${list.length && notice ? ` ${notice.text}` : ''}`);
       } else {
         const message = await testAiConnection(config, controller.signal);
         if (!controller.signal.aborted) setStatus(message);
@@ -104,14 +124,14 @@ export default function SeatAiModelDialog({ seat, name, defaults, override, onSa
             <option value="custom">Local / OpenAI-compatible</option><option value="openrouter">OpenRouter</option><option value="gemini">Google Gemini</option>
           </select></label>
           {connection.provider === 'custom' && <>
-            <label>Base URL<input type="url" required value={connection.baseUrl} onChange={e => field('baseUrl', e.target.value)} placeholder="http://localhost:11434/v1" /></label>
+            <label>Base URL<input type="url" required value={connection.baseUrl} onChange={e => changeAddress(e.target.value)} placeholder="http://localhost:11434/v1" /></label>
             <div className="seat-ai-actions">
-              <button type="button" className="btn-secondary" onClick={() => field('baseUrl', 'http://localhost:11434/v1')}>Ollama</button>
-              <button type="button" className="btn-secondary" onClick={() => field('baseUrl', 'http://localhost:1234/v1')}>LM Studio</button>
+              <button type="button" className="btn-secondary" onClick={() => changeAddress('http://localhost:11434/v1')}>Ollama</button>
+              <button type="button" className="btn-secondary" onClick={() => changeAddress('http://localhost:1234/v1')}>LM Studio</button>
             </div>
           </>}
           <label>API key {connection.provider === 'custom' && '(optional for local servers)'}
-            <span className="seat-ai-key"><input autoComplete="off" type={showKey ? 'text' : 'password'} value={connection.apiKey || ''} onChange={e => field('apiKey', e.target.value)} required={connection.provider !== 'custom'} />
+            <span className="seat-ai-key"><input autoComplete="off" type={showKey ? 'text' : 'password'} value={connection.apiKey || ''} onChange={e => changeKey(e.target.value)} required={connection.provider !== 'custom'} />
               <button type="button" className="btn-secondary" onClick={() => setShowKey(v => !v)}>{showKey ? 'Hide' : 'Show'}</button></span>
           </label>
         </>}

@@ -749,7 +749,10 @@ describe('2A — initializeGameFromSeats: a game seated from a pod', () => {
       const before = withPrefixIds(legacyInitializeGame(...args));
       // EDHREC cluster 144 — the one key the seated path adds: each seat's
       // opening life ("your starting life total"), checked on its own below.
-      const { startingLife, ...after } = withPrefixIds(initializeGame(...args));
+      // 0.101.0 — and the two-player game's opening rules, which the old
+      // setup did not have (engine/twoPlayerOpening.js).
+      const { startingLife, twoPlayerOpening, ...after } = withPrefixIds(initializeGame(...args));
+      expect(twoPlayerOpening).toBe(true);
       return { before, after, startingLife };
     };
 

@@ -550,7 +550,7 @@ describe("This creature can't attack or block alone (EDHREC cluster 535)", () =>
     expect([names(together.declared).sort(), together.refused]).toEqual([['Loyal Pegasus', 'Mogg Flunkies'], []]);
   });
 
-  it.each(ENGINE)('%s at 5 life will not chump with Mogg Flunkies alone; it blocks with the Bears beside it, or with both when two creatures attack', who => {
+  it.each(ENGINE)('%s at 5 life will not chump with Mogg Flunkies alone; with the Bears beside it both block, one attacker or two', who => {
     const [foe] = foesOf(who);
     const flunkies = card('Mogg Flunkies', who), bears = card('Grizzly Bears', who), wurm = card('Craw Wurm', foe), giant = card('Hill Giant', foe);
     const lone = blockStep(foe, who, [wurm], { [who + 'Battlefield']: [flunkies], [who + 'Life']: 5 });
@@ -559,7 +559,8 @@ describe("This creature can't attack or block alone (EDHREC cluster 535)", () =>
     const beside = blockStep(foe, who, [wurm], { [who + 'Battlefield']: [flunkies, bears], [who + 'Life']: 5 });
     const w = live(beside, wurm.instanceId);
     expect([blockPlanProblem(beside, who, [pair(flunkies, w), pair(bears, w)]), blockPlanProblem(beside, who, [pair(bears, w)])]).toEqual([null, null]);
-    expect(blocksOf(beside, who)).toEqual([['Grizzly Bears', 'Craw Wurm']]);
+    // 0.101 — together they kill the Wurm, where the Bears alone only died to it.
+    expect(blocksOf(beside, who).sort()).toEqual([['Grizzly Bears', 'Craw Wurm'], ['Mogg Flunkies', 'Craw Wurm']]);
     const two = blockStep(foe, who, [wurm, giant], { [who + 'Battlefield']: [flunkies, bears], [who + 'Life']: 5 });
     expect(blocksOf(two, who).map(b => b[0]).sort()).toEqual(['Grizzly Bears', 'Mogg Flunkies']);
     // Another defending player's blocker, already declared, is company (CR 506.5).

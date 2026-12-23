@@ -86,6 +86,7 @@ import {
 import { buildSearchQuery, identityClause, roleOf, sanitizeQueryText } from './cardQuery';
 import { resolveDecklist } from './deckImport';
 import { rememberDeck } from './deckLibrary';
+import { storageAdvice } from './savedData';
 import { declaredCommanders, parseDecklistLine } from './decklist';
 import {
   DEEP_CUT_RANK, autoFill, balanceBasics, deckBlurb, deckLegality, deckNameOf, deckStats, deckText, handoffKeys, skeletonFor
@@ -638,7 +639,7 @@ export const createHangoutController = ({
 
   // The failures that are about the connection as it is set up, not about
   // one guest's turn: every guest would fail the same way.
-  const TABLE_WIDE = new Set([HANGOUT_FAILURE.UNCONFIGURED, HANGOUT_FAILURE.AUTH, HANGOUT_FAILURE.NOT_FOUND]);
+  const TABLE_WIDE = new Set([HANGOUT_FAILURE.UNCONFIGURED, HANGOUT_FAILURE.AUTH, HANGOUT_FAILURE.NOT_FOUND, HANGOUT_FAILURE.REJECTED]);
 
   // Whether a guest's turn will be the scripted partner's: Practice Mode, no
   // provider at all, a table that has gone scripted, or a guest whose model
@@ -1845,7 +1846,9 @@ export const createHangoutController = ({
         })
         : null;
     } catch { /* answered below */ }
-    if (!entry || typeof entry.id !== 'string' || !entry.id) return { ok: false, error: SAID.notKept };
+    if (!entry || typeof entry.id !== 'string' || !entry.id) {
+      return { ok: false, error: entry?.error ? `${SAID.notKept} ${storageAdvice(entry.error)}` : SAID.notKept };
+    }
     send(act.deckSaved({ deckId: entry.id, ...stamp() }));
     await persist();
     return { ok: true, deckId: entry.id, text };

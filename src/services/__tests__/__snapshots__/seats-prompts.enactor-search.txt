@@ -55,13 +55,15 @@ Player Life: 31 HP
    Rules: Equipped creature gets +2/+0. Equip {1}
 
 -- AI HAND --
-[ID: ai_h1] "Grizzly Bears" - Cost: {1}{G} | Type: Creature — Bear | P/T: 2/2
-[ID: ai_h2] "Counterspell" - Cost: {U}{U} | Type: Instant
-   Rules: Counter target spell.
+2 cards, hidden
 
 -- PLAYER HAND --
-[ID: player_h1] "Lightning Bolt" - Cost: {R} | Type: Instant
-   Rules: Lightning Bolt deals 3 damage to any target.
+1 card, hidden
+
+-- LIBRARIES --
+AI Library: 1 card
+Player Library: 3 cards
+A hidden card is counted, not listed. To move one you were not shown, give its PLACE as the cardId: "playerLibrary#1" is the top card of that library ("#2" the next), "playerHand#random" a card at random from that hand, "playerHand#all" every card in it.
 
 -- GRAVEYARDS (use these IDs for MOVE_CARD; a card you cannot see the ID of cannot be moved) --
 AI Graveyard: [ID: ai_g1] "Murder"
@@ -76,13 +78,14 @@ Turn 4: AI
 AI plays "Island".
 PLAYER casts "Cultivate".
 
--- RESOLVING PLAYER'S LIBRARY (Available for search effects) --
-[ID: player_lib1] "Island" - Cost: 0 | Type: Basic Land — Island
-   Rules: ({T}: Add {U}.)
+-- RESOLVING PLAYER'S LIBRARY (for the search; listed by name, NOT in its real order) --
 [ID: player_lib2] "Forest" - Cost: 0 | Type: Basic Land — Forest
    Rules: ({T}: Add {G}.)
 [ID: player_lib3] "Grizzly Bears" - Cost: {1}{G} | Type: Creature — Bear | P/T: 2/2
+[ID: player_lib1] "Island" - Cost: 0 | Type: Basic Land — Island
+   Rules: ({T}: Add {U}.)
 
+SECRET: you are shown cards the other players cannot see. Do not name or describe them in "dialogue" or in a LOG_MESSAGE unless the card's own text reveals them to everyone. The game logs a hidden card's move by itself.
 
 =========================
 INSTRUCTIONS FOR RESOLUTION
@@ -95,7 +98,7 @@ INSTRUCTIONS FOR RESOLUTION
    - For a Permanent (Creature, Land, Artifact, Enchantment): It must move from 'stack' to the controller's battlefield ('battlefield').
    - You MUST include a "MOVE_CARD" mutation for the resolving card itself (ID: "player_s1") as the final step of its resolution!
 5. If the card instructs a player to search their library for a card:
-   - Examine the "RESOLVING PLAYER'S LIBRARY" section of the game state.
+   - Examine the LIBRARY section listed for that search in the game state above.
    - Select the matching card(s) (by verifying types/names, e.g., a basic land) and locate their unique card IDs.
    - Generate "MOVE_CARD" mutations moving the chosen card(s) from "library" to "battlefield" (setting tapped: true if it enters tapped) or "hand" as specified by the rules.
    - You MUST also generate a "SHUFFLE_LIBRARY" mutation for the searching player immediately following the search.
@@ -109,7 +112,7 @@ SUPPORTED MUTATION ACTIONS:
   *Note: omit "duration" for indefinite control. The card's OWNER never changes — it still returns to its owner's graveyard/hand when it leaves the battlefield.*
 - DISCARD: A player discards cards from hand.
   Schema: {"type": "DISCARD", "controller": "player|ai", "amount": 2}
-  *Note: do NOT name which cards. The discarding player chooses — the AI picks heuristically, the human is prompted.*
+  *Note: do NOT name which cards. The discarding player chooses — the AI picks heuristically, the human is prompted. To discard a whole hand, use its number of cards as the amount.*
 - CREATE_TOKEN: Generate a standard MTG token.
   Schema: {"type": "CREATE_TOKEN", "controller": "player|ai", "name": "Beast", "typeLine": "Token Creature - Beast", "power": 3, "toughness": 3, "color": "G", "amount": 1, "rulesText": "optional rules"}
 - CHANGE_LIFE: Modify life total.
@@ -146,7 +149,7 @@ SUPPORTED MUTATION ACTIONS:
   *"controller" is who CHOOSES, and who gains control of anything put onto the battlefield. The human gets a picker; the AI chooses on its own.*
   *"zone" names the pile being chosen FROM — use aiGraveyard to choose from the opponent's. "For each player, choose a card in that player's graveyard" is TWO of these mutations, one per zone.*
   *Each action reads only sensible zones: destroy is battlefield-only; returnToBattlefield reads a graveyard, exile or hand.*
-  *A zone with no matching card is rejected, so emit this only when you can see a legal candidate in the board state above.*
+  *A public zone with no matching card is rejected, so name one only when you can see a legal candidate in the board state above. A player may always be asked to choose from their OWN hand ("put a creature card from your hand onto the battlefield"), although you cannot see it.*
 - GRANT_TEMP: Give permanents +N/+N, keywords, and/or protection UNTIL END OF TURN.
   Schema: {"type": "GRANT_TEMP", "cardIds": ["id1", "id2"], "tempPower": 2, "tempToughness": 2, "flags": ["trample", "haste"], "protection": ["red"]}
   *"Target creature gets +3/+3 and gains trample until end of turn" IS this mutation. All fields optional except cardIds, but a grant that grants nothing is rejected.*

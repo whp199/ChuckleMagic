@@ -83,6 +83,8 @@ import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
 import { compiledSpellTargetSpec, compiledSpellEffects, survivorWipeShape, kickRead, castTapCandidates } from '../engine/abilities';
+import { isUnreadSpell, isUnreadAbility } from '../engine/unreadEffects';
+import { isPracticeTable } from './aiConfig';
 import { kickerCostTexts, kickedWithFor } from '../engine/kicker';
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
@@ -1020,6 +1022,14 @@ const abilityValue = (ability,state,source) => {
   return kinds.includes('draw') ? 5 : 4;
 };
 
+// 0.101 — with no AI to ask, a spell or ability the engine cannot read does
+// nothing at all: the seat keeps the card and the mana for something else. A
+// model at the table can still work the effect out, so nothing changes there.
+// The reason is never written into its thoughts: an unread card in hand is
+// still a card in hand.
+const wastedSpell = card => isPracticeTable() && isUnreadSpell(card);
+const wastedAbility = ({ card, ability }) => isPracticeTable() && isUnreadAbility(card, ability);
+
 /**
  * EDHREC — the best Channel land in hand the practice opponent can pay for
  * and aim right now, or null. Aimed printings need an opposing target the
@@ -1056,8 +1066,7 @@ const pickChannel = (gameState) => {
       options.push({ card, ability, aim: {}, value: 2 });
     });
   });
-  if (options.length === 0) return null;
-  return options.sort((a, b) => b.value - a.value)[0];
+  return options.sort((a, b) => b.value - a.value).find(option => !wastedAbility(option)) || null;
 };
 
 /**
@@ -1233,7 +1242,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
     });
   });
   options.sort((a, b) => b.value - a.value);
-  return options[0] || null;
+  return options.find(option => !wastedAbility(option)) || null;
 };
 
 /**
@@ -1313,7 +1322,7 @@ const paidManaPreparation = (state,candidates) => {
         if(option.restriction)pool.lots=[...(pool.lots||[]),{id:'paid-mana-policy:'+source.instanceId,mana:option.mana,restriction:option.restriction}];
         if(!solveManaPayment(intent.cost,pool,paid.aiBattlefield,0,{...ctx,battlefield:paid.aiBattlefield,staticsMap:computeStatics(paid)}).ok)continue;
         return {action:{type:'ACTIVATE_ABILITY',cardId:source.instanceId,abilityId:ability.id,
-          ...(allocation?{manaAllocation:option.selected}:option.key?{manaColors:option.key}:{})},state:{...paid,aiManaPool:pool}};
+          ...(allocation?{manaAllocation:option.selected}:option.key?{manaColors:option.key}:{})},state:{...paid,aiManaPool:pool},spell:intent.card};
       }
     }
   }
@@ -1806,7 +1815,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
       if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
       const escalating = escalateTapCost(card);
       const replicateIds=replicateTapCandidates(card,castState,'ai').sort((a,b)=>
-        Number(!!getManaProduction(a))-Number(!!getManaProduction(b))||effectiveStats(castState,a).power-effectiveStats(castState,b).power).map(c=>c.instanceId);
+        Number(!!getManaProduction(a,{staticsMap:computeStatics(castState)}))-Number(!!getManaProduction(b,{staticsMap:computeStatics(castState)}))||effectiveStats(castState,a).power-effectiveStats(castState,b).power).map(c=>c.instanceId);
       const replicateSpec=replicateTapCost(card)&&compiledSpellTargetSpec(card);
       const replicateMax=replicateTapCost(card)?Math.min(replicateIds.length,Math.max(0,
         replicateSpec?.zone==='graveyard'?zoneTargetCandidates(castState,replicateSpec,'ai').length-1:replicateIds.length)):0;
@@ -1905,6 +1914,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
       const cheapestMode = spreeCosts.length ? spreeCosts.indexOf(Math.min(...spreeCosts)) : 0;
       // (A Season's budget of modes is named with the cast too, and costs nothing more.)
       let { payment, xValue, castChoices, hostCost, solveCtx: hostSolveCtx } = planPayment(escalating || escalateManaCost(card) || escalateDiscardCost(card) || spreeModalOf(card) || (entwineManaCost(card) && soleModalClause(card)) || soleModalClause(card)?.budget ? { chosenModes: [cheapestMode] } : {});
+      if (payment?.ok && wastedSpell(card)) continue;
       if (payment?.ok) {
         chosenHostPlan = { card, hostCost: hostCost || cost, solveCtx: hostSolveCtx || { battlefield: virtualBattlefield, graveyard: castState.aiGraveyard, life: castState.aiLife || 0, lifeLocked: isLifeLocked(castState, 'ai') } };
         if (groupedSpellTargets(card)) {
@@ -2399,7 +2409,7 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
     }
 
     if(!resolutionCardId&&!actions.some(a=>a.type==='CAST_SPELL')){
-      const card=aiHand.find(c=>!suspendActionError(gameState,c,'ai')&&suspendPayment(gameState,c,'ai')?.ok);
+      const card=aiHand.find(c=>!suspendActionError(gameState,c,'ai')&&suspendPayment(gameState,c,'ai')?.ok&&!wastedSpell(c));
       if(card)return {thoughtProcess:`Suspending ${card.name} for its printed cost.`,dialogue:'',actions:[...actions,{type:'SUSPEND_CARD',cardId:card.instanceId}]};
       // EDHREC cluster 209 — a face-down permanent turned face up when the
       // seat has nothing to cast and can pay.
@@ -2410,10 +2420,10 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
       const door=unlockOptions(gameState,'ai').filter(o=>o.payable).sort((a,b)=>spellManaValue({manaCost:b.cost,xValue:0})-spellManaValue({manaCost:a.cost,xValue:0}))[0];
       if(door)return {thoughtProcess:`Unlocking ${door.name}.`,dialogue:'',actions:[...actions,{type:'UNLOCK_DOOR',cardId:door.cardId,door:door.door}]};
       // EDHREC cluster 212 — with nothing to cast, foretell a card for a later turn.
-      const told=aiHand.find(c=>!foretellActionError(gameState,c,'ai')&&foretellPayment(gameState,c,'ai')?.ok);
+      const told=aiHand.find(c=>!foretellActionError(gameState,c,'ai')&&foretellPayment(gameState,c,'ai')?.ok&&!wastedSpell(c));
       if(told)return {thoughtProcess:`Foretelling ${told.name}.`,dialogue:'',actions:[...actions,{type:'FORETELL_CARD',cardId:told.instanceId}]};
       // EDHREC cluster 213 — and plot a card to cast for free on a later turn.
-      const plot=aiHand.find(c=>!plotActionError(gameState,c,'ai')&&plotPayment(gameState,c,'ai')?.ok);
+      const plot=aiHand.find(c=>!plotActionError(gameState,c,'ai')&&plotPayment(gameState,c,'ai')?.ok&&!wastedSpell(c));
       if(plot)return {thoughtProcess:`Plotting ${plot.name}.`,dialogue:'',actions:[...actions,{type:'PLOT_CARD',cardId:plot.instanceId}]};
     }
     // 3. Use an activated ability (0.3.0 R3). Only when nothing was cast —
@@ -2422,7 +2432,10 @@ const planDummyActions = (gameState, { resolutionCardId = null } = {}) => {
       if(!resolutionCardId){
         const preparationState={...castState,aiBattlefield:virtualBattlefield,
           landsPlayedThisTurn:actions.some(a=>a.type==='PLAY_LAND')?1:landsPlayedThisTurn};
-        const preparation=counterManaPreparation(preparationState,candidates)||paidManaPreparation(preparationState,candidates);
+        let wanted=candidates,preparation=null;
+        // Asked about the spell the mana is for alone, as the responses are.
+        while((preparation=counterManaPreparation(preparationState,wanted)||paidManaPreparation(preparationState,wanted))&&wastedSpell(preparation.spell))
+          wanted=wanted.filter(c=>c.card!==preparation.spell);
         if(preparation){
           const continuation=generateDummyActions(preparation.state);
           return {thoughtProcess:`Activating a mana ability to pay for a spell. ${continuation.thoughtProcess}`,dialogue:continuation.dialogue,
@@ -2728,7 +2741,6 @@ const responseCastChoices = (state, card) => {
 export const generateDummyResponse = (gameState) => pricedFromAims(gameState, planDummyResponse(gameState));
 
 const planDummyResponse = (gameState) => {
-  const pass = (why) => ({ thoughtProcess: why, dialogue: '', actions: [] });
   if (!gameState) return pass('No state.');
 
   // EDHREC cluster 124 — the seat's own declare blockers window is a
@@ -2749,9 +2761,36 @@ const planDummyResponse = (gameState) => {
   if (forecast) return { thoughtProcess: `Forecast: ${forecast.card.name}.`, dialogue: '',
     actions: [{ type: 'CYCLE_CARD', cardId: forecast.card.instanceId, ...faceOf(forecast.card), abilityId: forecast.ability.id, ...forecast.aim }] };
 
-  const options = respondableOptions(gameState, 'ai');
+  // 0.101 — whether a text is read is asked about the option it picks, never
+  // about everything it could do: a first answer can take long enough to see,
+  // and a pause at every priority would tell of the instants in its hand.
+  const all = respondableOptions(gameState, 'ai');
+  const refused = new Set();
+  const wanted = (list) => list.filter(o => !refused.has(o));
+  for (;;) {
+    const options = { ...all, spells: wanted(all.spells), abilities: wanted(all.abilities), specialActions: wanted(all.specialActions || []) };
+    const plan = responseFrom(gameState, options);
+    const picked = pickedOption(options, plan.actions[0]);
+    if (!picked || !(picked.ability ? wastedAbility(picked) : wastedSpell(picked.card))) return plan;
+    refused.add(picked);
+  }
+};
+
+const pass = (why) => ({ thoughtProcess: why, dialogue: '', actions: [] });
+
+// The option an action of `responseFrom` plays, or null when it does nothing.
+const pickedOption = ({ spells, abilities, specialActions }, action) => {
+  if (!action) return null;
+  const same = o => o.card.instanceId === action.cardId && o.card.castFace == action.castFace;
+  if (action.type === 'CAST_SPELL') return spells.find(same) || null;
+  if (action.type === 'ACTIVATE_ABILITY') return abilities.find(o => o.card.instanceId === action.cardId && o.ability.id === action.abilityId) || null;
+  return specialActions.find(o => o.type === action.type && o.card.instanceId === action.cardId) || null;
+};
+
+/** What the seat answers with, out of what it could do now. */
+const responseFrom = (gameState, options) => {
   // EDHREC cluster 212 — foretelling is a main-phase plan (below), not a response.
-  const responseActions=(options.specialActions||[]).filter(o=>o.type!=='FORETELL_CARD'&&o.type!=='PLOT_CARD');
+  const responseActions=options.specialActions.filter(o=>o.type!=='FORETELL_CARD'&&o.type!=='PLOT_CARD');
   if(responseActions.length){
     const option=responseActions[0];
     return {thoughtProcess:option.type==='TURN_FACE_UP'?`Turning ${option.card.faceDownFront?.name||'a face-down creature'} face up.`:`Suspending ${option.card.name}.`,dialogue:'',

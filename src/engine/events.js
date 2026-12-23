@@ -125,10 +125,6 @@ import { cascadeTriggersFor, finishResolutionCast, cascadeGrantsFor, stormGrants
 // Step 2B — whose objects leave when a seat leaves the game (CR 800.4a).
 import { ownerOf } from './ownership';
 import { UNATTACH_TRIGGER, unattachRecord } from './equipment';
-import {
-  isLand, isShockLand, isCheckLand, isRevealLand,
-  isFetchLand
-} from './landEntry';
 
 // The four-seat series, step 2B — every walk over "the other side" in this
 // file is a walk over `apnapOrder(state)`: the LIVE seats from the active seat
@@ -1183,10 +1179,12 @@ const observesAttack = (listener, listenerController, event, state) => {
   });
 };
 
-// Entry replacements belong to landEntry. Printed scry, surveil and bounce
-// abilities announce ordinary triggers after entry, including forced tapped entry.
-const isLandEntryOwned = card => isLand(card) && (
-  isShockLand(card) || isCheckLand(card) || isRevealLand(card) || isFetchLand(card));
+// Entry replacements ("enters tapped unless …", "as this land enters, …")
+// belong to landEntry, and none of them reads "When this land enters". So what
+// does is an ordinary trigger on every land: scry, surveil and bounce, Riveteers
+// Overlook's "sacrifice it", and Mystic Sanctuary's "When this land enters
+// untapped, …", which triggers only if the land did enter untapped.
+const missedUntappedEntry = card => !!card.tapped && hasSelfTrigger(card, 'enters(?:\\s+the\\s+battlefield)?\\s+untapped');
 
 // Vanishing/fading (0.2.2 Q1): the mechanic keyword gates upkeep counter
 // removal. Vanishing → time counters, fading → fade counters. The sacrifice
@@ -1706,7 +1704,7 @@ export const EVENT_CATALOG = {
     // ladder subject mode ran).
     mode: 'observed',
     checkSubject: true,
-    selfMatches: (card, event, state) => (hasSelfEtbTrigger(card) && !isLandEntryOwned(card)) ||
+    selfMatches: (card, event, state) => (hasSelfEtbTrigger(card) && !missedUntappedEntry(card)) ||
       matchTriggeredAbilities(card, 'etb', { controller: event?.controller, subjectController: event?.controller, subject: card, state, ...event?.payload })
         // EDHREC cluster 171 — living weapon / For Mirrodin!: a keyword's own entry trigger.
         // EDHREC cluster 233 — ravenous's reminder says "when it enters".

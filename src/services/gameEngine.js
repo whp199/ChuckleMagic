@@ -15,7 +15,7 @@ import { ownerOf, revertControlWhere } from '../engine/ownership';
 import {settleLinkedControl} from '../engine/linkedControl';
 // 0.4.0 W1: the turn structure lives in one place now. engine/phases imports
 // only the seats leaf, so this cannot cycle either.
-import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal, nextTurnOf, extraTurnOf, takePhaseGrants } from '../engine/phases';
+import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal, nextTurnOf, extraTurnOf, takePhaseGrants, turnCountShiftAfter } from '../engine/phases';
 import { skipsOpponentsExtraTurns } from '../engine/extraTurnShape';
 import { activatesLoyaltyAtInstantSpeed } from '../engine/loyaltyTiming';
 // EDHREC cluster 336 — the statics map, computed only when an emblem could grant instant loyalty.
@@ -44,6 +44,7 @@ import {
   isEliminated, isSeatId, asSeat, zoneKey, labelFor, opponentsOf
 } from '../engine/seats';
 import { activeForPriority } from '../engine/priorityCore';
+import { skipsOpeningDraw, openingDrawSkipLine } from '../engine/twoPlayerOpening';
 import { triggerNextMainMana } from '../engine/delayedMana';
 import {observeGraveyardArrivals} from '../engine/graveyardArrivals';
 import { leaveGraveyard } from '../engine/graveyardObject';
@@ -167,7 +168,8 @@ const rotateToLead = (order, lead) => {
  * TWO SEATS IS THE SPECIAL CASE: for a `player` + `ai` pod led by `player`
  * the output has EXACTLY the key set and values `initializeGame` has always
  * written, plus `startingLife` (EDHREC cluster 144: each seat's opening life,
- * "your starting life total") — no `turnOrder`, no `spellStopsThisTurn`/`spellStopIds`, no
+ * "your starting life total") and `twoPlayerOpening` (0.101.0: the opening
+ * rules of a two-player game, engine/twoPlayerOpening.js) — no `turnOrder`, no `spellStopsThisTurn`/`spellStopIds`, no
  * `eliminationSweeps` (those are written only for a pod of three or more, or
  * when the seating is not the default order), and the two-seat opening lines
  * unchanged. Every stored two-seat state stays the shape it was; the pod adds
@@ -332,6 +334,9 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
   // so nothing stored changes shape (engine/seats.js reads the default
   // seating for a state with no `turnOrder`).
   if (n > 2 || turnOrder.some((seat, i) => seat !== DEFAULT_ORDER[i])) state.turnOrder = turnOrder;
+  // 0.101.0 — no free mulligan and no first draw for the starting player: the
+  // two-player game's opening rules, gone once its first turn has ended.
+  if (n === 2) state.twoPlayerOpening = true;
   if (n > 2) {
     // §0.4 M11 — the human's opponent-spell stops this turn (the table
     // increments it, engine/stops.js reads it, the turn wrap resets it), and
@@ -351,7 +356,9 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
  * has used since 0.1, kept as a thin adapter over `initializeGameFromSeats`.
  * Its output for the same inputs is byte-for-byte what it always was (pinned
  * by the setup tests): the two-seat pod led by `player`. `options.seats` is
- * the 0.8.0 `{ player: { kind, personaId }, ai: { personaId } }` object.
+ * the 0.8.0 `{ player: { kind, personaId }, ai: { personaId } }` object;
+ * `options.firstSeat` (0.101.0) the seat that plays first, `player` when it
+ * is left out.
  */
 export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, aiCommanderCard, options = {}) =>
   initializeGameFromSeats({
@@ -376,7 +383,7 @@ export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, 
           startingLife: options.startingLife?.ai
         }
       ],
-      firstSeat: 'player'
+      firstSeat: options.firstSeat || 'player'
     },
     opponentId: options.opponentId
   });
@@ -841,6 +848,9 @@ export const progressPhase = (state) => {
     else delete updatedState.turnSkips;
     if (upcoming.currentExtraTurn) updatedState.currentExtraTurn = upcoming.currentExtraTurn;
     else delete updatedState.currentExtraTurn;
+    const turnCountShift = turnCountShiftAfter(state, upcoming);
+    if (turnCountShift) updatedState.turnCountShift = turnCountShift;
+    else delete updatedState.turnCountShift;
 
     // Entry-turn eligibility ends only when the turn passes, including after
     // any cleanup priority. Old identical permanents can then group again.
@@ -997,6 +1007,9 @@ export const progressPhase = (state) => {
     updatedState.phaseQueue = [];
     updatedState.combatOrdinal = 0;
     updatedState.pendingCombatUntap = null;
+    // 0.101.0 — the opening of a two-player game ends with its first turn,
+    // whether or not that turn reached its draw step: the second player draws.
+    delete updatedState.twoPlayerOpening;
     // EDHREC cluster 542 — nor about additional beginning phases and upkeep
     // steps, or an additional combat's own rules.
     delete updatedState.pendingCombatRules;
@@ -1026,14 +1039,19 @@ export const progressPhase = (state) => {
       : `--- Turn ${nextTurnNumber}: ${labelFor(nextActivePlayer)}'s Turn ---`);
   }
 
-  if (phaseOrder[nextIndex] === 'draw' && skipsDrawStep(updatedState, nextActivePlayer)) {
+  // 0.101.0 — CR 103.8a: the starting player of a two-player game has no draw
+  // step on their first turn. Skipped as any other (nothing draws, no trigger
+  // of that step fires), and only once.
+  const openingDraw = phaseOrder[nextIndex] === 'draw' && skipsOpeningDraw(updatedState);
+  if (openingDraw) delete updatedState.twoPlayerOpening;
+  if (openingDraw || (phaseOrder[nextIndex] === 'draw' && skipsDrawStep(updatedState, nextActivePlayer))) {
     // EDHREC cluster 542 — inside a queue of steps the skipped draw step
     // gives way to the queue's next entry, not to a main phase it may not hold.
     if (updatedState.phaseQueue?.length) {
       nextIndex = phaseOrder.indexOf(updatedState.phaseQueue[0]);
       updatedState.phaseQueue = updatedState.phaseQueue.slice(1);
     } else nextIndex = phaseOrder.indexOf('main1');
-    newLogs.push(`${labelFor(nextActivePlayer)} skips their draw step.`);
+    newLogs.push(openingDraw ? openingDrawSkipLine(labelFor(nextActivePlayer)) : `${labelFor(nextActivePlayer)} skips their draw step.`);
   }
   const nextPhaseName = phaseOrder[nextIndex];
   // EDHREC cluster 542 — an untap step the turn did not begin with opens an

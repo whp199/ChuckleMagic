@@ -126,7 +126,10 @@ describe('Tabletop — the stack panel, the guards, the copy', () => {
   });
 
   it('the mulligan: one sentence of rule, a land / spell count, and what keeping costs now', () => {
-    expect(TABLETOP).toContain('First mulligan is free; after that, draw seven and put one card on the bottom for each extra mulligan.');
+    // 0.101.0 — the sentences moved to services/openingText.js (a two-player
+    // game has its own rule); its test pins the wording.
+    expect(TABLETOP).toContain('{mulliganRule(gameState)}');
+    expect(TABLETOP).toContain('{keepCost(gameState, gameState.playerMulliganCount)}');
     expect(TABLETOP).toContain('data-cm-mulligan-count="1"');
     expect(TABLETOP).not.toContain('This mulligan is free (1st mulligan).');
   });

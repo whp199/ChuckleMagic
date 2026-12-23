@@ -117,6 +117,8 @@ const fourSeatState = () => ({
   // EDHREC cluster 66 — the seats with no maximum hand size for the rest of the game (Sea Gate Restoration).
   noMaximumHandSize: { ai2: true },
   turnSkips: { ai2: 2 },
+  // A seat's own turn count against the round (Starting Town).
+  turnCountShift: { ai3: 1 },
   // EDHREC cluster 188 — the turn of a seat's first equip (Bruenor).
   equipsActivatedTurn: { ai3: 9 },
   // EDHREC cluster 231 — the turn a seat last activated an exhaust ability (Elvish Refueler).

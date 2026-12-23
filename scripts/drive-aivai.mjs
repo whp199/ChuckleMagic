@@ -406,7 +406,7 @@ const homeE2e = async (cdp, flags, t0) => {
     300000, 'the four decks to resolve');
   const footer = await cdp.evaluate(`return document.querySelector('footer span')?.textContent || '';`);
   console.log('e2e-home: footer:', footer);
-  await cdp.evaluate(`[...document.querySelectorAll('button')].find(b => /Start match/.test(b.textContent)).click(); return true;`);
+  await cdp.evaluate(`window.confirm = () => true; [...document.querySelectorAll('button')].find(b => /Start match/.test(b.textContent)).click(); return true;`);
   await cdp.until(`return !!window.__chuckle?.state;`, 30000, 'the game state (is this the DEV build?)');
   const seated = await cdp.evaluate(`const s = window.__chuckle.state; return { order: s.turnOrder || null, seats: s.seats || null,
     remembered: { pod_size: localStorage.getItem('pod_size'), pod_order: localStorage.getItem('pod_order'),

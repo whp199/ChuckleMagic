@@ -69,7 +69,7 @@ export default function ZoneBrowserModal({
             {cards.length} card{cards.length === 1 ? '' : 's'}
             {pickMode
               ? ` · click a card to return it to ${pickMode.destination === 'hand' ? 'your hand' : 'the battlefield'} with ${pickMode.sourceCardName}`
-              : showActions ? ' · sandbox: click a card action to move it' : ''}
+              : showActions ? ' · click a button under a card to move it' : ''}
           </span>
         </div>
         {/* 5A — the seat picker sits beside Close only when a pod sent one;
@@ -180,7 +180,7 @@ export default function ZoneBrowserModal({
                 <div style={{ display: 'flex', gap: '4px' }}>
                   <button
                     onClick={() => onReturnToHand && onReturnToHand(card)}
-                    title="Return to hand (sandbox)"
+                    title="Return to hand"
                     style={{
                       flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
                       background: 'rgba(6, 182, 212, 0.12)', border: '1px solid rgba(6, 182, 212, 0.4)',
@@ -192,7 +192,7 @@ export default function ZoneBrowserModal({
                   </button>
                   <button
                     onClick={() => onReturnToBattlefield && onReturnToBattlefield(card)}
-                    title="Return to battlefield (sandbox)"
+                    title="Return to battlefield"
                     style={{
                       flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
                       background: 'rgba(52, 211, 153, 0.1)', border: '1px solid rgba(52, 211, 153, 0.4)',

@@ -112,7 +112,7 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   for (const destination of ['hand', 'graveyard']) {
     const key = zoneKey(controller, destination === 'hand' ? 'Hand' : 'Graveyard');
     next[key] = [...(next[key] || []), ...(assignments[destination] || [])];
-    for (const card of request.privateSelection?[]:assignments[destination] || []) next.logHistory.push(`${label} puts "${card.name}" into their ${destination}.`);
+    for (const card of request.privateSelection?[]:assignments[destination] || []) next.logHistory.push(`${label} puts ${destination === 'hand' && !request.reveal ? 'a card' : `"${card.name}"`} into their ${destination}.`);
   }
   for (const card of assignments.exile || []) {
     // EDHREC cluster 543 — a search of the searcher's own library names no other owner.

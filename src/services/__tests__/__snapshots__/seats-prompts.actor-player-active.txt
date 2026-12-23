@@ -7,6 +7,7 @@ Your objective is to play your cards strategically, manage your mana correctly, 
 =========================
 CURRENT GAME STATE
 =========================
+It is the player's turn, declare blockers step.
 Active Player: OPPONENT (Player)
 Current Phase: DECLAREBLOCKERS
 -- WHAT YOU MAY DO RIGHT NOW --
@@ -20,6 +21,8 @@ Has Played Land This Turn: YES
 -- LIFE TOTALS --
 Your Life (AI): 40 HP
 Player Life: 31 HP
+Cards left — You: library 1, hand 2 | the player: library 3, hand 1
+Commander damage taken (21 from one commander loses the game) — You: none
 
 -- YOUR MANA POOL (AI) --
 White: 0 | Blue: 0 | Black: 0 | Red: 0 | Green: 1 | Colorless: 0

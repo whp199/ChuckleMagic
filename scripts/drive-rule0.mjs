@@ -302,7 +302,7 @@ try {
 
   // ── 9. The match starts with her in the command zone ──
   where = 'the match';
-  await cdp.evaluate(`[...document.querySelectorAll('button')].find(b => /Start match/.test(b.textContent)).click(); return true;`);
+  await cdp.evaluate(`window.confirm = () => true; [...document.querySelectorAll('button')].find(b => /Start match/.test(b.textContent)).click(); return true;`);
   await cdp.until('return !!window.__chuckle?.state?.playerCommandZone;', 120000, 'the game to start', { every: 300 });
   await sleep(1500);
   const zone = await cdp.evaluate(`const z = window.__chuckle.state.playerCommandZone; const c = z.commander || (z.commanders || [])[0]?.commander || null;

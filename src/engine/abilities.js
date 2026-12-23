@@ -181,6 +181,7 @@ import { aftermathFaceIndex, splitFacesOf } from './splitFaces';
 import { cardTypeProtectionsIn } from './protectionTypes';
 import { candidatesFor as costCandidatesFor, activationConditionHolds, CREW_BONUS_RE } from './abilityCosts';
 import { setManaRestrictionReaders } from './manaRestrictionReaders';
+import { reflectedManaOf, saysCouldProduce } from './reflectedMana';
 import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
 import { GIFT_RE, resolveGiftGates, isPermanentGiftCard, permanentGiftMutations } from './gift';
 import { isControlAuraLine } from './controlAuras';
@@ -3791,9 +3792,7 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'lookTopN', amount: toCount(m[1]) ?? 1, whose: 'opponent' })
   },
   {
-    // DECLARED LIMIT: exiled FACE UP. There is no face-down representation in
-    // this engine and the enactor prompt names every exiled card, so hiding it
-    // would be a claim the code cannot keep (the 0.7.7 W5 precedent, verbatim).
+    // The resolver's permission exiles it face down (Gonti, Lord of Luxury).
     re: /^exile one of them face down/i,
     build: () => ({ kind: 'takeLooked', filter: { any: true }, to: 'exile', grantCast: true })
   },
@@ -9752,6 +9751,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'targetCountersAtLeast') return `that creature has ${condition.min} or more ${condition.counterType} counters`;
   if (condition.kind === 'targetToughnessAtLeast') return `that creature has toughness ${condition.min} or greater`;
   if (condition.kind === 'board') return BOARD_CONDITION_WORDS[condition.board]?.(condition.params || {}) || 'its condition';
+  if (!condition.filter) return 'its condition';
   return `${condition.min ?? 1}+ ${condition.filter}${condition.another ? ', another' : ''}`;
 };
 
@@ -12195,13 +12195,12 @@ const parseSentence = (sentence, depth = 0) => {
   // cast that card") is the next sentence's playExiledWindow. Served whole by
   // the damaged-player impulse rung (resolution.js).
   // EDHREC cluster 399 — "…, then look at the top card of that player's
-  // library and exile it face down" (Rev, Tithe Extractor). DECLARED LIMIT:
-  // exiled face up, as Gonti's is.
+  // library and exile it face down" (Rev, Tithe Extractor).
   const treasureAndExile = sentence.match(/^(create (?:a|an|one|two|three|\d+) [^.]+? tokens?)(?: and exile the top card of that player'?s library|, then look at the top card of that player'?s library and exile it face down)\.?$/i);
   if (treasureAndExile) {
     const tokens = parseSentence(treasureAndExile[1], depth + 1);
     if (tokens.some(a => a.kind !== 'token')) return [{ kind: 'unparsed', raw: sentence }];
-    return [...tokens, { kind: 'exileTopThatPlayer', amount: 1, raw: sentence }];
+    return [...tokens, { kind: 'exileTopThatPlayer', amount: 1, ...(/face down\.?$/i.test(sentence) ? { faceDown: true } : {}), raw: sentence }];
   }
   const giftLine = sentence.match(GIFT_RE);
   if (giftLine) return [{ kind: 'gift', gift: giftLine[1].toLowerCase(), raw: sentence }];
@@ -18624,8 +18623,24 @@ export const abilityIsLive = (card, ability) => {
   return true;
 };
 
+// What a card object prints is read once. Nobody writes on a read ability, and
+// a changed card is a new object, but that is not taken on trust: a card that
+// was written on after all is read again. The list itself is the caller's own.
+const printedAbilities = new WeakMap();
+const unchangedSince = (card, was, fields) => {
+  const now = Object.keys(card);
+  return now.length === fields && now.every(key => card[key] === was[key]);
+};
 const compilePrintedAbilities = (card) => {
   if (!card) return [];
+  let kept = printedAbilities.get(card);
+  if (!kept || !unchangedSince(card, kept.was, kept.fields)) {
+    kept = { was: { ...card }, fields: Object.keys(card).length, list: readPrintedAbilities(card) };
+    printedAbilities.set(card, kept);
+  }
+  return [...kept.list];
+};
+const readPrintedAbilities = (card) => {
   // The replacement sentence sizes the single mana instruction. Keeping it
   // with that instruction prevents applying both the base and threshold mana.
   const splitLand=splitLandSearchShape(card);
@@ -23829,6 +23844,9 @@ const computeManaAbilityProduction = (ability, context = {}) => {
         mana:option.bundle,...(option.restriction ? {restriction:option.restriction} : {})}));
       return options.length === 1 ? {...options[0]} : {anyColor:true,options};
     }
+    // Lands that could produce nothing (Exotic Orchard with no land facing it)
+    // are no mana, not the free choice of colour the atom below would make.
+    if (saysCouldProduce(produced)) return reflectedManaOf(produced) ? {mana:{}} : null;
   }
   const effects = (ability?.effects || []).filter(e => e.kind === 'mana');
   if (effects.length !== 1) return null;
@@ -25139,8 +25157,9 @@ export const toMutations = (ability, ctx = {}) => {
         const draws = [];
         for (const seat of seats) {
           const hand = state[zoneKey(seat, 'Hand')] || [];
-          const cards = e.zones.flatMap(z => (state[zoneKey(seat, z)] || []).filter(c => c.instanceId !== sourceCard?.instanceId));
-          cards.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library' }));
+          // A hand goes in face down; a graveyard is open to read (CR 400.2).
+          e.zones.forEach(z => (state[zoneKey(seat, z)] || []).filter(c => c.instanceId !== sourceCard?.instanceId)
+            .forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library', ...(z === 'Hand' ? { unrevealed: true } : {}) })));
           out.push({ type: 'SHUFFLE_LIBRARY', controller: seat });
           const n = e.draw === 'thatMany' ? hand.length : e.draw;
           if (n > 0) draws.push({ type: 'DRAW_CARDS', controller: seat, amount: n });

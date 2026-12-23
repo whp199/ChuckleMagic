@@ -313,9 +313,20 @@ export const extractCardProperties = (scryfallData) => {
     isLegendary: typeLine.toLowerCase().includes('legendary'),
     scryfallUri: scryfallData.scryfall_uri,
     // Add raw Scryfall details for rule consultation if needed
-    oracleId: scryfallData.oracle_id
+    oracleId: scryfallData.oracle_id,
+    // 0.101.0 — what the engine's card list needs to answer for a card it does
+    // not name (services/engineSupport.js `supportOf`). Kept in the match
+    // cache only: a card at the table never carries them (`buildCompleteCard`).
+    ...(scryfallData.legalities ? {
+      legalCommander: scryfallData.legalities.commander ?? null,
+      releasedAt: scryfallData.released_at || '',
+      reprint: scryfallData.reprint === true
+    } : {})
   };
 };
+
+/** Does a stored record say which printing it is? One cached before 0.101.0 does not. */
+export const hasPrinting = (record) => record?.legalCommander !== undefined;
 
 const offlineCardDetails = (cardName) => {
   // Offline fallback: local database has correct metadata (but no images).
@@ -728,14 +739,17 @@ export const fetchScryfallSets = async ({ shouldRun } = {}) => {
  * `fetchScryfallCollection` instead: two requests for a hundred cards, the
  * two-a-second rule kept, both pauses honoured, and a failure that is simply
  * a failure. What could not be warmed is fetched when the match starts.
+ *
+ * `printing` (0.101.0) also asks again for a card whose record does not say
+ * which printing it is (`hasPrinting`).
  */
-export const warmMatchCache = async (names, { shouldRun } = {}) => {
+export const warmMatchCache = async (names, { shouldRun, printing = false } = {}) => {
   const wanted = [...new Set((Array.isArray(names) ? names : [])
     .map(name => (typeof name === 'string' ? name.split(' // ')[0].trim() : ''))
     .filter(Boolean))]
     .filter(name => {
       const cached = getCachedCard(name);
-      return !cached || needsFaceRefresh(cached);
+      return !cached || needsFaceRefresh(cached) || (printing && !hasPrinting(cached));
     });
   if (!wanted.length) return { ok: true, notFound: [], fetched: 0 };
   const found = await fetchScryfallCollection(wanted, { shouldRun });

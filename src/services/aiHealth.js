@@ -25,6 +25,8 @@
 // what is true — the app could not reach the backend — and the copy leans on
 // the CONFIG, which we do know, to name the likely cause.
 
+import { readRefusal, REFUSAL } from './llmRequest';
+
 export const AI_FAILURE = Object.freeze({
   UNREACHABLE: 'unreachable',
   TIMEOUT: 'timeout',
@@ -32,6 +34,12 @@ export const AI_FAILURE = Object.freeze({
   NOT_FOUND: 'notFound',
   RATE_LIMIT: 'rateLimit',
   SERVER: 'server',
+  // 0.101 — a 4xx is the provider saying no to what was SENT. Every one that
+  // was not 401, 403, 404 or 429 used to be SERVER, whose copy told a player
+  // with a refused request that the provider had failed and to try again.
+  REJECTED: 'rejected',
+  CREDIT: 'credit',
+  TOO_LONG: 'tooLong',
   EMPTY: 'empty',
   // Faceoff 2026-09-17 — the model's own safety classifier declined the request.
   REFUSAL: 'refusal',
@@ -45,6 +53,14 @@ const statusOf = (message) => {
   const m = /returned status (\d{3})/i.exec(message);
   return m ? parseInt(m[1], 10) : null;
 };
+
+/** The class of a 4xx that its status alone does not settle, read from the body. */
+const REJECTION = Object.freeze({
+  [REFUSAL.KEY]: AI_FAILURE.AUTH,          // Google answers a bad key with a 400
+  [REFUSAL.CREDIT]: AI_FAILURE.CREDIT,     // 402, or a 400 at Anthropic
+  [REFUSAL.MODEL]: AI_FAILURE.NOT_FOUND,   // OpenRouter answers an unknown id with a 400
+  [REFUSAL.TOO_LONG]: AI_FAILURE.TOO_LONG
+});
 
 /**
  * Which class of failure is this?
@@ -70,7 +86,13 @@ export const classifyAiFailure = (error) => {
   if (status !== null) {
     if (status === 401 || status === 403) return AI_FAILURE.AUTH;
     if (status === 404) return AI_FAILURE.NOT_FOUND;
-    if (status === 429) return AI_FAILURE.RATE_LIMIT;
+    // The body is read only now, when the status has said whose fault it is,
+    // and only to choose between fixed sentences. It is never shown.
+    const refusal = status < 500 ? readRefusal(status, error?.body ?? message).kind : null;
+    // OpenAI answers an empty balance with a 429, and waiting does not fill it.
+    if (status === 429) return refusal === REFUSAL.CREDIT ? AI_FAILURE.CREDIT : AI_FAILURE.RATE_LIMIT;
+    if (status === 408) return AI_FAILURE.TIMEOUT;
+    if (status >= 400 && status < 500) return REJECTION[refusal] || AI_FAILURE.REJECTED;
     return AI_FAILURE.SERVER;
   }
 
@@ -88,8 +110,10 @@ export const classifyAiFailure = (error) => {
   // V8 words a JSON failure at least five ways depending on where it gave up,
   // and `robustJsonParse` lets them through verbatim. Matching only
   // "unexpected token" sent the rest to UNKNOWN, whose copy tells the player to
-  // go read the log — for a failure we can name precisely.
-  if (/missing a valid|missing a "|could not parse|unexpected token|unexpected end of json|expected property name|expected double-quoted|is not valid json|no json found|none of a known type/i.test(message)) {
+  // go read the log — for a failure we can name precisely. A reply that was cut
+  // off fails in more ways still ("Unterminated string", "Expected ':'"), and
+  // every one of them is a SyntaxError.
+  if (name === 'SyntaxError' || /missing a valid|missing a "|could not parse|unexpected token|unexpected end of json|expected property name|expected double-quoted|is not valid json|no json found|none of a known type/i.test(message)) {
     return AI_FAILURE.MALFORMED;
   }
   return AI_FAILURE.UNKNOWN;
@@ -130,6 +154,7 @@ export const endpointLabel = (config) => {
 export const describeAiFailure = (kind, config) => {
   const where = endpointLabel(config);
   const local = isLocal(config);
+  const custom = config?.provider === 'custom';
   switch (kind) {
     case AI_FAILURE.UNREACHABLE:
       return {
@@ -148,7 +173,7 @@ export const describeAiFailure = (kind, config) => {
     case AI_FAILURE.AUTH:
       return { title: 'The AI backend rejected the API key', detail: 'Re-enter it in setup. The key may be wrong, expired, or out of credit.' };
     case AI_FAILURE.NOT_FOUND:
-      return { title: 'The AI backend does not have that model', detail: `Check the model name in setup${local ? ' — and that the model is actually loaded' : ''}.` };
+      return { title: 'The AI backend does not have that model', detail: `Check the model name${custom ? ' and the base URL' : ''} in setup${local ? ' — and that the model is actually loaded' : ''}.` };
     case AI_FAILURE.RATE_LIMIT:
       // 2026-09-19 — a free AI Studio key at a four-seat table: three AI
       // seats make ten-odd calls a round, a free key allows a handful a
@@ -161,16 +186,30 @@ export const describeAiFailure = (kind, config) => {
       };
     case AI_FAILURE.SERVER:
       return { title: 'The AI backend returned an error', detail: 'The provider failed on its side. Retrying may work.' };
+    case AI_FAILURE.REJECTED:
+      return {
+        title: 'The AI provider refused the request',
+        detail: `It answered, but it would not accept what the game sent, so trying again will not help. Check the model${custom ? ' and the base URL' : ''} in setup, then use Test Connection there.`
+      };
+    case AI_FAILURE.CREDIT:
+      return { title: 'The AI provider refused the request over billing', detail: 'The account is out of credit or has reached its spending limit. Add credit or raise the limit with the provider, or choose another provider in setup.' };
+    case AI_FAILURE.TOO_LONG:
+      return {
+        title: 'The game is too long for this model to read',
+        detail: local
+          ? 'The prompt did not fit the context length the model was loaded with. Raise it to 32,000 tokens or more in your local server, or load a model that allows it.'
+          : 'The prompt did not fit the model\'s context window. Choose a model with a larger one in setup.'
+      };
     case AI_FAILURE.EMPTY:
       return { title: 'The AI backend replied with nothing', detail: 'The model returned an empty completion. A reasoning-only reply does this; a different model usually fixes it.' };
     case AI_FAILURE.REFUSAL:
       return { title: 'The model declined to play the turn', detail: 'Its safety classifier refused the request outright (an answer, not an outage), so retrying will not help. The debug capture records the provider\'s reason. A different model for that seat fixes it.' };
     case AI_FAILURE.MALFORMED:
-      return { title: "The AI's reply could not be read", detail: 'The model did not return the JSON this game needs. A stronger model usually fixes it.' };
+      return { title: "The AI's reply could not be read", detail: 'It was cut off, or it was not the JSON this game needs. A stronger model usually fixes it.' };
     case AI_FAILURE.UNCONFIGURED:
       return { title: 'No AI opponent is configured', detail: 'Open setup and connect a provider, or choose Practice Mode.' };
     default:
-      return { title: 'The AI backend failed', detail: 'See the game log for the underlying error.' };
+      return { title: 'The AI backend failed', detail: 'Test the connection in setup, or choose another model.' };
   }
 };
 

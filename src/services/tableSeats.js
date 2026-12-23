@@ -27,6 +27,7 @@ import { isBudgetedSpellStop, spellStopSpentOn } from '../engine/stops';
 import { respondableOptions } from '../engine/priority';
 import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
 import { commanderEntries } from '../engine/commandZone';
+import { freeMulligans } from '../engine/twoPlayerOpening';
 
 // ─── Pacing (§10.7, §0.4 P1) ─────────────────────────────────────────────
 //
@@ -536,13 +537,15 @@ export const mulliganComplete = (state) =>
   liveSeats(state).every(seat => state?.[zoneKey(seat, 'MulliganState')] === 'kept');
 
 /**
- * Cards bottomed after `count` mulligans. The first mulligan is free — the
- * multiplayer rule (CR 103.5c), which this table has applied at two players
- * since 0.1 as well: a two-player fix (bottom `count`) would be a visible
- * N=2 change and must gate on `seatsOf(state).length === 2` at game start
- * (plan §13.3 rule 11), so it is the same number at every table size today.
+ * Cards bottomed after `count` mulligans: one for each, less the free one a
+ * table of three or more gets (CR 103.5c). Until 0.101.0 the two-player game
+ * had it too; `freeMulligans` reads which game this is from the state, never
+ * from the seats still in it. Never more than the seven cards there are to
+ * put back (CR 103.5) — asking for an eighth left Confirm Keep greyed out
+ * for good.
  */
-export const mulliganBottomCount = (state, count) => Math.max(0, (count || 0) - 1);
+export const mulliganBottomCount = (state, count) =>
+  Math.min(7, Math.max(0, (count || 0) - freeMulligans(state)));
 
 // ─── The auto-answer (§8.3) ─────────────────────────────────────────────────
 

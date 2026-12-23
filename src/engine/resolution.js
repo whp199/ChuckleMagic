@@ -245,6 +245,7 @@ import { creatureTypePumpOptions, creatureTypeEffectOptions, creatureTypeDrawLos
 import { grantsArtifactTypeWithCounters } from './statics';
 import { applyAiAction } from './aiExecutor';
 import { generateDummyActions } from '../services/dummyAi';
+import { noteUnresolved } from './unreadNotices';
 import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
@@ -549,7 +550,8 @@ const resolveLookPick = (state, shape, side, sourceName) => {
     });
   }
   if(shape.reveal)logs.push(`${Z.label} reveals "${pick.name}" from their library.`);
-  logs.push(`${Z.label} puts "${pick.name}" into their hand; the rest go to the bottom in a random order.`);
+  // Looked at, not revealed: the table learns that a card was taken, not which.
+  logs.push(`${Z.label} puts ${shape.reveal ? `"${pick.name}"` : 'a card'} into their hand; the rest go to the bottom in a random order.`);
   return { ...next, [Z.hand]: [...(next[Z.hand] || []), pick], logHistory: logs };
 };
 
@@ -903,6 +905,37 @@ const chosenSeatFor = (state, item, controller, { purpose, among, sourceCardName
   };
 };
 
+/**
+ * The player an unread card is aimed at, settled before a model resolves it.
+ * services/enactorSight.js reads who may be chosen and what for; the choice
+ * itself is the one every rung makes (`chosenSeatFor`). Returns
+ *   { state, item } — settled: `item` carries the seat under `stamp` and is
+ *                     already the one on `state`'s stack;
+ *   { state }       — the human is being asked, or nobody can be targeted and
+ *                     the item has left the stack.
+ */
+export const settlePlayerTarget = (state, item, { among, purpose, prompt, stamp = 'targetCardId' }, ctx = {}) => {
+  const controller = item.controller, name = item.card?.originalCard?.name || item.card?.name;
+  const choice = chosenSeatFor(state, item, controller, { purpose, among, sourceCardName: name, prompt, stamp });
+  if (choice.state) {
+    const open = choice.state.pendingPlayerChoice;
+    // The answer is only recorded: whether the engine or the model resolves
+    // the item is the table's decision, on its next pass.
+    return { state: choice.state === state ? state : { ...choice.state, pendingPlayerChoice: { ...open, payload: { ...open.payload, recordOnly: true } } } };
+  }
+  if (choice.refused) {
+    return { state: applyMutations({ ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) },
+      [{ type: 'LOG_MESSAGE', message: `[Fizzle] "${name}" resolves with no legal targets and does nothing.` }], controller,
+      { ...ctx, resolvingCard: item.card, fizzled: true, ...(item.exileOnResolve ? { exileOnResolve: true } : {}), ...(item.exileScope ? { exileScope: item.exileScope } : {}) }) };
+  }
+  const aimed = { ...item, [stamp]: choice.seat };
+  return {
+    item: aimed,
+    state: withLine({ ...state, stack: (state.stack || []).map(s => (s.instanceId === item.instanceId ? aimed : s)) },
+      `[Target] ${labelFor(controller)} targets ${labelFor(choice.seat)} with "${name}".`)
+  };
+};
+
 // EDHREC cluster 144 (review) — events whose player is not the "that player"
 // of their triggers: the targeted, damaged, attacking or blocking side is the
 // listener's own or the other one is named elsewhere in the payload.
@@ -1010,6 +1043,7 @@ registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
         return { ...stamped, pendingPlayerChoice: { ...request, among } };
       }
     }
+    if (request?.payload?.recordOnly && chosen) return stamped;
     const result = resolveScriptedItem(stamped, item, ctx || {});
     if (result.handled && result.state) return result.state;
     const nested = Array.isArray(result.requests) && result.requests.length > 0
@@ -1832,6 +1866,15 @@ const villainousCostToFacing = (atoms, facing, state) => {
   }, 0);
 };
 
+const playerTargetText = (item) => String(item?.card?.ability?.raw || item?.card?.rulesText || item?.card?.originalCard?.rulesText || '');
+/** Is this an item whose text can aim at a player, with no target reader of the engine's own? */
+const unreadPlayerTarget = (item) => {
+  const card = item?.card;
+  if (!card || !/\btarget (?:player|opponent)\b|\bany (?:other )?target\b|\btarget\b[^.]*\bor (?:player|opponent)\b/i.test(playerTargetText(item))) return false;
+  return card.isAbility || card.isTrigger ? !card.ability
+    : !compiledSpellTargetSpec(card) && !sequencedSpellTargetSpecs(card);
+};
+
 const allTargetsInvalid = (state, item) => {
   if (Array.isArray(item.chosenModes)) {
     const specs = modalTargetSpecs(item.card) || [];
@@ -1896,6 +1939,15 @@ const allTargetsInvalid = (state, item) => {
           /\btarget (?:player|opponent)\b/i.test(text))
         return isEliminated(state, id) || !legalPlayerTargets(state, item.controller, item.card).includes(id) ||
           (!/\btarget player\b/i.test(text) && id === item.controller); }
+    // A card no reader above can read, aimed at a player ("target opponent
+    // reveals their hand", "3 damage to any target"): the search below looks
+    // for a permanent, so it called every such player gone and the card did
+    // nothing. Legal while that player may be targeted.
+    if (isSeatId(id) && unreadPlayerTarget(item)) {
+      const text = playerTargetText(item);
+      return isEliminated(state, id) || !legalPlayerTargets(state, item.controller, item.card?.originalCard || item.card).includes(id) ||
+        (id === item.controller && !/\btarget player\b|\bany (?:other )?target\b|\bor player\b/i.test(text));
+    }
     // EDHREC cluster 511 — Soul's Fire's "any target" aimed at a player: legal
     // while the damage zone still offers that seat (CR 608.2b reads each target).
     { const anySpec = isSeatId(id) && !item.card?.isAbility && !item.card?.isTrigger ? sequencedSpellTargetSpecs(item.card)?.find(s => s.zone === 'damageTargets') : null;
@@ -6730,7 +6782,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const destinationLabel = shape.destination === 'library' ? 'on top of your library' : 'to the battlefield';
       const zone = zoneKey(controller, 'Graveyard');
       const candidates = (state[zone] || []).filter(c =>
-        (shape.filter === 'card' || (shape.filter === 'permanent' ? isPermanentCard(c) : new RegExp(`\\b${shape.filter}\\b`, 'i').test(c.typeLine || ''))) &&
+        (shape.filter === 'card' || (shape.filter === 'permanent' ? isPermanentCard(c) : new RegExp(`\\b(?:${shape.filter.split(/\s+or\s+/).join('|')})\\b`, 'i').test(c.typeLine || ''))) &&
         spellManaValue({ ...c, xValue: 0 }) <= cap);
       const chosenId = item.targetCardIds?.[0] || item.targetCardId;
       if (!chosenId && candidates.length && seatIsHuman(state, controller)) return {
@@ -6980,7 +7032,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (atoms.length === 1 && atoms[0].kind === 'gyToTop') {
       const filter = atoms[0].filter || 'card';
       const gyKey = zoneKey(controller, 'Graveyard');
-      const isMatch = (c) => filter === 'card' || (c.typeLine || '').toLowerCase().includes(filter);
+      const isMatch = (c) => filter === 'card' || filter.toLowerCase().split(/\s+or\s+/).some(word => (c.typeLine || '').toLowerCase().includes(word));
       const candidates = (state[gyKey] || []).filter(isMatch);
       if (candidates.length === 0) {
         const popped = popStack(state);
@@ -7910,7 +7962,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         by: controller, maxMv: null, free: shape.free, includeLands: false,
         sourceName: original.name,
         ...(shape.anyColor ? { anyColor: true } : {}),
-        ...(shape.anyType ? { anyType: true } : {})
+        ...(shape.anyType ? { anyType: true } : {}),
+        faceDown: true
       };
       const popped = popStack(state);
       if (seatIsHuman(state, controller)) {
@@ -7976,7 +8029,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // (amountFromCost) belongs to the activated rung below, and a trigger has
     // no payment to read an X from.
     const ability = abilities.find(a => Number.isFinite(soleLookPick(a)?.amount) && decisionServedTrigger(a));
-    const shape = ability ? soleLookPick(ability) : null;
+    // "You may reveal an Elf card from among them": the card taken is public.
+    const reveals = /\breveal\b/i.test(ability?.raw || ability?.effectText || '');
+    const shape = ability ? { ...soleLookPick(ability), ...(reveals ? { reveal: true } : {}) } : null;
     if (shape) {
       const popped = popStack(state);
       if (seatIsHuman(state, controller)) {
@@ -7991,6 +8046,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             destination: shape.to,
             tapped: shape.tapped,
             optional: shape.optional,
+            ...(reveals ? { reveal: true } : {}),
             hideawayOf: shape.hideaway ? original.instanceId : null   // 0.7.7 W5
           }]
         };
@@ -9207,7 +9263,11 @@ export const applyEnactorResolution = (state, item, accepted, ctx = {}) => {
     accepted, item.controller, { ...ctx, resolvingCard: item.card, ...(item.exileOnResolve ? { exileOnResolve: true } : {}) });
 };
 
-export const resolveWithFallback = (rawState, item, ctx = {}) => {
+// 0.101 — and what the player has to be told when that placement is all that
+// happened (engine/unreadNotices.js; `ctx.reason` says why it ran).
+export const resolveWithFallback = (state, item, ctx = {}) => noteUnresolved(state, item, defaultResolution(state, item, ctx), ctx);
+
+const defaultResolution = (rawState, item, ctx = {}) => {
   const state = countedOutsideRungs(rawState, item);
   const popped = {
     ...state,
@@ -9233,7 +9293,7 @@ export const resolveWithFallback = (rawState, item, ctx = {}) => {
     // nothing. Gated on an actually-unparsed effect, so an ability that
     // legitimately emitted no mutations (a condition that did not hold) says
     // nothing here.
-    if (card.isAbility && (card.ability?.effects || []).some(e => e.kind === 'unparsed')) {
+    if (card.isAbility && ctx.reason !== 'byHand' && (card.ability?.effects || []).some(e => e.kind === 'unparsed')) {
       logs.push(`"${card.originalCard?.name || card.name}": the engine cannot read that ability's effect yet, ` +
         `so its cost was paid and nothing happened.`);
     }

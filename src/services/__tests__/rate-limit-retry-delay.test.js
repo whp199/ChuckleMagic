@@ -82,6 +82,11 @@ describe('redactSecrets — the body reaches the capture, the key does not', () 
     expect(out).toMatch(/Bearer \[redacted\]/i);
   });
 
+  it('blanks Google\'s newer keys, and the key the call was made with whatever its shape', () => {
+    expect(redactSecrets('used AQ.Ab8RN6ABCDEFGHIJKLMNOPQRSTUV here')).toBe('used AQ.[redacted] here');
+    expect(redactSecrets('no access for plain-gateway-key', 'plain-gateway-key')).toBe('no access for [redacted]');
+  });
+
   it('leaves an ordinary body alone', () => {
     expect(redactSecrets(googleQuota())).toBe(googleQuota());
   });

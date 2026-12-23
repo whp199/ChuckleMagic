@@ -8,11 +8,12 @@
 // somewhere to live (0.4.0 W2).
 //
 // This module is pure and imports nothing but the seats leaf (engine/seats.js,
-// which itself imports nothing), so both `services/` and `engine/` can depend
+// which itself imports nothing) and the two-player opening's, so both `services/` and `engine/` can depend
 // on it without cycling. The seats leaf is what makes the turn clock below
 // positional (the four-seat series, step 2A).
 
 import { seatsOf, isEliminated } from './seats';
+import { skipsOpeningDraw } from './twoPlayerOpening';
 
 /** Every step of a turn, in order. */
 export const STEPS = [
@@ -336,11 +337,15 @@ export const stepsAhead = (state) => {
   let step = normalizeStep(state?.currentPhase === 'cleanup' ? 'end' : state?.currentPhase);
   if (stepIndex(step) < 0) return out;
   let rest = { phaseQueue: state?.phaseQueue, extraCombats: state?.extraCombats, extraPhases: state?.extraPhases };
+  let openingDraw = skipsOpeningDraw(state);
   while (out.length < 128) {
     rest = takePhaseGrants(rest, step);
     const next = rest.phaseQueue.length ? rest.phaseQueue[0] : nextStep(step);
     if (!next) break;
     rest = { ...rest, phaseQueue: rest.phaseQueue.slice(1) };
+    // 0.101.0 — the draw step a two-player game's first turn does not have:
+    // counted here, a click on "Main 1" from the upkeep walked past it.
+    if (next === 'draw' && openingDraw) { openingDraw = false; step = next; continue; }
     out.push(next);
     step = next;
   }
@@ -531,6 +536,33 @@ export const nextTurnOf = (state, skip = () => false) => {
   }
   const tick = seats.indexOf(activePlayer) <= Math.max(0, from);
   return { activePlayer, turnNumber: (state?.turnNumber || 0) + (tick ? 1 : 0), extraTurns: [], skipped, turnSkips, turnsSkipped, currentExtraTurn: null };
+};
+
+/**
+ * Which of its own turns `seat`, whose turn it is, is on: "your first,
+ * second, or third turn of the game" (Starting Town). The round gives it,
+ * except that an extra turn adds one to the seat that took it and a skipped
+ * turn takes one from the seat that lost it. `turnCountShift` holds that
+ * difference, and only for the seats that have one.
+ *
+ * An extra turn taken before the seat's normal turn of the round is counted
+ * by the shift while the round still counts that normal turn as taken: one
+ * too many until the round reaches it.
+ */
+export const seatTurnNumber = (state, seat) => {
+  const seats = seatsOf(state);
+  const extra = extraTurnOf(state);
+  const early = !!extra && state.activePlayer === seat && seats.indexOf(seat) > seats.indexOf(extra.slotSeat);
+  return (Number(state?.turnNumber) || 0) + (Number(state?.turnCountShift?.[seat]) || 0) - (early ? 1 : 0);
+};
+
+/** The shifts once the turn `next` (from `nextTurnOf`) begins, or undefined when no seat has one. */
+export const turnCountShiftAfter = (state, next) => {
+  const shift = { ...(state?.turnCountShift || {}) };
+  const add = (seat, n) => { shift[seat] = (Number(shift[seat]) || 0) + n; if (!shift[seat]) delete shift[seat]; };
+  if (next.currentExtraTurn) add(next.activePlayer, 1);
+  (next.turnsSkipped || []).forEach(({ seat, extra }) => { if (!extra) add(seat, -1); });
+  return Object.keys(shift).length ? shift : undefined;
 };
 
 /**

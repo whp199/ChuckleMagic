@@ -140,7 +140,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
                 : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`)}
           </span>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-            {['target','mode','choice'].includes(need.atom.kind) ? `for ${sourceName}` : `to pay ${sourceName}'s cost`} · {cap !== null
+            {['target','mode','choice','cardPick'].includes(need.atom.kind) ? `for ${sourceName}` : `to pay ${sourceName}'s cost`} · {cap !== null
               ? `${capTotal(picked)}/${cap} mana value chosen`
               : threshold !== null
               ? `${total}/${threshold} ${metricLabel} chosen`

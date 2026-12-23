@@ -32,6 +32,7 @@ import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import {suspendCost} from '../engine/suspend';
 import {observeGraveyardArrivals} from '../engine/graveyardArrivals';
 import {suspendFromHand,suspendActionError,suspendPayment,suspendPaymentContext} from '../engine/suspendAction';
+import { publicExileCard } from '../engine/concealedCard';
 import {faceDownCastOf,faceDownObject,faceUpOptions,FACE_DOWN_CAST_COST} from '../engine/faceDown';
 import {turnFaceUp,turnFaceUpError,payableFaceUpOptions,turnFaceUpPayment} from '../engine/faceDownAction';
 import {unlockDoor,unlockDoorError,unlockDoorPayment,unlockCost} from '../engine/roomAction';
@@ -65,7 +66,13 @@ import { treasureManaSpent } from '../engine/treasureMana';
 import { evidenceCandidates, collectEvidenceMutations } from '../engine/evidence';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { speedOf } from '../engine/speed';
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import React, { useState, useRef, useLayoutEffect } from 'react';
+// 0.101 — the table's effects go through a guard: one that throws becomes a
+// fault the player can answer, not the crash screen (services/matchRecovery.js).
+import { useGuardedEffect as useEffect, useMatchRecovery } from './useMatchRecovery';
+import { matchRecovery } from '../services/matchRecovery';
+import EngineFaultDialog from './EngineFaultDialog';
+import { itemToDoByHand, openByHand } from './engineFaultModel';
 import { flushSync } from 'react-dom';
 import CardWidget from './CardWidget';
 import PhaseTracker from './PhaseTracker';
@@ -89,20 +96,23 @@ import ManaPaymentModal from './ManaPaymentModal';
 import GameOverScreen from './GameOverScreen';
 import CommanderZoneModal from './CommanderZoneModal';
 import TokenCreatorModal from './TokenCreatorModal';
-import { validateAiAction, validateEnactorMutations, unappliedClauseNotes } from '../services/aiValidation';
+import { validateAiAction, unappliedClauseNotes } from '../services/aiValidation';
+import { readEnactorReply, publicFailure, settleTargetPlayer } from '../services/enactorSight';
+import { seatRemark } from '../services/seatRemark';
 import { blockDeclarationError, blockPairError, menaceError, assignAiBlocks, minBlockersFor } from '../services/combat';
 import { blockRoomFor, blockLimitLive, blockRoomError, liveAttackLimits, attackLimitError } from '../engine/combatLimits';
 import { resolveCombatDamageStep } from '../engine/combatDamage';
 import { finishBlockDeclarations } from '../engine/combatDeclarations';
 import { finishResolutionCast } from '../engine/resolutionCast';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, compileIntervention, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
-import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, shedForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield,completeAsEntersChoice} from '../engine/mutations';
+import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, shedForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield,completeAsEntersChoice,isPermanentCard} from '../engine/mutations';
 import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers,emitDiscardBatch } from '../engine/events';
 import {orderNewControllerTriggers} from '../engine/triggerOrder';
 import {enterPlayedLand} from '../engine/landPlay';
 import {blockChooserFor} from '../engine/blockingControl';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import {beginChosenBlocks,confirmBlockPlan} from '../engine/blockChoices';
+import {blockStakesFor} from '../engine/blockStakes';
 import {hasConvoke,convokePaymentProblem} from '../engine/convoke';
 import {hasImprovise,improvisePaymentProblem} from '../engine/improvise';
 import { withWaterbend } from '../engine/waterbend';
@@ -216,10 +226,11 @@ import {
   tagQueue, untagAction, queueSeatOf, queueSeatsOf, queueForSeat, adoptUntagged, parkedQueue, runOwnsQueued,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
+import { whoGoesFirst, mulliganRule, keepCost } from '../services/openingText';
 import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, proposedDeclarationEntries, proposedBandCandidates, bandProposedAttackers, attackersAimedAt, defenderOf, attackOptionsFor, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { maxHandSizeFor } from '../engine/handSize';
 import {runCleanupStep} from '../engine/cleanupStep';
-import { passPriority, foldPasses, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
+import { passPriority, foldPasses, PASS_RESULT, afterStackPush, canRespond, grantPriority, activeForPriority } from '../engine/priority';
 import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES, END_STEP_STOP_POLICIES, SPELL_CAP_AUTO, SPELL_CAP_UNLIMITED, STOP_STEPS, stepStopPending, stopPlayHint } from '../engine/stops';
 // 5A (plan §10.7) — the pacing table itself: every fixed AI delay in this
 // file is `delayFor(kind, involvesHuman)` below, which reads the human's
@@ -231,6 +242,7 @@ import { delayFor as pacedDelay, normalizeSpeed, SPEEDS, SPEED_LABELS } from '..
 import { talkAllowance, noteTalkLine, emptyTalkRecord, resolveAddressee, witnessFor, replyDelay, TABLE_LINE_CAP, REPLY_COOLDOWN_MS, talkLevelFrom, nextTalkLevel, playLineAllowed } from '../services/tableTalk';
 import { record, recordGameLogs, summarizeState, isDebugCapture, setDebugCapture, initDebugCapture, recordDecks, save as saveDebugLog, snapshot as debugSnapshot } from '../services/debugLog';
 import { saveMatch, clearMatch } from '../services/matchPersistence';
+import { createSaveReporter } from '../services/savedMatch';
 import { loadScenario, toScenario } from '../services/scenario';
 import { canRestorePendingRequests } from '../services/captureEligibility';
 import { completeLibraryEntry, shouldDeferLibraryEntry } from '../engine/libraryEntry';
@@ -246,6 +258,11 @@ import { isAiHandRevealed, isPlayerHandRevealed } from '../engine/visibility';
 import { resolveLandChoice } from '../engine/landEntry';
 import LandChoiceModal from './LandChoiceModal';
 import ScrySurveilModal from './ScrySurveilModal';
+import UnreadPrompt from './UnreadPrompt';
+import ByHandPanel from './ByHandPanel';
+import { useUnreadNotices, byHandTask } from './useUnreadNotices';
+import { isUnreadItem, spellItem, abilityItem } from '../engine/unreadEffects';
+import { finishByHand, effectText } from '../engine/unreadNotices';
 import BlockAssignmentLines from './BlockAssignmentLines';
 import AttackLines from './AttackLines';
 import StackTargetLines from './StackTargetLines';
@@ -261,6 +278,7 @@ import { VERSION_LABEL } from '../services/appInfo';
 import { queryGeminiAi, queryAiResponse, queryAiEnactor, queryAiChat, practiceTaunt, seatShortOf } from '../services/gemini';
 import { chatSituationOf } from '../services/tableSeats';
 import { getAiConfig, getSeatAiOverrides, aiModelLabel, enableSessionPracticeMode, clearSessionProvider, isSessionPracticeMode } from '../services/aiConfig';
+import { isPracticeTable } from '../services/aiConfig';
 import { failureLogLine, describeAiFailure, resetAiHealth } from '../services/aiHealth';
 import { Eye, Flame, Sparkles, Swords, Shield, Scale, RotateCcw, Settings } from 'lucide-react';
 import { fetchCardDetails, fetchTokenDetails } from '../services/scryfall';
@@ -602,7 +620,12 @@ const COMPONENT_PROMPTS = Object.freeze([
   { state: 'giftChoice', closed: null },
   // EDHREC cluster 129 — which face to cast (split, adventure, modal
   // double-faced), a cast-time choice like the six above.
-  { state: 'splitFacePrompt', closed: null }
+  { state: 'splitFacePrompt', closed: null },
+  // 0.101 — a spell or ability the engine cannot read, asked about before it
+  // is paid for; and the panel for working one out by hand, which the table
+  // waits for (it rides `gameState.byHand`, so Undo takes it back too).
+  { state: 'unreadPrompt', closed: null },
+  { state: 'byHandPanel', closed: null, gates: true }
 ]);
 /** Is one COMPONENT_PROMPTS entry open, given its current value? */
 const promptIsOpen = (spec, value) => (spec.open ? !!value?.[spec.open] : !!value);
@@ -622,7 +645,12 @@ const pickedAbility = (abilities, pick) => {
   return Number.isInteger(pick.index) ? abilities[pick.index] || null : null;
 };
 
-export default function Tabletop({ setupData, initialGameState, apiKey, onExitGame, sandboxMode = false, onToggleSandbox, playerProfile, onOpenPreferences }) {
+// 0.101.0 — what the autosave below says when it fails.
+const reportAutosave = createSaveReporter(toast);
+// The longest a player who leaves is kept waiting for the last save.
+const LAST_SAVE_LIMIT_MS = 4000;
+
+export default function Tabletop({ setupData, initialGameState, apiKey, onExitGame: exitToHome, sandboxMode = false, onToggleSandbox, playerProfile, onOpenPreferences }) {
   // 0.9.0 W1 1G — when this render began, for `__chuckle.perf.lastCommitMs`
   // (the layout effect below the game-state ref). DEV only.
   const renderStartedAt = import.meta.env.DEV ? performance.now() : 0;
@@ -642,14 +670,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const playerProfileRef = useRef(playerProfile);
   playerProfileRef.current = playerProfile;
   const stalePassNotedRef = useRef(null);   // the last stale pass traced (see `noteStalePass`)
+  // 0.101 — every functional update runs behind `matchRecovery.guard`: one
+  // that throws leaves the last good table with the fault on it.
   const setGameState = (next) => {
     const seat = answerLensRef.current;
-    if (!seat || typeof next !== 'function') return rawSetGameState(prev=>withPlayerProfile(typeof next==='function'?next(prev):next,playerProfileRef.current));
-    return rawSetGameState(prev => withPlayerProfile(chairUpdate(prev, seat, 'player', next),playerProfileRef.current));
+    const safe = matchRecovery.guard(!seat || typeof next !== 'function' ? next : prev => chairUpdate(prev, seat, 'player', next));
+    return rawSetGameState(prev => withPlayerProfile(typeof safe === 'function' ? safe(prev) : safe, playerProfileRef.current));
   };
   useEffect(()=>{rawSetGameState(state=>withPlayerProfile(state,playerProfile));},[playerProfile]);
   const humanPortrait = playerProfile?.portrait || playerAvatar;
-  const [stateHistory, setStateHistory] = useState([]);
+  const [stateHistory, setStateHistory] = useState(() => matchRecovery.historyFor(initialGameState));
   const [isJudgeModalOpen, setIsJudgeModalOpen] = useState(false);
   // 0.4.4 A5 — the Judge & Rules Office is a pop-out now, not sidebar furniture.
   const [judgePanelOpen, setJudgePanelOpen] = useState(false);
@@ -796,6 +826,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const [kickerPrompt, setKickerPrompt] = useState(CLOSED_KICKER);
   // EDHREC cluster 114 — which half of a split card the player casts.
   const [splitFacePrompt, setSplitFacePrompt] = useState(null);
+  const [unreadPrompt, setUnreadPrompt] = useState(null); // { card, ability, text, onByHand }
 
   // Manual mana payment overlay (auto-tap fallback / X spells)
   const [manaPayment, setManaPayment] = useState(null); // { card, cost, isKicked, isCommander, reasonHint }
@@ -970,17 +1001,34 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const live = gameStateRef.current || gameState;
     const stack = live?.stack || [];
     const item = stack[stack.length - 1];
-    if (!item) return;
+    if (!item || byHandTask(live)) return;   // one at a time: the open panel is for another
+    // Its own Undo step, in the middle of an AI player's turn as well.
+    endUndoGroup();
     recordHistory();
+    matchRecovery.begin(live, item);
     setGameState(prev => {
-      const next = resolveWithFallback(prev, item, { tokensData });
-      return resumeAiQueueIfIdle({
-        ...next,
-        logHistory: [...next.logHistory,
-          `[Manual] PLAYER resolves "${item.card?.name}" by hand — apply its effects with the board controls.`]
-      });
+      const popped = resolveWithFallback(prev, item, { tokensData, reason: 'byHand' });
+      // CR 117.3b — the active player has priority after a resolution. The
+      // passes counted for the item are over with it: one left standing
+      // would end the step with the next pass.
+      const settled = grantPriority(popped, activeForPriority(popped));
+      // Sandbox mode has every tool out already, and at a table of AI players
+      // nobody would press Done: nothing to wait for.
+      return resumeAiQueueIfIdle(sandboxMode || !byHandTask(settled) ? finishByHand(settled) : settled);
     });
-    toast('Resolved by hand — apply the effects yourself.', 'info');
+    if (sandboxMode) toast('Resolved by hand — apply the effects yourself.', 'info');
+  };
+
+  /**
+   * 0.101 — Practice Mode: a spell or ability whose effect nothing can work
+   * out is asked about before any cost is paid (UnreadPrompt.jsx). `item` is
+   * the stack item it is about to become; `onByHand` plays it all the same.
+   * True when the question was asked and the caller must stop.
+   */
+  const askIfUnread = (item, onByHand) => {
+    if (sandboxMode || !isPracticeTable() || !isUnreadItem(gameStateRef.current || gameState, item, { tokensData })) return false;
+    setUnreadPrompt({ card: item.card.originalCard || item.card, ability: !!item.card.isAbility, text: effectText(item), onByHand });
+    return true;
   };
 
   /**
@@ -1034,6 +1082,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const manualMill = (n) => {
+    if ((gameStateRef.current?.playerLibrary || []).length > 0) recordHistory();
     setGameState(prev => {
       const lib = prev.playerLibrary || [];
       const count = Math.min(n, lib.length);
@@ -1050,6 +1099,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const handleManualLookChoice = (answer) => {
+    recordHistory();
     setGameState(prev => {
       const lib = [...(prev.playerLibrary || [])];
       const top = lib.shift();
@@ -1184,6 +1234,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // the closer never spell a prompt name out for themselves. A name in the
   // list with no entry here would be a silent hole, so the bag is asserted
   // complete right below it.
+  const [byHandPanel, setByHandPanel] = [byHandTask(gameState), () => setGameState(finishByHand)];
+  useUnreadNotices(gameState);
   const promptBag = {
     castCostChoice: [castCostChoice, setCastCostChoice],
     abilityCostChoice: [abilityCostChoice, setAbilityCostChoice],
@@ -1210,13 +1262,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     overloadChoice: [overloadChoice, setOverloadChoice],
     evokeChoice: [evokeChoice, setEvokeChoice],
     giftChoice: [giftChoice, setGiftChoice],
-    splitFacePrompt: [splitFacePrompt, setSplitFacePrompt]
+    splitFacePrompt: [splitFacePrompt, setSplitFacePrompt],
+    unreadPrompt: [unreadPrompt, setUnreadPrompt],
+    byHandPanel: [byHandPanel, setByHandPanel]
   };
   /** Is any prompt in `COMPONENT_PROMPTS` open? `only` narrows it (the loop's gates). */
   const anyComponentPrompt = (only = null) => COMPONENT_PROMPTS.some(spec =>
     (!only || only(spec)) && promptIsOpen(spec, promptBag[spec.state]?.[0]));
-  const blocksSaving = spec => spec.state!=='commanderChoice'
-    || !canRestoreCommanderChoice(gameState,commanderChoice);
+  // 0.101 — the by-hand panel is part of the state: a match saved while it is
+  // open comes back with it, and with the work done so far.
+  const blocksSaving = spec => spec.state!=='byHandPanel' && (spec.state!=='commanderChoice'
+    || !canRestoreCommanderChoice(gameState,commanderChoice));
   /**
    * Close every open prompt in `COMPONENT_PROMPTS`, each to its own `closed`
    * value. The list's second named reader (`anyComponentPrompt` is the
@@ -1425,7 +1481,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // state. None of the seven deterministic scenarios opens a tax, ward or
   // as-enters modal, which is why the log diff stayed empty and no gate
   // caught it.
-  const pendingDecisionOf = (s) => !!(s && hasPendingSlot(s))
+  // 0.101 — an unanswered program error is a question like the rest, and so
+  // is an effect the player is working out by hand. The latter is read off
+  // the state too: the commit that opens the panel asks this before any
+  // render has seen it, and an AI player's next action went ahead behind it.
+  const pendingDecisionOf = (s) => !!(s && (hasPendingSlot(s) || s.engineFault || byHandTask(s)))
     // 0.7.3 review — the two GATE prompts are component state, invisible to
     // the state-carried requests above, so the auto-resolve loop kept
     // resolving the NEXT stack item while a question was open — and with two
@@ -1583,7 +1643,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const recordHistory = (customState = null) => {
-    if (undoGroupActive.current) return; // covered by the group's snapshot
+    // Covered by the group's snapshot — but for what the player does by hand
+    // while an AI player's list waits: those steps are their own, one each.
+    const live = gameStateRef.current;
+    if (undoGroupActive.current && !byHandTask(live) && !live?.stack?.at(-1)?.byHand) return;
     recordHistoryRaw(customState);
   };
 
@@ -2283,7 +2346,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           setupData.aiDeck,
           setupData.playerCommander,
           setupData.aiCommander,
-          { startingLife: setupData.startingLife, opponentId: setupData.opponentId, seats: setupData.seats, commanders: {player:setupData.playerCommanders, ai:setupData.aiCommanders} }
+          { startingLife: setupData.startingLife, opponentId: setupData.opponentId, seats: setupData.seats, firstSeat: setupData.firstSeat, commanders: {player:setupData.playerCommanders, ai:setupData.aiCommanders} }
         );
       setGameState(initial);
       // Decks recorded once at game start; `summarizeState` never carries the
@@ -2367,7 +2430,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // would stop this autosave for the remainder of the pod. What is still
   // spelled out here is not a prompt at all: a judge panel, a token tool and
   // two in-flight flags, none of which a departure closes.
-  const isSafeToSave = Boolean(gameState) && !gameState.gameOver
+  const lastAutosaveRef = useRef(null);
+  const lastSafeRef = useRef(null);
+  const lastSavedRef = useRef(null);
+  const keepMatch = (state) => saveMatch(state).then(done => {
+    if (done?.ok) lastSavedRef.current = state;
+    reportAutosave(done);
+  }).catch(() => {});
+  const isSafeToSave = Boolean(gameState) && !gameState.gameOver && !gameState.engineFault
     && !isAiThinking && !isAiExecuting && aiActionQueue.length === 0
     && !anyComponentPrompt(blocksSaving) && !isJudgeModalOpen
     // The shared eligibility helper checks every registered request slot.
@@ -2377,14 +2447,39 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   useEffect(() => {
     if (!isSafeToSave) return;
-    const timer = setTimeout(() => { saveMatch(gameState); }, 500);
+    lastSafeRef.current = gameState;
+    lastAutosaveRef.current ??= Date.now();
+    // Every change restarts the wait, and a table of AI seats may never rest
+    // for half a second: five seconds after the last save there is no wait.
+    const timer = setTimeout(() => {
+      // An effect of this very state may have failed, and the table be on its
+      // way back: such a state is not kept.
+      if (matchRecovery.failedOn(gameState)) return;
+      lastAutosaveRef.current = Date.now();
+      keepMatch(gameState);
+    }, Date.now() - lastAutosaveRef.current > 5000 ? 0 : 500);
     return () => clearTimeout(timer);
   }, [gameState, isSafeToSave]);
+
+  // Leaving keeps the last board that could be saved, not the last one a timer
+  // got to: while an AI seat plays, the timer hardly runs. The home screen
+  // looks for a match as it opens, so the save comes first; a disk that does
+  // not answer keeps nobody at the table for more than a few seconds.
+  const leavingRef = useRef(false);
+  const onExitGame = async () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    const last = lastSafeRef.current;
+    if (last && last !== lastSavedRef.current && !gameState?.gameOver && !gameState?.engineFault) {
+      await Promise.race([keepMatch(last), new Promise(resolve => setTimeout(resolve, LAST_SAVE_LIMIT_MS))]);
+    }
+    exitToHome();
+  };
 
   // A finished match has nothing to resume into.
   useEffect(() => {
     if (!gameState?.gameOver) return;
-    clearMatch();
+    clearMatch().then(done => { if (!done.ok) toast('This match is over, but its save could not be deleted. If the home screen offers to resume it, press Discard.', 'warn'); });
     // 3A — the model-call count per turn, into the capture's session summary.
     // 0.51.0 — and the windows answered without one, beside them.
     if (Object.keys(llmCallsRef.current).length > 0 || Object.keys(aiSkipRef.current.counts).length > 0) {
@@ -2635,12 +2730,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     if (wantKeep) {
       updated.aiMulliganState = 'kept';
-      logs.push(`${label} keeps its starting hand after ${mullCount} mulligans (Lands: ${landCount}).`);
+      logs.push(`${label} keeps its starting hand after ${mullCount} mulligans.`);
       
       // Put cards on the bottom if needed — `mulliganBottomCount` (the first
-      // mulligan is free: CR 103.5c's multiplayer rule, which this table has
-      // applied at two players since 0.1 as well; the human's Confirm Keep
-      // bottoms the same number).
+      // mulligan is free at a table of three or more, CR 103.5c; the human's
+      // Confirm Keep bottoms the same number).
       const numToBottom = mulliganBottomCount(updated, mullCount);
       if (numToBottom > 0) {
         // Strategy: sort cards to decide what to put on bottom
@@ -2690,7 +2784,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       updated.aiHand = shuffledDeck.slice(0, 7);
       updated.aiLibrary = shuffledDeck.slice(7);
       
-      logs.push(`${label} decides to MULLIGAN (Lands: ${landCount}). Shuffling and drawing a new hand of 7 cards.`);
+      logs.push(`${label} decides to MULLIGAN. Shuffling and drawing a new hand of 7 cards.`);
     }
 
     updated.logHistory = logs;
@@ -2863,6 +2957,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (answered) record('seat', { note: `${answeringSeat}-seat AI answered ${answered}` });
       } catch (e) {
         console.error(`${answeringSeat}-seat auto-answer failed`, e);
+        matchRecovery.report(e);   // 0.101 — nothing else would ever ask it again
       }
     }, delayFor('autoAnswer', transitionInvolvesHuman(gameState)));
     return () => clearTimeout(timer);
@@ -3495,6 +3590,37 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     prevRevealRef.current = { ai: aiHandRevealed, player: playerHandRevealed };
   }, [aiHandRevealed, playerHandRevealed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 0.101 — the program failed and the table was put back (useMatchRecovery).
+  // Whatever was in flight was deciding for a board that no longer stands:
+  // it is let go of as the dev `load` verb does, the match's records kept.
+  const recovery = useMatchRecovery({
+    gameState, setRaw: rawSetGameState, initial: initialGameState, history: stateHistory,
+    pending: !!gameState && (pendingDecisionOf(gameState) || anyComponentPrompt() || !!gameState.isSearchingLibrary || !!gameState.isBrainstorming || isResolvingSpell),
+    reset: () => {
+      closeComponentPrompts(); dragRef.current?.cancel?.();
+      setActiveBlockingCreatureId(null); setAiActionQueue([]);
+      tableGenRef.current += 1;
+      matchAbortRef.current.abort(); matchAbortRef.current = new AbortController();
+      setIsAiThinking(false); setIsAiExecuting(false); aiRespondingRef.current = false;
+      stopPokerFaces();
+      setIsResolvingSpell(false); setResolvingCard(null); setPassUntilEmpty(false);
+      undoGroupActive.current = false;
+    },
+    goBackTo: ({ target, remaining }) => {
+      setStateHistory(remaining); setGameState(target); armUndoHold(target);
+      aiSkipRef.current.passThrough = {};
+    },
+    nameOf: seat => seatShortIn(gameState, seat), possessiveOf: seat => seatPossessiveIn(gameState, seat)
+  });
+
+  // The player's own item, taken off the stack because the program failed on
+  // it: its effect is theirs to do, as with "Resolve manually…".
+  const answerFaultDialog = (choice) => {
+    const item = choice === 'drop' ? itemToDoByHand(gameState) : null;
+    recovery.onChoose(choice);
+    if (item) setGameState(prev => openByHand(prev, item));
+  };
 
   if (!gameState) return <div style={{ color: '#a78bfa', padding: '40px', textAlign: 'center' }}>Summoning battlefield...</div>;
 
@@ -4131,7 +4257,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const passFromTable = () => {
     const live = gameStateRef.current || gameState;
     if (live && !live.gameOver && !pendingDecisionOf(live)) noteBlockWindowPass(live);
-    passPriorityFor('player', { manual: true });
+    // 0.101 — a pass the program fails on is a fault of the step at once:
+    // pressed again it would fail again, and there is no other way on.
+    try {
+      passPriorityFor('player', { manual: true });
+    } catch (error) { matchRecovery.report(error); }
   };
 
   const passPriorityFor = (side, { manual = false, noteHolder = false } = {}) => {
@@ -4413,6 +4543,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         ? generateDummyResponse(liveFor(seat))
         : await queryAiResponse(apiKey, promptViewOf(live, seat), persona, { seat, persona, responsePolicy, talkLevel: talkLevelRef.current, signal: matchAbortRef.current.signal, refusals: seatHasModel(seat) ? takeRefusals(seat) : [] });
       if (tableGenRef.current !== gen) return;   // the replacement board owns its own flags
+      // 0.101 — the item it was asked about was resolved by hand meanwhile:
+      // the answer is for a window that is gone.
+      if (responseWindowKey(gameStateRef.current, seat) !== windowKey) { standDown(); return; }
       let actions = (res.actions || []).filter(Boolean);
       // 0.51.0 — the seat sits out the rest of this turn (its model said so).
       // 0.51.0 fix pass — on ANOTHER seat's turn only. A sit-out recorded on
@@ -4661,6 +4794,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // (problem 5) The run owns these entries; its own exit arms the next
       // wake-up, and this one waits rather than executing them twice.
       if (aiRunOwnsQueued()) { armQueueResume(); return; }
+      // 0.101 — nor while the player works an effect out by hand.
+      if (byHandTask(gameStateRef.current)) { armQueueResume(); return; }
       // 0.51.0 — fix pass 2: …nor while a DECISION holds the table — a
       // response being asked, the thinking flag up, a poker-face pause in
       // flight (`queueResumeWaits`). The resumed run cleared that seat's
@@ -4920,6 +5055,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 3A — the board this queue was decided for is gone (the dev `load`
       // verb); the verb reset the flags, so this simply stops.
       if (tableGenRef.current !== gen) return;
+      // 0.101 — the player is working an effect out by hand: the rest of the
+      // list waits for Done. A response has nothing left to answer.
+      if (byHandTask(gameStateRef.current)) {
+        endUndoGroup();
+        parkRunExit(seat, owned, isResponse ? [] : currentQueue.slice(index));
+        return;
+      }
       if (index >= currentQueue.length) {
         // 0.51.0 — fix pass 2: the run declared attackers and ended there,
         // still holding priority over an empty stack in its declare
@@ -5077,6 +5219,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         setIsAiExecuting(true);
         await new Promise(resolve => setTimeout(resolve, delayFor('passPhase', transitionInvolvesHuman(gameStateRef.current))));
         if (tableGenRef.current !== gen) return;
+        if (byHandTask(gameStateRef.current)) { await runNext(index, currentQueue); return; }   // it waits there
         // Set from inside the functional update below, which is the only place
         // that sees committed state (architecture rule 11). Read after it, to
         // record the dropped pass — see the note under the update.
@@ -5163,7 +5306,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // and its refusals go to the seat alone.
       const before = liveFor(seat);
       let dry;
-      try { dry = applyAiAction(before, action, { tokensData, sandboxMode }); } catch { dry = null; }
+      try { dry = applyAiAction(before, action, { tokensData, sandboxMode }); } catch (error) {
+        // 0.101 — a RESPONSE the program fails on is refused like any other
+        // it cannot make: said to the capture and the seat, never the table.
+        dry = isResponse ? matchRecovery.refusal(before, error) : null;
+      }
       if (refusedOnly(before, dry)) {
         noteRefusals(seat, dry.notes);
         await runNext(index + consumed, currentQueue);
@@ -5172,6 +5319,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       await new Promise(resolve => setTimeout(resolve, delayFor('action', transitionInvolvesHuman(gameStateRef.current))));
       if (tableGenRef.current !== gen) return;
+      if (byHandTask(gameStateRef.current)) { await runNext(index, currentQueue); return; }
 
       // 0.3.2 T4: the state transition lives in engine/aiExecutor.js. What
       // stays here is what is not a state transition — the queue, the timers
@@ -5205,6 +5353,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return res.state;
         });
       });
+      // 0.101 — drawing the new table failed, and it was put back: the board
+      // this list was decided for is gone. A queue parked now would leave the
+      // table waiting for a run that nothing resumes.
+      if (tableGenRef.current !== gen) return;
       res?.toasts.forEach(t => toast(seat === 'ai' ? t.message : swapLogLine(t.message, seat, 'ai'), t.kind));
       // 0.51.0 — fix pass 2: what it refused is the seat's (`noteRefusals`).
       if (res?.notes?.length) noteRefusals(seat, res.notes);
@@ -5234,9 +5386,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (tableGenRef.current === gen) {
         console.error(error);
         record('queue', { note: `${labelFor(seat)}'s action list stopped on an error — ${error?.message || error}` });
-        rawSetGameState(prev => ({ ...prev, logHistory: [...prev.logHistory, `System: ${labelFor(seat)} could not finish its actions — the rest are dropped.`] }));
         if (aiRunRef.current === run) parkRunExit(seat, owned);
         endUndoGroup();
+        // 0.101 — on its own turn that is a fault of the step, answered like
+        // any other; the seat then passes the step (`standsDown`) instead of
+        // being asked again for ever. A failed response stays its own business.
+        if (!isResponse) matchRecovery.report(error);
       }
     }
     // …and a RESPONSE run that left the window it answered still open —
@@ -5377,6 +5532,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const sayPlayLine = (text, seat, actions) => {
     if (!String(text || '').trim()) return;
     const st = gameStateRef.current || gameState;
+    // A card only this seat can see is never named to the table.
+    const line = seatRemark(liveFor(seat), text, actions, { tokensData, sandboxMode });
+    if (!line) return;
     // A TURN, not the round `chatTurn` counts: each seat's own turn and an
     // extra turn start the tally again.
     const turn = `${st?.turnNumber ?? 0}:${st?.activePlayer ?? ''}${st ? extraTurnTag(st) : ''}`;
@@ -5386,7 +5544,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
     tally.bySeat[seat] = (tally.bySeat[seat] || 0) + 1;
-    sayInChat(text, seat);
+    sayInChat(line, seat);
   };
 
   // 0.8.0 S4 — each AI seat keeps its OWN transcript: its lines as `ai`, the
@@ -5616,6 +5774,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // pause drawn from the seat's own real decisions (`pokerFaceMs`) — and
     // only then passes, so how fast it passes never says whether it had a
     // play. A seat with visibly nothing passes at once, as a person would.
+    // 0.101 — a step this seat's actions already failed in: it passes.
+    if (matchRecovery.standsDown(gameStateRef.current, seat)) { executeAiActionList([{ type: 'PASS_PHASE' }], { seat }); return; }
     const skip = aiDecisionSkipOf(currentState, seat);
     if (skip) {
       noteAiSkip(seat, skip.kind, { step: currentState?.currentPhase ?? null, reason: skip.reason });
@@ -5825,7 +5985,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       handLands.forEach(land => {
         updated.playerHand = [...updated.playerHand, land];
-        logs.push(`PLAYER puts "${land.name}" into their hand.`);
+        logs.push(`PLAYER puts ${librarySearch.reveal ? `"${land.name}"` : 'a card'} into their hand.`);
       });
 
       graveyardCards.forEach(c => {
@@ -7169,6 +7329,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // an undo point is taken for a cast that never happens.
     const xTiming = !sandboxMode && printedCastTimingProblem({ ...card, xValue, xChosen: true }, gameStateRef.current, 'player');
     if (xTiming) { notifyCastRefusal(card, xTiming); return; }
+    if (!card.byHand && askIfUnread(spellItem(card, { isKicked, isOverloaded, xValue, targetCardId: explicitTargetId }), () => castWithPayment({ ...card, byHand: true }, opts))) return;
     recordHistory();
 
     // 0.5.2 — cast-time modal choice riding the card (Casualties of War).
@@ -7196,7 +7357,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Regrowth) skip the mode prompt and auto-aim at the old, dead targets.
     // EDHREC cluster 247 — and the colors it spent (sunburst).
     const castCard = { ...card, castManaSpent:payment?.manaSpentAmount||0, castColorsSpent:colorsSpentBy(payment) };
-    delete castCard.castManaHasteTurn; delete castCard.drawnAtTurn;
+    delete castCard.castManaHasteTurn; delete castCard.drawnAtTurn; delete castCard.byHand;
     if (!freeCast && spentHasteMana(payment, card)) castCard.castManaHasteTurn = turnOrdinal(gameStateRef.current);
     // EDHREC cluster 392 — whether a Treasure's mana paid for it (Rain of Riches).
     delete castCard.castTreasureMana; if (!freeCast && treasureManaSpent(payment, gameStateRef.current?.playerBattlefield)) castCard.castTreasureMana = true;
@@ -7309,6 +7470,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       ...(!exileOnResolve && card.castPermission?.exileOnResolve && card.castPermission.exileScope ? { exileScope: card.castPermission.exileScope } : {}),
       ...(wasEvoked ? { evoked: true } : {}),
       ...(wasImpended ? { impended: true } : {}),
+      ...(card.byHand ? { byHand: true } : {}),
       // EDHREC cluster 109 — a cast through Conduit of Worlds' window locks
       // the seat out of further casts this turn (the funnel stamps the lock).
       ...(card.castPermission?.lockAfter ? { castLockAfter: card.castPermission.sourceName || true } : {}),
@@ -9423,7 +9585,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     });
   };
 
-  const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, targetCardIds = null, xValue = null } = {}) => {
+  const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, targetCardIds = null, xValue = null, byHand = false } = {}) => {
     const namedLock = namedActivationLockError(card, computeStatics(gameStateRef.current || gameState), ability);
     if (namedLock) { notifyRule(namedLock); return; }
     if(ability.keyword==='equip'){
@@ -9490,6 +9652,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       finalizeManaAbility(card, ability, { payment, cost, chosen, mana, restriction:selected.restriction });
       return;
     }
+    if (!byHand && askIfUnread(abilityItem(card, ability, { targetCardId, targetCardIds, xValue }),
+      () => finalizeAbilityActivation(card, ability, { payment, cost, chosen, targetCardId, targetCardIds, xValue, byHand: true }))) return;
     recordHistory();
 
     setGameState(prev => {
@@ -9546,6 +9710,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // only moment it is knowable; by resolution the artifact is a graveyard
         // card and no scan can find it.
         costPaid: paid.paid,
+        ...(byHand ? { byHand: true } : {}),
         ...(ability.keyword==='equip'||ability.keyword==='fortify'?{equipTargetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null}:{}),
           // EDHREC cluster 512 — and Secret Tunnel's pair, each followed by its entry.
           ...(ability.effects?.some(e=>e.kind==='moveCounter'||e.sharedCreatureType) && Array.isArray(targetCardIds)
@@ -9980,7 +10145,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               ? `Onto the Battlefield${request.tapped ? ' (Tapped)' : ''}`
               : request.destination === 'exile'
                 // EDHREC cluster 532 — Thief of Sanity's pick is face down, the rest to that graveyard.
-                ? (request.grantPermission ? (request.restTo === 'graveyard' ? 'Exile face down (you may cast it) — the rest go to their graveyard' : 'Exile (you may cast it)') : 'Hide Away (Exile)')
+                ? (request.grantPermission ? (request.restTo === 'graveyard' ? 'Exile face down (you may cast it) — the rest go to their graveyard' : request.grantPermission.faceDown ? 'Exile face down (you may cast it)' : 'Exile (you may cast it)') : 'Hide Away (Exile)')
                 : 'To Hand',
             count: 1,
             tapped: request.tapped
@@ -10315,8 +10480,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const currentStack = gameStateRef.current?.stack || [];
     if (currentStack.length === 0) return;
 
-    const itemToResolve = currentStack[currentStack.length - 1];
+    let itemToResolve = currentStack[currentStack.length - 1];
     const card = itemToResolve.card;
+    matchRecovery.begin(gameStateRef.current, itemToResolve);
 
     // 0.8.0 S2 — an item controlled by the AI in the PLAYER's seat resolves
     // on the mirror, where its controller is "ai" and every choose/may/pay/
@@ -10328,7 +10494,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // controller's view (the identity view needs no detour).
     const itemSeat = itemToResolve.controller;
     const seatAuto = !sandboxMode && itemSeat !== 'ai' && seatIsAi(gameStateRef.current, itemSeat);
-    if (seatAuto && (!alwaysUseAiEnactor || itemToResolve.countered)) {
+    // 0.101 — "always ask the AI" asks nobody in Practice Mode: the engine resolves what it can.
+    const noEnactor = isPracticeTable();
+    const enactorFirst = alwaysUseAiEnactor && !noEnactor && !itemToResolve.byHand;
+    if (seatAuto && (!enactorFirst || itemToResolve.countered)) {
       const view = viewFor(gameStateRef.current, itemSeat);
       const mirroredItem = (view.stack || [])[view.stack.length - 1];
       const probe = resolveScriptedItem(view, mirroredItem, { tokensData, skipTargeting: true });
@@ -10350,7 +10519,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // permanents. The always-use-enactor toggle routes everything except
     // countered items to the LLM instead.
     let probeRetarget = null;
-    if (!alwaysUseAiEnactor || itemToResolve.countered) {
+    if (!enactorFirst || itemToResolve.countered) {
       const probe = resolveScriptedItem(gameStateRef.current, itemToResolve, { tokensData, skipTargeting });
       probeRetarget = probe.copyRetarget || null;
 
@@ -10382,6 +10551,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
     }
+
+    // 0.101 — with no AI to ask, an effect the engine cannot read ends here:
+    // the default placement, and the player is told (engine/unreadNotices.js)
+    // or, having chosen to do it by hand, handed the tools.
+    const settleWithoutAi = () => {
+      recordHistory();
+      setGameState(prev => ((prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)
+        ? resumeAiQueueIfIdle(resolveWithFallback(prev, itemToResolve, { tokensData, reason: itemToResolve.byHand ? 'byHand' : 'noAi' })) : prev));
+    };
+    if (itemToResolve.byHand || (noEnactor && !probeRetarget && isUnreadItem(gameStateRef.current, itemToResolve, { tokensData }))) { settleWithoutAi(); return; }
 
     // 0.8.4 S16 — "You may choose new targets for the copy." The copy rung
     // has the spell and asks the copier: the ordinary click-to-target session
@@ -10428,9 +10607,28 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
 
+    if (noEnactor) { settleWithoutAi(); return; }
+
+    // "Target opponent reveals their hand" — whose cards the model may see
+    // hangs on that player, so the choice comes before the model. The human is
+    // asked, and the item waits on the stack for the answer; an AI seat's pick
+    // is made here and now.
+    recordHistory();
+    const unaimed = itemToResolve;
+    const aimed = settleTargetPlayer(gameStateRef.current, unaimed, { tokensData });
+    if (aimed) {
+      setGameState(prev => {
+        if (!(prev.stack || []).some(s => s.instanceId === unaimed.instanceId)) return prev;
+        const settled = settleTargetPlayer(prev, unaimed, { tokensData });
+        if (!settled) return prev;
+        return settled.item ? settled.state : resumeAiQueueIfIdle(settled.state);
+      });
+      if (!aimed.item) return;
+      itemToResolve = aimed.item;
+    }
+
     // LLM enactor route: unknown spells, triggers, abilities — or everything
     // when the always-use toggle is on
-    recordHistory();
     setIsResolvingSpell(true);
     setResolvingCard(card);
     const resolutionGeneration = tableGenRef.current;
@@ -10444,7 +10642,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       });
       if (tableGenRef.current !== resolutionGeneration) return;
 
-      const { accepted, rejected } = validateEnactorMutations(gameStateRef.current || gameState, response.mutations);
+      // Validated, and stripped of what the table may not know (services/enactorSight.js).
+      const { accepted, rejected, dialogue } = readEnactorReply(gameStateRef.current || gameState, itemToResolve, response);
       if (accepted.length === 0 && rejected.length > 0) {
         throw new Error(`the validator rejected all ${rejected.length} proposed mutations`);
       }
@@ -10464,8 +10663,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         unappliedClauseNotes(card, accepted).forEach(note => {
           nextState = { ...nextState, logHistory: [...nextState.logHistory, note] };
         });
-        if (response.dialogue) {
-          nextState = { ...nextState, logHistory: [...nextState.logHistory, `Judge: "${response.dialogue}"`] };
+        if (dialogue) {
+          nextState = { ...nextState, logHistory: [...nextState.logHistory, `Judge: "${dialogue}"`] };
         }
         return resumeAiQueueIfIdle(nextState);
       });
@@ -10476,7 +10675,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
         const withLog = {
           ...prev,
-          logHistory: [...prev.logHistory, `[Enactor] Could not resolve "${card.name}" dynamically (${err.message}). Running standard resolution.`]
+          logHistory: [...prev.logHistory, `[Enactor] Could not resolve "${card.name}" dynamically (${publicFailure(prev, err)}). Running standard resolution.`]
         };
         return resumeAiQueueIfIdle(resolveWithFallback(withLog, itemToResolve, { tokensData }));
       });
@@ -10487,7 +10686,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
   };
-  resolveTopStackItemRef.current = resolveTopStackItem;
+  resolveTopStackItemRef.current = options => matchRecovery.watch(resolveTopStackItem(options));
 
   // 0.4.0 W4 — "Pass until resolved". This used to be resolveAllStack, which
   // resolved the whole stack directly and therefore skipped the opponent's
@@ -10607,7 +10806,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         commanderIdentity: commanderIdentity(prev[`${side}CommandZone`]),
         staticsMap: computeStatics(prev)
       };
-      const production = isNowTapped ? getManaProduction(card, tapCtx) : null;
+      // 0.101 — an opponent's permanent tapped by hand is tapped by an effect:
+      // it makes no mana for them. Sandbox mode plays their side too.
+      const production = isNowTapped && (sandboxMode || side === 'player') ? getManaProduction(card, tapCtx) : null;
       if (production) {
         const sick = !production.usableWhileSick && card.summoningSickness &&
           !hasKeywordWithStatics(card, 'haste', tapCtx.staticsMap);
@@ -11002,16 +11203,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }));
   };
   const handleZoneReturn = (card, to) => {
-    if (!zoneBrowser || !sandboxMode || zoneBrowser.side !== 'player') return;
+    if (!zoneBrowser || !(sandboxMode || byHandPanel) || zoneBrowser.side !== 'player') return;
+    // An instant or sorcery card can't enter the battlefield (CR 304.4, 307.4).
+    if (!sandboxMode && to === 'battlefield' && !isPermanentCard(card)) {
+      toast(`${publicExileCard(card, 'player').name === card.name ? card.name : 'That card'} is not a permanent card, so it stays where it is.`, 'info');
+      return;
+    }
     recordHistory();
     setGameState(prev => {
-      const moved = moveCardBetweenZones(prev, card.instanceId, zoneBrowser.zoneName, to, 'player');
-      if (moved === prev) return prev;
       const dest = to === 'hand' ? 'Hand' : 'Battlefield';
-      return {
-        ...moved,
-        logHistory: [...moved.logHistory, `Sandbox: PLAYER returns "${card.name}" from the ${zoneBrowser.zoneName} to the ${dest}.`]
-      };
+      const line = `${sandboxMode ? 'Sandbox' : 'Manual'}: PLAYER returns "${card.name}" from the ${zoneBrowser.zoneName} to the ${dest}.`;
+      // Working by hand, a permanent enters as it does for any effect: its
+      // counters, choices and enters triggers are the game's to do.
+      if (!sandboxMode && to === 'battlefield') {
+        return applyMutations(prev, [{ type: 'LOG_MESSAGE', message: line }, { type: 'MOVE_CARD', cardId: card.instanceId, to, controller: 'player' }],
+          'player', { tokensData, forceStackTriggers: true });
+      }
+      const moved = moveCardBetweenZones(prev, card.instanceId, zoneBrowser.zoneName, to, 'player');
+      return moved === prev ? prev : { ...moved, logHistory: [...moved.logHistory, line] };
     });
   };
 
@@ -11698,8 +11907,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // `potentialBlockers` is filtered to untapped creatures; a Swamp is
         // neither, and swampwalk is about the Swamp.
         defendingField: prev.aiBattlefield,
-        // EDHREC cluster 132 — Silent Arbiter, Mirri: the combat's block room.
-        maxBlockers: blockRoomFor(prev, 'ai', blockStatics).room
+        // 0.101 — what else can end this seat's game or bind its blocks,
+        // the combat's block room (Silent Arbiter, Mirri) among it.
+        ...blockStakesFor(prev, 'ai', blockStatics)
       });
       logs.push(...blockLogs);
       // EDHREC cluster 535 — every declaration is held to the requirements
@@ -11749,6 +11959,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // goes back through `resumeRequest`; the resumer re-enters the rung with
   // `chosenSeat` (or applies the parked batch's rest) and pops the item.
   const handlePlayerChoice = (seatId) => {
+    const recordOnly = !!gameStateRef.current?.pendingPlayerChoice?.payload?.recordOnly;
     recordHistory();
     setGameState(prev => {
       const req = prev.pendingPlayerChoice;
@@ -11760,6 +11971,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         logHistory: [...prev.logHistory, `"${req.sourceCardName || 'Choose a player'}": PLAYER chooses ${chosen === 'player' ? 'themselves' : labelFor(chosen)}.`]
       }, req, chosen, { tokensData }).state));
     });
+    // Everyone has passed on this item already: with its player known it
+    // resolves now, not after another round of passes.
+    if (recordOnly) scheduleStackResolution(undefined, 0, () => !pendingDecisionOf(gameStateRef.current));
   };
 
   // Legacy callers may supply an order preference. The engine now asks for
@@ -13375,6 +13589,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (libraryBusy()) return;
     // Manual Draw helper
     if (playerLibrary.length > 0) {
+      recordHistory();
       setGameState(prev => {
         const drawn = prev.playerLibrary[0];
         return {
@@ -13388,6 +13603,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
   const handleManualShuffle = () => {
     if (libraryBusy()) return;
+    recordHistory();
     setGameState(prev => ({
       ...prev,
       playerLibrary: shuffle(prev.playerLibrary),
@@ -13403,6 +13619,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const handleManualUntapAll = () => {
     if (libraryBusy()) return;
     // Sandbox Untap All helper
+    recordHistory();
     setGameState(prev => ({
       ...prev,
       playerBattlefield: prev.playerBattlefield.map(c => ({ ...c, tapped: false })),
@@ -13452,7 +13669,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     dismissPracticeOffer: () => setAiFallbackAnswered(true),
     menuContext: () => {
       const live = gameStateRef.current || gameState;
-      return { state: live, sandbox: sandboxMode, armedBlockerId: activeBlockingCreatureId, nameOf: (seat) => seatShortIn(live, seat) };
+      return { state: live, sandbox: sandboxMode, byHand: !!byHandTask(live), armedBlockerId: activeBlockingCreatureId, nameOf: (seat) => seatShortIn(live, seat) };
     }
   };
 
@@ -14004,14 +14221,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       if (!sandboxMode && !window.confirm(`Take "${top}" off the stack and apply its effects yourself?`)) return;
                       handleResolveManually();
                     }}
-                    disabled={gameState?.isSearchingLibrary || gameState?.isBrainstorming}
+                    disabled={!!(gameState?.isSearchingLibrary || gameState?.isBrainstorming || byHandPanel)}
                     title={`Take "${gameState.stack[gameState.stack.length - 1]?.card?.name || 'the top object'}" off the stack and apply its effects yourself with the board controls. For anything the engine reads wrongly, or cannot read at all.`}
                     style={{
                       background: 'none', border: 'none', padding: '2px 0', alignSelf: 'center',
                       color: '#fbbf24', fontSize: '0.6rem', fontWeight: 700, fontFamily: 'Outfit',
                       textDecoration: 'underline', textUnderlineOffset: '2px', textDecorationColor: 'rgba(251, 191, 36, 0.4)',
-                      cursor: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'not-allowed' : 'pointer',
-                      opacity: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 0.5 : 0.85
+                      cursor: (gameState?.isSearchingLibrary || gameState?.isBrainstorming || byHandPanel) ? 'not-allowed' : 'pointer',
+                      opacity: (gameState?.isSearchingLibrary || gameState?.isBrainstorming || byHandPanel) ? 0.5 : 0.85
                     }}
                   >
                     Resolve manually…
@@ -14969,6 +15186,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           (BoardPeek.jsx). Every choice overlay below renders through
           ChoiceOverlay, which hides while the player looks. */}
       <BoardPeek />
+      {recovery && <EngineFaultDialog key={recovery.id} {...recovery} onChoose={answerFaultDialog} onLeave={onExitGame} />}
 
       {gameState.pendingResolutionChoice && <ResolutionChoiceModal
         key={[tableGenRef.current,gameState.pendingResolutionChoice.payload.item?.instanceId||gameState.pendingResolutionChoice.resumeKey,gameState.pendingResolutionChoice.payload.stage,
@@ -15766,7 +15984,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             options: seatsOf(gameState).map(seat => ({ id: seat, label: isCameraSeat(seat) ? 'You' : seatShortIn(gameState, seat), accent: seatViewOf(seat).accent })),
             onPick: (seat) => setZoneBrowser(prev => (prev ? { ...prev, side: seat } : prev))
           } : null}
-          sandboxMode={sandboxMode}
+          sandboxMode={sandboxMode || !!byHandPanel}
           /* 0.6.0 E12a — cards an impulse exile left castable. The
              permission lives on the card, so it survives a save and does
              not care which pile it is browsed from; timing is the same
@@ -16137,6 +16355,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         </ChoiceOverlay>
       )}
 
+      {unreadPrompt && (
+        <UnreadPrompt card={unreadPrompt.card} ability={unreadPrompt.ability} text={unreadPrompt.text}
+          onSkip={() => setUnreadPrompt(null)} onByHand={() => { setUnreadPrompt(null); unreadPrompt.onByHand(); }} />
+      )}
+      {byHandPanel && (
+        <ByHandPanel task={byHandPanel} onDraw={handleManualDraw} onShuffle={handleManualShuffle} onLibrary={() => setLibraryToolsOpen(true)}
+          onToken={() => setTokenCreatorOpen(true)} onZone={(zone) => openZoneBrowser('player', zone)} onDone={() => setByHandPanel(null)} />
+      )}
       {splitFacePrompt && (
         <SplitFaceModal card={splitFacePrompt.card} faces={faceChoicesOf(splitFacePrompt.card, splitFacePrompt.zone).map(face => ({
             ...face, reason: sandboxMode ? null : splitFacePrompt.zone === 'library' && !canCastFromTop(gameStateRef.current || gameState, faceForCast(splitFacePrompt.card, face.index), 'player')
@@ -16337,8 +16563,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 Mulligan Decisions
               </h2>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0, maxWidth: '600px', marginLeft: 'auto', marginRight: 'auto' }}>
-                {/* 0.51.0 — the rule in one sentence. */}
-                First mulligan is free; after that, draw seven and put one card on the bottom for each extra mulligan.
+                {/* 0.51.0 — the rule in one sentence; 0.101.0 — this table's rule, and who plays first. */}
+                <strong data-cm-first-player="1" style={{ display: 'block', color: 'var(--text-primary)', marginBottom: '4px' }}>{whoGoesFirst(gameState, seatShortIn)}</strong>
+                {mulliganRule(gameState)}
               </p>
             </div>
 
@@ -16534,12 +16761,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           mulligan is free (1st mulligan)" after every
                           mulligan, the second and third included. */}
                       <p style={{ color: '#c084fc', fontWeight: 600 }}>
-                        {(() => {
-                          const bottom = mulliganBottomCount(gameState, gameState.playerMulliganCount);
-                          if (gameState.playerMulliganCount === 0) return 'Keep these seven, or mulligan once for free.';
-                          if (bottom === 0) return 'Your mulligan was free: keeping keeps all seven.';
-                          return `Keeping puts ${bottom} card${bottom === 1 ? '' : 's'} on the bottom.`;
-                        })()}
+                        {keepCost(gameState, gameState.playerMulliganCount)}
                       </p>
                     </div>
                   )}

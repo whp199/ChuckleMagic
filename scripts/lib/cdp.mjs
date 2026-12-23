@@ -133,13 +133,14 @@ export const openApp = async (cdp, storage, { url = APP_URL } = {}) => {
 /**
  * Click through the real home screen: wait for the decks to resolve, press
  * Start, and wait for Tabletop's DEV state mirror. Returns the seat records
- * the game started with.
+ * the game started with. A match an earlier run left in the profile is replaced
+ * without anybody there to answer the question the app asks about it (0.101.0).
  */
 export const startMatch = async (cdp, { deckTimeoutMs = 120000 } = {}) => {
   await cdp.until(`const s = [...document.querySelectorAll('button')].find(b => /Start match/.test(b.textContent)); return s && !s.disabled;`,
     deckTimeoutMs, 'the decks to resolve');
   const footer = await cdp.evaluate(`return document.querySelector('footer span')?.textContent || '';`);
-  await cdp.evaluate(`[...document.querySelectorAll('button')].find(b => /Start match/.test(b.textContent)).click(); return true;`);
+  await cdp.evaluate(`window.confirm = () => true; [...document.querySelectorAll('button')].find(b => /Start match/.test(b.textContent)).click(); return true;`);
   await cdp.until(`return !!window.__chuckle?.state;`, 30000, 'the game state (is this the DEV build?)');
   const seats = await cdp.evaluate(`return window.__chuckle.state.seats || null;`);
   return { footer, seats };

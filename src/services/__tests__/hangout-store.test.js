@@ -112,11 +112,25 @@ describe('the room store — browser fallback (no window.chuckleNative)', () => 
     expect(await listRooms()).toEqual({ ok: true, rooms: [] });
   });
 
-  it('reads a corrupt file as empty instead of throwing', async () => {
-    for (const nonsense of ['{not json', '"rooms"', '{"rooms":"three"}', '{"rooms":[null,7,"room",{"guests":["liliana"]},{"id":""}]}', 'null']) {
+  it('never takes a file of nonsense for an empty one, and keeps it (0.101.0)', async () => {
+    for (const nonsense of ['{not json', '"rooms"', '{"rooms":"three"}', 'null']) {
+      store.clear();
       store.set(KEY, nonsense);
-      expect(await listRooms(), nonsense).toEqual({ ok: true, rooms: [] });
+      const answer = await saveRoom(roomAt('room-1', 5));
+      expect(answer.ok, nonsense).toBe(false);
+      expect(answer.error).toMatch(/^Your list of Brew Night rooms could not be read: the file is damaged/);
+      // Moved to a key of its own, word for word; nothing was written in its place.
+      expect([...store.values()], nonsense).toEqual([nonsense]);
+      expect(store.has(KEY)).toBe(false);
+      // The player has been told, and the next room starts a new list.
+      expect(await saveRoom(roomAt('room-1', 5)), nonsense).toEqual({ ok: true });
+      expect([...store.values()]).toContain(nonsense);
     }
+  });
+
+  it('leaves out of a list whatever is not a room', async () => {
+    store.set(KEY, '{"rooms":[null,7,"room",{"guests":["liliana"]},{"id":""}]}');
+    expect(await listRooms()).toEqual({ ok: true, rooms: [] });
   });
 
   it('keeps only the latest room: the quota is shared with the card cache', async () => {
@@ -411,7 +425,8 @@ describe('the room store — Electron bridge (window.chuckleNative)', () => {
 //
 // main.cjs and preload.cjs are loaded as they ship. Only what they `require`
 // is stood in for: `electron` (which outside the app is just the path to a
-// binary) and `fs/promises` (so nothing here writes to a real disk). The
+// binary) and `fs/promises` (so nothing here writes to a real disk; a real one
+// is what electron/__tests__/safe-store.test.js is about). The
 // stand-ins answer only requests made from inside electron/, so the test
 // runner's own modules are untouched.
 
@@ -424,15 +439,38 @@ const ROOMS_FILE = join(DATA, 'userData', 'hangout', 'rooms.json');
 const disk = new Map();
 const made = [];
 let diskFault = null;
+let inode = 0;
 const missing = (file) => Object.assign(new Error(`ENOENT: no such file or directory, open '${file}'`), { code: 'ENOENT' });
 const fakeFs = {
   mkdir: async (dir, options) => {
     if (diskFault) throw diskFault;
     made.push([dir, options]);
   },
-  writeFile: async (file, contents, encoding) => {
+  open: async (file, flags) => {
     if (diskFault) throw diskFault;
-    disk.set(file, { contents, encoding });
+    if (flags !== 'w') throw missing(file); // folders are not opened here
+    return {
+      writeFile: async (contents, encoding) => { disk.set(file, { contents, encoding, inode: inode += 1 }); },
+      sync: async () => {},
+      close: async () => {}
+    };
+  },
+  // No file here is a link, and this is how a disk says so.
+  readlink: async (file) => {
+    throw disk.has(file) ? Object.assign(new Error(`EINVAL: invalid argument, readlink '${file}'`), { code: 'EINVAL' }) : missing(file);
+  },
+  stat: async (file) => {
+    if (!disk.has(file)) throw missing(file);
+    return { ino: disk.get(file).inode, size: disk.get(file).contents.length, mtimeMs: 0 };
+  },
+  link: async (from, to) => {
+    if (!disk.has(from)) throw missing(from);
+    disk.set(to, disk.get(from));
+  },
+  rename: async (from, to) => {
+    if (!disk.has(from)) throw missing(from);
+    disk.set(to, disk.get(from));
+    disk.delete(from);
   },
   readFile: async (file) => {
     if (diskFault) throw diskFault;
@@ -447,7 +485,7 @@ const fakeFs = {
 const handlers = new Map();
 const exposed = {};
 const fakeElectron = {
-  app: { getPath: (name) => join(DATA, name), whenReady: () => new Promise(() => {}), on: () => {} },
+  app: { getPath: (name) => join(DATA, name), whenReady: () => new Promise(() => {}), on: () => {}, requestSingleInstanceLock: () => true },
   ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
   ipcRenderer: { invoke: (channel, ...args) => handlers.get(channel)({ sender: 'renderer' }, ...args), on: () => {}, removeListener: () => {} },
   contextBridge: { exposeInMainWorld: (name, api) => { exposed[name] = api; } },
@@ -483,7 +521,7 @@ describe('the bridge — the main process', () => {
   it('writes the rooms to one file under the app\'s own data folder, and reads them back', async () => {
     expect(await write('{"rooms":[]}')).toEqual({ ok: true, path: ROOMS_FILE });
     expect([...disk.keys()]).toEqual([ROOMS_FILE]);
-    expect(disk.get(ROOMS_FILE)).toEqual({ contents: '{"rooms":[]}', encoding: 'utf8' });
+    expect(disk.get(ROOMS_FILE)).toMatchObject({ contents: '{"rooms":[]}', encoding: 'utf8' });
     expect(made).toEqual([[join(DATA, 'userData', 'hangout'), { recursive: true }]]);
     expect(await read()).toEqual({ ok: true, contents: '{"rooms":[]}' });
   });

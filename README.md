@@ -43,7 +43,8 @@ for each seat, confirm your commander, and start. Double-click a card to play
 it or click once to see its available actions.
 
 You can also connect Gemini, OpenRouter, or a local OpenAI-compatible model.
-Some cards still need the AI judge and may do nothing in Practice Mode.
+Some cards still need the AI judge. In Practice Mode the game warns you before
+you pay for one and lets you do the effect by hand.
 See the [player guide](docs/PLAYING.md) and [card support notes](docs/COMMANDER_SUPPORT.md).
 
 ## Report a bug

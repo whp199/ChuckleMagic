@@ -15,68 +15,68 @@
 // `.json` file.
 
 import { normalizePersona, registerCustomOpponents } from './opponents';
+import { attempt, oneAtATime, readSaved, storageAdvice } from './savedData';
 const currentVersion = () => (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'unknown');
 
 const STORAGE_KEY = 'chucklemagic_personas_v1';
 const nativeBridge = () => (typeof window !== 'undefined' ? window.chuckleNative : null);
 
+// 0.101.0 — a library that could not be read is not an empty one: every
+// function here throws instead, the roster keeps what it had, and nothing is
+// written over the file (`savedData.js`).
 const readRaw = async () => {
   const native = nativeBridge();
-  let raw;
-  if (native?.readPersonas) {
-    const res = await native.readPersonas();
-    if (!res?.ok || !res.contents) return [];
-    raw = res.contents;
-  } else {
-    try { raw = localStorage.getItem(STORAGE_KEY); } catch { return []; }
-  }
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed?.personas) ? parsed.personas : [];
-  } catch {
-    return [];
-  }
+  const read = await readSaved({
+    id: 'personas',
+    key: STORAGE_KEY,
+    ask: native?.readPersonas ? () => native.readPersonas() : null,
+    holds: (data) => Array.isArray(data?.personas)
+  });
+  if (!read.ok) throw new Error(storageAdvice(read.error));
+  return (read.data?.personas || []).map(normalizePersona);
 };
 
 const writeRaw = async (personas) => {
   const text = JSON.stringify({ app: 'ChuckleMagic', version: currentVersion(), personas });
   const native = nativeBridge();
-  if (native?.writePersonas) return native.writePersonas(text);
-  try {
+  const res = await attempt(() => {
+    if (native?.writePersonas) return native.writePersonas(text);
     localStorage.setItem(STORAGE_KEY, text);
     return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
+  });
+  if (!res.ok) throw new Error(storageAdvice(res.error));
 };
 
+// Loads too: one that read before a save and registered after it would take
+// the new persona off the roster again.
+const inTurn = oneAtATime();
+
 /** Read the library and register it with the roster. Returns the personas. */
-export const loadPersonaLibrary = async () => {
-  const list = (await readRaw()).map(normalizePersona);
+export const loadPersonaLibrary = () => inTurn(async () => {
+  const list = await readRaw();
   registerCustomOpponents(list);
   return list;
-};
+});
+
+const change = (alter, failure) => inTurn(async () => {
+  try {
+    const list = alter(await readRaw());
+    await writeRaw(list);
+    registerCustomOpponents(list);
+    return list;
+  } catch (err) {
+    throw new Error(`${failure} ${err.message}`, { cause: err });
+  }
+});
 
 /** Add or replace one persona (matched by id). Returns the new library. */
 export const savePersona = async (raw) => {
   const persona = normalizePersona(raw);
-  const list = (await readRaw()).map(normalizePersona).filter(p => p.id !== persona.id);
-  list.push(persona);
-  const res = await writeRaw(list);
-  if (!res?.ok) throw new Error(res?.error || 'Could not save the persona.');
-  registerCustomOpponents(list);
-  return list;
+  return change(list => [...list.filter(p => p.id !== persona.id), persona], 'Not saved.');
 };
 
 /** Remove one persona by id. Returns the new library. */
-export const deletePersona = async (id) => {
-  const list = (await readRaw()).map(normalizePersona).filter(p => p.id !== id);
-  const res = await writeRaw(list);
-  if (!res?.ok) throw new Error(res?.error || 'Could not delete the persona.');
-  registerCustomOpponents(list);
-  return list;
-};
+export const deletePersona = (id) => change(list => list.filter(p => p.id !== id), 'Not deleted.');
 
 // ---------------------------------------------------------------- import
 

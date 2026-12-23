@@ -3,6 +3,9 @@ import { X, Library, Trash2, Check, Plus, Pencil, Star } from 'lucide-react';
 import { listDecks, rememberDeck, deleteDeck, renameDeck, touchDeck } from '../services/deckLibrary';
 import { PRESETS } from '../services/presetDecks';
 import { parseDecklist } from '../services/decklist';
+import { storageAdvice } from '../services/savedData';
+import SavedDataNotice from './SavedDataNotice';
+import { toast } from './Toast';
 
 // The deck box (0.6.1). One shelf of decks, opened for ONE seat at a time —
 // the title says which — plus a paste panel for a new list. Replaces the two
@@ -45,8 +48,16 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
   const [draftName, setDraftName] = useState('');
   const [renaming, setRenaming] = useState(null); // { id, value }
   const [notice, setNotice] = useState('');
+  const [problem, setProblem] = useState(''); // the last change that was not saved
 
-  const refresh = () => listDecks().then(setDecks);
+  // A shelf that could not be read is not shown as an empty one: what went
+  // wrong is on `SavedDataNotice`, above the built-in decks.
+  const refresh = () => listDecks().then(setDecks).catch(() => {});
+  const failed = (result, what) => {
+    const bad = result?.ok === false;
+    setProblem(bad ? `${what} ${storageAdvice(result.error)}` : '');
+    return bad;
+  };
   useEffect(() => { refresh(); }, []);
 
   const forYou = seatId === 'player';
@@ -55,6 +66,8 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
   const give = persona ? `Give to ${persona.short}` : 'Give to AI';
 
   const pick = async (entry) => {
+    // Only its place on the shelf is at stake: the deck is played either way,
+    // and Start remembers it again, out loud if it cannot.
     if (!entry.builtIn) await touchDeck(entry.id);
     onPick({ name: entry.name, text: entry.decklistText, source: entry.builtIn ? 'preset' : 'saved', id: entry.id });
   };
@@ -63,14 +76,17 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
     const text = draft.trim();
     if (!text) { setNotice('Paste a decklist first.'); return; }
     const name = draftName.trim() || `Pasted deck (${countCards(text)} cards)`;
-    if (save) await rememberDeck({ name, decklistText: text });
+    const kept = save ? await rememberDeck({ name, decklistText: text }) : null;
+    // It still takes its seat, list and all, and is remembered again at Start.
+    if (kept?.ok === false) toast(`“${name}” is in the seat, but it was not saved to your deck box. ${storageAdvice(kept.error)}`, 'warn');
     onPick({ name, text, source: save ? 'saved' : 'custom' });
   };
 
   const saveOnly = async () => {
     const text = draft.trim();
     if (!text) { setNotice('Paste a decklist first.'); return; }
-    await rememberDeck({ name: draftName.trim() || `Pasted deck (${countCards(text)} cards)`, decklistText: text });
+    const kept = await rememberDeck({ name: draftName.trim() || `Pasted deck (${countCards(text)} cards)`, decklistText: text });
+    if (failed(kept, 'Not saved.')) return;
     setNotice('Saved to your deck box.');
     setTab('shelf');
     refresh();
@@ -78,7 +94,7 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
 
   const commitRename = async () => {
     if (!renaming) return;
-    await renameDeck(renaming.id, renaming.value);
+    if (renaming.value.trim() && failed(await renameDeck(renaming.id, renaming.value), 'Not renamed.')) return;
     setRenaming(null);
     refresh();
   };
@@ -155,7 +171,7 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
               <Pencil size={12} />
             </button>
             <button
-              onClick={async () => { await deleteDeck(entry.id); refresh(); }}
+              onClick={async () => { if (!failed(await deleteDeck(entry.id), `“${entry.name}” was not removed.`)) refresh(); }}
               title="Remove from deck box"
               className="btn-secondary"
               style={{ padding: '5px 8px', color: '#fb7185', borderColor: 'rgba(244, 63, 94, 0.25)' }}
@@ -218,6 +234,9 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
             <Plus size={12} /> Paste a decklist
           </button>
         </div>
+
+        <SavedDataNotice only={['decks']} style={{ marginBottom: '12px' }} />
+        {problem && <p role="alert" data-cm-deckbox-problem="" style={{ margin: '0 0 12px', fontSize: '0.76rem', fontWeight: 600, color: '#fbbf24' }}>{problem}</p>}
 
         {tab === 'shelf' ? (
           <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', paddingRight: '4px' }}>

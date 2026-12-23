@@ -4,9 +4,12 @@
 // same parse → fetch → fix → commander pipeline as a pasted list.
 //
 // Same two backends as matchPersistence.js — Electron IPC (the renderer has
-// no filesystem access) with a localStorage fallback in the browser — and the
-// same posture: a corrupt library reads as empty, never a crash. Kept in a
+// no filesystem access) with a localStorage fallback in the browser. Kept in a
 // SEPARATE file/key from the match slot, so neither can eat the other.
+//
+// 0.101.0 — a library that could not be read is not an empty one: listing it
+// throws, and everything that would write answers `{ ok: false, error }` and
+// leaves the file alone (`savedData.js`). Changes run one at a time.
 //
 // Decks are remembered automatically when a match starts (deduplicated by
 // normalized decklist text), not by a Save button the user has to remember.
@@ -22,6 +25,7 @@
 // Never put the AI API key or anything from `aiConfig` in this payload.
 
 import { tagDeclared } from './decklist';
+import { attempt, oneAtATime, readSaved } from './savedData';
 
 const STORAGE_KEY = 'chucklemagic_decks_v1';
 const MAX_DECKS = 50; // oldest-used entries fall off; nobody scrolls 50 decks
@@ -72,64 +76,60 @@ const shelved = (decks, keep) => {
   return shelf;
 };
 
-const readRaw = async () => {
+const readRaw = () => {
   const native = nativeBridge();
-  let raw;
-  if (native?.readDecks) {
-    const res = await native.readDecks();
-    if (!res?.ok || !res.contents) return [];
-    raw = res.contents;
-  } else {
-    try {
-      raw = localStorage.getItem(STORAGE_KEY);
-    } catch {
-      return [];
-    }
-  }
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed?.decks) ? parsed.decks : [];
-  } catch {
-    return []; // a corrupt library is the same as an empty one, not a crash
-  }
+  return readSaved({
+    id: 'decks',
+    key: STORAGE_KEY,
+    ask: native?.readDecks ? () => native.readDecks() : null,
+    holds: (data) => Array.isArray(data?.decks)
+  });
 };
 
-const writeRaw = async (decks) => {
+const writeRaw = (decks) => {
   const text = JSON.stringify({
     app: 'ChuckleMagic',
     version: currentVersion(),
     decks
   });
   const native = nativeBridge();
-  if (native?.writeDecks) return native.writeDecks(text);
-  try {
+  return attempt(() => {
+    if (native?.writeDecks) return native.writeDecks(text);
     localStorage.setItem(STORAGE_KEY, text);
     return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
+  });
 };
 
-/** All saved decks, most recently used first. */
+// One change to the library: read, `alter(decks)`, written back by it — or
+// refused when the read failed.
+const inTurn = oneAtATime();
+const change = (alter) => inTurn(async () => {
+  const read = await readRaw();
+  return read.ok ? alter(read.data?.decks || []) : { ok: false, error: read.error };
+});
+
+/** All saved decks, most recently used first. Throws when the library could not be read. */
 export const listDecks = async () => {
-  const decks = await readRaw();
-  return decks.slice().sort(byLastUsed);
+  const read = await readRaw();
+  if (!read.ok) throw new Error(read.error);
+  return (read.data?.decks || []).slice().sort(byLastUsed);
 };
 
 /**
  * Remembers a decklist. If an entry with the same normalized text already
  * exists, its `lastUsedAt` (and name, if one is supplied) is refreshed
  * instead of creating a duplicate. `colors`, `blurb` and `origin` are stored
- * when given. Returns the saved entry.
+ * when given. Returns the saved entry; null for an empty list; and
+ * `{ ok: false, error }` when it was not saved.
  */
 export const rememberDeck = async ({ name, decklistText, colors, blurb, origin }) => {
   const normalized = normalizeDecklist(decklistText);
   if (!normalized) return null;
+  return change(decks => shelve(decks, { name, normalized, facts: shelfFacts({ colors, blurb, origin }) }));
+};
 
-  const decks = await readRaw();
+const shelve = async (decks, { name, normalized, facts }) => {
   const now = new Date().toISOString();
-  const facts = shelfFacts({ colors, blurb, origin });
   const existing = decks.find(d => normalizeDecklist(d.decklistText) === normalized);
   if (existing) {
     existing.lastUsedAt = now;
@@ -141,8 +141,8 @@ export const rememberDeck = async ({ name, decklistText, colors, blurb, origin }
     // Where a deck came from does not change by being played.
     if (existing.origin) delete facts.origin;
     Object.assign(existing, facts);
-    await writeRaw(decks);
-    return existing;
+    const kept = await writeRaw(decks);
+    return kept.ok ? existing : kept;
   }
 
   const entry = {
@@ -154,33 +154,32 @@ export const rememberDeck = async ({ name, decklistText, colors, blurb, origin }
     lastUsedAt: now,
     ...facts
   };
-  await writeRaw(shelved([...decks, entry], entry));
-  return entry;
+  const kept = await writeRaw(shelved([...decks, entry], entry));
+  return kept.ok ? entry : kept;
 };
 
 /** Marks a deck as just used (moves it to the top of the shelf). */
-export const touchDeck = async (id) => {
-  const decks = await readRaw();
+export const touchDeck = (id) => change(decks => {
   const deck = decks.find(d => d.id === id);
   if (!deck) return { ok: false, error: 'No such deck.' };
   deck.lastUsedAt = new Date().toISOString();
   return writeRaw(decks);
-};
+});
 
-export const deleteDeck = async (id) => {
-  const decks = await readRaw();
+export const deleteDeck = (id) => change(decks => {
   const next = decks.filter(d => d.id !== id);
   if (next.length === decks.length) return { ok: true }; // already gone is success
   return writeRaw(next);
-};
+});
 
 /** Renames a saved deck. Blank names are rejected rather than stored. */
 export const renameDeck = async (id, name) => {
   const clean = String(name || '').trim();
   if (!clean) return { ok: false, error: 'A deck needs a name.' };
-  const decks = await readRaw();
-  const deck = decks.find(d => d.id === id);
-  if (!deck) return { ok: false, error: 'No such deck.' };
-  deck.name = clean;
-  return writeRaw(decks);
+  return change(decks => {
+    const deck = decks.find(d => d.id === id);
+    if (!deck) return { ok: false, error: 'No such deck.' };
+    deck.name = clean;
+    return writeRaw(decks);
+  });
 };

@@ -4,7 +4,7 @@ import {blockTaxFor} from './blockCosts';
 import {attackersAimedAt} from './attackers';
 import {computeStatics,hasLostAllAbilities} from './statics';
 import {effectiveTypeLine} from './replacements';
-import {blockPairError,menaceError,minBlockersFor} from '../services/combat';
+import {blockPairError,maxBlockersFor,menaceError,minBlockersFor} from '../services/combat';
 import {blockRoomFor,blockRoomError} from './combatLimits';
 import {mustBeBlockedOf,aloneRestrictionsOf} from './combatLimitShape';
 import {seatsOf} from './seats';
@@ -89,6 +89,7 @@ const mustScore=(state,attackers,plan)=>attackers.reduce((n,a)=>n+(plan.some(p=>
 // Search only required blockers. Optional blockers are needed only to finish
 // a lone menace block; matching those helpers avoids enumerating whole boards.
 // Stop as soon as every satisfiable individual requirement is obeyed.
+const VISITS=500;
 export const requiredBlockPlan=(state,defender)=>{
  const {blockers,attackers,legal,map}=blockingContext(state,defender);
  const {room}=blockRoomFor(state,defender,map);
@@ -98,8 +99,16 @@ export const requiredBlockPlan=(state,defender)=>{
  const lure=a=>lures.get(a.instanceId)||0;
  // What blocking `a` with `card` obeys beyond the creature's own "must block": the attacker's lures and the turn's bind.
  const pull=(card,a)=>lure(a)+boundTo(card,a,state);
- const eligible=blockers.map(card=>({card,targets:attackers.filter(a=>legal(card,a))}));
- const required=eligible.filter(e=>e.targets.length&&(weight(e.card,map)||e.targets.some(a=>pull(e.card,a)))).sort((a,b)=>a.targets.length-b.targets.length||weight(b.card,map)-weight(a.card,map));
+ // 0.101 — the attacker that asks for this creature is tried first: with a
+ // lure among twenty attackers the first plan is then the best one, where
+ // attacker order went through most of the others before it. Sorted here, once:
+ // `complete` tells a creature still to be placed by its entry in this list.
+ // An attacker that asks for more blockers than may block it (Hungering Hydra
+ // given menace) can't be blocked at all, so nothing requires it to be.
+ const blockable=attackers.filter(a=>minBlockersFor(a,map)<=maxBlockersFor(a,map));
+ const eligible=blockers.map(card=>({card,targets:blockable.filter(a=>legal(card,a)).sort((a,b)=>pull(card,b)-pull(card,a))}));
+ const required=eligible.filter(e=>e.targets.length&&(weight(e.card,map)||e.targets.some(a=>pull(e.card,a))))
+  .sort((a,b)=>a.targets.length-b.targets.length||weight(b.card,map)-weight(a.card,map));
  const musts=new Map(attackers.map(a=>[a.instanceId,mustBeBlockedCount(state,a)]));
  const must=a=>musts.get(a.instanceId)||0;
  // EDHREC cluster 333 — what the attackers that must be blocked can add, at most.
@@ -108,6 +117,10 @@ export const requiredBlockPlan=(state,defender)=>{
  const complete=(plan,remaining=[])=>{
   const used=new Set(plan.map(p=>p.blockerId)),counts=new Map();
   for(const p of plan)counts.set(p.attackerId,(counts.get(p.attackerId)||0)+1);
+  // 0.101 — more creatures than may block this attacker (Charging Rhino) is no
+  // block at all: a requirement is obeyed only as far as the restrictions
+  // allow (CR 509.1c), or no declaration would ever be accepted.
+  if(attackers.some(a=>(counts.get(a.instanceId)||0)>maxBlockersFor(a,map)))return null;
   // EDHREC cluster 132 — a block that needs N creatures (menace: 2; Pathrazer
   // of Ulamog: 3) short of them asks for one helper per missing slot.
   const single=attackers.flatMap(a=>{const n=counts.get(a.instanceId)||0;return menaceError(a,n,map)?Array(Math.max(0,minBlockersFor(a,map)-n)).fill(a):[];});
@@ -154,8 +167,14 @@ export const requiredBlockPlan=(state,defender)=>{
   }
   return null;
  };
+ // 0.101 — and no more than VISITS steps of it. Several lures beside menace can
+ // ask for more than any plan can obey, so the search never met `upper` and
+ // went through every plan: half a minute with twelve against twelve. The
+ // best plan is among the first ones tried (the lures come first), and a
+ // count, not a clock, keeps the answer the same on every machine.
+ let visits=0;
  const visit=(index,plan,score)=>{
-  if(best.score===upper)return;
+  if(best.score===upper||++visits>VISITS)return;
   // Even remaining required creatures cannot complete these menace blocks.
   // Prune here instead of exploring every subset of an impossible board.
   if(!complete(plan,required.slice(index)))return;
@@ -190,6 +209,23 @@ export const blockPlanProblem=(state,defender,plan)=>{
    :'More creatures are required to block if able. Assign blocks that satisfy as many blocking requirements as possible.';
  }
  return null;
+};
+// 0.101 — the same requirements as numbers, for the built-in block choice
+// (blockPlanner.js), so the plan it makes already obeys them. Before this a
+// plan that missed one was thrown away whole for `requiredBlockPlan`'s, which
+// satisfies the lure and lets everything else through. `requirements` is null
+// when nothing on the table requires a block.
+export const blockRequirementsFor=(state,defender)=>{
+ const companyElsewhere=blocksElsewhere(state,defender),best=requiredBlockPlan(state,defender);
+ if(!(best.score>0))return {companyElsewhere,requirements:null};
+ const {blockers,attackers,map}=blockingContext(state,defender);
+ const attacking=new Map(attackers.map(a=>[a.instanceId,{card:a,lure:lureCount(state,a,map),must:mustBeBlockedCount(state,a)}]));
+ const weights=new Map(blockers.map(c=>[c.instanceId,{card:c,weight:weight(c,map)}]));
+ return {companyElsewhere,requirements:{needed:best.score,assignments:best.assignments,
+  pairPoints:(blockerId,attackerId)=>{const b=weights.get(blockerId),a=attacking.get(attackerId);return b&&a?b.weight+a.lure+boundTo(b.card,a.card,state):0;},
+  mustPoints:attackerId=>attacking.get(attackerId)?.must||0,
+  // What a requirement says about this one creature, for telling two alike apart.
+  keyOf:id=>{const a=attacking.get(id);return a?[a.lure,a.must]:weights.get(id)?.weight||0;}}};
 };
 export const applyBlockPlan=(state,defender,plan)=>{
  const attackerKey=zoneKey(state.activePlayer,'Battlefield'),fieldKey=zoneKey(defender,'Battlefield');

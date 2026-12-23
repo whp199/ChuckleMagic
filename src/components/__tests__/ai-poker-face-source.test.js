@@ -198,7 +198,9 @@ describe('a pause can never hold the table', () => {
     expect(wait).toContain('stop(tableGenRef.current === gen && !!now && !now.gameOver && !pendingDecisionOf(now) && windowOf(now) === key);');
     expect(wait).toContain('aiSkipRef.current.faceWaits = { ...aiSkipRef.current.faceWaits, [seat]: stop };');
     expect(wait).toContain('clearTimeout(timer);');
-    expect((CODE.match(/stopPokerFaces\(\);/g) || []).length).toBe(4);
+    // 0.101 — five: a table put back after a program error ends them too.
+    expect((CODE.match(/stopPokerFaces\(\);/g) || []).length).toBe(5);
+    expect(between('const recovery = useMatchRecovery({', '\n  });\n')).toContain('stopPokerFaces();');
     expect(between('const handleUndoLastAction = () => {', '\n  };\n')).toContain('stopPokerFaces();');
     expect(between('const handleApplyJudgeCorrection = (steps) => {', '\n  };\n')).toContain('stopPokerFaces();');
     const load = CODE.slice(CODE.indexOf('stopPokerFaces();\n        aiSkipRef.current = {'));

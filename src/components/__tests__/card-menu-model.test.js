@@ -208,6 +208,64 @@ describe('a permanent', () => {
     expect(sandbox.sections.map(sec => sec.label)).toEqual(['Manual · sandbox']);
     expect(item(sandbox, 'to_graveyard').domId).toBe('btn-destroy-ai_theirs');
   });
+  it('while the player works out one effect by hand every card has the manual tools, and the rules stay on for the rest', () => {
+    const theirs = bears('ai', 'theirs', { counters: { '+1/+1': 1 } });
+    const s = myMain({ aiBattlefield: [theirs], playerBattlefield: [bears('player')], playerHand: [divination] });
+    const m = cardMenuModel(s, { card: theirs, seat: 'ai', byHand: true });
+    expect(keys(m)).toEqual(['tap', 'counter_add', 'counter_remove', 'to_hand', 'to_exile', 'to_graveyard']);
+    expect(m.sections.map(sec => sec.label)).toEqual(['By hand']);
+    expect(keys(cardMenuModel(s, { card: divination, zone: 'hand', byHand: true }))).toContain('discard');
+    // No mana for Divination: the cast is still refused, where sandbox allows it.
+    const blocked = twoSeatState({ activePlayer: 'ai', priorityPlayer: 'player', currentPhase: 'main1', playerHand: [divination] });
+    expect(item(cardMenuModel(blocked, { card: divination, zone: 'hand', byHand: true }), 'cast').reason).toMatch(/your own turn/);
+  });
+  it('a land of your own offers one Tap while working by hand, not two', () => {
+    const forest = basic('player', 'f', 'Forest', 'G');
+    const m = cardMenuModel(myMain({ playerBattlefield: [forest] }), { card: forest, byHand: true });
+    expect(items(m).filter(i => /^Tap/.test(i.label))).toHaveLength(1);
+  });
+  it('tapping by hand makes no mana, and says none', () => {
+    // An effect that taps an opponent's Sol Ring gives nobody mana.
+    const ring = perm('ai', 'ring', 'Sol Ring', 'Artifact', { rulesText: '{T}: Add {C}{C}.' });
+    const s = myMain({ aiBattlefield: [ring], playerBattlefield: [bears('player')] });
+    expect(item(cardMenuModel(s, { card: ring, seat: 'ai', byHand: true }), 'tap')).toMatchObject({ label: 'Tap', detail: '' });
+    expect(item(cardMenuModel(s, { card: { ...ring, tapped: true }, seat: 'ai', byHand: true }), 'tap')).toMatchObject({ label: 'Untap', detail: '' });
+    // Your own still makes mana for you, under the name that says so.
+    const elves = perm('player', 'elves', 'Llanowar Elves', 'Creature — Elf Druid', { rulesText: '{T}: Add {G}.', power: 1, toughness: 1, summoningSickness: false });
+    const mine = over => cardMenuModel(myMain({ playerBattlefield: [{ ...elves, ...over }] }), { card: { ...elves, ...over }, byHand: true });
+    expect(items(mine()).filter(i => i.action.type === 'tap')).toMatchObject([{ label: 'Tap for mana', detail: '{G}', reason: null }]);
+    // While it is summoning sick there is no mana to have: only the tap itself.
+    expect(items(mine({ summoningSickness: true })).filter(i => i.action.type === 'tap')).toMatchObject([{ label: 'Tap', detail: '' }]);
+    // Sandbox mode plays every side, so there a tap still pays its owner.
+    expect(item(cardMenuModel(s, { card: ring, seat: 'ai', sandbox: true }), 'tap')).toMatchObject({ label: 'Tap', detail: 'adds {C}{C}' });
+  });
+  it.each([
+    ['Jungle Shrine', 'Land', 'This land enters tapped.\n{T}: Add {R}, {G}, or {W}.', '{R} or {G} or {W}'],
+    ['Ketria Triome', 'Land — Forest Island Mountain', '({T}: Add {G}, {U}, or {R}.)\nThis land enters tapped.\nCycling {3} ({3}, Discard this card: Draw a card.)', '{G} or {U} or {R}'],
+    ['Noble Hierarch', 'Creature — Human Druid', 'Exalted (Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.)\n{T}: Add {G}, {W}, or {U}.', '{G} or {W} or {U}'],
+    ['Rugged Prairie', 'Land', '{T}: Add {C}.\n{R/W}, {T}: Add {R}{R}, {R}{W}, or {W}{W}.', '{C}'],
+    ['Heraldic Banner', 'Artifact', 'As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+0.\n{T}: Add one mana of the chosen color.', '{R}']
+  ])('%s is tapped for mana, with no second entry for the same mana', (name, typeLine, rulesText, detail) => {
+    const card = perm('player', 'source', name, typeLine, { rulesText, summoningSickness: false, chosenColor: 'Red', ...(/Creature/.test(typeLine) ? { power: 0, toughness: 1 } : {}) });
+    const m = cardMenuModel(myMain({ playerBattlefield: [card] }), { card });
+    expect(item(m, 'tap')).toMatchObject({ label: 'Tap for mana', detail, reason: null });
+    expect(keys(m).filter(k => /^activate/.test(k))).toEqual([]);
+    // Tapped, it does not come back as a refused ability.
+    expect(keys(cardMenuModel(myMain({ playerBattlefield: [{ ...card, tapped: true }] }), { card: { ...card, tapped: true } })).filter(k => /^activate/.test(k))).toEqual([]);
+  });
+  it.each([
+    // More than the mana, or more mana than the tap gives: the entry stays.
+    ['Grove of the Burnwillows', 'Land', '{T}: Add {C}.\n{T}: Add {R} or {G}. Each opponent gains 1 life.'],
+    ['Leafkin Druid', 'Creature — Elemental Druid', '{T}: Add {G}. If you control four or more creatures, add {G}{G} instead.'],
+    ['Relic of Sauron', 'Artifact', '{T}: Add two mana in any combination of {U}, {B}, and/or {R}.'],
+    ['Crypt of the Eternals', 'Land', '{T}: Add {C}.\n{1}, {T}: Add {U}, {B}, or {R}.'],
+    ['Haunted Screen', 'Artifact', '{T}: Add {W} or {B}.\n{T}, Pay 1 life: Add {G}, {U}, or {R}.'],
+    // The game reads this one as an ability of its own.
+    ['Temple of the False God', 'Land', '{T}: Add {C}{C}. Activate only if you control five or more lands.']
+  ])('%s keeps its own entry', (name, typeLine, rulesText) => {
+    const card = perm('player', 'source', name, typeLine, { rulesText, summoningSickness: false });
+    expect(keys(cardMenuModel(myMain({ playerBattlefield: [card] }), { card })).filter(k => /^activate/.test(k)).length).toBeGreaterThan(0);
+  });
   it('a double-faced card can always be turned over to read', () => {
     const dfc = bears('ai', 'dfc', { backImageUrl: 'x', backRulesText: 'Back' });
     const m = cardMenuModel(myMain({ aiBattlefield: [dfc] }), { card: dfc, seat: 'ai' });

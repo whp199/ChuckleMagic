@@ -49,9 +49,10 @@ describe('deckLibrary — browser/dev fallback (no window.chuckleNative)', () =>
     expect(await listDecks()).toEqual([]);
   });
 
-  it('reads a corrupt library as empty instead of throwing', async () => {
+  it('never takes a corrupt library for an empty one: it says so, and keeps it (0.101.0)', async () => {
     store.set('chucklemagic_decks_v1', '{not json');
-    expect(await listDecks()).toEqual([]);
+    await expect(listDecks()).rejects.toThrow(/^Your deck box could not be read: the file is damaged/);
+    expect([...store.values()]).toEqual(['{not json']);
   });
 
   it('refuses to remember an empty decklist', async () => {
@@ -129,6 +130,89 @@ describe('deckLibrary — Electron bridge (window.chuckleNative)', () => {
       chuckleNative: { readDecks: async () => ({ ok: true, contents: null }) }
     };
     expect(await listDecks()).toEqual([]);
+  });
+});
+
+// 0.101.0 — finding I-1/A-5: one failed read turned twelve decks into one.
+describe('deckLibrary — a library that cannot be read is not written over', () => {
+  const twelve = () => Array.from({ length: 12 }, (_one, i) => ({
+    id: `deck_${i}`, name: `Deck ${i}`, decklistText: `1 Card ${i}`, cardCount: 1, savedAt: '2026-01-01', lastUsedAt: `2026-01-${10 + i}`
+  }));
+  /** The desktop bridge over one file in memory; reads can be made to fail. */
+  const bridge = () => {
+    const file = { text: JSON.stringify({ decks: twelve() }), writes: 0, answer: null };
+    globalThis.window = {
+      chuckleNative: {
+        readDecks: async () => file.answer || { ok: true, contents: file.text },
+        writeDecks: async (text) => { file.writes += 1; file.text = text; return { ok: true }; }
+      }
+    };
+    return file;
+  };
+  const changes = () => [
+    rememberDeck({ name: 'New', decklistText: '1 Brand New Card' }),
+    touchDeck('deck_3'), deleteDeck('deck_3'), renameDeck('deck_3', 'Better name')
+  ];
+
+  beforeEach(() => store.clear());
+  afterEach(() => { delete globalThis.window; });
+
+  it('refuses every change after a failed read, says why, and saves again when it can be read', async () => {
+    const file = bridge();
+    const before = file.text;
+    file.answer = { ok: false, error: 'Could not read deck library: EBUSY: resource busy or locked' };
+    for (const answer of await Promise.all(changes())) expect(answer).toEqual({ ok: false, error: file.answer.error });
+    await expect(listDecks()).rejects.toThrow('EBUSY');
+    expect(file.writes).toBe(0);
+    expect(file.text).toBe(before);
+
+    file.answer = null;
+    expect((await rememberDeck({ name: 'New', decklistText: '1 Brand New Card' })).name).toBe('New');
+    expect(await listDecks()).toHaveLength(13);
+  });
+
+  it('refuses them after a damaged one, an answer that is no answer, and a bridge that throws', async () => {
+    const file = bridge();
+    for (const answer of [{ ok: false, damaged: true, error: 'x' }, undefined, { ok: true, contents: '{"decks":[{"id"' }, { ok: true, contents: '{"decks":12}' }]) {
+      file.answer = answer;
+      globalThis.window.chuckleNative.readDecks = async () => answer;
+      for (const one of await Promise.all(changes())) expect(one.ok, JSON.stringify(answer)).toBe(false);
+    }
+    globalThis.window.chuckleNative.readDecks = async () => { throw new Error('The bridge is gone.'); };
+    for (const one of await Promise.all(changes())) expect(one).toEqual({ ok: false, error: 'The bridge is gone.' });
+    expect(file.writes).toBe(0);
+  });
+
+  it('refuses them when the browser will not give its storage up', async () => {
+    store.set('chucklemagic_decks_v1', JSON.stringify({ decks: twelve() }));
+    const real = globalThis.localStorage.getItem;
+    globalThis.localStorage.getItem = () => { throw new Error('The operation is insecure.'); };
+    try {
+      for (const one of await Promise.all(changes())) expect(one).toEqual({ ok: false, error: 'The operation is insecure.' });
+    } finally {
+      globalThis.localStorage.getItem = real;
+    }
+    expect(await listDecks()).toHaveLength(12);
+  });
+
+  it('says when a deck could not be written', async () => {
+    const file = bridge();
+    globalThis.window.chuckleNative.writeDecks = async () => ({ ok: false, error: 'Could not write deck library: ENOSPC' });
+    for (const one of await Promise.all(changes())) expect(one).toEqual({ ok: false, error: 'Could not write deck library: ENOSPC' });
+    globalThis.window.chuckleNative.writeDecks = async () => { throw new Error('The bridge is gone.'); };
+    for (const one of await Promise.all(changes())) expect(one).toEqual({ ok: false, error: 'The bridge is gone.' });
+    expect(JSON.parse(file.text).decks).toHaveLength(12);
+  });
+
+  it('loses none of the changes asked for at the same moment', async () => {
+    bridge();
+    await Promise.all([
+      ...['A', 'B', 'C', 'D'].map(name => rememberDeck({ name, decklistText: `1 ${name}` })),
+      deleteDeck('deck_0'), renameDeck('deck_1', 'Renamed')
+    ]);
+    const names = (await listDecks()).map(deck => deck.name);
+    expect(names).toHaveLength(15);
+    expect(names).toEqual(expect.arrayContaining(['A', 'B', 'C', 'D', 'Renamed', 'Deck 11']));
   });
 });
 

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // scripts/build-engine-support.mjs — the engine index Brew Night ships (0.96.0).
 //
-//   node scripts/build-engine-support.mjs <report.json> --pool-date 2026-11-11
-//   node scripts/build-engine-support.mjs <report.json> --pool-date 2026-11-11 --out src/data/engine-support.json
+//   node scripts/build-engine-support.mjs <report.json> --cards <pool.json> --pool-date 2026-11-11
+//        [--jobs 3] [--out src/data/engine-support.json]
 //
 // `<report.json>` is a `coverage-report --json` report over EVERY
-// Commander-legal card; `--pool-date` is the day that pool was fetched.
+// Commander-legal card; `--cards` is the list of cards that report measured,
+// as Scryfall gave them ({ "cards": [...] } or the bare array); `--pool-date`
+// is the day that pool was fetched. Nothing is fetched here.
 //
 // THE PROBLEM THIS SOLVES. Brew Night puts thousands of cards in front of the
 // player in an evening and owes each of them an honest badge: does the rules
@@ -33,6 +35,14 @@
 // card with no rows at all (a vanilla creature, a card that is nothing but
 // cast-time properties): 395 of them in that pool.
 //
+// AN INSTANT OR SORCERY IS ASKED ONCE MORE, whole. The rows judge its text
+// line by line, and the resolver can refuse the spell all the same (Slip
+// Through Space: three rows served, and nothing happens). Practice Mode warns
+// about such a card before it is paid for, by the question asked here
+// (src/engine/unreadEffects.js), so the index must not call it engine-run.
+// That runs the resolver some four thousand times, which is why the cards are
+// shared out among `--jobs` processes: about two minutes with three.
+//
 // A level is the classifier's result, not proof that every interaction works.
 //
 // The names are written in plain order, one to a line, so the diff between
@@ -40,6 +50,7 @@
 // order is play rank, which reshuffles daily. The report's path is an
 // argument and nothing about where it was read from reaches the index.
 
+import { fork } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -60,6 +71,9 @@ const NOT_EXECUTABLE = new Set(['abilityCostOnly', 'staticPartial', 'spellParsed
 export const MIN_POOL_SIZE = 30000;
 
 const DEFAULT_OUT = 'src/data/engine-support.json';
+const DEFAULT_JOBS = 3;
+/** The argument that makes a run one of its own helpers. */
+const ASK = '--ask-share';
 
 const frontOf = (name) => name.split(' // ')[0];
 const inOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -79,14 +93,51 @@ export const levelOf = ({ bucket, served, total }) => {
   return served > 0 ? 'partial' : 'none';
 };
 
-/**
- * A coverage report as the index: the cards that are not fully engine-run,
- * and the facts a reader needs to trust an absence. Throws, in a plain
- * sentence, on anything it cannot build honestly.
- */
-export const buildSupportIndex = (report, { version, poolDate, minPoolSize = MIN_POOL_SIZE } = {}) => {
+const rowsOf = (report) => {
   const rows = Array.isArray(report) ? report[0]?.perCard : null;
   if (!Array.isArray(rows)) throw new Error('That is not a coverage-report --json file: its first deck has no perCard rows.');
+  return rows;
+};
+
+const isSpell = (typeLine) => /\b(?:instant|sorcery)\b/i.test(typeLine || '');
+
+/**
+ * The cards still to be asked about: the instants and sorceries, on any face,
+ * whose every row is served. A report and a card list that do not belong
+ * together are refused, since a card that was not asked would pass as read.
+ */
+export const spellsToAsk = (report, cards) => {
+  const byName = new Map((cards || []).map(card => [card.name, card]));
+  return rowsOf(report).filter(row => levelOf(row) === 'full').map(row => {
+    const card = byName.get(row.name);
+    if (!card) throw new Error(`The card list has no ${row.name}, which the report measured: --cards must be the list the report was made from.`);
+    return card;
+  }).filter(card => isSpell(card.type_line));
+};
+
+/**
+ * What the engine refuses of a card (in the engine's shape): 'all' when a cast
+ * does nothing and nothing else on the card works, 'some' when another face or
+ * an ability used without casting it does (cycling, a discard trigger), or null.
+ */
+export const refusalOf = (card, { isUnreadSpell, isUnreadAbility, compileAbilities, castableFaces, faceForCast }) => {
+  const indices = [...new Set([...castableFaces(card, 'hand'), ...castableFaces(card, 'graveyard')])];
+  const faces = indices.length ? indices.map(index => faceForCast(card, index)) : [card];
+  const refused = faces.filter(face => isUnreadSpell(face));
+  if (!refused.length) return null;
+  const aside = refused.length < faces.length || compileAbilities(card).some(ability =>
+    ability.kind === 'activated' ? !isUnreadAbility(card, ability) : ability.kind === 'triggered' && /\bthis card\b/i.test(ability.raw || ''));
+  return aside ? 'some' : 'all';
+};
+
+/**
+ * A coverage report as the index: the cards that are not fully engine-run,
+ * and the facts a reader needs to trust an absence. `refused` maps a card's
+ * name to its `refusalOf`. Throws, in a plain sentence, on anything it cannot
+ * build honestly.
+ */
+export const buildSupportIndex = (report, { version, poolDate, minPoolSize = MIN_POOL_SIZE, refused = new Map() } = {}) => {
+  const rows = rowsOf(report);
   if (!isRealDate(poolDate)) throw new Error('--pool-date must be the day the pool was fetched, as YYYY-MM-DD.');
   if (typeof version !== 'string' || !version) throw new Error('The index needs the version of the engine the report measured.');
 
@@ -104,7 +155,11 @@ export const buildSupportIndex = (report, { version, poolDate, minPoolSize = MIN
     const key = name.toLowerCase();
     // One name, one verdict: the reader looks a card up by name alone.
     if (levels.has(key)) throw new Error(`The report lists ${name} twice.`);
-    levels.set(key, { name, level: levelOf(row), served: row.served, total: row.total });
+    const refusal = levelOf(row) === 'full' ? refused.get(name) : null;
+    // The spell itself is the part that is not served.
+    const total = refusal ? Math.max(row.total, 2) : row.total;
+    levels.set(key, refusal ? { name, level: refusal === 'all' ? 'none' : 'partial', served: total - 1, total }
+      : { name, level: levelOf(row), served: row.served, total: row.total });
   }
   if (levels.size < minPoolSize) {
     throw new Error(`The report covers ${levels.size} cards, not the Commander pool (at least ${minPoolSize}). ` +
@@ -147,8 +202,33 @@ export const serializeSupportIndex = (index) => {
 
 const usage = (msg) => {
   if (msg) console.log(`build-engine-support: ${msg}`);
-  console.log(`usage: node scripts/build-engine-support.mjs <report.json> --pool-date YYYY-MM-DD [--out ${DEFAULT_OUT}]`);
+  console.log(`usage: node scripts/build-engine-support.mjs <report.json> --cards <pool.json> --pool-date YYYY-MM-DD [--jobs ${DEFAULT_JOBS}] [--out ${DEFAULT_OUT}]`);
   process.exit(2);
+};
+
+/** One process's share: the cards arrive in a message, the refusals go back in one. */
+const askShare = async (cards) => {
+  const { createServer } = await import('vite');
+  const { toEngineCard } = await import('./lib/deck-source.mjs');
+  const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error' });
+  const engine = Object.assign({}, ...await Promise.all(['unreadEffects', 'abilities', 'castFaces'].map(name => server.ssrLoadModule(`/src/engine/${name}.js`))));
+  const refusals = cards.map((card, index) => [card.name, refusalOf(toEngineCard(card, index), engine)]).filter(([, refusal]) => refusal);
+  await server.close();
+  return refusals;
+};
+
+/** Every card's refusal, by name, asked in `jobs` processes at once. */
+const askRefusals = async (cards, jobs) => {
+  const shares = Array.from({ length: Math.min(jobs, cards.length) }, (_, part) => cards.filter((_card, index) => index % jobs === part));
+  const answers = await Promise.all(shares.map(share => new Promise((done, failed) => {
+    const child = fork(fileURLToPath(import.meta.url), [ASK]);
+    let answer = null;
+    child.on('message', refusals => { answer = refusals; });
+    child.on('error', failed);
+    child.on('exit', code => (answer ? done(answer) : failed(new Error(`a process asking about the spells stopped (${code}).`))));
+    child.send(share);
+  })));
+  return new Map(answers.flat());
 };
 
 const main = async () => {
@@ -161,19 +241,31 @@ const main = async () => {
     return val;
   };
   const poolDate = takeFlag('--pool-date');
+  const cardsPath = takeFlag('--cards');
+  const jobs = Number(takeFlag('--jobs') ?? DEFAULT_JOBS);
   const out = takeFlag('--out');
   const [reportPath, ...rest] = args;
   if (!reportPath || rest.length) usage();
   if (!poolDate) usage('--pool-date is required: without it no absent card can be called engine-run.');
+  if (!cardsPath) usage('--cards is required: a spell is only engine-run when the engine takes it whole.');
+  if (!Number.isInteger(jobs) || jobs < 1) usage('--jobs must be a number of processes.');
 
-  let report;
-  try { report = JSON.parse(await readFile(reportPath, 'utf8')); }
-  catch (err) { usage(`cannot read the report: ${err.message}`); }
+  const readJson = async (path, what) => {
+    try { return JSON.parse(await readFile(path, 'utf8')); }
+    catch (err) { return usage(`cannot read the ${what}: ${err.message}`); }
+  };
+  const report = await readJson(reportPath, 'report');
+  const pool = await readJson(cardsPath, 'card list');
 
   // The engine the report measured is taken to be this tree's: the report is
   // meant to be made and indexed in one sitting, at the release it ships in.
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-  const index = buildSupportIndex(report, { version, poolDate });
+  // Built once without the spells, so a report it cannot use is refused before the wait.
+  buildSupportIndex(report, { version, poolDate });
+  const spells = spellsToAsk(report, Array.isArray(pool) ? pool : pool?.cards);
+  process.stderr.write(`asking the engine about ${spells.length} instants and sorceries …\n`);
+  const refused = await askRefusals(spells, jobs);
+  const index = buildSupportIndex(report, { version, poolDate, refused });
   const text = serializeSupportIndex(index);
 
   const target = out ? resolve(out) : fileURLToPath(new URL(`../${DEFAULT_OUT}`, import.meta.url));
@@ -186,12 +278,18 @@ const main = async () => {
   console.log(`  engine-run          ${count(index.poolSize - partial - index.none.length)}`);
   console.log(`  partly engine-run   ${count(partial)}`);
   console.log(`  needs the AI judge  ${count(index.none.length)}`);
+  console.log(`  (${refused.size} spells moved down: every row served, but the engine refuses the cast)`);
   console.log(`wrote ${out || DEFAULT_OUT} (${Math.round(Buffer.byteLength(text, 'utf8') / 1024)} KB)`);
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(err => {
+  const failed = (err) => {
     console.log(`build-engine-support: ${err.message}`);
     process.exit(1);
-  });
+  };
+  if (process.argv[2] === ASK && process.send) {
+    process.once('message', cards => askShare(cards).then(refusals => process.send(refusals, () => process.exit(0))).catch(failed));
+  } else {
+    main().catch(failed);
+  }
 }

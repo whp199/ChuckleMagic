@@ -1873,9 +1873,11 @@ describe('what a failed turn is called', () => {
     expect(classifyHangoutFailure(new Error('x returned status 404: no'))).toBe('notFound');
     // A status is read before the body after it: a 502 that says "Failed to fetch upstream" answered.
     expect(classifyHangoutFailure(new Error('x returned status 502: Failed to fetch upstream'))).toBe('server');
+    // 0.101: a provider that said no is not a provider with a problem on its side.
+    for (const status of [400, 402, 413, 422]) expect(classifyHangoutFailure(new Error(`x returned status ${status}: no`))).toBe('rejected');
     for (const odd of [new Error('???'), null, undefined, 'a string', {}]) expect(classifyHangoutFailure(odd)).toBe('unknown');
     expect(classifyHangoutFailure(Object.assign(new Error('AI request abandoned'), { name: 'AbortError', stale: true }))).toBe(null);
-    expect(Object.values(HANGOUT_FAILURE)).toEqual(['timeout', 'rateLimit', 'refusal', 'unreadable', 'unconfigured', 'unreachable', 'auth', 'notFound', 'server', 'unknown']);
+    expect(Object.values(HANGOUT_FAILURE)).toEqual(['timeout', 'rateLimit', 'refusal', 'unreadable', 'unconfigured', 'unreachable', 'auth', 'notFound', 'server', 'rejected', 'unknown']);
   });
 
   it('is said out of character, in these words', () => {
@@ -1889,6 +1891,7 @@ describe('what a failed turn is called', () => {
     expect(describeHangoutFailure('auth', { name: 'Liliana' })).toEqual({ title: 'The AI provider turned the API key down.', detail: `${scripted} AI setup is behind the provider button at the top of the room.` });
     expect(describeHangoutFailure('notFound', { name: 'Liliana' })).toEqual({ title: 'The AI provider does not have that model.', detail: `${scripted} AI setup is behind the provider button at the top of the room.` });
     expect(describeHangoutFailure('server', { name: 'Liliana' })).toEqual({ title: 'The AI provider had a problem on its side.', detail: scripted });
+    expect(describeHangoutFailure('rejected', { name: 'Liliana' })).toEqual({ title: 'The AI provider refused the request.', detail: `${scripted} Test the connection in AI setup, behind the provider button at the top of the room.` });
     expect(describeHangoutFailure('unknown', { name: 'Liliana' })).toEqual({ title: 'Liliana\'s model did not answer.', detail: scripted });
     expect(describeHangoutFailure('a kind nobody wrote copy for', { name: 'Liliana' })).toEqual({ title: 'Liliana\'s model did not answer.', detail: scripted });
     // With no name to use, it still reads as a sentence.

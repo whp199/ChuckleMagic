@@ -1,8 +1,13 @@
 // Electron main process. CommonJS (.cjs) because package.json is "type": "module".
-const { app, BrowserWindow, shell, Menu, ipcMain, screen } = require('electron');
+const { app, autoUpdater, BrowserWindow, dialog, shell, Menu, ipcMain, screen } = require('electron');
+const { createHash } = require('crypto');
+const { closeSync, openSync, realpathSync, statSync } = require('fs');
+const { tmpdir } = require('os');
+const net = require('net');
 const path = require('path');
 const { windowGeometryFor, relaxMinimumSizeInFullScreen } = require('./windowGeometry.cjs');
 const { registerUpdater } = require('./updater.cjs');
+const { createSafeStore } = require('./safeStore.cjs');
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 
@@ -33,155 +38,160 @@ ipcMain.handle('write-debug-log', async (_event, contents) => {
   }
 });
 
-// Save/resume (0.4.1). One continuous match, written under
-// userData/saves/current.json — same directory-scoping discipline as the
-// debug log: no renderer-supplied path, a size cap, writes confined to this
-// one file. Unlike the debug log, this also has to be READ back by the app.
-const saveFilePath = () => path.join(app.getPath('userData'), 'saves', 'current.json');
+// Everything the app keeps for the player goes through one kind of file
+// (0.101.0, safeStore.cjs): written beside the live one and swapped in, the
+// save before it kept as a backup, and "could not be read" never answered as
+// "nothing there". No path ever comes from the renderer, each has a size cap,
+// and each has a file of its own so that none can harm another.
+const inUserData = (...parts) => () => path.join(app.getPath('userData'), ...parts);
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const stores = {
+  // Save/resume (0.4.1). One continuous match. What is in it, and whether this
+  // version can open it, is the renderer's business (matchPersistence.js).
+  save: createSafeStore({
+    file: inUserData('saves', 'current.json'), what: 'save', holds: isObject, deletable: true,
+    limit: 16 * 1024 * 1024, tooLarge: 'Save is too large to write (>16MB).'
+  }),
+  // Deck library (0.5.1). Saved decklists.
+  decks: createSafeStore({
+    file: inUserData('decks', 'library.json'), what: 'deck library', holds: data => Array.isArray(data?.decks),
+    limit: 4 * 1024 * 1024, tooLarge: 'Deck library is too large to write (>4MB).'
+  }),
+  // Persona library (0.8.0 S3). Character cards the user added, portraits
+  // included as data URLs — hence the larger cap.
+  personas: createSafeStore({
+    file: inUserData('personas', 'library.json'), what: 'persona library', holds: data => Array.isArray(data?.personas),
+    limit: 48 * 1024 * 1024, tooLarge: 'Persona library is too large to write (>48MB) — use smaller portraits.'
+  }),
+  // Brew Night rooms (0.96.0). The tables in progress — the cards opened, the
+  // deck so far, the conversation.
+  hangout: createSafeStore({
+    file: inUserData('hangout', 'rooms.json'), what: 'Brew Night rooms', holds: data => Array.isArray(data?.rooms),
+    limit: 8 * 1024 * 1024, tooLarge: 'Brew Night rooms are too large to write (>8MB).'
+  })
+};
+for (const [name, store] of Object.entries(stores)) {
+  ipcMain.handle(`write-${name}`, (_event, contents) => store.write(contents));
+  ipcMain.handle(`read-${name}`, () => store.read());
+}
+ipcMain.handle('delete-save', () => stores.save.remove());
 
-ipcMain.handle('write-save', async (_event, contents) => {
-  if (typeof contents !== 'string' || contents.length === 0) {
-    return { ok: false, error: 'Nothing to save.' };
-  }
-  if (contents.length > 16 * 1024 * 1024) {
-    return { ok: false, error: 'Save is too large to write (>16MB).' };
-  }
-  try {
-    const fs = require('fs/promises');
-    const file = saveFilePath();
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, contents, 'utf8');
-    return { ok: true, path: file };
-  } catch (err) {
-    return { ok: false, error: `Could not write save: ${err.message}` };
-  }
+// A save still on its way to the disk when the last window closes is finished
+// before the app goes. Five seconds is for a drive that has stopped answering.
+let waitedToQuit = false;
+let leaving = false; // on the way out: another copy may wait for this one, but not hand over to it
+app.on('will-quit', (event) => {
+  leaving = true;
+  if (waitedToQuit || !Object.values(stores).some(store => store.busy())) return;
+  waitedToQuit = true;
+  event.preventDefault();
+  Promise.race([
+    Promise.all(Object.values(stores).map(store => store.settled())),
+    new Promise(resolve => setTimeout(resolve, 5000))
+  ]).then(() => app.quit());
 });
 
-ipcMain.handle('read-save', async () => {
+// One running copy per profile (0.101.0): two would each write over what the
+// other had just saved. A second launch hands over to the first and goes.
+//
+// Electron's own lock does the handing over, but it cannot decide. It says no
+// when another copy has the profile, and also when it could not make its lock
+// file: a read-only folder, a drive without links, no temporary folder. Going
+// away on that left a player with an app that never opened and never said why.
+//
+// What decides is a name that one process at a time can hold: a named pipe on
+// Windows, an abstract socket on Linux. It needs no file, so nothing is left
+// behind, and the system takes it back when its holder ends, however it ends.
+// A new copy calls the name first. An answer means that another copy is in use,
+// and has come forward. No answer and the name still taken means that the other
+// is closing: this one waits for it, and says so if that takes too long.
+const PATIENCE_MS = 10000; // longer than a closing copy may take over its saves
+
+const comeForward = () => {
+  const [win] = BrowserWindow.getAllWindows();
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+};
+app.on('second-instance', comeForward);
+
+const profileName = () => {
+  let folder = app.getPath('userData');
   try {
-    const fs = require('fs/promises');
-    const contents = await fs.readFile(saveFilePath(), 'utf8');
-    return { ok: true, contents };
-  } catch (err) {
-    if (err.code === 'ENOENT') return { ok: true, contents: null };
-    return { ok: false, error: `Could not read save: ${err.message}` };
-  }
+    folder = realpathSync.native(folder);
+    // A sandbox can have a folder of its own at the same path.
+    if (process.platform === 'linux') folder += `:${statSync(folder).dev}`;
+  } catch { /* not there and cannot be made */ }
+  const id = `chucklemagic-${createHash('sha256').update(folder).digest('hex').slice(0, 32)}`;
+  return process.platform === 'win32' ? `\\\\.\\pipe\\${id}` : `\0${id}`;
+};
+
+/** Takes the name for as long as this process lives. Resolves to the error when it cannot. */
+const takeName = (name) => new Promise(resolve => {
+  const server = net.createServer(caller => {
+    caller.on('error', () => {});
+    if (leaving) { caller.destroy(); return; }
+    comeForward();
+    caller.end('open');
+  });
+  server.on('error', resolve);
+  server.listen(name, () => resolve(null));
 });
 
-ipcMain.handle('delete-save', async () => {
-  try {
-    const fs = require('fs/promises');
-    await fs.unlink(saveFilePath());
-    return { ok: true };
-  } catch (err) {
-    if (err.code === 'ENOENT') return { ok: true }; // already gone is success
-    return { ok: false, error: `Could not delete save: ${err.message}` };
-  }
+/** Is there a copy behind the name that is staying? */
+const isAnswered = (name) => new Promise(resolve => {
+  const call = net.connect(name);
+  call.setTimeout(2000, () => call.destroy());
+  call.on('error', () => {});
+  call.on('data', () => { resolve(true); call.destroy(); });
+  call.on('close', () => resolve(false));
 });
 
-// Deck library (0.5.1). Saved decklists, written under
-// userData/decks/library.json — deliberately a SEPARATE file from the match
-// slot so neither can corrupt the other. Same discipline: no renderer-supplied
-// path, a size cap, ENOENT reads as empty.
-const decksFilePath = () => path.join(app.getPath('userData'), 'decks', 'library.json');
-
-ipcMain.handle('write-decks', async (_event, contents) => {
-  if (typeof contents !== 'string' || contents.length === 0) {
-    return { ok: false, error: 'Nothing to save.' };
-  }
-  if (contents.length > 4 * 1024 * 1024) {
-    return { ok: false, error: 'Deck library is too large to write (>4MB).' };
-  }
+// A name does not reach another computer, and a Windows profile can be on a
+// folder that two of them share. There Electron's lock file is held open, and
+// opening it for writing (never for reading) is refused as busy.
+const isHeldElsewhere = () => {
+  if (process.platform !== 'win32') return false;
   try {
-    const fs = require('fs/promises');
-    const file = decksFilePath();
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, contents, 'utf8');
-    return { ok: true, path: file };
+    closeSync(openSync(path.join(app.getPath('userData'), 'lockfile'), 'r+'));
+    return false;
   } catch (err) {
-    return { ok: false, error: `Could not write deck library: ${err.message}` };
+    return err.code === 'EBUSY';
   }
-});
+};
 
-ipcMain.handle('read-decks', async () => {
-  try {
-    const fs = require('fs/promises');
-    const contents = await fs.readFile(decksFilePath(), 'utf8');
-    return { ok: true, contents };
-  } catch (err) {
-    if (err.code === 'ENOENT') return { ok: true, contents: null };
-    return { ok: false, error: `Could not read deck library: ${err.message}` };
+const claimProfile = async () => {
+  // On Linux Electron makes a socket in the temporary folder for this, and the
+  // whole process ends without a word when that path is too long for one.
+  const fits = process.platform !== 'linux' || Buffer.byteLength(tmpdir()) <= 74;
+  const locked = fits && app.requestSingleInstanceLock();
+  const name = profileName();
+  const until = Date.now() + PATIENCE_MS;
+  let named = false;
+  while (Date.now() < until) {
+    if (!named) {
+      if (await isAnswered(name)) return false;
+      const refusal = await takeName(name);
+      if (refusal && refusal.code !== 'EADDRINUSE') { // no such names here: the lock is all there is to go by
+        if (locked) return true;
+        break;
+      }
+      named = !refusal;
+    }
+    if (named && (locked || !isHeldElsewhere())) return true;
+    await new Promise(resolve => setTimeout(resolve, 200));
   }
-});
-
-// Persona library (0.8.0 S3). Character cards the user added, portraits
-// included as data URLs — hence the larger cap. Same discipline as the deck
-// box: its own file, no renderer-supplied path, ENOENT reads as empty.
-const personasFilePath = () => path.join(app.getPath('userData'), 'personas', 'library.json');
-
-ipcMain.handle('write-personas', async (_event, contents) => {
-  if (typeof contents !== 'string' || contents.length === 0) {
-    return { ok: false, error: 'Nothing to save.' };
-  }
-  if (contents.length > 48 * 1024 * 1024) {
-    return { ok: false, error: 'Persona library is too large to write (>48MB) — use smaller portraits.' };
-  }
-  try {
-    const fs = require('fs/promises');
-    const file = personasFilePath();
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, contents, 'utf8');
-    return { ok: true, path: file };
-  } catch (err) {
-    return { ok: false, error: `Could not write persona library: ${err.message}` };
-  }
-});
-
-ipcMain.handle('read-personas', async () => {
-  try {
-    const fs = require('fs/promises');
-    const contents = await fs.readFile(personasFilePath(), 'utf8');
-    return { ok: true, contents };
-  } catch (err) {
-    if (err.code === 'ENOENT') return { ok: true, contents: null };
-    return { ok: false, error: `Could not read persona library: ${err.message}` };
-  }
-});
-
-// Brew Night rooms (0.96.0). The tables in progress — the cards opened, the
-// deck so far, the conversation — written under userData/hangout/rooms.json.
-// Same discipline as the deck box: its own file, no renderer-supplied path, a
-// size cap, ENOENT reads as empty.
-const hangoutFilePath = () => path.join(app.getPath('userData'), 'hangout', 'rooms.json');
-
-ipcMain.handle('write-hangout', async (_event, contents) => {
-  if (typeof contents !== 'string' || contents.length === 0) {
-    return { ok: false, error: 'Nothing to save.' };
-  }
-  if (contents.length > 8 * 1024 * 1024) {
-    return { ok: false, error: 'Brew Night rooms are too large to write (>8MB).' };
-  }
-  try {
-    const fs = require('fs/promises');
-    const file = hangoutFilePath();
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, contents, 'utf8');
-    return { ok: true, path: file };
-  } catch (err) {
-    return { ok: false, error: `Could not write Brew Night rooms: ${err.message}` };
-  }
-});
-
-ipcMain.handle('read-hangout', async () => {
-  try {
-    const fs = require('fs/promises');
-    const contents = await fs.readFile(hangoutFilePath(), 'utf8');
-    return { ok: true, contents };
-  } catch (err) {
-    if (err.code === 'ENOENT') return { ok: true, contents: null };
-    return { ok: false, error: `Could not read Brew Night rooms: ${err.message}` };
-  }
-});
+  await app.whenReady(); // no dialog can be shown before
+  dialog.showErrorBox('ChuckleMagic could not open', [
+    'Another copy of ChuckleMagic seems to be using your saved data, and it does not answer. Two copies at once would write over each other\'s saves.',
+    'Close the other copy, here or on any other computer that shares this folder, then start ChuckleMagic again. If you cannot find it, restart the computer.',
+    app.getPath('userData')
+  ].join('\n\n'));
+  return false;
+};
+const isOnlyCopy = claimProfile();
+isOnlyCopy.then(only => { if (!only) app.quit(); });
 
 const createWindow = () => {
   // Sized to the display the window opens on (a window given no position is
@@ -233,7 +243,8 @@ const createWindow = () => {
   }
 };
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (!await isOnlyCopy) return;
   // Minimal hidden menu: keeps Ctrl+= / Ctrl+- / Ctrl+0 zoom and F11
   // fullscreen accelerators working (important on 4K displays)
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -241,6 +252,14 @@ app.whenReady().then(() => {
   ]));
   // The update checker (0.25.0): IPC only — the renderer decides when to ask.
   registerUpdater();
+  // "Restart to update" on Linux starts the new version while this one is still
+  // closing. It would be answered and leave, and nothing would come back: so
+  // this copy stops answering as soon as it is told to go, and the new one
+  // waits until it has gone.
+  autoUpdater.on('before-quit-for-update', () => {
+    leaving = true;
+    app.releaseSingleInstanceLock();
+  });
   createWindow();
 
   app.on('activate', () => {

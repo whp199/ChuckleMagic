@@ -14,6 +14,7 @@ import {manaRestrictionReaders} from '../engine/manaRestrictionReaders';
 import {hasConvoke,solveConvokePayment} from '../engine/convoke';
 import {hasImprovise,solveImprovisePayment} from '../engine/improvise';
 import {activeBorrowedAbilities} from '../engine/borrowedAbilities';
+import {freeManaLine,reflectedManaOf,reflectedTypes,saysCouldProduce} from '../engine/reflectedMana';
 // Pure MTG rules helpers shared by the tabletop UI, combat, and AI validation.
 // Everything here is a pure function of (card/state, args) so it can be unit tested.
 
@@ -555,11 +556,6 @@ const opponentPermanentsOf = (ctx) => {
   return out;
 };
 
-// EDHREC — the reflected-mana sentence (Reflecting Pool), read by getManaProduction.
-const REFLECTS_LANDS = /^add one mana of any type that a land you control could produce\b/i;
-// The same sentence anywhere in a card's printed text (a "{T}: Add …" line), for the exclusion.
-const REFLECTS_LANDS_ANYWHERE = /add one mana of any type that a land you control could produce/i;
-
 // The board-only activation restrictions a mana ability may carry, read with
 // the compiler's own vocabulary and checked by the activation gate's own
 // predicate over a table built from the battlefields the caller passed.
@@ -609,7 +605,10 @@ export const getManaProduction = (card, ctx = {}) => {
   }
   // 0.8.1 — "its activated abilities can't be activated this turn" (Koma's
   // first mode) covers mana abilities too (CR 605.1a).
-  if (activationRestrictionError(card, ctx.staticsMap)) return null;
+  // `ctx.couldProduce` asks what a land COULD produce (engine/reflectedMana.js):
+  // its own abilities alone, whatever they cost and whether or not they may be
+  // activated now.
+  if (!ctx.couldProduce && activationRestrictionError(card, ctx.staticsMap)) return null;
   // 0.7.21 ZH — a transformed permanent produces exactly what its Aura grants:
   // Imprisoned in the Moon's "{T}: Add {C}", Song of the Dryads' Forest tap —
   // and nothing it used to print. Read off the statics map every solver
@@ -643,7 +642,7 @@ export const getManaProduction = (card, ctx = {}) => {
   const bonusAny = Math.max(0, Number(transformed?.manaBonusAny) || 0);
   /** The bundle(s) one tap for `bundle` really yields: scaled, then the triggered additions. */
   const yieldsOf = (bundle, tapping = true) => {
-    if (!tapping) return [bundle];
+    if (!tapping || ctx.couldProduce) return [bundle];
     const scaled = factor > 1
       ? MANA_COLORS.reduce((b, c) => ({ ...b, [c]: (bundle[c] || 0) * factor }), { ...bundle })
       : bundle;
@@ -706,13 +705,16 @@ export const getManaProduction = (card, ctx = {}) => {
   // produced by" it (Tecutlan) marks all of its mana, whatever line adds it.
   const cardRider = producedManaRider(card);
   let lineRider = cardRider;
+  // The hybrid symbols a line's activation cost asks for (a filter land), one
+  // pair of colours each; `cost` counts them too.
+  let lineCostColors = [];
   // Becoming tapped is an independent stack trigger (City of Brass). Only
   // damage printed in the mana ability itself is paid with its production.
   const pushOption = (bundle, cost = 0, restriction = null) => {
-    const pain = linePain, rider = lineRider, shed = lineShed;
+    const pain = linePain, rider = lineRider, shed = lineShed, costColors = lineCostColors;
     yieldsOf(bundle, lineUsesTap).forEach(yielded => {
       if (bundleTotal(yielded) <= 0 && !ctx.includeZeroMana) return;
-      options.push({ bundle: yielded, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}),
+      options.push({ bundle: yielded, cost, ...(costColors.length ? { costColors } : {}), ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}),
         ...(!lineUsesTap ? { noTap: true } : {}), ...(pain > 0 ? { pain } : {}), ...(shed ? { shed } : {}),
         ...(rider ? { spentRider: rider, riderSource: card.name } : {}) });
     });
@@ -732,7 +734,7 @@ export const getManaProduction = (card, ctx = {}) => {
   // EDHREC cluster 119 — a Station permanent taps only for the bands it has reached.
   const lines = [...liveStationText(card).split('\n'), ...(transformed?.manaGrants || [])];
   for (const rawLine of lines) {
-    lineIsSelfSac = false; lineUsesTap = true; linePain = 0; lineShed = null; lineRider = cardRider;
+    lineIsSelfSac = false; lineUsesTap = true; linePain = 0; lineShed = null; lineRider = cardRider; lineCostColors = [];
     let line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
     // EDHREC cluster 231 — an exhaust mana ability (Loot, the Pathfinder) is
     // activated once per object, which a tap plan cannot spend: never offered.
@@ -743,6 +745,7 @@ export const getManaProduction = (card, ctx = {}) => {
       if (!transformed?.maxSpeed) continue;
       line = line.replace(MAX_SPEED_PREFIX, '');
     }
+    if (ctx.couldProduce) line = freeManaLine(line);
     const parts = line.split(':');
     if (parts.length < 2) continue;
     const activation = parts[0];
@@ -836,27 +839,23 @@ export const getManaProduction = (card, ctx = {}) => {
         if (seen.size > 0) pushOption(ALL_FIVE.reduce((b, c) => ({ ...b, [c]: seen.has(c) ? 1 : 0 }), emptyBundle()), genericCost);
         continue;
       }
-      // EDHREC — Reflecting Pool, Incubation Druid's first sentence: "Add one
-      // mana of any type that a land you control could produce" — one option
-      // per type among the controller's OTHER lands' own production, read
-      // through this same reader; a land carrying the sentence itself is
-      // skipped (two Pools do not recurse), and with no other land it adds
-      // nothing.
-      if (!wordedCost && REFLECTS_LANDS.test(effect)) {
-        const types = new Set();
-        field.filter(c => c && c.instanceId !== card.instanceId && /\bland\b/i.test(String(c.typeLine || '')) && !REFLECTS_LANDS_ANYWHERE.test(String(c.rulesText || '')))
-          .forEach(land => {
-            const prod = getManaProduction(land, ctx);
-            (prod?.options || []).forEach(o => { const b = o.bundle || o; Object.keys(emptyBundle()).forEach(t => { if ((b[t] || 0) > 0) types.add(t); }); });
-          });
+      // EDHREC — Reflecting Pool, Incubation Druid's first sentence, Exotic
+      // Orchard, Fellwar Stone: "Add one mana of any type that a land you
+      // control could produce" — one option per type the lands it names could
+      // make (engine/reflectedMana.js), and nothing when they make none.
+      const reflected = !wordedCost && reflectedManaOf(effect);
+      if (reflected) {
         // Incubation Druid's rider: "If this creature has a +1/+1 counter on
         // it, add three mana of that type instead." — read off the card's
         // own counters, one option per type either way.
         const tripled = /if this creature has a \+1\/\+1 counter on it, add three mana of that type instead/i.test(effect) &&
           (normalizeCounters(card)['+1/+1'] || 0) > 0;
-        types.forEach(t => pushOption({ ...emptyBundle(), [t]: tripled ? 3 : 1 }, genericCost));
+        reflectedTypes(reflected, card, ctx, getManaProduction).forEach(t => pushOption({ ...emptyBundle(), [t]: tripled ? 3 : 1 }, genericCost));
         continue;
       }
+      // Any other "could produce" is unread: never the five colours the
+      // any-colour arm below would make of it.
+      if (saysCouldProduce(effect)) continue;
     }
     if (!/^add\b/i.test(effect)) continue;
     linePain = Number((effect.match(/\bthis (?:artifact|land|creature|permanent) deals (\d+) damage to you\b/i) || [])[1] || 0);
@@ -886,6 +885,10 @@ export const getManaProduction = (card, ctx = {}) => {
     (activationWithoutTap.match(/\{(\d+)\}/g) || []).forEach(sym => {
       cost += parseInt(sym.slice(1, -1), 10);
     });
+    // "{U/R}, {T}: Add {U}{U}, {U}{R}, or {R}{R}." (Cascade Bluffs): the one
+    // mana must be of either colour, which the payment checks.
+    lineCostColors = (activationWithoutTap.match(/\{[WUBRG]\/[WUBRG]\}/gi) || []).map(sym => [sym[1].toUpperCase(), sym[3].toUpperCase()]);
+    cost += lineCostColors.length;
 
     const clause = (effect.match(/^add ([^.\n]*)/i) || [])[1] || '';
     const clauseLower = clause.toLowerCase();
@@ -910,8 +913,12 @@ export const getManaProduction = (card, ctx = {}) => {
     // NOTHING — an unstamped Banner tapping for any colour is the over-claim
     // direction, and the one nobody notices.
     if (/\bof the chosen colou?r\b/.test(clauseLower)) {
+      // "Add {U} or one mana of the chosen color" (Thriving Isle, Sea Gate):
+      // the printed colour is there whatever was chosen.
+      const printed = clauseLower.match(/^\{([wubrg])\} or one mana of the chosen colou?r$/)?.[1].toUpperCase();
+      if (printed) pushOption({ ...emptyBundle(), [printed]: 1 }, cost, restriction);
       const letter = ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' })[String(card.chosenColor || '').toLowerCase()];
-      if (!letter) continue;
+      if (!letter || letter === printed) continue;
       const amount = ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[(clauseLower.match(/^(one|two|three|four|five) mana of/) || [])[1]] || 1;
       pushOption({ ...emptyBundle(), [letter]: amount }, cost, restriction);
       continue;
@@ -1219,9 +1226,14 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       return [{kind:'card',card,preFloatedOnly:true,options}];
     }
     if(reservedTap)return [];
+    // The land this source copied may have left since it was tapped (Exotic
+    // Orchard). It makes nothing now; the mana it made is still in the pool.
+    if (preFloat && !getManaProduction(card, ctx)) return [{kind:'card',card,preFloatedOnly:true,options:[{bundle:preFloat,cost:0}]}];
     if (!isUsableManaSource(card, { ...ctx, allowTapped: true })) return [];
     const production=getManaProduction(card,ctx);
     const floatedAmount=preFloat?MANA_COLORS.reduce((n,color)=>n+(preFloat[color]||0),0):0;
+    // Mana this source could no longer make (the land it copied changed) stays the mana it is.
+    const stillMade=preFloat&&production.options.some(o=>MANA_COLORS.every(color=>(o.bundle[color]||0)===(preFloat[color]||0)));
     return [{
       kind: 'card', card,
       ...(preFloat?{preFloatedOnly:true}:{}),
@@ -1237,7 +1249,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       // conversion UI, but never resize mana already in the pool.
       options: production.options.filter(option => preFloat || option.noTap || !card.tapped &&
         (production.usableWhileSick || !card.summoningSickness || hasKeywordWithStatics(card, 'haste', ctx.staticsMap))).map(option=>preFloat?{...option,cost:0,
-        bundle:MANA_COLORS.reduce((n,color)=>n+(option.bundle[color]||0),0)===floatedAmount?option.bundle:preFloat}:option)
+        bundle:stillMade&&MANA_COLORS.reduce((n,color)=>n+(option.bundle[color]||0),0)===floatedAmount?option.bundle:preFloat}:option)
     }];
   }).map(src => ({...src,options:src.options.filter(o => manaRestrictionAllows(o.restriction,ctx.spell,src.card,ctx))
     // EDHREC cluster 274 — an option whose mana carries a rider (Cavern of
@@ -1436,13 +1448,23 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       const finalAvailable=color=>sim[color]-Object.values(tracked).reduce((n,lot)=>n+
         (!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source||null,ctx)?(lot.mana[color]||0):0),0);
       let simTotal = 0;
-      for (const option of ordered) {
+      const canPayWith = (color, option) => (sim[color] || 0)-(locked[color]||0)+permittedActivationMana(color,option.abilitySource) > 0;
+      while (ordered.length) {
+        // The cheapest one that can be paid now: of two filter lands, the mana
+        // of one may be what the other asks for.
+        const payable = ordered.filter(o => o.cost <= simTotal && (o.costColors || []).every(pair => pair.some(color => canPayWith(color, o))));
+        if (!payable.length) return false;   // e.g. lone Signet on an empty board
+        // First one that costs only mana the pips can spare: a Signet's {1}
+        // may make the colour a filter land would else take from them.
+        const spares = o => (o.costColors || [MANA_COLORS]).every(pair => pair.some(color => canPayWith(color, o) && sim[color] > (pipNeed[color] || 0)));
+        const option = payable.find(spares) || payable[0];
+        ordered.splice(ordered.indexOf(option), 1);
         let toPay = option.cost;
-        if (toPay > simTotal) return false;   // e.g. lone Signet on an empty board
         while (toPay > 0) {
+          const pair = option.costColors?.[option.cost - toPay];
           let best = null;
           MANA_COLORS.forEach(color => {
-            if ((sim[color] || 0)-(locked[color]||0)+permittedActivationMana(color,option.abilitySource) <= 0) return;
+            if ((pair && !pair.includes(color)) || !canPayWith(color, option)) return;
             const surplus = sim[color] - (pipNeed[color] || 0);
             if (best === null || surplus > best.surplus) best = { color, surplus };
           });
@@ -1539,6 +1561,17 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     };
 
     if (!dfs(0)) return null;
+    // Ahead of a source with an activation cost the search banks mana it may
+    // never need: give back every source the plan can be paid without.
+    if (suffixHasCostedOption[0]) {
+      for (let i = sources.length - 1; i >= 0; i--) {
+        const kept = chosen[i];
+        if (kept === null) continue;
+        chosen[i] = null;
+        if (!sequenceable()) chosen[i] = kept;
+      }
+      sequenceable();
+    }
 
     const picks = [];
     sources.forEach((source, i) => {
@@ -1614,7 +1647,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       }
     });
 
-    if(floatingPool?.lots){
+    if(simulatedLeftover){
       for(const color of MANA_COLORS)leftover[color]=simulatedLeftover[color]||0;
       for(const [id,mana] of Object.entries(unusedLots))for(const color of MANA_COLORS){
         const n=mana[color]||0;poolSpend[color]-=n;leftover[color]-=n;

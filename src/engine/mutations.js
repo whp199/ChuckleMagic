@@ -119,7 +119,7 @@ import { printedExileSelfCast } from './graveyardCasting';
 // `seatIsHuman` for "who decides" (PROJECT_STATE §2aj rule 1 — never
 // `=== 'player'`), `labelFor` for the log token (the same string).
 import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated, liveSeats, staleAnswerReason, apnapOrder } from './seats';
-import { hiddenCardsOf } from './hideaway';
+import { hiddenAwayCard, hiddenCardsOf } from './hideaway';
 import { shedOrder } from './shedOrder';
 // Wave-3 3E (§9.3, §0.4 M18) — "the opponent" here is a SET (`opponentsOf`:
 // proliferate's "their" permanents, a wipe's `'opponents'`) or a CHOICE:
@@ -1482,7 +1482,7 @@ export const stampEntering = (state, card, controller, {
             // the printed LIST of types (Cloud Key), when the card names them.
             : entersChoice.kind === 'cardType'
               ? (entersChoice.options || CARD_TYPES)
-              : COLORS
+              : (entersChoice.options || COLORS)
       };
     } else {
       // 0.9.2 — SAY WHAT WAS CHOSEN, for every seat. An answer stamped by
@@ -1543,7 +1543,7 @@ const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => 
     ...(choice.kind==='cardName'?{options:[...new Set([...cardNameOptions(state,controller,choice),
       ...cardNameChoicesForCard(choiceCard,choice)])]}:choice.kind==='player'?{playerOptions:choice.protector?protectorCandidates(state,controller):liveSeats(state)}:
       {options:choice.kind==='creatureType'?creatureTypeOptions(state,controller,{complete:true}):
-        choice.kind==='cardType'?(choice.options||CARD_TYPES):choice.kind==='color'?COLORS:choice.options||[]}),...payload};
+        choice.kind==='cardType'?(choice.options||CARD_TYPES):choice.kind==='color'?(choice.options||COLORS):choice.options||[]}),...payload};
 };
 export const auraAttachmentAnswer = (answers,key) => answers?.find(answer=>answer.entryKey===key)?.attachment;
 const addAuraAttachmentAnswer = (answers,key,attachment) => [
@@ -2246,7 +2246,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       // EDHREC cluster 132 — an opponent's Archon of Emeria / Kismet taps it.
       const landTappedBy = overrides.tapped === true ? null : opponentLandEntersTappedSource(updated, seat, cardToInsert);
       if (landTappedBy) updated.logHistory = [...(updated.logHistory || []), `"${cardToInsert.name}" enters tapped ("${landTappedBy}").`];
-      let evaluation = evaluateLandEntry(updated, cardToInsert, controller, overrides.tapped === true || !!landTappedBy);
+      let evaluation = evaluateLandEntry(updated, cardToInsert, controller, overrides.tapped === true || !!landTappedBy, ctx.entryReplacementState || updated);
       // EDHREC cluster 170 — Spelunking: the land enters untapped whatever
       // said otherwise, and a shock land's life payment is never asked.
       const untappedBy = landsEnterUntappedSource(updated, seat, cardToInsert);
@@ -3333,7 +3333,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               const linkedPlaced = to === 'exile' && mut.exiledBy ? { ...printedPlaced, exiledBy: mut.exiledBy } : printedPlaced;
               // EDHREC cluster 532 — "exile it … with a stash counter on it"
               // (Tinybones, Bauble Burglar): the counters it is exiled with.
-              const placedCard = to === 'exile' && mut.exileCounters ? { ...linkedPlaced, counters: { ...mut.exileCounters } } : linkedPlaced;
+              const countedCard = to === 'exile' && mut.exileCounters ? { ...linkedPlaced, counters: { ...mut.exileCounters } } : linkedPlaced;
+              // "Exile it face down": the table sees that a card went, not which (enactorSight.js).
+              const placedCard = to === 'exile' && mut.hiddenAway ? hiddenAwayCard(countedCard, mut.hiddenAway.sourceId, mut.hiddenAway.by) : countedCard;
               // EDHREC cluster 551 — a merged permanent is its cards in the new
               // zone at once, each on its own (CR 725.3, engine/mutate.js).
               const placedCards = fromZone?.zone === 'Battlefield' && placedCard.mergedCards ? splitMerged(placedCard) : [placedCard];
@@ -3348,7 +3350,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
                 const lib = updated[destKey] || [];
                 const at = Math.max(0, Math.min(Math.floor(position), lib.length));
                 updated[destKey] = [...lib.slice(0, at), ...placedCards, ...lib.slice(at)];
-                logs.push(`"${foundCard.name}" is put into ${labelFor(destController)}'s library beneath the top ${at} card(s).`);
+                logs.push(`${mut.unrevealed ? 'A card' : `"${foundCard.name}"`} is put into ${labelFor(destController)}'s library beneath the top ${at} card(s).`);
               } else if (to === 'library' && position !== 'bottom') {
                 updated[destKey] = [...placedCards, ...(updated[destKey] || [])];
                 // EDHREC cluster 464 — a hidden card put back (Brainstorm's,
@@ -3360,10 +3362,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               } else {
                 updated[destKey] = [...(updated[destKey] || []), ...placedCards];
                 logs.push(mut.unrevealed&&fromZone?.zone==='Library'&&to==='hand'
-                  ?`${labelFor(destController)} puts a searched card into their hand.`
+                  // 'unsearched': from a look at the top, or by its place in the library.
+                  ?`${labelFor(destController)} puts a ${mut.unrevealed==='unsearched'?'card from their library':'searched card'} into their hand.`
                   :mut.unrevealed&&fromZone?.zone==='Exile'&&to==='hand'
                     ?`${labelFor(destController)} puts a face-down exiled card into their hand.`
-                  :`"${foundCard.name}" moves to ${labelFor(destController)}'s ${to}.`);
+                  :`${mut.unrevealed ? 'A card' : `"${foundCard.name}"`} moves to ${labelFor(destController)}'s ${to}${mut.hiddenAway ? ' face down' : ''}.`);
               }
               if (splitLine) logs.push(splitLine);
             }
@@ -8508,7 +8511,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const n = Math.max(1, Math.min(mut.count || 1, pool.length));
           if (pool.length === 0) {
             // Honest and silent about the effect: nothing was there to choose.
-            logs.push(`"${mut.sourceName || 'That effect'}": no legal card to choose in that zone.`);
+            // A hand is worded as a choice: "no legal card" would say what is in it.
+            const hidden = parseZoneKey(mut.zone)?.zone === 'Hand' ? parseZoneKey(mut.zone).seat : null;
+            logs.push(`"${mut.sourceName || 'That effect'}": ${hidden ? `no card is chosen from ${labelFor(hidden)}'s hand.` : 'no legal card to choose in that zone.'}`);
             break;
           }
           if (seatIsAi(updated, side)) {

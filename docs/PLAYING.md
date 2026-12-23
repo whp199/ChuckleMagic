@@ -12,10 +12,14 @@ may charge for requests. Each additional AI seat can make its own requests.
 Pick a deck from the deck box or paste a plain-text list with one card per
 line. Check the commander for each deck. Choose two to four seats and set
 starting life totals. **Let an AI play my seat** lets you watch a whole pod.
+In a two-player game, **Roll for first** picks the starting player at random.
+Whoever starts skips their first draw.
 
-The rules engine handles many abilities automatically. A connected model can
-help resolve unsupported cards. In **Sandbox mode** you can adjust the board
-by hand.
+The rules engine handles many abilities automatically. The home screen shows
+how many cards in each deck it does not fully support, and lists them. A
+connected model can help resolve those cards. In Practice Mode the game tells
+you before you pay for one: keep the card, or play it and do the effect by
+hand. In **Sandbox mode** you can adjust the board freely.
 
 ## At the table
 
@@ -29,6 +33,16 @@ by hand.
   your selections. Press it again to return.
 - Open **⋯ → Settings & Judge…** to change response windows, adjust table
   talk, or capture a debug log. **Undo** rolls back an action and its choices.
+
+## Saved matches
+
+Your match is saved as you play. Choose **Resume match** on the home screen to
+continue it. Starting another match replaces it, and the game asks you first.
+The desktop app also keeps a backup of your match, decks and planeswalkers and
+goes back to it if a file is damaged.
+
+If a card causes a program error, the table returns to just before it and asks
+what to do next.
 
 ## Brew Night
 

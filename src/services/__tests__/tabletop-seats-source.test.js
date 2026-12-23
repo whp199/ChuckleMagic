@@ -250,7 +250,11 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     const run = between('const executeAiActionList = async (actionsList', '  // Anything the opponent says');
     const lines = run.split('\n');
     const guards = lines.filter(l => /^\s*if \(tableGenRef\.current !== gen\) return;\s*$/.test(l));
-    expect(guards.length).toBe(3);                     // the top of runNext and the two awaits (the move-to-combat await left on 2026-09-16: the walk parks instead)
+    expect(guards.length).toBe(4);                     // the top of runNext, the two awaits (the move-to-combat await left on 2026-09-16: the walk parks instead) and, 0.101, the commit of an action that failed to draw
+    // 0.101 — by-hand work holds the run in ONE place, which parks through
+    // `parkRunExit`; the two awaits go back there instead of leaving.
+    expect(run).toMatch(/if \(byHandTask\(gameStateRef\.current\)\) \{\n\s*endUndoGroup\(\);\n\s*parkRunExit\(seat, owned, isResponse \? \[\] : currentQueue\.slice\(index\)\);\n\s*return;/);
+    expect(lines.filter(l => /^\s*if \(byHandTask\(gameStateRef\.current\)\) \{ await runNext\(index, currentQueue\); return; \}/.test(l))).toHaveLength(2);
     const code_ = (l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && l.trim() !== '';
     const unclassified = [];
     lines.forEach((line, i) => {
@@ -297,7 +301,7 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
   });
   it('the mulligan modal asks mulliganBottomCount for every "how many go to the bottom" (problem 9)', () => {
     expect(code).not.toMatch(/MulliganCount - 1/);
-    expect((code.match(/mulliganBottomCount\(/g) || []).length).toBe(12);   // 3 commit paths + 9 display/enable sites (0.51.0: + what keeping costs)
+    expect((code.match(/mulliganBottomCount\(/g) || []).length).toBe(11);   // 3 commit paths + 8 display/enable sites (0.101.0: what keeping costs is services/openingText.js's, which asks it too)
   });
   it('every query site notes a model call at request time — actor, response, enactor and the three chat sites (6B’s four kinds)', () => {
     const sites = ['queryGeminiAi(', 'queryAiResponse(', 'queryAiEnactor(', 'queryAiChat('];

@@ -89,6 +89,7 @@ import {namedActivationProhibitionServed, namedActivationScopeOf, activationProh
 import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated, seatOfPermanent } from './seats';
 import { activeDetains } from './detain';
+import { stampManaSeats } from './reflectedMana';
 import { PLAYER_HEXPROOF_STATIC_RE, PLAYER_SHROUD_STATIC_RE, LIFE_LOCK_STATIC_RE, OPPONENTS_PROTECTION_STATIC_RE } from './playerProtection';
 import { counterLockLine } from './counterLocks';
 import { manaRetentionOf } from './manaRetention';
@@ -304,7 +305,7 @@ const subtypeWords = (sub) =>
  * line rather than trying to singularize exactly: "Elves" -> elf, "Faeries"
  * -> faerie, "Allies" -> ally, "Merfolk" -> merfolk.
  */
-const singularCandidates = (word) => {
+export const singularCandidates = (word) => {
   const out = [word];
   if (word.endsWith('ves')) out.push(word.slice(0, -3) + 'f');
   if (word.endsWith('ies')) out.push(word.slice(0, -3) + 'y');
@@ -3794,6 +3795,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     rec.activationProhibitedBy=[...(rec.activationProhibitedBy||[]),{instanceId:detains[0].sourceId||detains[0].controller,
       name:by,controller:detains[0].controller,scope:'all',text:"Detained permanent's activated abilities can't be activated."}];
   }
+  // Every seat's lands, for a permanent whose mana is what lands could produce (Exotic Orchard).
+  stampManaSeats(typeBasis,out,ensure);
   // Myriad is not redundant: each surviving grant adds its own trigger.
   for (const rec of out.values()) if (rec.grantedKeywords.includes('myriad')) {
     rec.myriadInstances = keywordGrants.filter(g => g.rec === rec && g.keywords.includes('myriad') &&

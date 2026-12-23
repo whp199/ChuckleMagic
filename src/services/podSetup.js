@@ -96,9 +96,11 @@ export const normalizePodConfig = (config) => {
  * contract (`seats` STAYS the object `normalizeSeats` and the greeting read;
  * §0.4 M3). `sides` holds the two resolved deck records, `life` the two
  * starting lives, `seatAi`/`seatPersonaId` the "let an AI play my seat"
- * toggle (0.8.0 S2), `opponentId` the persona at `ai`.
+ * toggle (0.8.0 S2), `opponentId` the persona at `ai`. `firstSeat` (0.101.0)
+ * is the seat a duel's roll chose: rolled by the click on Start, never by the
+ * table, whose set-up effect runs twice under StrictMode and would roll twice.
  */
-export const startPayload = ({ sides, life, opponentId, seatAi, seatPersonaId }) => ({
+export const startPayload = ({ sides, life, opponentId, seatAi, seatPersonaId, firstSeat }) => ({
   playerDeck: sides.player.deck,
   aiDeck: sides.ai.deck,
   playerCommander: commanderOf(sides.player),
@@ -107,6 +109,7 @@ export const startPayload = ({ sides, life, opponentId, seatAi, seatPersonaId })
   ...(sides.ai.backgroundName ? {aiCommanders:commandersOf(sides.ai)} : {}),
   startingLife: life,
   opponentId,
+  ...(firstSeat ? { firstSeat } : {}),
   seats: {
     player: seatAi ? { kind: 'ai', personaId: seatPersonaId } : { kind: 'human', personaId: null },
     ai: { kind: 'ai', personaId: opponentId }

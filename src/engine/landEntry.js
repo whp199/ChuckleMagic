@@ -14,12 +14,13 @@
 // and the human/AI fork asks the seat RECORD (`seatIsAi`), never the id — an
 // AI seat other than `ai` takes the policy arm under its own label.
 
-import { zoneKey, asSeat, seatIsAi, opponentsOf, labelFor } from './seats';
+import { zoneKey, asSeat, seatIsAi, labelFor } from './seats';
 import { applyMutations } from './mutations';
 import { isLifeLocked } from './playerProtection';
 import {computeStatics} from './statics';
-import {effectiveTypeLine} from './replacements';
+import { readEntryCondition, entryConditionMetBy } from './entryCondition';
 import { beholdLandClause, beholdLandSatisfied } from './behold';
+import { selfNamesOf } from './cardNames';
 
 // ---------- detectors ----------
 // An unknown controller reads the AI's keys, the bias this file always had.
@@ -61,11 +62,19 @@ const INVERTED_REVEAL = new RegExp(
 const tappedUnlessClause = (card) => {
   const m = text(card).match(new RegExp(`${ENTERS_TAPPED}\\s+unless\\s+([^.\\n]+)`));
   if (m) return m[1];
-  // Normalised into the same shape the old wording produced, so `isRevealLand`
-  // still keys on the word "reveal" and `revealLandSatisfied` still finds the
-  // subtype words. One clause shape, two templatings.
+  // Normalised into the same shape the old wording produced, so the condition
+  // reader (entryCondition.js) sees one clause shape for two templatings.
   const inv = text(card).match(INVERTED_REVEAL);
   return inv ? `you reveal ${inv[1]} from your hand` : null;
+};
+
+// "If <condition>, this land enters tapped." (Lair of the Hydra's cycle) →
+// the if clause, in either templating: the same reading turned round. "If you
+// don't, …" belongs to a choice (shock, reveal, behold), which owns it.
+const escapeForRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const tappedIfClause = (card) => {
+  const self = ['this land', ...selfNamesOf(card).map(name => escapeForRegExp(name.toLowerCase()))].join('|');
+  return text(card).match(new RegExp(`(?:^|\\n|\\.\\s)if (?!you don['’]?t\\b)([^.\\n]+?), (?:${self}) ${ENTERS_TAPPED}`))?.[1] || null;
 };
 
 // Generic unconditional "enters tapped"
@@ -76,6 +85,7 @@ export const entersTappedAlways = (card) =>
   // "unless", and the new templating puts "enters tapped" at the END of an
   // if-you-don't sentence where nothing follows it.
   !tappedUnlessClause(card) &&
+  !tappedIfClause(card) &&
   !beholdLandClause(card) &&
   !text(card).match(/may pay \d+ life/); // shocks handle their own untap
 
@@ -87,25 +97,35 @@ export const landEntryLifeCost=card=>{
 };
 export const isShockLand = card => landEntryLifeCost(card)!==null;
 
+/** The land's own entry condition, read (entryCondition.js), or null. */
+const entryConditionOf = (card) => readEntryCondition(tappedUnlessClause(card));
+/** The condition that makes the land enter tapped, read the same way, or null. */
+const tappingConditionOf = (card) => readEntryCondition(tappedIfClause(card));
+
 /**
- * Any conditional-entry land: "enters tapped unless <condition>". Reveal lands
- * are the one exception — they have their own resolver below.
+ * "Enters tapped unless <condition>" or "If <condition>, this land enters
+ * tapped", with a condition the engine reads.
  *
- * Deliberately broad. Requiring "you control" missed "unless you HAVE two or
- * more opponents" (Luxury Suite, Spectator Seating, Vault of Champions), which
- * matched no detector at all and so entered untapped. checkLandSatisfied
- * decides the condition; this only decides that there IS one.
+ * Only a condition that was READ counts, because the coverage report credits
+ * the card on this answer. Credit for merely having the word "unless" is how
+ * 63 lands were reported as working while the engine judged them on another
+ * land's condition.
  */
 export const isCheckLand = (card) => {
-  const clause = tappedUnlessClause(card);
-  return !!clause && !clause.includes('reveal');
+  const condition = entryConditionOf(card) || tappingConditionOf(card);
+  return !!condition && condition.every(part => part.kind !== 'reveal');
 };
 
 // Reveal land: "enters tapped unless you reveal a <X> card from your hand"
+// (and "… or you control a <X>", Temple of the Dragon Queen).
 export const isRevealLand = (card) => {
-  const clause = tappedUnlessClause(card);
-  return !!clause && clause.includes('reveal');
+  const condition = entryConditionOf(card);
+  return !!condition && condition.some(part => part.kind === 'reveal');
 };
+
+/** A land with an entry condition this engine cannot read. */
+export const hasUnreadEntryCondition = (card) =>
+  (!!tappedUnlessClause(card) && !entryConditionOf(card)) || (!!tappedIfClause(card) && !tappingConditionOf(card));
 
 // Behold land: "As this land enters, you may behold a <subtype>. If you don't, this land enters tapped."
 export const isBeholdLand = (card) => isLand(card) && !!beholdLandClause(card);
@@ -172,66 +192,6 @@ export const fetchTargets = (card) => {
 
 // ---------- auto evaluation ----------
 
-const NUM_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
-const countIn = (clause) => {
-  const m = clause.match(/\b(\d+|one|two|three|four|five|six|seven)\s+or\s+more\b/);
-  if (!m) return null;
-  return /^\d+$/.test(m[1]) ? parseInt(m[1], 10) : NUM_WORDS[m[1]];
-};
-
-/**
- * Check land: is the "unless" condition met? Three shapes occur in real decks:
- *   "unless you control a Mountain or a Plains"        — classic check land
- *   "unless you control two or more other lands"       — slow lands
- *   "unless you control two or more basic lands"       — battle lands
- * A fourth, "unless you have two or more opponents" (the Battlebond lands), is
- * a count of LIVE opponents — never satisfied at a two-seat table, so those
- * lands enter tapped there exactly as before, and untapped at a pod.
- *
- * `battlefield` already contains the entering land (enterBattlefield inserts
- * before evaluating), so "other lands" must exclude it by instanceId.
- */
-const checkLandSatisfied = (card, battlefield, state, controller) => {
-  const clause = tappedUnlessClause(card) || '';
-  const statics=computeStatics(state);
-  const field = (battlefield || []).filter(c=>!c.phasedOut).map(c=>({...c,typeLine:effectiveTypeLine(c,statics)}));
-  const isLandCard = (c) => type(c).includes('land');
-
-  const needed = countIn(clause);
-  if (needed !== null) {
-    // Count-based: "two or more other lands" / "two or more basic lands"
-    if (/\bopponents?\b/.test(clause)) return opponentsOf(state, controller).length >= needed;
-    const pool = field.filter(c =>
-      isLandCard(c) &&
-      c.instanceId !== card.instanceId &&
-      (/\bbasic\b/.test(clause) ? type(c).includes('basic') : true));
-    return pool.length >= needed;
-  }
-
-  const wanted = LAND_SUBTYPES.filter(s => clause.includes(s));
-  if (wanted.length === 0) return false;
-  return field.some(c => {
-    const tl = type(c);
-    const nm = (c.name || '').toLowerCase();
-    return tl.includes('land') && wanted.some(s => tl.includes(s) || nm.includes(s));
-  });
-};
-
-// Reveal land: is a matching card in hand?
-const revealLandSatisfied = (card, hand) => {
-  const clause = tappedUnlessClause(card) || '';
-  const wanted = LAND_SUBTYPES.filter(s => clause.includes(s));
-  // "reveal an Elf card" style: match a creature subtype word too
-  const elfMatch = clause.includes('elf') ? ['elf'] : [];
-  const needles = [...wanted, ...elfMatch];
-  if (needles.length === 0) return false;
-  return (hand || []).some(c => {
-    const tl = type(c);
-    const nm = (c.name || '').toLowerCase();
-    return needles.some(s => tl.includes(s) || nm.includes(s));
-  });
-};
-
 /**
  * Decide how a land enters (tapped?) and what follow-up is needed.
  * Returns { tapped, request? , log? }.
@@ -240,14 +200,13 @@ const revealLandSatisfied = (card, hand) => {
  *     the modal to open; the card still enters (tapped default) and the
  *     choice is applied on completion.
  * AI shock lands auto-pay 2 life when life > 10 (enters untapped), else tapped.
+ *
+ * `board` is the state the condition is checked against: the one before this
+ * land entered, so that lands entering together do not count each other.
  */
-export const evaluateLandEntry = (state, card, controller, forcedTapped = false) => {
+export const evaluateLandEntry = (state, card, controller, forcedTapped = false, board = state) => {
   const seat = asSeat(controller, 'ai');
-  const fieldKey = fieldKeyFor(controller);
-  const handKey = zoneKey(seat, 'Hand');
   const lifeKey = zoneKey(seat, 'Life');
-  const battlefield = state[fieldKey] || [];
-  const hand = state[handKey] || [];
   const life = state[lifeKey] ?? 40;
 
   // A forced tapped entry suppresses life-payment choices. Printed entry
@@ -280,15 +239,27 @@ export const evaluateLandEntry = (state, card, controller, forcedTapped = false)
     };
   }
 
-  // Check land (auto)
-  if (isCheckLand(card)) {
-    const satisfied = checkLandSatisfied(card, battlefield, state, controller);
+  // Check land and reveal land (auto): the condition as printed. A card is
+  // revealed only when the board does not meet the condition by itself.
+  const condition = entryConditionOf(card);
+  if (condition) {
+    const metBy = entryConditionMetBy(condition, board, seat, { selfId: card.instanceId });
     return {
-      tapped: !satisfied,
-      log: satisfied
-        ? `${card.name} enters untapped (condition met).`
+      tapped: !metBy,
+      log: metBy === 'reveal' ? `${card.name} enters untapped (revealed a matching card).`
+        : metBy ? `${card.name} enters untapped (condition met).`
+        // Never "nothing to reveal": that would be a statement about the hand.
+        : isRevealLand(card) ? `${card.name} enters tapped (no card was revealed).`
         : `${card.name} enters tapped (condition not met).`
     };
+  }
+  const tapping = tappingConditionOf(card);
+  if (tapping) {
+    const met = !!entryConditionMetBy(tapping, board, seat, { selfId: card.instanceId });
+    return { tapped: met, log: `${card.name} enters ${met ? 'tapped (condition met)' : 'untapped (condition not met)'}.` };
+  }
+  if (hasUnreadEntryCondition(card)) {
+    return { tapped: true, log: `${card.name} enters tapped. The game cannot check this land's condition yet.` };
   }
 
   // EDHREC cluster 563 — behold land ("As this land enters, you may behold a Jace. If you don't, this land enters tapped.")
@@ -298,18 +269,7 @@ export const evaluateLandEntry = (state, card, controller, forcedTapped = false)
       tapped: !beholdLand.satisfied,
       log: beholdLand.satisfied
         ? `${card.name} enters untapped (beheld ${beholdLand.chosen.name}).`
-        : `${card.name} enters tapped (nothing to behold).`
-    };
-  }
-
-  // Reveal land (auto from hand)
-  if (isRevealLand(card)) {
-    const satisfied = revealLandSatisfied(card, hand);
-    return {
-      tapped: !satisfied,
-      log: satisfied
-        ? `${card.name} enters untapped (revealed a matching card).`
-        : `${card.name} enters tapped (nothing to reveal).`
+        : `${card.name} enters tapped (nothing was beheld).`
     };
   }
 

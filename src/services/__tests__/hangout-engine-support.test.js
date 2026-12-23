@@ -21,7 +21,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { SUPPORT_LABELS, loadSupportIndex, supportOf, supportTag } from '../engineSupport';
-import { MIN_POOL_SIZE, buildSupportIndex, levelOf, serializeSupportIndex } from '../../../scripts/build-engine-support.mjs';
+import { MIN_POOL_SIZE, buildSupportIndex, levelOf, refusalOf, serializeSupportIndex, spellsToAsk } from '../../../scripts/build-engine-support.mjs';
+import { isUnreadAbility, isUnreadSpell } from '../../engine/unreadEffects';
+import { compileAbilities } from '../../engine/abilities';
+import { castableFaces, faceForCast } from '../../engine/castFaces';
 import { catalogueCard, catalogueFromLegacy } from '../cardCatalogue';
 import { extractCardProperties } from '../scryfall';
 import { fixtureCard, fixtureCards, fixtureRaw } from './hangout-fixture';
@@ -483,5 +486,44 @@ describe('build-engine-support — a report as the index', () => {
     const listed = buildSupportIndex(report([rowFor(STARSCREAM), { ...namesake, served: 0 }]), POOL);
     expect(supportOf({ name: 'Starscream, Power Hungry' }, listed)).toEqual({ level: 'none' });
     expect(supportOf(fixtureCard(STARSCREAM), listed)).toEqual({ level: 'partial', served: 4, total: 7 });
+  });
+});
+
+describe('build-engine-support — a spell the engine refuses whole', () => {
+  // The rows of the pool report of 2026-11-11, and the cards' real text.
+  const row = (name, bucket, total) => ({ name, bucket, served: total, total });
+  const rows = [row('Slip Through Space', 'spellRefused', 3), row('Many Partings', 'spellRefused', 1), row('Guerrilla Tactics', 'spellRefused', 2), row('Divination', 'spellExecutes', 1)];
+  const engine = { isUnreadSpell, isUnreadAbility, compileAbilities, castableFaces, faceForCast };
+  const spell = (name, typeLine, manaCost, rulesText, more = {}) => ({ instanceId: `probe_${name}`, owner: 'player', name, typeLine, manaCost, rulesText, keywords: [], colors: [], ...more });
+  const slip = spell('Slip Through Space', 'Sorcery', '{U}', "Devoid (This card has no color.)\nTarget creature can't be blocked this turn.\nDraw a card.", { keywords: ['Devoid'] });
+  const partings = spell('Many Partings', 'Sorcery', '{G}', 'Search your library for a basic land card, reveal it, put it into your hand, then shuffle. Create a Food token. (It\'s an artifact with "{2}, {T}, Sacrifice this token: You gain 3 life.")');
+  const tactics = spell('Guerrilla Tactics', 'Instant', '{1}{R}', 'Guerrilla Tactics deals 2 damage to any target.\nWhen a spell or ability an opponent controls causes you to discard this card, it deals 4 damage to any target.');
+  const divination = spell('Divination', 'Sorcery', '{2}{U}', 'Draw two cards.');
+
+  it('is asked of the engine itself, and what works without a cast is not lost', () => {
+    expect(refusalOf(slip, engine)).toBe('all');
+    expect(refusalOf(partings, engine)).toBe('all');
+    expect(refusalOf(tactics, engine)).toBe('some');
+    expect(refusalOf(divination, engine)).toBeNull();
+    // Cycling is used from the hand: the card still does that.
+    expect(refusalOf({ ...partings, rulesText: `${partings.rulesText}\nCycling {2} ({2}, Discard this card: Draw a card.)` }, engine)).toBe('some');
+  });
+  it('is never left out of the index, where it would read as engine-run', () => {
+    const refused = new Map([slip, partings, tactics, divination].map(card => [card.name, refusalOf(card, engine)]));
+    const index = buildSupportIndex(report(rows), { ...POOL, refused });
+    expect(index).toMatchObject({ poolSize: 4, partial: { 'Guerrilla Tactics': [1, 2] }, none: ['Many Partings', 'Slip Through Space'] });
+    expect(supportOf({ name: 'Slip Through Space' }, index).level).toBe('none');
+    // One served row is still two parts when only one of them works.
+    expect(buildSupportIndex(report([row('Many Partings', 'spellExecutes', 1)]), { ...POOL, refused: new Map([['Many Partings', 'some']]) }).partial).toEqual({ 'Many Partings': [1, 2] });
+  });
+  it('moves no card that is listed already', () => {
+    expect(buildSupportIndex(report(), { ...POOL, refused: new Map([['Broodlord', 'all'], ['Master Chef', 'some']]) })).toEqual(indexOf());
+  });
+  it('asks about the instants and sorceries the rows call full, on any face, and no others', () => {
+    const cards = [{ name: 'Sol Ring', type_line: 'Artifact' }, { name: 'Many Partings', type_line: 'Sorcery' }, { name: 'Bonecrusher Giant // Stomp', type_line: 'Creature — Giant // Instant — Adventure' },
+      { name: 'Carnivorous Canopy', type_line: 'Sorcery' }];
+    const asked = [row('Sol Ring', 'mana', 1), row('Many Partings', 'spellExecutes', 1), row('Bonecrusher Giant // Stomp', 'spellExecutes', 3), rowFor('Carnivorous Canopy')];
+    expect(spellsToAsk(report(asked), cards).map(card => card.name)).toEqual(['Many Partings', 'Bonecrusher Giant // Stomp']);
+    expect(() => spellsToAsk(report(asked), cards.slice(0, 1))).toThrow(/The card list has no Many Partings, which the report measured/);
   });
 });

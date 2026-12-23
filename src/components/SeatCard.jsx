@@ -5,6 +5,7 @@ import {
   UserPlus, Pencil, X, GripVertical, ChevronDown, Dices
 } from 'lucide-react';
 import OpponentPortrait from './OpponentPortrait';
+import DeckSupportNote from './DeckSupportNote';
 import { deckColorIdentity, commanderLabel } from '../services/deckImport';
 import playerAvatar from '../assets/khan_chuckling.jpg';
 
@@ -32,7 +33,7 @@ const DECK_LABEL = { player: 'Your deck' };
 // Hoisted out of HomeScreen: a component declared inside render is a NEW type
 // every render, so React remounts it — which blanks the commander <select>
 // mid-interaction and restarts the progress bar's transition on every tick.
-export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderChange, onBackgroundChange }) {
+export function DeckSlot({ side, s, accent, judge, onOpenDeckBox, onRetry, onCommanderChange, onBackgroundChange }) {
   const commander = s.deck.find(c => c.name === s.commanderName);
   // EDHREC cluster 550 — the second seat holds a Background or a partner,
   // whichever the commander takes, and is labelled by what it holds.
@@ -152,6 +153,8 @@ export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderC
           </div>
         </div>
       )}
+      {/* 0.101.0 — which of these cards the engine does not fully play. */}
+      <DeckSupportNote s={s} judge={judge} />
     </div>
   );
 }
@@ -302,7 +305,7 @@ const ORDINAL = ['1st', '2nd', '3rd', '4th'];
  */
 export default function SeatCard({
   seatId, variant, index, first, rolling, playerProfile = {}, modelControl = null,
-  s, accent, onOpenDeckBox, onRetry, onCommanderChange, onBackgroundChange,
+  s, accent, judge, onOpenDeckBox, onRetry, onCommanderChange, onBackgroundChange,
   life, onLifeChange,
   persona, roster, seatedElsewhere, onPersonaChange, onEditPersona, onNewPersona, onRemove,
   seatAi, onToggleSeatAi, seatPersona, seatPersonaId, onSeatPersonaChange,
@@ -485,6 +488,7 @@ export default function SeatCard({
         side={seatId}
         s={s}
         accent={tone}
+        judge={judge}
         onOpenDeckBox={onOpenDeckBox}
         onRetry={onRetry}
         onCommanderChange={onCommanderChange}

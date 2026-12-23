@@ -41,6 +41,10 @@ describe('Warlock Class paid levels and choices',()=>{
   expect(leveled.stack).toHaveLength(1);expect(leveled.stack[0].card.ability.effects[0].kind).toBe('lookChooseGraveyard');expect(leveled[side+'Library']).toHaveLength(4);
   const done=resolve(leveled);expect(done[side+'Hand'].map(c=>c.name)).toEqual(['Anger']);expect(done[side+'Graveyard'].map(c=>c.name)).toEqual(['Forest','Swamp']);expect(done[side+'Library'].map(c=>c.name)).toEqual(['Island']);expect(done.stack).toEqual([]);
  });
+ it.each(seats)('no line names the card %s privately took',side=>{
+  const done=resolve(resolve(activate(setup(side),2,side))),log=done.logHistory.join('\n');
+  expect(done[side+'Hand'].map(c=>c.name)).toEqual(['Anger']);expect(log).toContain('Swamp');expect(log).not.toContain('Anger');
+ });
  it('a human must select exactly one looked-at card, and the JSON continuation moves each card once',()=>{
   let s=resolve(activate(setup('player'),2,'player'));s.seats.player.kind='human';s=resolve(s);
   expect(s.pendingResolutionChoice.cards.map(c=>c.name)).toEqual(['Forest','Anger','Swamp']);expect(s.playerLibrary).toHaveLength(4);

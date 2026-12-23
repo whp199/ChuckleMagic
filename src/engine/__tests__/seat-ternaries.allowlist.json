@@ -8,7 +8,7 @@
     "capitalised": 0
   },
   "src/components/Tabletop.jsx": {
-    "ternaries": 20,
+    "ternaries": 15,
     "capitalised": 0
   },
   "src/engine/ownership.js": {

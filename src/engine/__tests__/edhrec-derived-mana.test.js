@@ -33,7 +33,7 @@ describe('mana counts use current characteristics across the pod',()=>{
  it('the mana solver actually pays Coffers’ activation cost to fund a larger spell',()=>{
   const coffers=card('Cabal Coffers'),field=[coffers,...Array.from({length:5},(_,i)=>card('Swamp','ai2',{instanceId:'swamp_'+i}))],s=fourSeatState({ai2Battlefield:field,ai2ManaPool:{G:2}});
   const payment=solveManaPayment(parseManaCost('{7}{G}{G}'),s.ai2ManaPool,field,0,context(s,'ai2'));expect(payment.ok).toBe(true);expect(payment.tapPlan.some(t=>t.instanceId===coffers.instanceId)).toBe(true);
-  const done=fromView(applyAiAction(viewFor({...s,ai2Hand:[card('Decree of Savagery')]},'ai2'),swapAction({type:'CAST_SPELL',cardId:'ai2_Decree of Savagery'},'ai2','ai')).state,'ai2');expect(done.stack).toHaveLength(1);expect(done.ai2Battlefield[0].tapped).toBe(true);expect(done.ai2ManaPool.B).toBe(1);
+  const done=fromView(applyAiAction(viewFor({...s,ai2Hand:[card('Decree of Savagery')]},'ai2'),swapAction({type:'CAST_SPELL',cardId:'ai2_Decree of Savagery'},'ai2','ai')).state,'ai2');expect(done.stack).toHaveLength(1);expect(done.ai2Battlefield[0].tapped).toBe(true);expect(done.ai2ManaPool.B).toBe(0);expect(done.ai2Battlefield.filter(c=>!c.tapped)).toHaveLength(1);
  });
  it('Three Tree City counts actual chosen creature types and changeling',()=>{
   const city=card('Three Tree City','ai2',{chosenType:'Elf'}),elf=card('Elvish Mystic'),s=fourSeatState({ai2Battlefield:[city,elf,card('Realmwalker'),card('Forest','ai2',{name:'Elf Forest'})]});expect(yieldOf(s,city)).toBe(2);

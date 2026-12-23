@@ -441,7 +441,7 @@ describe('a number kept in two places is one number', () => {
 
   it('writes no save the main process would refuse for its size', () => {
     const main = readFileSync(new URL('../../../electron/main.cjs', import.meta.url), 'utf8');
-    const said = main.match(/write-hangout[\s\S]*?contents\.length > ([\d *]+)\)/);
+    const said = main.match(/hangout: createSafeStore[\s\S]*?limit: ([\d *]+),/);
     expect(said).not.toBeNull();
     const cap = said[1].split('*').reduce((total, part) => total * Number(part.trim()), 1);
     expect(HANGOUT_STORE_LIMITS.chars).toBe(cap);

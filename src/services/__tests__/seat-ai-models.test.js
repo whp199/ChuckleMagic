@@ -3,6 +3,7 @@ import { getAiConfig, getSavedAiConfig, getSeatAiOverrides, saveSeatAiOverrides,
 import { queryGeminiAi, queryAiChat, queryAiResponse, queryAiJudge, queryAiEnactor } from '../gemini';
 import { getAiHealth, resetAiHealth } from '../aiHealth';
 import { discoverAiModels, testAiConnection } from '../aiConnection';
+import { resetForms } from '../llmRequest';
 import { responsePolicyFor } from '../tableSeats';
 import { podState, twoSeatState, twoSeatStackItems } from './seats-prompts.fixture';
 import { viewFor } from '../../engine/mirror';
@@ -20,7 +21,7 @@ const actorFor = seat => queryGeminiAi('default-secret', viewFor(podState(), sea
 beforeEach(() => {
   const store = new Map();
   vi.stubGlobal('localStorage', { getItem: key => store.get(key) ?? null, setItem: (key, val) => store.set(key, String(val)), removeItem: key => store.delete(key) });
-  setAiConfig(DEFAULT); clearSessionProvider(); resetAiHealth(); vi.clearAllMocks();
+  setAiConfig(DEFAULT); clearSessionProvider(); resetAiHealth(); resetForms(); vi.clearAllMocks();
   vi.stubGlobal('fetch', vi.fn(async () => completion(actor)));
 });
 afterEach(() => { clearSessionProvider(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -105,7 +106,9 @@ describe('real request routing', () => {
     saveSeatAiOverrides({ ai2: { mode: 'connection', config: { provider: 'gemini', model: 'gemini-test', apiKey: 'seat-key' } } });
     fetch.mockResolvedValue(response({ candidates: [{ content: { parts: [{ text: JSON.stringify(actor) }] } }] }));
     await actorFor('ai2');
-    expect(fetch.mock.calls[0][0]).toContain('/models/gemini-test:generateContent?key=seat-key');
+    // 0.101: the key goes in a header. In the URL it reached logs and error text.
+    expect(fetch.mock.calls[0][0]).toMatch(/\/models\/gemini-test:generateContent$/);
+    expect(fetch.mock.calls[0][1].headers['x-goog-api-key']).toBe('seat-key');
     expect(record).toHaveBeenCalledWith('ai-request', expect.objectContaining({ provider: 'gemini', model: 'gemini-test', seat: 'ai2' }));
   });
   it('uses seat overrides for chat and response windows, and no network for an individual Practice seat', async () => {
@@ -156,7 +159,7 @@ describe('model discovery and connection testing', () => {
     expect(fetch.mock.calls[0][1].headers.Authorization).toBeUndefined();
   });
   it('handles unsupported JSON mode when testing the selected model', async () => {
-    fetch.mockResolvedValueOnce({ ok: false, status: 400 }).mockResolvedValueOnce(completion({ ready: true }));
+    fetch.mockResolvedValueOnce({ ok: false, status: 400, text: async () => 'Bad Request' }).mockResolvedValueOnce(completion(actor));
     expect(await testAiConnection(QWEN)).toContain('Connected');
     expect(JSON.parse(fetch.mock.calls[1][1].body)).not.toHaveProperty('response_format');
   });

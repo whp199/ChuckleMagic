@@ -210,6 +210,10 @@ describe('A narrow allowlist for restoring pending requests in Tabletop', () => 
     expect(canRestorePendingRequests(null)).toBe(false);
   });
 
+  it('refuses a board with a program error still to be answered', () => {
+    expect(canRestorePendingRequests({ ...base(), engineFault: { id: 'f1', item: null, seat: 'ai', step: 'main1', tries: 1 } })).toBe(false);
+  });
+
   it.each([
     ['Revoker naming', pendingRevoker],
     ['Dusk opponent sequence', () => resolve(duskState())],

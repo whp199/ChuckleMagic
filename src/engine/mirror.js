@@ -114,6 +114,8 @@ export const SIDE_KEYED_MAPS = new Set([
   'blocksDeclaredBy',
   // EDHREC cluster 153 — a seat's pending turn skips (Eater of Days).
   'turnSkips',
+  // How far a seat's own turn count is from the round (extra and skipped turns; phases.js).
+  'turnCountShift',
   // EDHREC cluster 188 — the turn of a seat's first equip (Bruenor, Forge Anew).
   'equipsActivatedTurn',
   // EDHREC cluster 231 — the turn a seat last activated an exhaust ability (Elvish Refueler).

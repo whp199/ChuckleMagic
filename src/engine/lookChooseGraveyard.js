@@ -10,7 +10,9 @@ const finish=(state,item,targetCardIds,id,ctx)=>{
  const available=targetCardIds.filter(targetId=>library.some(c=>c.instanceId===targetId));
  const selected=available.includes(id)?id:available[0];
  const mutations=available.map(cardId=>({type:'MOVE_CARD',cardId,
-  to:cardId===selected?'hand':'graveyard',controller:item.controller}));
+  to:cardId===selected?'hand':'graveyard',controller:item.controller,
+  // Only its owner looked: the table sees a card go to the hand, not which.
+  ...(cardId===selected?{unrevealed:'unsearched'}:{})}));
  return applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId)},mutations,item.controller,{...ctx,resolvingCard:item.card});
 };
 registerResumer('lookChooseGraveyard',(request,ctx)=>({decide:()=>null,

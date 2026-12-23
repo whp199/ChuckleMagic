@@ -1,11 +1,14 @@
-import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import SetupWizard from './components/SetupWizard';
 import HomeScreen from './components/HomeScreen';
 import { loadPersonaLibrary } from './services/personas';
 import Tabletop from './components/Tabletop';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getAiConfig } from './services/aiConfig';
-import { loadMatch, clearMatch } from './services/matchPersistence';
+import { readMatch, clearMatch } from './services/matchPersistence';
+import { keepFinding, mayStartMatch, savedMatchProblem } from './services/savedMatch';
+import { storageAdvice } from './services/savedData';
+import { matchRecovery } from './services/matchRecovery';
 import { loadScenario } from './services/scenario';
 import { canRestorePendingRequests } from './services/captureEligibility';
 import { ToastHost, toast } from './components/Toast';
@@ -38,11 +41,16 @@ export default function App() {
   // `initializeGameFromSeats` branch (3A).
   const [setupData, setSetupData] = useState(null);
   // 0.4.1 X2 — a saved match to resume into. `undefined` while still
-  // checking, `null` once confirmed there isn't one, else the saved
-  // gameState. Mutually exclusive with `setupData` in Tabletop's props.
-  const [savedMatch, setSavedMatch] = useState(undefined);
+  // checking, `null` once the slot has been emptied, else what `readMatch`
+  // found there: a match, or (0.101.0) one that cannot be opened. The match is
+  // mutually exclusive with `setupData` in Tabletop's props.
+  const [saved, setSaved] = useState(undefined);
+  const savedMatch = saved?.status === 'ready' ? saved.gameState : null;
+  const lookForMatch = () => readMatch().then(now => setSaved(before => keepFinding(before, now)));
   const [resumedGameState, setResumedGameState] = useState(null);
   const [inGame, setInGame] = useState(false);
+  // 0.101 — a new table for each time the crash screen puts the match back.
+  const [tableRun, setTableRun] = useState(0);
   // 0.96.0 — the third screen: Brew Night. Always false at boot (the app
   // opens on the home screen, and every browser drive waits for "Start
   // match"); a match starting or resuming, by any road, clears it, so
@@ -54,7 +62,7 @@ export default function App() {
   const apiKey = aiConfig?.apiKey || '';
 
   useEffect(() => {
-    loadMatch().then(setSavedMatch);
+    lookForMatch();
     // 0.8.0 S3 — custom personas must be registered before a resumed match
     // renders, because the tabletop resolves its opponent synchronously.
     loadPersonaLibrary().catch(() => {});
@@ -146,10 +154,21 @@ export default function App() {
     setInGame(true);
   };
 
-  const handleDiscardMatch = () => {
+  const handleDiscardMatch = async () => {
     if (!window.confirm('Discard the saved match in progress? This cannot be undone.')) return;
-    clearMatch();
-    setSavedMatch(null);
+    const cleared = await clearMatch();
+    if (cleared.ok) {
+      matchRecovery.close();
+      setSaved(null);
+    } else toast(`The saved match was not discarded. ${storageAdvice(cleared.error)}`, 'warn');
+  };
+
+  // 0.101.0 — asked by the home screen BEFORE it remembers anything about the
+  // new match, so that saying no leaves the screen and the save as they were.
+  const confirmStartMatch = async () => {
+    const answer = await mayStartMatch({ before: saved, readMatch, ask: question => window.confirm(question) });
+    setSaved(answer.saved);
+    return answer.start;
   };
 
   const handleToggleSandbox = () => {
@@ -162,9 +181,14 @@ export default function App() {
 
   const handleStartMatch = (data) => {
     // Starting a new match replaces any saved one; the autosave slot holds a
-    // single match, so leaving the old row on screen would be a lie.
+    // single match, so leaving the old row on screen would be a lie. Whoever
+    // was at the screen has said yes to that (`confirmStartMatch`; the DEV-only
+    // seat entry has nobody to ask). If the old save will not go now, the new
+    // match's first save replaces it. The recorder forgets the old match too:
+    // a new one that cannot be set up must not be offered its board.
     clearMatch();
-    setSavedMatch(null);
+    matchRecovery.close();
+    setSaved(null);
     setSetupData(data);
     setHangout(false);
     setInGame(true);
@@ -175,8 +199,25 @@ export default function App() {
     setSetupData(null);
     setResumedGameState(null);
     // Autosave ran continuously during play, so re-check rather than assume:
-    // an unfinished match reappears as "Resume match" next time.
-    loadMatch().then(setSavedMatch);
+    // an unfinished match reappears as "Resume match" next time. Until that is
+    // read, what was found before this match was played on is not offered.
+    setSaved(undefined);
+    lookForMatch();
+  };
+
+  // 0.101 — the crash screen's other two answers (MatchCrashScreen; "Home
+  // screen" is `handleExitGame`): the match goes on from an earlier point on
+  // a fresh table, or it is discarded. Nothing but the match is ever erased.
+  const handleGoBack = useCallback((point) => { setResumedGameState(point); setTableRun(run => run + 1); }, []);
+  const handleDiscardCrashed = async () => {
+    if (!window.confirm('Discard this match? This cannot be undone. Your decks and settings are kept.')) return;
+    const cleared = await clearMatch();
+    if (cleared.ok) matchRecovery.close();
+    // Leave either way: a save that could not be deleted shows on the home
+    // screen, which offers to discard it again. That is also where the toast
+    // can be seen, a moment later: this screen has no host for one.
+    handleExitGame();
+    if (!cleared.ok) setTimeout(() => toast(`The match was not discarded. ${storageAdvice(cleared.error)}`, 'warn'), 400);
   };
 
   // 0.96.0 — back from Brew Night. After "Play it now" the room has written
@@ -205,7 +246,7 @@ export default function App() {
 
   if (inGame && (setupData || resumedGameState)) {
     return (
-      <ErrorBoundary>
+      <ErrorBoundary key={`table-${tableRun}`} variant="match" onExit={handleExitGame} onGoBack={handleGoBack} onDiscard={handleDiscardCrashed}>
         <Tabletop
           setupData={resumedGameState ? null : setupData}
           initialGameState={resumedGameState}
@@ -251,7 +292,10 @@ export default function App() {
         // just for looking — wiping configuration is not what "change" means.
         onOpenSetup={() => setWizardMode('settings')}
         onStart={handleStartMatch}
-        savedMatch={savedMatch || null}
+        confirmStart={confirmStartMatch}
+        savedMatch={savedMatch}
+        savedMatchProblem={savedMatchProblem(saved)}
+        onRetrySavedMatch={lookForMatch}
         onResumeMatch={handleResumeMatch}
         onDiscardMatch={handleDiscardMatch}
         sandboxMode={sandboxMode}

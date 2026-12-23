@@ -12,10 +12,14 @@ import PersonaEditor from './PersonaEditor';
 import { resolveDecklist, applyFixes, seatedCommanderName, seatedSecondName, fixDeclared } from '../services/deckImport';
 import { rememberDeck } from '../services/deckLibrary';
 import { PRESETS } from '../services/presetDecks';
+import { judgeMode } from '../services/deckSupport';
 import { describeProvider, getSeatAiOverrides, saveSeatAiOverrides, resolveSeatAiConfig } from '../services/aiConfig';
 import SeatAiModelDialog, { SeatAiModelButton } from './SeatAiModel';
 import { VERSION_LABEL, SOURCE_URL } from '../services/appInfo';
 import UpdateNotice from './UpdateNotice';
+import SavedDataNotice, { WarningStrip } from './SavedDataNotice';
+import { toast } from './Toast';
+import { storageAdvice } from '../services/savedData';
 import { updatesSupported, checkForUpdates } from '../services/updates';
 import { normalizePodConfig, startPayload, podStartPayload, PRESET_KEYS } from '../services/podSetup';
 import { seatsOf, liveSeats, seatIsHuman, seatPersonaId as personaIdOfSeat } from '../engine/seats';
@@ -189,7 +193,14 @@ const rememberedTable = (roster, { libraryLoaded, seatAi }) => {
     };
   });
   const life = Object.fromEntries(ids.map(id => [id, rememberedLife(id)]));
-  return { order, personas, decks, life, rollFirst: remembered('pod_roll_first', '0') === '1' };
+  // 0.101.0 — a duel's roll has its own key and is ON until turned off. A
+  // pod's says '0' for every pod that was ever started without touching it,
+  // so it cannot say that anybody chose to go first.
+  return {
+    order, personas, decks, life,
+    rollFirst: remembered('pod_roll_first', '0') === '1',
+    rollDuel: remembered('duel_roll_first', '1') === '1'
+  };
 };
 
 const ORDINAL_WORD = ['first', 'second', 'third', 'fourth'];
@@ -205,7 +216,7 @@ const shuffled = (arr) => {
 
 export default function HomeScreen({
   aiConfig, onOpenSetup, onStart,
-  savedMatch, onResumeMatch, onDiscardMatch,
+  savedMatch, onResumeMatch, onDiscardMatch, savedMatchProblem = null, onRetrySavedMatch, confirmStart = async () => true,
   sandboxMode, onToggleSandbox, playerProfile = {}, onOpenPreferences,
   updateCheckOnStart = true, onOpenHangout
 }) {
@@ -232,8 +243,15 @@ export default function HomeScreen({
   const [order, setOrder] = useState(boot.order);
   const [personas, setPersonas] = useState(boot.personas);
   const [rollFirst, setRollFirst] = useState(boot.rollFirst);
+  // 0.101.0 — a duel rolls for first too, on its own switch: `rolling` is
+  // whichever of the two this table size reads.
+  const [rollDuel, setRollDuel] = useState(boot.rollDuel);
   const [life, setLife] = useState(boot.life);
   const podSize = order.length;
+  // 0.101.0 — who rules on a card the engine does not play: the table's
+  // default AI, whatever model a seat plays with (gemini.js `callLlmForJson`).
+  const judge = judgeMode(aiConfig);
+  const rolling = podSize > 2 ? rollFirst : rollDuel;
 
   // Keyed by SEAT ID (four-seat series, step 3F — §0.4 M4): one record per
   // seated id. The two panels' `DeckSlot`s read `sides.player` and `sides.ai`;
@@ -259,7 +277,7 @@ export default function HomeScreen({
   // own chair's AI. `tableRef` is the table as it stands when the load lands
   // (synced in an effect, never read during render): a pod reserves the
   // persona in your chair. The load never fails the screen: a library that
-  // cannot be read leaves the built-ins.
+  // cannot be read leaves the built-ins, and `SavedDataNotice` says so.
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const tableRef = useRef({ size: podSize, seatAi, seatPersonaId, personas });
   useEffect(() => { tableRef.current = { size: podSize, seatAi, seatPersonaId, personas }; }, [podSize, seatAi, seatPersonaId, personas]);
@@ -293,6 +311,10 @@ export default function HomeScreen({
 
   const opponent = getOpponent(opponentId);
   const seatPersona = getOpponent(seatPersonaId);
+  // The strip's sentence about who goes first. In a duel with the roll off
+  // that is your seat, whoever plays it.
+  const leader = podSize > 2 ? personas[order[0]] : (seatAi ? seatPersonaId : null);
+  const firstNote = `${rolling ? 'The table rolls for first' : `${leader ? `${getOpponent(leader).short} goes` : 'You go'} first`}${podSize > 2 ? ' · drag a card to change the turn order' : ''}`;
   const patch = (side, next) => setSides(prev => ({ ...prev, [side]: { ...prev[side], ...next } }));
 
   // Resolve a decklist into a playable deck, reporting progress into the slot.
@@ -531,6 +553,7 @@ export default function HomeScreen({
     setPersonas(table.personas);
     setLife(table.life);
     setRollFirst(!!table.rollFirst);
+    if (table.rollDuel !== undefined) setRollDuel(table.rollDuel);
     ids.forEach(id => {
       const rec = sidesRef.current[id];
       if (!rec || rec.text !== table.decks[id].text || rec.status === 'error') resolve(id, table.decks[id].text, table.decks[id].name);
@@ -561,8 +584,8 @@ export default function HomeScreen({
   };
 
   // The current chairs, shuffled: distinct random personas for the opponents,
-  // distinct random presets for every seat, a random turn order (a duel keeps
-  // you first — there is no order to shuffle at two seats).
+  // distinct random presets for every seat, a random turn order (a duel has no
+  // order to shuffle: its own roll for first decides).
   const presetShuffle = () => {
     const ids = SEAT_IDS.slice(0, podSize);
     const pool = roster.map(o => o.id).filter(id => !(seatAi && id === seatPersonaId));
@@ -620,6 +643,8 @@ export default function HomeScreen({
         return;
       }
     }
+    // 0.101.0 — before the first thing this writes: a no changes nothing.
+    if (!await confirmStart()) return;
     try {
       localStorage.setItem('last_player_deck_v2', sides.player.text);
       localStorage.setItem('last_ai_deck_v2', sides.ai.text);
@@ -640,19 +665,38 @@ export default function HomeScreen({
           localStorage.setItem(lifeKey(id), String(life[id]));
           localStorage.setItem(personaKey(id), personas[id]);
         });
-      }
+      } else localStorage.setItem('duel_roll_first', rollDuel ? '1' : '0');
     } catch { /* storage full */ }
 
     // The deck box fills itself: every deck a match starts with lands on the
-    // shelf, deduplicated by normalized text. Sequential — rememberDeck is
-    // read-modify-write, so two concurrent calls would lose one.
+    // shelf, deduplicated by normalized text. One that cannot be kept does not
+    // stop the match; the toast waits for the table's own toast host.
+    const unkept = [];
     for (const id of order) {
-      await rememberDeck({ name: sides[id].commanderName || sides[id].name, decklistText: sides[id].text });
+      const name = sides[id].commanderName || sides[id].name;
+      const kept = await rememberDeck({ name, decklistText: sides[id].text });
+      if (kept?.ok === false) unkept.push({ name, error: kept.error });
+    }
+    if (unkept.length) {
+      setTimeout(() => toast(`Not added to your deck box: ${unkept.map(one => one.name).join(', ')}. ${storageAdvice(unkept[0].error)}`, 'warn'), 400);
     }
 
     // The one builder of the setup contract (services/podSetup.js) — the
     // programmatic entry below emits the same legacy fields through it.
-    onStart(pod ? payload : startPayload({ sides, life, opponentId, seatAi, seatPersonaId }));
+    // 0.101.0 — a duel's starting player is rolled here, once, as a pod's is.
+    onStart(pod ? payload : startPayload({
+      sides, life, opponentId, seatAi, seatPersonaId,
+      firstSeat: rollDuel ? randomItem(SEAT_IDS.slice(0, 2)) : 'player'
+    }));
+  };
+
+  // One start at a time: the button stays live while the question is up, and a
+  // double click would ask it twice.
+  const startingRef = useRef(false);
+  const startOnce = async () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    try { await handleStart(); } finally { startingRef.current = false; }
   };
 
   // ---------------------------------------------- the programmatic seat entry
@@ -880,6 +924,20 @@ export default function HomeScreen({
         flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
         gap: '12px', padding: '14px 24px'
       }}>
+        <SavedDataNotice />
+        {savedMatchProblem && (
+          <WarningStrip data-cm-saved-match-problem="" action={<>
+            {savedMatchProblem.retry && <button onClick={onRetrySavedMatch} className="btn-secondary" style={{ padding: '7px 13px', fontSize: '0.73rem' }}>
+              Try again
+            </button>}
+            <button onClick={onDiscardMatch} className="btn-secondary" style={{ padding: '7px 13px', fontSize: '0.73rem' }}>
+              Discard
+            </button>
+          </>}>
+            <strong style={{ fontWeight: 800 }}>{savedMatchProblem.title}</strong>
+            <span style={{ color: 'var(--text-secondary)' }}> — {savedMatchProblem.text}</span>
+          </WarningStrip>
+        )}
         {savedMatch && (
           <div style={{
             flexShrink: 0, display: 'flex', alignItems: 'center', gap: '12px',
@@ -904,8 +962,8 @@ export default function HomeScreen({
 
         {/* ------------------------------------------------------ the table
             5B — the pod-size control, the presets and (in a pod) roll for
-            first. The ONE root this step adds to the two-seat screen: the
-            panels below it stay today's, byte for byte. */}
+            first (0.101.0: at every size). The ONE root this step adds to the
+            two-seat screen: the panels below it stay today's, byte for byte. */}
         <div
           data-cm-pod-strip=""
           style={{
@@ -948,23 +1006,19 @@ export default function HomeScreen({
             </button>
           </div>
 
-          {podSize > 2 && (
-            <>
-              <span style={{ width: '1px', height: '18px', background: 'rgba(255,255,255,0.08)', margin: '0 2px' }} />
-              <button
-                data-cm-roll-first=""
-                aria-pressed={rollFirst}
-                onClick={() => { setRollFirst(v => !v); setStartError(''); }}
-                title={rollFirst ? 'The first seat is rolled when the match starts' : 'The first card in the row goes first'}
-                style={chip(rollFirst, '#fbbf24')}
-              >
-                <Dices size={12} /> Roll for first
-              </button>
-              <span style={{ fontSize: '0.64rem', color: 'var(--text-muted)', fontWeight: 600, marginLeft: 'auto' }}>
-                {rollFirst ? 'The table rolls for first' : `${personas[order[0]] ? `${getOpponent(personas[order[0]]).short} goes` : 'You go'} first`} · drag a card to change the turn order
-              </span>
-            </>
-          )}
+          <span style={{ width: '1px', height: '18px', background: 'rgba(255,255,255,0.08)', margin: '0 2px' }} />
+          <button
+            data-cm-roll-first=""
+            aria-pressed={rolling}
+            onClick={() => { (podSize > 2 ? setRollFirst : setRollDuel)(v => !v); setStartError(''); }}
+            title={rolling ? 'Who goes first is rolled when the match starts' : podSize > 2 ? 'The first card in the row goes first' : 'Your seat goes first'}
+            style={chip(rolling, '#fbbf24')}
+          >
+            <Dices size={12} /> Roll for first
+          </button>
+          <span data-cm-first-note="" style={{ fontSize: '0.64rem', color: 'var(--text-muted)', fontWeight: 600, marginLeft: 'auto' }}>
+            {firstNote}
+          </span>
         </div>
 
         {podSize === 2 ? (
@@ -994,6 +1048,7 @@ export default function HomeScreen({
                 side="player"
                 s={sides.player}
                 accent="#38bdf8"
+                judge={judge}
                 onOpenDeckBox={() => setDeckBoxSide('player')}
                 onRetry={() => resolve('player', sides.player.text)}
                 onCommanderChange={name => { touched('player'); patch('player', { commanderName: name, backgroundName: '' }); }}
@@ -1131,6 +1186,7 @@ export default function HomeScreen({
                 side="ai"
                 s={sides.ai}
                 accent={opponent.accent}
+                judge={judge}
                 onOpenDeckBox={() => setDeckBoxSide('ai')}
                 onRetry={() => resolve('ai', sides.ai.text)}
                 onCommanderChange={name => { touched('ai'); patch('ai', { commanderName: name, backgroundName: '' }); }}
@@ -1164,6 +1220,7 @@ export default function HomeScreen({
                   rolling={rollFirst}
                   s={sides[id] || freshSide('', '')}
                   accent={you ? '#38bdf8' : persona.accent}
+                  judge={judge}
                   onOpenDeckBox={() => setDeckBoxSide(id)}
                   onRetry={() => resolve(id, sides[id].text)}
                   onCommanderChange={name => { touched(id); patch(id, { commanderName: name, backgroundName: '' }); }}
@@ -1246,7 +1303,7 @@ export default function HomeScreen({
           </span>
         )}
         <button
-          onClick={handleStart}
+          onClick={startOnce}
           disabled={!ready}
           className={ready ? 'btn-premium pulse-glowing' : 'btn-premium'}
           style={{

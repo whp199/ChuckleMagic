@@ -1,7 +1,7 @@
 {
   "name": "chucklemagic",
   "private": true,
-  "version": "0.100.2",
+  "version": "0.101.0",
   "description": "AI-Powered Playtest Harness — test your decks against an AI opponent",
   "license": "AGPL-3.0-or-later",
   "homepage": "https://github.com/whp199/ChuckleMagic",
@@ -94,7 +94,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
     "concurrently": "^10.0.3",
-    "electron": "^43.1.0",
+    "electron": "^43.10.1",
     "electron-builder": "^26.15.3",
     "eslint": "^10.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",

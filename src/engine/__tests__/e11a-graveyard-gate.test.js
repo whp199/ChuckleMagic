@@ -212,4 +212,28 @@ describe('E11a — Academy Ruins resolution', () => {
     expect(res2.handled).toBe(true);
     expect(res2.state.logHistory.join('\n')).toMatch(/no artifact card in the graveyard/);
   });
+
+  // The filter keeps the capital a creature type is printed with.
+  it.each(['player', 'ai'])('Unholy Grotto finds the Zombie card in the graveyard of %s, and nothing else', (seat) => {
+    const text = '{T}: Add {C}.\n{B}, {T}: Put target Zombie card from your graveyard on top of your library.';
+    const item = {
+      instanceId: `e11_ug_${seat}`, controller: seat, targetCardId: null, countered: false, isAbility: true,
+      card: {
+        name: 'Unholy Grotto Ability', typeLine: 'Activated Ability', instanceId: `e11_ugc_${seat}`, isAbility: true,
+        rulesText: 'Put target Zombie card from your graveyard on top of your library.',
+        originalCard: card('Unholy Grotto', 'Land', text, { owner: seat })
+      }
+    };
+    const state = baseState({
+      [`${seat}Graveyard`]: [
+        card('Grizzly Bears', 'Creature — Bear', '', { owner: seat, instanceId: 'e11_ugb', cmc: 2 }),
+        card('Gravecrawler', 'Creature — Zombie', '', { owner: seat, instanceId: 'e11_ugz', cmc: 1 })
+      ],
+      [`${seat}Library`]: [card('Swamp', 'Basic Land — Swamp', '', { owner: seat, instanceId: 'e11_ugs', cmc: 0 })],
+      stack: [item]
+    });
+    const res = resolveScriptedItem(state, item, {});
+    if (seat === 'player') expect(res.requests?.[0]).toMatchObject({ type: 'cardPick', zone: 'playerGraveyard', action: 'toLibraryTop' });
+    else expect(res.state.aiLibrary[0].name).toBe('Gravecrawler');
+  });
 });

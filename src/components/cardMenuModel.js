@@ -15,12 +15,17 @@
 // and the manual tools, which belong to sandbox mode (where the handlers skip
 // their checks, so nothing is disabled either).
 //
+// 0.101 — and to a player working out one effect by hand (`byHand`,
+// ByHandPanel.jsx): the same tools on every card, while the rules stay on for
+// everything else in the menu.
+//
 // Pure: the state and the card's place in, sections of items out. Each item
 // names an action (`action.type`); CardWidget's menu maps the type to the
 // handler it was given and drops an item whose handler it does not have.
 
 import { zoneKey, seatIsHuman, isEliminated, opponentsOf, labelFor } from '../engine/seats';
 import { computeStatics } from '../engine/statics';
+import { nothingReflectedReason } from '../engine/reflectedMana';
 import {
   canPlayLandNow, canCastNow, canActivateSorcerySpeed, canDeclareAttacker,
   getManaProduction, formatBundle, hasKeywordWithStatics, formatManaCost
@@ -141,13 +146,35 @@ const manaTapItem = (state, card, seat, statics) => {
   const unlocked = named ? withoutActivationLocks(statics, id) : statics;
   const production = getManaProduction(card, manaContext(state, seat, unlocked));
   const free = production ? production.options.filter(o => o.cost === 0) : [];
-  if (!free.length) return null;
+  if (!free.length) {
+    // Exotic Orchard with no land to copy keeps its entry and says why.
+    const nothing = production || card.activationLocked || statics?.get(id)?.losesAbilities ? null : nothingReflectedReason(card);
+    return nothing ? { key: 'tap', domId: `btn-tap-${id}`, icon: 'tap', label: 'Tap for mana', detail: '', action: { type: 'tap' }, reason: named || nothing } : null;
+  }
   const sick = !production.usableWhileSick && card.summoningSickness && !hasKeywordWithStatics(card, 'haste', unlocked);
   return {
     key: 'tap', domId: `btn-tap-${id}`, icon: 'tap', label: 'Tap for mana', detail: manaOptionsText(free),
     action: { type: 'tap' },
     reason: sick ? `"${card.name}" has summoning sickness — it can't tap for mana yet.` : named || null
   };
+};
+
+// "{T}: Add {R}, {G}, or {W}." (Jungle Shrine, Noble Hierarch) is a mana
+// ability the activation path cannot produce, while the tap above offers each
+// of its colours: a second entry would only say that the game cannot read it.
+// The paid line of a filter land is left to the payment, like a Signet's. An ability that does more than add plain mana, or makes
+// what the tap does not, keeps its entry.
+const PLAIN_MANA = /^add (?:(?:\{[WUBRGC]\})+(?:(?:,? or |, )(?:\{[WUBRGC]\})+)*(?:,? or one mana of the chosen colou?r)?|one mana of (?:any|the chosen) colou?r)\.?$/i;
+const tapOffersIt = (state, card, ability, seat, statics) => {
+  if (ability.kind === 'mana') return false;
+  const says = String(ability.effectText || '').replace(/\([^)]*\)/g, '').trim().split(/(?<=\.)\s+/)
+    .filter(sentence => !/^(?:activate only|spend this mana only)\b/i.test(sentence));
+  if (says.length !== 1 || !PLAIN_MANA.test(says[0])) return false;
+  const made = source => (getManaProduction(source, manaContext(state, seat, statics))?.options || [])
+    .filter(o => o.cost === 0 || o.costColors).map(o => formatBundle(o.bundle));
+  const own = made({ ...card, typeLine: String(card.typeLine || '').split('—')[0], rulesText: ability.raw });
+  const offered = made(card);
+  return own.length > 0 && own.every(mana => offered.includes(mana));
 };
 
 // Attack: only in the seat's own declare attackers step, before the
@@ -185,7 +212,7 @@ const blockItem = (state, card, statics, { seat, sandbox, armedBlockerId, nameOf
 };
 
 const handSections = (state, card, ctx) => {
-  const { seat, sandbox, acting, ghostZone, landPlayOnly, canPlayLand } = ctx;
+  const { seat, sandbox, byHand, acting, ghostZone, landPlayOnly, canPlayLand } = ctx;
   const id = card.instanceId;
   const play = [];
   const abilities = [];
@@ -280,7 +307,7 @@ const handSections = (state, card, ctx) => {
     { key: 'play', items: play },
     { key: 'hand-abilities', label: 'From hand', items: abilities },
     ...viewSections(card, ctx),
-    { key: 'manual', label: 'Manual · sandbox', items: sandbox && !ghostZone ? [
+    { key: 'manual', label: manualLabel(ctx), items: (sandbox || byHand) && !ghostZone ? [
       { key: 'discard', domId: `btn-discard-${id}`, icon: 'discard', label: 'Discard', action: { type: 'discard' } }
     ] : [] }
   ];
@@ -297,23 +324,27 @@ const viewSections = (card, { flipped }) => [{
     : []
 }];
 
+const manualLabel = ({ sandbox }) => (sandbox ? 'Manual · sandbox' : 'By hand');
+
 const battlefieldSections = (state, card, ctx) => {
-  const { seat, viewer, sandbox, acting } = ctx;
+  const { seat, viewer, sandbox, byHand, acting } = ctx;
   const id = card.instanceId;
   const statics = computeStatics(state);
   const own = seat === viewer && acting;
   const main = [];
   const abilities = [];
   const combat = [];
-  if (own && !sandbox) {
-    const tap = manaTapItem(state, card, seat, statics);
-    if (tap) main.push(tap);
-  }
+  // Sandbox mode's Tap is in the manual section, for any permanent. Working by
+  // hand, a permanent of your own that can make mana still says so here.
+  const manaTap = own && !sandbox ? manaTapItem(state, card, seat, statics) : null;
+  const tapsForMana = !!manaTap && !(byHand && manaTap.reason);
+  if (tapsForMana) main.push(manaTap);
   if (own) {
     // The list is compiled through the statics map, so a permanent that has
     // lost its abilities (Imprisoned in the Moon) lists only what it was
     // granted — handlePlayerActivateAbility refuses exactly when it is empty.
     manuallyActivatedAbilities(card, 'battlefield', statics).forEach((ability, index) => {
+      if (tapOffersIt(state, card, ability, seat, statics)) return;
       const cost = describeCost(ability);
       // EDHREC cluster 137 — and an ability sized by a count (Basilisk Gate).
       const countNote = countNoteFor(state, ability, card, seat);
@@ -352,10 +383,12 @@ const battlefieldSections = (state, card, ctx) => {
     }
   }
   const manual = [];
-  if (sandbox) {
-    const production = getManaProduction(card, manaContext(state, seat, statics));
+  if (sandbox || byHand) {
+    // Tapping by hand is what an effect does to a permanent: it makes no mana.
+    // Sandbox mode plays every side, so its Tap is each side's own.
+    const production = sandbox ? getManaProduction(card, manaContext(state, seat, statics)) : null;
     const free = production ? production.options.filter(o => o.cost === 0) : [];
-    manual.push({ key: 'tap', domId: `btn-tap-${id}`, icon: card.tapped ? 'untap' : 'tap', label: card.tapped ? 'Untap' : 'Tap',
+    if (!tapsForMana) manual.push({ key: 'tap', domId: `btn-tap-${id}`, icon: card.tapped ? 'untap' : 'tap', label: card.tapped ? 'Untap' : 'Tap',
       detail: !card.tapped && free.length ? `adds ${manaOptionsText(free)}` : '', action: { type: 'tap' } });
     manual.push({ key: 'counter_add', domId: `btn-counter-${id}`, icon: 'counterAdd', label: 'Add a +1/+1 counter', action: { type: 'counter_add' } });
     if ((card.counters?.['+1/+1'] || 0) > 0) manual.push({ key: 'counter_remove', domId: `btn-counter-remove-${id}`, icon: 'counterRemove', label: 'Remove a +1/+1 counter', action: { type: 'counter_remove' } });
@@ -368,7 +401,7 @@ const battlefieldSections = (state, card, ctx) => {
     { key: 'combat', label: 'Combat', items: combat },
     { key: 'abilities', label: 'Abilities', items: abilities },
     ...viewSections(card, ctx),
-    { key: 'manual', label: 'Manual · sandbox', items: manual }
+    { key: 'manual', label: manualLabel(ctx), items: manual }
   ];
 };
 
@@ -401,13 +434,13 @@ const statusOf = (card, zone, statics) => {
  * window is open, otherwise its tap), or null.
  */
 export const cardMenuModel = (state, {
-  card, zone = 'battlefield', seat = 'player', viewer = 'player', sandbox = false,
+  card, zone = 'battlefield', seat = 'player', viewer = 'player', sandbox = false, byHand = false,
   ghostZone = null, landPlayOnly = false, canPlayLand = true, armedBlockerId = null, flipped = false,
   nameOf = labelFor
 } = {}) => {
   if (!state || !card) return { title: card?.name || '', subtitle: '', status: [], sections: [], primary: null };
   const acting = sandbox || (seatIsHuman(state, viewer) && !isEliminated(state, viewer) && !state.gameOver && !state.mulliganPhase);
-  const ctx = { seat, viewer, sandbox, acting, ghostZone, landPlayOnly, canPlayLand, armedBlockerId, flipped, nameOf };
+  const ctx = { seat, viewer, sandbox, byHand, acting, ghostZone, landPlayOnly, canPlayLand, armedBlockerId, flipped, nameOf };
   const statics = zone === 'battlefield' ? computeStatics(state) : null;
   const raw = zone === 'hand' ? handSections(state, card, ctx) : battlefieldSections(state, card, ctx);
   const sections = raw.filter(s => s.items.length > 0);

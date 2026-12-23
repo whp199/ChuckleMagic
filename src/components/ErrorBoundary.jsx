@@ -1,5 +1,7 @@
 import React from 'react';
 import { AlertOctagon, RotateCcw, Copy, Check, Lamp, Home } from 'lucide-react';
+import MatchCrashScreen from './MatchCrashScreen';
+import { matchRecovery } from '../services/matchRecovery';
 
 // 0.96.0 — `variant="hangout"` is Brew Night's fallback. The default one
 // below is the table's: its copy is about the tabletop, and its two reset
@@ -9,6 +11,10 @@ import { AlertOctagon, RotateCcw, Copy, Check, Lamp, Home } from 'lucide-react';
 // ("your room is saved as of the last change") and offers only the two
 // things that cannot lose it: reload, or go back to the home screen
 // (`onExit`). The default variant is unchanged.
+//
+// 0.101 — `variant="match"` is the table's: MatchCrashScreen, whose way back
+// into the match is `onGoBack(state)`. The caller gives the boundary a new
+// key with that state, so the caught error goes with the old one.
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -22,6 +28,7 @@ export default class ErrorBoundary extends React.Component {
   componentDidCatch(error, errorInfo) {
     this.setState({ errorInfo });
     console.error("ErrorBoundary caught an error:", error, errorInfo);
+    if (this.props.variant === 'match') matchRecovery.note(error, 'drawing the table');
   }
 
   handleReset = () => {
@@ -57,6 +64,11 @@ export default class ErrorBoundary extends React.Component {
   };
 
   render() {
+    if (this.state.hasError && this.props.variant === 'match') {
+      return <MatchCrashScreen error={this.state.error} errorInfo={this.state.errorInfo}
+        onGoBack={this.props.onGoBack} onHome={this.handleExit} onDiscard={this.props.onDiscard} />;
+    }
+
     if (this.state.hasError && this.props.variant === 'hangout') {
       return (
         <div data-cm-brew-error role="alert" style={{

@@ -1382,6 +1382,9 @@ const knownRequest = (state, key, request) => {
 export const canRestorePendingRequests = state => {
   try {
     if (!record(state) || state.isSearchingLibrary || state.isBrainstorming || state.pendingSplice?.request) return false;
+    // 0.101 — a program error still to be answered: its ways on (step back,
+    // the undo snapshots) belong to the table it happened at.
+    if (state.engineFault) return false;
     // openRequestsOf deliberately ignores malformed/empty slots. A malformed
     // occupied value must not slip past this stricter persistence gate.
     for (const spec of PENDING_REQUEST_SLOTS) {

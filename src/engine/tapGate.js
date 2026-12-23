@@ -29,11 +29,11 @@ export const tapGateCandidates = (state, seat, shape) => {
 // What an engine seat taps first: a creature that cannot attack this turn
 // anyway, then an artifact that makes no mana, then its smallest creatures,
 // then the source itself, and a mana artifact last.
-const rank = (c, source) => {
+const rank = (c, source, statics) => {
   const creature = /\bcreature\b/i.test(c.typeLine || '');
   if (creature && c.summoningSickness) return 0;
   if (c.instanceId === source.instanceId) return 300;
-  if (!creature) return getManaProduction(c) ? 400 : 100;
+  if (!creature) return getManaProduction(c, { staticsMap: statics }) ? 400 : 100;
   return 200 + Math.max(0, Number(c.power) || 0);
 };
 
@@ -60,7 +60,8 @@ export const resolveTapGate = (state, item, ctx = {}) => {
   const shape = soleTapGate(item.card.ability), seat = item.controller, source = sourceOf(item);
   const pool = tapGateCandidates(state, seat, shape);
   if (pool.length < shape.count || !seatIsHuman(state, seat)) {
-    const ids = pool.length < shape.count ? [] : [...pool].sort((a, b) => rank(a, source) - rank(b, source)).slice(0, shape.count).map(c => c.instanceId);
+    const statics = computeStatics(state);
+    const ids = pool.length < shape.count ? [] : [...pool].sort((a, b) => rank(a, source, statics) - rank(b, source, statics)).slice(0, shape.count).map(c => c.instanceId);
     return { handled: true, state: finish(state, item.instanceId, ids, ctx) };
   }
   return { handled: true, state: { ...state, pendingResolutionChoice: { type: 'resolutionChoice', kind: 'cards', controller: seat, who: seat, audience: seat,

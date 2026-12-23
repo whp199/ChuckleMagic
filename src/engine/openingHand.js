@@ -58,8 +58,9 @@ export const advanceOpeningHandActions = state => {
     }
     next = { ...next, openingHandActions: next.openingHandActions.slice(1) };
   }
+  // 0.101.0 — the log says who plays first, at every table size.
   return { ...next, mulliganPhase: null, openingHandActions: null,
-    logHistory: [...(next.logHistory || []), 'Turn 1 begins.'] };
+    logHistory: [...(next.logHistory || []), `${labelFor(next.activePlayer || seatsOf(next)[0])} goes first.`, 'Turn 1 begins.'] };
 };
 export const beginOpeningHandActions = state => {
   if (!state?.mulliganPhase || state.mulliganPhase === 'opening' ||

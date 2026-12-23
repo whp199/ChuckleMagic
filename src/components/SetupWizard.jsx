@@ -1,18 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Sparkles, Key, Bot, Wrench, ArrowLeft, ArrowRight, Check, ExternalLink, Loader, AlertTriangle, X, Library, Swords, Play } from 'lucide-react';
-import { setAiConfig, getSavedAiConfig, OPENROUTER_BASE_URL, DEFAULT_GEMINI_MODEL, DEFAULT_OPENROUTER_MODEL } from '../services/aiConfig';
-
-// A short curated list shown before "show all models"
-// Verified against the live OpenRouter model list — every id here resolves.
-const OPENROUTER_SHORTLIST = [
-  { id: 'google/gemini-3.8-flash', note: 'Fast, capable, the default' },
-  { id: 'google/gemini-3.7-flash', note: 'The previous default, half the price' },
-  { id: 'moonshotai/kimi-k3', note: 'Strong reasoning' },
-  { id: 'deepseek/deepseek-v4-flash', note: 'Fast and inexpensive' },
-  { id: 'anthropic/claude-sonnet-5', note: 'Excellent strategist' },
-  { id: 'openai/gpt-5.2-mini', note: 'Solid all-rounder' },
-  { id: 'meta-llama/llama-3.3-70b-instruct:free', note: 'Free tier' }
-];
+import { setAiConfig, getSavedAiConfig, checkedBaseUrl, serverOf, OPENROUTER_BASE_URL, DEFAULT_GEMINI_MODEL, DEFAULT_OPENROUTER_MODEL } from '../services/aiConfig';
+import { listedModels, testAiConnection } from '../services/aiConnection';
+import { findModel, GEMINI_SHORTLIST, modelNotice, offered, OPENROUTER_SHORTLIST } from '../services/aiModelList';
 
 const PROVIDER_CARDS = [
   {
@@ -27,7 +17,7 @@ const PROVIDER_CARDS = [
     icon: Key,
     title: 'OpenRouter',
     badge: 'Most models',
-    blurb: 'One key for hundreds of models (Claude, GPT, Gemini, free Llama…). Pay-as-you-go with some free options.'
+    blurb: 'One key for hundreds of models (Claude, GPT, Gemini…). Pay as you go, or a free option with a daily limit.'
   },
   {
     id: 'practice',
@@ -51,16 +41,16 @@ const GUIDES = {
     steps: [
       { text: 'Open Google AI Studio and sign in with any Google account.', link: 'https://aistudio.google.com/apikey', linkText: 'aistudio.google.com/apikey' },
       { text: 'Click "Create API key" (pick any project if asked).' },
-      { text: 'Copy the key that starts with "AIzaSy…" and paste it below.' }
+      { text: 'Copy the whole key and paste it below.' }
     ],
-    keyPlaceholder: 'AIzaSy…'
+    keyPlaceholder: 'Paste your Gemini API key'
   },
   openrouter: {
     title: 'Get your OpenRouter API key',
     steps: [
       { text: 'Create an OpenRouter account (Google/GitHub sign-in works).', link: 'https://openrouter.ai/keys', linkText: 'openrouter.ai/keys' },
       { text: 'Click "Create Key", give it any name, and copy it.' },
-      { text: 'Optional: add a few dollars of credit, or stick to the ":free" models below.' }
+      { text: 'Optional: add a few dollars of credit, or choose "openrouter/free" below. With less than $10 of credit bought, free models stop at 50 requests a day, which is a short game.' }
     ],
     keyPlaceholder: 'sk-or-v1-…'
   },
@@ -68,12 +58,17 @@ const GUIDES = {
     title: 'Connect a custom OpenAI-compatible endpoint',
     steps: [
       { text: 'Ollama: run "ollama serve" and use http://localhost:11434/v1 (set OLLAMA_ORIGINS=* if the connection is blocked).' },
-      { text: 'LM Studio: start the local server (default http://localhost:1234/v1) and enable CORS in its server settings.' },
+      { text: 'Ollama gives a model only 4,096 tokens of context by default on a graphics card with less than 24 GB. A game needs more, and Ollama cuts the rest without saying so. Raise the context length to 32,000 or more in the Ollama app\'s settings, or start it with "OLLAMA_CONTEXT_LENGTH=32000 ollama serve".' },
+      { text: 'LM Studio: start the local server (default http://localhost:1234/v1), enable CORS in its server settings, and load the model with a context length of 32,000 or more.' },
       { text: 'Enter the base URL and model name below. An API key is only needed if your endpoint requires one.' }
     ],
     keyPlaceholder: 'API key (optional for local servers)'
   }
 };
+
+// The model in use is always on the list, so a saved one is never hidden or
+// replaced by looking at the setup.
+const withChosen = (list, model) => (!model || findModel(list, model) ? list : [...list, { id: model, note: 'Your current model' }]);
 
 // `firstRun` turns this from a settings dialog into the first-run wizard:
 // a welcome panel in front and a short "here's the home screen" panel after
@@ -87,9 +82,14 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
   const [showKey, setShowKey] = useState(false);
   const [baseUrl, setBaseUrl] = useState(OPENROUTER_BASE_URL);
   const [model, setModel] = useState('');
+  // What the provider lists: [{ id, expires }], or null while it is not known.
   const [modelList, setModelList] = useState(null);
   const [showAllModels, setShowAllModels] = useState(false);
   const [testState, setTestState] = useState({ status: 'idle', message: '' }); // idle | testing | ok | fail
+  const testRef = useRef(null);
+  // The server the key was typed for or has been sent to. A key goes to no other.
+  const keyServerRef = useRef(null);
+  const [savedCheck, setSavedCheck] = useState(null);
 
   // Hydrate from the saved config whenever the wizard opens.
   //
@@ -111,28 +111,64 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
       setProvider(saved.provider);
       setApiKey(saved.apiKey || '');
       setBaseUrl(saved.baseUrl || (saved.provider === 'openrouter' ? OPENROUTER_BASE_URL : ''));
+      keyServerRef.current = serverOf(saved.baseUrl);
       setModel(saved.model || '');
       setStep('connect');
       // A previously validated config shows as connected, so Save is reachable
       // without forcing another round-trip just to change the model.
       setTestState(saved.validatedAt
-        ? { status: 'ok', message: 'Using your saved connection. Re-test if you change the key or model.' }
+        ? { status: 'ok', saved: true, message: 'Using your saved connection. Re-test if you change the key or model.' }
         : { status: 'idle', message: '' });
     }, 0);
     return () => clearTimeout(id);
   }, [isOpen]);
 
-  // Load the OpenRouter public model list once the provider is picked
+  // OpenRouter's public model list, once the provider is picked. No key goes with it.
   useEffect(() => {
-    if (provider === 'openrouter' && modelList === null) {
-      fetch(`${OPENROUTER_BASE_URL}/models`)
-        .then(r => r.json())
-        .then(data => setModelList((data?.data || []).map(m => m.id).sort()))
-        .catch(() => setModelList([]));
-    }
-  }, [provider, modelList]);
+    if (!isOpen || provider !== 'openrouter') return;
+    const controller = new AbortController();
+    listedModels({ provider: 'openrouter' }, controller.signal).then(models => { if (!controller.signal.aborted) setModelList(models); });
+    return () => controller.abort();
+  }, [isOpen, provider]);
+
+  // 0.101: whether Google or a custom endpoint still has the SAVED model.
+  // Asked of the saved connection only, never of a half-typed one.
+  useEffect(() => {
+    const saved = isOpen ? getSavedAiConfig() : null;
+    if (!['gemini', 'custom'].includes(saved?.provider) || !saved.model) return;
+    const controller = new AbortController();
+    listedModels(saved, controller.signal).then(models => { if (!controller.signal.aborted) setSavedCheck({ provider: saved.provider, baseUrl: saved.baseUrl, model: saved.model, models }); });
+    return () => controller.abort();
+  }, [isOpen]);
+
+  // A test speaks for the fields it was started with, so it ends with the wizard.
+  useEffect(() => () => {
+    testRef.current?.abort();
+    setTestState(prev => (prev.status === 'testing' ? { status: 'idle', message: '' } : prev));
+  }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const savedIsShown = savedCheck?.provider === provider && savedCheck.model === model && (provider !== 'custom' || savedCheck.baseUrl === baseUrl);
+  const notice = modelNotice({ provider, model, models: provider === 'openrouter' ? modelList : savedIsShown ? savedCheck.models : null });
+  // A connection that passed a test once is not connected to a model that has gone.
+  const test = testState.saved && notice?.gone ? { status: 'idle', message: '' } : testState;
+
+  // Every change to a field ends the test that was about the old value.
+  const edit = (change) => {
+    testRef.current?.abort();
+    setTestState({ status: 'idle', message: '' });
+    change();
+  };
+
+  const changeAddress = (address) => {
+    setBaseUrl(address);
+    if (keyServerRef.current && serverOf(address) !== keyServerRef.current) { setApiKey(''); keyServerRef.current = null; }
+  };
+  const changeKey = (key) => {
+    setApiKey(key);
+    keyServerRef.current = key ? serverOf(baseUrl) : null;
+  };
 
   const choose = (id) => {
     if (id === 'practice') {
@@ -142,75 +178,38 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
       onClose();
       return;
     }
+    testRef.current?.abort();
     setProvider(id);
     setModel(id === 'gemini' ? DEFAULT_GEMINI_MODEL : id === 'openrouter' ? DEFAULT_OPENROUTER_MODEL : '');
     setBaseUrl(id === 'openrouter' ? OPENROUTER_BASE_URL : '');
-    setApiKey('');
+    changeKey('');
     setTestState({ status: 'idle', message: '' });
     setStep('connect');
   };
 
   const runTest = async () => {
+    testRef.current?.abort();
+    const controller = new AbortController();
+    testRef.current = controller;
     setTestState({ status: 'testing', message: 'Contacting the model…' });
+    const finish = (state) => { if (!controller.signal.aborted) setTestState(state); };
     try {
-      let reply = '';
-      if (provider === 'gemini') {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model || DEFAULT_GEMINI_MODEL}:generateContent?key=${apiKey}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: 'Reply with exactly: READY' }] }] })
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
-        const data = await response.json();
-        reply = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      } else {
-        // Match the headers gameplay actually sends, so the test exercises the
-        // real request rather than a simplified one.
-        const headers = { 'Content-Type': 'application/json' };
-        if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
-        headers['HTTP-Referer'] = 'https://chucklemagic.com';
-        headers['X-Title'] = 'ChuckleMagic';
-        const response = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
-          method: 'POST',
-          headers,
-          // NO max_tokens. This used to cap at 20, which a REASONING model
-          // spends entirely on reasoning tokens before emitting any content —
-          // the reply came back HTTP 200 with `content: null` and
-          // finish_reason "length". The test then failed, and because Save is
-          // gated on a passing test, the key could never be saved either.
-          // Both reported symptoms, one cause.
-          body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Reply with exactly: READY' }] })
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
-        const data = await response.json();
-        const choice = data.choices?.[0];
-        if (!choice) {
-          throw new Error(`The provider returned no choices: ${JSON.stringify(data).slice(0, 200)}`);
-        }
-        reply = choice.message?.content || '';
-        // A reasoning model may put everything in `reasoning` and leave
-        // content empty. Credentials and model access are still proven, which
-        // is what this test is actually for.
-        if (!reply && choice.message?.reasoning) {
-          setTestState({
-            status: 'ok',
-            message: `Connected! (${model} replied with reasoning only — that is normal for a reasoning model.)`
-          });
-          return;
-        }
-      }
-      if (!reply) throw new Error('The model returned an empty response.');
-      setTestState({ status: 'ok', message: `Connected! The model replied: "${reply.trim().slice(0, 60)}"` });
+      const address = provider === 'gemini' ? '' : provider === 'custom' ? checkedBaseUrl(baseUrl) : baseUrl;
+      if (apiKey) keyServerRef.current = serverOf(address);
+      finish({ status: 'ok', message: await testAiConnection({ provider, apiKey, baseUrl: address, model }, controller.signal) });
     } catch (err) {
-      setTestState({ status: 'fail', message: err.message });
+      finish({ status: 'fail', message: err.message });
     }
   };
 
   const handleSave = () => {
+    let address = provider === 'gemini' ? '' : (baseUrl || OPENROUTER_BASE_URL);
+    // A connection saved by an older version may hold an address that is refused now.
+    try { if (provider === 'custom') address = checkedBaseUrl(address); } catch (err) { setTestState({ status: 'fail', message: err.message }); return; }
     const config = setAiConfig({
       provider,
       apiKey,
-      baseUrl: provider === 'gemini' ? '' : (baseUrl || OPENROUTER_BASE_URL),
+      baseUrl: address,
       model,
       validatedAt: new Date().toISOString()
     });
@@ -220,8 +219,10 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
   };
 
   const guide = GUIDES[provider];
+  const shortlist = provider === 'openrouter' ? withChosen(offered(OPENROUTER_SHORTLIST, modelList), model)
+    : provider === 'gemini' ? withChosen(GEMINI_SHORTLIST, model) : null;
   const canTest = provider === 'gemini'
-    ? apiKey.length > 10
+    ? Boolean(model && apiKey.length > 10)
     : Boolean(model && (provider !== 'openrouter' || apiKey) && (provider !== 'custom' || baseUrl));
 
   const inputStyle = {
@@ -408,10 +409,10 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
               {provider === 'custom' && (
                 <div>
                   <label style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>BASE URL</label>
-                  <input style={inputStyle} value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="http://localhost:11434/v1" />
+                  <input style={inputStyle} value={baseUrl} onChange={e => edit(() => changeAddress(e.target.value))} placeholder="http://localhost:11434/v1" />
                   <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                    <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.65rem' }} onClick={() => { setBaseUrl('http://localhost:11434/v1'); setModel('llama3.2'); }}>Ollama preset</button>
-                    <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.65rem' }} onClick={() => { setBaseUrl('http://localhost:1234/v1'); setModel(''); }}>LM Studio preset</button>
+                    <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.65rem' }} onClick={() => edit(() => { changeAddress('http://localhost:11434/v1'); setModel('llama3.2'); })}>Ollama preset</button>
+                    <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.65rem' }} onClick={() => edit(() => { changeAddress('http://localhost:1234/v1'); setModel(''); })}>LM Studio preset</button>
                   </div>
                 </div>
               )}
@@ -423,7 +424,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
                     style={{ ...inputStyle, flex: 1 }}
                     type={showKey ? 'text' : 'password'}
                     value={apiKey}
-                    onChange={e => { setApiKey(e.target.value.trim()); setTestState({ status: 'idle', message: '' }); }}
+                    onChange={e => edit(() => changeKey(e.target.value.trim()))}
                     placeholder={guide.keyPlaceholder}
                   />
                   <button className="btn-secondary" style={{ padding: '6px 12px', fontSize: '0.7rem' }} onClick={() => setShowKey(v => !v)}>
@@ -432,16 +433,16 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
                 </div>
               </div>
 
-              {provider === 'openrouter' && (
+              {shortlist && (
                 <div>
                   <label style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>MODEL</label>
-                  {!showAllModels ? (
+                  {provider === 'gemini' || !showAllModels ? (
                     <>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        {OPENROUTER_SHORTLIST.map(m => (
+                        {shortlist.map(m => (
                           <button
                             key={m.id}
-                            onClick={() => { setModel(m.id); setTestState({ status: 'idle', message: '' }); }}
+                            onClick={() => edit(() => setModel(m.id))}
                             style={{
                               textAlign: 'left', padding: '8px 12px', borderRadius: '8px', cursor: 'pointer',
                               border: model === m.id ? '1.5px solid #a78bfa' : '1px solid rgba(255,255,255,0.1)',
@@ -454,20 +455,22 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
                           </button>
                         ))}
                       </div>
-                      <button
+                      {provider === 'openrouter' && <button
                         onClick={() => setShowAllModels(true)}
                         style={{ background: 'none', border: 'none', color: '#38bdf8', fontSize: '0.7rem', cursor: 'pointer', marginTop: '6px', textDecoration: 'underline' }}
                       >
                         Show all models {modelList ? `(${modelList.length})` : ''}
-                      </button>
+                      </button>}
                     </>
                   ) : (
                     <select
                       style={{ ...inputStyle, fontFamily: 'monospace' }}
                       value={model}
-                      onChange={e => { setModel(e.target.value); setTestState({ status: 'idle', message: '' }); }}
+                      onChange={e => edit(() => setModel(e.target.value))}
                     >
-                      {(modelList || []).map(id => <option key={id} value={id}>{id}</option>)}
+                      {/* Without its own option the select would show the first model as if it were chosen. */}
+                      {!(modelList || []).some(m => m.id === model) && <option value={model}>{notice?.gone ? `${model} (no longer available)` : model}</option>}
+                      {(modelList || []).map(({ id }) => <option key={id} value={id}>{id}</option>)}
                     </select>
                   )}
                 </div>
@@ -476,28 +479,39 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
               {provider === 'custom' && (
                 <div>
                   <label style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>MODEL NAME</label>
-                  <input style={inputStyle} value={model} onChange={e => setModel(e.target.value)} placeholder="e.g. llama3.2 or qwen2.5:14b" />
+                  <input style={inputStyle} value={model} onChange={e => edit(() => setModel(e.target.value))} placeholder="e.g. llama3.2 or qwen2.5:14b" />
+                </div>
+              )}
+
+              {notice && (
+                <div role="note" style={{
+                  padding: '10px 12px', borderRadius: '8px', fontSize: '0.75rem',
+                  backgroundColor: 'rgba(251, 191, 36, 0.08)', border: '1px solid rgba(251, 191, 36, 0.3)', color: '#fcd34d',
+                  display: 'flex', alignItems: 'center', gap: '8px'
+                }}>
+                  <AlertTriangle size={13} style={{ flexShrink: 0 }} />
+                  <span style={{ wordBreak: 'break-word' }}>{notice.text}</span>
                 </div>
               )}
 
               {/* Test + result */}
-              {testState.status !== 'idle' && (
+              {test.status !== 'idle' && (
                 <div style={{
                   padding: '10px 12px', borderRadius: '8px', fontSize: '0.75rem',
-                  backgroundColor: testState.status === 'ok' ? 'rgba(52, 211, 153, 0.08)' : testState.status === 'fail' ? 'rgba(244, 63, 94, 0.08)' : 'rgba(255,255,255,0.04)',
-                  border: `1px solid ${testState.status === 'ok' ? 'rgba(52, 211, 153, 0.3)' : testState.status === 'fail' ? 'rgba(244, 63, 94, 0.3)' : 'rgba(255,255,255,0.1)'}`,
-                  color: testState.status === 'ok' ? '#34d399' : testState.status === 'fail' ? '#fda4af' : 'var(--text-soft)',
+                  backgroundColor: test.status === 'ok' ? 'rgba(52, 211, 153, 0.08)' : test.status === 'fail' ? 'rgba(244, 63, 94, 0.08)' : 'rgba(255,255,255,0.04)',
+                  border: `1px solid ${test.status === 'ok' ? 'rgba(52, 211, 153, 0.3)' : test.status === 'fail' ? 'rgba(244, 63, 94, 0.3)' : 'rgba(255,255,255,0.1)'}`,
+                  color: test.status === 'ok' ? '#34d399' : test.status === 'fail' ? '#fda4af' : 'var(--text-soft)',
                   display: 'flex', alignItems: 'center', gap: '8px'
                 }}>
-                  {testState.status === 'testing' ? <Loader size={13} className="spin" /> : testState.status === 'ok' ? <Check size={13} /> : <AlertTriangle size={13} />}
-                  <span style={{ wordBreak: 'break-word' }}>{testState.message}</span>
+                  {test.status === 'testing' ? <Loader size={13} className="spin" /> : test.status === 'ok' ? <Check size={13} /> : <AlertTriangle size={13} />}
+                  <span style={{ wordBreak: 'break-word' }}>{test.message}</span>
                 </div>
               )}
 
               <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '4px' }}>
                 <button
                   onClick={runTest}
-                  disabled={!canTest || testState.status === 'testing'}
+                  disabled={!canTest || test.status === 'testing'}
                   className="btn-secondary"
                   style={{ padding: '10px 18px', fontSize: '0.8rem', opacity: canTest ? 1 : 0.4, cursor: canTest ? 'pointer' : 'not-allowed' }}
                 >
@@ -505,12 +519,12 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
                 </button>
                 <button
                   onClick={handleSave}
-                  disabled={testState.status !== 'ok'}
+                  disabled={test.status !== 'ok'}
                   className="btn-premium"
-                  title={testState.status !== 'ok' ? 'Run a successful connection test first' : ''}
+                  title={test.status !== 'ok' ? 'Run a successful connection test first' : ''}
                   style={{
                     padding: '10px 20px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px',
-                    opacity: testState.status === 'ok' ? 1 : 0.4, cursor: testState.status === 'ok' ? 'pointer' : 'not-allowed'
+                    opacity: test.status === 'ok' ? 1 : 0.4, cursor: test.status === 'ok' ? 'pointer' : 'not-allowed'
                   }}
                 >
                   <ArrowRight size={14} />

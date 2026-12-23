@@ -220,5 +220,5 @@ after that keep their pictures.
 | A whole night, headless / in the browser | `src/services/__tests__/hangout-night.test.js`, `scripts/drive-hangout.mjs` |
 
 The engine-support index (`src/data/engine-support.json`) is generated from a
-coverage report and must be rebuilt for a release:
-`node scripts/build-engine-support.mjs <report.json> --pool-date YYYY-MM-DD`.
+coverage report and the card list it was made from, and must be rebuilt for a
+release: `node scripts/build-engine-support.mjs <report.json> --cards <pool.json> --pool-date YYYY-MM-DD`.

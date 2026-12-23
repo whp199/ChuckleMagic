@@ -525,7 +525,7 @@ describe('0.7.19 rung — Gonti looks at the OPPONENT’s library', () => {
     expect(res.state.playerExile.map(c => c.name)).toEqual(['Craterhoof Behemoth']);
     expect(res.state.playerExile[0].castPermission).toEqual({
       by: 'ai', maxMv: null, free: false, includeLands: false,
-      sourceName: 'Gonti, Lord of Luxury', anyColor: true, anyType: true
+      sourceName: 'Gonti, Lord of Luxury', anyColor: true, anyType: true, faceDown: true
     });
     // The leftovers go back to the PLAYER's library, not the AI's: three
     // bottomed under the one card that was never looked at.

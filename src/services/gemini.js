@@ -1,4 +1,7 @@
 import { publicExileCard, seesStolenCard } from '../engine/concealedCard';
+import { hiddenCardsIn } from './hiddenInfo';
+import { enactorSight, publicDetails, publicSubject, shownLibrary, targetPlayersOf } from './enactorSight';
+import { combatBrief, seatFacts, turnInWords } from './seatBriefing';
 import { RING_ABILITY_TEXT } from '../engine/theRing';
 import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
 import {playerCountersOf} from '../engine/playerCounters';
@@ -62,7 +65,8 @@ const dayNightNote = (gameState) => gameState?.dayNight === 'day'
   ? '\nIt is DAY (it becomes night as a turn begins if the previous turn\'s player cast no spells during it).'
   : gameState?.dayNight === 'night'
     ? '\nIt is NIGHT (it becomes day as a turn begins if the previous turn\'s player cast two or more spells during it).' : '';
-import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
+import { getAiConfig, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
+import { chatBaseUrl, chatBody, chatHeaders, endpointKind, geminiBody, geminiHeaders, geminiModelUrl, sendInForm } from './llmRequest';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
 // 0.51.0 — the 'llm-relevant' response policy's question (`queryAiResponse`).
@@ -163,8 +167,10 @@ const quotedEmblemNote = (state) => (state?.emblems || []).filter(e => e.kind ==
   .map(e => `\nEmblem (${e.controller}): ${e.name} — "${e.text}"`).join('');
 // EDHREC cluster 134 — a seat holding a library dig learns who picks: the
 // engine chooses its cards when the dig resolves, as it does for scry.
-const digNote = (state, seat = 'ai') => {
-  const cards = [...(state?.[zoneKey(seat, 'Hand')] || []), ...(state?.[zoneKey(seat, 'Battlefield')] || [])];
+// `hand: false` for a prompt that is not that seat's own: the line would say
+// something about the cards it is holding.
+const digNote = (state, seat = 'ai', { hand = true } = {}) => {
+  const cards = [...(hand ? state?.[zoneKey(seat, 'Hand')] || [] : []), ...(state?.[zoneKey(seat, 'Battlefield')] || [])];
   return cards.some(c => compileAbilities(c).some(a => a.effects?.some(e => e.kind === 'libraryDig')))
     ? '\nLibrary digs (look at or reveal the top cards of your library and pick some): the engine makes the picks for your seat when the dig resolves.' : '';
 };
@@ -174,6 +180,8 @@ const otherFaceNote = (c) => {
   if (!other) return '';
   return `\n   Other face${c.transformFaceIndex === 1 ? ' (it is TRANSFORMED; this is the front)' : ' (transforms into)'}: "${other.name}" — ${other.typeLine}: ${String(other.rulesText || '').replace(/\n/g, ' ')}`;
 };
+// A spell cast face down is a face-down card to every other seat.
+const stackName = c => (c?.faceDown && !c.faceDownFront ? 'Face-down card' : c?.name);
 const publicExileName=c=>c.faceDown?'Face-down card':c.name+archiveNote(c);
 const archiveNote=c=>c.castPermission?.adventure?` (on an adventure: castable only as "${c.cardFaces?.[0]?.name||c.name}", no castFace)`:c.sacrificeArchive?` (Exiled with: ${c.sacrificeArchive.sourceName}; link ${c.sacrificeArchive.key})`:c.castPermission?.sharedSource?` (Shared exile: ${c.castPermission.sourceName}; link ${c.castPermission.sharedSource})`:'';
 
@@ -632,6 +640,11 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
   let activeLabel = 'YOU (AI)';
   if (activePlayer !== 'ai') activeLabel = legacy ? 'OPPONENT (Player)' : `OPPONENT (${seatShortOf(gameState, activePlayer)}, seat "${activePlayer}")`;
 
+  // What the table looks like in words (services/seatBriefing.js): whose turn
+  // and step, cards left, commander damage taken, and the fight in progress.
+  const nameOf = (seat) => (legacy ? 'the player' : seatShortOf(gameState, seat));
+  const fight = combatBrief(gameState, nameOf, boardStatics);
+
   // Format Helper: list cards in a zone
   // `asSeat`: the seat that would cast these cards (the AI's hand, a card it
   // may cast from someone's exile); the count notes read from that seat.
@@ -791,11 +804,14 @@ Your objective is to play your cards strategically, manage your mana correctly, 
 =========================
 CURRENT GAME STATE
 =========================
+${turnInWords(gameState, nameOf)}
 Active Player: ${activeLabel}
 Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${dayNightNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${quotedEmblemNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
 ${legalNow}
 Has Played Land This Turn: ${hasPlayedLandThisTurn ? 'YES' : 'NO'}
-
+${fight ? `
+${fight}
+` : ''}
 -- THE ACTIVE STACK (FILO) --
 ${formatStack(stack)}
 
@@ -806,6 +822,7 @@ ${legacy
     : opponents.map(s => `${seatTag(s)} Life: ${gameState[zoneKey(s, 'Life')]} HP`).join('\n')}${suggested
     ? `\nSuggested target this turn: ${suggested} (${suggestionReason}) — the threat policy's advice; you may attack or target whom you like.`
     : ''}
+${seatFacts(gameState, nameOf)}
 
 ${Object.keys(gameState.playerCounters || {}).length ? '-- PLAYER COUNTERS (ten poison loses the game) --\n' + seatsOf(gameState).map(side => [side, Object.entries(playerCountersOf(gameState, side)).map(([kind, amount]) => amount + ' ' + kind).join(', ')]).filter(([, counters]) => counters).map(([side, counters]) => side + ': ' + counters).join('\n') + '\n\n' : ''}${seatsOf(gameState).some(seat => speedOf(gameState, seat)) ? '-- SPEED (start your engines!: it rises once on its player\'s turn when an opponent loses life; "Max speed —" abilities work only at speed 4) --\n' + seatsOf(gameState).filter(seat => speedOf(gameState, seat)).map(seat => seat + ': ' + speedOf(gameState, seat) + (speedOf(gameState, seat) >= 4 ? ' (max speed)' : '')).join('\n') + '\n\n' : ''}-- YOUR MANA POOL (AI) --
 White: ${aiManaPool.W} | Blue: ${aiManaPool.U} | Black: ${aiManaPool.B} | Red: ${aiManaPool.R} | Green: ${aiManaPool.G} | Colorless: ${aiManaPool.C}
@@ -1210,6 +1227,28 @@ const extractBalancedJsonAt = (text, start) => {
 const stripTrailingCommas = (text) => text.replace(/,\s*([\]}])/g, '$1');
 
 /**
+ * Actions written one after another with no list around them, as the list they
+ * stand for. Null when the text is something else; a fragment when the last
+ * one was cut off.
+ */
+const actionRows = (text) => {
+  const rows = [];
+  let cut = false;
+  for (let i = 0; i < text.length && !cut; i++) {
+    if (text[i] !== '{') continue;
+    const block = extractBalancedJsonAt(text, i);
+    if (!block) { cut = /^\{\s*(?:"|$)/.test(text.slice(i)); continue; }
+    let row = null;
+    try { row = JSON.parse(stripTrailingCommas(block)); } catch { /* "{U}" in the words around them */ }
+    if (row && (typeof row.type !== 'string' || row.actions !== undefined)) return null;
+    if (row) rows.push(row);
+    i += block.length - 1;
+  }
+  if (!rows.length || (rows.length === 1 && !cut)) return null;
+  return cut ? Object.defineProperty(rows[0], JSON_FRAGMENT, { value: true, enumerable: false }) : { thoughtProcess: '', dialogue: '', actions: rows };
+};
+
+/**
  * Robust JSON parser: raw parse → code-fence strip → balanced extraction from
  * every candidate '{'/'[' position (survives prose containing braces before the
  * real JSON) → trailing-comma repair. Exported for unit testing.
@@ -1219,41 +1258,49 @@ export const JSON_FRAGMENT = Symbol('json-fragment');
 export const isJsonFragment = (parsed) => !!(parsed && parsed[JSON_FRAGMENT]);
 
 export const robustJsonParse = (text) => {
-  const raw = String(text || '').trim();
+  const raw = String(text || '').replace(/^\s*<think>[\s\S]*?<\/think>/i, '').trim();
   const fenceStripped = raw.replace(/^```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/, '').trim();
 
-  const candidates = [raw, fenceStripped];
+  const candidates = [raw, fenceStripped], inner = new Set();
   // Try a balanced block from each opening brace/bracket (capped for safety)
-  let tries = 0;
+  let tries = 0, openTo = 0;
   for (let i = 0; i < fenceStripped.length && tries < 20; i++) {
     if (fenceStripped[i] === '{' || fenceStripped[i] === '[') {
       tries += 1;
       const block = extractBalancedJsonAt(fenceStripped, i);
+      // Inside an earlier block that never closed, or that did not parse.
+      if (block && i < openTo) inner.add(candidates.length);
       if (block) candidates.push(block);
+      openTo = Math.max(openTo, block ? i + block.length : Infinity);
     }
   }
 
-  let lastError = null;
+  let lastError = null, first = null;
   for (const [index, candidate] of candidates.entries()) {
-    if (!candidate) continue;
+    if (!candidate || (first && index < 2)) continue;
     for (const variant of [candidate, stripTrailingCommas(candidate)]) {
       try {
         const parsed = JSON.parse(variant);
         // Only accept objects/arrays — a bare number/string is never a valid response
         if (parsed && typeof parsed === 'object') {
+          // The whole reply, or a block with an actions list of its own: that is
+          // the turn, whatever brackets the words before it hold.
+          if (index < 2 || Array.isArray(parsed.actions)) return parsed;
           // Faceoff 2026-09-15 — the WHOLE reply did not parse and an inner
           // block did: a cut-off reply's fragment (Qwen's reply salvaged as
           // its one TAP_CARD). Marked, not returned as if it were the reply;
           // the actor asks again. Non-enumerable, so the capture's record and
           // every consumer of the object are unchanged.
-          if (index >= 2 && /^\s*[[{]/.test(fenceStripped)) Object.defineProperty(parsed, JSON_FRAGMENT, { value: true, enumerable: false });
-          return parsed;
+          if (!first && inner.has(index)) Object.defineProperty(parsed, JSON_FRAGMENT, { value: true, enumerable: false });
+          first ??= parsed;
+          break;
         }
       } catch (e) {
         lastError = e;
       }
     }
   }
+  if (first) return actionRows(fenceStripped) || first;
   throw lastError || new Error('No JSON found in model response.');
 };
 
@@ -1333,20 +1380,34 @@ export const retryDelayMs = (headers, bodyText, now = Date.now()) => {
 // The capture keeps the provider's error body — the 300-character message
 // cut Google's 429 exactly before "Quota exceeded for metric: …, limit: N",
 // the one line that says WHICH quota. A body is provider text and can carry
-// anything, so the two shapes of secret this app ever sends are blanked
-// before it is stored: a key in a query string (the Gemini endpoint's), and
-// a bearer or provider key echoed back.
+// anything, so every shape of secret this app sends is blanked before it is
+// stored: a key in a query string, a bearer or provider key echoed back, and
+// the key the call was made with, whatever it looks like (0.101: Google has
+// issued a second kind since 2026-05, and players report it starts "AQ.").
 const PROVIDER_BODY_CAP = 2_000;
-export const redactSecrets = (text) => String(text ?? '')
+export const redactSecrets = (text, key = '') => (key && key.length >= 6 ? String(text ?? '').split(key).join('[redacted]') : String(text ?? ''))
   .replace(/([?&]key=)[^&\s"'<>]+/gi, '$1[redacted]')
+  // A name and password written into an address.
+  .replace(/(:\/\/)[^/?#\s"'<>]*@/g, '$1[redacted]@')
   .replace(/\bAIza[0-9A-Za-z_-]{20,}/g, 'AIza[redacted]')
+  .replace(/\bAQ\.[0-9A-Za-z_-]{20,}/g, 'AQ.[redacted]')
   .replace(/\bsk-[A-Za-z0-9_-]{12,}/g, 'sk-[redacted]')
   .replace(/(bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, '$1[redacted]');
 
-/** The error a non-2xx reply becomes: the 300-char message the classifier and log read, plus the status and the (redacted, capped) body for the capture. */
-const providerError = (label, status, body) => Object.assign(
-  new Error(`${label} returned status ${status}: ${String(body ?? '').slice(0, 300)}`),
-  { status, body: redactSecrets(body).slice(0, PROVIDER_BODY_CAP) });
+/** The error a non-2xx reply becomes: the 300-char message the classifier and log read, plus the status and the capped body for the capture. Both are redacted. */
+const providerError = (label, status, body, key) => {
+  const safe = redactSecrets(body, key);
+  return Object.assign(new Error(`${label} returned status ${status}: ${safe.slice(0, 300)}`), { status, body: safe.slice(0, PROVIDER_BODY_CAP) });
+};
+
+// OpenRouter answers some failures with HTTP 200 and a body that holds an
+// `error` and no reply. Read as a success, that was "an empty response" and
+// was paid for twice, so it is given the status it carries.
+const errorStatusIn = (body) => {
+  if (!body?.error || body.choices || body.candidates) return null;
+  const code = Number(body.error.code);
+  return code >= 400 && code < 600 ? code : 502;
+};
 
 const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null, trace = {} } = {}) => {
   const attempt = async () => {
@@ -1360,6 +1421,8 @@ const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null, trace
       // Some local servers send headers before inference finishes. Keep both
       // the deadline and match-cancellation signal alive through the body.
       const body = response.ok ? await response.json() : await response.text();
+      const errorStatus = response.ok ? errorStatusIn(body) : null;
+      if (errorStatus) return { ok: false, status: errorStatus, headers: response.headers, text: async () => JSON.stringify(body) };
       return { ok: response.ok, status: response.status, headers: response.headers,
         json: async () => body, text: async () => body };
     } catch (err) {
@@ -1417,6 +1480,8 @@ const MAX_OUTPUT_TOKENS = 4096;
 // eight first attempts hit the 4,096 cap with no content and paid for the
 // roomy retry (another full prompt, ~100 s). An Anthropic model's first
 // attempt gets twice the room; every successful reply of that game fit in it.
+// 0.101: the same room for a model called at Anthropic or OpenAI directly.
+// Both count the thinking against the cap, and neither takes a budget for it.
 const ANTHROPIC_OUTPUT_TOKENS = 8192;
 const REASONING_BUDGET = 1024;
 // Faceoff 2026-09-16 — THE SECOND ATTEMPT IS THE ROOMY ONE. Round 2's capture:
@@ -1461,20 +1526,21 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   // capture through the caller (a module-wide "last raw text" once put a
   // chat reply's text on an actor error's raw head).
   const note = (fields) => Object.assign(raw, fields);
+  const trace = { purpose, seat, persona };
+  // Which settings the endpoint refused, by name: the capture's only trace of
+  // a request that was changed and asked again (llmRequest.js).
+  const noteFormChange = ({ status, changed }) => record('ai-retry', { ...trace, reason: 'the provider refused a setting', status, changed });
 
   if (provider === 'gemini') {
     const key = config.apiKey ?? apiKey;
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${config.model || DEFAULT_GEMINI_MODEL}:generateContent?key=${key}`;
+    const endpoint = `${geminiModelUrl(config.model || DEFAULT_GEMINI_MODEL)}:generateContent`;
     const send = async (tokens, wait) => {
-      const response = await llmFetch(endpoint, {
+      const response = await sendInForm(config, form => llmFetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature, maxOutputTokens: tokens }
-        })
-      }, { signal, timeoutMs: wait, trace: { purpose, seat, persona } });
-      if (!response.ok) throw providerError('Gemini API', response.status, await response.text());
+        headers: geminiHeaders(key),
+        body: JSON.stringify(geminiBody(form, { prompt, temperature, tokens }))
+      }, { signal, timeoutMs: wait, trace }), { tokens, onChange: noteFormChange });
+      if (!response.ok) throw providerError('Gemini API', response.status, await response.text(), key);
       const result = await response.json();
       const candidate = result.candidates?.[0];
       note({ finishReason: candidate?.finishReason || null, usage: result.usageMetadata || null });
@@ -1499,14 +1565,9 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   }
 
   // OpenAI-Compatible (OpenRouter, LM Studio, Ollama, OpenAI, etc.)
-  const baseUrl = (config.baseUrl || OPENROUTER_BASE_URL).replace(/\/+$/, '');
-  const openaiKey = config.apiKey || '';
   const model = config.model || DEFAULT_OPENROUTER_MODEL;
-
-  const headers = { 'Content-Type': 'application/json' };
-  if (openaiKey) headers['Authorization'] = `Bearer ${openaiKey}`;
-  headers['HTTP-Referer'] = 'https://chucklemagic.com';
-  headers['X-Title'] = 'ChuckleMagic';
+  const baseUrl = chatBaseUrl(config);
+  const headers = chatHeaders(config);
 
   // Faceoff 2026-09-14 — a reasoning model behind OpenRouter (Nemotron 3.5)
   // spent 81 seconds and the whole output cap on hidden reasoning and returned
@@ -1517,31 +1578,26 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   // honours (effort and a budget cannot be sent together). The reasoning
   // text itself is never read, so it is excluded from the reply. Sent only
   // to OpenRouter: a local OpenAI-compatible server may not know the field.
-  const isOpenRouter = baseUrl === OPENROUTER_BASE_URL.replace(/\/+$/, '');
-  const makeBody = (withJsonFormat, tokens, withReasoning) => JSON.stringify({
+  // Which of these settings go out, and under which name, is the endpoint's
+  // form (llmRequest.js): some answer one of them with a 400.
+  const makeBody = (form, tokens, withReasoning) => JSON.stringify(chatBody(form, {
     model,
-    messages: [
-      { role: 'system', content: systemMessage || 'You are playing Magic: The Gathering Commander against a human. Return strictly valid JSON conforming exactly to the requested format.' },
-      { role: 'user', content: prompt }
-    ],
+    system: systemMessage || 'You are playing Magic: The Gathering Commander against a human. Return strictly valid JSON conforming exactly to the requested format.',
+    prompt,
     temperature,
-    max_tokens: tokens,
-    ...(isOpenRouter ? { reasoning: { max_tokens: REASONING_BUDGET, exclude: !withReasoning } } : {}),
-    ...(withJsonFormat ? { response_format: { type: 'json_object' } } : {})
-  });
+    tokens,
+    reasoning: { max_tokens: REASONING_BUDGET, exclude: !withReasoning }
+  }));
 
   // One attempt: the content, and — when asked for — the reasoning text the
   // provider returns beside it (OpenRouter's `reasoning`; some servers name
   // it `reasoning_content`). The reply's finish reason and usage go to the
   // capture either way: they are what says "the cap ate it".
   const send = async (tokens, wait, withReasoning) => {
-    let r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(true, tokens, withReasoning) }, { signal, timeoutMs: wait, trace: { purpose, seat, persona } });
-    if (r.status === 400) {
-      // Backend may not support strict json_object mode — retry without it
-      r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(false, tokens, withReasoning) }, { signal, timeoutMs: wait, trace: { purpose, seat, persona } });
-    }
+    const r = await sendInForm(config, form => llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(form, tokens, withReasoning) },
+      { signal, timeoutMs: wait, trace }), { tokens, onChange: noteFormChange });
     if (!r.ok) {
-      throw providerError('OpenAI-Compatible API', r.status, await r.text());
+      throw providerError('OpenAI-Compatible API', r.status, await r.text(), config.apiKey);
     }
     const result = await r.json();
     const choice = result.choices?.[0];
@@ -1576,7 +1632,8 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   // silently lost the effect. The prompt was the second SMALLEST of the 18 and
   // came back in half the median time, so this is not truncation — it is a
   // contentless reply, and asking once more is free of side effects.
-  const firstCap = outputTokens === MAX_OUTPUT_TOKENS && /^anthropic\//i.test(String(model || '')) ? ANTHROPIC_OUTPUT_TOKENS : outputTokens;
+  const thinksInTheCap = /^anthropic\//i.test(String(model || '')) || ['anthropic', 'openai'].includes(endpointKind(config));
+  const firstCap = outputTokens === MAX_OUTPUT_TOKENS && thinksInTheCap ? ANTHROPIC_OUTPUT_TOKENS : outputTokens;
   const first = await send(firstCap, timeoutMs, includeReasoning);
   let responseText = first.content;
   // Faceoff 2026-09-17 — a refusal is not a cap: asking again with four
@@ -1663,7 +1720,7 @@ export const callLlmForJson = async (apiKey, prompt, opts = {}) => {
     return parsed;
   } catch (err) {
     if (err.stale) { record('ai-abort', { purpose, ms: Date.now() - startedAt, reason: opts.abortReason || 'the match changed', seat, persona }); throw err; }
-    record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message, seat, persona,
+    record('ai-error', { purpose, ms: Date.now() - startedAt, error: redactSecrets(err.message, config?.apiKey), seat, persona,
       ...(err.status ? { status: err.status } : {}), ...(err.body ? { body: err.body } : {}),
       ...(raw.text ? { rawHead: raw.text.slice(0, 400) } : {}), ...replyMeta(raw) });
     throw err;
@@ -1675,7 +1732,7 @@ export const callLlmForJson = async (apiKey, prompt, opts = {}) => {
  */
 const getFallbackActionList = (error, failure) => {
   return {
-    thoughtProcess: `API Call failed: ${error.message}. Performing a generic pass-phase safety move.`,
+    thoughtProcess: `API Call failed: ${redactSecrets(error.message)}. Performing a generic pass-phase safety move.`,
     // 0.7.16 — NO IN-CHARACTER LINE. This used to say "My connection to the
     // Aether seems to be flickering... I shall pass my turn", in the
     // opponent's voice, into the chat panel, de-duped against the previous
@@ -1837,13 +1894,17 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
     // (`"actions": {"type": "PLAY_LAND", …}`) and was read as unreadable for
     // the rest of the game. An object with a `type` is an array of one; so is
     // a reply that IS a bare action. The schema gate below still judges it.
-    if (parsed && typeof parsed === 'object') {
-      if (!Array.isArray(parsed.actions) && parsed.actions && typeof parsed.actions === 'object' && typeof parsed.actions.type === 'string') parsed = { ...parsed, actions: [parsed.actions] };
-      else if (parsed.actions === undefined && typeof parsed.type === 'string' && KNOWN_ACTION_TYPES.has(parsed.type)) parsed = { thoughtProcess: '', dialogue: '', actions: [parsed] };
-    }
+    // Not a piece of a reply that was cut off: its first action is not the turn.
+    const asTurn = (reply) => {
+      if (!reply || typeof reply !== 'object' || isJsonFragment(reply)) return reply;
+      if (!Array.isArray(reply.actions) && reply.actions && typeof reply.actions === 'object' && typeof reply.actions.type === 'string') return { ...reply, actions: [reply.actions] };
+      if (reply.actions === undefined && typeof reply.type === 'string' && KNOWN_ACTION_TYPES.has(reply.type)) return { thoughtProcess: '', dialogue: '', actions: [reply] };
+      return reply;
+    };
+    parsed = asTurn(parsed);
     if (parsed && typeof parsed === 'object' && ((!Array.isArray(parsed.actions) && typeof parsed.thoughtProcess === 'string') || isJsonFragment(parsed))) {
       record('ai-retry', { purpose: 'actor', reason: isJsonFragment(parsed) ? 'only a fragment of the reply parsed (cut off?)' : 'reply had no actions array (cut off?)', seat: options.seat ?? null, persona: options.persona ?? personality });
-      parsed = await callLlmForJson(apiKey, prompt + CUT_OFF_NUDGE, roomyOpts);
+      parsed = asTurn(await callLlmForJson(apiKey, prompt + CUT_OFF_NUDGE, roomyOpts));
     }
 
     // Schema check: actions must be an array of known types; unknown ones are dropped
@@ -1952,7 +2013,7 @@ export const compileJudgePrompt = (gameState, recentLogs, playerQuestion) => {
     if (!stackList || stackList.length === 0) return 'Empty';
     return stackList.map((item, index) => {
       const c = item.card;
-      return `[Top of Stack - Pos ${index + 1}] "${c.name}" (ID: ${item.instanceId}) [Controller: ${item.controller.toUpperCase()}]`;
+      return `[Top of Stack - Pos ${index + 1}] "${stackName(c)}" (ID: ${item.instanceId}) [Controller: ${item.controller.toUpperCase()}]`;
     }).reverse().join('\n');
   };
 
@@ -1970,7 +2031,7 @@ Your job is to:
 CURRENT BATTLEFIELD STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${dayNightNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${quotedEmblemNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${dayNightNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${quotedEmblemNote(gameState)}${digNote(gameState, 'ai', { hand: false })}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
 Stack (top resolving first):
 ${formatStack(stack)}
 
@@ -2115,9 +2176,21 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
     }).join('\n');
   };
 
+  // What this resolution really looks at (services/enactorSight.js). Every
+  // other hidden card is a number, and a target that has gone back to a hand
+  // is "no longer in any public zone".
+  const sight = enactorSight(gameState, stackItem);
+  const hiddenIds = new Set(hiddenCardsIn(gameState).filter(h => !(h.zone === 'Hand' && sight.hands.some(row => row.seat === h.seat))).map(h => h.card.instanceId));
+
+  // A player is a target too, and is in no zone to be looked for in.
+  const targetPlayers = targetPlayersOf(gameState, stackItem);
+  const playerTarget = (seat) => `[ID: ${seat}] the player ${labelFor(seat)} (${gameState[zoneKey(seat, 'Life')]} life)`;
+
   // Find targeted card details if targetCardId exists
   let targetDetails = 'None';
-  if (targetCardId) {
+  if (targetPlayers.includes(targetCardId) || (!targetCardId && targetPlayers.length)) {
+    targetDetails = targetPlayers.map(playerTarget).join('\n');
+  } else if (targetCardId) {
     const allZones = [
       ...['Battlefield', 'Hand', 'Graveyard', 'Exile'].flatMap(suffix =>
         everySeat.map(seat => ({ name: `${seatLabel(seat)} ${suffix}`, cards: zone(seat, suffix), controller: seat }))),
@@ -2132,7 +2205,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
 
     for (const zone of allZones) {
       const match = zone.cards.find(c => c.instanceId === targetCardId || c.stackItemId === targetCardId);
-      if (match) {
+      if (match && !(zone.name.endsWith(' Hand') && hiddenIds.has(match.instanceId))) {
         foundCard = publicExileCard(match);
         foundZoneName = zone.name;
         foundController = match.stackController || zone.controller;
@@ -2150,6 +2223,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
     } else {
       targetDetails = `Card with ID "${targetCardId}" was targeted, but is no longer in any public zone (it may have been removed or countered).`;
     }
+    if (targetPlayers.length) targetDetails += `\n${targetPlayers.map(playerTarget).join('\n')}`;
   }
 
   // A modal cast carries its full choice on the stack item. The singular
@@ -2170,28 +2244,31 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
       return `- "${text}" -> ${targets.map(({targetId})=>{
         // EDHREC cluster 135 — a seat id is a player target (a mode aimed at a
         // player or at "any target"), not a vanished card.
-        if(isSeatId(targetId)&&liveSeats(gameState).includes(targetId))
-          return `[ID: ${targetId}] the player ${labelFor(targetId)} (${gameState[zoneKey(targetId,'Life')]} life)`;
+        if(isSeatId(targetId)&&liveSeats(gameState).includes(targetId)) return playerTarget(targetId);
         const hit=everywhere.find(c=>c.instanceId===targetId);
         return `[ID: ${targetId}] ${hit?`"${hit.name}" (${hit.typeLine})`:'target no longer in any public zone'}`;
       }).join('; ')}`;
     });
     targetDetails = `MODAL SPELL — the caster chose these modes AND their targets while casting. Resolve ONLY the listed modes, each against its own listed target; every unlisted bullet mode was NOT chosen and must not happen:\n${lines.join('\n')}`;
+    // The player a chosen mode names, settled when the spell resolved.
+    if (targetPlayers.includes(stackItem.chosenSeat)) targetDetails += `\nTarget player: ${playerTarget(stackItem.chosenSeat)}`;
   }
 
-  // If the spell involves searching a library, we must expose the library contents
-  const rulesLower = (card.rulesText || '').toLowerCase();
-  const nameLower = (card.name || '').toLowerCase();
-  const isSearchSpell = rulesLower.includes('search') || rulesLower.includes('library') || nameLower.includes('growth') || nameLower.includes('reach') || nameLower.includes('cultivate') || nameLower.includes('ashes');
-
-  let librarySection = '';
-  if (isSearchSpell) {
-    const searchLibrary = zone(asSeat(controller, 'ai'), 'Library');
-    librarySection = `
--- RESOLVING PLAYER'S LIBRARY (Available for search effects) --
-${formatZoneShort(searchLibrary || [])}
-`;
-  }
+  // The libraries it searches or looks at the top of, and no other. A searched
+  // library is listed by name: the real order is nobody's to know.
+  const librarySection = sight.libraries.map(row => {
+    const cards = formatZoneShort(shownLibrary(gameState, row));
+    const whose = row.seat === asSeat(controller, 'ai') ? "RESOLVING PLAYER'S" : `${labelFor(row.seat)}'S`;
+    if (row.kind === 'search') return `\n-- ${whose} LIBRARY (for the search; listed by name, NOT in its real order) --\n${cards}\n`;
+    const unsure = row.sure ? '' : '; the game could not read how many of them the card means, so work that out and leave the others alone';
+    return `\n-- TOP ${row.count} CARD${row.count === 1 ? '' : 'S'} OF ${whose} LIBRARY (the first is the top card${unsure}) --\n${cards}\n`;
+  }).join('');
+  const handOf = (seat) => {
+    const cards = zone(seat, 'Hand');
+    if (!cards.length || sight.hands.some(row => row.seat === seat)) return formatZoneShort(cards);
+    const revealed = cards.filter(c => !hiddenIds.has(c.instanceId));
+    return `${cards.length} card${cards.length === 1 ? '' : 's'}, hidden${revealed.length ? `. Revealed among them:\n${formatZoneShort(revealed)}` : ''}`;
+  };
 
   return `
 You are the certified Level 3 Magic: The Gathering Tournament Rules Judge.
@@ -2209,8 +2286,8 @@ ${stackItem.triggerContext ? `
 TRIGGER EVENT CONTEXT (this is a triggered ability, not a cast spell):${nthResolutionOrdinal(gameState, stackItem) ? `
 - This is the ${nthResolutionOrdinal(gameState, stackItem)}${['th', 'st', 'nd', 'rd'][nthResolutionOrdinal(gameState, stackItem)] || 'th'} time this ability has resolved this turn — apply its "If this is the … time" sentences accordingly.` : ''}
 - Event: ${stackItem.triggerContext.eventType}
-- Event subject: "${stackItem.triggerContext.subjectName}"${stackItem.triggerContext.payload ? `
-- Details: ${JSON.stringify(stackItem.triggerContext.payload)}` : ''}
+- Event subject: "${publicSubject(gameState, stackItem)}"${stackItem.triggerContext.payload ? `
+- Details: ${publicDetails(gameState, stackItem.triggerContext.payload)}` : ''}
 Resolve ONLY what this triggered ability does in response to that event. If the
 ability's condition is not actually met, or it requires an optional payment the
 controller would decline, return an empty mutations array with a LOG_MESSAGE
@@ -2223,10 +2300,10 @@ ${targetDetails}
 CURRENT GAME STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${dayNightNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${quotedEmblemNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}${stack?.length ? `
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${dayNightNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${quotedEmblemNote(gameState)}${digNote(gameState, 'ai', { hand: false })}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}${stack?.length ? `
 
 -- THE ACTIVE STACK (bottom to top; these objects have NOT resolved) --
-${stack.map(s => `[Stack ID: ${s.instanceId}] [Card ID: ${s.card?.instanceId}] "${s.card?.name}" | Controller: ${s.controller} | Type: ${s.card?.typeLine} | ${s.countered ? 'Countered' : 'Pending'}`).join('\n')}
+${stack.map(s => `[Stack ID: ${s.instanceId}] [Card ID: ${s.card?.instanceId}] "${stackName(s.card)}" | Controller: ${s.controller} | Type: ${s.card?.typeLine} | ${s.countered ? 'Countered' : 'Pending'}`).join('\n')}
 Use the Card ID for MOVE_CARD. A Stack ID and its Card ID identify the same spell here.` : ''}
 
 -- LIFE TOTALS --
@@ -2234,7 +2311,11 @@ ${shown.map(s => `${seatLabel(s)} Life: ${gameState[zoneKey(s, 'Life')]} HP`).jo
 
 ${shown.map(s => `-- ${labelFor(s)} BATTLEFIELD --\n${formatZoneShort(zone(s, 'Battlefield'))}`).join('\n\n')}
 
-${shown.map(s => `-- ${labelFor(s)} HAND --\n${formatZoneShort(zone(s, 'Hand'))}`).join('\n\n')}
+${shown.map(s => `-- ${labelFor(s)} HAND --\n${handOf(s)}`).join('\n\n')}
+
+-- LIBRARIES --
+${shown.map(s => `${seatLabel(s)} Library: ${zone(s, 'Library').length} card${zone(s, 'Library').length === 1 ? '' : 's'}`).join('\n')}
+A hidden card is counted, not listed. To move one you were not shown, give its PLACE as the cardId: "${ids[0]}Library#1" is the top card of that library ("#2" the next), "${ids[0]}Hand#random" a card at random from that hand, "${ids[0]}Hand#all" every card in it.
 
 -- GRAVEYARDS (use these IDs for MOVE_CARD; a card you cannot see the ID of cannot be moved) --
 ${shown.map(s => `${seatLabel(s)} Graveyard: ${zone(s, 'Graveyard').map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}`).join('\n')}
@@ -2244,8 +2325,9 @@ ${shown.map(s => `${seatLabel(s)} Exile: ${zone(s, 'Exile').map(c => `[ID: ${c.i
 
 -- RECENT MOVES LOG --
 ${recentMovesOf(logHistory).join('\n') || 'None'}
-${librarySection}
-
+${librarySection}${sight.secret ? `
+SECRET: you are shown cards the other players cannot see. Do not name or describe them in "dialogue" or in a LOG_MESSAGE unless the card's own text reveals them to everyone. The game logs a hidden card's move by itself.
+` : ''}
 =========================
 INSTRUCTIONS FOR RESOLUTION
 =========================
@@ -2257,7 +2339,7 @@ INSTRUCTIONS FOR RESOLUTION
    - For a Permanent (Creature, Land, Artifact, Enchantment): It must move from 'stack' to the controller's battlefield ('battlefield').
    - You MUST include a "MOVE_CARD" mutation for the resolving card itself (ID: "${card.instanceId}") as the final step of its resolution!
 5. If the card instructs a player to search their library for a card:
-   - Examine the "RESOLVING PLAYER'S LIBRARY" section of the game state.
+   - Examine the LIBRARY section listed for that search in the game state above.
    - Select the matching card(s) (by verifying types/names, e.g., a basic land) and locate their unique card IDs.
    - Generate "MOVE_CARD" mutations moving the chosen card(s) from "library" to "battlefield" (setting tapped: true if it enters tapped) or "hand" as specified by the rules.
    - You MUST also generate a "SHUFFLE_LIBRARY" mutation for the searching player immediately following the search.
@@ -2271,7 +2353,7 @@ ${ids.some(side=>(gameState[zoneKey(side,'Battlefield')]||[]).some(sacrificeArch
   *Note: omit "duration" for indefinite control. The card's OWNER never changes — it still returns to its owner's graveyard/hand when it leaves the battlefield.*
 - DISCARD: A player discards cards from hand.
   Schema: {"type": "DISCARD", "controller": "${idList}", "amount": 2}
-  *Note: do NOT name which cards. The discarding player chooses — the AI picks heuristically, the human is prompted.*
+  *Note: do NOT name which cards. The discarding player chooses — the AI picks heuristically, the human is prompted. To discard a whole hand, use its number of cards as the amount.*
 - CREATE_TOKEN: Generate a standard MTG token.
   Schema: {"type": "CREATE_TOKEN", "controller": "${idList}", "name": "Beast", "typeLine": "Token Creature - Beast", "power": 3, "toughness": 3, "color": "G", "amount": 1, "rulesText": "optional rules"}
 - CHANGE_LIFE: Modify life total.
@@ -2308,7 +2390,7 @@ ${ids.some(side=>(gameState[zoneKey(side,'Battlefield')]||[]).some(sacrificeArch
   *"controller" is who CHOOSES, and who gains control of anything put onto the battlefield. The human gets a picker; the AI chooses on its own.*
   *"zone" names the pile being chosen FROM — ${legacy ? "use aiGraveyard to choose from the opponent's" : 'use that seat\'s own key (ai2Graveyard for the seat "ai2") to choose from another player\'s pile'}. "For each player, choose a card in that player's graveyard" is ${legacy ? 'TWO' : 'ONE PER SEAT'} of these mutations, one per zone.*
   *Each action reads only sensible zones: destroy is battlefield-only; returnToBattlefield reads a graveyard, exile or hand.*
-  *A zone with no matching card is rejected, so emit this only when you can see a legal candidate in the board state above.*
+  *A public zone with no matching card is rejected, so name one only when you can see a legal candidate in the board state above. A player may always be asked to choose from their OWN hand ("put a creature card from your hand onto the battlefield"), although you cannot see it.*
 - GRANT_TEMP: Give permanents +N/+N, keywords, and/or protection UNTIL END OF TURN.
   Schema: {"type": "GRANT_TEMP", "cardIds": ["id1", "id2"], "tempPower": 2, "tempToughness": 2, "flags": ["trample", "haste"], "protection": ["red"]}
   *"Target creature gets +3/+3 and gains trample until end of turn" IS this mutation. All fields optional except cardIds, but a grant that grants nothing is rejected.*

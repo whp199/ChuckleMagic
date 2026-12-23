@@ -40,8 +40,9 @@ export const auditGameCapture = (capture) => {
     // 0.96.0 — a capture can now hold Brew Night's calls beside a match's
     // (`purpose: 'hangout'`). A guest at the deckbuilding table who failed to
     // answer is not something that went wrong in the game this report is
-    // about, so that one kind of error is left out of the review.
-    if ((entry.kind === 'ai-error' && entry.purpose !== 'hangout') || entry.kind === 'error') {
+    // about, so that one kind of error is left out of the review. So is a
+    // failed connection test (0.101), which the player asked for and was told.
+    if ((entry.kind === 'ai-error' && !['hangout', 'connection-test'].includes(entry.purpose)) || entry.kind === 'error') {
       review.push({ entry: index, kind: 'Error', message: String(entry.message || entry.error || 'Error recorded; inspect this capture entry.') });
     }
   }

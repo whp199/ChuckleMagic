@@ -54,7 +54,8 @@ const zonesOf = (side, suffixes) => suffixes.map(z => zoneKey(asSeat(side, 'ai')
 // Architecture rule 12: match BOTH oracle templatings, forever — the offline
 // fallback and old saves carry the pre-2024 "enters the battlefield" wording.
 const CREATURE_TYPE = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a creature type\b/i;
-const COLOR = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a color\b/i;
+// "choose a color other than blue" (Thriving Isle, Sea Gate) leaves one out.
+const COLOR = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a color\b(?: other than (white|blue|black|red|green)\b)?/i;
 // 0.6.5 K2 — a NAMED mode: "As this enchantment enters, choose Khans or
 // Dragons." Unlike the two above, the options are printed on the card rather
 // than drawn from a fixed list, and the answer gates which of the card's
@@ -120,7 +121,8 @@ export const asEntersChoice = (card, fullCard = card) => {
       if (hi >= lo && hi - lo <= 20) return { kind: 'number', options: Array.from({ length: hi - lo + 1 }, (_, i) => String(lo + i)) };
     } }
   if (CREATURE_TYPE.test(text)) return { kind: 'creatureType' };
-  if (COLOR.test(text)) return { kind: 'color' };
+  const color = COLOR.exec(text);
+  if (color) return { kind: 'color', ...(color[1] ? { options: COLORS.filter(c => c.toLowerCase() !== color[1].toLowerCase()) } : {}) };
   // The reader may be printed on another line of the card (Serra's
   // Emissary's protection), so the whole card is read for it, as the printed
   // list below is.
@@ -267,9 +269,11 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
   zones.forEach(z => (state?.[z] || []).forEach(c => {
     String(c?.manaCost || '').replace(/\{([WUBRG])\}/g, (_, p) => { pips[p] += 1; return ''; });
   }));
-  const best = Object.entries(pips).sort((a, b) => b[1] - a[1])[0];
   const NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
-  return best && best[1] > 0 ? NAMES[best[0]] : 'Green';
+  // Only the colours the card lets it choose (Thriving Isle: not blue).
+  const allowed = choice.options || COLORS;
+  const best = Object.entries(pips).filter(([letter]) => allowed.includes(NAMES[letter])).sort((a, b) => b[1] - a[1])[0];
+  return best && best[1] > 0 ? NAMES[best[0]] : (allowed.includes('Green') ? 'Green' : allowed[0]);
 };
 
 /** Stamp the chosen value onto the card. */

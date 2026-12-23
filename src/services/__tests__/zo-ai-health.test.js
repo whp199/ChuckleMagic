@@ -63,6 +63,27 @@ describe('ZO — the measured classes', () => {
       expect({ message, kind: classifyAiFailure(new Error(message)) }).toEqual({ message, kind }));
   });
 
+  // 0.101: a 4xx is the provider saying no to what was sent. All of these read
+  // as SERVER, whose notice blames the provider and advises trying again.
+  it('tells a refused request from a provider that failed', () => {
+    const cases = [
+      ['OpenAI-Compatible API returned status 400: {"error":{"message":"Invalid request"}}', AI_FAILURE.REJECTED],
+      ['OpenAI-Compatible API returned status 422: Unprocessable', AI_FAILURE.REJECTED],
+      ['OpenAI-Compatible API returned status 402: ', AI_FAILURE.CREDIT],
+      ['OpenAI-Compatible API returned status 429: {"error":{"code":"insufficient_quota"}}', AI_FAILURE.CREDIT],
+      ['OpenAI-Compatible API returned status 400: prompt is too long: 250000 tokens > 200000 maximum', AI_FAILURE.TOO_LONG],
+      ['OpenAI-Compatible API returned status 400: x/y is not a valid model ID', AI_FAILURE.NOT_FOUND],
+      ['Gemini API returned status 400: API key not valid. Please pass a valid API key.', AI_FAILURE.AUTH],
+      ['OpenAI-Compatible API returned status 408: ', AI_FAILURE.TIMEOUT],
+    ];
+    cases.forEach(([message, kind]) =>
+      expect({ message, kind: classifyAiFailure(new Error(message)) }).toEqual({ message, kind }));
+    for (const kind of [AI_FAILURE.REJECTED, AI_FAILURE.CREDIT, AI_FAILURE.TOO_LONG]) {
+      const { title, detail } = describeAiFailure(kind, { provider: 'custom', baseUrl: 'https://api.example.com/v1' });
+      expect(`${title} ${detail}`).not.toMatch(/failed on its side|Retrying may work/);
+    }
+  });
+
   it('knows the three shapes gemini.js throws by hand', () => {
     expect(classifyAiFailure(new Error('OpenAI-Compatible API returned an empty response.'))).toBe(AI_FAILURE.EMPTY);
     // Faceoff 2026-09-17 — a refusal comes back without content too, and is its own class.
