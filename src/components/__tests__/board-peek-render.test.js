@@ -1,7 +1,7 @@
 // 0.51.0 — what ChoiceOverlay and BoardPeek draw for a given store state,
 // rendered to static markup (react-dom/server; no DOM runner, no effects —
 // the store is set directly).
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createElement, useId } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ChoiceOverlay from '../ChoiceOverlay';
@@ -11,6 +11,7 @@ import {
 } from '../boardPeekStore';
 
 beforeEach(() => resetBoardPeekForTests());
+afterEach(() => resetBoardPeekForTests());
 
 const overlay = () => renderToStaticMarkup(createElement(ChoiceOverlay,
   { label: 'Edict', role: 'dialog', style: { position: 'fixed', inset: 0, zIndex: 2400 } },

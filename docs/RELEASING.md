@@ -14,6 +14,12 @@ npm test
 npm run build
 ```
 
+`npm test` lets most test files share one loaded rules engine per worker, which
+keeps it light on a desktop. GitHub runs `npm test -- --isolate`, where every
+file starts fresh. That is slower and stricter, and its result is the one that
+counts: sharing can hide a fault in the order modules load. Wait for GitHub's
+result before tagging, or run `npm test -- --isolate` yourself.
+
 The tests use checked-in fixtures. Keep private decks, debug captures and local
 caches out of the repository. The optional Scryfall comparison runs separately
 each week. Run it manually with `npm run verify-oracle`.

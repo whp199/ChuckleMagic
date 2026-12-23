@@ -26,6 +26,7 @@
 
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
+import process from 'node:process';
 import { join } from 'node:path';
 import { act, createRoom, roomReducer, serializeRoom } from '../hangoutRoom';
 import { fixtureCard } from './hangout-fixture';
@@ -433,7 +434,9 @@ describe('the room store — Electron bridge (window.chuckleNative)', () => {
 const require = createRequire(import.meta.url);
 const Module = require('node:module');
 
-const DATA = join('/', 'app-data');
+// main.cjs names its single-copy lock after this folder, for the whole computer,
+// so two test runs at once need different ones.
+const DATA = join('/', `app-data-${process.pid}`);
 const ROOMS_FILE = join(DATA, 'userData', 'hangout', 'rooms.json');
 
 const disk = new Map();
