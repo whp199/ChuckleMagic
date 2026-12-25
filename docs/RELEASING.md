@@ -36,6 +36,11 @@ cross-build with Wine, run `npm run build` and then
 `npx electron-builder --linux AppImage deb --win nsis --publish never`.
 Run both package checks afterward.
 
+The AppImage is packed with gzip on purpose. The `maximum` setting would pack it
+with xz, which is about 27 MB smaller but took 46 seconds to open instead of 2.
+Time a normal start of the packaged AppImage before a release. Starting it with
+`APPIMAGE_EXTRACT_AND_RUN=1` hides this kind of delay.
+
 ## GitHub Actions
 
 [CI and desktop builds](../.github/workflows/ci.yml) runs lint, the web build,

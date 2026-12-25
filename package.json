@@ -1,7 +1,7 @@
 {
   "name": "chucklemagic",
   "private": true,
-  "version": "0.102.0",
+  "version": "0.102.1",
   "description": "AI-Powered Playtest Harness — test your decks against an AI opponent",
   "license": "AGPL-3.0-or-later",
   "homepage": "https://github.com/whp199/ChuckleMagic",
@@ -66,6 +66,9 @@
       ],
       "category": "Game",
       "icon": "build/icon.png"
+    },
+    "appImage": {
+      "compression": "gzip"
     },
     "win": {
       "target": "nsis",

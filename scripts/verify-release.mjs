@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
 import pkg from '../package.json' with { type: 'json' };
@@ -37,3 +37,16 @@ for (const { url, size, sha512 } of manifest.files) {
   console.log(`Verified ${url}`);
 }
 if (windows) assert.ok((await stat(join(dir, installer + '.blockmap'))).size > 0);
+else {
+  // An AppImage is unpacked piece by piece at every start. Packed as xz, which
+  // "compression": "maximum" does, it took 46 s to its first screen; as gzip 2 s.
+  const file = await open(join(dir, installer));
+  const at = async (offset, length) => (await file.read(Buffer.alloc(length), 0, length, offset)).buffer;
+  const elf = await at(0, 64);
+  const image = await at(Number(elf.readBigUInt64LE(40)) + elf.readUInt16LE(58) * elf.readUInt16LE(60), 22);
+  await file.close();
+  assert.equal(image.toString('latin1', 0, 4), 'hsqs', 'No file system found behind the AppImage runtime');
+  const packing = { 1: 'gzip', 4: 'xz', 6: 'zstd' }[image.readUInt16LE(20)];
+  assert.ok(['gzip', 'zstd'].includes(packing), `The AppImage is packed with ${packing}, which makes it slow to open`);
+  console.log(`The AppImage is packed with ${packing}`);
+}
